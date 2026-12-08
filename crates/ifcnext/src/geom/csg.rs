@@ -269,6 +269,25 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     res
 }
 
+/// Remove the part of `a` inside the closed mesh `b`, adding none of `b`'s
+/// faces: subtraction from an open surface (terrain, a single sheet), whose
+/// inside cannot be classified.
+pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
+    let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return a.clone() };
+    let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
+    let eps = 1e-7 * diag.max(1e-3);
+    if !overlaps(ba, bb, eps) {
+        return a.clone();
+    }
+    let tb = Bsp::build(polys(b), eps);
+    let mut out = Vec::new();
+    tb.clip(polys(a), false, false, true, eps, &mut out);
+    let mut res = Mesh::default();
+    to_mesh(out, false, &mut res);
+    res.weld(eps * 1e-2);
+    res
+}
+
 /// Make a boolean result watertight: merge rounding-level duplicates and
 /// split edges at T-junctions.
 pub fn repair(m: &mut Mesh) {

@@ -78,9 +78,98 @@ fn ellipse(rx: f64, ry: f64, segs: usize) -> Vec<P2> {
     p
 }
 
+/// Split a ring that passes through the same point more than once (shapes
+/// joined by zero-width bridges, keyhole holes, back-and-forth spikes) into
+/// simple rings.
+fn split_ring(ring: &[P2], eps: f64) -> Vec<Vec<P2>> {
+    let mut r: Vec<P2> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if r.last().is_none_or(|l: &P2| (l[0] - p[0]).hypot(l[1] - p[1]) > eps) {
+            r.push(p);
+        }
+    }
+    while r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) <= eps {
+        r.pop();
+    }
+    let key = |p: P2| ((p[0] / eps).round() as i64, (p[1] / eps).round() as i64);
+    let mut out = vec![];
+    let mut todo = vec![r];
+    while let Some(r) = todo.pop() {
+        let mut seen: crate::FxMap<(i64, i64), usize> = crate::FxMap::default();
+        let mut cut = None;
+        for (j, p) in r.iter().enumerate() {
+            if let Some(&i) = seen.get(&key(*p)) {
+                cut = Some((i, j));
+                break;
+            }
+            seen.insert(key(*p), j);
+        }
+        match cut {
+            Some((i, j)) => {
+                todo.push(r[i..j].to_vec());
+                todo.push(r[j..].iter().chain(&r[..i]).copied().collect());
+            }
+            None => out.push(r),
+        }
+    }
+    out.retain(|r| r.len() >= 3);
+    out
+}
+
+/// Even-odd point in polygon test.
+fn inside(p: P2, ring: &[P2]) -> bool {
+    let mut c = false;
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            c = !c;
+        }
+    }
+    c
+}
+
+/// Index of the ring in `outers` that contains a vertex of `ring` strictly
+/// (vertices shared with the outer ring do not count).
+fn container(ring: &[P2], outers: &[Vec<P2>], eps: f64) -> Option<usize> {
+    let on = |p: P2, o: &[P2]| o.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= eps);
+    outers.iter().position(|o| ring.iter().any(|&p| !on(p, o) && inside(p, o)))
+}
+
+impl Profile {
+    /// Split self-touching rings; may turn one profile into several.
+    fn split(self, eps: f64) -> Vec<Profile> {
+        if self.open {
+            return vec![self];
+        }
+        let mut pieces = split_ring(&self.outer, eps);
+        if pieces.len() <= 1 && self.holes.is_empty() {
+            return vec![self];
+        }
+        pieces.sort_by(|a, b| area2(b).abs().total_cmp(&area2(a).abs()));
+        let Some(sign) = pieces.first().map(|p| area2(p).signum()) else { return vec![] };
+        // pieces wound against the main piece and lying inside an outer piece are keyhole holes
+        let (mut outers, mut inner): (Vec<Vec<P2>>, Vec<Vec<P2>>) = (vec![], vec![]);
+        for p in pieces {
+            if area2(&p).signum() != sign && container(&p, &outers, eps).is_some() {
+                inner.push(p);
+            } else {
+                outers.push(p);
+            }
+        }
+        inner.extend(self.holes.iter().flat_map(|h| split_ring(h, eps)));
+        let mut out: Vec<Profile> = outers.into_iter().map(Profile::new).collect();
+        for h in inner {
+            let i = container(&h, &out.iter().map(|p| p.outer.clone()).collect::<Vec<_>>(), eps).unwrap_or(0);
+            out[i].holes.push(h);
+        }
+        out
+    }
+}
+
 impl Kernel<'_> {
     pub(crate) fn profile(&self, id: u64) -> Result<Vec<Profile>> {
-        let mut v = self.profile_d(id, 0)?;
+        let mut v: Vec<Profile> = self.profile_d(id, 0)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");

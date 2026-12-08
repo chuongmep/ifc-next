@@ -10,7 +10,7 @@ mod curve;
 mod profile;
 mod solid;
 
-pub use csg::{boolean, repair, Op};
+pub use csg::{boolean, repair, trim, Op};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
 
@@ -610,6 +610,7 @@ impl<'m> Kernel<'m> {
         let weld_eps = 1e-5 / self.length_unit;
         // parts touched by a boolean need T-junction repair after welding
         let mut cut = vec![false; parts.len()];
+        let mut closed: Vec<Option<bool>> = vec![None; parts.len()];
         if self.settings.openings {
             if let Some(ops) = self.openings.get(&id) {
                 let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
@@ -625,13 +626,16 @@ impl<'m> Kernel<'m> {
                                 continue;
                             }
                             cutter.orient_outward();
-                            for (part, was_cut) in parts.iter_mut().zip(cut.iter_mut()) {
+                            for ((part, was_cut), closed) in parts.iter_mut().zip(cut.iter_mut()).zip(closed.iter_mut()) {
                                 if !*was_cut {
                                     // weld once up front: welding boolean output again
                                     // would collapse slivers and reopen the mesh
                                     part.mesh.weld(weld_eps);
                                 }
-                                let res = boolean(&part.mesh, &cutter, Op::Difference);
+                                // an open surface (e.g. a TIN terrain) has no inside:
+                                // it is trimmed, never closed with the cutter's faces
+                                let solid = *closed.get_or_insert_with(|| part.mesh.is_closed());
+                                let res = if solid { boolean(&part.mesh, &cutter, Op::Difference) } else { trim(&part.mesh, &cutter) };
                                 if res != part.mesh {
                                     part.mesh = res;
                                     *was_cut = true;

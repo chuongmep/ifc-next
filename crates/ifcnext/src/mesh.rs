@@ -214,6 +214,64 @@ impl Mesh {
         }
         edges.values().all(|&v| v == 0)
     }
+    /// Flip triangles so that every edge shared by exactly two triangles is
+    /// traversed in opposite directions (call after [`Mesh::weld`]). Each
+    /// connected patch keeps the orientation of the majority of its
+    /// triangles. Returns true if anything was flipped.
+    pub fn orient_consistently(&mut self) -> bool {
+        let nt = self.tri.len();
+        let mut by_edge: FxMap<(u32, u32), Vec<usize>> = FxMap::default();
+        for (i, t) in self.tri.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                by_edge.entry((a.min(b), a.max(b))).or_default().push(i);
+            }
+        }
+        // does triangle `t` run along a→b?
+        let forward = |t: &[u32; 3], a: u32, b: u32| (0..3).any(|k| t[k] == a && t[(k + 1) % 3] == b);
+        let mut flip = vec![false; nt];
+        let mut seen = vec![false; nt];
+        let mut changed = false;
+        for start in 0..nt {
+            if seen[start] {
+                continue;
+            }
+            // flood fill one patch, deciding flips relative to `start`
+            let mut patch = vec![start];
+            seen[start] = true;
+            let mut i = 0;
+            while i < patch.len() {
+                let ti = patch[i];
+                i += 1;
+                let t = self.tri[ti];
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    let Some(adj) = by_edge.get(&(a.min(b), a.max(b))) else { continue };
+                    if adj.len() != 2 {
+                        continue; // boundary or non-manifold edge
+                    }
+                    let tj = if adj[0] == ti { adj[1] } else { adj[0] };
+                    if seen[tj] {
+                        continue;
+                    }
+                    seen[tj] = true;
+                    // consistent iff the neighbour runs b→a (after our own flip)
+                    let same = forward(&self.tri[tj], a, b);
+                    flip[tj] = flip[ti] ^ same;
+                    patch.push(tj);
+                }
+            }
+            let flipped = patch.iter().filter(|&&t| flip[t]).count();
+            let invert = flipped * 2 > patch.len();
+            for &t in &patch {
+                if flip[t] != invert {
+                    self.tri[t].swap(1, 2);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
     /// Make a closed solid outward-facing (flip if its signed volume is negative).
     pub fn orient_outward(&mut self) {
         if self.volume() < 0.0 {

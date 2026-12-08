@@ -85,7 +85,9 @@ fn frames(path: &[V3], reference: Option<V3>) -> Vec<Tf> {
     out
 }
 
-/// Sweep profiles along a 3D polyline with mitred joints.
+/// Sweep profiles along a 3D polyline with mitred joints. A path whose
+/// last point repeats the first is closed: it is swept all the way round,
+/// mitred at the seam too, without end caps.
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
@@ -97,54 +99,171 @@ pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
     if pts.len() < 2 {
         return m;
     }
+    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= 1e-9;
+    // a closed path has one frame per segment, the closing one included
     let fr = frames(&pts, reference);
-    let n = pts.len();
+    if closed {
+        pts.pop();
+    }
+    let (n, nf) = (pts.len(), fr.len());
     for p in profiles {
         let sections: Vec<Vec<V3>> = (0..n)
             .map(|i| {
-                let f = &fr[i.saturating_sub(1).min(n - 2)];
+                // frames of the incoming and outgoing segments at vertex i
+                let (fin, fout) = if closed {
+                    (&fr[(i + nf - 1) % nf], Some(&fr[i]))
+                } else if i == 0 {
+                    (&fr[0], None)
+                } else {
+                    (&fr[i - 1], (i < n - 1).then(|| &fr[i]))
+                };
                 let base = pts[i];
                 lift(p, |q| {
-                    let s = base + f.x * q[0] + f.y * q[1];
-                    if i == 0 || i == n - 1 {
-                        return s;
-                    }
+                    let s = base + fin.x * q[0] + fin.y * q[1];
+                    let Some(fout) = fout else { return s };
                     // project onto the bisecting (mitre) plane at this joint
-                    match (fr[i - 1].z + fr[i].z).norm() {
+                    match (fin.z + fout.z).norm() {
                         Some(mn) => {
-                            let d = fr[i - 1].z.dot(mn);
-                            if d.abs() < 1e-9 { s } else { s - fr[i - 1].z * ((s - base).dot(mn) / d) }
+                            let d = fin.z.dot(mn);
+                            if d.abs() < 1e-9 { s } else { s - fin.z * ((s - base).dot(mn) / d) }
                         }
                         None => s,
                     }
                 })
             })
             .collect();
-        m.append(&loft(p, &sections, false));
-    }
-    m
-}
-
-fn revolve(profiles: &[Profile], o: V3, axis: V3, angle: f64, segs: usize) -> Mesh {
-    let full = angle.abs() >= TAU - 1e-9;
-    let n = tess::segments_for(angle, segs).max(if full { 3 } else { 1 });
-    let mut m = Mesh::default();
-    for p in profiles {
-        let base = lift(p, |q| v3(q[0], q[1], 0.0));
-        let count = if full { n } else { n + 1 };
-        let sections: Vec<Vec<V3>> = (0..count)
-            .map(|k| {
-                let r = Tf::rotate(o, axis, angle * k as f64 / n as f64);
-                base.iter().map(|q| r.point(*q)).collect()
-            })
-            .collect();
-        let mut s = loft(p, &sections, full);
-        if full && !p.open {
+        let mut s = loft(p, &sections, closed);
+        if closed && !p.open {
             s.orient_outward();
         }
         m.append(&s);
     }
     m
+}
+
+/// Round the interior corners of a 3D polyline with arcs of radius `r`
+/// (shrunk where a leg is too short to hold the full fillet).
+fn fillet_path(path: &[V3], r: f64, segs: usize) -> Vec<V3> {
+    let n = path.len();
+    if n < 3 {
+        return path.to_vec();
+    }
+    let mut out = vec![path[0]];
+    for i in 1..n - 1 {
+        let (a, p, b) = (path[i - 1], path[i], path[i + 1]);
+        let (Some(u), Some(w)) = ((a - p).norm(), (b - p).norm()) else {
+            out.push(p);
+            continue;
+        };
+        let theta = u.dot(w).clamp(-1.0, 1.0).acos();
+        if theta < 1e-6 || PI - theta < 1e-6 {
+            out.push(p);
+            continue;
+        }
+        // tangent length, at most half of each adjacent leg
+        let t = (r / (theta / 2.0).tan()).min((a - p).len() * 0.5).min((b - p).len() * 0.5);
+        let rr = t * (theta / 2.0).tan();
+        let Some(bis) = (u + w).norm() else {
+            out.push(p);
+            continue;
+        };
+        let c = p + bis * (rr / (theta / 2.0).sin());
+        let (s0, s1) = (p + u * t - c, p + w * t - c);
+        let sweep = PI - theta;
+        let k = tess::segments_for(sweep, segs).max(2);
+        let ax = s0.cross(s1).norm().unwrap_or(V3::Z);
+        for j in 0..=k {
+            out.push(c + Tf::rotate(V3::ZERO, ax, sweep * j as f64 / k as f64).vec(s0));
+        }
+    }
+    out.push(path[n - 1]);
+    out
+}
+
+/// Revolve profiles (in the XY plane) about the axis through `o` along
+/// `axis`. With `end`, each profile is blended linearly into the matching end
+/// profile over the sweep (IfcRevolvedAreaSolidTapered).
+fn revolve(profiles: &[Profile], end: Option<&[Profile]>, o: V3, axis: V3, angle: f64, segs: usize) -> Mesh {
+    let full = angle.abs() >= TAU - 1e-9;
+    let n = tess::segments_for(angle, segs).max(if full { 3 } else { 1 });
+    let mut m = Mesh::default();
+    // a tapered end profile needs matching rings; otherwise it is ignored
+    let ends: Option<Vec<Vec<V3>>> = end
+        .filter(|e| e.len() == profiles.len() && e.iter().zip(profiles).all(|(e, p)| e.rings().map(|r| r.len()).eq(p.rings().map(|r| r.len()))))
+        .map(|e| e.iter().map(|p| lift(p, |q| v3(q[0], q[1], 0.0))).collect());
+    for (pi, p) in profiles.iter().enumerate() {
+        let target = ends.as_ref().map(|e| &e[pi]);
+        // a profile crossing the axis is revolved one side at a time
+        let halves = match target {
+            None => split_at_axis(p, o, axis),
+            Some(_) => vec![p.clone()],
+        };
+        let mut pm = Mesh::default();
+        for (hi, h) in halves.iter().enumerate() {
+            let base = lift(h, |q| v3(q[0], q[1], 0.0));
+            let count = if full { n } else { n + 1 };
+            let sections: Vec<Vec<V3>> = (0..count)
+                .map(|k| {
+                    let f = k as f64 / n as f64;
+                    let r = Tf::rotate(o, axis, angle * f);
+                    match target {
+                        Some(t) => base.iter().zip(t).map(|(q, e)| r.point(q.lerp(*e, f))).collect(),
+                        None => base.iter().map(|q| r.point(*q)).collect(),
+                    }
+                })
+                .collect();
+            let mut s = loft(h, &sections, full);
+            if !h.open {
+                s.orient_outward();
+            }
+            // the two sides overlap once the sweep passes half a turn
+            if hi > 0 && angle.abs() > PI + 1e-9 && !h.open {
+                pm = boolean(&pm, &s, Op::Union);
+            } else {
+                pm.append(&s);
+            }
+        }
+        m.append(&pm);
+    }
+    m
+}
+
+/// Split a closed profile along the revolution axis (which lies in the
+/// profile plane). Profiles on one side are returned unchanged.
+fn split_at_axis(p: &Profile, o: V3, axis: V3) -> Vec<Profile> {
+    let Some(nrm) = v3(-axis.y, axis.x, 0.0).norm() else { return vec![p.clone()] };
+    let side = |q: P2| (q[0] - o.x) * nrm.x + (q[1] - o.y) * nrm.y;
+    let scale = p.outer.iter().map(|q| side(*q).abs()).fold(0.0, f64::max);
+    let eps = 1e-9 * scale.max(1e-9);
+    let (lo, hi) = p.outer.iter().fold((0.0f64, 0.0f64), |(l, h), q| (l.min(side(*q)), h.max(side(*q))));
+    if p.open || lo > -eps || hi < eps {
+        return vec![p.clone()];
+    }
+    // Sutherland–Hodgman against one half plane
+    let clip = |ring: &[P2], sgn: f64| -> Vec<P2> {
+        let mut out = vec![];
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let (da, db) = (side(a) * sgn, side(b) * sgn);
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+                let t = da / (da - db);
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        out
+    };
+    let mut res = vec![];
+    for sgn in [1.0, -1.0] {
+        let mut h = Profile::new(clip(&p.outer, sgn));
+        h.holes = p.holes.iter().map(|r| clip(r, sgn)).filter(|r| r.len() >= 3).collect();
+        if h.normalize(eps) {
+            res.push(h);
+        }
+    }
+    res
 }
 
 fn sphere(r: f64, segs: usize) -> Mesh {
@@ -246,10 +365,20 @@ impl Kernel<'_> {
                 let o = self.point(ax.at(0))?;
                 let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
                 let angle = self.angle(a.f(3)?).clamp(-TAU, TAU);
-                revolve(&profiles, o, dir, angle, segs).transformed(&self.placement(a.at(1))?)
+                let end = if ty.ends_with("TAPERED") { self.profile(a.r(4)?).ok() } else { None };
+                revolve(&profiles, end.as_deref(), o, dir, angle, segs).transformed(&self.placement(a.at(1))?)
             }
             "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => {
-                let path = self.curve(a.r(0)?)?;
+                let mut path = self.curve(a.r(0)?)?;
+                // full conics come back without the closing point
+                if matches!(self.model.type_of(a.r(0)?), Some("IFCCIRCLE" | "IFCELLIPSE")) && !path.is_empty() {
+                    path.push(path[0]);
+                }
+                if ty == "IFCSWEPTDISKSOLIDPOLYGONAL" {
+                    if let Some(fr) = a.fo(5).filter(|f| *f > 0.0) {
+                        path = fillet_path(&path, fr, segs);
+                    }
+                }
                 let r = a.f(1)?;
                 let mut p = Profile::new(circle(r, segs.max(8)));
                 if let Some(ri) = a.fo(2).filter(|ri| *ri > 0.0 && *ri < r) {
@@ -379,9 +508,13 @@ impl Kernel<'_> {
             "IFCHALFSPACESOLID" | "IFCPOLYGONALBOUNDEDHALFSPACE" | "IFCBOXEDHALFSPACE" => bail!("unbounded half space used outside a boolean"),
             _ => bail!("unsupported representation item {ty}"),
         };
-        // shared clean-up: closed solids are made outward-facing
+        // shared clean-up: faces are wound consistently (exporters often get
+        // single faces wrong) and closed solids are made outward-facing
         if !m.is_empty() && matches!(ty, "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCCLOSEDSHELL" | "IFCTRIANGULATEDFACESET" | "IFCPOLYGONALFACESET") {
             m.weld(self.eps * 10.0);
+            if !m.is_closed() {
+                m.orient_consistently();
+            }
             if m.is_closed() {
                 m.orient_outward();
             }
@@ -501,11 +634,113 @@ impl Kernel<'_> {
         let holes: Vec<Vec<V3>> = loops.into_iter().map(|l| l.0).collect();
         let surface = if ty == "IFCFACESURFACE" || ty == "IFCADVANCEDFACE" { a.ro(1) } else { None };
         if let Some(s) = surface {
-            if self.model.type_of(s) == Some("IFCCYLINDRICALSURFACE") && self.cylinder_face(s, &outer, &holes, out).is_ok() {
-                return Ok(());
+            if self.model.type_of(s) == Some("IFCCYLINDRICALSURFACE") {
+                if self.cylinder_face(s, &outer, &holes, out).is_ok() {
+                    return Ok(());
+                }
+                // a band between two full circles has no seam to unroll at
+                let same_sense = a.at(2).as_bool().unwrap_or(true);
+                if holes.len() == 1 && self.cylinder_band(s, &outer, &holes[0], same_sense, out).is_ok() {
+                    return Ok(());
+                }
             }
         }
         tess::face(&outer, &holes, out);
+        Ok(())
+    }
+
+    /// Triangulate a cylindrical face bounded by two loops that each go once
+    /// round the axis (a hole or a shaft without a seam edge). The face
+    /// normal points away from the axis when `same_sense`, towards it if not.
+    fn cylinder_band(&self, surf: u64, r1: &[V3], r2: &[V3], same_sense: bool, out: &mut Mesh) -> Result<()> {
+        let (_, sa) = self.ent(surf)?;
+        let pos = self.placement(sa.at(0))?;
+        let inv = pos.inverse().unwrap_or(Tf::IDENTITY);
+        // unwrapped angles; the loop is reversed if it runs clockwise
+        let ring = |r: &[V3]| -> Option<(Vec<V3>, Vec<f64>, f64)> {
+            let mut pts = r.to_vec();
+            let ang = |p: &V3| {
+                let l = inv.point(*p);
+                l.y.atan2(l.x)
+            };
+            let unwrap = |pts: &[V3]| {
+                let mut out: Vec<f64> = Vec::with_capacity(pts.len());
+                for p in pts {
+                    let mut t = ang(p);
+                    if let Some(&pv) = out.last() {
+                        while t - pv > PI {
+                            t -= TAU;
+                        }
+                        while pv - t > PI {
+                            t += TAU;
+                        }
+                    }
+                    out.push(t);
+                }
+                out
+            };
+            let mut a = unwrap(&pts);
+            let turn = a.last()? - a[0] + {
+                let (l, f) = (*a.last()?, a[0]);
+                let mut d = f - l;
+                while d > PI {
+                    d -= TAU;
+                }
+                while d < -PI {
+                    d += TAU;
+                }
+                d
+            };
+            if (turn.abs() - TAU).abs() > 1e-3 {
+                return None; // not a full turn round the axis
+            }
+            if turn < 0.0 {
+                pts.reverse();
+                a = unwrap(&pts);
+            }
+            let z = pts.iter().map(|p| inv.point(*p).z).sum::<f64>() / pts.len() as f64;
+            Some((pts, a, z))
+        };
+        let (Some(a), Some(b)) = (ring(r1), ring(r2)) else { bail!("cylinder band loops do not go round the axis") };
+        // lower ring first: then (a_i, a_i+1, b_j) faces away from the axis
+        let (lo, mut hi) = if a.2 <= b.2 { (a, b) } else { (b, a) };
+        // start the upper ring at the vertex nearest in angle to the lower start
+        let a0 = lo.1[0];
+        let wrap = |t: f64| {
+            let mut d = t - a0;
+            while d > PI {
+                d -= TAU;
+            }
+            while d < -PI {
+                d += TAU;
+            }
+            d
+        };
+        let s = (0..hi.0.len()).min_by(|&i, &j| wrap(hi.1[i]).abs().total_cmp(&wrap(hi.1[j]).abs())).unwrap_or(0);
+        hi.0.rotate_left(s);
+        hi.1.rotate_left(s);
+        let base_hi = a0 + wrap(hi.1[0]);
+        let shift = base_hi - hi.1[0];
+        hi.1.iter_mut().for_each(|t| *t += shift);
+        let (nl, nh) = (lo.0.len(), hi.0.len());
+        let b0 = out.pos.len() as u32;
+        out.pos.extend_from_slice(&lo.0);
+        out.pos.extend_from_slice(&hi.0);
+        let la = |i: usize| if i < nl { lo.1[i] } else { lo.1[0] + TAU };
+        let ha = |j: usize| if j < nh { hi.1[j] } else { hi.1[0] + TAU };
+        let li = |i: usize| b0 + (i % nl) as u32;
+        let hj = |j: usize| b0 + nl as u32 + (j % nh) as u32;
+        let (mut i, mut j) = (0, 0);
+        while i < nl || j < nh {
+            let t = if j >= nh || (i < nl && la(i + 1) <= ha(j + 1)) {
+                i += 1;
+                [li(i - 1), li(i), hj(j)]
+            } else {
+                j += 1;
+                [li(i), hj(j), hj(j - 1)]
+            };
+            out.tri.push(if same_sense { t } else { [t[0], t[2], t[1]] });
+        }
         Ok(())
     }
 
@@ -585,10 +820,10 @@ mod tests {
     fn revolution() {
         // rectangle x∈[1,2], y∈[0,1] around the y axis: hollow cylinder
         let p = Profile::new(vec![[1., 0.], [2., 0.], [2., 1.], [1., 1.]]);
-        let m = revolve(std::slice::from_ref(&p), V3::ZERO, V3::Y, TAU, 512);
+        let m = revolve(std::slice::from_ref(&p), None, V3::ZERO, V3::Y, TAU, 512);
         let exact = PI * (4.0 - 1.0);
         assert!((m.volume() - exact).abs() / exact < 1e-3, "{}", m.volume());
-        let half = revolve(&[p], V3::ZERO, V3::Y, PI, 512);
+        let half = revolve(&[p], None, V3::ZERO, V3::Y, PI, 512);
         assert!((half.volume() - exact / 2.0).abs() / exact < 1e-3);
     }
 

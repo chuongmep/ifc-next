@@ -186,6 +186,15 @@ fn ear_clip(pts: &[P2], ring: Vec<u32>) -> Vec<[u32; 3]> {
         let (a, b) = (prev[i], next[i]);
         let (pa, pi, pb) = (p(a), p(i), p(b));
         let c = cross(pa, pi, pb);
+        // a straight vertex (lying between its neighbours) is kept: dropping
+        // it would leave a T-junction against the side faces of a solid. It
+        // is clipped later as the corner of a neighbouring ear.
+        let straight = c.abs() <= tol && pa != pi && pi != pb && (pa[0] - pi[0]) * (pb[0] - pi[0]) + (pa[1] - pi[1]) * (pb[1] - pi[1]) < 0.0;
+        if straight && stall <= remaining {
+            stall += 1;
+            i = next[i];
+            continue;
+        }
         if c.abs() <= tol {
             next[a] = b;
             prev[b] = a;

@@ -84,13 +84,19 @@ pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
 }
 
 /// Uniformly sampled (rational) B-spline curve via de Boor's algorithm.
-pub fn bspline(deg: usize, ctrl: &[V3], weights: Option<&[f64]>, knots: &[f64], samples: usize) -> Vec<V3> {
+/// Optionally only over the parameter range `range` (clamped to the
+/// curve's domain; it may run backwards).
+pub fn bspline_range(deg: usize, ctrl: &[V3], weights: Option<&[f64]>, knots: &[f64], range: Option<(f64, f64)>, samples: usize) -> Vec<V3> {
     let n = ctrl.len();
     if n == 0 || deg == 0 || knots.len() != n + deg + 1 {
         return ctrl.to_vec();
     }
     let w = |i: usize| weights.and_then(|w| w.get(i).copied()).unwrap_or(1.0);
-    let (t0, t1) = (knots[deg], knots[n]);
+    let (lo, hi) = (knots[deg], knots[n]);
+    let (t0, t1) = match range {
+        Some((a, b)) => (a.clamp(lo, hi), b.clamp(lo, hi)),
+        None => (lo, hi),
+    };
     let samples = samples.max(2);
     (0..=samples)
         .map(|s| {
@@ -217,7 +223,15 @@ impl Kernel<'_> {
                 out
             }
             "IFCTRIMMEDCURVE" => {
-                let basis = a.r(0)?;
+                // a trimmed curve of a trimmed curve (Revit) is parametrised
+                // like the innermost basis curve
+                let mut basis = a.r(0)?;
+                for _ in 0..8 {
+                    if self.model.type_of(basis) != Some("IFCTRIMMEDCURVE") {
+                        break;
+                    }
+                    basis = self.ent(basis)?.1.r(0)?;
+                }
                 let (p1, t1) = self.trim(a.at(1));
                 let (p2, t2) = self.trim(a.at(2));
                 let sense = a.at(3).as_bool().unwrap_or(true);
@@ -251,6 +265,11 @@ impl Kernel<'_> {
                             *l = *p;
                         }
                         pts
+                    }
+                    // B-spline trims are knot-space parameters, not vertex indices
+                    "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" if matches!((&s1, &s2), (Trim::Param(_), Trim::Param(_))) => {
+                        let (Trim::Param(t1), Trim::Param(t2)) = (s1, s2) else { unreachable!() };
+                        self.bspline_curve(&ba, Some((t1, t2)))?
                     }
                     "IFCLINE" => {
                         let o = self.point(ba.at(0))?;
@@ -300,16 +319,7 @@ impl Kernel<'_> {
                 p.pop();
                 p
             }
-            "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => {
-                let deg = a.at(0).as_int().unwrap_or(1).max(1) as usize;
-                let ctrl: Vec<V3> = a.at(1).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
-                let mults: Vec<i64> = a.at(5).as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
-                let kv = a.at(6).as_f64s().unwrap_or_default();
-                let knots: Vec<f64> = kv.iter().zip(&mults).flat_map(|(k, &m)| std::iter::repeat_n(*k, m.max(0) as usize)).collect();
-                let weights = a.at(8).as_f64s();
-                let n = ((ctrl.len().saturating_sub(deg)) * segs / 4).clamp(8, 1024);
-                bspline(deg, &ctrl, weights.as_deref(), &knots, n)
-            }
+            "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None)?,
             "IFCOFFSETCURVE2D" => {
                 let base = self.curve_d(a.r(0)?, depth + 1)?;
                 let d = a.f(1)?;
@@ -319,6 +329,19 @@ impl Kernel<'_> {
             "IFCLINE" => bail!("unbounded IfcLine"),
             _ => bail!("unsupported curve {ty}"),
         })
+    }
+
+    /// Sampled IfcBSplineCurveWithKnots (rational or not), optionally over a
+    /// parameter range.
+    fn bspline_curve(&self, a: &[Value], range: Option<(f64, f64)>) -> Result<Vec<V3>> {
+        let deg = a.at(0).as_int().unwrap_or(1).max(1) as usize;
+        let ctrl: Vec<V3> = a.at(1).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
+        let mults: Vec<i64> = a.at(5).as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
+        let kv = a.at(6).as_f64s().unwrap_or_default();
+        let knots: Vec<f64> = kv.iter().zip(&mults).flat_map(|(k, &m)| std::iter::repeat_n(*k, m.max(0) as usize)).collect();
+        let weights = a.at(8).as_f64s();
+        let n = ((ctrl.len().saturating_sub(deg)) * self.settings.segments / 4).clamp(8, 1024);
+        Ok(bspline_range(deg, &ctrl, weights.as_deref(), &knots, range, n))
     }
 
     /// Points along a brep edge from `p0` to `p1` on curve geometry `geom`.
@@ -391,12 +414,12 @@ mod tests {
     fn bspline_is_exact_for_lines_and_interpolates_ends() {
         let ctrl = [V3::ZERO, v3(1., 1., 0.), v3(2., 0., 0.)];
         let knots = [0., 0., 0., 1., 1., 1.];
-        let p = bspline(2, &ctrl, None, &knots, 10);
+        let p = bspline_range(2, &ctrl, None, &knots, None, 10);
         assert!((p[0] - ctrl[0]).len() < 1e-12 && (p[10] - ctrl[2]).len() < 1e-12);
         assert!((p[5] - v3(1., 0.5, 0.)).len() < 1e-12);
         // rational quarter circle
         let w = [1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0];
-        let q = bspline(2, &[v3(1., 0., 0.), v3(1., 1., 0.), v3(0., 1., 0.)], Some(&w), &knots, 16);
+        let q = bspline_range(2, &[v3(1., 0., 0.), v3(1., 1., 0.), v3(0., 1., 0.)], Some(&w), &knots, None, 16);
         assert!(q.iter().all(|x| (x.len() - 1.0).abs() < 1e-9));
     }
 }
