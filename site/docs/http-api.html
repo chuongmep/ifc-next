@@ -34,7 +34,7 @@ machines, see <a href="self-hosting.html">Self-hosting</a>: a non-local address 
 <tr><td><code>--no-auth</code></td><td>off</td><td>Allow a non-local <code>--bind</code> without a token, only when your own proxy handles authentication.</td></tr>
 <tr><td><code>--cors ORIGIN</code></td><td>none</td><td>Send <code>Access-Control-Allow-Origin</code> so browser apps can call the API.</td></tr>
 <tr><td><code>--allow-upload</code></td><td>off</td><td>Accept <code>PUT /v1/files/{path}</code>.</td></tr>
-<tr><td><code>--allow-write</code></td><td>off</td><td>Accept <code>POST /v1/create</code> and offer the MCP tool <code>ifc_create</code>.</td></tr>
+<tr><td><code>--allow-write</code></td><td>off</td><td>Accept <code>POST /v1/create</code> and <code>POST /v1/edit</code>, and offer the MCP tools <code>ifc_create</code> and <code>ifc_edit</code>.</td></tr>
 <tr><td><code>--max-upload-mb N</code></td><td><code>0</code> (no limit)</td><td>Largest upload.</td></tr>
 <tr><td><code>--max-models N</code></td><td><code>16</code></td><td>Models kept open. The least recently used one is closed first.</td></tr>
 <tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <a href="mcp.html">MCP</a> at <code>/mcp</code>.</td></tr>
@@ -50,6 +50,7 @@ machines, see <a href="self-hosting.html">Self-hosting</a>: a non-local address 
 <tr><td><code>POST /v1/{op}</code></td><td>Run an operation, with arguments as a JSON object in the body</td></tr>
 <tr><td><code>PUT /v1/files/{path}</code></td><td>Upload an <code>.ifc</code> file (with <code>--allow-upload</code> only)</td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Write a new <code>.ifc</code> from <code>{"path","ops",...}</code> (with <code>--allow-write</code> only; see <a href="create-ifc.html">Create IFC files</a>)</td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>Edit a model from <code>{"model","ops","output"?,"overwrite"?}</code>, in place or into <code>output</code> (with <code>--allow-write</code> only; see <a href="edit-ifc.html">Edit IFC files</a>)</td></tr>
 <tr><td><code>POST /mcp</code></td><td><a href="mcp.html">Model Context Protocol</a> over HTTP</td></tr>
 </table></div>
 <p>The operations are the same as in the <a href="c-abi.html">operation reference</a>:</p>

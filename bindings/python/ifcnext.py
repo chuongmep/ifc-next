@@ -14,6 +14,10 @@ loader path.
         w.storey("Level 1", 0)
         w.wall([0, 0], [5000, 0], thickness=200, height=3000)
 
+    with ifcnext.Editor("model.ifc") as e:               # edit existing files
+        e.set_property(12, "Pset_WallCommon", "FireRating", "REI60")
+        e.save("edited.ifc")
+
 Every feature is a JSON operation (see docs/ABI.md): `m.call("op", **args)` and
 `m.stream("op", **args)` reach operations this file does not know about.
 """
@@ -245,26 +249,10 @@ def _kw(ifc_class: str | None = None, **kw) -> dict:
     return kw
 
 
-class Writer(Handle):
-    """Create an IFC file (`{"op":"writer.new"}`). Every method writes at once;
-    `finish()` (or leaving the `with` block) completes the file.
+class _Building:
+    """Operations shared by writers and editors (`storey`, `wall`, `slab`, ...)."""
 
-        with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
-            w.storey("Level 1", 0)
-            w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True,
-                   openings=[{"offset": 1000, "width": 900, "height": 2100},
-                             {"offset": 3000, "width": 1500, "height": 1200, "sill": 900}])
-            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
-
-    Lengths are in `units`; heights (base, elevation, sill, z of beam/box) are
-    relative to the storey; building operations use the last storey unless
-    `storey=` names another. Extra keyword arguments are request fields (name,
-    material, type, color, psets, quantities, key, ...), see docs/ABI.md.
-    """
-
-    def __init__(self, path: str, schema: str = "IFC4", units: str = "m", **options):
-        super().__init__(_req("writer.new", {"path": os.fspath(path), "schema": schema, "units": units, **options}))
-        self.summary: dict | None = None
+    call: Any
 
     def storey(self, name: str, elevation: float = 0.0, **kw) -> int:
         return self.call("storey", name=name, elevation=elevation, **kw)["id"]
@@ -315,6 +303,28 @@ class Writer(Handle):
         """A box-shaped element (furniture, equipment, ...) from its min and max corners."""
         return self.call("box", **_kw(ifc_class, min=list(min), max=list(max), **kw))
 
+
+class Writer(_Building, Handle):
+    """Create an IFC file (`{"op":"writer.new"}`). Every method writes at once;
+    `finish()` (or leaving the `with` block) completes the file.
+
+        with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
+            w.storey("Level 1", 0)
+            w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True,
+                   openings=[{"offset": 1000, "width": 900, "height": 2100},
+                             {"offset": 3000, "width": 1500, "height": 1200, "sill": 900}])
+            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+
+    Lengths are in `units`; heights (base, elevation, sill, z of beam/box) are
+    relative to the storey; building operations use the last storey unless
+    `storey=` names another. Extra keyword arguments are request fields (name,
+    material, type, color, psets, quantities, key, ...), see docs/ABI.md.
+    """
+
+    def __init__(self, path: str, schema: str = "IFC4", units: str = "m", **options):
+        super().__init__(_req("writer.new", {"path": os.fspath(path), "schema": schema, "units": units, **options}))
+        self.summary: dict | None = None
+
     def finish(self) -> dict:
         """Complete the file; returns the summary (counts and warnings)."""
         if self.summary is None:
@@ -328,6 +338,77 @@ class Writer(Handle):
             except Error:
                 pass
         super().close()
+
+
+class Editor(_Building, Handle):
+    """Edit an existing IFC file (`{"op":"editor.open"}`). Edits live in an
+    overlay on the memory-mapped original until `save()`; untouched entities
+    are copied byte for byte.
+
+        with ifcnext.Editor("model.ifc") as e:
+            e.set_attribute(wall_id, "Name", "W-01")
+            e.set_property(wall_id, "Pset_WallCommon", "FireRating", "REI60")
+            e.delete([door_id])
+            e.wall([0, 0], [5000, 0], thickness=200, height=3000, storey="Level 1")
+            e.save("edited.ifc")          # or e.save() to replace model.ifc atomically
+
+    Elements are ids or GlobalIds. Building operations (wall, slab, ...) add to
+    the file's storeys; coordinates are local to the storey. Closing without
+    `save()` discards the edits.
+    """
+
+    def __init__(self, path: str):
+        super().__init__(_req("editor.open", {"path": os.fspath(path)}))
+
+    def set_attribute(self, id, attribute, value) -> dict:  # noqa: A002
+        """`attribute` is a name (Name, Description, ObjectType, Tag, LongName, PredefinedType, ...) or an index."""
+        return self.call("set_attribute", id=id, attribute=attribute, value=value)
+
+    def set_attributes(self, id, attributes: dict) -> dict:  # noqa: A002
+        return self.call("set_attribute", id=id, attributes=attributes)
+
+    def set_property(self, element, pset: str, name: str, value) -> dict:
+        """Change or add a property (the set is created when missing); `None` removes it."""
+        return self.call("set_property", element=element, pset=pset, name=name, value=value)
+
+    def set_properties(self, element, pset: str, properties: dict) -> dict:
+        return self.call("set_property", element=element, pset=pset, properties=properties)
+
+    def set_quantity(self, element, qto: str, name: str, value, kind: str | None = None) -> dict:
+        args = {"element": element, "qto": qto, "name": name, "value": value}
+        if kind is not None:
+            args["kind"] = kind
+        return self.call("set_quantity", **args)
+
+    def set_quantities(self, element, qto: str, quantities: dict) -> dict:
+        return self.call("set_quantity", element=element, qto=qto, quantities=quantities)
+
+    def delete(self, ids) -> dict:
+        """Delete elements (ids or GlobalIds) with their openings, fillings and parts."""
+        if isinstance(ids, (int, str)):
+            ids = [ids]
+        return self.call("delete_element", ids=list(ids))
+
+    def get(self, ids: list[int]) -> list[dict | None]:
+        return self.call("get", ids=list(ids))
+
+    def status(self) -> dict:
+        return self.call("status")
+
+    def save(self, path: str | None = None, overwrite: bool = False) -> dict:
+        """Write the edited file to `path`, or atomically over the opened file."""
+        if path is None:
+            return self.call("save")
+        return self.call("save", path=os.fspath(path), overwrite=overwrite)
+
+
+def edit(path: str, ops: list[dict], output: str | None = None, overwrite: bool = False) -> dict:
+    """Edit a file in one call: open, run `ops` (`{"op": "set_property", ...}`), save
+    to `output` (default: in place, atomically). Nothing is written when an op fails."""
+    args: dict = {"path": os.fspath(path), "ops": list(ops), "overwrite": overwrite}
+    if output is not None:
+        args["output"] = os.fspath(output)
+    return call("edit", **args)
 
 
 def create(path: str, ops: list[dict], **options) -> dict:

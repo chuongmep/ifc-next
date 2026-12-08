@@ -32,6 +32,7 @@ end
 puts "PASS ruby: 69 entities, elements=#{ids}"
 
 # writer
+require "fileutils"
 require "tmpdir"
 out = File.join(Dir.tmpdir, "ifcnext_smoke_writer_ruby.ifc")
 summary = nil
@@ -58,3 +59,41 @@ rescue Ifcnext::Error => e
   check e.code == "bad_request" && e.detail.include?("ops[0] (wall)"), "create error #{e.code}: #{e.detail}"
 end
 puts "PASS ruby writer: #{summary['elements']} elements, #{summary['openings']} openings"
+
+# editor: create -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
+src = File.join(Dir.tmpdir, "ifcnext_smoke_edit_ruby.ifc")
+dst = File.join(Dir.tmpdir, "ifcnext_smoke_edited_ruby.ifc")
+FileUtils.rm_f(dst)
+made = Ifcnext.create(src, [
+  { "op" => "storey", "name" => "L1" },
+  { "op" => "wall", "name" => "W1", "start" => [0, 0], "end" => [5, 0], "thickness" => 0.2, "height" => 3,
+    "openings" => [{ "offset" => 1, "width" => 0.9, "height" => 2.1 }] },
+  { "op" => "slab", "name" => "S1", "rect" => [0, 0, 5, 4], "thickness" => 0.2 }
+])
+wall_id = made["results"][1]["id"]
+slab_id = made["results"][2]["id"]
+Ifcnext::Editor.open(src) do |e|
+  check e.description["kind"] == "editor", "editor kind #{e.description}"
+  e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", true)
+  e.set_attribute(slab_id, "Name", "Floor")
+  del = e.delete(wall_id)
+  check del["deleted"].size == 3, "delete #{del}"
+  e.wall([0, 4], [5, 4], thickness: 0.2, height: 3, storey: "L1", name: "W2")
+  check e.get(wall_id) == [nil], "deleted get"
+  e.save(dst)
+  begin
+    e.save(dst)
+    check false, "save over an existing file accepted"
+  rescue Ifcnext::Error => x
+    check x.code == "exists", "save exists #{x.code}"
+  end
+end
+Ifcnext.open(dst) do |m|
+  check m.count(types: %w[IfcDoor IfcOpeningElement]).zero?, "edited: door gone"
+  check m.count(types: ["IfcSlab"], where: ["name=Floor", "Pset_SlabCommon.IsExternal=true"]) == 1, "edited: slab"
+  check m.count(types: ["IfcWall"], where: ["name=W2"]) == 1, "edited: new wall"
+end
+r = Ifcnext.edit(dst, [{ "op" => "set_attribute", "id" => slab_id, "attribute" => "Name", "value" => "Deck" }])
+check r.key?("saved"), "edit #{r}"
+FileUtils.rm_f([src, dst])
+puts "PASS ruby editor: edit round trip ok"

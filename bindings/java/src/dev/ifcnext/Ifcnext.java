@@ -15,6 +15,17 @@
 //
 // or in one call: Ifcnext.create("flat.ifc", List.of(Map.of("op", "storey", "name", "L1"), ...), null).
 //
+// Editing (Ifcnext.Editor; nothing is written until save, which defaults to in place):
+//
+//   try (var e = new Ifcnext.Editor("flat.ifc")) {
+//       e.setProperty(slabId, "Pset_SlabCommon", "IsExternal", true);
+//       e.setAttribute(slabId, "Name", "Floor");
+//       e.delete(wallId);
+//       e.save("flat-edited.ifc");
+//   }
+//
+// or in one call: Ifcnext.edit("flat.ifc", List.of(Map.of("op", "set_property", ...)), null, false).
+//
 // Run with --enable-native-access=ALL-UNNAMED. Library: IFCNEXT_LIB, or ifcnext on
 // java.library.path / the loader path. JSON is returned as String so you can use any
 // JSON library (Jackson, Gson, org.json, ...). Every feature is a JSON op:
@@ -438,28 +449,17 @@ public final class Ifcnext {
     }
 
     /**
-     * Creates an IFC file ({"op":"writer.new"}). Every method writes at once; {@link #finish()}
-     * (or close(), e.g. leaving try-with-resources) completes the file.
+     * The building operations shared by {@link Writer} and {@link Editor}.
      *
-     * <p>Lengths are in {@code units}; heights (base, elevation, sill, z of beam/box) are relative
-     * to the storey; building operations use the last storey unless the field "storey" names
-     * another. {@code fields} are extra request fields (name, material, type, color, psets,
+     * <p>Lengths are in the file's units; heights (base, elevation, sill, z of beam/box) are
+     * relative to the storey; building operations use the last storey unless the field "storey"
+     * names another. {@code fields} are extra request fields (name, material, type, color, psets,
      * quantities, key, ...; see docs/ABI.md "Writer"); null values are dropped. Methods with an
      * id reply return the id; element-like operations return the JSON reply ({id, guid, openings?}).
      */
-    public static final class Writer extends Handle {
-        private String summary;
-
-        public Writer(String path, String schema, String units, Map<String, ?> options) {
-            super(request("writer.new", fields(options, "path", path, "schema", schema, "units", units)));
-        }
-
-        public Writer(String path, String units) {
-            this(path, "IFC4", units, null);
-        }
-
-        public Writer(String path) {
-            this(path, "IFC4", "m", null);
+    public abstract static class Building extends Handle {
+        protected Building(String request) {
+            super(request);
         }
 
         /** Any writer operation; returns the JSON reply. */
@@ -573,6 +573,27 @@ public final class Ifcnext {
             return box(ifcClass, min, max, null);
         }
 
+    }
+
+    /**
+     * Creates an IFC file ({"op":"writer.new"}). Every method writes at once; {@link #finish()}
+     * (or close(), e.g. leaving try-with-resources) completes the file.
+     */
+    public static final class Writer extends Building {
+        private String summary;
+
+        public Writer(String path, String schema, String units, Map<String, ?> options) {
+            super(request("writer.new", fields(options, "path", path, "schema", schema, "units", units)));
+        }
+
+        public Writer(String path, String units) {
+            this(path, "IFC4", units, null);
+        }
+
+        public Writer(String path) {
+            this(path, "IFC4", "m", null);
+        }
+
         /**
          * Complete the file; returns the summary JSON {entities, elements, spaces, storeys, types,
          * materials, items, triangles, psets, openings, warnings}. Cached: later calls return it again.
@@ -618,6 +639,108 @@ public final class Ifcnext {
 
     public static String create(String path, List<?> ops) {
         return create(path, ops, null);
+    }
+
+    /**
+     * Edits an existing IFC file ({"op":"editor.open"}): change attributes, properties and
+     * quantities, delete elements, add new ones with the building operations (storey-local
+     * coordinates, in the file's units). Nothing is written until {@link #save}. Elements are
+     * entity ids ({@code Long}) or GlobalIds ({@code String}); a null value clears an attribute or
+     * removes a property. Replies are JSON text.
+     */
+    public static final class Editor extends Building {
+        public Editor(String path) {
+            super(request("editor.open", fields(null, "path", path)));
+        }
+
+        /** One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index). */
+        public String setAttribute(long id, String attribute, Object value) {
+            Map<String, Object> a = new LinkedHashMap<>();
+            a.put(attribute, value);
+            return setAttributes(id, a);
+        }
+
+        public String setAttributes(long id, Map<String, ?> attributes) {
+            return call("set_attribute", fields(null, "id", id, "attributes", attributes));
+        }
+
+        /** One property of {@code element} in {@code pset} (the set is created when missing). */
+        public String setProperty(Object element, String pset, String name, Object value) {
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put(name, value);
+            return setProperties(element, pset, p);
+        }
+
+        public String setProperties(Object element, String pset, Map<String, ?> properties) {
+            return call("set_property", fields(null, "element", element, "pset", pset, "properties", properties));
+        }
+
+        /** One quantity; {@code kind} (length, area, volume, count, weight, time) may be null to infer it from the name. */
+        public String setQuantity(Object element, String qto, String name, double value, String kind) {
+            return call("set_quantity", fields(null, "element", element, "qto", qto, "name", name, "value", value, "kind", kind));
+        }
+
+        public String setQuantity(Object element, String qto, String name, double value) {
+            return setQuantity(element, qto, name, value, null);
+        }
+
+        /** {@code quantities}: {name: number or {"type", "value"}}. */
+        public String setQuantities(Object element, String qto, Map<String, ?> quantities) {
+            return call("set_quantity", fields(null, "element", element, "qto", qto, "quantities", quantities));
+        }
+
+        /**
+         * Delete elements (ids or GlobalIds) with what only they use (openings, fillings, placements,
+         * geometry, relationships); returns {"deleted":[ids],"relationships","property_sets","updated"}.
+         */
+        public String delete(Object... ids) {
+            return call("delete_element", fields(null, "ids", List.of(ids)));
+        }
+
+        /** The current (edited) records as a JSON array; deleted ids are null. */
+        public String get(long... ids) {
+            return call("get", fields(null, "ids", ids));
+        }
+
+        /** {"path","schema","entities","changed","added","deleted","next_id"}. */
+        public String status() {
+            return call("status", null);
+        }
+
+        /**
+         * Write the edits to {@code path} (null: the opened file, replaced atomically). An existing
+         * path is an "exists" error unless {@code overwrite}.
+         */
+        public String save(String path, boolean overwrite) {
+            return call("save", fields(null, "path", path, "overwrite", overwrite ? Boolean.TRUE : null));
+        }
+
+        public String save(String path) {
+            return save(path, false);
+        }
+
+        public String save() {
+            return save(null, false);
+        }
+    }
+
+    public static Editor editor(String path) {
+        return new Editor(path);
+    }
+
+    /**
+     * Edit an IFC file in one call: the operations ({"op":"set_property",...} or any building
+     * operation) run in order and are saved to {@code output} (null: in place) only when every
+     * one succeeded; otherwise throws IfcException ("ops[i] (op): ..."). Returns {"path","saved","results"}.
+     */
+    public static String edit(String path, List<?> ops, String output, boolean overwrite) {
+        Map<String, Object> f = fields(null, "path", path, "output", output, "overwrite", overwrite ? Boolean.TRUE : null);
+        f.put("ops", ops);
+        return call(request("edit", f));
+    }
+
+    public static String edit(String path, List<?> ops) {
+        return edit(path, ops, null, false);
     }
 
     /** A stateless operation, e.g. call("{\"op\":\"version\"}"). */

@@ -77,6 +77,50 @@ int main(int argc, char** argv) {
                   std::string("bad create ") + e.what());
         }
         std::printf("PASS cpp writer: 4 elements, 2 openings\n");
+
+        // editor: write -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
+        const std::string src = "ifcnext_smoke_edit_cpp.ifc", dst = "ifcnext_smoke_edited_cpp.ifc";
+        std::remove(src.c_str());
+        std::remove(dst.c_str());
+        int64_t wall_id, slab_id;
+        {
+            ifcnext::Writer w(src);
+            w.storey("L1");
+            wall_id = ifcnext::detail::integer(w.wall({0, 0}, {5, 0}, 0.2, 3, R"({"name":"W1","openings":[{"offset":1,"width":0.9,"height":2.1}]})"), "id");
+            slab_id = ifcnext::detail::integer(w.slab(0.2, R"({"name":"S1","rect":[0,0,5,4]})"), "id");
+        }
+        {
+            ifcnext::Editor e(src);
+            CHECK(e.description().find("\"kind\":\"editor\"") != std::string::npos, "editor kind " + e.description());
+            e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", "true");
+            e.set_attribute(slab_id, "Name", R"("Floor")");
+            auto del = e.delete_elements({wall_id});
+            CHECK(del.find("\"deleted\"") != std::string::npos, "delete " + del);
+            e.wall({0, 4}, {5, 4}, 0.2, 3, R"({"storey":"L1","name":"W2"})");
+            CHECK(e.get({wall_id}).find("null") != std::string::npos, "deleted get");
+            e.save(dst);
+            try {
+                e.save(dst);
+                CHECK(false, "save over an existing file accepted");
+            } catch (const ifcnext::Error& err) {
+                CHECK(err.code() == "exists", "save exists " + err.code());
+            }
+        }
+        {
+            ifcnext::Model r(dst);
+            CHECK(r.count(R"(["IfcDoor","IfcOpeningElement"])") == 0, "edited: door gone");
+            CHECK(r.count(R"(["IfcSlab"])", R"(["name=Floor","Pset_SlabCommon.IsExternal=true"])") == 1, "edited: slab");
+            CHECK(r.count(R"(["IfcWall"])", R"(["name=W2"])") == 1, "edited: new wall");
+        }
+        auto edited = ifcnext::edit(dst, R"([{"op":"set_attribute","id":)" + std::to_string(slab_id) + R"(,"attribute":"Name","value":"Deck"}])");
+        CHECK(edited.find("\"saved\"") != std::string::npos, "static edit " + edited);
+        {
+            ifcnext::Model r(dst);
+            CHECK(r.count(R"(["IfcSlab"])", R"(["name=Deck"])") == 1, "static edit reread");
+        }
+        std::remove(src.c_str());
+        std::remove(dst.c_str());
+        std::printf("PASS cpp editor: edit round trip ok\n");
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL exception: " << e.what() << "\n";

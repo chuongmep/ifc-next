@@ -1,0 +1,13 @@
+[package]
+name = "ifcnext-edit"
+description = "Edit existing IFC files: a copy-on-write overlay on the memory-mapped original (attributes, properties, quantities, deletes, new elements)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ifcnext = { path = "../ifcnext" }
+ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
+memchr = "2"
+rayon = "1"
+serde_json = "1"

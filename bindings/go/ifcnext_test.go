@@ -124,3 +124,78 @@ func TestWriter(t *testing.T) {
 	}
 	t.Logf("PASS go writer: %v elements, %v openings", summary["elements"], summary["openings"])
 }
+
+func TestEditor(t *testing.T) {
+	if os.Getenv("IFCNEXT_FIXTURE") == "" {
+		t.Skip("IFCNEXT_FIXTURE not set")
+	}
+	src := filepath.Join(os.TempDir(), "ifcnext_smoke_edit_go.ifc")
+	dst := filepath.Join(os.TempDir(), "ifcnext_smoke_edited_go.ifc")
+	os.Remove(dst)
+	made, err := Create(src, []map[string]any{
+		{"op": "storey", "name": "L1"},
+		{"op": "wall", "name": "W1", "start": []float64{0, 0}, "end": []float64{5, 0}, "thickness": 0.2, "height": 3,
+			"openings": []map[string]any{{"offset": 1, "width": 0.9, "height": 2.1}}},
+		{"op": "slab", "name": "S1", "rect": []float64{0, 0, 5, 4}, "thickness": 0.2},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := made["results"].([]any)
+	wallID := int64(results[1].(map[string]any)["id"].(float64))
+	slabID := int64(results[2].(map[string]any)["id"].(float64))
+
+	e, err := OpenEditor(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.SetProperty(slabID, "Pset_SlabCommon", "IsExternal", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.SetAttribute(slabID, "Name", "Floor"); err != nil {
+		t.Fatal(err)
+	}
+	del, err := e.Delete(wallID)
+	if err != nil || len(del["deleted"].([]any)) != 3 {
+		t.Fatalf("delete: %v %v", del, err)
+	}
+	if _, err := e.Wall([]float64{0, 4}, []float64{5, 4}, 0.2, 3, map[string]any{"storey": "L1", "name": "W2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Save(dst, false); err != nil {
+		t.Fatal(err)
+	}
+	var ee *Error
+	if _, err := e.Save(dst, false); !errors.As(err, &ee) || ee.Code != "exists" {
+		t.Fatalf("save exists: %v", err)
+	}
+	e.Close()
+
+	m, err := Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		types, where []string
+		want         int64
+	}{
+		{[]string{"IfcDoor", "IfcOpeningElement"}, nil, 0},
+		{[]string{"IfcSlab"}, []string{"name=Floor", "Pset_SlabCommon.IsExternal=true"}, 1},
+		{[]string{"IfcWall"}, []string{"name=W2"}, 1},
+	} {
+		if n, err := m.Count(c.types, c.where); err != nil || n != c.want {
+			t.Fatalf("edited %v %v: %d %v", c.types, c.where, n, err)
+		}
+	}
+	m.Close()
+
+	if _, err := Edit(dst, []map[string]any{{"op": "set_attribute", "id": slabID, "attribute": "Name", "value": "Deck"}}, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Edit(dst, []map[string]any{{"op": "delete_element", "id": 999999}}, "", false); !errors.As(err, &ee) || !strings.Contains(ee.Message, "ops[0] (delete_element)") {
+		t.Fatalf("edit bad: %v", err)
+	}
+	os.Remove(src)
+	os.Remove(dst)
+	t.Log("PASS go editor: edit round trip ok")
+}

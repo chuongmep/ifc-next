@@ -221,7 +221,7 @@ fn is_kw(c: u8) -> bool {
 }
 
 /// Parse a parenthesised argument list such as `('a',#1,(1.,2.),$)`.
-pub(crate) fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
+pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
     let mut p = Parser { s, i: 0 };
     match p.value() {
         Ok(Value::List(v)) => Ok(v),
@@ -416,7 +416,7 @@ fn skip_ws(buf: &[u8], mut i: usize, end: usize) -> usize {
 /// Position of the `;` closing the statement that starts at `i`, honouring
 /// quoted strings (with `''` escapes) and comments.
 #[inline]
-fn stmt_end(buf: &[u8], mut i: usize, end: usize) -> Option<usize> {
+pub(crate) fn stmt_end(buf: &[u8], mut i: usize, end: usize) -> Option<usize> {
     loop {
         let p = i + memchr3(b'\'', b';', b'/', &buf[i..end])?;
         match buf[p] {

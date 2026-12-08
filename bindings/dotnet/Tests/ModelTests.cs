@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Ifcnext;
 using Xunit;
 
@@ -167,6 +169,42 @@ public class WriterTests
         var e = Assert.Throws<IfcException>(() => Ifc.Create(Tmp("bad.ifc"), new object[] { new { op = "wall", start = new[] { 0, 0 } } }));
         Assert.Contains("ops[0] (wall)", e.Detail);
         Assert.False(File.Exists(Tmp("bad.ifc")));
+    }
+
+    [Fact]
+    public void EditRoundTrip()
+    {
+        string src = Tmp("src.ifc"), output = Tmp("edited.ifc");
+        if (File.Exists(output)) File.Delete(output);
+        var r = Ifc.Create(src, new object[] {
+            new { op = "storey", name = "L1" },
+            new { op = "wall", name = "W1", start = new[] { 0, 0 }, end = new[] { 5, 0 }, thickness = 0.2, height = 3, openings = new[] { new { offset = 1, width = 0.9, height = 2.1 } } },
+            new { op = "slab", name = "S1", rect = new[] { 0, 0, 5, 4 }, thickness = 0.2 } }, new { overwrite = true });
+        long wall = r.GetProperty("results")[1].GetProperty("id").GetInt64(), slab = r.GetProperty("results")[2].GetProperty("id").GetInt64();
+        long w2;
+        using (var e = Editor.Open(src))
+        {
+            Assert.Equal("editor", e.Description.GetProperty("kind").GetString());
+            e.SetAttributes(slab, new Dictionary<string, object?> { ["Name"] = "Floor", ["Tag"] = "S-01" });
+            e.SetProperty(slab, "Pset_SlabCommon", "IsExternal", true);
+            e.SetQuantity(slab, "Qto_Custom", "Things", 7, "count");
+            Assert.Equal(3, e.Delete(wall).GetProperty("deleted").GetArrayLength());
+            w2 = e.Wall([0, 4], [5, 4], 0.2, 3, new { storey = "L1", name = "W2" }).GetProperty("id").GetInt64();
+            Assert.Equal(JsonValueKind.Null, e.Get(wall)[0].ValueKind);
+            Assert.Equal("not_found", Assert.Throws<IfcException>(() => e.Delete(wall)).Code);
+            e.Save(output);
+            Assert.Equal("exists", Assert.Throws<IfcException>(() => e.Save(output)).Code);
+        }
+        using (var m = Model.Open(output))
+        {
+            Assert.Equal(0, m.Count(new[] { "IfcDoor", "IfcOpeningElement" }));
+            Assert.Equal(1, m.Count(new[] { "IfcSlab" }, new[] { "Pset_SlabCommon.IsExternal=true", "name=Floor" }));
+            Assert.Equal("IFCWALL", m.Get(w2)[0].GetProperty("type").GetString());
+        }
+        var one = Ifc.Edit(output, new object[] { new { op = "set_attribute", id = slab, attribute = "Description", value = "x" } });
+        Assert.Equal(1, one.GetProperty("saved").GetProperty("changed").GetInt32());
+        var err = Assert.Throws<IfcException>(() => Ifc.Edit(output, new object[] { new { op = "delete_element", id = 999999 } }));
+        Assert.Contains("ops[0] (delete_element)", err.Detail);
     }
 
     [Fact]

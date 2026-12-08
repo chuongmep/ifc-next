@@ -26,4 +26,28 @@ using (var m = Model.Open(file))
 }
 try { Model.Open(file + ".missing"); Check(false, "missing file opened"); }
 catch (IfcException e) { Check(e.Code is "io" or "ifc", "open error " + e.Code); }
-Console.WriteLine($"PASS dotnet: {entities} entities, elements=[{string.Join(",", ids)}]");
+// edit round trip: create -> Editor (property, rename, delete, add wall) -> save -> reopen
+{
+    var dir = System.IO.Directory.CreateTempSubdirectory("ifcnext_smoke_").FullName;
+    string src = System.IO.Path.Combine(dir, "src.ifc"), output = System.IO.Path.Combine(dir, "out.ifc");
+    var r = Ifc.Create(src, new object[] {
+        new { op = "storey", name = "L1" },
+        new { op = "wall", name = "W1", start = new[] { 0, 0 }, end = new[] { 5, 0 }, thickness = 0.2, height = 3, openings = new[] { new { offset = 1, width = 0.9, height = 2.1 } } },
+        new { op = "slab", name = "S1", rect = new[] { 0, 0, 5, 4 }, thickness = 0.2 } });
+    long wallId = r.GetProperty("results")[1].GetProperty("id").GetInt64(), slab = r.GetProperty("results")[2].GetProperty("id").GetInt64();
+    using (var e = Editor.Open(src))
+    {
+        e.SetProperty(slab, "Pset_SlabCommon", "IsExternal", true);
+        e.SetAttribute(slab, "Name", "Floor");
+        Check(e.Delete(wallId).GetProperty("deleted").GetArrayLength() == 3, "delete wall+opening+door");
+        e.Wall([0, 4], [5, 4], 0.2, 3, new { storey = "L1", name = "W2" });
+        e.Save(output);
+    }
+    using var em = Model.Open(output);
+    Check(em.Count(new[] { "IfcDoor" }) == 0, "door deleted");
+    var walls = em.Elements(new[] { "IfcWall" }, select: new[] { "name" }).Select(w => w.GetProperty("name").GetString()).ToArray();
+    Check(walls.SequenceEqual(new[] { "W2" }), "walls");
+    Check(em.Get(slab)[0].GetProperty("args")[2].GetString() == "Floor", "renamed");
+    Check(em.Count(new[] { "IfcSlab" }, new[] { "Pset_SlabCommon.IsExternal=true" }) == 1, "property");
+}
+Console.WriteLine($"PASS dotnet: edit ok, {entities} entities, elements=[{string.Join(",", ids)}]");

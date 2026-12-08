@@ -28,6 +28,21 @@ The two STL files are byte-identical (same SHA-256). The old engine needs about
 engine needs about 12 bytes per entity of index while scanning, and almost
 nothing once the index is saved.
 
+## Editing a 1 GB file
+
+`ifcnext edit` on the same kind of file (370 000 cells, 16.3 M entities,
+1.09 GB): rename a wall, add a property set to another and delete a third
+(with its openings), saved to a new file.
+
+| Step | Time / private |
+|---|---|
+| `edit` (3 operations, save to a new path) | 2.36 s / 312 MB |
+| `validate` of the result | 1.20 s / 312 MB |
+
+Private memory is the same index the read-only commands build. Unchanged
+entities are streamed from the memory-mapped original, so the edits
+themselves cost almost nothing, and the file is never held in memory.
+
 ## New engine by file size
 
 | Step | 1.0 GB (16.3 M entities) | 10.4 GB (163 M entities) | 35.8 GB (550 M entities) |

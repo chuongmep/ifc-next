@@ -149,23 +149,8 @@ class Model extends Handle {
   entities(type) { return this.stream("entities", { type }); }
 }
 
-/**
- * Create an IFC file ({"op":"writer.new"}). Every method writes at once;
- * finish() (or close()) completes the file. Lengths are in `units`; heights
- * (base, elevation, sill, z of beam/box) are relative to the storey; building
- * operations use the last storey unless `storey` names another. `opts` are
- * request fields: name, material, type, color, psets, quantities, key, ...
- *
- *   const w = new Writer("flat.ifc", { units: "mm" });
- *   w.storey("Level 1", 0);
- *   w.wall([0, 0], [6000, 0], 200, 3000, { openings: [{ offset: 1000, width: 900, height: 2100 }] });
- *   w.close();
- */
-class Writer extends Handle {
-  constructor(file, { schema = "IFC4", units = "m", ...options } = {}) {
-    super(request("writer.new", { path: String(file), schema, units, ...options }));
-    this.summary = null;
-  }
+/** Building operations shared by Writer and Editor (storey, wall, slab, ...). */
+class Building extends Handle {
   storey(name, elevation = 0, opts = {}) { return this.call("storey", { name, elevation, ...opts }).id; }
   material(name, color, opts = {}) { return this.call("material", { name, color, ...opts }).id; }
   type(ifcClass, name, opts = {}) { return this.call("type", { class: ifcClass, name, ...opts }).id; }
@@ -186,6 +171,25 @@ class Writer extends Handle {
   column(at, height, opts = {}) { return this.call("column", { at, height, ...opts }); }
   beam(start, end, width, height, opts = {}) { return this.call("beam", { start, end, width, height, ...opts }); }
   box(ifcClass, min, max, opts = {}) { return this.call("box", { class: ifcClass, min, max, ...opts }); }
+}
+
+/**
+ * Create an IFC file ({"op":"writer.new"}). Every method writes at once;
+ * finish() (or close()) completes the file. Lengths are in `units`; heights
+ * (base, elevation, sill, z of beam/box) are relative to the storey; building
+ * operations use the last storey unless `storey` names another. `opts` are
+ * request fields: name, material, type, color, psets, quantities, key, ...
+ *
+ *   const w = new Writer("flat.ifc", { units: "mm" });
+ *   w.storey("Level 1", 0);
+ *   w.wall([0, 0], [6000, 0], 200, 3000, { openings: [{ offset: 1000, width: 900, height: 2100 }] });
+ *   w.close();
+ */
+class Writer extends Building {
+  constructor(file, { schema = "IFC4", units = "m", ...options } = {}) {
+    super(request("writer.new", { path: String(file), schema, units, ...options }));
+    this.summary = null;
+  }
   /** Complete the file; returns the summary (counts and warnings). */
   finish() {
     if (this.summary === null) this.summary = this.call("finish");
@@ -195,6 +199,43 @@ class Writer extends Handle {
     if (this._h && this.summary === null) { try { this.finish(); } catch { /* closing still completes the file */ } }
     super.close();
   }
+}
+
+/**
+ * Edit an existing IFC file ({"op":"editor.open"}). Edits stay in an overlay on the
+ * memory-mapped original until save(); untouched entities are copied byte for byte.
+ * Elements are ids or GlobalIds; building operations (wall, slab, ...) add to the
+ * file's storeys, in storey-local coordinates. close() without save() discards edits.
+ *
+ *   const e = new Editor("model.ifc");
+ *   e.setProperty(wallId, "Pset_WallCommon", "FireRating", "REI60");
+ *   e.delete([doorId]);
+ *   e.save("edited.ifc");   // or e.save() to replace model.ifc atomically
+ *   e.close();
+ */
+class Editor extends Building {
+  constructor(file) { super(request("editor.open", { path: String(file) })); }
+  /** `attribute`: Name, Description, ObjectType, Tag, LongName, PredefinedType, ... or an index. */
+  setAttribute(id, attribute, value) { return this.call("set_attribute", { id, attribute, value }); }
+  setAttributes(id, attributes) { return this.call("set_attribute", { id, attributes }); }
+  /** Change or add a property (the set is created when missing); null removes it. */
+  setProperty(element, pset, name, value) { return this.call("set_property", { element, pset, name, value }); }
+  setProperties(element, pset, properties) { return this.call("set_property", { element, pset, properties }); }
+  setQuantity(element, qto, name, value, kind) { return this.call("set_quantity", { element, qto, name, value, kind }); }
+  setQuantities(element, qto, quantities) { return this.call("set_quantity", { element, qto, quantities }); }
+  /** Delete elements with their openings, fillings and parts. */
+  delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }
+  get(ids) { return this.call("get", { ids: Array.from(ids) }); }
+  status() { return this.call("status"); }
+  /** Write to `file`, or atomically over the opened file when omitted. */
+  save(file, { overwrite = false } = {}) {
+    return file === undefined || file === null ? this.call("save") : this.call("save", { path: String(file), overwrite });
+  }
+}
+
+/** Edit a file in one call: open, run `ops`, save to options.output (default: in place). */
+function edit(file, ops, { output, overwrite = false } = {}) {
+  return call("edit", { path: String(file), ops, output: output === undefined ? undefined : String(output), overwrite });
 }
 
 /** Write a whole IFC file in one call: options plus a list of operations ({ op: "wall", ... }). */
@@ -213,7 +254,7 @@ function call(op, args, data) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, call, create,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit,
   open: (file) => new Model(file),
   version: () => call("version"),
 };

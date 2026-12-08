@@ -176,6 +176,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ifcnext-edit"
+version = "0.1.0"
+dependencies = [
+ "ifcnext",
+ "ifcnext-write",
+ "memchr",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "ifcnext-ffi"
 version = "0.1.0"
 dependencies = [
@@ -190,6 +201,7 @@ name = "ifcnext-ops"
 version = "0.1.0"
 dependencies = [
  "ifcnext",
+ "ifcnext-edit",
  "ifcnext-write",
  "serde_json",
 ]

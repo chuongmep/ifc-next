@@ -18,6 +18,18 @@
 //
 // or in one call: ifcnext.Create("flat.ifc", []map[string]any{{"op": "storey", "name": "L1"}, ...}, nil).
 //
+// Editing a file (nothing is written until Save; no path = in place, atomically):
+//
+//	e, err := ifcnext.OpenEditor("flat.ifc")
+//	defer e.Close()
+//	e.SetProperty(slabID, "Pset_SlabCommon", "IsExternal", true)
+//	e.SetAttribute(slabID, "Name", "Floor")
+//	e.Delete(wallID)
+//	e.Wall([]float64{0, 4}, []float64{5, 4}, 0.2, 3, map[string]any{"storey": "L1"})
+//	saved, err := e.Save("flat-edited.ifc", false)
+//
+// or in one call: ifcnext.Edit("flat.ifc", []map[string]any{{"op": "set_property", ...}}, "", false).
+//
 // Build: CGO_LDFLAGS="-L<dir with the library> -lifcnext" go build
 // (on Windows cgo needs MinGW gcc; it can link ifcnext.dll directly).
 // Every feature is a JSON op: h.Call(op, args) / h.Stream(op, args).
@@ -307,14 +319,19 @@ func Call(op string, args map[string]any, out any) error {
 	return h.Call(op, args, out)
 }
 
-// Writer creates an IFC file ({"op":"writer.new"}). Every method writes at once;
-// Finish (or Close) completes the file. Lengths are in the writer's units;
-// heights (base, elevation, sill, z of beam/box) are relative to the storey.
-// The fields argument of each method holds extra request fields (name, material,
-// type, color, psets, quantities, storey, key, ...; see docs/ABI.md) and is
-// merged on top of the fixed arguments; it may be nil.
-type Writer struct {
+// Building holds the building operations shared by Writer and Editor. Lengths
+// are in the file's units; heights (base, elevation, sill, z of beam/box) are
+// relative to the storey. The extra argument of each method holds extra request
+// fields (name, material, type, color, psets, quantities, storey, key, ...; see
+// docs/ABI.md) and is merged on top of the fixed arguments; it may be nil.
+type Building struct {
 	*Handle
+}
+
+// Writer creates an IFC file ({"op":"writer.new"}). Every method writes at once;
+// Finish (or Close) completes the file.
+type Writer struct {
+	Building
 	summary map[string]any
 }
 
@@ -330,7 +347,7 @@ func NewWriter(path string, opts map[string]any) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Writer{Handle: h}, nil
+	return &Writer{Building: Building{h}}, nil
 }
 
 // fields merges fixed arguments (nil values dropped) with extra fields.
@@ -377,7 +394,7 @@ func replyID(r map[string]any, err error, key string) (int64, error) {
 
 // Call runs any writer operation with the given request fields and returns
 // the decoded JSON reply (numbers are float64). It shadows Handle.Call.
-func (w *Writer) Call(op string, req map[string]any) (map[string]any, error) {
+func (w *Building) Call(op string, req map[string]any) (map[string]any, error) {
 	js, _, err := w.Handle.CallRaw(op, req, nil)
 	if err != nil {
 		return nil, err
@@ -386,19 +403,19 @@ func (w *Writer) Call(op string, req map[string]any) (map[string]any, error) {
 }
 
 // Storey adds a building storey; returns its id.
-func (w *Writer) Storey(name string, elevation float64, extra map[string]any) (int64, error) {
+func (w *Building) Storey(name string, elevation float64, extra map[string]any) (int64, error) {
 	r, err := w.Call("storey", fields(map[string]any{"name": name, "elevation": elevation}, extra))
 	return replyID(r, err, "id")
 }
 
 // Material adds a material (color may be nil, a name/hex string or [r,g,b]); returns its id.
-func (w *Writer) Material(name string, color any, extra map[string]any) (int64, error) {
+func (w *Building) Material(name string, color any, extra map[string]any) (int64, error) {
 	r, err := w.Call("material", fields(map[string]any{"name": name, "color": color}, extra))
 	return replyID(r, err, "id")
 }
 
 // Type adds an element type (name may be empty); returns its id.
-func (w *Writer) Type(ifcClass, name string, extra map[string]any) (int64, error) {
+func (w *Building) Type(ifcClass, name string, extra map[string]any) (int64, error) {
 	fixed := map[string]any{"class": ifcClass}
 	if name != "" {
 		fixed["name"] = name
@@ -409,31 +426,31 @@ func (w *Writer) Type(ifcClass, name string, extra map[string]any) (int64, error
 
 // Mesh adds a triangle mesh (flat x,y,z positions, 0-based triangle indices;
 // color may be nil); returns the geometry item.
-func (w *Writer) Mesh(positions []float64, indices []uint32, color any) (int64, error) {
+func (w *Building) Mesh(positions []float64, indices []uint32, color any) (int64, error) {
 	r, err := w.Call("mesh", fields(map[string]any{"positions": positions, "indices": indices, "color": color}, nil))
 	return replyID(r, err, "item")
 }
 
 // Extrusion adds an extruded profile (extra: position, direction, color); returns the geometry item.
-func (w *Writer) Extrusion(profile map[string]any, depth float64, extra map[string]any) (int64, error) {
+func (w *Building) Extrusion(profile map[string]any, depth float64, extra map[string]any) (int64, error) {
 	r, err := w.Call("extrusion", fields(map[string]any{"profile": profile, "depth": depth}, extra))
 	return replyID(r, err, "item")
 }
 
 // Element adds any element in world coordinates (items, extrusions, meshes,
 // placement, openings, ...): {id, guid, openings?}.
-func (w *Writer) Element(ifcClass string, extra map[string]any) (map[string]any, error) {
+func (w *Building) Element(ifcClass string, extra map[string]any) (map[string]any, error) {
 	return w.Call("element", fields(map[string]any{"class": ifcClass}, extra))
 }
 
 // Opening cuts an opening into host; extra["fill"] is an element id or request: {id, fill?}.
-func (w *Writer) Opening(host int64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Opening(host int64, extra map[string]any) (map[string]any, error) {
 	return w.Call("opening", fields(map[string]any{"host": host}, extra))
 }
 
 // Pset attaches a property set (or quantities) to element (an id or a list of
 // ids); returns its id, 0 when nothing was written.
-func (w *Writer) Pset(element any, name string, properties, quantities map[string]any) (int64, error) {
+func (w *Building) Pset(element any, name string, properties, quantities map[string]any) (int64, error) {
 	fixed := map[string]any{"element": element, "name": name}
 	if properties != nil {
 		fixed["properties"] = properties
@@ -447,33 +464,33 @@ func (w *Writer) Pset(element any, name string, properties, quantities map[strin
 
 // Wall adds a straight wall from start to end ([x, y]);
 // extra["openings"] = []map[string]any{{offset, width, height, sill?, kind?, name?, fill?}}.
-func (w *Writer) Wall(start, end []float64, thickness, height float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Wall(start, end []float64, thickness, height float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("wall", fields(map[string]any{"start": start, "end": end, "thickness": thickness, "height": height}, extra))
 }
 
 // Slab adds a slab from extra["rect"] = [x0,y0,x1,y1] or extra["outline"] = [[x,y],...];
 // extra["class"] = "IfcRoof", ... changes the class.
-func (w *Writer) Slab(thickness float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Slab(thickness float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("slab", fields(map[string]any{"thickness": thickness}, extra))
 }
 
 // Space adds a space from extra["rect"] or extra["outline"].
-func (w *Writer) Space(height float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Space(height float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("space", fields(map[string]any{"height": height}, extra))
 }
 
 // Column adds a column at [x, y]; extra: width/depth (rectangle) or diameter, rotation (degrees).
-func (w *Writer) Column(at []float64, height float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Column(at []float64, height float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("column", fields(map[string]any{"at": at, "height": height}, extra))
 }
 
 // Beam adds a beam from start to end ([x, y, z]); extra: justify, ...
-func (w *Writer) Beam(start, end []float64, width, height float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Beam(start, end []float64, width, height float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("beam", fields(map[string]any{"start": start, "end": end, "width": width, "height": height}, extra))
 }
 
 // Box adds a box-shaped element (furniture, equipment, ...) from its min and max corners ([x, y, z]).
-func (w *Writer) Box(ifcClass string, min, max []float64, extra map[string]any) (map[string]any, error) {
+func (w *Building) Box(ifcClass string, min, max []float64, extra map[string]any) (map[string]any, error) {
 	return w.Call("box", fields(map[string]any{"class": ifcClass, "min": min, "max": max}, extra))
 }
 
@@ -504,6 +521,91 @@ func (w *Writer) Close() error {
 	return err
 }
 
+// Editor edits an existing IFC file ({"op":"editor.open"}): change attributes,
+// properties and quantities, delete elements, add new ones with the Building
+// methods (storey-local coordinates, in the file's units). Nothing is written
+// until Save. Elements are entity ids (int64) or GlobalIds (string). A nil
+// value clears an attribute or removes a property.
+type Editor struct {
+	Building
+}
+
+// OpenEditor opens path for editing.
+func OpenEditor(path string) (*Editor, error) {
+	h, err := newHandle("editor.open", map[string]any{"path": path})
+	if err != nil {
+		return nil, err
+	}
+	return &Editor{Building{h}}, nil
+}
+
+// SetAttribute sets one attribute (Name, Description, ObjectType, Tag,
+// PredefinedType, ... or a 0-based index) of the entity id.
+func (e *Editor) SetAttribute(id int64, attribute string, value any) (map[string]any, error) {
+	return e.Call("set_attribute", map[string]any{"id": id, "attribute": attribute, "value": value})
+}
+
+// SetAttributes sets several attributes of the entity id.
+func (e *Editor) SetAttributes(id int64, attributes map[string]any) (map[string]any, error) {
+	return e.Call("set_attribute", map[string]any{"id": id, "attributes": attributes})
+}
+
+// SetProperty sets one property of element in pset (created when missing).
+func (e *Editor) SetProperty(element any, pset, name string, value any) (map[string]any, error) {
+	return e.Call("set_property", map[string]any{"element": element, "pset": pset, "name": name, "value": value})
+}
+
+// SetProperties sets several properties of element in pset.
+func (e *Editor) SetProperties(element any, pset string, properties map[string]any) (map[string]any, error) {
+	return e.Call("set_property", map[string]any{"element": element, "pset": pset, "properties": properties})
+}
+
+// SetQuantity sets one quantity of element in qto; kind ("length", "area",
+// "volume", "count", "weight", "time") may be empty to infer it from the name.
+func (e *Editor) SetQuantity(element any, qto, name string, value float64, kind string) (map[string]any, error) {
+	req := map[string]any{"element": element, "qto": qto, "name": name, "value": value}
+	if kind != "" {
+		req["kind"] = kind
+	}
+	return e.Call("set_quantity", req)
+}
+
+// SetQuantities sets several quantities: {name: number or {"type","value"}}.
+func (e *Editor) SetQuantities(element any, qto string, quantities map[string]any) (map[string]any, error) {
+	return e.Call("set_quantity", map[string]any{"element": element, "qto": qto, "quantities": quantities})
+}
+
+// Delete deletes elements (ids or GlobalIds) with what only they use
+// (openings, fillings, placements, geometry, relationships):
+// {deleted: [ids], relationships, property_sets, updated}.
+func (e *Editor) Delete(ids ...any) (map[string]any, error) {
+	return e.Call("delete_element", map[string]any{"ids": ids})
+}
+
+// Get returns the current (edited) records; deleted ids are nil.
+func (e *Editor) Get(ids ...int64) ([]*Entity, error) {
+	var out []*Entity
+	err := e.Handle.Call("get", map[string]any{"ids": ids}, &out)
+	return out, err
+}
+
+// Status reports {path, schema, entities, changed, added, deleted, next_id}.
+func (e *Editor) Status() (map[string]any, error) { return e.Call("status", nil) }
+
+// Save writes the edits to path ("" = the opened file, replaced atomically);
+// an existing path is an "exists" error unless overwrite.
+// Returns {path, bytes, entities, changed, added, deleted}.
+func (e *Editor) Save(path string, overwrite bool) (map[string]any, error) {
+	req := map[string]any{}
+	if path != "" {
+		req["path"] = path
+	}
+	if overwrite {
+		req["overwrite"] = true
+	}
+	return e.Call("save", req)
+}
+
 // Create writes a whole IFC file in one call: writer options plus a list of
 // operations ({"op": "wall", ...}). Returns {summary, results, path}; the file
 // appears only when every operation succeeded.
@@ -516,6 +618,25 @@ func Create(path string, ops []map[string]any, options map[string]any) (map[stri
 	args["ops"] = ops
 	var h *Handle
 	js, _, err := h.CallRaw("create", args, nil)
+	if err != nil {
+		return nil, err
+	}
+	return replyObject(js)
+}
+
+// Edit edits an IFC file in one call: ops ({"op": "set_property", ...}, or any
+// building operation) run in order and are saved to output ("" = in place)
+// only when every operation succeeded. Returns {path, saved, results}.
+func Edit(path string, ops []map[string]any, output string, overwrite bool) (map[string]any, error) {
+	args := map[string]any{"path": path, "ops": ops}
+	if output != "" {
+		args["output"] = output
+	}
+	if overwrite {
+		args["overwrite"] = true
+	}
+	var h *Handle
+	js, _, err := h.CallRaw("edit", args, nil)
 	if err != nil {
 		return nil, err
 	}

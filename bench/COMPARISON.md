@@ -116,7 +116,7 @@ From each project's documentation (December 2026) and, where marked, from these 
 | **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | GLB, OBJ, STL |
 | **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no (planned) |
 | **Create new IFC** | yes (full schema, `ifcopenshell.api`) | yes (`@ifc-lite/create`, 29 element types) | yes (writer: elements from meshes / extrusions, psets, quantities) |
-| **Edit an existing IFC** | yes (full) | yes (properties, attributes) | no |
+| **Edit an existing IFC** | yes (full) | yes (properties, attributes) | yes (attributes, properties, quantities, deleting elements, adding elements to existing storeys; out-of-core, untouched entities copied byte for byte) |
 | **Validation** | EXPRESS rules, where-rules | structural checks, IDS | syntax, duplicate ids, dangling references |
 | **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | no |
 | **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | `ifcnext` (info, validate, elements, props, convert, write) |
@@ -128,4 +128,4 @@ From each project's documentation (December 2026) and, where marked, from these 
 In short: **IfcOpenShell** is the most complete toolkit (editing, validation, drawings, every schema);
 **IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);
 **ifcnext** focuses on speed, very large files and reaching every language and AI agent
-through one small C ABI, and does not yet edit files, validate IDS or draw plans.
+through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, but does not validate IDS or draw plans.

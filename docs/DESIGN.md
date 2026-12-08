@@ -19,6 +19,16 @@ The technical background that used to live in the README.
   ever lands inside a multi-line string, a sequential scan takes over. The
   arguments of an entity are decoded lazily, only when it is read, into
   values that borrow the file buffer.
+* **Editing as an overlay.** An editor keeps the original mapped and records
+  replaced, added and deleted entities in a small overlay. Saving copies the
+  untouched bytes straight from the mapping, so the cost is one sequential
+  pass, and memory holds only the edits. Edits replace single arguments or list
+  items in the raw text, so the values around them keep their exact bytes. The
+  indexes that edits need (property sets of an object, GlobalIds, users of a
+  property) are built on first use, from the relationship and property entities
+  only. New elements reuse the writer in an append mode: it numbers entities
+  after the file's largest id and hands its relationships back to be merged
+  into the file's own.
 * **Parallel geometry.** Placements are resolved once, mapped representations
   are cached and instanced, and products are meshed with rayon. A panic or
   error in one product cannot stop the whole conversion.
@@ -79,7 +89,11 @@ See also the measured comparison in [bench/COMPARISON.md](../bench/COMPARISON.md
 
 The following parts of IfcOpenShell have no equivalent here:
 
-* the editing API (`ifcopenshell.api`): ifcnext writes new files, it does not modify existing ones
+* most of the editing API (`ifcopenshell.api`): ifcnext edits attributes, property
+  and quantity sets, deletes elements (with their openings, fillings and parts) and
+  adds building elements to existing storeys, but does not move or re-shape
+  existing geometry, re-assign containers, types or materials, edit classification,
+  documents, systems or structural models, or purge unused geometry
 * predefined property sets (`IfcDoorPanelProperties`, `IfcWindowLiningProperties`, ...): listed by name, attributes not read
 * the EXPRESS rule and where-rule validator
 * BCF and IDS

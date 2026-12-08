@@ -70,9 +70,8 @@ export interface WriterOptions {
   author?: string; organization?: string; application?: string; timestamp?: number; seed?: string; [k: string]: unknown;
 }
 
-export declare class Writer extends Handle {
-  constructor(path: string, options?: WriterOptions);
-  summary: WriteSummary | null;
+/** Building operations shared by Writer and Editor. */
+export declare class Building extends Handle {
   storey(name: string, elevation?: number, opts?: object): number;
   material(name: string, color?: Color, opts?: object): number;
   type(ifcClass: string, name?: string, opts?: object): number;
@@ -88,8 +87,32 @@ export declare class Writer extends Handle {
   column(at: Point2, height: number, opts: ElementFields & { width?: number; depth?: number; diameter?: number; base?: number; rotation?: number }): Written;
   beam(start: Point3, end: Point3, width: number, height: number, opts?: ElementFields & { justify?: "center" | "top" | "bottom" }): Written;
   box(ifcClass: string, min: Point3, max: Point3, opts?: ElementFields): Written;
+}
+
+export declare class Writer extends Building {
+  constructor(path: string, options?: WriterOptions);
+  summary: WriteSummary | null;
   finish(): WriteSummary;
 }
+
+/** Edit an existing IFC file; see docs/ABI.md, "Editor". */
+export declare class Editor extends Building {
+  constructor(path: string);
+  setAttribute(id: number | string, attribute: string | number, value: unknown): { id: number; set: Record<string, number> };
+  setAttributes(id: number | string, attributes: Record<string, unknown>): { id: number; set: Record<string, number> };
+  setProperty(element: number | string, pset: string, name: string, value: unknown): { element: number; pset: number | null; created: boolean };
+  setProperties(element: number | string, pset: string, properties: Record<string, unknown>): { element: number; pset: number | null; created: boolean };
+  setQuantity(element: number | string, qto: string, name: string, value: number | null, kind?: "length" | "area" | "volume" | "count" | "weight" | "time"): { element: number; qto: number | null; created: boolean };
+  setQuantities(element: number | string, qto: string, quantities: Record<string, unknown>): { element: number; qto: number | null; created: boolean };
+  delete(ids: number | string | (number | string)[]): { deleted: number[]; relationships: number; property_sets: number; updated: number };
+  get(ids: Iterable<number>): (EntityRecord | null)[];
+  status(): { path: string; schema: string; entities: number; changed: number; added: number; deleted: number; next_id: number; warnings: string[] };
+  save(path?: string | null, options?: { overwrite?: boolean }): { path: string; bytes: number; entities: number; changed: number; added: number; deleted: number };
+}
+
+/** Edit a file in one call; nothing is written when an operation fails. */
+export declare function edit(path: string, ops: ({ op: string } & Record<string, unknown>)[], options?: { output?: string; overwrite?: boolean }):
+  { path: string; saved: Record<string, unknown>; results: unknown[] };
 
 /** Write a whole IFC file in one call. The file appears only when every operation succeeded. */
 export declare function create(path: string, ops: ({ op: string } & Record<string, unknown>)[], options?: WriterOptions):

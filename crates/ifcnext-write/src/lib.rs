@@ -189,6 +189,34 @@ impl Placement {
         }
         Some(Placement { origin: [m[12], m[13], m[14]], x_axis: x, z_axis: z })
     }
+    /// Whether the axes are the world axes (only a translation).
+    fn is_translation(&self) -> bool {
+        self.x_axis == [1.0, 0.0, 0.0] && self.z_axis == [0.0, 0.0, 1.0]
+    }
+    /// `self` (a world placement) expressed in the coordinates of `parent`
+    /// (another world placement).
+    pub fn relative_to(&self, parent: &Placement) -> Result<Placement> {
+        let d = [self.origin[0] - parent.origin[0], self.origin[1] - parent.origin[1], self.origin[2] - parent.origin[2]];
+        if parent.is_translation() {
+            return Ok(Placement { origin: d, ..*self });
+        }
+        let (px, pz) = parent.axes()?;
+        let py = cross(pz, px);
+        let local = |v: [f64; 3]| [dot(v, px), dot(v, py), dot(v, pz)];
+        Ok(Placement { origin: local(d), x_axis: local(self.x_axis), z_axis: local(self.z_axis) })
+    }
+    /// `local` (in the coordinates of `self`) as a world placement.
+    pub fn compose(&self, local: &Placement) -> Result<Placement> {
+        if self.is_translation() {
+            let o = local.origin;
+            return Ok(Placement { origin: [o[0] + self.origin[0], o[1] + self.origin[1], o[2] + self.origin[2]], ..*local });
+        }
+        let (px, pz) = self.axes()?;
+        let py = cross(pz, px);
+        let world = |v: [f64; 3]| [px[0] * v[0] + py[0] * v[1] + pz[0] * v[2], px[1] * v[0] + py[1] * v[1] + pz[1] * v[2], px[2] * v[0] + py[2] * v[1] + pz[2] * v[2]];
+        let o = world(local.origin);
+        Ok(Placement { origin: [o[0] + self.origin[0], o[1] + self.origin[1], o[2] + self.origin[2]], x_axis: world(local.x_axis), z_axis: world(local.z_axis) })
+    }
     /// Orthonormal (x, z) axes, or an error when degenerate.
     fn axes(&self) -> Result<([f64; 3], [f64; 3])> {
         let z = norm(self.z_axis).ok_or_else(|| Error("placement z_axis is zero".into()))?;
@@ -281,6 +309,10 @@ impl PropValue {
             PropValue::Typed(_, v) => v.raw(integer),
         }
     }
+    /// The value as a STEP parameter, e.g. `IFCLABEL('x')`.
+    pub fn to_step(&self) -> Result<String> {
+        self.step()
+    }
     fn step(&self) -> Result<String> {
         Ok(match self {
             PropValue::Label(s) => format!("IFCLABEL({})", step::string(s)),
@@ -350,7 +382,8 @@ impl QuantityKind {
             QuantityKind::Length
         }
     }
-    fn entity(self) -> &'static str {
+    /// Entity name, e.g. `IFCQUANTITYLENGTH`.
+    pub fn entity(self) -> &'static str {
         match self {
             QuantityKind::Length => "IFCQUANTITYLENGTH",
             QuantityKind::Area => "IFCQUANTITYAREA",
@@ -471,9 +504,52 @@ enum Kind {
 struct Storey {
     id: Id,
     placement: Id,
-    elevation: f64,
+    /// World placement of the storey's object placement.
+    frame: Placement,
     elements: Vec<Id>,
     spaces: Vec<Id>,
+    /// Already in the file the writer appends to (see [`Writer::append`]).
+    existing: bool,
+}
+
+/// An existing storey of the file a writer appends to.
+#[derive(Clone, Debug)]
+pub struct BaseStorey {
+    pub id: Id,
+    /// Its `IfcLocalPlacement`.
+    pub placement: Id,
+}
+
+/// What a writer appending to an existing file needs to know about it
+/// (see [`Writer::append`]). Every id must exist in that file.
+#[derive(Clone, Debug, Default)]
+pub struct Base {
+    /// First id to use: larger than every id in the file.
+    pub next_id: Id,
+    /// `IfcOwnerHistory` for new entities (one is created when absent).
+    pub owner_history: Option<Id>,
+    /// Representation (sub)context for 'Body' shapes.
+    pub body_context: Id,
+    pub project: Id,
+    pub site: Option<Id>,
+    pub building: Option<Id>,
+    /// The building's `IfcLocalPlacement`.
+    pub building_placement: Option<Id>,
+    pub storeys: Vec<BaseStorey>,
+}
+
+/// Relationships an appending writer leaves to its caller, who merges them
+/// into the file's existing relationships (see [`Writer::take_relations`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Relations {
+    /// `IfcRelContainedInSpatialStructure`: (structure, elements).
+    pub contained: Vec<(Id, Vec<Id>)>,
+    /// `IfcRelAggregates`: (whole, parts).
+    pub aggregates: Vec<(Id, Vec<Id>)>,
+    /// `IfcRelDefinesByType`: (type, occurrences).
+    pub types: Vec<(Id, Vec<Id>)>,
+    /// `IfcRelAssociatesMaterial`: (material, objects).
+    pub materials: Vec<(Id, Vec<Id>)>,
 }
 
 /// The streaming writer.
@@ -492,6 +568,7 @@ pub struct Writer<W: Write> {
     site: Id,
     building: Id,
     building_pl: Id,
+    building_frame: Placement,
     storeys: Vec<Storey>,
     building_elements: Vec<Id>,
     building_spaces: Vec<Id>,
@@ -503,8 +580,10 @@ pub struct Writer<W: Write> {
     styled: HashSet<Id>,
     styles: HashMap<[u64; 4], Id>,
     elements: HashSet<Id>,
-    /// element → (container placement, container elevation), for openings
-    el_parent: HashMap<Id, (Id, f64)>,
+    /// element → (container placement, its world placement), for openings
+    el_parent: HashMap<Id, (Id, Placement)>,
+    /// Appending to an existing file: ids below this one belong to it.
+    first_id: Option<Id>,
     openings: HashSet<Id>,
     warned: HashSet<String>,
     last_guid: String,
@@ -526,7 +605,13 @@ impl Writer<File> {
 impl<W: Write> Writer<W> {
     /// Start writing to `out`: header, units, contexts, project, site and building.
     pub fn new(out: W, opts: Options) -> Result<Writer<W>> {
-        let mut w = Writer {
+        let mut w = Writer::new_raw(out, opts);
+        w.start()?;
+        Ok(w)
+    }
+
+    fn new_raw(out: W, opts: Options) -> Writer<W> {
+        Writer {
             w: BufWriter::with_capacity(1 << 20, out),
             opts,
             next: 1,
@@ -541,6 +626,7 @@ impl<W: Write> Writer<W> {
             site: 0,
             building: 0,
             building_pl: 0,
+            building_frame: Placement::default(),
             storeys: Vec::new(),
             building_elements: Vec::new(),
             building_spaces: Vec::new(),
@@ -551,13 +637,47 @@ impl<W: Write> Writer<W> {
             styles: HashMap::new(),
             elements: HashSet::new(),
             el_parent: HashMap::new(),
+            first_id: None,
             openings: HashSet::new(),
             warned: HashSet::new(),
             last_guid: String::new(),
             summary: Summary::default(),
-        };
-        w.start()?;
+        }
+    }
+
+    /// Append to an existing file instead of starting one: entities are
+    /// numbered from `base.next_id` and written to `out` as bare `#id=...;`
+    /// lines (no header, no project structure). Storeys, materials and types
+    /// of the file may be used by id, and property sets may target any of
+    /// its objects. Relationships are not written: [`Writer::take_relations`]
+    /// hands them over so that the caller can merge them into the file's own.
+    /// Lengths are in `opts.length_unit`, which must be the file's unit, and
+    /// placements are local to the element's storey (or the building): the
+    /// storey's own placement is not undone, so models placed at survey
+    /// coordinates or rotated to true north are edited in their own frame.
+    pub fn append(out: W, opts: Options, base: &Base) -> Result<Writer<W>> {
+        let mut w = Writer::new_raw(out, opts);
+        w.next = base.next_id.max(1);
+        w.first_id = Some(w.next);
+        w.project = base.project;
+        w.site = base.site.unwrap_or(0);
+        w.building = base.building.unwrap_or(0);
+        w.building_pl = base.building_placement.unwrap_or(0);
+        w.body = base.body_context;
+        for s in &base.storeys {
+            w.storeys.push(Storey { id: s.id, placement: s.placement, frame: Placement::default(), elements: vec![], spaces: vec![], existing: true });
+        }
+        match base.owner_history {
+            Some(oh) => w.oh = oh,
+            None => w.owner_history(w.opts.timestamp.unwrap_or_else(now))?,
+        }
+        w.shared_geometry()?;
         Ok(w)
+    }
+
+    /// Whether `id` belongs to the file this writer appends to.
+    fn external(&self, id: Id) -> bool {
+        self.first_id.is_some_and(|f| id < f && id > 0)
     }
 
     pub fn schema(&self) -> Schema {
@@ -612,8 +732,7 @@ impl<W: Write> Writer<W> {
     }
 
     fn start(&mut self) -> Result<()> {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let ts = self.opts.timestamp.unwrap_or(now);
+        let ts = self.opts.timestamp.unwrap_or_else(now);
         let o = self.opts.clone();
         let view = if self.ifc4() { "ReferenceView_V1.2" } else { "CoordinationView_V2.0" };
         let pre = format!("ifcnext-write {}", env!("CARGO_PKG_VERSION"));
@@ -628,19 +747,7 @@ impl<W: Write> Writer<W> {
             step::string(format!("{} {}", o.application, o.application_version).trim()),
             o.schema.name(),
         )?;
-        // owner history (mandatory in IFC2X3)
-        let author = if o.author.is_empty() { "Unknown" } else { &o.author };
-        let org = if o.organization.is_empty() { "Unknown" } else { &o.organization };
-        let person = self.e(&format!("IFCPERSON($,{},$,$,$,$,$,$)", step::string(author)))?;
-        let orgn = self.e(&format!("IFCORGANIZATION($,{},$,$,$)", step::string(org)))?;
-        let pao = self.e(&format!("IFCPERSONANDORGANIZATION(#{person},#{orgn},$)"))?;
-        let app = self.e(&format!(
-            "IFCAPPLICATION(#{orgn},{},{},{})",
-            step::string(&o.application_version),
-            step::string(&o.application),
-            step::string(&o.application.replace(' ', ""))
-        ))?;
-        self.oh = self.e(&format!("IFCOWNERHISTORY(#{pao},#{app},$,.ADDED.,{ts},#{pao},#{app},{ts})"))?;
+        self.owner_history(ts)?;
         // units
         let mut units = vec![];
         let (prefix, conv) = match o.length_unit {
@@ -665,13 +772,7 @@ impl<W: Write> Writer<W> {
         units.push(self.e("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)")?);
         units.push(self.e("IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.)")?);
         let ua = self.e(&format!("IFCUNITASSIGNMENT({})", step::refs(&units)))?;
-        // shared geometry
-        let origin = self.e("IFCCARTESIANPOINT((0.,0.,0.))")?;
-        self.dir_z = self.e("IFCDIRECTION((0.,0.,1.))")?;
-        self.dir_x = self.e("IFCDIRECTION((1.,0.,0.))")?;
-        self.wcs = self.e(&format!("IFCAXIS2PLACEMENT3D(#{origin},#{},#{})", self.dir_z, self.dir_x))?;
-        let o2 = self.e("IFCCARTESIANPOINT((0.,0.))")?;
-        self.p2d = self.e(&format!("IFCAXIS2PLACEMENT2D(#{o2},$)"))?;
+        self.shared_geometry()?;
         let north = self.e("IFCDIRECTION((0.,1.))")?;
         let precision = 1e-5 / o.length_unit.metres();
         let ctx = self.e(&format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,{},#{},#{north})", step::real(precision), self.wcs))?;
@@ -686,6 +787,35 @@ impl<W: Write> Writer<W> {
         self.building_pl = self.e(&format!("IFCLOCALPLACEMENT(#{site_pl},#{})", self.wcs))?;
         let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/building")).as_deref())?;
         self.building = self.e(&format!("IFCBUILDING('{g}',#{},{},$,$,#{},$,$,.ELEMENT.,$,$,$)", self.oh, step::string(&o.building), self.building_pl))?;
+        Ok(())
+    }
+
+    /// Shared origin, axes and 2D placement used by geometry.
+    fn shared_geometry(&mut self) -> Result<()> {
+        let origin = self.e("IFCCARTESIANPOINT((0.,0.,0.))")?;
+        self.dir_z = self.e("IFCDIRECTION((0.,0.,1.))")?;
+        self.dir_x = self.e("IFCDIRECTION((1.,0.,0.))")?;
+        self.wcs = self.e(&format!("IFCAXIS2PLACEMENT3D(#{origin},#{},#{})", self.dir_z, self.dir_x))?;
+        let o2 = self.e("IFCCARTESIANPOINT((0.,0.))")?;
+        self.p2d = self.e(&format!("IFCAXIS2PLACEMENT2D(#{o2},$)"))?;
+        Ok(())
+    }
+
+    /// Owner history (mandatory in IFC2X3).
+    fn owner_history(&mut self, ts: i64) -> Result<()> {
+        let o = self.opts.clone();
+        let author = if o.author.is_empty() { "Unknown" } else { &o.author };
+        let org = if o.organization.is_empty() { "Unknown" } else { &o.organization };
+        let person = self.e(&format!("IFCPERSON($,{},$,$,$,$,$,$)", step::string(author)))?;
+        let orgn = self.e(&format!("IFCORGANIZATION($,{},$,$,$)", step::string(org)))?;
+        let pao = self.e(&format!("IFCPERSONANDORGANIZATION(#{person},#{orgn},$)"))?;
+        let app = self.e(&format!(
+            "IFCAPPLICATION(#{orgn},{},{},{})",
+            step::string(&o.application_version),
+            step::string(&o.application),
+            step::string(&o.application.replace(' ', ""))
+        ))?;
+        self.oh = self.e(&format!("IFCOWNERHISTORY(#{pao},#{app},$,.ADDED.,{ts},#{pao},#{app},{ts})"))?;
         Ok(())
     }
 
@@ -746,7 +876,12 @@ impl<W: Write> Writer<W> {
             bail!("storey elevation is not finite");
         }
         let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
-        let ax = self.axis3(&Placement::at([0.0, 0.0, s.elevation]))?;
+        if self.building_pl == 0 {
+            bail!("the file has no building to add a storey to");
+        }
+        let local = Placement::at([0.0, 0.0, s.elevation]);
+        let frame = self.building_frame.compose(&local)?;
+        let ax = self.axis3(&local)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{},#{ax})", self.building_pl))?;
         let id = self.e(&format!(
             "IFCBUILDINGSTOREY('{g}',#{},{},$,$,#{pl},$,{},.ELEMENT.,{})",
@@ -755,7 +890,7 @@ impl<W: Write> Writer<W> {
             step::opt_string(s.long_name.as_deref()),
             step::real(s.elevation)
         ))?;
-        self.storeys.push(Storey { id, placement: pl, elevation: s.elevation, elements: vec![], spaces: vec![] });
+        self.storeys.push(Storey { id, placement: pl, frame, elements: vec![], spaces: vec![], existing: false });
         self.summary.storeys += 1;
         for p in &s.psets {
             self.add_pset(id, p)?;
@@ -837,6 +972,9 @@ impl<W: Write> Writer<W> {
     }
 
     fn associate_material(&mut self, m: Id, obj: Id) -> Result<()> {
+        if !self.materials.contains_key(&m) && self.external(m) {
+            self.materials.insert(m, (None, vec![]));
+        }
         match self.materials.get_mut(&m) {
             Some(e) => {
                 e.1.push(obj);
@@ -1002,21 +1140,28 @@ impl<W: Write> Writer<W> {
     pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
         let space = schema::is_space(&el.class);
         // container placement
-        let (parent_pl, elevation) = match el.storey {
+        let (parent_pl, frame) = match el.storey {
             Some(s) => match self.storeys.iter().find(|x| x.id == s) {
-                Some(st) => (st.placement, st.elevation),
+                Some(st) => (st.placement, st.frame),
                 None => bail!("#{s} is not a storey added to this writer"),
             },
-            None => (self.building_pl, 0.0),
+            None if self.building_pl == 0 => bail!("the file has no building: give the element a storey"),
+            None => (self.building_pl, self.building_frame),
         };
         if let Some(t) = el.type_id {
             if !self.types.contains_key(&t) {
-                bail!("#{t} is not a type added to this writer");
+                if !self.external(t) {
+                    bail!("#{t} is not a type added to this writer");
+                }
+                self.types.insert(t, ("", vec![]));
             }
         }
         if let Some(m) = el.material {
             if !self.materials.contains_key(&m) {
-                bail!("#{m} is not a material added to this writer");
+                if !self.external(m) {
+                    bail!("#{m} is not a material added to this writer");
+                }
+                self.materials.insert(m, (None, vec![]));
             }
         }
         self.item_kinds(&el.items)?;
@@ -1027,9 +1172,8 @@ impl<W: Write> Writer<W> {
                 self.style_item(i, c)?;
             }
         }
-        // placement relative to the container (which sits at Z = elevation)
-        let mut rel = el.placement;
-        rel.origin[2] -= elevation;
+        // placement relative to the container (appending: already local)
+        let rel = if self.first_id.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let shape = self.body_shape(&el.items)?;
@@ -1088,7 +1232,7 @@ impl<W: Write> Writer<W> {
             id
         };
         self.elements.insert(id);
-        self.el_parent.insert(id, (parent_pl, elevation));
+        self.el_parent.insert(id, (parent_pl, frame));
         if let Some(t) = el.type_id {
             self.types.get_mut(&t).expect("checked").1.push(id);
         }
@@ -1133,15 +1277,14 @@ impl<W: Write> Writer<W> {
     /// Cut an opening into `host` (an element added to this writer):
     /// `IfcOpeningElement` + `IfcRelVoidsElement`. Returns the opening id.
     pub fn add_opening(&mut self, host: Id, o: &OpeningDef) -> Result<Id> {
-        let Some(&(parent_pl, elevation)) = self.el_parent.get(&host) else {
+        let Some(&(parent_pl, frame)) = self.el_parent.get(&host) else {
             bail!("#{host} is not an element added to this writer")
         };
         if o.items.is_empty() {
             bail!("an opening needs geometry (the solid to cut)");
         }
         let shape = self.body_shape(&o.items)?;
-        let mut rel = o.placement;
-        rel.origin[2] -= elevation;
+        let rel = if self.first_id.is_some() { o.placement } else { o.placement.relative_to(&frame)? };
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
@@ -1168,7 +1311,7 @@ impl<W: Write> Writer<W> {
     }
 
     fn check_target(&self, target: Id) -> Result<()> {
-        if self.elements.contains(&target) || self.storeys.iter().any(|s| s.id == target) || target == self.building || target == self.site || target == self.project {
+        if self.elements.contains(&target) || self.storeys.iter().any(|s| s.id == target) || target == self.building || target == self.site || target == self.project || self.external(target) {
             Ok(())
         } else {
             bail!("#{target} is not an element, storey, building, site or project of this writer")
@@ -1236,6 +1379,54 @@ impl<W: Write> Writer<W> {
         self.next - 1
     }
 
+    /// Appending writers: the relationships gathered so far (they are then
+    /// forgotten, so each one is handed over once), and the summary.
+    pub fn take_relations(&mut self) -> Relations {
+        let mut r = Relations::default();
+        let new_storeys: Vec<Id> = self.storeys.iter().filter(|s| !s.existing).map(|s| s.id).collect();
+        let mut sub = new_storeys;
+        sub.append(&mut self.building_spaces);
+        if !sub.is_empty() {
+            r.aggregates.push((self.building, sub));
+        }
+        if !self.building_elements.is_empty() {
+            r.contained.push((self.building, std::mem::take(&mut self.building_elements)));
+        }
+        for s in self.storeys.iter_mut() {
+            s.existing = true;
+            if !s.spaces.is_empty() {
+                r.aggregates.push((s.id, std::mem::take(&mut s.spaces)));
+            }
+            if !s.elements.is_empty() {
+                r.contained.push((s.id, std::mem::take(&mut s.elements)));
+            }
+        }
+        let mut types: Vec<(Id, Vec<Id>)> = self.types.iter_mut().map(|(k, v)| (*k, std::mem::take(&mut v.1))).filter(|t| !t.1.is_empty()).collect();
+        types.sort();
+        r.types = types;
+        let mut mats: Vec<(Id, Vec<Id>)> = self.materials.iter_mut().map(|(k, v)| (*k, std::mem::take(&mut v.1))).filter(|m| !m.1.is_empty()).collect();
+        mats.sort();
+        r.materials = mats;
+        r
+    }
+
+    /// The summary so far (entities counts only what this writer added).
+    pub fn summary(&self) -> Summary {
+        let mut s = self.summary.clone();
+        s.entities = self.next - self.first_id.unwrap_or(1);
+        s
+    }
+
+    /// The `IfcOwnerHistory` of new entities.
+    pub fn owner_history_id(&self) -> Id {
+        self.oh
+    }
+
+    /// Next id this writer will use.
+    pub fn next_id(&self) -> Id {
+        self.next
+    }
+
     /// Write the relationships, close the file and return the summary.
     pub fn finish(mut self) -> Result<Summary> {
         self.finish_rels()?;
@@ -1285,6 +1476,18 @@ impl<W: Write> Writer<W> {
             self.rel("IFCRELASSOCIATESMATERIAL", step::refs(&objs), format!("#{m}"))?;
         }
         Ok(())
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+impl Writer<Vec<u8>> {
+    /// Take what was written so far (appending writers write to memory).
+    pub fn drain(&mut self) -> Result<Vec<u8>> {
+        self.w.flush()?;
+        Ok(std::mem::take(self.w.get_mut()))
     }
 }
 

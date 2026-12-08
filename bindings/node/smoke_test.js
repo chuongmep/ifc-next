@@ -34,4 +34,29 @@ try {
 } catch (e) {
   check(e instanceof ifcnext.IfcError && (e.code === "io" || e.code === "ifc"), "open error " + e.code);
 }
-console.log(`PASS ${runtime}: ${info.entities} entities, elements=${JSON.stringify(ids)}`);
+// edit round trip: create -> Editor (property, rename, delete, add wall) -> save -> reopen
+{
+  const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_smoke_"));
+  const src = path.join(dir, "src.ifc"), out = path.join(dir, "out.ifc");
+  const r = ifcnext.create(src, [
+    { op: "storey", name: "L1" },
+    { op: "wall", name: "W1", start: [0, 0], end: [5, 0], thickness: 0.2, height: 3, openings: [{ offset: 1, width: 0.9, height: 2.1 }] },
+    { op: "slab", name: "S1", rect: [0, 0, 5, 4], thickness: 0.2 }]);
+  const wall = r.results[1].id, slab = r.results[2].id;
+  const e = new ifcnext.Editor(src);
+  e.setProperty(slab, "Pset_SlabCommon", "IsExternal", true);
+  e.setAttribute(slab, "Name", "Floor");
+  check(e.delete([wall]).deleted.length === 3, "delete wall+opening+door");
+  e.wall([0, 4], [5, 4], 0.2, 3, { storey: "L1", name: "W2" });
+  e.save(out);
+  e.close();
+  const em = ifcnext.open(out);
+  check(em.count({ types: ["IfcDoor"] }) === 0, "door deleted");
+  const walls = [...em.elements({ types: ["IfcWall"], select: ["name"] })].map((w) => w.name);
+  check(JSON.stringify(walls) === '["W2"]', "walls " + JSON.stringify(walls));
+  check(em.get([slab])[0].args[2] === "Floor", "renamed");
+  check(em.count({ types: ["IfcSlab"], where: ["Pset_SlabCommon.IsExternal=true"] }) === 1, "property");
+  em.close();
+}
+console.log(`PASS ${runtime}: edit ok, ${info.entities} entities, elements=${JSON.stringify(ids)}`);

@@ -21,7 +21,10 @@ Start with ifc_list_models, then ifc_info for the schema and the entity types. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools.";
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first.";
+
+/// How to write `ops` for ifc_edit (the tool description).
+const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save it: in place (atomically) or to `output`. Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
 
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
@@ -100,6 +103,18 @@ fn tools(writable: bool) -> Json {
             }, "required": ["path", "ops"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
         }));
+        list.as_array_mut().expect("array").push(json!({
+            "name": "ifc_edit",
+            "title": "Edit an IFC file",
+            "description": EDIT_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "model": model,
+                "ops": {"type": "array", "items": op, "description": "Operations, in order"},
+                "output": {"type": "string", "description": "Save to this new file (relative to the served folder, ending in .ifc) instead of replacing the model"},
+                "overwrite": {"type": "boolean", "description": "Let `output` replace an existing file (default false)"},
+            }, "required": ["model", "ops"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+        }));
     }
     list
 }
@@ -121,6 +136,10 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
             let r = ws.create(&Json::Object(args.clone()))?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
+        }
+        "ifc_edit" if ws.is_writable() => {
+            let r = ws.edit(&Json::Object(args.clone()))?;
+            Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_elements" => {
             let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);

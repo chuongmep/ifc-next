@@ -319,6 +319,69 @@ fn mcp_creates_files() {
 }
 
 #[test]
+fn mcp_edits_files() {
+    let dir = tmp_root("mcp_edit");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut n = 0;
+    let mut call = |name: &str, args: Value| -> Value {
+        n += 1;
+        writeln!(stdin, "{}", json!({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap();
+        stdin.flush().unwrap();
+        let r: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        r["result"].clone()
+    };
+    assert_eq!(call("ifc_create", json!({"path": "house.ifc", "ops": house_ops()}))["isError"], false);
+    // the model is now open (cached, memory-mapped) in the server
+    assert_eq!(call("ifc_count", json!({"model": "house.ifc", "types": ["IfcWall"]}))["structuredContent"]["count"], 2);
+    let recs = call("ifc_elements", json!({"model": "house.ifc", "types": ["IfcWall"], "where": ["name=South"], "select": ["id", "guid"]}));
+    let south = recs["structuredContent"]["records"][0]["id"].as_u64().unwrap();
+    let east_guid = call("ifc_elements", json!({"model": "house.ifc", "where": ["name=East"], "select": ["guid"]}))["structuredContent"]["records"][0]["guid"].clone();
+    // edit in place, replacing the cached file
+    let r = call("ifc_edit", json!({"model": "house.ifc", "ops": [
+        {"op": "set_property", "element": east_guid, "pset": "Pset_WallCommon", "name": "FireRating", "value": "REI90"},
+        {"op": "set_attribute", "id": east_guid, "attribute": "Name", "value": "East wall"},
+        {"op": "delete_element", "ids": [south]},
+        {"op": "wall", "storey": "Level 1", "name": "North", "start": [0, 4], "end": [6, 4], "thickness": 0.2, "height": 3},
+    ]}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["model"], "house.ifc");
+    assert_eq!(r["structuredContent"]["results"][2]["deleted"].as_array().unwrap().len(), 5, "wall, 2 openings, door, window");
+    assert_eq!(call("ifc_count", json!({"model": "house.ifc", "types": ["IfcDoor", "IfcWindow"]}))["structuredContent"]["count"], 0);
+    let east = call("ifc_elements", json!({"model": "house.ifc", "where": ["Pset_WallCommon.FireRating=REI90"], "select": ["name", "storey"]}));
+    assert_eq!(east["structuredContent"]["records"], json!([{"name": "East wall", "storey": "Level 1"}]));
+    assert_eq!(call("ifc_count", json!({"model": "house.ifc", "types": ["IfcWall"], "where": ["storey=Level 1"]}))["structuredContent"]["count"], 2);
+    // to another file; existing outputs need overwrite; failures write nothing
+    let r = call("ifc_edit", json!({"model": "house.ifc", "output": "v2/house.ifc", "ops": [{"op": "delete_element", "ids": [east_guid]}]}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(call("ifc_count", json!({"model": "v2/house.ifc", "types": ["IfcWall"]}))["structuredContent"]["count"], 1);
+    assert_eq!(call("ifc_count", json!({"model": "house.ifc", "types": ["IfcWall"]}))["structuredContent"]["count"], 2);
+    let r = call("ifc_edit", json!({"model": "house.ifc", "output": "v2/house.ifc", "ops": []}));
+    assert!(r["content"][0]["text"].as_str().unwrap().contains("exists"), "{r}");
+    let before = std::fs::read(dir.join("house.ifc")).unwrap();
+    let r = call("ifc_edit", json!({"model": "house.ifc", "ops": [{"op": "set_attribute", "id": east_guid, "attribute": "Name", "value": "x"}, {"op": "delete_element", "ids": [999999]}]}));
+    assert!(r["content"][0]["text"].as_str().unwrap().contains("ops[1] (delete_element)"), "{r}");
+    assert_eq!(std::fs::read(dir.join("house.ifc")).unwrap(), before);
+    let r = call("ifc_edit", json!({"model": "../x.ifc", "ops": []}));
+    assert_eq!(r["isError"], true);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+    // read-only servers do not offer it
+    let mut ro = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--read-only", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut stdin = ro.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+    drop(stdin);
+    let mut l = String::new();
+    BufReader::new(ro.stdout.take().unwrap()).read_line(&mut l).unwrap();
+    assert!(!l.contains("ifc_edit"));
+    assert!(ro.wait().unwrap().success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn http_create_needs_allow_write() {
     let dir = tmp_root("http_create");
     let serve = |extra: &[&str]| {
@@ -347,6 +410,14 @@ fn http_create_needs_allow_write() {
     assert_eq!(v["summary"]["elements"], 6, "{v}");
     assert_eq!(v["results"].as_array().unwrap().len(), 6);
     assert_eq!(get(&s.addr, "/v1/count?model=a.ifc&types=IfcWindow").1, json!({"count": 1}));
+    let edit = json!({"model": "a.ifc", "output": "b.ifc", "ops": [{"op": "set_attribute", "id": v["results"][1]["id"], "attribute": "Name", "value": "Edited"}]}).to_string();
+    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", &[], edit.as_bytes());
+    assert_eq!(st, 200, "{b}");
+    assert_eq!(get(&s.addr, "/v1/count?model=b.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
+    drop(s);
+    let s = serve(&[]);
+    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", &[], edit.as_bytes());
+    assert_eq!(st, 403, "{b}");
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }

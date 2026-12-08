@@ -71,8 +71,9 @@ replies from stdout. Logs go to stderr.</p>
 
 <h2>Tools</h2>
 <p>The query tools are read-only (<code>readOnlyHint</code>) and work on the files under <code>--root</code>.
-<code>ifc_create</code> writes new files there; it is offered by <code>ifcnext mcp</code> unless you pass
-<code>--read-only</code>, and by <code>ifcnext serve</code> only with <code>--allow-write</code>.</p>
+<code>ifc_create</code> writes new files there and <code>ifc_edit</code> changes existing ones (in place, or into a new
+file). Both are offered by <code>ifcnext mcp</code> unless you pass <code>--read-only</code>, and by
+<code>ifcnext serve</code> only with <code>--allow-write</code>.</p>
 <div class="table-wrap"><table>
 <tr><th>Tool</th><th>Arguments</th><th>Returns</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>none</td><td>Model paths, sizes, and whether each has a saved index</td></tr>
@@ -82,6 +83,7 @@ replies from stdout. Logs go to stderr.</p>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Up to <code>limit</code> records (default 100, max 5000) and a <code>truncated</code> flag</td></tr>
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Raw STEP entities, for following references</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>Writes a new <code>.ifc</code> (walls with doors and windows, slabs, spaces, columns, beams, furniture) and returns its summary; see <a href="create-ifc.html">Create IFC files</a></td></tr>
+<tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>Edits a model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it atomically in place or to <code>output</code>; returns what changed and the per-operation results; see <a href="edit-ifc.html">Edit IFC files</a></td></tr>
 </table></div>
 <p>Each result is returned both as <code>structuredContent</code> and as JSON text. Errors in a tool, such as a bad filter or
 a missing model, come back as a result with <code>isError: true</code> and the usual <a href="errors.html">error code</a>, so

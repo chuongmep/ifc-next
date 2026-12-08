@@ -131,3 +131,37 @@ describe("writer", () => {
     m.close();
   });
 });
+
+describe("editor", () => {
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_node_ed_"));
+  test("edit round trip", () => {
+    const src = path.join(dir, "src.ifc"), out = path.join(dir, "out.ifc");
+    const r = ifcnext.create(src, [
+      { op: "storey", name: "L1" },
+      { op: "wall", name: "W1", start: [0, 0], end: [5, 0], thickness: 0.2, height: 3, openings: [{ offset: 1, width: 0.9, height: 2.1 }] },
+      { op: "slab", name: "S1", rect: [0, 0, 5, 4], thickness: 0.2 }]);
+    const wall = r.results[1].id, slab = r.results[2].id;
+    const e = new ifcnext.Editor(src);
+    assert.equal(e.description.kind, "editor");
+    e.setAttributes(slab, { Name: "Floor", Tag: "S-01" });
+    e.setProperty(slab, "Pset_SlabCommon", "IsExternal", true);
+    e.setQuantity(slab, "Qto_Custom", "Things", 7, "count");
+    assert.equal(e.delete(wall).deleted.length, 3);
+    const w2 = e.wall([0, 4], [5, 4], 0.2, 3, { storey: "L1", name: "W2" }).id;
+    assert.equal(e.get([wall])[0], null);
+    assert.throws(() => e.delete(wall), (x) => x.code === "not_found");
+    e.save(out);
+    assert.throws(() => e.save(out), (x) => x.code === "exists");
+    e.close();
+    const m = ifcnext.open(out);
+    try {
+      assert.equal(m.count({ types: ["IfcDoor", "IfcOpeningElement"] }), 0);
+      assert.equal(m.count({ types: ["IfcSlab"], where: ["Pset_SlabCommon.IsExternal=true", "name=Floor"] }), 1);
+      assert.equal(m.get([w2])[0].type, "IFCWALL");
+    } finally { m.close(); }
+    assert.equal(ifcnext.edit(out, [{ op: "set_attribute", id: slab, attribute: "Description", value: "x" }]).saved.changed, 1);
+    assert.throws(() => ifcnext.edit(out, [{ op: "delete_element", id: 999999 }]), (x) => x.message.includes("ops[0] (delete_element)"));
+  });
+});

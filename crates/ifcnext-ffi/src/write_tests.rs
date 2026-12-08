@@ -131,3 +131,66 @@ fn building_ops_and_create_through_the_c_abi() {
     let _ = std::fs::remove_file(&p1);
     let _ = std::fs::remove_file(&p2);
 }
+
+/// Edit an existing file through the C ABI (`editor.open` + ops + `save`),
+/// then the one-call `edit`.
+#[test]
+fn edit_through_the_c_abi() {
+    let dir = std::env::temp_dir();
+    let src = dir.join(format!("ifcnext_ffi_edit_{}.ifc", std::process::id())).to_string_lossy().replace('\\', "/");
+    let out = dir.join(format!("ifcnext_ffi_edit_{}_out.ifc", std::process::id())).to_string_lossy().replace('\\', "/");
+    let _ = std::fs::remove_file(&out);
+    unsafe {
+        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{src}","overwrite":true,"ops":[
+            {{"op":"storey","name":"L1"}},
+            {{"op":"wall","name":"W1","start":[0,0],"end":[5,0],"thickness":0.2,"height":3,"openings":[{{"offset":1,"width":0.9,"height":2.1}}]}},
+            {{"op":"slab","name":"S1","rect":[0,0,5,4],"thickness":0.2}}]}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        let wall = v["results"][1]["id"].as_u64().unwrap();
+        let slab = v["results"][2]["id"].as_u64().unwrap();
+        let mut h: *mut Handle = std::ptr::null_mut();
+        let mut j = Bytes { ptr: std::ptr::null_mut(), len: 0 };
+        let r = CString::new(format!(r#"{{"op":"editor.open","path":"{src}"}}"#)).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK, "{}", take(&mut j));
+        assert!(take(&mut j).contains(r#""kind":"editor""#));
+        let (st, v) = call(h, &format!(r#"{{"op":"set_attribute","id":{slab},"attribute":"Name","value":"Floor"}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        let (st, v) = call(h, &format!(r#"{{"op":"set_property","element":{slab},"pset":"Pset_SlabCommon","name":"IsExternal","value":false}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        let (st, v) = call(h, &format!(r#"{{"op":"set_quantity","element":{slab},"qto":"Qto_SlabBaseQuantities","name":"Width","value":0.25}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        let (st, v) = call(h, &format!(r#"{{"op":"delete_element","id":{wall}}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        assert_eq!(v["deleted"].as_array().unwrap().len(), 3, "wall, opening, door: {v}");
+        let (st, v) = call(h, r#"{"op":"column","storey":"L1","name":"C1","at":[1,1],"width":0.3,"height":3}"#, &[]);
+        assert_eq!(st, OK, "{v}");
+        let col = v["id"].as_u64().unwrap();
+        let (st, v) = call(h, &format!(r#"{{"op":"get","ids":[{slab},{wall}]}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        assert_eq!(v[0]["args"][2], "Floor");
+        assert!(v[1].is_null());
+        let (st, v) = call(h, &format!(r#"{{"op":"delete_element","id":{wall}}}"#), &[]);
+        assert_eq!((st, v["error"]["code"].as_str()), (ERROR, Some("not_found")));
+        let (st, v) = call(h, r#"{"op":"fly"}"#, &[]);
+        assert_eq!((st, v["error"]["code"].as_str()), (ERROR, Some("unknown_op")));
+        let (st, v) = call(h, &format!(r#"{{"op":"save","path":"{out}"}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        let (st, v) = call(h, &format!(r#"{{"op":"save","path":"{out}"}}"#), &[]);
+        assert_eq!((st, v["error"]["code"].as_str()), (ERROR, Some("exists")));
+        ifcnext_close(h);
+        // read the result back through the ABI
+        let r = CString::new(format!(r#"{{"op":"open","path":"{out}"}}"#)).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK, "{}", take(&mut j));
+        take(&mut j);
+        let (st, v) = call(h, r#"{"op":"count","types":["IfcWall","IfcDoor","IfcOpeningElement"]}"#, &[]);
+        assert_eq!((st, v["count"].as_u64()), (OK, Some(0)), "{v}");
+        let (st, v) = call(h, &format!(r#"{{"op":"get","ids":[{col}]}}"#), &[]);
+        assert_eq!((st, v[0]["type"].as_str()), (OK, Some("IFCCOLUMN")));
+        ifcnext_close(h);
+        // one call, in place
+        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"edit","path":"{out}","ops":[{{"op":"set_attribute","id":{slab},"attribute":"Description","value":"one call"}}]}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        assert_eq!(v["saved"]["changed"], 1);
+        assert!(std::fs::read_to_string(&out).unwrap().contains("'one call'"));
+    }
+}

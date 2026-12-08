@@ -2,7 +2,7 @@
 
 # ifcnext
 
-**Read, query, mesh and create IFC (BIM) models in milliseconds, from any language or AI agent.**
+**Read, query, mesh, create and edit IFC (BIM) models in milliseconds, from any language or AI agent.**
 
 [![CI](https://github.com/chuongmep/ifc-open-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-open-next/actions/workflows/ci.yml)
 [![License: LGPL-3.0-or-later](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)](#license)
@@ -23,8 +23,8 @@ agents, a self-hosted HTTP API and SDKs for 12 languages.
 
 - **Fast.** It opens a 34 MB model in 25 ms and meshes it in 0.19 s, 50–130× faster than IfcOpenShell. [Benchmark ↓](#benchmark)
 - **Small and out-of-core.** Files are memory-mapped, and the index takes about 12 bytes per entity. Meshing a 54 MB model with 80,000 products takes 0.9 s and 330 MB, where IfcOpenShell needs 140 s and 1.26 GB.
-- **Reads and writes.** Query entities, properties, quantities and spatial structure, then export GLB/OBJ/STL. You can also *create* IFC: walls with doors and windows, slabs, spaces, columns, beams and furniture.
-- **Built for agents.** `ifcnext mcp` gives Claude, VS Code or any MCP client tools to list, query and create IFC models.
+- **Reads and writes.** Query entities, properties, quantities and spatial structure, then export GLB/OBJ/STL. You can also *create* IFC (walls with doors and windows, slabs, spaces, columns, beams, furniture) and *edit* existing files (attributes, properties, quantities, deleting and adding elements) without loading them: untouched entities are copied byte for byte.
+- **Built for agents.** `ifcnext mcp` gives Claude, VS Code or any MCP client tools to list, query, create and edit IFC models.
 
 ## Install
 
@@ -69,6 +69,17 @@ with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
 
 *A one-bedroom apartment created entirely through the Writer API: 25 products, valid IFC4.*
 
+**Edit a model** (any size: the file stays memory-mapped and only the edits are kept in memory):
+
+```python
+ed = ifcnext.Editor("flat.ifc")
+ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+ed.set_attribute(294, "Name", "Ground floor")
+ed.delete(245)                       # also its openings, doors and windows
+ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+ed.save("flat-v2.ifc")               # or ed.save() to replace flat.ifc atomically
+```
+
 **Command line:**
 
 ```sh
@@ -76,6 +87,7 @@ ifcnext info     house.ifc
 ifcnext elements house.ifc -t IfcDoor -s id,name,storey -g storey
 ifcnext convert  house.ifc house.glb
 ifcnext create   spec.json -o out.ifc
+ifcnext edit     house.ifc changes.json -o house-v2.ifc
 ```
 
 ### AI agents (MCP)
@@ -84,9 +96,9 @@ ifcnext create   spec.json -o out.ifc
 claude mcp add ifcnext -- ifcnext mcp --root ./models
 ```
 
-The agent receives `ifc_list_models`, `ifc_info`, `ifc_count`, `ifc_group`, `ifc_elements`, `ifc_get`
-and `ifc_create`. For example, ask it "How many fire-rated doors are on level 2?" or "Build a 6×4 m
-room with one door". `ifcnext serve --root ./models` provides the same tools over HTTP (`/v1/*`, MCP at
+The agent receives `ifc_list_models`, `ifc_info`, `ifc_count`, `ifc_group`, `ifc_elements`, `ifc_get`,
+`ifc_create` and `ifc_edit`. For example, ask it "How many fire-rated doors are on level 2?", "Build a 6×4 m
+room with one door" or "Set FireRating REI60 on every external wall of level 1". `ifcnext serve --root ./models` provides the same tools over HTTP (`/v1/*`, MCP at
 `/mcp`). For a team, use `docker compose up -d`.
 
 ## Use it from your language
@@ -130,7 +142,7 @@ reproduce it with `bench/compare/`.
 | Geometry (extrusions, breps, booleans, sweeps) | ✅ own kernel | ✅ OpenCASCADE / CGAL | ✅ |
 | Files larger than RAM | ✅ memory-mapped | — | desktop build |
 | Create IFC | ✅ building elements | ✅ full schema | ✅ building elements |
-| Edit an existing IFC | — | ✅ | ✅ properties |
+| Edit an existing IFC | ✅ attributes, properties, quantities, deletes, new elements (out-of-core) | ✅ | ✅ properties |
 | Use it from | 12 languages + CLI + HTTP | Python, C++ | JS/TS, Rust |
 | MCP server for AI agents | ✅ | — | ✅ |
 | 2D drawings, IDS, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |

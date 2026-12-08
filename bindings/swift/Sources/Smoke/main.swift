@@ -59,6 +59,45 @@ do {
         check(e.code == "bad_request" && e.message.contains("ops[0] (wall)"), "create error \(e)")
     }
     print("PASS swift writer: \(nElements) elements, \(nOpenings) openings")
+
+    // editor: create -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
+    let src = tmp.appendingPathComponent("ifcnext_smoke_edit_swift.ifc").path
+    let dst = tmp.appendingPathComponent("ifcnext_smoke_edited_swift.ifc").path
+    try? FileManager.default.removeItem(atPath: dst)
+    let made = try Ifcnext.create(path: src, ops: [
+        ["op": "storey", "name": "L1"],
+        ["op": "wall", "name": "W1", "start": [0, 0], "end": [5, 0], "thickness": 0.2, "height": 3,
+         "openings": [["offset": 1, "width": 0.9, "height": 2.1]]],
+        ["op": "slab", "name": "S1", "rect": [0, 0, 5, 4], "thickness": 0.2],
+    ])
+    let results = made["results"] as? [[String: Any]] ?? []
+    let wallID = (results[1]["id"] as? NSNumber)?.int64Value ?? 0
+    let slabID = (results[2]["id"] as? NSNumber)?.int64Value ?? 0
+    let e = try Editor(path: src)
+    check((e.description as? [String: Any])?["kind"] as? String == "editor", "editor kind")
+    try e.setProperty(slabID, pset: "Pset_SlabCommon", "IsExternal", true)
+    try e.setAttribute(slabID, "Name", "Floor")
+    let del = try e.delete([wallID])
+    check((del["deleted"] as? [Any])?.count == 3, "delete \(del)")
+    _ = try e.wall(start: [0, 4], end: [5, 4], thickness: 0.2, height: 3, fields: ["storey": "L1", "name": "W2"])
+    try e.save(dst)
+    do {
+        try e.save(dst)
+        check(false, "save over an existing file accepted")
+    } catch let x as IfcError {
+        check(x.code == "exists", "save exists \(x)")
+    }
+    e.close()
+    let edited = try Model(path: dst)
+    check(try edited.count(types: ["IfcDoor", "IfcOpeningElement"]) == 0, "edited: door gone")
+    check(try edited.count(types: ["IfcSlab"], where: ["name=Floor", "Pset_SlabCommon.IsExternal=true"]) == 1, "edited: slab")
+    check(try edited.count(types: ["IfcWall"], where: ["name=W2"]) == 1, "edited: new wall")
+    edited.close()
+    let r = try Ifcnext.edit(path: dst, ops: [["op": "set_attribute", "id": slabID, "attribute": "Name", "value": "Deck"]])
+    check(r["saved"] != nil, "edit \(r)")
+    try? FileManager.default.removeItem(atPath: src)
+    try? FileManager.default.removeItem(atPath: dst)
+    print("PASS swift editor: edit round trip ok")
 } catch {
     check(false, "\(error)")
 }

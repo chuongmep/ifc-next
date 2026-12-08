@@ -15,7 +15,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Function | Purpose |
 |---|---|
 | `ifcnext_abi_version()` | Must equal `IFCNEXT_ABI_VERSION` (1); check at load |
-| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"writer.new",...}` |
+| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"writer.new",...}`, `{"op":"editor.open","path":...}` |
 | `ifcnext_call(h, req, in, len, &json, &bin)` | One operation; `h` may be NULL for stateless ops |
 | `ifcnext_stream(h, req, in, len, &s, &json)` | Start a lazy record stream |
 | `ifcnext_next(s, &json, &bin)` | `0` record, `1` end, `<0` error |
@@ -28,7 +28,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Response: UTF-8 JSON; bulk data (vertices, indices, GLB, Arrow) goes in the
   binary buffer, described by the JSON (`{"bin": {"layout": ..., "offsets": ...}}`).
 - Errors: status `-1` and `{"error":{"code":"...","message":"..."}}`. Codes:
-  `bad_request`, `unknown_op`, `not_implemented`, `ifc`, `io`, `panic` (`-2`).
+  `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`, `panic` (`-2`).
 - Panics never cross the boundary.
 - Threads: read operations on one handle may run concurrently; one stream per thread.
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations,
@@ -46,8 +46,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
 | model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
-| writer | `writer.new` | new | planned: schema, units, project/site/building/storey |
-| writer | `writer.*` | call | planned: add products with meshes/extrusions (binary input), psets, materials, `writer.save` |
+| writer | `writer.new` | new | a new file: see [Writer](#writer) |
+| — | `create` | call | a whole new file in one call: see [Writer](#writing-a-file-in-one-call) |
+| editor | `editor.open` | new | edit an existing file: see [Editor](#editor) |
+| — | `edit` | call | open, edit and save in one call: see [Editor](#editing-in-one-call) |
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
@@ -61,6 +63,7 @@ use either the CLI or a binding with identical data shapes.
 | ABI + registry | `crates/ifcnext-ffi/src/lib.rs`, `ops/mod.rs` |
 | Model ops | `crates/ifcnext-ffi/src/ops/model.rs` |
 | Writer ops | `crates/ifcnext-ffi/src/ops/write.rs` |
+| Editor | `crates/ifcnext-edit`, ops in `crates/ifcnext-ops/src/ops/edit.rs` |
 | Bindings | `bindings/<language>/` |
 | Host exporters | `exporters/<host>/` |
 
@@ -187,3 +190,104 @@ ifcnext_call(NULL, {"op":"create","path":"flat.ifc","units":"mm","ops":[
 The same list is the input of `ifcnext create spec.json -o out.ifc` (the spec
 is `{"units":..,"ops":[..]}`), of the MCP tool `ifc_create` and of
 `POST /v1/create` (`ifcnext serve --allow-write`).
+
+## Editor
+
+An editor object changes an existing IFC file (IFC2X3, IFC4, IFC4X3) without
+loading it. The file stays memory-mapped. Edits live in an overlay of replaced,
+added and deleted entities, and nothing else is decoded or held in memory, so
+files larger than RAM can be edited. `save` streams the result: every untouched
+statement is copied byte for byte from the original, edited statements are
+written in their original place, and new entities (ids after the largest id of
+the file) go before the end of the DATA section. The header is kept as it is.
+Implementation: `crates/ifcnext-edit`; ops: `crates/ifcnext-ops/src/ops/edit.rs`.
+
+```
+h = ifcnext_new({"op":"editor.open","path":"model.ifc"})        → {"kind":"editor","schema","entities","ops","writer_ops"}
+ifcnext_call(h, {"op":"set_attribute","id":294,"attribute":"Name","value":"Ground floor"})
+ifcnext_call(h, {"op":"set_property","element":"2O2Fr$t4X7Zf8NOew3FLOH","pset":"Pset_WallCommon",
+                 "properties":{"FireRating":"REI60","IsExternal":true}})  → {"element":51,"pset":402,"created":false}
+ifcnext_call(h, {"op":"set_quantity","element":294,"qto":"Qto_SlabBaseQuantities","name":"Width","value":250})
+ifcnext_call(h, {"op":"delete_element","ids":[245]})            → {"deleted":[245,263,274],"relationships":6,...}
+ifcnext_call(h, {"op":"wall","storey":"Level 1","start":[0,4000],"end":[6000,4000],"thickness":200,"height":3000})
+ifcnext_call(h, {"op":"save","path":"model-v2.ifc"})            → {"path","bytes","entities","changed","added","deleted"}
+ifcnext_close(h)   // unsaved edits are dropped
+```
+
+| Operation | Kind | Request | Reply |
+|---|---|---|---|
+| `editor.open` | new | `path` | `{"kind":"editor","path","schema","entities","ops","writer_ops"}` |
+| `set_attribute` | call | `id` (or `element`), `attribute` (name or 0-based index), `value`; or `attributes` `{name: value}` | `{"id","set":{name: index}}` |
+| `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
+| `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
+| `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}` |
+| `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
+| `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |
+| `status` | call | | `{"path","schema","entities","changed","added","deleted","next_id","warnings"}` |
+| `save` | call | `path`? (default: the opened file, replaced atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
+| `edit` | static | `path`, `ops`, `output`?, `overwrite`? | `{"path","saved","results"}` |
+
+Values and conventions:
+
+- **Objects** are named by id (`123`, or `"#123"`) or by GlobalId (`"2O2Fr$t4X7Zf8NOew3FLOH"`).
+  The GlobalId index is built on first use.
+- **Attributes by name**: `GlobalId`, `Name`, `Description`, `ObjectType`, `Tag`
+  (elements, types), `LongName` (project and spatial elements), `Phase` (project),
+  `ApplicableOccurrence`, `ElementType` (types), `Elevation` (storeys),
+  `CompositionType`, `PredefinedType`, `OverallHeight`, `OverallWidth` (doors,
+  windows), and `Name`/`Description` of properties, quantities and materials. Any other
+  attribute is set by its 0-based index. Values: string, number, boolean, `null` (`$`),
+  `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP.
+  Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid.
+- **Properties.** Values as for writers (strings → `IfcLabel`, booleans → `IfcBoolean`,
+  integers → `IfcInteger`, numbers → `IfcReal`, `{"type","value"}` for measures). A new
+  value keeps the measure type of the old one when it is of the same kind, so
+  `IFCLENGTHMEASURE(200.)` becomes `IFCLENGTHMEASURE(250.)`. `null` removes the
+  property; a set left empty is removed with its relationship. A missing set is
+  created (`IfcPropertySet` + `IfcRelDefinesByProperties`). Only occurrence sets are
+  changed. A value that comes from the element's type is overridden by a new
+  occurrence set with that name.
+- **Shared sets.** When the set is also attached to other objects, it is copied first
+  (same members, new GlobalId) and only the given object moves to the copy. A property
+  listed by another set is replaced in this set rather than changed in place.
+- **Quantities** (`IfcElementQuantity`): `kind` is `length`, `area`, `volume`, `count`,
+  `weight` or `time`. It comes from the existing quantity, else it is guessed from the
+  name (`*Area*`, `*Volume*`, ...). Lengths are in the file's unit.
+- **Deleting** an element also deletes its openings (`IfcRelVoidsElement`), the doors and
+  windows that fill them (`IfcRelFillsElement`) and its aggregated or nested parts
+  (not for spatial elements: deleting a storey leaves its contents). Every `IfcRel*`
+  that names a deleted element loses it. A relationship whose list becomes empty, or
+  whose single reference was deleted, is deleted too, and so is a property set that
+  nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`
+  and `IfcLocalPlacement` go when nothing else uses them; other geometry entities stay,
+  unreferenced. The project and relationships cannot be deleted directly.
+- **New elements.** The writer operations run on the opened file. `storey`, `material`
+  and `type` accept the names (or ids) of existing ones. Lengths are in the file's
+  length unit (m, cm, mm, ft or in). Coordinates and heights are **local to the storey**
+  (the building without a storey): the storey's own placement is not undone, so models
+  placed at survey coordinates or rotated to true north are edited in their own frame.
+  New elements join the storey's existing `IfcRelContainedInSpatialStructure`, types,
+  materials and aggregates. New storeys are added to the building's relationship.
+  `storey` with an existing name returns that storey.
+- **Ids.** New entities get ids after the largest id of the file; `status` gives `next_id`.
+- **Saving.** `save` without `path` replaces the opened file atomically: the result is
+  written next to it, synced, then renamed over it. The editor then continues on the
+  new file. With `path`, an existing file needs `overwrite` (the opened file itself
+  excepted). A failed save leaves no file behind.
+
+### Editing in one call
+
+The static `edit` operation opens `path`, runs `ops` in order and saves to `output` (in
+place when absent). An error names the operation, e.g.
+`ops[1] (delete_element): #999 does not exist`, and nothing is written. The same list is
+the input of `ifcnext edit FILE SPEC [-o OUT]` (docs/CLI.md), of the MCP tool `ifc_edit`
+and of `POST /v1/edit` (`ifcnext serve --allow-write`; there `model` and `output` are
+paths in the served folder).
+
+```
+ifcnext_call(NULL, {"op":"edit","path":"flat.ifc","output":"flat-v2.ifc","ops":[
+  {"op":"delete_element","id":245},
+  {"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRating","value":"REI60"},
+  {"op":"column","storey":"Level 1","at":[3000,2000],"width":300,"height":3000}]})
+→ {"path":"flat-v2.ifc","saved":{"changed":5,"added":22,"deleted":26,...},"results":[...]}
+```

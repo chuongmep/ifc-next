@@ -11,6 +11,12 @@
 //       slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
 //   }                                       // or IfcWriter.create(path, listOf(mapOf("op" to "storey", ...)))
 //
+//   editor("flat.ifc") {                                                  // IfcEditor, closed at the end
+//       setProperty(slabId, "Pset_SlabCommon", "IsExternal", true)
+//       delete(wallId)
+//       save("flat-edited.ifc")                 // no path: in place; or IfcEditor.edit(path, ops)
+//   }
+//
 // Needs JDK 22+ at runtime and --enable-native-access=ALL-UNNAMED. JSON stays text;
 // decode with kotlinx.serialization / Moshi / Jackson as you prefer.
 package dev.ifcnext.kotlin
@@ -51,50 +57,45 @@ private fun List<Number>.doubles(): DoubleArray = DoubleArray(size) { this[it].t
 private fun List<Number>?.doublesOrNull(): DoubleArray? = this?.doubles()
 
 /**
- * Creates an IFC file (the Java [Ifcnext.Writer]). Every method writes at once; [finish] (or
- * [close], e.g. the end of `use` / [writer]) completes the file. Lengths are in `units`;
- * `fields` are extra request fields (name, material, type, color, psets, storey, ...; see
- * docs/ABI.md "Writer"), null values dropped. Element-like operations return the JSON reply.
+ * The building operations shared by [IfcWriter] and [IfcEditor] (the Java [Ifcnext.Building]).
+ * Lengths are in the file's units; `fields` are extra request fields (name, material, type,
+ * color, psets, storey, ...; see docs/ABI.md "Writer"), null values dropped. Element-like
+ * operations return the JSON reply.
  */
-class IfcWriter(
-    path: String,
-    schema: String = "IFC4",
-    units: String = "m",
-    options: Map<String, Any?> = emptyMap(),
-) : AutoCloseable {
-    val w: Ifcnext.Writer = Ifcnext.Writer(path, schema, units, options)
+abstract class IfcBuilding(protected val b: Ifcnext.Building) : AutoCloseable {
+    val description: String get() = b.description
 
     /** Any writer operation by name; returns the JSON reply. */
-    fun call(op: String, fields: Map<String, Any?> = emptyMap()): String = w.call(op, fields)
+    fun call(op: String, fields: Map<String, Any?> = emptyMap()): String = b.call(op, fields)
 
     fun storey(name: String, elevation: Number = 0, fields: Map<String, Any?> = emptyMap()): Long =
-        w.storey(name, elevation.toDouble(), fields)
+        b.storey(name, elevation.toDouble(), fields)
 
     /** [color]: listOf(r, g, b[, a]) in 0..1. */
     fun material(name: String, color: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): Long =
-        w.material(name, color, fields)
+        b.material(name, color, fields)
 
     fun type(ifcClass: String, name: String? = null, fields: Map<String, Any?> = emptyMap()): Long =
-        w.type(ifcClass, name, fields)
+        b.type(ifcClass, name, fields)
 
     /** A triangle mesh (flat x,y,z list, 0-based triangle indices); returns the geometry item. */
     fun mesh(positions: List<Number>, indices: List<Int>, color: List<Number>? = null): Long =
-        w.mesh(positions.doubles(), indices.toIntArray(), color)
+        b.mesh(positions.doubles(), indices.toIntArray(), color)
 
     /** An extruded profile; [fields]: position, direction, color. Returns the geometry item. */
     fun extrusion(profile: Map<String, Any?>, depth: Number, fields: Map<String, Any?> = emptyMap()): Long =
-        w.extrusion(profile, depth.toDouble(), fields)
+        b.extrusion(profile, depth.toDouble(), fields)
 
-    fun element(ifcClass: String, fields: Map<String, Any?> = emptyMap()): String = w.element(ifcClass, fields)
+    fun element(ifcClass: String, fields: Map<String, Any?> = emptyMap()): String = b.element(ifcClass, fields)
 
-    fun opening(host: Long, fields: Map<String, Any?> = emptyMap()): String = w.opening(host, fields)
+    fun opening(host: Long, fields: Map<String, Any?> = emptyMap()): String = b.opening(host, fields)
 
     fun pset(
         element: Long,
         name: String,
         properties: Map<String, Any?>? = null,
         quantities: Map<String, Any?>? = null,
-    ): Long = w.pset(element, name, properties, quantities)
+    ): Long = b.pset(element, name, properties, quantities)
 
     /** A straight wall; fields "openings" = listOf(mapOf("offset" to .., "width" to .., "height" to .., "sill" to ..)). */
     fun wall(
@@ -103,18 +104,18 @@ class IfcWriter(
         thickness: Number,
         height: Number,
         fields: Map<String, Any?> = emptyMap(),
-    ): String = w.wall(start.doubles(), end.doubles(), thickness.toDouble(), height.toDouble(), fields)
+    ): String = b.wall(start.doubles(), end.doubles(), thickness.toDouble(), height.toDouble(), fields)
 
     /** A slab from [rect] = [x0, y0, x1, y1] (or field "outline"); field "class" for IfcRoof, ... */
     fun slab(thickness: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): String =
-        w.slab(thickness.toDouble(), rect.doublesOrNull(), fields)
+        b.slab(thickness.toDouble(), rect.doublesOrNull(), fields)
 
     fun space(height: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): String =
-        w.space(height.toDouble(), rect.doublesOrNull(), fields)
+        b.space(height.toDouble(), rect.doublesOrNull(), fields)
 
     /** Fields "width"/"depth" (rectangle) or "diameter"; "rotation" in degrees. */
     fun column(at: List<Number>, height: Number, fields: Map<String, Any?> = emptyMap()): String =
-        w.column(at.doubles(), height.toDouble(), fields)
+        b.column(at.doubles(), height.toDouble(), fields)
 
     fun beam(
         start: List<Number>,
@@ -122,16 +123,29 @@ class IfcWriter(
         width: Number,
         height: Number,
         fields: Map<String, Any?> = emptyMap(),
-    ): String = w.beam(start.doubles(), end.doubles(), width.toDouble(), height.toDouble(), fields)
+    ): String = b.beam(start.doubles(), end.doubles(), width.toDouble(), height.toDouble(), fields)
 
     fun box(ifcClass: String, min: List<Number>, max: List<Number>, fields: Map<String, Any?> = emptyMap()): String =
-        w.box(ifcClass, min.doubles(), max.doubles(), fields)
+        b.box(ifcClass, min.doubles(), max.doubles(), fields)
+
+    /** Frees the handle (a writer finishes its file first). Idempotent. */
+    override fun close() = b.close()
+}
+
+/**
+ * Creates an IFC file (the Java [Ifcnext.Writer]). Every method writes at once; [finish] (or
+ * [close], e.g. the end of `use` / [writer]) completes the file. Lengths are in `units`.
+ */
+class IfcWriter(
+    path: String,
+    schema: String = "IFC4",
+    units: String = "m",
+    options: Map<String, Any?> = emptyMap(),
+) : IfcBuilding(Ifcnext.Writer(path, schema, units, options)) {
+    val w: Ifcnext.Writer get() = b as Ifcnext.Writer
 
     /** Complete the file; the summary JSON (entities, elements, openings, warnings, ...). Cached. */
     fun finish(): String = w.finish()
-
-    /** Finishes the file if needed, then frees the handle. Idempotent. */
-    override fun close() = w.close()
 
     companion object {
         /**
@@ -152,6 +166,50 @@ fun writer(
     options: Map<String, Any?> = emptyMap(),
     block: IfcWriter.() -> Unit,
 ): String = IfcWriter(path, schema, units, options).use { it.block(); it.finish() }
+
+/**
+ * Edits an existing IFC file (the Java [Ifcnext.Editor]): change attributes, properties and
+ * quantities, delete elements, add new ones with the building operations (storey-local
+ * coordinates, in the file's units). Nothing is written until [save]. Elements are ids (Long) or
+ * GlobalIds (String); a null value clears an attribute or removes a property. Replies are JSON.
+ */
+class IfcEditor(path: String) : IfcBuilding(Ifcnext.Editor(path)) {
+    val e: Ifcnext.Editor get() = b as Ifcnext.Editor
+
+    fun setAttribute(id: Long, attribute: String, value: Any?): String = e.setAttribute(id, attribute, value)
+    fun setAttributes(id: Long, attributes: Map<String, Any?>): String = e.setAttributes(id, attributes)
+
+    fun setProperty(element: Any, pset: String, name: String, value: Any?): String = e.setProperty(element, pset, name, value)
+    fun setProperties(element: Any, pset: String, properties: Map<String, Any?>): String =
+        e.setProperties(element, pset, properties)
+
+    /** [kind]: length, area, volume, count, weight, time; null infers it from the name. */
+    fun setQuantity(element: Any, qto: String, name: String, value: Number, kind: String? = null): String =
+        e.setQuantity(element, qto, name, value.toDouble(), kind)
+    fun setQuantities(element: Any, qto: String, quantities: Map<String, Any?>): String =
+        e.setQuantities(element, qto, quantities)
+
+    /** Deletes elements with what only they use: {"deleted":[ids], ...}. */
+    fun delete(vararg ids: Any): String = e.delete(*ids)
+    fun get(vararg ids: Long): String = e.get(*ids)
+    fun status(): String = e.status()
+
+    /** Writes the edits to [path] (null: in place, atomically); an existing path needs [overwrite]. */
+    fun save(path: String? = null, overwrite: Boolean = false): String = e.save(path, overwrite)
+
+    companion object {
+        /**
+         * Edit a file in one call: [ops] run in order and are saved to [output] (null: in place)
+         * only if all succeed, else throws [IfcException] ("ops[i] (op): ..."). Returns
+         * {"path", "saved", "results"}.
+         */
+        fun edit(path: String, ops: List<Map<String, Any?>>, output: String? = null, overwrite: Boolean = false): String =
+            Ifcnext.edit(path, ops, output, overwrite)
+    }
+}
+
+/** Edit an IFC file: `editor("flat.ifc") { setProperty(...); save() }`; returns the block's result. */
+fun <T> editor(path: String, block: IfcEditor.() -> T): T = IfcEditor(path).use { it.block() }
 
 /** The first integer field [key] of a JSON text, e.g. jsonLong(summary, "elements"). */
 fun jsonLong(json: String, key: String): Long = Ifcnext.jsonLong(json, key)
