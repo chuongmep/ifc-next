@@ -148,7 +148,9 @@ def t_kotlin(dist: Path, tmp: Path):
         return None, "no kotlinc"
     shutil.copy(B / "kotlin" / "src" / "Example.kt", tmp / "Example.kt")
     cp = f"{jar}{os.pathsep}{kjar}"
-    must(["kotlinc", "-cp", cp, "Example.kt", "-include-runtime", "-d", "app.jar"], tmp)
+    # kotlinc is a .bat on Windows: cmd would split the classpath at ';', so pass it in an @argfile
+    (tmp / "kotlinc.args").write_text(f'-cp "{cp}"\n'.replace("\\", "/"), encoding="utf-8")
+    must(["kotlinc", "@kotlinc.args", "Example.kt", "-include-runtime", "-d", "app.jar"], tmp)
     return sh(["java", "--enable-native-access=ALL-UNNAMED", "-cp", f"app.jar{os.pathsep}{cp}", "ExampleKt", FIXTURE], tmp)
 
 

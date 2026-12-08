@@ -181,7 +181,8 @@ $tests = [ordered]@{
         if (-not (Has 'go')) { return @{ Skip = 'no go' } }
         if (-not ((Has 'gcc') -or (Has 'clang'))) { return @{ Skip = 'go found but cgo needs gcc/clang (MinGW on Windows)' } }
         $env:CGO_ENABLED = '1'
-        $env:CGO_LDFLAGS = "-L$LibDir -lifcnext"
+        # MinGW's -lifcnext would pick the MSVC static library ifcnext.lib; link the DLL itself
+        $env:CGO_LDFLAGS = if ($Win) { ($Lib -replace '\\', '/') } else { "-L$LibDir -lifcnext" }
         @{ Line = $(if ($Examples) { "go run ./example $(Q $Fixture)" } else { 'go test -v -count=1 .' }); Cwd = (Join-Path $B 'go') }
     }
     'swift'  = {
