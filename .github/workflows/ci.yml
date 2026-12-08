@@ -28,10 +28,10 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "20" }
       - name: one version everywhere
         run: python packaging/version.py check
@@ -57,7 +57,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
@@ -78,7 +78,7 @@ jobs:
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
@@ -87,7 +87,7 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           kotlin-version: ${{ env.KOTLIN_VERSION }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version: "1.22", cache: false }
       - name: smoke tests (builds the library)
         shell: pwsh
