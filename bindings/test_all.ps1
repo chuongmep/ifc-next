@@ -1,0 +1,201 @@
+<#
+.SYNOPSIS
+  Build ifcnext-ffi (debug) and run every language binding's smoke test.
+
+.DESCRIPTION
+  Each binding opens crates/ifcnext/tests/data/wall_opening.ifc and checks: the ABI
+  version, the stateless "version" op, info, count, get, the "elements" stream, and
+  that errors arrive as {"error":{"code",...}} (bad filter, missing file).
+  Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
+  Build outputs go to target/bindings (inside the workspace target dir).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1
+  powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Only python,node
+#>
+param(
+    [string[]]$Only = @(),
+    [switch]$NoBuild
+)
+
+$ErrorActionPreference = 'Stop'
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
+$Root = Split-Path -Parent $PSScriptRoot
+$B = Join-Path $Root 'bindings'
+$Out = Join-Path $Root 'target\bindings'
+$LibDir = Join-Path $Root 'target\debug'
+$Fixture = Join-Path $Root 'crates\ifcnext\tests\data\wall_opening.ifc'
+$Win = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
+$LibName = if ($Win) { 'ifcnext.dll' } elseif ($IsMacOS) { 'libifcnext.dylib' } else { 'libifcnext.so' }
+$Lib = Join-Path $LibDir $LibName
+New-Item -ItemType Directory -Force $Out | Out-Null
+
+# Run a command line through the platform shell; returns @{Code; Text}. Never throws.
+function Invoke-Line([string]$line, [string]$cwd = $Root) {
+    Push-Location $cwd
+    try {
+        if ($Win) {
+            # via a .cmd file: passing quoted command lines straight to cmd.exe is fragile
+            $f = Join-Path $Out ('run_' + [guid]::NewGuid().ToString('N') + '.cmd')
+            [IO.File]::WriteAllText($f, "@echo off`r`ncall :main 2>&1`r`nexit /b %ERRORLEVEL%`r`n:main`r`n$line`r`nexit /b %ERRORLEVEL%`r`n")
+            try { $text = & cmd.exe /d /c (Q $f) } finally { Remove-Item $f -ErrorAction SilentlyContinue }
+        } else { $text = & /bin/sh -c "$line 2>&1" }
+        return @{ Code = $LASTEXITCODE; Text = ($text | Out-String).TrimEnd() }
+    } finally { Pop-Location }
+}
+function Has([string]$exe) { [bool](Get-Command $exe -ErrorAction SilentlyContinue) }
+function Q([string]$p) { '"' + $p + '"' }
+
+# ---- build the library -------------------------------------------------------
+if (-not $NoBuild) {
+    Write-Host "== cargo build -p ifcnext-ffi (debug)"
+    $r = Invoke-Line 'cargo build -p ifcnext-ffi'
+    if ($r.Code -ne 0) { Write-Host $r.Text; throw "cargo build -p ifcnext-ffi failed" }
+}
+if (-not (Test-Path $Lib)) { throw "library not found: $Lib" }
+$env:IFCNEXT_LIB = $Lib
+$env:IFCNEXT_FIXTURE = $Fixture
+$env:PATH = "$LibDir$([IO.Path]::PathSeparator)$env:PATH"
+if (-not $Win) { $env:LD_LIBRARY_PATH = "${LibDir}:$env:LD_LIBRARY_PATH"; $env:DYLD_LIBRARY_PATH = "${LibDir}:$env:DYLD_LIBRARY_PATH" }
+
+$Inc = Join-Path $Root 'crates\ifcnext-ffi\include'
+
+
+# A C/C++ compiler: cl via vcvars (MSVC), else gcc/clang on PATH.
+function Get-CCommand([string]$lang) {
+    $src = if ($lang -eq 'c') { Join-Path $B 'c\smoke.c' } else { Join-Path $B 'cpp\smoke.cpp' }
+    $dir = Join-Path $Out $lang
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $exe = Join-Path $dir ('smoke' + $(if ($Win) { '.exe' } else { '' }))
+    if ($Win) {
+        $vcvars = $null
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (Has 'cl') { $pre = '' }
+        elseif (Test-Path $vswhere) {
+            $vcvars = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Auxiliary\Build\vcvars64.bat' | Select-Object -First 1
+            # vcvars itself calls vswhere by name, so put the installer dir on PATH
+            if ($vcvars) { $pre = "set `"PATH=%PATH%;$(Split-Path $vswhere)`" && call $(Q $vcvars) >nul && " }
+        }
+        if ($pre -ne $null -and ((Has 'cl') -or $vcvars)) {
+            $std = if ($lang -eq 'cpp') { '/EHsc /std:c++17' } else { '' }
+            $import = Join-Path $LibDir 'ifcnext.dll.lib'
+            return "${pre}cl /nologo /W3 $std /I $(Q $Inc) /Fe:$(Q $exe) $(Q $src) $(Q $import) && $(Q $exe) $(Q $Fixture)"
+        }
+    }
+    $cc = if ($lang -eq 'c') { @('gcc', 'clang', 'cc') } else { @('g++', 'clang++', 'c++') }
+    foreach ($c in $cc) {
+        if (Has $c) {
+            $std = if ($lang -eq 'cpp') { '-std=c++17' } else { '' }
+            return "$c $std -I $(Q $Inc) $(Q $src) -L $(Q $LibDir) -lifcnext -o $(Q $exe) && $(Q $exe) $(Q $Fixture)"
+        }
+    }
+    return $null
+}
+
+function Get-JavaMajor {
+    if (-not (Has 'java')) { return 0 }
+    $r = Invoke-Line 'java -version'
+    if ($r.Text -match 'version "(\d+)') { return [int]$Matches[1] }
+    return 0
+}
+
+function Get-Python {
+    foreach ($p in @('py -3', 'python3', 'python')) {
+        $exe = $p.Split(' ')[0]
+        if ((Has $exe) -and (Invoke-Line "$p --version").Code -eq 0) { return $p }
+    }
+    return $null
+}
+
+$sep = [IO.Path]::PathSeparator
+$JOut = Join-Path $Out 'java'
+
+# name -> scriptblock returning @{Skip = reason} or @{Line = command line; Cwd = dir}
+$tests = [ordered]@{
+    'rust'   = {
+        $rlib = Join-Path $LibDir 'libifcnext.rlib'
+        $exe = Join-Path $Out ('rust\smoke' + $(if ($Win) { '.exe' } else { '' }))
+        New-Item -ItemType Directory -Force (Join-Path $Out 'rust') | Out-Null
+        @{ Line = "cargo build -q -p ifcnext && rustc --edition 2021 $(Q (Join-Path $B 'rust\smoke.rs')) --extern ifcnext=$(Q $rlib) -L $(Q (Join-Path $LibDir 'deps')) -o $(Q $exe) && $(Q $exe) $(Q $Fixture)" }
+    }
+    'c'      = { $l = Get-CCommand 'c'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'c') } } else { @{ Skip = 'no C compiler (MSVC cl / gcc / clang)' } } }
+    'cpp'    = { $l = Get-CCommand 'cpp'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'cpp') } } else { @{ Skip = 'no C++ compiler (MSVC cl / g++ / clang++)' } } }
+    'python' = { $py = Get-Python; if ($py) { @{ Line = "$py $(Q (Join-Path $B 'python\smoke_test.py')) $(Q $Fixture)" } } else { @{ Skip = 'no python' } } }
+    'node'   = {
+        if (-not (Has 'node')) { return @{ Skip = 'no node' } }
+        $nd = Join-Path $B 'node'
+        $install = if (Test-Path (Join-Path $nd 'node_modules\koffi')) { '' } else { 'npm install --no-audit --no-fund --silent && ' }
+        @{ Line = "${install}node smoke_test.js $(Q $Fixture)"; Cwd = $nd }
+    }
+    'node (bun)' = {
+        if (-not (Has 'bun')) { return @{ Skip = 'no bun' } }
+        if (-not (Test-Path (Join-Path $B 'node\node_modules\koffi'))) { return @{ Skip = 'koffi not installed (run the node test first)' } }
+        @{ Line = "bun smoke_test.js $(Q $Fixture)"; Cwd = (Join-Path $B 'node') }
+    }
+    'wasm'   = {
+        $t = if (Has 'rustup') { (Invoke-Line 'rustup target list --installed').Text } else { '' }
+        if ($t -notmatch 'wasm32-wasip1') { return @{ Skip = 'wasm32-wasip1 target not installed; also needs an ABI allocator export (see wasm/README.md)' } }
+        @{ Skip = 'untested: needs an ifcnext_alloc export the ABI does not have yet (see wasm/README.md)' }
+    }
+    'dotnet' = {
+        if (-not (Has 'dotnet')) { return @{ Skip = 'no dotnet SDK' } }
+        $dll = Join-Path $Out 'dotnet\bin\Smoke\debug\Smoke.dll'
+        @{ Line = "dotnet build $(Q (Join-Path $B 'dotnet\Smoke')) --artifacts-path $(Q (Join-Path $Out 'dotnet')) -v q -nologo && dotnet $(Q $dll) $(Q $Fixture)" }
+    }
+    'java'   = {
+        $v = Get-JavaMajor
+        if ($v -lt 22 -or -not (Has 'javac')) { return @{ Skip = $(if ($v) { "java $v found, FFM needs JDK 22+" } else { 'no JDK 22+ (java/javac)' }) } }
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B 'java\src\Smoke.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) Smoke $(Q $Fixture)" }
+    }
+    'kotlin' = {
+        $v = Get-JavaMajor
+        if (-not (Has 'kotlinc')) { return @{ Skip = 'no kotlinc' } }
+        if ($v -lt 22 -or -not (Has 'javac')) { return @{ Skip = 'no JDK 22+ (the Kotlin binding runs on the Java FFM binding)' } }
+        $jar = Join-Path $Out 'kotlin\smoke.jar'
+        New-Item -ItemType Directory -Force (Join-Path $Out 'kotlin') | Out-Null
+        $kt = "$(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B 'kotlin\src\Smoke.kt'))"
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $kt -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) SmokeKt $(Q $Fixture)" }
+    }
+    'go'     = {
+        if (-not (Has 'go')) { return @{ Skip = 'no go' } }
+        if (-not ((Has 'gcc') -or (Has 'clang'))) { return @{ Skip = 'go found but cgo needs gcc/clang (MinGW on Windows)' } }
+        $env:CGO_ENABLED = '1'
+        $env:CGO_LDFLAGS = "-L$LibDir -lifcnext"
+        @{ Line = 'go test -v -count=1 .'; Cwd = (Join-Path $B 'go') }
+    }
+    'swift'  = {
+        if (-not (Has 'swift')) { return @{ Skip = 'no swift toolchain' } }
+        @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) Smoke $(Q $Fixture)"; Cwd = (Join-Path $B 'swift') }
+    }
+    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby $(Q (Join-Path $B 'ruby\smoke_test.rb')) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
+    'php'    = {
+        if (-not (Has 'php')) { return @{ Skip = 'no php' } }
+        if ((Invoke-Line 'php -d ffi.enable=1 -r "exit(extension_loaded(''ffi'') ? 0 : 1);"').Code -ne 0) { return @{ Skip = 'php found without the FFI extension' } }
+        @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\smoke_test.php')) $(Q $Fixture)" }
+    }
+}
+
+$results = [ordered]@{}
+foreach ($name in $tests.Keys) {
+    if ($Only.Count -and -not ($Only | Where-Object { $name -eq $_ -or $name -like "$_ *" })) { continue }
+    Write-Host "== $name"
+    $plan = & $tests[$name]
+    if ($plan.Skip) {
+        $results[$name] = "SKIPPED ($($plan.Skip))"
+    } else {
+        $cwd = if ($plan.Cwd) { $plan.Cwd } else { $Root }
+        $r = Invoke-Line $plan.Line $cwd
+        if ($r.Text) { Write-Host $r.Text }
+        $results[$name] = if ($r.Code -eq 0 -and $r.Text -match 'PASS') { 'PASS' } else { "FAIL (exit $($r.Code))" }
+    }
+    Write-Host "-> $($results[$name])"
+}
+
+Write-Host ""
+Write-Host "| Language | Result |"
+Write-Host "|---|---|"
+foreach ($k in $results.Keys) { Write-Host "| $k | $($results[$k]) |" }
+$summary = ($results.Keys | ForEach-Object { "| $_ | $($results[$_]) |" }) -join "`n"
+[IO.File]::WriteAllText((Join-Path $Out 'results.md'), "| Language | Result |`n|---|---|`n$summary`n")
+if ($results.Values | Where-Object { $_ -like 'FAIL*' }) { exit 1 }
+exit 0

@@ -1,0 +1,163 @@
+// ifcnext for Node.js (and Bun) via koffi: no native addon to compile.
+//
+//   npm install koffi
+//   const ifcnext = require("./ifcnext");
+//   const m = ifcnext.open("model.ifc");
+//   console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
+//   for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) console.log(rec);
+//   m.close();
+//
+// Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib next to this
+// file or on the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const koffi = require("koffi");
+
+const ABI_VERSION = 1;
+const OK = 0, END = 1, PANIC = -2;
+
+class IfcError extends Error {
+  constructor(code, message) {
+    super(`${code}: ${message}`);
+    this.name = "IfcError";
+    this.code = code;
+    this.detail = message;
+  }
+}
+
+function libPath() {
+  if (process.env.IFCNEXT_LIB) return process.env.IFCNEXT_LIB;
+  const name = process.platform === "win32" ? "ifcnext.dll" : process.platform === "darwin" ? "libifcnext.dylib" : "libifcnext.so";
+  const local = path.join(__dirname, name);
+  return fs.existsSync(local) ? local : name;
+}
+
+const lib = koffi.load(libPath());
+const Bytes = koffi.struct("ifcnext_bytes", { ptr: "uint8_t *", len: "size_t" });
+const HandleT = koffi.opaque("ifcnext_handle");
+const StreamT = koffi.opaque("ifcnext_stream");
+const f = {
+  abi: lib.func("uint32_t ifcnext_abi_version()"),
+  new_: lib.func("int32_t ifcnext_new(const char *req, _Out_ ifcnext_handle **out, _Out_ ifcnext_bytes *json)"),
+  call: lib.func("int32_t ifcnext_call(ifcnext_handle *h, const char *req, const uint8_t *inp, size_t len, _Out_ ifcnext_bytes *json, _Out_ ifcnext_bytes *bin)"),
+  stream: lib.func("int32_t ifcnext_stream(ifcnext_handle *h, const char *req, const uint8_t *inp, size_t len, _Out_ ifcnext_stream **out, _Out_ ifcnext_bytes *json)"),
+  next: lib.func("int32_t ifcnext_next(ifcnext_stream *s, _Out_ ifcnext_bytes *json, _Out_ ifcnext_bytes *bin)"),
+  streamClose: lib.func("void ifcnext_stream_close(ifcnext_stream *s)"),
+  close: lib.func("void ifcnext_close(ifcnext_handle *h)"),
+  free: lib.func("void ifcnext_free(ifcnext_bytes b)"),
+};
+if (f.abi() !== ABI_VERSION) throw new Error(`ifcnext ABI ${f.abi()} loaded, binding expects ${ABI_VERSION}`);
+
+// Copy a returned buffer into a Node Buffer and free it.
+function take(b) {
+  const n = Number(b.len);
+  const out = b.ptr && n ? Buffer.from(koffi.decode(b.ptr, "uint8_t", n)) : Buffer.alloc(0);
+  f.free(b);
+  return out;
+}
+
+function check(status, json) {
+  const doc = json.length ? JSON.parse(json.toString("utf8")) : null;
+  if (status < 0) {
+    const e = (doc && doc.error) || {};
+    throw new IfcError(e.code || (status === PANIC ? "panic" : "error"), e.message || `status ${status}`);
+  }
+  return doc;
+}
+
+function request(op, args) {
+  const r = { op };
+  for (const [k, v] of Object.entries(args || {})) if (v !== undefined && v !== null) r[k] = v;
+  return JSON.stringify(r);
+}
+
+const input = (data) => (data && data.length ? [data, data.length] : [null, 0]);
+
+/** Any ABI object (model, writer, ...): generic call / stream. */
+class Handle {
+  constructor(req) {
+    const h = [null], j = {};
+    const st = f.new_(req, h, j);
+    this.description = check(st, take(j));
+    this._h = h[0];
+  }
+  /** One operation: { json, bin }. `data` is optional binary input (Buffer/Uint8Array). */
+  callRaw(op, args, data) {
+    const j = {}, b = {};
+    const [p, n] = input(data);
+    const st = f.call(this._live(), request(op, args), p, n, j, b);
+    const json = take(j), bin = take(b);
+    return { json: check(st, json), bin };
+  }
+  call(op, args, data) { return this.callRaw(op, args, data).json; }
+  /** A streaming operation: an iterator of JSON records (closes itself when done). */
+  stream(op, args, data) {
+    const it = this.streamRaw(op, args, data);
+    it._map = (r) => r.json;
+    return it;
+  }
+  streamRaw(op, args, data) {
+    const s = [null], j = {};
+    const [p, n] = input(data);
+    const st = f.stream(this._live(), request(op, args), p, n, s, j);
+    check(st, take(j)); // request errors are thrown here, eagerly
+    return records(s[0]);
+  }
+  close() {
+    if (this._h) { f.close(this._h); this._h = null; }
+  }
+  [Symbol.dispose]() { this.close(); }
+  _live() {
+    if (!this._h) throw new IfcError("closed", "handle is closed");
+    return this._h;
+  }
+}
+
+// Iterator over a stream; frees it when exhausted, on error, on break/return().
+class Records {
+  constructor(s) { this._s = s; this._map = (r) => r; }
+  [Symbol.iterator]() { return this; }
+  next() {
+    if (!this._s) return { done: true, value: undefined };
+    const j = {}, b = {};
+    const st = f.next(this._s, j, b);
+    const json = take(j), bin = take(b);
+    if (st === END) { this.return(); return { done: true, value: undefined }; }
+    try {
+      return { done: false, value: this._map({ json: check(st, json), bin }) };
+    } catch (e) { this.return(); throw e; }
+  }
+  return() {
+    if (this._s) { f.streamClose(this._s); this._s = null; }
+    return { done: true, value: undefined };
+  }
+}
+const records = (s) => new Records(s);
+
+/** A read-only IFC model. */
+class Model extends Handle {
+  constructor(file) { super(request("open", { path: String(file) })); }
+  info() { return this.call("info"); }
+  count({ types, where } = {}) { return this.call("count", { types, where }).count; }
+  get(ids) { return this.call("get", { ids: Array.from(ids) }); }
+  elements({ types, where, select, limit } = {}) { return this.stream("elements", { types, where, select, limit }); }
+  entities(type) { return this.stream("entities", { type }); }
+}
+
+/** A stateless operation, e.g. call("version"). */
+function call(op, args, data) {
+  const j = {}, b = {};
+  const [p, n] = input(data);
+  const st = f.call(null, request(op, args), p, n, j, b);
+  const json = take(j);
+  take(b);
+  return check(st, json);
+}
+
+module.exports = {
+  ABI_VERSION, IfcError, Handle, Model, call,
+  open: (file) => new Model(file),
+  version: () => call("version"),
+};
