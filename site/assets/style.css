@@ -71,7 +71,11 @@ kbd {
 .logo-mark { width: 28px; height: 28px; }
 .logo small { font-weight: 500; color: var(--fg-faint); font-size: 12px; border: 1px solid var(--line); border-radius: 20px; padding: 1px 8px; }
 .topnav { display: flex; gap: 18px; font-size: 14px; }
-.topnav a { color: var(--fg-soft); }
+.topnav a { color: var(--fg-soft); white-space: nowrap; }
+.topbar .iconbtn { flex-shrink: 0; }
+.topbar a.iconbtn { text-decoration: none; }
+@media (max-width: 1180px) { .topnav { gap: 14px; } .topbar .search { width: 220px; } }
+@media (max-width: 520px) { .topbar { gap: 8px; padding: 0 12px; } .topbar .logo small { display: none; } .topbar .search { flex: 1; width: auto; min-width: 0; } }
 .topnav a.active, .topnav a:hover { color: var(--fg); text-decoration: none; }
 .spacer { flex: 1; }
 .search { position: relative; width: min(340px, 40vw); }

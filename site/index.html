@@ -95,7 +95,10 @@ $ ifcnext convert tower.ifc tower.glb</code></pre>
       <p>Every command has a stable JSON shape. Machine formats report errors as JSON on stderr,
       with the codes <code>bad_input</code>, <code>io</code>, <code>ifc</code> and <code>internal</code>.
       Exit codes are 0, 1, 2 and 3. An agent can learn the whole tool from one call to <code>ifcnext describe</code>.</p>
-      <p><a href="docs/agents.html">AI agents &amp; automation →</a></p>
+      <p>Claude and other MCP clients connect with <code>ifcnext mcp</code>, and a team can share models through
+      <code>ifcnext serve</code>, an HTTP API you host yourself.</p>
+      <p><a href="docs/agents.html">AI agents &amp; automation →</a> · <a href="docs/mcp.html">MCP server →</a> ·
+      <a href="docs/self-hosting.html">Self-hosting →</a></p>
     </div>
   </div>
 </section>

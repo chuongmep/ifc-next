@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod http;
+mod mcp;
+mod workspace;
 mod write;
 
 #[derive(Parser)]
@@ -177,6 +180,53 @@ enum Cmd {
         /// Class for objects no rule matches (default IfcBuildingElementProxy)
         #[arg(long)]
         class: Option<String>,
+    },
+    /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
+    ///
+    /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
+    /// (info, count, group, get, elements, entities) on `model=<path>`;
+    /// elements and entities stream NDJSON. Binding to a non-local address
+    /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
+    Serve {
+        /// Folder whose IFC files are served (nothing outside it can be read)
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Address to listen on (use 0.0.0.0:8080 to accept other machines)
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        bind: String,
+        /// Require `Authorization: Bearer <token>` on /v1 and /mcp
+        #[arg(long, env = "IFCNEXT_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+        /// Allow a non-local --bind without a token (only behind your own auth proxy)
+        #[arg(long)]
+        no_auth: bool,
+        /// Send Access-Control-Allow-Origin with this value (for browser apps)
+        #[arg(long)]
+        cors: Option<String>,
+        /// Accept PUT /v1/files/{path} uploads into the folder
+        #[arg(long)]
+        allow_upload: bool,
+        /// Largest upload in MB (0 = no limit)
+        #[arg(long, default_value_t = 0)]
+        max_upload_mb: u64,
+        /// Models kept open in memory
+        #[arg(long, default_value_t = 16)]
+        max_models: usize,
+        /// Do not serve MCP at /mcp
+        #[arg(long)]
+        no_mcp: bool,
+    },
+    /// Run a Model Context Protocol server on stdin/stdout for AI agents
+    ///
+    /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
+    /// ifc_get, over the IFC files in --root.
+    Mcp {
+        /// Folder whose IFC files are served (nothing outside it can be read)
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// Models kept open in memory
+        #[arg(long, default_value_t = 16)]
+        max_models: usize,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -826,12 +876,28 @@ fn describe() -> R {
     Ok(ExitCode::SUCCESS)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool) -> R {
+    let token = token.filter(|t| !t.is_empty());
+    let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind).trim_matches(['[', ']']);
+    let local = matches!(host, "127.0.0.1" | "localhost" | "::1");
+    if !local && token.is_none() && !no_auth {
+        return Err(Fail::input(format!("refusing to serve {bind} without authentication: set --token or IFCNEXT_TOKEN (or pass --no-auth behind your own auth proxy)")));
+    }
+    let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?;
+    let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)).max(2);
+    let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp };
+    http::run(std::sync::Arc::new(ws), cfg)?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     if let Some(n) = cli.threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
     let cx = Ctx { fmt: cli.format, no_index: cli.no_index };
+    let cli_threads = cli.threads;
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
         Cmd::Info { file, top } => info(&cx, &file, top),
         Cmd::Validate { file, max } => validate(&cx, &file, max),
@@ -844,6 +910,14 @@ fn main() -> ExitCode {
             convert(&cx, &input, &output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose)
         }
         Cmd::Write { input, output, meta, schema, units, input_units, up, class } => write::run(cx.fmt, &input, &output, meta.as_deref(), schema, units, input_units, up, class),
+        Cmd::Serve { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp } => {
+            serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp)
+        }
+        Cmd::Mcp { root, max_models } => {
+            let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?;
+            mcp::run_stdio(&ws)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Describe => describe(),
     }));
     let r = r.unwrap_or_else(|p| {

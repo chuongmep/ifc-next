@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP API · ifcnext docs</title>
+<meta name="description" content="Query IFC models over HTTP with ifcnext serve: endpoints, arguments, NDJSON streaming, errors, authentication, uploads.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="http-api" data-updated="2026-12-08">
+<main>
+<h1>HTTP API <span class="tag new">new</span></h1>
+<p class="lead"><code>ifcnext serve</code> turns a folder of IFC files into a JSON API. Any language with an HTTP client
+can use it, with no native library to load. The endpoints run the same operations as the CLI, the
+<a href="bindings.html">SDKs</a> and the <a href="mcp.html">MCP server</a>, so they return the same answers.</p>
+
+<div class="callout">
+<strong>Verified</strong>
+Every <code>curl</code> example on this page runs against a real <code>ifcnext serve</code> each time the docs are
+checked (<code>site/tools/check.mjs</code>), and the output must match. The Rust tests
+(<code>crates/ifcnext-cli/tests/serve.rs</code>) also cover authentication, uploads and MCP.
+</div>
+
+<h2>Start the server</h2>
+<pre data-lang="sh"><code>ifcnext serve --root crates/ifcnext/tests/data
+# ifcnext 0.1.0 serving …/crates/ifcnext/tests/data on http://127.0.0.1:8080 (auth: none, mcp: /mcp, uploads: off)</code></pre>
+<p>By default the server listens on <code>127.0.0.1:8080</code>, so only this machine can reach it. To serve other
+machines, see <a href="self-hosting.html">Self-hosting</a>: a non-local address requires a token.</p>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>--root DIR</code></td><td><code>.</code></td><td>The folder that is served. Models are named by their path relative to it. Nothing outside it can be read.</td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Address and port to listen on. Use <code>0.0.0.0:8080</code> to accept other machines.</td></tr>
+<tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>none</td><td>Require <code>Authorization: Bearer T</code> on <code>/v1</code> and <code>/mcp</code>.</td></tr>
+<tr><td><code>--no-auth</code></td><td>off</td><td>Allow a non-local <code>--bind</code> without a token, only when your own proxy handles authentication.</td></tr>
+<tr><td><code>--cors ORIGIN</code></td><td>none</td><td>Send <code>Access-Control-Allow-Origin</code> so browser apps can call the API.</td></tr>
+<tr><td><code>--allow-upload</code></td><td>off</td><td>Accept <code>PUT /v1/files/{path}</code>.</td></tr>
+<tr><td><code>--max-upload-mb N</code></td><td><code>0</code> (no limit)</td><td>Largest upload.</td></tr>
+<tr><td><code>--max-models N</code></td><td><code>16</code></td><td>Models kept open. The least recently used one is closed first.</td></tr>
+<tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <a href="mcp.html">MCP</a> at <code>/mcp</code>.</td></tr>
+<tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads, i.e. requests served at the same time.</td></tr>
+</table></div>
+
+<h2>Endpoints</h2>
+<div class="table-wrap"><table>
+<tr><th>Method and path</th><th>Answer</th></tr>
+<tr><td><code>GET /health</code></td><td>Liveness and version. Never needs a token.</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>The IFC files under the root, with size and whether a saved index exists</td></tr>
+<tr><td><code>GET /v1/{op}?model=…&amp;…</code></td><td>Run an operation, with arguments in the query string</td></tr>
+<tr><td><code>POST /v1/{op}</code></td><td>Run an operation, with arguments as a JSON object in the body</td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td>Upload an <code>.ifc</code> file (with <code>--allow-upload</code> only)</td></tr>
+<tr><td><code>POST /mcp</code></td><td><a href="mcp.html">Model Context Protocol</a> over HTTP</td></tr>
+</table></div>
+<p>The operations are the same as in the <a href="c-abi.html">operation reference</a>:</p>
+<div class="table-wrap"><table>
+<tr><th><code>{op}</code></th><th>Arguments</th><th>Reply</th></tr>
+<tr><td><code>info</code></td><td><code>model</code></td><td>schema, entity count, bytes, count per type</td></tr>
+<tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
+<tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>rows of keys, count and sums</td></tr>
+<tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>raw entities</td></tr>
+<tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>NDJSON stream of records</td></tr>
+<tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>NDJSON stream of raw entities</td></tr>
+<tr><td><code>version</code></td><td>none</td><td>library and ABI versions</td></tr>
+</table></div>
+
+<h2>Arguments</h2>
+<p>In a query string, <code>types</code>, <code>select</code>, <code>by</code>, <code>sum</code> and <code>ids</code> take
+comma-separated values and may repeat. <code>where</code> takes one filter per parameter, because filters may contain
+commas, so repeat it for several filters. Encode <code>=</code> inside a filter as <code>%3D</code> and spaces as
+<code>+</code> or <code>%20</code>. In a POST body, use JSON arrays. Query-string and body arguments are merged.</p>
+
+<h2>Examples</h2>
+<h3>List models</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
+{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+
+<h3>Count</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
+{"count":1}</code></pre>
+
+<h3>Group (POST with a JSON body)</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}</code></pre>
+
+<h3>Stream element records</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;types=IfcWall,IfcSlab&amp;select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
+<p>Streams are <code>application/x-ndjson</code>, with one record per line, sent as they are produced (chunked). The client
+can process records while the rest are still coming, and the server's memory stays flat. On a 1.09 GB model,
+2,220,001 records (139 MB of NDJSON) streamed in 3.1 s, and the server's private memory peaked at 84 MB
+(release build, Windows 11, saved index).</p>
+
+<h3>Filters</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=storey%3DLevel+1&amp;where=name~wall&amp;select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}</code></pre>
+
+<h3>Raw entities</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/get?model=wall_opening.ifc&amp;ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
+
+<h2>Errors</h2>
+<p>Errors are JSON with a machine-readable code, and the HTTP status follows the code:</p>
+<pre data-lang="sh" data-verify><code>$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..': \"../secret.ifc\""}} 403</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Status</th><th>Codes</th></tr>
+<tr><td>400</td><td><code>bad_request</code>: a missing argument, a bad filter or a malformed body</td></tr>
+<tr><td>401</td><td><code>unauthorized</code>: the bearer token is missing or wrong</td></tr>
+<tr><td>403</td><td><code>forbidden</code>: a path outside the root, or uploads are off</td></tr>
+<tr><td>404</td><td><code>not_found</code> (no such model), <code>unknown_op</code></td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td></tr>
+<tr><td>413</td><td><code>too_large</code>: the upload or body is over the limit</td></tr>
+<tr><td>422</td><td><code>ifc</code>: the file cannot be read as IFC</td></tr>
+<tr><td>500</td><td><code>io</code>, <code>internal</code>, <code>panic</code></td></tr>
+</table></div>
+<p>If an error happens in the middle of a stream, after the 200 status has been sent, it arrives as the last line:
+<code>{"error":{…}}</code>.</p>
+
+<h2>Authentication</h2>
+<pre data-lang="sh"><code>IFCNEXT_TOKEN=change-me ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+curl -H "Authorization: Bearer change-me" https://ifc.example.com/v1/models</code></pre>
+<p>The token is compared in constant time. <code>/health</code> stays open for load balancers. The server has no TLS of its
+own: put it behind a reverse proxy (see <a href="self-hosting.html">Self-hosting</a>) whenever the token travels over a
+network.</p>
+
+<h2>Uploads</h2>
+<pre data-lang="sh"><code>ifcnext serve --root /srv/ifc --allow-upload --max-upload-mb 20000 --token change-me
+curl -H "Authorization: Bearer change-me" -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc</code></pre>
+<p>The upload streams to a temporary file next to its destination and is renamed when complete, so a half-written file
+is never served. Only <code>.ifc</code> paths inside the root are accepted. Folders are created as needed.</p>
+
+<h2>Calling it from code</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, urllib.request
+
+base = "http://localhost:8080/v1"
+with urllib.request.urlopen(f"{base}/count?model=wall_opening.ifc&amp;types=IfcWall") as r:
+    print(json.load(r)["count"])
+with urllib.request.urlopen(f"{base}/elements?model=wall_opening.ifc&amp;select=id,name") as r:
+    for line in r:                      # one record per line, streamed
+        print(json.loads(line))</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const base = "http://localhost:8080/v1";
+const { count } = await (await fetch(`${base}/count?model=wall_opening.ifc&amp;types=IfcWall`)).json();
+
+const res = await fetch(`${base}/elements?model=wall_opening.ifc&amp;select=id,name`);
+const lines = res.body.pipeThrough(new TextDecoderStream());
+let rest = "";
+for await (const chunk of lines) {
+  const parts = (rest + chunk).split("\n");
+  rest = parts.pop();
+  for (const p of parts) if (p) console.log(JSON.parse(p));
+}</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/v1/") };
+var count = await http.GetFromJsonAsync&lt;JsonElement&gt;("count?model=wall_opening.ifc&amp;types=IfcWall");
+
+using var stream = await http.GetStreamAsync("elements?model=wall_opening.ifc&amp;select=id,name");
+using var reader = new StreamReader(stream);
+while (await reader.ReadLineAsync() is { } line)
+    Console.WriteLine(JsonDocument.Parse(line).RootElement);</code></pre>
+</div>
+</div>
+<p>These snippets are not run by the docs check. The <code>curl</code> examples above show the exact replies.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

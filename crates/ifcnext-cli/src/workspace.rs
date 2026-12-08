@@ -1,0 +1,211 @@
+//! The folder of IFC files that `ifcnext serve` and `ifcnext mcp` expose.
+//!
+//! Clients name models by their path relative to the root; nothing outside the
+//! root can be opened. Open models are cached (and reopened when the file
+//! changes), so repeated queries cost milliseconds. Every query is one of the
+//! shared operations in `ifcnext-ops`, exactly as through the C ABI.
+
+use ifcnext_ops::{ops, Object, OpError, OpResult, Records};
+use serde_json::{json, Value as Json};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime};
+
+/// Operations that return a stream of records (NDJSON over HTTP).
+pub const STREAM_OPS: &[&str] = &["elements", "entities"];
+/// Operations that take a model (`"model": "<path>"`).
+pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "elements", "entities"];
+
+struct Cached {
+    stamp: (SystemTime, u64),
+    used: Instant,
+    obj: Arc<dyn Object>,
+}
+
+pub struct Workspace {
+    root: PathBuf,
+    max_models: usize,
+    cache: Mutex<HashMap<PathBuf, Cached>>,
+}
+
+impl Workspace {
+    pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
+        let root = fs::canonicalize(root)?;
+        if !root.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
+        }
+        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()) })
+    }
+
+    /// The served folder, for messages (without the Windows `\\?\` prefix).
+    pub fn root_display(&self) -> String {
+        let s = self.root.to_string_lossy();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    }
+
+    /// A client path (relative to the root) to an existing file inside the root.
+    pub fn resolve(&self, rel: &str) -> OpResult<PathBuf> {
+        let p = self.root.join(check_rel(rel)?);
+        let real = fs::canonicalize(&p).map_err(|_| OpError::new("not_found", format!("no model {rel:?} in the served folder")))?;
+        if !real.starts_with(&self.root) {
+            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+        }
+        if !real.is_file() {
+            return Err(OpError::new("not_found", format!("{rel:?} is not a file")));
+        }
+        Ok(real)
+    }
+
+    /// The open model for a client path, from the cache when the file is unchanged.
+    pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
+        let path = self.resolve(rel)?;
+        let md = fs::metadata(&path).map_err(|e| OpError::new("io", e.to_string()))?;
+        let stamp = (md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = cache.get_mut(&path) {
+            if c.stamp == stamp {
+                c.used = Instant::now();
+                return Ok(c.obj.clone());
+            }
+        }
+        drop(cache); // opening a large file without an index takes a while: don't block other requests
+        let obj = ops::new_object("open", &json!({"path": path.to_string_lossy()}))?;
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        while cache.len() >= self.max_models {
+            let oldest = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) => cache.remove(&k),
+                None => break,
+            };
+        }
+        cache.insert(path, Cached { stamp, used: Instant::now(), obj: obj.clone() });
+        Ok(obj)
+    }
+
+    /// IFC files under the root (recursively), sorted by path.
+    pub fn list(&self) -> Json {
+        let mut out = Vec::new();
+        let mut dirs = vec![self.root.clone()];
+        while let Some(d) = dirs.pop() {
+            let Ok(rd) = fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_dir() {
+                    dirs.push(p);
+                } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
+                    let rel = p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                    let mut ix = p.clone().into_os_string();
+                    ix.push(".ifcx");
+                    let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    out.push(json!({"path": rel, "bytes": bytes, "indexed": Path::new(&ix).is_file()}));
+                }
+            }
+        }
+        out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+        json!({"models": out})
+    }
+
+    /// Run a one-reply operation. `req` is the request object, `op` included.
+    pub fn call(&self, op: &str, req: &Json) -> OpResult<Json> {
+        let out = match op {
+            "models" => return Ok(self.list()),
+            "version" => ops::call_static(op, req, &[])?,
+            _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
+            _ => return Err(ops::unknown(op)),
+        };
+        serde_json::from_slice(&out.json).map_err(|e| OpError::new("internal", e.to_string()))
+    }
+
+    /// Start a streaming operation (`elements`, `entities`).
+    pub fn stream(&self, op: &str, req: &Json) -> OpResult<Records> {
+        if !STREAM_OPS.contains(&op) {
+            return Err(ops::unknown(op));
+        }
+        self.model(model_arg(req)?)?.stream(op, req, &[])
+    }
+
+    /// Store an uploaded IFC file at `rel` (atomically: temp file, then rename).
+    pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64) -> OpResult<Json> {
+        let relp = check_rel(rel)?;
+        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
+            return Err(OpError::new("bad_request", "uploads must be .ifc files"));
+        }
+        let dest = self.root.join(&relp);
+        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
+        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        if !real_parent.starts_with(&self.root) {
+            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+        }
+        let tmp = dest.with_extension(format!("upload-{}.tmp", std::process::id()));
+        let res = (|| -> OpResult<u64> {
+            let mut f = fs::File::create(&tmp).map_err(|e| OpError::new("io", e.to_string()))?;
+            let mut buf = vec![0u8; 1 << 20];
+            let mut n: u64 = 0;
+            loop {
+                let k = body.read(&mut buf).map_err(|e| OpError::new("io", e.to_string()))?;
+                if k == 0 {
+                    break;
+                }
+                n += k as u64;
+                if max_bytes > 0 && n > max_bytes {
+                    return Err(OpError::new("too_large", format!("upload larger than {max_bytes} bytes")));
+                }
+                f.write_all(&buf[..k]).map_err(|e| OpError::new("io", e.to_string()))?;
+            }
+            f.sync_all().map_err(|e| OpError::new("io", e.to_string()))?;
+            Ok(n)
+        })();
+        let n = match res {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        fs::rename(&tmp, &dest).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            OpError::new("io", e.to_string())
+        })?;
+        Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
+    }
+}
+
+/// A relative path with no `..`, root or drive parts.
+fn check_rel(rel: &str) -> OpResult<PathBuf> {
+    let p = Path::new(rel);
+    if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
+        return Err(OpError::new("forbidden", format!("model paths are relative to the served folder, without '..': {rel:?}")));
+    }
+    Ok(p.to_path_buf())
+}
+
+fn model_arg(req: &Json) -> OpResult<&str> {
+    req.get("model").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"model\" (a path from /v1/models)"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_stay_inside_the_root() {
+        let dir = std::env::temp_dir().join(format!("ifcnext_ws_{}", std::process::id()));
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub/a.ifc"), "x").unwrap();
+        let ws = Workspace::new(&dir, 2).unwrap();
+        assert!(ws.resolve("sub/a.ifc").is_ok());
+        assert_eq!(ws.resolve("../a.ifc").unwrap_err().code, "forbidden");
+        assert_eq!(ws.resolve("sub/../../x.ifc").unwrap_err().code, "forbidden");
+        assert_eq!(ws.resolve("/etc/passwd").unwrap_err().code, "forbidden");
+        #[cfg(windows)]
+        assert_eq!(ws.resolve("C:/Windows/win.ini").unwrap_err().code, "forbidden");
+        assert_eq!(ws.resolve("sub/missing.ifc").unwrap_err().code, "not_found");
+        assert_eq!(ws.list()["models"][0]["path"], "sub/a.ifc");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

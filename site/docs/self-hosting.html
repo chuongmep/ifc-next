@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosting · ifcnext docs</title>
+<meta name="description" content="Run your own ifcnext server for a team: one binary or Docker, HTTP API and MCP on one port, token auth, TLS via a reverse proxy.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="self-hosting" data-updated="2026-12-08">
+<main>
+<h1>Self-hosting <span class="tag new">new</span></h1>
+<p class="lead">You can run ifcnext on your own machine or server. Your models never leave your infrastructure. One
+binary serves the <a href="http-api.html">HTTP API</a> and the <a href="mcp.html">MCP server</a> on one port. There is
+no database, no account and no telemetry.</p>
+
+<h2>Choose a setup</h2>
+<div class="cards">
+  <a class="card" href="#on-your-own-computer"><h4>Your computer</h4><p>Agents and scripts on this machine only. No token, nothing exposed.</p></a>
+  <a class="card" href="#docker"><h4>Docker</h4><p>A server for a team: one container, a folder of models, a token.</p></a>
+  <a class="card" href="#linux-service-systemd"><h4>Linux service</h4><p>The binary under systemd, without Docker.</p></a>
+</div>
+
+<h2 id="on-your-own-computer">On your own computer</h2>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-cli        # or use a release binary
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only</code></pre>
+<p>For an agent on the same computer, you don't need a server: <code>ifcnext mcp --root DIR</code> runs over stdio
+(see <a href="mcp.html#connect-a-client">MCP</a>).</p>
+
+<h2 id="docker">Docker</h2>
+<p>The repository has a <code>Dockerfile</code> (a multi-stage Rust build that produces a small Debian image running as a
+non-root user) and a <code>compose.yaml</code>:</p>
+<pre data-lang="sh"><code>git clone &lt;this repository&gt; ifc-open-next &amp;&amp; cd ifc-open-next
+mkdir models                                  # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
+docker compose up -d --build
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+<p>Or with plain Docker:</p>
+<pre data-lang="sh"><code>docker build -t ifcnext .
+docker run -d -p 8080:8080 -v /srv/ifc:/data -e IFCNEXT_TOKEN=change-me ifcnext</code></pre>
+<p>The container serves <code>/data</code> on <code>0.0.0.0:8080</code>. It refuses to start without
+<code>IFCNEXT_TOKEN</code>, because it listens on every interface. To accept uploads, add <code>--allow-upload</code> to the
+command in <code>compose.yaml</code>.</p>
+<div class="callout warn">
+<strong>Build status</strong>
+The Dockerfile is in the repository and its commands are the ones tested on Windows: <code>cargo build --release</code>,
+then <code>ifcnext serve</code>. Whether the image itself has been built is recorded in the
+<a href="roadmap.html">roadmap</a>.
+</div>
+
+<h2 id="linux-service-systemd">Linux service (systemd)</h2>
+<pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
+sudo systemctl enable --now ifcnext</code></pre>
+<p><code>deploy/ifcnext.service</code> runs the server as an unprivileged user with a read-only system
+(<code>ProtectSystem=strict</code>). Only the models folder is writable, which uploads need.</p>
+
+<h2>HTTPS with a reverse proxy</h2>
+<p>ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear
+text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet.</p>
+<div class="tabs">
+<div class="panel" data-tab="Caddy">
+<pre data-lang="sh"><code># Caddyfile: automatic HTTPS certificates
+ifc.example.com {
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+</div>
+<div class="panel" data-tab="nginx">
+<pre data-lang="sh"><code>server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 0;          # large uploads
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}</code></pre>
+</div>
+</div>
+
+<h2>Security model</h2>
+<ul>
+<li><b>Local by default.</b> Without <code>--bind</code>, the server listens on <code>127.0.0.1</code> only. Binding any other
+address requires <code>--token</code> / <code>IFCNEXT_TOKEN</code>, or an explicit <code>--no-auth</code> when your proxy
+already authenticates.</li>
+<li><b>Read-only.</b> Every operation reads. Uploads are the only writes, they are off unless you pass
+<code>--allow-upload</code>, and they only accept <code>.ifc</code> files.</li>
+<li><b>Confined to one folder.</b> Model paths are relative to <code>--root</code>. <code>..</code>, absolute paths, drive
+letters and symlinks that point outside the folder are refused with <code>403 forbidden</code>.</li>
+<li><b>Bounded memory.</b> Models are memory-mapped. Streams are produced in bounded batches, and at most
+<code>--max-models</code> models are kept open.</li>
+<li><b>One token.</b> Everyone with the token has the same read access. For per-user access, put the server behind an
+identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) and use <code>--no-auth</code>.</li>
+</ul>
+
+<h2>Large models on a server</h2>
+<ol class="steps">
+<li>Copy the file to the server, or upload it with <code>PUT /v1/files/…</code>.</li>
+<li>Build its index once: <code>ifcnext index /srv/ifc/big.ifc</code>. This took 70 s for a 38 GB file in the
+<a href="benchmarks.html">benchmarks</a>, and later opens take milliseconds.</li>
+<li>Give the machine enough RAM for the parts of the file that queries touch. The operating system pages the file in and
+out as needed, so a model larger than RAM still works, only more slowly.</li>
+</ol>
+
+<h2>Operating it</h2>
+<div class="table-wrap"><table>
+<tr><th>Need</th><th>How</th></tr>
+<tr><td>Health check</td><td><code>GET /health</code>: 200 with the version, never needs a token</td></tr>
+<tr><td>Logs</td><td>One start-up line on stderr. Requests are not logged; use the proxy's access log.</td></tr>
+<tr><td>Upgrade</td><td>Replace the binary or rebuild the image, then restart. There is no state besides your files and their <code>.ifcx</code> indexes.</td></tr>
+<tr><td>Concurrency</td><td><code>-j N</code> worker threads (default: all cores). Each request runs on one worker.</td></tr>
+<tr><td>Several folders</td><td>Run one server per folder on different ports, or serve their common parent.</td></tr>
+</table></div>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -38,6 +38,9 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 <tr><td><a href="#tree"><code>tree</code></a></td><td>Spatial decomposition tree</td></tr>
 <tr><td><a href="#props"><code>props</code></a></td><td>Property sets of objects as JSON</td></tr>
 <tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
+<tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB or OBJ (+ a metadata sidecar) to IFC</td></tr>
+<tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
+<tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server on stdin/stdout for AI agents</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
 </table></div>
 
@@ -163,6 +166,17 @@ the result is written to a file.</p>
 <p>All options and output details are on <a href="geometry.html">Geometry &amp; conversion</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
 2 products, 108 triangles, 0 failed, 0 warnings | parse …</code></pre>
+
+<h2 id="serve">serve</h2>
+<pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--cors ORIGIN] [--no-mcp]</code></pre>
+<p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
+MCP endpoint (<code>POST /mcp</code>). A non-local <code>--bind</code> needs a token. All options are on the
+<a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
+
+<h2 id="mcp">mcp</h2>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N]</code></pre>
+<p>A Model Context Protocol server over stdio, for Claude Desktop, Claude Code, VS Code and other MCP clients. See
+<a href="mcp.html">MCP server</a>.</p>
 
 <h2 id="describe">describe</h2>
 <pre data-lang="sh"><code>ifcnext describe</code></pre>

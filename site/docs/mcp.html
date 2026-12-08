@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP server for AI agents · ifcnext docs</title>
+<meta name="description" content="Give Claude and other AI agents read access to IFC models with ifcnext's Model Context Protocol server, over stdio or HTTP.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="mcp" data-updated="2026-12-08">
+<main>
+<h1>MCP server for AI agents <span class="tag new">new</span></h1>
+<p class="lead">ifcnext includes a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server. Claude
+and other MCP clients can list, count, group and read the elements of IFC models directly. Answers come from the
+index, so an agent gets exact totals from a 1 GB model in milliseconds, instead of guessing from a sample.</p>
+
+<div class="callout">
+<strong>Verified</strong>
+The official MCP Python SDK (<code>mcp</code> 1.28.1) connected to <code>ifcnext mcp</code> (stdio) and to
+<code>ifcnext serve</code> (<code>/mcp</code>, streamable HTTP), then listed the tools and called them. The Rust tests in
+<code>crates/ifcnext-cli/tests/serve.rs</code> cover both transports, and the stdio example below runs on every docs
+check.
+</div>
+
+<h2>Two ways to run it</h2>
+<div class="table-wrap"><table>
+<tr><th>Transport</th><th>Command</th><th>Use it when</th></tr>
+<tr><td>stdio</td><td><code>ifcnext mcp --root DIR</code></td><td>The agent runs on the same machine as the models (Claude Desktop, Claude Code, VS Code, Cursor…). Nothing listens on the network.</td></tr>
+<tr><td>Streamable HTTP</td><td><code>ifcnext serve --root DIR</code>, endpoint <code>/mcp</code></td><td>The models live on a server you <a href="self-hosting.html">self-host</a>, shared by a team or by remote agents. The <a href="http-api.html">HTTP API</a> runs on the same port.</td></tr>
+</table></div>
+
+<h2>Connect a client</h2>
+<div class="tabs">
+<div class="panel" data-tab="Claude Code">
+<pre data-lang="sh"><code># local models (stdio)
+claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+
+# a self-hosted server (HTTP)
+claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"</code></pre>
+</div>
+<div class="panel" data-tab="Claude Desktop">
+<p>Add this to <code>claude_desktop_config.json</code> (Settings → Developer → Edit config), then restart Claude Desktop:</p>
+<pre data-lang="json"><code>{
+  "mcpServers": {
+    "ifcnext": {
+      "command": "C:\\tools\\ifcnext.exe",
+      "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+    }
+  }
+}</code></pre>
+</div>
+<div class="panel" data-tab="VS Code">
+<p><code>.vscode/mcp.json</code> in your workspace:</p>
+<pre data-lang="json"><code>{
+  "servers": {
+    "ifcnext": {
+      "type": "stdio",
+      "command": "ifcnext",
+      "args": ["mcp", "--root", "${workspaceFolder}/models"]
+    }
+  }
+}</code></pre>
+</div>
+<div class="panel" data-tab="Any client">
+<p>stdio: run <code>ifcnext mcp --root DIR</code>. The client writes one JSON-RPC message per line to stdin and reads
+replies from stdout. Logs go to stderr.</p>
+<p>HTTP: POST JSON-RPC messages to <code>https://HOST/mcp</code> with <code>Authorization: Bearer TOKEN</code>. Replies are
+<code>application/json</code>, and notifications get <code>202 Accepted</code>.</p>
+</div>
+</div>
+
+<h2>Tools</h2>
+<p>All tools are read-only (<code>readOnlyHint</code>) and work on the files under <code>--root</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Tool</th><th>Arguments</th><th>Returns</th></tr>
+<tr><td><code>ifc_list_models</code></td><td>none</td><td>Model paths, sizes, and whether each has a saved index</td></tr>
+<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, entity count, count per IFC type</td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>Counts and sums per group (e.g. per storey, per type)</td></tr>
+<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Up to <code>limit</code> records (default 100, max 5000) and a <code>truncated</code> flag</td></tr>
+<tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Raw STEP entities, for following references</td></tr>
+</table></div>
+<p>Each result is returned both as <code>structuredContent</code> and as JSON text. Errors in a tool, such as a bad filter or
+a missing model, come back as a result with <code>isError: true</code> and the usual <a href="errors.html">error code</a>, so
+the agent can read the message and correct itself. The filter syntax is the one in the
+<a href="querying.html">querying guide</a>. The server's <code>instructions</code> and the tool descriptions explain it
+to the agent.</p>
+
+<h2>Try it by hand</h2>
+<p>An MCP session is plain JSON-RPC, so you can drive the stdio server with <code>printf</code>:</p>
+<pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext/tests/data
+ifcnext 0.1.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.1.0"}}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
+<p>The first line is the start-up log on stderr; stdout carries only JSON-RPC. The same messages work over HTTP:</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}</code></pre>
+
+<h2>What agents can answer</h2>
+<ul>
+<li>"How many doors are on each storey?" uses <code>ifc_group</code> with <code>types=["IfcDoor"]</code> and <code>by=["storey"]</code>.</li>
+<li>"Total net volume of external walls" uses <code>ifc_group</code> with
+<code>where=["Pset_WallCommon.IsExternal=true"]</code> and <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code>.</li>
+<li>"Which doors have no fire rating property?" uses <code>ifc_elements</code> with
+<code>where=["!Pset_DoorCommon.FireRating?"]</code>.</li>
+<li>"Compare two versions of the model" calls <code>ifc_group</code> on both files and compares the results.</li>
+</ul>
+
+<h2>Protocol details</h2>
+<ul>
+<li>Protocol versions 2025-06-18, 2025-03-26 and 2024-11-05. The server answers with the version the client asks
+for when it supports it, and otherwise with the newest.</li>
+<li>Methods: <code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>, plus empty
+<code>resources/list</code> and <code>prompts/list</code>. JSON-RPC batches are accepted.</li>
+<li>HTTP: the server never pushes, so <code>GET /mcp</code> answers 405 and every reply is a single JSON response. When a
+token is set, <code>/mcp</code> requires it like <code>/v1</code>.</li>
+</ul>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

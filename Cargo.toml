@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ifcnext", "crates/ifcnext-cli", "crates/ifcnext-ffi", "crates/ifcnext-write"]
+members = ["crates/ifcnext", "crates/ifcnext-cli", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-write"]
 
 [workspace.package]
 version = "0.1.0"

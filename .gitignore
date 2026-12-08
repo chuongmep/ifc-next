@@ -3,3 +3,5 @@ target/
 *.obj
 *.mtl
 *.stl
+/models/
+.env

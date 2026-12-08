@@ -47,6 +47,21 @@ with ifcnext.open("model.ifc") as m:
 binding's smoke test whose toolchain is installed. "Not run yet" means that
 toolchain was not available on the test machine. See `bindings/README.md`.
 
+## HTTP API and MCP server (self-hosted)
+
+```sh
+ifcnext serve --root ./models                 # HTTP API + MCP at /mcp, http://127.0.0.1:8080
+ifcnext mcp --root ./models                   # MCP over stdio, for Claude Desktop / Claude Code / VS Code
+curl 'http://127.0.0.1:8080/v1/count?model=house.ifc&types=IfcDoor'
+claude mcp add ifcnext -- ifcnext mcp --root ./models
+```
+
+The server is read-only and confined to `--root`. Binding a non-local address requires
+a token (`IFCNEXT_TOKEN`), and `elements` streams NDJSON with flat memory. To run it for
+a team, use `docker compose up -d` (see `Dockerfile`, `compose.yaml`) or
+`deploy/ifcnext.service` (systemd). Guides: `site/docs/http-api.html`, `mcp.html`,
+`self-hosting.html`.
+
 ## Documentation
 
 The full guide is a static website in `site/` (no build step): quickstart, querying,

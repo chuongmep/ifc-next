@@ -81,7 +81,14 @@ $ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc tuong.glb
 2 products, 108 triangles, 0 failed, 0 warnings | parse …</code></pre>
 <p>Exit code: <code>0</code> thành công, <code>1</code> không tìm thấy hoặc model có lỗi, <code>2</code> đầu vào sai, <code>3</code> lỗi nội bộ.</p>
 
-<h2>6. Dùng từ ngôn ngữ khác</h2>
+<h2>6. Server: HTTP API và MCP (tự host)</h2>
+<pre data-lang="sh"><code>ifcnext serve --root D:\Models          # http://127.0.0.1:8080, chỉ máy này truy cập
+ifcnext mcp --root D:\Models            # cho Claude Desktop / Claude Code / VS Code (stdio)</code></pre>
+<p>Server chỉ đọc; model được gọi theo đường dẫn tương đối trong thư mục <code>--root</code>. Muốn mở cho máy khác thì
+phải đặt token (<code>IFCNEXT_TOKEN</code>). Chi tiết: <a href="http-api.html">HTTP API</a>, <a href="mcp.html">MCP</a>,
+<a href="self-hosting.html">Tự host (Docker, systemd, HTTPS)</a>.</p>
+
+<h2>7. Dùng từ ngôn ngữ khác</h2>
 <pre data-lang="py"><code>import ifcnext   # bindings/python/ifcnext.py — không cần cài, không cần biên dịch
 
 with ifcnext.open("model.ifc") as m:

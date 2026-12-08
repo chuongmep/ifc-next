@@ -8,14 +8,15 @@
 // 3. Every <pre data-verify> block is run against the real `ifcnext` binary
 //    (from the repository root, with Git Bash or sh) and its output must match.
 //    Expected lines may use "…" for "anything"; a line that is only "…" skips
-//    any number of lines.
+//    any number of lines. HTTP examples use localhost:8080: the check starts a real
+//    `ifcnext serve --root crates/ifcnext/tests/data` on a private port for them.
 // 4. Writes site/assets/search-index.js.
 //
 // The binary is $IFCNEXT_BIN, else target/release/ifcnext(.exe).
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, relative } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,6 +89,16 @@ function matches(expected, actual) {
   };
   return go(0, 0);
 }
+// a real server for the HTTP API / MCP examples (docs say localhost:8080)
+const PORT = 8471;
+let server = null;
+if (run && bin) {
+  server = spawn(bin, ["serve", "--root", join(repo, "crates/ifcnext/tests/data"), "--bind", `127.0.0.1:${PORT}`], { stdio: "ignore" });
+  for (let i = 0; i < 100; i++) {
+    if (spawnSync(shell, ["-c", `curl -sf -o /dev/null http://127.0.0.1:${PORT}/health`]).status === 0) break;
+    spawnSync(shell, ["-c", "sleep 0.1"]);
+  }
+}
 if (run) {
   if (!bin) fail("examples", "no ifcnext binary: run `cargo build --release` or set IFCNEXT_BIN");
   else {
@@ -105,7 +116,8 @@ if (run) {
           // sample paths (crates/...) are made absolute
           const cmd = b.cmd
             .replace(/(^|\|\s*|&&\s*|;\s*)ifcnext\b/g, `$1"${bin.replace(/\\/g, "/")}"`)
-            .replace(/(^|[\s'"=])crates\//g, `$1${repo.replace(/\\/g, "/")}/crates/`);
+            .replace(/(^|[\s'"=])crates\//g, `$1${repo.replace(/\\/g, "/")}/crates/`)
+            .replace(/localhost:8080/g, `127.0.0.1:${PORT}`);
           const r = spawnSync(shell, ["-c", `${cmd} 2>&1`], { cwd: scratch, encoding: "utf8" });
           const actual = (r.stdout || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
           while (actual.length && actual.at(-1) === "") actual.pop();
@@ -119,6 +131,7 @@ if (run) {
   }
 }
 
+if (server) server.kill();
 rmSync(scratch, { recursive: true, force: true });
 
 // 3b. <pre data-source="path"> must show that repository file exactly (SDK guide examples
