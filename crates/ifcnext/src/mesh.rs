@@ -114,10 +114,13 @@ impl Mesh {
     /// Split triangles whose edges pass through other vertices (T-junctions,
     /// typically left by booleans) so that the mesh becomes watertight.
     /// Call after [`Mesh::weld`].
-    pub fn fix_t_junctions(&mut self, eps: f64) {
+    /// One pass is enough: every original vertex is inserted at once, and the
+    /// centroids it adds are never used as split points (that would cascade
+    /// through sliver triangles).
+    pub fn fix_t_junctions(&mut self, eps: f64) -> bool {
         let n = self.pos.len();
         if n < 4 {
-            return;
+            return false;
         }
         let key = |p: V3, ax: usize| [p.x, p.y, p.z][ax];
         let orders: Vec<Vec<u32>> = (0..3)
@@ -129,7 +132,18 @@ impl Mesh {
             .collect();
         let mut out = Mesh { pos: self.pos.clone(), tri: Vec::with_capacity(self.tri.len()) };
         let mut on_edge: Vec<(f64, u32)> = Vec::new();
+        let mut changed = false;
         for t in &self.tri {
+            // A needle triangle (one vertex on the opposite side) contributes
+            // nothing once its sides are split, but its own vertex can never
+            // split its longest side, which would leave that side unmatched.
+            let p = [self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]];
+            let l = (0..3).max_by(|&i, &j| (p[(i + 1) % 3] - p[i]).len().total_cmp(&(p[(j + 1) % 3] - p[j]).len())).unwrap();
+            let (pa, d) = (p[l], p[(l + 1) % 3] - p[l]);
+            if d.cross(p[(l + 2) % 3] - pa).len() <= eps * d.len() {
+                changed = true;
+                continue;
+            }
             let mut ring: Vec<u32> = Vec::with_capacity(3);
             let mut split = false;
             for k in 0..3 {
@@ -149,7 +163,7 @@ impl Mesh {
                 let start = ord.partition_point(|&i| key(self.pos[i as usize], ax) < lo);
                 on_edge.clear();
                 for &v in ord[start..].iter().take_while(|&&i| key(self.pos[i as usize], ax) <= hi) {
-                    if v == a || v == b {
+                    if t.contains(&v) {
                         continue;
                     }
                     let p = self.pos[v as usize];
@@ -171,13 +185,18 @@ impl Mesh {
                 out.tri.push(*t);
                 continue;
             }
-            let pts: Vec<V3> = ring.iter().map(|&i| self.pos[i as usize]).collect();
-            let mut tmp = Mesh::default();
-            crate::tess::face(&pts, &[], &mut tmp);
-            // tess::face appends copies of the ring; map them back to indices
-            out.tri.extend(tmp.tri.iter().map(|tr| [ring[tr[0] as usize], ring[tr[1] as usize], ring[tr[2] as usize]]));
+            changed = true;
+            // Fan from the centroid: every ring edge lies on a side of the
+            // original triangle, so each fan triangle is valid regardless of
+            // how nearly collinear the inserted points are.
+            let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
+            let ci = out.vertex((a + b + c) * (1.0 / 3.0));
+            for i in 0..ring.len() {
+                out.tri.push([ring[i], ring[(i + 1) % ring.len()], ci]);
+            }
         }
         *self = out;
+        changed
     }
 
     /// True if every edge is shared by exactly two oppositely oriented
@@ -261,5 +280,20 @@ mod tests {
         a.flip();
         a.orient_outward();
         assert!(a.volume() > 0.0);
+    }
+
+    #[test]
+    fn t_junction_with_needle_triangle() {
+        // a boolean fragment left a zero-area needle along a cube edge: its
+        // long side can't be split by its own middle vertex, so it must go
+        let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
+        let t = m.tri[0];
+        let (a, b) = (t[0], t[1]);
+        let mid = m.vertex((m.pos[a as usize] + m.pos[b as usize]) * 0.5);
+        m.tri.push([a, mid, b]);
+        assert!(!m.is_closed());
+        assert!(m.fix_t_junctions(1e-9));
+        assert!(m.is_closed());
+        assert!((m.volume() - 1.0).abs() < 1e-12);
     }
 }

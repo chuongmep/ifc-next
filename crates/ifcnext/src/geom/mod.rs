@@ -10,7 +10,7 @@ mod curve;
 mod profile;
 mod solid;
 
-pub use csg::{boolean, Op};
+pub use csg::{boolean, repair, Op};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
 
@@ -589,6 +589,8 @@ impl<'m> Kernel<'m> {
             return Ok(None);
         }
         let weld_eps = 1e-5 / self.length_unit;
+        // parts touched by a boolean need T-junction repair after welding
+        let mut cut = vec![false; parts.len()];
         if self.settings.openings {
             if let Some(ops) = self.openings.get(&id) {
                 let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
@@ -604,9 +606,17 @@ impl<'m> Kernel<'m> {
                                 continue;
                             }
                             cutter.orient_outward();
-                            for part in parts.iter_mut() {
-                                part.mesh.weld(weld_eps);
-                                part.mesh = boolean(&part.mesh, &cutter, Op::Difference);
+                            for (part, was_cut) in parts.iter_mut().zip(cut.iter_mut()) {
+                                if !*was_cut {
+                                    // weld once up front: welding boolean output again
+                                    // would collapse slivers and reopen the mesh
+                                    part.mesh.weld(weld_eps);
+                                }
+                                let res = boolean(&part.mesh, &cutter, Op::Difference);
+                                if res != part.mesh {
+                                    part.mesh = res;
+                                    *was_cut = true;
+                                }
                             }
                         }
                         Ok(())
@@ -619,9 +629,18 @@ impl<'m> Kernel<'m> {
         }
         let ty = e.type_name().to_string();
         let fallback = self.product_colors.get(&id).copied();
-        for p in parts.iter_mut() {
-            if self.settings.weld {
+        for (p, was_cut) in parts.iter_mut().zip(&cut) {
+            // boolean results are already cleaned at rounding tolerance;
+            // re-welding them coarsely would collapse slivers and open them
+            if *was_cut {
+                repair(&mut p.mesh);
+            } else if self.settings.weld {
                 p.mesh.weld(weld_eps);
+                // sew T-junctions present in the source data (faceted breps
+                // and face sets exported with split edges)
+                if !p.mesh.is_closed() {
+                    p.mesh.fix_t_junctions(weld_eps);
+                }
             }
             p.color = p.color.or(fallback);
         }

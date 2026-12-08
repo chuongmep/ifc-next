@@ -63,8 +63,10 @@ pub fn clean_ring(pts: &[P2], eps: f64) -> Vec<P2> {
     v
 }
 
-fn point_in_tri(p: P2, a: P2, b: P2, c: P2) -> bool {
-    cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
+/// Inclusive test with a small area slack, so that points on an edge are
+/// caught despite rounding.
+fn point_in_tri(p: P2, a: P2, b: P2, c: P2, tol: f64) -> bool {
+    cross(a, b, p) >= -tol && cross(b, c, p) >= -tol && cross(c, a, p) >= -tol
 }
 
 fn seg_intersect(p1: P2, p2: P2, q1: P2, q2: P2) -> bool {
@@ -166,13 +168,33 @@ fn ear_clip(pts: &[P2], ring: Vec<u32>) -> Vec<[u32; 3]> {
     let mut prev: Vec<usize> = (0..n).map(|i| (i + n - 1) % n).collect();
     let mut next: Vec<usize> = (0..n).map(|i| (i + 1) % n).collect();
     let p = |i: usize| pts[ring[i] as usize];
+    // Area tolerance relative to the polygon size: vertices whose corner is
+    // flatter than this (collinear runs and zero-width spikes, which hole
+    // bridges along shared lines produce) are dropped without emitting a
+    // triangle; clipping them as "ears" would cut through the bridges.
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for &r in &ring {
+        let q = pts[r as usize];
+        lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+        hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+    }
+    let tol = 1e-12 * dist2(lo, hi);
     let mut remaining = n;
     let mut i = 0;
     let mut stall = 0;
     while remaining > 3 {
         let (a, b) = (prev[i], next[i]);
         let (pa, pi, pb) = (p(a), p(i), p(b));
-        let convex = cross(pa, pi, pb) > 0.0;
+        let c = cross(pa, pi, pb);
+        if c.abs() <= tol {
+            next[a] = b;
+            prev[b] = a;
+            remaining -= 1;
+            stall = 0;
+            i = a;
+            continue;
+        }
+        let convex = c > 0.0;
         let mut ear = convex;
         if ear {
             // reflex vertices are the only ones that can lie inside an ear
@@ -180,7 +202,7 @@ fn ear_clip(pts: &[P2], ring: Vec<u32>) -> Vec<[u32; 3]> {
             while j != a {
                 let pj = p(j);
                 let same = ring[j] == ring[a] || ring[j] == ring[i] || ring[j] == ring[b] || pj == pa || pj == pi || pj == pb;
-                if !same && cross(p(prev[j]), pj, p(next[j])) <= 0.0 && point_in_tri(pj, pa, pi, pb) {
+                if !same && cross(p(prev[j]), pj, p(next[j])) <= tol && point_in_tri(pj, pa, pi, pb, tol) {
                     ear = false;
                     break;
                 }
@@ -489,5 +511,37 @@ mod tests {
         assert!((m.area() - 4.0).abs() < 1e-12);
         let n = m.tri_normal(&m.tri[0]);
         assert!(n.x > 0.0, "orientation follows the loop");
+    }
+
+    /// Area of a triangulation with holes must equal outer minus holes.
+    fn check_area(o: &[P2], h: &[Vec<P2>]) {
+        let mut pts = o.to_vec();
+        h.iter().for_each(|r| pts.extend_from_slice(r));
+        let want = area2(o).abs() / 2.0 - h.iter().map(|r| area2(r).abs() / 2.0).sum::<f64>();
+        let got = tri_area(&pts, &triangulate(o, h));
+        assert!((got - want).abs() <= 1e-9 * want, "got {got} want {want}");
+    }
+
+    #[test]
+    fn holes_bridged_along_shared_lines() {
+        // Revit slab: three openings whose edges lie on common lines, one of
+        // them flush with a reflex corner of the outline
+        let o = [[-24493.4, -34423.4], [29236.6, -34423.4], [29236.6, 31411.6], [20894.1, 31411.6], [18436.6, 31411.6], [18436.6, -17564.4], [-13663.4, -17564.4], [-13663.4, 2435.1], [-15463.4, 2435.1], [-24463.4, 2435.1], [-24493.4, 2435.1]];
+        let r = |x0: f64, x1: f64| vec![[x0, -20716.4], [x1, -20716.4], [x1, -23516.4], [x0, -23516.4]];
+        check_area(&o, &[r(-11645.4, -3645.4), r(-613.3, 7404.6), r(10418.6, 18436.6)]);
+    }
+
+    #[test]
+    fn stair_profile_with_vertices_on_the_nosing_line() {
+        // sawtooth stringer: every inner step corner lies on one straight line
+        let mut o = vec![[-296.468, -3922.482], [-296.468, -4195.577], [0.0, -4195.577], [0.0, -4012.777], [-1617.481, -1509.624], [-1884.680, -1509.624]];
+        for k in 0..9 {
+            let (x, y) = (-1884.680 + 176.468 * k as f64, -1737.720 - 273.095 * k as f64);
+            o.push([x, y]);
+            if k < 8 {
+                o.push([x + 176.468, y]);
+            }
+        }
+        check_area(&o, &[]);
     }
 }

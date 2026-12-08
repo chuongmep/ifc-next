@@ -177,8 +177,18 @@ fn to_mesh(ps: Vec<Poly>, flip: bool, out: &mut Mesh) {
     for p in ps {
         let b = out.pos.len() as u32;
         out.pos.extend_from_slice(&p.v);
-        for i in 1..p.v.len() as u32 - 1 {
-            out.tri.push(if flip { [b, b + i + 1, b + i] } else { [b, b + i, b + i + 1] });
+        let tris: Vec<[u32; 3]> = if p.v.len() == 3 {
+            vec![[0, 1, 2]]
+        } else {
+            // fragments often carry collinear split points: a plain fan would
+            // create zero-area triangles that welding later removes (cracks)
+            let u = p.n.any_perp();
+            let w = p.n.cross(u);
+            let pts: Vec<[f64; 2]> = p.v.iter().map(|q| [q.dot(u), q.dot(w)]).collect();
+            crate::tess::triangulate(&pts, &[])
+        };
+        for t in tris {
+            out.tri.push(if flip { [b + t[0], b + t[2], b + t[1]] } else { [b + t[0], b + t[1], b + t[2]] });
         }
     }
 }
@@ -251,9 +261,21 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
             to_mesh(out_b, false, &mut res);
         }
     }
-    res.weld(eps * 10.0);
-    res.fix_t_junctions(eps * 10.0);
+    // Only merge rounding-level duplicates: a coarser weld would collapse
+    // sliver fragments. T-junctions are left for [`repair`], which should run
+    // once after a chain of booleans (repairing in between multiplies slivers
+    // that make the next BSP explode).
+    res.weld(eps * 1e-2);
     res
+}
+
+/// Make a boolean result watertight: merge rounding-level duplicates and
+/// split edges at T-junctions.
+pub fn repair(m: &mut Mesh) {
+    let Some((lo, hi)) = m.bbox() else { return };
+    let tiny = 1e-9 * (hi - lo).len().max(1e-3);
+    m.weld(tiny);
+    m.fix_t_junctions(tiny);
 }
 
 #[cfg(test)]

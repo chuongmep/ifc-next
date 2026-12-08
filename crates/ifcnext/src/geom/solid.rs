@@ -1,7 +1,7 @@
 //! Solid construction: extrusions, revolutions, sweeps, CSG primitives,
 //! boundary representations, tessellated face sets and booleans.
 
-use super::{boolean, ArgsExt, Kernel, Op, Profile};
+use super::{boolean, repair, ArgsExt, Kernel, Op, Profile};
 use crate::math::{frame, v3, Tf, V3};
 use crate::mesh::Mesh;
 use crate::tess::{self, area2, triangulate, P2};
@@ -193,7 +193,11 @@ fn ints(v: &Value) -> Vec<i64> {
 
 impl Kernel<'_> {
     pub(crate) fn solid(&self, id: u64) -> Result<Mesh> {
-        self.solid_d(id, 0)
+        let mut m = self.solid_d(id, 0)?;
+        if matches!(self.model.type_of(id), Some("IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" | "IFCCSGSOLID")) {
+            repair(&mut m);
+        }
+        Ok(m)
     }
 
     /// Angle in radians, guarding against degree values in radian models.
@@ -287,8 +291,10 @@ impl Kernel<'_> {
                     Some("INTERSECTION") => Op::Intersection,
                     _ => Op::Difference,
                 };
-                let mut first = self.solid_d(a.r(1)?, depth + 1)?;
-                first.weld(self.eps * 10.0);
+                // the first operand may be a chain of earlier booleans: it is
+                // used as-is (T-junctions do not disturb the BSP) and the whole
+                // chain is repaired once in `solid`
+                let first = self.solid_d(a.r(1)?, depth + 1)?;
                 let second_id = a.r(2)?;
                 let sty = self.model.type_of(second_id).unwrap_or("");
                 let mut second = if sty.contains("HALFSPACE") {
@@ -299,7 +305,11 @@ impl Kernel<'_> {
                 } else {
                     self.solid_d(second_id, depth + 1)?
                 };
-                second.weld(self.eps * 10.0);
+                if sty.starts_with("IFCBOOLEAN") || sty == "IFCPOLYGONALBOUNDEDHALFSPACE" || sty == "IFCCSGSOLID" {
+                    repair(&mut second);
+                } else {
+                    second.weld(self.eps * 10.0);
+                }
                 if op == Op::Difference && !second.is_closed() {
                     // an open cutter cannot be classified: keep the first operand
                     first
