@@ -45,14 +45,37 @@ public final class Ifcnext {
     public record Result(String json, byte[] bin) {}
 
     // ---- native layer -------------------------------------------------------
+
+    /** The library packed in the jar at /native/<os>-<arch>/, copied to a temp file; null if absent. */
+    static Path extractBundled() {
+        String os = System.getProperty("os.name").toLowerCase();
+        String osn = os.contains("win") ? "win" : os.contains("mac") ? "osx" : "linux";
+        String a = System.getProperty("os.arch").toLowerCase();
+        String arch = a.equals("aarch64") || a.equals("arm64") ? "arm64" : "x64";
+        String file = System.mapLibraryName("ifcnext");
+        try (var in = Ifcnext.class.getResourceAsStream("/native/" + osn + "-" + arch + "/" + file)) {
+            if (in == null) return null;
+            Path dir = java.nio.file.Files.createTempDirectory("ifcnext");
+            Path p = dir.resolve(file);
+            java.nio.file.Files.copy(in, p);
+            p.toFile().deleteOnExit();
+            dir.toFile().deleteOnExit();
+            return p;
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
     static final StructLayout BYTES = MemoryLayout.structLayout(ADDRESS.withName("ptr"), JAVA_LONG.withName("len"));
     static final MethodHandle ABI, NEW, CALL, STREAM, NEXT, STREAM_CLOSE, CLOSE, FREE;
 
     static {
         Linker linker = Linker.nativeLinker();
         String env = System.getenv("IFCNEXT_LIB");
+        Path bundled = env != null && !env.isEmpty() ? null : extractBundled();
         SymbolLookup lib = env != null && !env.isEmpty()
                 ? SymbolLookup.libraryLookup(Path.of(env), Arena.global())
+                : bundled != null
+                ? SymbolLookup.libraryLookup(bundled, Arena.global())
                 : SymbolLookup.libraryLookup(System.mapLibraryName("ifcnext"), Arena.global());
         java.util.function.BiFunction<String, FunctionDescriptor, MethodHandle> f =
                 (name, d) -> linker.downcallHandle(lib.find(name).orElseThrow(), d);

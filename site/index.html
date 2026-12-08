@@ -106,14 +106,16 @@ $ ifcnext convert tower.ifc tower.glb</code></pre>
 <section class="section">
   <h2>One SDK, every language</h2>
   <p class="sub">The same engine from Python, JavaScript, C#, C++, Rust and more. Each binding is one source file over the
-  same native library, and new features need no binding changes.
+  same native library, and new features need no binding changes. Install the package for your language
+(<code>pip install ifcnext</code>, <code>npm install ifcnext</code>, <code>dotnet add package Ifcnext</code>, …): the native
+library is inside, nothing to build.
   <a href="docs/bindings.html">See every language and its test status →</a> Step-by-step guides:
   <a href="docs/sdk-python.html">Python</a>, <a href="docs/sdk-javascript.html">JavaScript</a>, <a href="docs/sdk-csharp.html">C#</a>,
   <a href="docs/sdk-cpp.html">C++</a>, <a href="docs/sdk-c.html">C</a>, <a href="docs/sdk-rust.html">Rust</a>, <a href="docs/sdk-java.html">Java</a>,
   <a href="docs/sdk-kotlin.html">Kotlin</a>, <a href="docs/sdk-go.html">Go</a>, <a href="docs/sdk-swift.html">Swift</a>, <a href="docs/sdk-ruby.html">Ruby</a>, <a href="docs/sdk-php.html">PHP</a>.</p>
   <div class="tabs" style="max-width:820px;margin:0 auto">
 <div class="panel" data-tab="Python">
-<pre data-lang="py"><code>import ifcnext                      # bindings/python/ifcnext.py, no install
+<pre data-lang="py"><code>import ifcnext                      # pip install ifcnext
 
 with ifcnext.open("model.ifc") as m:
     print(m.count(types=["IfcWall"]))
@@ -121,7 +123,7 @@ with ifcnext.open("model.ifc") as m:
         print(rec)</code></pre>
 </div>
 <div class="panel" data-tab="Node / TypeScript">
-<pre data-lang="js"><code>const ifcnext = require("./ifcnext");   // bindings/node (koffi)
+<pre data-lang="js"><code>const ifcnext = require("ifcnext");     // npm install ifcnext
 
 const m = ifcnext.open("model.ifc");
 console.log(m.count({ types: ["IfcWall"] }));
@@ -129,13 +131,13 @@ for (const rec of m.elements({ types: ["IfcDoor"], select: ["guid", "name"] })) 
 m.close();</code></pre>
 </div>
 <div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>// bindings/dotnet/Ifcnext.cs
+<pre data-lang="cs"><code>// dotnet add package Ifcnext
 using var m = Ifcnext.Model.Open("model.ifc");
 Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
 foreach (var rec in m.Elements(types: new[] { "IfcDoor" })) Console.WriteLine(rec);</code></pre>
 </div>
 <div class="panel" data-tab="C++">
-<pre data-lang="cpp"><code>#include "ifcnext.hpp"                 // bindings/cpp, header-only
+<pre data-lang="cpp"><code>#include "ifcnext.hpp"                 // C/C++ archive, header-only
 
 ifcnext::Model m("model.ifc");
 std::cout &lt;&lt; m.count(R"(["IfcWall"])") &lt;&lt; "\n";

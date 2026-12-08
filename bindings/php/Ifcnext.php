@@ -47,11 +47,16 @@ C;
     public static function ffi(): FFI
     {
         if (self::$ffi === null) {
-            $lib = getenv('IFCNEXT_LIB') ?: match (PHP_OS_FAMILY) {
+            $name = match (PHP_OS_FAMILY) {
                 'Windows' => 'ifcnext.dll',
                 'Darwin' => 'libifcnext.dylib',
                 default => 'libifcnext.so',
             };
+            // IFCNEXT_LIB, else the library packed with this file (native/<os>-<arch>/), else the loader path
+            $rid = match (PHP_OS_FAMILY) { 'Windows' => 'win', 'Darwin' => 'osx', default => 'linux' }
+                . '-' . (preg_match('/arm64|aarch64/i', php_uname('m')) ? 'arm64' : 'x64');
+            $bundled = __DIR__ . "/native/$rid/$name";
+            $lib = getenv('IFCNEXT_LIB') ?: (is_file($bundled) ? $bundled : $name);
             self::$ffi = FFI::cdef(self::CDEF, $lib);
             $v = self::$ffi->ifcnext_abi_version();
             if ($v !== 1) {

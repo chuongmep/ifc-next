@@ -1,7 +1,7 @@
 # ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
 # (site/docs/sdk-ruby.html).
-# usage: IFCNEXT_LIB=<library> ruby example.rb <model.ifc>
-require_relative "ifcnext"
+# usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
+require "ifcnext"                                       # gem install ifcnext
 
 Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of the block
   info = m.info

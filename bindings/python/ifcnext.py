@@ -1,7 +1,7 @@
 """ifcnext for Python: a ctypes wrapper over the frozen ifcnext C ABI.
 
-No compile step: it loads ifcnext.dll / libifcnext.so / libifcnext.dylib at import.
-Set IFCNEXT_LIB to the library path, or put the library next to this file / on the
+`pip install ifcnext` ships the native library inside the wheel. Otherwise it is
+looked up in IFCNEXT_LIB, then native/<os>-<arch>/ and this file's folder, then the
 loader path.
 
     import ifcnext
@@ -46,10 +46,21 @@ def _lib_names() -> list[str]:
     return ["libifcnext.so"]
 
 
+def _rid() -> str:
+    """<os>-<arch> of this process, e.g. win-x64, linux-arm64, osx-arm64."""
+    import platform
+
+    osn = "win" if sys.platform == "win32" else "osx" if sys.platform == "darwin" else "linux"
+    m = platform.machine().lower()
+    arch = "arm64" if m in ("arm64", "aarch64") else "x64"
+    return f"{osn}-{arch}"
+
+
 def _load() -> C.CDLL:
     path = os.environ.get("IFCNEXT_LIB")
     candidates = [path] if path else []
     here = os.path.dirname(os.path.abspath(__file__))
+    candidates += [os.path.join(here, "native", _rid(), n) for n in _lib_names()]
     candidates += [os.path.join(here, n) for n in _lib_names()] + _lib_names()
     err = None
     for c in candidates:

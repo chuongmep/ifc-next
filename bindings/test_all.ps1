@@ -27,6 +27,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
+# Paths below are written with '\'; on Linux/macOS pwsh, .NET calls and the native
+# commands we build would take '\' literally, so make every joined path native.
+function Join-Path([string]$Path, [string]$ChildPath) {
+    (Microsoft.PowerShell.Management\Join-Path $Path $ChildPath).Replace('\', [IO.Path]::DirectorySeparatorChar)
+}
 $Root = Split-Path -Parent $PSScriptRoot
 $B = Join-Path $Root 'bindings'
 $Out = Join-Path $Root 'target\bindings'
@@ -177,7 +182,7 @@ $tests = [ordered]@{
         if (-not (Has 'swift')) { return @{ Skip = 'no swift toolchain' } }
         @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) $(S 'Smoke' 'Example') $(Q $Fixture)"; Cwd = (Join-Path $B 'swift') }
     }
-    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby $(Q (Join-Path $B ('ruby\' + (S 'smoke_test' 'example') + '.rb'))) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
+    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $B ('ruby\' + (S 'smoke_test' 'example') + '.rb'))) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
     'php'    = {
         if (-not (Has 'php')) { return @{ Skip = 'no php' } }
         if ((Invoke-Line 'php -d ffi.enable=1 -r "exit(extension_loaded(''ffi'') ? 0 : 1);"').Code -ne 0) { return @{ Skip = 'php found without the FFI extension' } }

@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""One version for every package. Standard library only.
+
+    python packaging/version.py                 print the version
+    python packaging/version.py check           every file agrees
+    python packaging/version.py check --tag v0.2.0   ... and matches the release tag
+    python packaging/version.py set 0.2.0       write it everywhere (then commit, then tag v0.2.0)
+
+The source of truth is [workspace.package] version in Cargo.toml. Wheels, NuGet, Maven,
+gem, Composer and C archives take it from there at build time (packaging/build.py), so the
+only other copies are the npm manifests and the workspace entries in Cargo.lock.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$")
+CARGO_WS = re.compile(r'(\[workspace\.package\][^\[]*?\bversion\s*=\s*")([^"]+)(")', re.S)
+
+
+def workspace_crates(root: Path) -> list[str]:
+    names = []
+    for toml in sorted((root / "crates").glob("*/Cargo.toml")):
+        text = toml.read_text(encoding="utf-8")
+        if re.search(r"^version\.workspace\s*=\s*true", text, re.M):
+            m = re.search(r'^name\s*=\s*"([^"]+)"', text, re.M)
+            if m:
+                names.append(m.group(1))
+    return names
+
+
+def read_all(root: Path = ROOT) -> dict[str, str]:
+    """Every place a version is written -> the version found there."""
+    found = {}
+    m = CARGO_WS.search((root / "Cargo.toml").read_text(encoding="utf-8"))
+    if not m:
+        raise SystemExit("Cargo.toml: no [workspace.package] version")
+    found["Cargo.toml"] = m.group(2)
+    pkg = root / "bindings" / "node" / "package.json"
+    if pkg.exists():
+        found["bindings/node/package.json"] = json.loads(pkg.read_text(encoding="utf-8"))["version"]
+    lock = root / "bindings" / "node" / "package-lock.json"
+    if lock.exists():
+        d = json.loads(lock.read_text(encoding="utf-8"))
+        found["bindings/node/package-lock.json"] = d.get("version", "")
+        found["bindings/node/package-lock.json (packages[''])"] = d.get("packages", {}).get("", {}).get("version", "")
+    cl = root / "Cargo.lock"
+    if cl.exists():
+        text = cl.read_text(encoding="utf-8")
+        for name in workspace_crates(root):
+            m = re.search(r'\[\[package\]\]\nname = "%s"\nversion = "([^"]+)"' % re.escape(name), text)
+            if m:
+                found[f"Cargo.lock ({name})"] = m.group(1)
+    return found
+
+
+def check(root: Path = ROOT, tag: str | None = None) -> list[str]:
+    """Problems found; empty when everything agrees."""
+    found = read_all(root)
+    want = found["Cargo.toml"]
+    problems = []
+    if not SEMVER.match(want):
+        problems.append(f"Cargo.toml: {want!r} is not semantic versioning (X.Y.Z)")
+    for where, v in found.items():
+        if v != want:
+            problems.append(f"{where}: {v!r}, expected {want!r} (run: python packaging/version.py set {want})")
+    if tag is not None:
+        t = tag.removeprefix("refs/tags/")
+        if t != f"v{want}":
+            problems.append(f"tag {t!r} does not match the version {want!r}: tag v{want}, or set the version first")
+    return problems
+
+
+def set_version(new: str, root: Path = ROOT) -> list[str]:
+    if not SEMVER.match(new):
+        raise SystemExit(f"{new!r} is not semantic versioning (X.Y.Z)")
+    changed = []
+    p = root / "Cargo.toml"
+    text = p.read_text(encoding="utf-8")
+    p.write_text(CARGO_WS.sub(lambda m: m.group(1) + new + m.group(3), text, count=1), encoding="utf-8", newline="\n")
+    changed.append("Cargo.toml")
+    for name in ("package.json", "package-lock.json"):
+        p = root / "bindings" / "node" / name
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["version"] = new
+        if name == "package-lock.json" and "" in d.get("packages", {}):
+            d["packages"][""]["version"] = new
+        p.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        changed.append(f"bindings/node/{name}")
+    p = root / "Cargo.lock"
+    if p.exists():
+        text = p.read_text(encoding="utf-8")
+        for crate in workspace_crates(root):
+            text = re.sub(r'(\[\[package\]\]\nname = "%s"\nversion = ")[^"]+(")' % re.escape(crate), lambda m: m.group(1) + new + m.group(2), text)
+        p.write_text(text, encoding="utf-8", newline="\n")
+        changed.append("Cargo.lock")
+    return changed
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+    c = sub.add_parser("check")
+    c.add_argument("--tag", help="release tag (vX.Y.Z or refs/tags/vX.Y.Z) that must match")
+    s = sub.add_parser("set")
+    s.add_argument("version")
+    a = ap.parse_args()
+    if a.cmd == "set":
+        for f in set_version(a.version):
+            print(f"  {f}")
+        print(f"version {a.version}. Next: commit, then tag v{a.version} and push the tag.")
+    elif a.cmd == "check":
+        problems = check(tag=a.tag)
+        for p in problems:
+            print(f"error: {p}")
+        if problems:
+            sys.exit(1)
+        print(f"version {read_all()['Cargo.toml']}: consistent" + (f", matches {a.tag}" if a.tag else ""))
+    else:
+        print(read_all()["Cargo.toml"])
+
+
+if __name__ == "__main__":
+    main()

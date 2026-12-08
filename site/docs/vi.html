@@ -89,12 +89,18 @@ phải đặt token (<code>IFCNEXT_TOKEN</code>). Chi tiết: <a href="http-api.
 <a href="self-hosting.html">Tự host (Docker, systemd, HTTPS)</a>.</p>
 
 <h2>7. Dùng từ ngôn ngữ khác</h2>
-<pre data-lang="py"><code>import ifcnext   # bindings/python/ifcnext.py — không cần cài, không cần biên dịch
+<pre data-lang="py"><code>import ifcnext   # pip install ifcnext — thư viện native có sẵn trong gói, không cần biên dịch
 
 with ifcnext.open("model.ifc") as m:
     print(m.count(types=["IfcWall"]))
     for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
         print(rec)</code></pre>
+<p>Mỗi ngôn ngữ cài bằng trình quản lý gói quen thuộc, thư viện native cho Windows, Linux, macOS (x64, ARM64) đã có
+sẵn trong gói: <code>pip install ifcnext</code>, <code>npm install ifcnext</code>, <code>dotnet add package Ifcnext</code>,
+<code>gem install ifcnext</code>, <code>cargo add ifcnext</code>, Maven <code>io.github.chuongmep:ifcnext</code>, Composer, và gói zip cho
+C/C++. Các gói được CI build và kiểm thử khi cài sạch; <b>chưa đăng lên registry công khai</b> cho tới bản phát hành
+đầu tiên, trong lúc đó cài từ file của CI (ví dụ <code>pip install ./ifcnext-0.1.0-py3-none-win_amd64.whl</code>). Tự build
+thư viện nằm ở mục "Advanced: build from source" của từng trang.</p>
 <p>Hướng dẫn từng bước cho từng ngôn ngữ (cài đặt, nạp thư viện, ví dụ đầy đủ kèm kết quả mong đợi, truy vấn, xử lý lỗi, bảng API):
 <a href="sdk-python.html">Python</a>, <a href="sdk-javascript.html">JavaScript/TypeScript</a>, <a href="sdk-csharp.html">C#/.NET</a>,
 <a href="sdk-cpp.html">C++</a>, <a href="sdk-c.html">C</a>, <a href="sdk-rust.html">Rust</a> (đã chạy thử); <a href="sdk-java.html">Java</a>,

@@ -16,40 +16,37 @@
 <strong>Verified</strong>
 The complete example below is <code>bindings/c/example.c</code>, shown unchanged. <code>bindings/test_all.ps1 -Examples</code> builds and runs it
 against the sample model and compares its output with the expected output shown here. Last result on Windows 11 x64:
-output matches.
+output matches. The package was installed in a clean project, with nothing from the repository
+on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats both on Windows, Linux and macOS.
 </div>
 
 <div class="table-wrap"><table>
 
-<tr><td>Binding</td><td><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
+<tr><td>Package</td><td><code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code></td></tr>
+<tr><td>Binding source</td><td><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
 <tr><td>Mechanism</td><td><code>ifcnext.h</code>: the 9-function C ABI</td></tr>
 <tr><td>Requirements</td><td>Any C99 compiler (MSVC, gcc, clang)</td></tr>
 <tr><td>Complete example</td><td><code>bindings/c/example.c</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
 
-<h2>1. Build the native library</h2>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
+<h2>1. Install</h2>
+<p>Download <code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
+<code>linux-x64</code>, <code>linux-arm64</code>, <code>osx-x64</code>, <code>osx-arm64</code>) from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> and unzip it:</p>
+<pre data-lang="text"><code>include/ifcnext.h      the C API
+include/ifcnext.hpp    the C++ wrapper (header-only)
+lib/                   shared library, import library (Windows) and static library</code></pre>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps1"><code>cl /I include app.c lib\ifcnext.dll.lib
+copy lib\ifcnext.dll .            # the DLL goes next to app.exe</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macOS: -Wl,-rpath,@loader_path/lib</code></pre>
+</div>
+</div>
 
-<h2>2. Add ifcnext to your project</h2>
-<p>Add <code>crates/ifcnext-ffi/include</code> to your include path and link the library. Results are JSON text:
-parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p>
-
-<h2>3. Load the library</h2>
-<p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
-<code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
-folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS).</p>
-
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="c" data-source="bindings/c/example.c"><code>/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
@@ -136,15 +133,10 @@ int main(int argc, char **argv) {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># from a "x64 Native Tools" prompt (MSVC)
-cl /W4 /I ifc-open-next\crates\ifcnext-ffi\include example.c ifc-open-next\target\release\ifcnext.dll.lib
-copy ifc-open-next\target\release\ifcnext.dll .
-.\example.exe C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code>.\app.exe C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>cc -Wall -I ifc-open-next/crates/ifcnext-ffi/include example.c \
-   -L ifc-open-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>./app ./model.ifc</code></pre>
 </div>
 </div>
 <p>The example compiles without warnings with MSVC <code>/W4</code>.</p>
@@ -157,11 +149,11 @@ LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc</code></pre>
 {"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
 error: bad_request</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 <div class="table-wrap"><table>
 <tr><th>Argument</th><th>Meaning</th><th>Example value</th></tr>
-<tr><td><code>types</code></td><td>IFC classes, subtypes included</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
+<tr><td><code>types</code></td><td>Exact IFC classes; list subtypes yourself (<a href="querying.html">why</a>)</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
 <tr><td><code>where</code></td><td>Filters, all must match (<a href="querying.html">syntax</a>)</td><td><code>["storey=Level 1", "Pset_WallCommon.IsExternal=true"]</code></td></tr>
 <tr><td><code>select</code></td><td>Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)</td><td><code>["id", "name", "storey"]</code></td></tr>
 <tr><td><code>limit</code></td><td>Stop after N records</td><td><code>100</code></td></tr>
@@ -170,17 +162,17 @@ error: bad_request</code></pre>
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p>Call <code>ifcnext_next</code> until it returns 1. You may stop early: <code>ifcnext_stream_close</code> releases the stream at any point. Free every <code>ifcnext_bytes</code> you receive, including the empty ones.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>A negative status means failure; the <code>json</code> output then holds <code>{"error":{"code":…,"message":…}}</code>. Request strings are JSON, so escape <code>\</code> and <code>"</code> in paths, as the example does (Windows paths contain backslashes).</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>ifcnext_abi_version()</code></td><td>uint32_t</td><td>Compare with <code>IFCNEXT_ABI_VERSION</code> at start-up</td></tr>
@@ -192,6 +184,42 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 <tr><td><code>ifcnext_free(bytes)</code></td><td>void</td><td>Every returned <code>ifcnext_bytes</code> must be freed</td></tr>
 </table></div>
 
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+<h3>Build the native library</h3>
+<p>Every binding loads the same native library, built from this repository with a stable Rust
+toolchain (1.75+):</p>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
+<div class="table-wrap"><table>
+<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
+<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
+<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
+<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
+</table></div>
+<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
+<h3>Use the binding from the repository</h3>
+<p>Add <code>crates/ifcnext-ffi/include</code> to your include path and link the library. Results are JSON text:
+parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p>
+<h3>How the library is found</h3>
+<p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
+<code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
+folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS).</p>
+<h3>Run the example from the repository</h3>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps1"><code># from a "x64 Native Tools" prompt (MSVC)
+cl /W4 /I ifc-open-next\crates\ifcnext-ffi\include example.c ifc-open-next\target\release\ifcnext.dll.lib
+copy ifc-open-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>cc -Wall -I ifc-open-next/crates/ifcnext-ffi/include example.c \
+   -L ifc-open-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc</code></pre>
+</div>
+</div>
 
 <h2>Next steps</h2>
 <div class="cards">

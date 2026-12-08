@@ -49,12 +49,134 @@ const ENV_LIB = shell(
   `export IFCNEXT_LIB=/path/to/ifc-open-next/target/release/libifcnext.so   # .dylib on macOS`,
 );
 const LOOKUP = `<p>The binding looks for the library in this order: the ${c("IFCNEXT_LIB")} environment variable (a full
-path), then the binding's own folder, then the system loader path (${c("PATH")} on Windows,
+path), then the copy bundled in the package (${c("native/<os>-<arch>/")}), then the binding's own folder, then the
+system loader path (${c("PATH")} on Windows,
 ${c("LD_LIBRARY_PATH")} on Linux, ${c("DYLD_LIBRARY_PATH")} on macOS).</p>
 ${ENV_LIB}`;
 const LINKED = (extra) => `<p>This binding links the library at build time (${c("-lifcnext")}), so there is no
 ${c("IFCNEXT_LIB")}. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to ${c("PATH")} (Windows), ${c("LD_LIBRARY_PATH")} (Linux) or ${c("DYLD_LIBRARY_PATH")} (macOS).${extra || ""}</p>`;
+
+// Packages ------------------------------------------------------------------------------
+// What users install. packaging/build.py builds these from the CI natives and
+// packaging/test_packages.py installs each one in a clean project and runs the example.
+
+const VER = read("Cargo.toml").match(/\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"/)[1];
+const REPO = "https://github.com/chuongmep/ifc-open-next";
+const PLATFORMS = "Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64";
+const RELEASES = `<a href="${REPO}/releases">GitHub Releases</a>`;
+// Registries are filled at the first tagged release (.github/workflows/ci.yml); until then the
+// same files are attached to the release and to every CI run (artifact "packages").
+const notYet = (registry, local) => `<div class="callout warn">
+<strong>Before the first release</strong>
+The package is built and tested on every commit, but it is not on ${registry} yet: CI publishes it when version
+${c(VER)} is tagged. Until then take the file from ${RELEASES} (or the ${c("packages")} artifact of a CI run) and
+install it the same way:
+${local}
+</div>`;
+
+const PKG = {
+  rust: {
+    tested: true,
+    install: `${code("sh", "cargo add ifcnext")}
+<p>A Rust crate with no native dependencies: nothing else to install.</p>
+${notYet("crates.io", code("sh", `cargo add ifcnext --git ${REPO}`))}`,
+  },
+  c: {
+    tested: true,
+    install: `<p>Download ${c(`ifcnext-c-${VER}-<platform>.zip`)} for your platform (${c("win-x64")}, ${c("win-arm64")},
+${c("linux-x64")}, ${c("linux-arm64")}, ${c("osx-x64")}, ${c("osx-arm64")}) from ${RELEASES} and unzip it:</p>
+${code("text", `include/ifcnext.h      the C API
+include/ifcnext.hpp    the C++ wrapper (header-only)
+lib/                   shared library, import library (Windows) and static library`)}
+${shell(
+  `cl /I include app.c lib\\ifcnext.dll.lib
+copy lib\\ifcnext.dll .            # the DLL goes next to app.exe`,
+  `cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macOS: -Wl,-rpath,@loader_path/lib`)}`,
+    run: shell(`.\\app.exe C:\\models\\model.ifc`, `./app ./model.ifc`),
+  },
+  cpp: {
+    tested: true,
+    install: `<p>Use the same archive as C: ${c(`ifcnext-c-${VER}-<platform>.zip`)} from ${RELEASES} contains
+${c("include/ifcnext.hpp")}, a header-only C++17 wrapper.</p>
+${shell(
+  `cl /EHsc /std:c++17 /I include app.cpp lib\\ifcnext.dll.lib
+copy lib\\ifcnext.dll .`,
+  `c++ -std=c++17 -I include app.cpp -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app`)}`,
+    run: shell(`.\\app.exe C:\\models\\model.ifc`, `./app ./model.ifc`),
+  },
+  python: {
+    tested: true,
+    install: `${code("sh", "pip install ifcnext")}
+<p>One wheel per platform with the native library inside: ${PLATFORMS}. No compiler, no other package; Python 3.9+,
+including notebooks, Blender, FreeCAD and Dynamo CPython.</p>
+${notYet("PyPI", code("sh", `pip install ifcnext-${VER}-py3-none-win_amd64.whl     # pick the wheel for your platform`))}`,
+    run: shell(`python example.py C:\\models\\model.ifc`, `python3 example.py ./model.ifc`),
+  },
+  javascript: {
+    tested: true,
+    install: `${code("sh", "npm install ifcnext        # or: bun add ifcnext")}
+<p>One package for every platform (${PLATFORMS}); its only dependency, koffi, ships prebuilt binaries. Node.js 18+ or
+Bun 1.1+, no compiler.</p>
+${code("js", `const ifcnext = require("ifcnext");
+// TypeScript / ESM: import * as ifcnext from "ifcnext";`)}
+${notYet("npm", code("sh", `npm install ./ifcnext-${VER}.tgz`))}`,
+    run: shell(`node example.js C:\\models\\model.ifc      # or: bun example.js ...`, `node example.js ./model.ifc               # or: bun example.js ...`),
+  },
+  csharp: {
+    tested: true,
+    install: `${code("sh", "dotnet add package Ifcnext")}
+<p>The package holds the ${c("Ifcnext")} assembly and the native library for ${PLATFORMS}
+(${c("runtimes/<rid>/native/")}); .NET copies the right one to your output. .NET 8+, no unsafe code in your
+project.</p>
+${notYet("nuget.org", code("sh", `dotnet nuget add source ./packages --name local     # the folder with Ifcnext.${VER}.nupkg
+dotnet add package Ifcnext`))}`,
+    run: shell(`dotnet run -- C:\\models\\model.ifc`, `dotnet run -- ./model.ifc`),
+  },
+  java: {
+    install: `${code("xml", `<dependency>
+  <groupId>io.github.chuongmep</groupId>
+  <artifactId>ifcnext</artifactId>
+  <version>${VER}</version>
+</dependency>`)}
+${code("kotlin", `implementation("io.github.chuongmep:ifcnext:${VER}")   // Gradle`)}
+<p>One jar with the native library for ${PLATFORMS}, extracted to a temporary file on first use. Java 22+ (the
+Foreign Function &amp; Memory API); run with ${c("--enable-native-access=ALL-UNNAMED")}.</p>
+${notYet("Maven Central", code("sh", `mvn install:install-file -Dfile=ifcnext-${VER}.jar -DpomFile=ifcnext-${VER}.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-${VER}.jar"))`))}`,
+    run: shell(
+      `javac -cp ifcnext-${VER}.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-${VER}.jar;." Example C:\\models\\model.ifc`,
+      `javac -cp ifcnext-${VER}.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-${VER}.jar:. Example ./model.ifc`),
+  },
+  kotlin: {
+    install: `${code("kotlin", `implementation("io.github.chuongmep:ifcnext-kotlin:${VER}")   // pulls io.github.chuongmep:ifcnext`)}
+<p>Kotlin extensions over the Java package, which carries the native library for ${PLATFORMS}. Java 22+; run with
+${c("--enable-native-access=ALL-UNNAMED")}.</p>
+${notYet("Maven Central", code("kotlin", `implementation(files("libs/ifcnext-${VER}.jar", "libs/ifcnext-kotlin-${VER}.jar"))`))}`,
+  },
+  ruby: {
+    install: `${code("sh", "gem install ifcnext          # or in a Gemfile: gem \"ifcnext\"")}
+<p>One gem with the native library for ${PLATFORMS}. Ruby 3.1+; it uses Fiddle from the standard library, so there
+is nothing to compile.</p>
+${code("rb", `require "ifcnext"`)}
+${notYet("RubyGems", code("sh", `gem install ./ifcnext-${VER}.gem`))}`,
+    run: shell(`ruby example.rb C:\\models\\model.ifc`, `ruby example.rb ./model.ifc`),
+  },
+  php: {
+    install: `<p>${c(`ifcnext-php-${VER}.zip`)} from ${RELEASES} is a Composer package with the native library for
+${PLATFORMS}. Put it in a folder and point Composer at it:</p>
+${code("json", `{
+  "repositories": [{ "type": "artifact", "url": "packages/" }],
+  "require": { "ifcnext/ifcnext": "${VER}" }
+}`)}
+${code("php", `require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";`)}
+<p>PHP 8.1+ with FFI enabled (${c("ffi.enable=1")} in ${c("php.ini")}, or ${c("php -d ffi.enable=1")} for the command
+line).</p>`,
+    run: shell(`php -d ffi.enable=1 example.php C:\\models\\model.ifc`, `php -d ffi.enable=1 example.php ./model.ifc`),
+  },
+};
 
 // Languages -----------------------------------------------------------------------------
 
@@ -156,9 +278,9 @@ LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc`),
     slug: "python", name: "Python", hl: "py", tested: true,
     file: "bindings/python/example.py", out: "bindings/example_output.txt",
     mechanism: "ctypes (standard library)",
-    needs: "Python 3.9+, no packages, no compiler",
+    needs: "Python 3.9+; nothing else",
     binding: "bindings/python/ifcnext.py",
-    lead: "A single file using only the standard library. Copy it next to your code and import it: no pip install and no compiler.",
+    lead: "<code>pip install ifcnext</code> and import it. The wheel carries the native library; the binding uses only the standard library, so there is no compiler and no other package.",
     install: `<p>Copy ${c("bindings/python/ifcnext.py")} into your project (or add its folder to ${c("sys.path")}). It works in
 scripts, notebooks, Blender, FreeCAD, Dynamo CPython and any other embedded Python 3.9+.</p>`,
     load: LOOKUP,
@@ -188,9 +310,9 @@ ${c("pd.DataFrame(m.elements(types=[\"IfcDoor\"], select=[\"id\", \"name\", \"st
     slug: "javascript", name: "JavaScript / TypeScript", short: "Node / Bun", hl: "js", tested: true,
     file: "bindings/node/example.js", out: "bindings/example_output.txt",
     mechanism: "<a href=\"https://koffi.dev\">koffi</a> FFI, with <code>.d.ts</code> types",
-    needs: "Node.js 18+ or Bun 1.1+, koffi (prebuilt, no compiler)",
+    needs: "Node.js 18+ or Bun 1.1+; no compiler",
     binding: "bindings/node/ifcnext.js + ifcnext.d.ts",
-    lead: "One CommonJS file plus TypeScript declarations. It runs unchanged on Node.js and Bun.",
+    lead: "<code>npm install ifcnext</code>: one package with TypeScript declarations and the native library for every platform. It runs unchanged on Node.js and Bun.",
     install: `<p>Copy ${c("bindings/node/ifcnext.js")} and ${c("ifcnext.d.ts")} into your project, then install the FFI package
 (prebuilt binaries for Windows, Linux and macOS):</p>
 ${code("sh", "npm install koffi")}
@@ -225,9 +347,9 @@ node example.js ./model.ifc               # or: bun example.js ...`),
     slug: "csharp", name: "C# / .NET", hl: "cs", tested: true,
     file: "bindings/dotnet/Example/Program.cs", out: "bindings/example_output.txt",
     mechanism: "P/Invoke + System.Text.Json",
-    needs: ".NET 8+ SDK, no NuGet packages",
+    needs: ".NET 8+",
     binding: "bindings/dotnet/Ifcnext.cs",
-    lead: "One C# file with P/Invoke and System.Text.Json. It works from C#, F# and VB, including Revit, Navisworks and Tekla add-ins on .NET 8.",
+    lead: "<code>dotnet add package Ifcnext</code>: P/Invoke and System.Text.Json, with the native library for every platform in the package. It works from C#, F# and VB, including Revit, Navisworks and Tekla add-ins on .NET 8.",
     install: `<p>Add ${c("bindings/dotnet/Ifcnext.cs")} to your project and allow unsafe code. The example project is the whole setup:</p>
 ${code("xml", read("bindings/dotnet/Example/Example.csproj"))}`,
     load: LOOKUP + `<p>For an add-in, copy ${c("ifcnext.dll")} next to your add-in assembly.</p>`,
@@ -439,6 +561,7 @@ php -d ffi.enable=1 bindings/php/example.php ./model.ifc`),
 // Page ------------------------------------------------------------------------------------
 
 function page(l) {
+  const pkg = PKG[l.slug];
   const src = read(l.file);
   const out = read(l.out);
   const badge = l.tested
@@ -449,7 +572,8 @@ function page(l) {
 <strong>Verified</strong>
 The complete example below is ${c(l.file)}, shown unchanged. ${c("bindings/test_all.ps1 -Examples")} builds and runs it
 against the sample model and compares its output with the expected output shown here. Last result on Windows 11 x64:
-output matches.
+output matches.${pkg && pkg.tested ? ` The package was installed in a clean project, with nothing from the repository
+on the path, by ${c("packaging/test_packages.py")}: same output. CI repeats both on Windows, Linux and macOS.` : ""}
 </div>`
     : `<div class="callout warn">
 <strong>Not run yet</strong>
@@ -476,39 +600,44 @@ PASS only if the output matches the expected output below exactly.
 ${status}
 
 ${table(["", ""], [
-  ["Binding", l.binding.includes("<") ? l.binding : c(l.binding)],
+  ["Package", {
+    rust: c("cargo add ifcnext"), c: c(`ifcnext-c-${VER}-<platform>.zip`), cpp: c(`ifcnext-c-${VER}-<platform>.zip`),
+    python: c("pip install ifcnext"), javascript: c("npm install ifcnext"), csharp: c("dotnet add package Ifcnext"),
+    java: c("io.github.chuongmep:ifcnext"), kotlin: c("io.github.chuongmep:ifcnext-kotlin"), ruby: c("gem install ifcnext"),
+    php: c(`ifcnext-php-${VER}.zip`) + " (Composer)",
+  }[l.slug] || "none yet: from source"],
+  ["Binding source", l.binding.includes("<") ? l.binding : c(l.binding)],
   ["Mechanism", l.mechanism],
   ["Requirements", l.needs],
   ["Complete example", c(l.file)],
   ["Other languages", `<a href="bindings.html">all 12 SDKs</a>`],
 ])}
 
-<h2>1. Build the native library</h2>
-${l.slug === "rust" ? `<p>Not needed: Rust uses the engine crate directly.</p>` : BUILD_LIB}
-
-<h2>2. Add ifcnext to your project</h2>
+<h2>1. Install</h2>
+${pkg ? pkg.install : `<p>${l.name} has no package yet: use the binding from the repository and the native library from the
+C archive (${c(`ifcnext-c-${VER}-<platform>.zip`)} on ${RELEASES}, folder ${c("lib/")}) or
+<a href="#from-source">build it</a>.</p>
 ${l.install}
+<h3>Load the library</h3>
+${l.load}`}
 
-<h2>3. Load the library</h2>
-${l.load}
-
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="${l.hl}" data-source="${l.file}"><code>${esc(src)}</code></pre>
 
 <h3>Run it</h3>
-${l.run}
+${pkg && pkg.run ? pkg.run : l.run}
 ${l.runNote ? `<p>${l.runNote}</p>` : ""}
 
 <h3>Expected output</h3>
 <p>For the sample model ${c("crates/ifcnext/tests/data/wall_opening.ifc")}${l.outNote ? `. ${l.outNote}` : ""}</p>
 <pre data-source="${l.out}"><code>${esc(out)}</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 ${table(["Argument", "Meaning", "Example value"], [
-  [c("types"), "IFC classes, subtypes included", c("[\"IfcWall\", \"IfcSlab\"]")],
+  [c("types"), "Exact IFC classes; list subtypes yourself (<a href=\"querying.html\">why</a>)", c("[\"IfcWall\", \"IfcSlab\"]")],
   [c("where"), "Filters, all must match (<a href=\"querying.html\">syntax</a>)", c("[\"storey=Level 1\", \"Pset_WallCommon.IsExternal=true\"]")],
   [c("select"), "Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)", c("[\"id\", \"name\", \"storey\"]")],
   [c("limit"), "Stop after N records", c("100")],
@@ -517,19 +646,31 @@ ${table(["Argument", "Meaning", "Example value"], [
 <a href="c-abi.html">operation reference</a>. The example does this for ${c("group")}. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p>${l.stream}</p>
 <p>Open a model once and reuse it: with a saved index (${c("ifcnext index model.ifc")}) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>${l.errors}</p>
 <p>Codes are the same in every language: ${c("bad_request")}, ${c("io")}, ${c("ifc")}, ${c("unknown_op")}, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 ${table(["Call", "Returns", "Notes"], l.api.map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}
 ${l.extra || ""}
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+${l.slug === "rust" ? l.install : `<h3>Build the native library</h3>
+${BUILD_LIB}
+${pkg ? `<h3>Use the binding from the repository</h3>
+${l.install}
+<h3>How the library is found</h3>
+${l.load}
+<h3>Run the example from the repository</h3>
+${l.run}` : ""}`}
 
 <h2>Next steps</h2>
 <div class="cards">

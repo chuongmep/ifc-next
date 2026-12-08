@@ -43,7 +43,20 @@ module Ifcnext
       end
     end
 
-    LIB = Fiddle.dlopen(ENV.fetch("IFCNEXT_LIB", "").empty? ? lib_name : ENV["IFCNEXT_LIB"])
+    # IFCNEXT_LIB, else the library packed in the gem (native/<os>-<arch>/), else the loader path
+    def self.lib_path
+      return ENV["IFCNEXT_LIB"] unless ENV.fetch("IFCNEXT_LIB", "").empty?
+
+      os = case RbConfig::CONFIG["host_os"]
+           when /mswin|mingw|cygwin/ then "win"
+           when /darwin/ then "osx"
+           else "linux"
+           end
+      arch = RbConfig::CONFIG["host_cpu"] =~ /arm64|aarch64/ ? "arm64" : "x64"
+      [File.join(__dir__, "native", "#{os}-#{arch}", lib_name), File.join(__dir__, lib_name)].find { |p| File.file?(p) } || lib_name
+    end
+
+    LIB = Fiddle.dlopen(lib_path)
     WIN = RbConfig::CONFIG["host_os"] =~ /mswin|mingw|cygwin/
 
     def self.fn(name, args, ret) = Fiddle::Function.new(LIB[name], args, ret)

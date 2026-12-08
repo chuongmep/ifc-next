@@ -8,6 +8,7 @@
 // Every feature is a JSON op: handle.Call(op, args) / handle.Stream(op, args).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -35,9 +36,18 @@ internal static unsafe class Native
     {
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, asm, path) =>
         {
+            if (name != Lib) return IntPtr.Zero;
             var env = Environment.GetEnvironmentVariable("IFCNEXT_LIB");
-            if (name == Lib && !string.IsNullOrEmpty(env)) return NativeLibrary.Load(env);
-            return IntPtr.Zero; // default probing
+            if (!string.IsNullOrEmpty(env)) return NativeLibrary.Load(env);
+            // NuGet's runtimes/<rid>/native/ next to this assembly: also found when a host
+            // (Revit, Navisworks, a plug-in loader) does not read the add-in's deps.json
+            var dir = Path.GetDirectoryName(asm.Location) ?? "";
+            var file = OperatingSystem.IsWindows() ? "ifcnext.dll" : OperatingSystem.IsMacOS() ? "libifcnext.dylib" : "libifcnext.so";
+            var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+            var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+            foreach (var p in new[] { Path.Combine(dir, "runtimes", $"{os}-{arch}", "native", file), Path.Combine(dir, file) })
+                if (File.Exists(p)) return NativeLibrary.Load(p);
+            return IntPtr.Zero; // default probing (deps.json, loader path)
         });
         if (ifcnext_abi_version() != 1) throw new InvalidOperationException("ifcnext ABI mismatch");
     }

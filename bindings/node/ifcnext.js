@@ -1,14 +1,14 @@
 // ifcnext for Node.js (and Bun) via koffi: no native addon to compile.
 //
-//   npm install koffi
-//   const ifcnext = require("./ifcnext");
+//   npm install ifcnext           (the native library for your platform is inside)
+//   const ifcnext = require("ifcnext");
 //   const m = ifcnext.open("model.ifc");
 //   console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
 //   for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) console.log(rec);
 //   m.close();
 //
-// Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib next to this
-// file or on the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
+// Library: IFCNEXT_LIB, else native/<platform>-<arch>/ in this package, else next to this
+// file, else the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
 "use strict";
 
 const fs = require("fs");
@@ -30,8 +30,11 @@ class IfcError extends Error {
 function libPath() {
   if (process.env.IFCNEXT_LIB) return process.env.IFCNEXT_LIB;
   const name = process.platform === "win32" ? "ifcnext.dll" : process.platform === "darwin" ? "libifcnext.dylib" : "libifcnext.so";
-  const local = path.join(__dirname, name);
-  return fs.existsSync(local) ? local : name;
+  const rid = `${process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
+  for (const p of [path.join(__dirname, "native", rid, name), path.join(__dirname, name)]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return name;
 }
 
 const lib = koffi.load(libPath());

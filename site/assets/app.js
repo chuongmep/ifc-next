@@ -53,6 +53,7 @@
       ["roadmap", "Roadmap & limits"],
       ["faq", "FAQ & troubleshooting"],
       ["contributing", "Contributing"],
+      ["releasing", "CI/CD & releasing", "new"],
       ["vi", "Tiếng Việt: bắt đầu nhanh"],
     ]],
   ];

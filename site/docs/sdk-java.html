@@ -22,43 +22,33 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Binding</td><td><code>bindings/java/src/dev/ifcnext/Ifcnext.java</code></td></tr>
+<tr><td>Package</td><td><code>dev.ifcnext:ifcnext</code></td></tr>
+<tr><td>Binding source</td><td><code>bindings/java/src/dev/ifcnext/Ifcnext.java</code></td></tr>
 <tr><td>Mechanism</td><td>Foreign Function &amp; Memory API (no JNI)</td></tr>
 <tr><td>Requirements</td><td>JDK 22+</td></tr>
 <tr><td>Complete example</td><td><code>bindings/java/src/Example.java</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
 
-<h2>1. Build the native library</h2>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-
-<h2>2. Add ifcnext to your project</h2>
-<p>Add <code>bindings/java/src/dev/ifcnext/Ifcnext.java</code> (package <code>dev.ifcnext</code>) to your sources. Run the JVM with
-<code>--enable-native-access=ALL-UNNAMED</code> (or your module name) to allow the native calls.</p>
-
-<h2>3. Load the library</h2>
-<p>The binding looks for the library in this order: the <code>IFCNEXT_LIB</code> environment variable (a full
-path), then the binding's own folder, then the system loader path (<code>PATH</code> on Windows,
-<code>LD_LIBRARY_PATH</code> on Linux, <code>DYLD_LIBRARY_PATH</code> on macOS).</p>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-open-next\target\release\ifcnext.dll"</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-open-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
-</div>
+<h2>1. Install</h2>
+<pre data-lang="xml"><code>&lt;dependency&gt;
+  &lt;groupId&gt;dev.ifcnext&lt;/groupId&gt;
+  &lt;artifactId&gt;ifcnext&lt;/artifactId&gt;
+  &lt;version&gt;0.1.0&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
+<pre data-lang="kotlin"><code>implementation("dev.ifcnext:ifcnext:0.1.0")   // Gradle</code></pre>
+<p>One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64, extracted to a temporary file on first use. Java 22+ (the
+Foreign Function &amp; Memory API); run with <code>--enable-native-access=ALL-UNNAMED</code>.</p>
+<div class="callout warn">
+<strong>Before the first release</strong>
+The package is built and tested on every commit, but it is not on Maven Central yet: CI publishes it when version
+<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
+install it the same way:
+<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.1.0.jar -DpomFile=ifcnext-0.1.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.1.0.jar"))</code></pre>
 </div>
 
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="java" data-source="bindings/java/src/Example.java"><code>// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
@@ -96,16 +86,12 @@ public class Example {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-open-next\target\release\ifcnext.dll"
-cd bindings\java
-javac -d out src\dev\ifcnext\Ifcnext.java src\Example.java
-java --enable-native-access=ALL-UNNAMED -cp out Example C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code>javac -cp ifcnext-0.1.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.1.0.jar;." Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
-cd bindings/java
-javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
-java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>javac -cp ifcnext-0.1.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.1.0.jar:. Example ./model.ifc</code></pre>
 </div>
 </div>
 
@@ -118,11 +104,11 @@ java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc</code></pre>
 {"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
 error: bad_request</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 <div class="table-wrap"><table>
 <tr><th>Argument</th><th>Meaning</th><th>Example value</th></tr>
-<tr><td><code>types</code></td><td>IFC classes, subtypes included</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
+<tr><td><code>types</code></td><td>Exact IFC classes; list subtypes yourself (<a href="querying.html">why</a>)</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
 <tr><td><code>where</code></td><td>Filters, all must match (<a href="querying.html">syntax</a>)</td><td><code>["storey=Level 1", "Pset_WallCommon.IsExternal=true"]</code></td></tr>
 <tr><td><code>select</code></td><td>Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)</td><td><code>["id", "name", "storey"]</code></td></tr>
 <tr><td><code>limit</code></td><td>Stop after N records</td><td><code>100</code></td></tr>
@@ -131,17 +117,17 @@ error: bad_request</code></pre>
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p><code>Records</code> is lazy. It closes itself at the end of the stream; use try-with-resources to close it early. try-with-resources on the model closes it.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>Failures throw <code>IfcException</code> (unchecked) with the <code>code</code> field; request errors throw when the stream is created.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>Ifcnext.open(path)</code></td><td>Ifcnext.Model</td><td><code>AutoCloseable</code></td></tr>
@@ -154,6 +140,52 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 <tr><td><code>Ifcnext.IfcException</code></td><td>RuntimeException</td><td><code>.code</code> field</td></tr>
 </table></div>
 
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+<h3>Build the native library</h3>
+<p>Every binding loads the same native library, built from this repository with a stable Rust
+toolchain (1.75+):</p>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
+<div class="table-wrap"><table>
+<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
+<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
+<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
+<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
+</table></div>
+<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
+<h3>Use the binding from the repository</h3>
+<p>Add <code>bindings/java/src/dev/ifcnext/Ifcnext.java</code> (package <code>dev.ifcnext</code>) to your sources. Run the JVM with
+<code>--enable-native-access=ALL-UNNAMED</code> (or your module name) to allow the native calls.</p>
+<h3>How the library is found</h3>
+<p>The binding looks for the library in this order: the <code>IFCNEXT_LIB</code> environment variable (a full
+path), then the copy bundled in the package (<code>native/&lt;os&gt;-&lt;arch&gt;/</code>), then the binding's own folder, then the
+system loader path (<code>PATH</code> on Windows,
+<code>LD_LIBRARY_PATH</code> on Linux, <code>DYLD_LIBRARY_PATH</code> on macOS).</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-open-next\target\release\ifcnext.dll"</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-open-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
+</div>
+</div>
+<h3>Run the example from the repository</h3>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-open-next\target\release\ifcnext.dll"
+cd bindings\java
+javac -d out src\dev\ifcnext\Ifcnext.java src\Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example C:\models\model.ifc</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+cd bindings/java
+javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc</code></pre>
+</div>
+</div>
 
 <h2>Next steps</h2>
 <div class="cards">

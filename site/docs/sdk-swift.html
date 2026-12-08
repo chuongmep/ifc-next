@@ -22,37 +22,28 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Binding</td><td>bindings/swift (package with the <code>Ifcnext</code> library product)</td></tr>
+<tr><td>Package</td><td>none yet: from source</td></tr>
+<tr><td>Binding source</td><td>bindings/swift (package with the <code>Ifcnext</code> library product)</td></tr>
 <tr><td>Mechanism</td><td>SwiftPM system library target over <code>ifcnext.h</code></td></tr>
 <tr><td>Requirements</td><td>Swift 5.9+ (macOS, Linux, Windows)</td></tr>
 <tr><td>Complete example</td><td><code>bindings/swift/Sources/Example/main.swift</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
 
-<h2>1. Build the native library</h2>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-
-<h2>2. Add ifcnext to your project</h2>
+<h2>1. Install</h2>
+<p>Swift has no package yet: use the binding from the repository and the native library from the
+C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
+<a href="#from-source">build it</a>.</p>
 <p>Add the package as a local dependency in <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-open-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>
-
-<h2>3. Load the library</h2>
+<h3>Load the library</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
 <code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS). Pass the folder to the linker with <code>-Xlinker -L&lt;dir&gt;</code>.</p>
 
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="swift" data-source="bindings/swift/Sources/Example/main.swift"><code>// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
@@ -111,11 +102,11 @@ walls: 1
 Level 1: 2 elements
 error: bad_request</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 <div class="table-wrap"><table>
 <tr><th>Argument</th><th>Meaning</th><th>Example value</th></tr>
-<tr><td><code>types</code></td><td>IFC classes, subtypes included</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
+<tr><td><code>types</code></td><td>Exact IFC classes; list subtypes yourself (<a href="querying.html">why</a>)</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
 <tr><td><code>where</code></td><td>Filters, all must match (<a href="querying.html">syntax</a>)</td><td><code>["storey=Level 1", "Pset_WallCommon.IsExternal=true"]</code></td></tr>
 <tr><td><code>select</code></td><td>Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)</td><td><code>["id", "name", "storey"]</code></td></tr>
 <tr><td><code>limit</code></td><td>Stop after N records</td><td><code>100</code></td></tr>
@@ -124,17 +115,17 @@ error: bad_request</code></pre>
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p>Each item of <code>Records</code> is a <code>Result</code>, so an error in the middle of a stream surfaces on that item (<code>try item.get()</code>). The stream closes at its end or when <code>Records</code> is released.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>Functions <code>throw</code> <code>IfcError</code>; catch it with <code>catch let e as IfcError</code> and read <code>e.code</code>.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>try Model(path:)</code></td><td>Model</td><td>Call <code>close()</code> (or <code>defer</code>)</td></tr>
@@ -146,6 +137,22 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 <tr><td><code>try call(op, args)</code></td><td>Any?</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>IfcError</code></td><td>Error</td><td><code>.code</code>, <code>.message</code></td></tr>
 </table></div>
+
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+<h3>Build the native library</h3>
+<p>Every binding loads the same native library, built from this repository with a stable Rust
+toolchain (1.75+):</p>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
+<div class="table-wrap"><table>
+<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
+<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
+<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
+<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
+</table></div>
+<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
 
 
 <h2>Next steps</h2>

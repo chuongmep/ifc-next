@@ -16,10 +16,24 @@ bench/              scaling benchmarks (bench/RESULTS.md)
 ## Use it from any language (SDK)
 
 Everything (open, info, count, group, elements, entities, and future
-operations) is available from 12 language families through one native library
-(`cargo build --release -p ifcnext-ffi` → `ifcnext.dll` / `libifcnext.so` /
-`libifcnext.dylib`). Each binding is a single source file in `bindings/<language>/`;
-set `IFCNEXT_LIB` to the library path.
+operations) is available from 12 language families. Install the package for your
+language and use it: the native library for Windows, Linux and macOS (x64 and ARM64)
+is inside, nothing to build.
+
+```sh
+pip install ifcnext                 # Python
+npm install ifcnext                 # Node.js / Bun / TypeScript
+dotnet add package Ifcnext          # C#, F#, VB
+gem install ifcnext                 # Ruby
+cargo add ifcnext                   # Rust
+# Java/Kotlin: io.github.chuongmep:ifcnext · PHP: Composer zip · C/C++: ifcnext-c-<version>-<platform>.zip
+```
+
+> Not on the public registries yet: CI builds and tests the packages on every commit
+> (`packaging/`, `.github/workflows/ci.yml`) and a version tag publishes them. Until the
+> first release, install the files from a CI run, e.g. `pip install ./ifcnext-0.1.0-py3-none-win_amd64.whl`.
+> Building the library yourself (`cargo build --release -p ifcnext-ffi`, then
+> `IFCNEXT_LIB`) is covered under "Advanced: build from source" in each SDK guide.
 
 | Language | File | Status |
 |---|---|---|
@@ -36,7 +50,7 @@ set `IFCNEXT_LIB` to the library path.
 | WebAssembly | `bindings/wasm/` | blocked on an ABI allocator export |
 
 ```python
-import ifcnext                      # bindings/python/ifcnext.py
+import ifcnext                      # pip install ifcnext
 with ifcnext.open("model.ifc") as m:
     print(m.count(types=["IfcWall"]))
     for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
@@ -75,7 +89,22 @@ verified against the real binary.
 ```powershell
 cargo build --release          # binary: target/release/ifcnext(.exe)
 cargo test --workspace         # unit + integration + CLI + C ABI tests
+python -m unittest discover -s packaging/tests            # packaging tools
+python -m unittest discover -s bindings/python -p "test_*.py"   # needs IFCNEXT_LIB
 ```
+
+## CI/CD and releases
+
+- `ci.yml` (every push / PR): version check, Rust tests + clippy on Windows/Linux/macOS,
+  each binding's unit tests, smoke tests and documented examples, then `build.yml`:
+  natives for 6 platforms, every package, clean-install test of each package on 3 OSes.
+- `release.yml` (tag `vX.Y.Z`): the same build, a GitHub Release, then PyPI, npm, NuGet,
+  Maven Central, RubyGems and crates.io, one job each, skipping versions already published
+  and registries without a secret. Run it by hand for a dry run.
+- `docs.yml`: checks the site and deploys `site/` to GitHub Pages from `main`.
+
+Release: `python packaging/version.py set 0.2.0`, merge, `git tag v0.2.0 && git push origin v0.2.0`.
+Setup and secrets: `site/docs/releasing.html`.
 
 ## CLI
 
