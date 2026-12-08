@@ -71,9 +71,7 @@ impl Object for ModelObj {
                 Ok(Out::raw(format!("[{}]", recs.join(","))))
             }
             "count" => {
-                let mut q = element_query(req)?;
-                q.select = Some(vec!["id".into()]);
-                Ok(Out::json(json!({"count": q.run(m, |_| true)?})))
+                Ok(Out::json(json!({"count": element_query(req)?.count(m)?})))
             }
             "group" => {
                 let q = element_query(req)?;

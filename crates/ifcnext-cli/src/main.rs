@@ -435,8 +435,7 @@ fn elements(cx: &Ctx, file: &Path, types: Vec<String>, filters: Vec<String>, sel
     let mut q = Query { types, filters, select, limit };
     let mut out = Out::new(cx.fmt);
     if count {
-        q.select = Some(vec!["id".into()]);
-        let n = q.run(&m, |_| true)?;
+        let n = q.count(&m)?;
         if out.machine() {
             out.doc(&json!({"count": n}))?;
         } else {

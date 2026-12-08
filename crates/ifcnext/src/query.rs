@@ -286,6 +286,8 @@ pub fn wildcard(text: &str, pat: &str) -> bool {
 /// Which relationship indices a query needs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Need {
+    /// The object's own attributes (guid, name, description, ...).
+    pub attrs: bool,
     pub props: bool,
     pub spatial: bool,
     pub types: bool,
@@ -294,7 +296,7 @@ pub struct Need {
 
 impl Need {
     pub fn all() -> Need {
-        Need { props: true, spatial: true, types: true, material: true }
+        Need { attrs: true, props: true, spatial: true, types: true, material: true }
     }
     /// From the fields a query touches (`None` = full records).
     pub fn for_fields<'a>(fields: Option<impl IntoIterator<Item = &'a str>>) -> Need {
@@ -307,7 +309,8 @@ impl Need {
                 "material" => n.material = true,
                 "props" => n.props = true,
                 f if f.contains('.') => n.props = true,
-                _ => {}
+                "id" | "type" => {}
+                _ => n.attrs = true,
             }
         }
         n
@@ -403,7 +406,8 @@ impl<'m> Index<'m> {
 
     /// Record for one object (no check that it *is* an object).
     pub fn record(&self, e: &Entity) -> Record {
-        let a = e.args().unwrap_or_default();
+        // skip decoding when only id / type and relationships are needed
+        let a = if self.need.attrs { e.args().unwrap_or_default() } else { Vec::new() };
         let st = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| Val::Str(s.into_owned())).unwrap_or(Val::Null);
         let id = e.id();
         let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
@@ -518,9 +522,8 @@ impl Query {
 
     /// Matching type names in the model.
     pub fn resolve_types(&self, m: &Model) -> Vec<String> {
-        let objs = object_types(m);
         if self.types.is_empty() {
-            return objs;
+            return object_types(m);
         }
         let pats: Vec<String> = self.types.iter().map(|t| t.to_ascii_uppercase()).collect();
         let all: Vec<&str> = m.type_counts().into_iter().map(|x| x.0).collect();
@@ -531,6 +534,18 @@ impl Query {
 
     /// Stream matching records in id order to `sink` (return `false` to
     /// stop). Records are built in parallel batches of `batch` objects.
+    /// Number of matches; answered from the index alone when there are no
+    /// filters.
+    pub fn count(&self, m: &Model) -> Result<usize> {
+        if self.filters.is_empty() {
+            let n: usize = self.resolve_types(m).iter().map(|t| m.count_of(t)).sum();
+            return Ok(self.limit.map_or(n, |l| n.min(l)));
+        }
+        let mut q = self.clone();
+        q.select = Some(vec!["id".into()]);
+        q.run(m, |_| true)
+    }
+
     pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
         let ix = Index::new(m, self.need());
         let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
@@ -566,6 +581,12 @@ impl Query {
 pub type GroupRow = (Vec<String>, usize, Vec<f64>);
 
 pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
+    if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() {
+        // straight from the index
+        let mut rows: Vec<GroupRow> = q.resolve_types(m).into_iter().map(|t| (vec![t.clone(); keys.len()], m.count_of(&t), vec![])).filter(|r| r.1 > 0).collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        return Ok(rows);
+    }
     let mut q = q.clone();
     let mut sel: Vec<String> = keys.to_vec();
     sel.extend(sums.iter().cloned());
@@ -682,6 +703,27 @@ mod tests {
         assert_eq!(rows[0], (vec!["Level 1".into(), "IFCDOOR".into()], 1, vec![0.0]));
         assert!(rows.contains(&(vec!["Level 1".into(), "IFCWALL".into()], 1, vec![2.5])));
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn fast_paths_match_full_scans() {
+        let m = model();
+        let q = Query { types: vec!["IfcW*".into()], ..Query::default() };
+        let mut slow = 0;
+        q.run(&m, |_| {
+            slow += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(q.count(&m).unwrap(), slow);
+        let filtered = Query { filters: vec![Filter::parse("name=W1").unwrap()], ..q.clone() };
+        assert_eq!(filtered.count(&m).unwrap(), 1);
+        let fast = group(&m, &Query::default(), &["type".into()], &[]).unwrap();
+        let full = group(&m, &Query::default(), &["type".into()], &["id".into()]).unwrap();
+        assert_eq!(fast.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>(), full.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>());
+        // id/type-only records skip attribute decoding
+        let ix = Index::new(&m, Need::for_fields(Some(["id", "type"])));
+        assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&Val::Null));
     }
 
     #[test]

@@ -23,6 +23,6 @@ $text = $out.Result
     peak_private_MB = [math]::Round($priv / 1MB)
     peak_ws_MB     = [math]::Round($ws / 1MB)
     exit           = $p.ExitCode
-    out_bytes      = $text.Length
+    out_lines      = ([string]$text).Split([char]10).Count - 1
     out_head       = ($text -split "`n" | Select-Object -First 3) -join ' | '
 } | ConvertTo-Json -Compress
