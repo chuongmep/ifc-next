@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI/CD &amp; releasing · ifcnext docs</title>
+<meta name="description" content="How ifcnext is tested on every commit, how packages for every language are built and published, and how the docs reach GitHub Pages.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="releasing" data-updated="2026-12-08">
+<main>
+<h1>CI/CD &amp; releasing <span class="tag new">new</span></h1>
+<p class="lead">Every commit is tested in Rust and in each language. Every package is built for six platforms and then
+installed in a clean project on Windows, Linux and macOS. A release is one tag: CI publishes to every registry. If one
+registry fails, the others are not blocked, and a re-run skips what is already published.</p>
+
+<div class="callout warn">
+<strong>Status</strong>
+The workflows below are in the repository. A workflow counts as verified only after its first green run on GitHub, and
+the first release (tag <code>v0.1.0</code>) has not been made yet.
+</div>
+
+<h2>Workflows</h2>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Runs on</th><th>What it does</th></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>every push to <code>main</code>, every pull request</td><td>Version check, packaging unit tests, generated docs up to date; Rust tests + clippy + <code>cargo publish --dry-run</code> on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/build.yml</code></td><td>called by ci and release</td><td>Native library for 6 platforms, every package, <code>twine check</code>, Maven bundle validation, clean-install test of every package on 3 OSes</td></tr>
+<tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>v*</code>, or by hand as a dry run</td><td>Tag must match the version; <code>build.yml</code>; GitHub Release with <code>SHA256SUMS.txt</code>; one job per registry</td></tr>
+<tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code></td><td>Builds the CLI, checks every link, anchor and example on the site, deploys <code>site/</code> to GitHub Pages from <code>main</code></td></tr>
+<tr><td><code>.github/dependabot.yml</code></td><td>weekly</td><td>Update pull requests for actions, Cargo, npm and NuGet. CI tests each one.</td></tr>
+</table></div>
+
+<h2>Tests in CI</h2>
+<div class="table-wrap"><table>
+<tr><th>Layer</th><th>Command</th></tr>
+<tr><td>Rust engine, CLI, server, writer</td><td><code>cargo test --workspace</code>, <code>cargo clippy -- -D warnings</code></td></tr>
+<tr><td>Python binding</td><td><code>python -m unittest discover -s bindings/python -p "test_*.py"</code></td></tr>
+<tr><td>Node.js / Bun binding</td><td><code>npm test</code> (node:test), <code>bun test ./test</code></td></tr>
+<tr><td>.NET binding</td><td><code>dotnet test bindings/dotnet/Tests</code> (xUnit)</td></tr>
+<tr><td>Go binding</td><td><code>go test ./...</code></td></tr>
+<tr><td>All 12 bindings</td><td><code>bindings/test_all.ps1</code> (smoke) and <code>-Examples</code> (output must match the docs)</td></tr>
+<tr><td>Packaging tools</td><td><code>python -m unittest discover -s packaging/tests</code>: wheel RECORD hashes, archive layouts, Maven bundle, version tool</td></tr>
+<tr><td>Packages</td><td><code>packaging/test_packages.py</code>: install each package in an empty project, run the example, compare the output</td></tr>
+<tr><td>Docs</td><td><code>node site/tools/check.mjs</code>: links, anchors, navigation, every example run</td></tr>
+</table></div>
+<p>All of these run locally too, with the same commands.</p>
+
+<h2>Make a release</h2>
+<ol class="steps">
+<li><b>Set the version</b> everywhere it is written:
+<pre data-lang="sh"><code>python packaging/version.py set 0.2.0
+python packaging/version.py check</code></pre></li>
+<li><b>Commit and merge</b> through a pull request, so CI runs on it.</li>
+<li><b>Optional dry run</b>: Actions &gt; release &gt; Run workflow with "Dry run" ticked. It builds and tests everything
+and runs each registry's own dry run (<code>npm publish --dry-run</code>, <code>cargo publish --dry-run</code>, …).
+Nothing is uploaded.</li>
+<li><b>Tag</b> the merged commit:
+<pre data-lang="sh"><code>git tag v0.2.0
+git push origin v0.2.0</code></pre></li>
+<li><b>Approve</b> the <code>release</code> environment if you added reviewers to it. Each registry job then runs on its own.</li>
+</ol>
+<p>A tag that does not match the version in <code>Cargo.toml</code> and <code>package.json</code> stops the release
+before anything is built. If one registry fails (an expired token, an outage), fix the cause and re-run only that job.
+Versions that are already published are skipped, never pushed twice.</p>
+
+<h2>Registry setup (once)</h2>
+<p>Add these in Settings &gt; Secrets and variables &gt; Actions. A registry without its secret is skipped with a notice,
+so you can enable them one at a time.</p>
+<div class="table-wrap"><table>
+<tr><th>Registry</th><th>Package</th><th>Secret(s)</th><th>Notes</th></tr>
+<tr><td>GitHub Releases</td><td>every file + <code>SHA256SUMS.txt</code></td><td>none</td><td>Always on</td></tr>
+<tr><td>PyPI</td><td><code>ifcnext</code></td><td><code>PYPI_API_TOKEN</code></td><td>Or trusted publishing: add this workflow on pypi.org (workflow <code>release.yml</code>, environment <code>release</code>) and set the variable <code>PYPI_TRUSTED_PUBLISHING=true</code></td></tr>
+<tr><td>npm</td><td><code>ifcnext</code></td><td><code>NPM_TOKEN</code></td><td>An automation token. Provenance is added when the repository is public.</td></tr>
+<tr><td>NuGet</td><td><code>Ifcnext</code></td><td><code>NUGET_API_KEY</code></td><td>Scope the key to push <code>Ifcnext</code></td></tr>
+<tr><td>RubyGems</td><td><code>ifcnext</code></td><td><code>RUBYGEMS_API_KEY</code></td><td>Push scope only</td></tr>
+<tr><td>crates.io</td><td><code>ifcnext</code></td><td><code>CARGO_REGISTRY_TOKEN</code></td><td><code>publish-update</code> scope</td></tr>
+<tr><td>Maven Central</td><td><code>io.github.chuongmep:ifcnext</code>, <code>ifcnext-kotlin</code></td><td><code>MAVEN_CENTRAL_USERNAME</code>, <code>MAVEN_CENTRAL_PASSWORD</code>, <code>MAVEN_GPG_PRIVATE_KEY</code>, <code>MAVEN_GPG_PASSPHRASE</code></td><td>A user token from central.sonatype.com. The <code>io.github.chuongmep</code> namespace is verified with the GitHub account. The GPG public key must be on a key server.</td></tr>
+</table></div>
+<p>PHP (Composer zip), C/C++ archives and the CLI are attached to the GitHub Release. Packagist builds packages from a
+git repository, so it cannot carry the native libraries. Go and Swift have no package yet (see the
+<a href="roadmap.html">roadmap</a>).</p>
+
+<h2>Docs on GitHub Pages</h2>
+<ol class="steps">
+<li>Settings &gt; Pages &gt; Build and deployment &gt; Source: <b>GitHub Actions</b> (once).</li>
+<li>Push to <code>main</code>. <code>docs.yml</code> checks the site and deploys it. A pull request only runs the check,
+so a broken link or a stale example never reaches the site.</li>
+</ol>
+<p>GitHub Pages on a private repository needs a paid plan (Pro, Team or Enterprise). Pages sites are public unless the
+organisation is on Enterprise Cloud.</p>
+
+<h2>Protect main (recommended)</h2>
+<p>Settings &gt; Branches &gt; add a rule for <code>main</code>: require a pull request and require the <code>ci</code> and
+<code>docs</code> checks to pass. CI then gates every change, Dependabot updates included.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

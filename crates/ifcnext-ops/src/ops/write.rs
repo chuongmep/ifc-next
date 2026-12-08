@@ -10,7 +10,7 @@ use serde_json::{json, Value as Json};
 use std::fs::File;
 use std::sync::{Arc, Mutex};
 
-pub const OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "pset", "status", "finish"];
+pub use ifcnext_write::json::OPS;
 
 pub struct WriterObj {
     path: String,
@@ -62,4 +62,38 @@ impl Drop for WriterObj {
             let _ = s.finish();
         }
     }
+}
+
+/// `{"op":"create","path":"out.ifc","schema"?,"units"?,"project"?,...,"ops":[...]}`:
+/// write a whole file in one call (see `ifcnext_write::json::build`). The file
+/// is written next to `path` and renamed into place only when every op succeeded.
+pub fn create(req: &Json) -> OpResult<Json> {
+    let path = std::path::PathBuf::from(arg_str(req, "path")?);
+    create_at(&path, req, true)
+}
+
+/// Shared by the ABI `create` op, the CLI and the served folder (MCP / HTTP).
+pub fn create_at(path: &std::path::Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
+    if !overwrite && path.exists() {
+        return Err(OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", path.display())));
+    }
+    let mut spec = spec.clone();
+    if spec.get("file_name").is_none() {
+        if let (Some(m), Some(n)) = (spec.as_object_mut(), path.file_name()) {
+            m.insert("file_name".into(), json!(n.to_string_lossy()));
+        }
+    }
+    let tmp = path.with_extension(format!("ifc.{}.tmp", std::process::id()));
+    let res = (|| -> OpResult<Json> {
+        let f = File::create(&tmp).map_err(|e| OpError::new("io", format!("cannot create {}: {e}", tmp.display())))?;
+        let out = json::build(f, &spec).map_err(op_err)?;
+        std::fs::rename(&tmp, path).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", path.display())))?;
+        Ok(out)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let mut out = res?;
+    out["path"] = json!(path.to_string_lossy());
+    Ok(out)
 }

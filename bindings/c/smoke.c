@@ -115,5 +115,54 @@ int main(int argc, char **argv) {
 
     if (failures) return 1;
     printf("PASS c: 69 entities, elements=%d\n", n);
+
+    /* writer: a wall with a door and a window, a slab; reread it */
+    const char *out = "ifcnext_smoke_writer_c.ifc";
+    ifcnext_handle *w = NULL;
+    st = ifcnext_new("{\"op\":\"writer.new\",\"path\":\"ifcnext_smoke_writer_c.ifc\",\"units\":\"mm\"}", &w, &j);
+    s = take(&j);
+    CHECK(st == IFCNEXT_OK && w, "writer.new", s);
+    free(s);
+    if (!w) return 1;
+    s = call(w, "{\"op\":\"storey\",\"name\":\"Level 1\"}", &st);
+    CHECK(st == 0, "storey", s);
+    free(s);
+    s = call(w, "{\"op\":\"wall\",\"start\":[0,0],\"end\":[6000,0],\"thickness\":200,\"height\":3000,"
+                "\"openings\":[{\"offset\":1000,\"width\":900,\"height\":2100},"
+                "{\"offset\":3500,\"width\":1200,\"height\":1200,\"sill\":900}]}", &st);
+    CHECK(st == 0 && strstr(s, "\"openings\""), "wall", s);
+    free(s);
+    s = call(w, "{\"op\":\"slab\",\"rect\":[0,0,6000,4000],\"thickness\":200}", &st);
+    CHECK(st == 0, "slab", s);
+    free(s);
+    s = call(w, "{\"op\":\"finish\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"elements\":4") && strstr(s, "\"openings\":2"), "finish", s);
+    free(s);
+    ifcnext_close(w);
+
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", out);
+    m = NULL;
+    st = ifcnext_new(req, &m, &j);
+    s = take(&j);
+    CHECK(st == IFCNEXT_OK && m, "reopen", s);
+    free(s);
+    if (!m) return 1;
+    s = call(m, "{\"op\":\"count\",\"types\":[\"IfcDoor\",\"IfcWindow\"]}", &st);
+    CHECK(st == 0 && strcmp(s, "{\"count\":2}") == 0, "reread", s);
+    free(s);
+    ifcnext_close(m);
+    remove(out);
+
+    s = call(NULL, "{\"op\":\"create\",\"path\":\"ifcnext_smoke_writer_c.ifc\",\"ops\":["
+                   "{\"op\":\"storey\",\"name\":\"L1\"},{\"op\":\"slab\",\"rect\":[0,0,4,3],\"thickness\":0.2}]}", &st);
+    CHECK(st == 0 && strstr(s, "\"elements\":1"), "create", s);
+    free(s);
+    remove(out);
+    s = call(NULL, "{\"op\":\"create\",\"path\":\"ifcnext_smoke_bad_c.ifc\",\"ops\":[{\"op\":\"wall\",\"start\":[0,0]}]}", &st);
+    CHECK(st == IFCNEXT_ERROR && strstr(s, "bad_request") && strstr(s, "ops[0] (wall)"), "bad create", s);
+    free(s);
+
+    if (failures) return 1;
+    printf("PASS c writer: 4 elements, 2 openings\n");
     return 0;
 }

@@ -67,7 +67,9 @@ footprint representation have no body to export.</p>
 
 <h2>Bindings</h2>
 <h3>"cannot load ifcnext library"</h3>
-<p>Set <code>IFCNEXT_LIB</code> to the full path of <code>ifcnext.dll</code>, <code>libifcnext.so</code> or
+<p>Installed from a package (pip, npm, NuGet, …)? The library for Windows, Linux and macOS on x64 and ARM64 is inside;
+this error means your platform is not one of them (for example Linux with glibc older than 2.17, or 32-bit). Using the
+binding from source? Set <code>IFCNEXT_LIB</code> to the full path of <code>ifcnext.dll</code>, <code>libifcnext.so</code> or
 <code>libifcnext.dylib</code>, or put the library next to the binding file or on the system library path.</p>
 <h3>"unknown operation"</h3>
 <p>The library is older than your binding or your code. Check <code>{"op":"version"}</code> for the list of operations and rebuild the library.</p>

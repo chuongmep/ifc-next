@@ -4,6 +4,17 @@
 //   print(try m.info()["schema"]!, try m.count(types: ["IfcWall"]))
 //   for rec in try m.elements(types: ["IfcWall"]) { print(try rec.get()) }
 //
+// Writing a file:
+//
+//   let w = try Writer(path: "flat.ifc", units: "mm")
+//   _ = try w.storey("Level 1", elevation: 0)
+//   _ = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
+//                  fields: ["openings": [["offset": 1000, "width": 900, "height": 2100]]])
+//   _ = try w.slab(thickness: 200, fields: ["rect": [0, 0, 6000, 4000]])
+//   let summary = try w.finish()   // close() also finishes
+//
+// or in one call: try Ifcnext.create(path: "flat.ifc", ops: [["op": "storey", "name": "L1"], ...]).
+//
 // Records are Foundation JSON values ([String: Any]); every feature is a JSON op:
 // handle.call(op, args) / handle.stream(op, args).
 import CIfcnext
@@ -147,4 +158,136 @@ public final class Model: Handle {
 public func call(_ op: String, _ args: [String: Any?] = [:]) throws -> Any? {
     try ensureABI()
     return try callRaw(nil, op, args, Data()).0
+}
+
+func replyID(_ r: [String: Any], _ key: String) throws -> Int64 {
+    guard let n = r[key] as? NSNumber else {
+        throw IfcError(code: "bad_reply", message: "\(key) is not a number")
+    }
+    return n.int64Value
+}
+
+/// Creates an IFC file (`{"op":"writer.new"}`). Every method writes at once;
+/// `finish()` (or `close()`) completes the file. Lengths are in `units`; heights
+/// (base, elevation, sill, z of beam/box) are relative to the storey. `fields`
+/// holds extra request fields (name, material, type, color, psets, quantities,
+/// storey, key, ...; see docs/ABI.md), merged on top of the fixed arguments.
+public final class Writer: Handle {
+    /// The summary once the file is finished.
+    public private(set) var summary: [String: Any]? = nil
+
+    public init(path: String, schema: String = "IFC4", units: String = "m", options: [String: Any] = [:]) throws {
+        var args: [String: Any?] = ["schema": schema, "units": units]
+        for (k, v) in options { args.updateValue(v, forKey: k) }
+        args.updateValue(path, forKey: "path")
+        try super.init("writer.new", args)
+    }
+
+    /// Any writer operation; returns the decoded JSON reply.
+    public func call(_ op: String, fields: [String: Any]) throws -> [String: Any] {
+        try send(op, [:], fields)
+    }
+
+    func send(_ op: String, _ fixed: [String: Any?], _ fields: [String: Any]) throws -> [String: Any] {
+        var a = fixed
+        for (k, v) in fields { a.updateValue(v, forKey: k) }
+        return try call(op, a) as? [String: Any] ?? [:]
+    }
+
+    public func storey(_ name: String, elevation: Double = 0, fields: [String: Any] = [:]) throws -> Int64 {
+        try replyID(send("storey", ["name": name, "elevation": elevation], fields), "id")
+    }
+
+    /// `color`: a name, "#rrggbb" or [r, g, b].
+    public func material(_ name: String, color: Any? = nil, fields: [String: Any] = [:]) throws -> Int64 {
+        try replyID(send("material", ["name": name, "color": color], fields), "id")
+    }
+
+    public func type(_ ifcClass: String, name: String? = nil, fields: [String: Any] = [:]) throws -> Int64 {
+        try replyID(send("type", ["class": ifcClass, "name": name], fields), "id")
+    }
+
+    /// Flat x,y,z positions and 0-based triangle indices; returns the geometry item.
+    public func mesh(positions: [Double], indices: [Int], color: Any? = nil) throws -> Int64 {
+        try replyID(send("mesh", ["positions": positions, "indices": indices, "color": color], [:]), "item")
+    }
+
+    /// `fields`: position, direction, color. Returns the geometry item.
+    public func extrusion(profile: [String: Any], depth: Double, fields: [String: Any] = [:]) throws -> Int64 {
+        try replyID(send("extrusion", ["profile": profile, "depth": depth], fields), "item")
+    }
+
+    /// Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): {id, guid}.
+    public func element(_ ifcClass: String, fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("element", ["class": ifcClass], fields)
+    }
+
+    /// Cut an opening into `host`; `fields["fill"]` is an element id or an element request.
+    public func opening(host: Int64, fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("opening", ["host": host], fields)
+    }
+
+    /// Returns the property set id, nil when nothing was written.
+    public func pset(element: Any, name: String, properties: [String: Any]? = nil,
+                     quantities: [String: Any]? = nil) throws -> Int64? {
+        let r = try send("pset", ["element": element, "name": name,
+                                  "properties": properties, "quantities": quantities], [:])
+        return (r["id"] as? NSNumber)?.int64Value
+    }
+
+    /// A straight wall; `fields["openings"] = [[offset, width, height, sill?, kind?, name?, fill?]]`.
+    public func wall(start: [Double], end: [Double], thickness: Double, height: Double,
+                     fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("wall", ["start": start, "end": end, "thickness": thickness, "height": height], fields)
+    }
+
+    /// `fields["rect"] = [x0, y0, x1, y1]` or `fields["outline"] = [[x, y], ...]`; `fields["class"] = "IfcRoof"`, ...
+    public func slab(thickness: Double, fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("slab", ["thickness": thickness], fields)
+    }
+
+    public func space(height: Double, fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("space", ["height": height], fields)
+    }
+
+    /// `fields`: width/depth (rectangle) or diameter, rotation in degrees.
+    public func column(at: [Double], height: Double, fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("column", ["at": at, "height": height], fields)
+    }
+
+    public func beam(start: [Double], end: [Double], width: Double, height: Double,
+                     fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("beam", ["start": start, "end": end, "width": width, "height": height], fields)
+    }
+
+    /// A box-shaped element (furniture, equipment, ...) from its min and max corners.
+    public func box(_ ifcClass: String, min: [Double], max: [Double], fields: [String: Any] = [:]) throws -> [String: Any] {
+        try send("box", ["class": ifcClass, "min": min, "max": max], fields)
+    }
+
+    /// Complete the file; returns the summary (counts and warnings). Later calls return the same summary.
+    @discardableResult
+    public func finish() throws -> [String: Any] {
+        if let s = summary { return s }
+        let s = try send("finish", [:], [:])
+        summary = s
+        return s
+    }
+
+    /// Finishes the file if needed and releases the writer; safe to call twice.
+    public override func close() {
+        if h != nil && summary == nil { _ = try? finish() }
+        super.close()
+    }
+}
+
+/// Write a whole IFC file in one call: writer options plus a list of operations
+/// (`["op": "wall", ...]`). Returns {summary, results, path}; the file appears
+/// only when every operation succeeded.
+public func create(path: String, ops: [[String: Any]], options: [String: Any] = [:]) throws -> [String: Any] {
+    var args: [String: Any?] = [:]
+    for (k, v) in options { args.updateValue(v, forKey: k) }
+    args.updateValue(path, forKey: "path")
+    args.updateValue(ops, forKey: "ops")
+    return try call("create", args) as? [String: Any] ?? [:]
 }

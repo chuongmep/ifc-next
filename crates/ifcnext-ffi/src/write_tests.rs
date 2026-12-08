@@ -89,3 +89,45 @@ fn write_through_the_c_abi() {
         assert!(take(&mut j).contains("unsupported schema"));
     }
 }
+
+/// Building operations through a writer handle, and the handle-less `create`.
+#[test]
+fn building_ops_and_create_through_the_c_abi() {
+    let dir = std::env::temp_dir();
+    let p1 = dir.join(format!("ifcnext_ffi_ops_{}.ifc", std::process::id())).to_string_lossy().replace('\\', "/");
+    let p2 = dir.join(format!("ifcnext_ffi_create_{}.ifc", std::process::id())).to_string_lossy().replace('\\', "/");
+    unsafe {
+        let mut h: *mut Handle = std::ptr::null_mut();
+        let mut j = Bytes { ptr: std::ptr::null_mut(), len: 0 };
+        let r = CString::new(format!(r#"{{"op":"writer.new","path":"{p1}"}}"#)).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK, "{}", take(&mut j));
+        take(&mut j);
+        assert_eq!(call(h, r#"{"op":"storey","name":"L1","elevation":3}"#, &[]).0, OK);
+        let (st, v) = call(h, r#"{"op":"wall","start":[0,0],"end":[5,0],"thickness":0.2,"height":3,"openings":[{"offset":1,"width":0.9,"height":2.1}]}"#, &[]);
+        assert_eq!(st, OK, "{v}");
+        assert_eq!(v["openings"][0]["fill"]["guid"].as_str().unwrap().len(), 22, "{v}");
+        let wall = v["id"].as_u64().unwrap();
+        // a window added later through the generic `opening` op
+        let req = format!(r#"{{"op":"opening","host":{wall},"extrusion":{{"profile":{{"type":"rectangle","x":1,"y":0.3}},"depth":1,"position":{{"origin":[3.5,0,4]}}}},"fill":{{"class":"IfcWindow","name":"W2"}}}}"#);
+        let (st, v) = call(h, &req, &[]);
+        assert_eq!(st, OK, "{v}");
+        let (st, v) = call(h, r#"{"op":"finish"}"#, &[]);
+        assert_eq!((st, v["openings"].as_u64()), (OK, Some(2)), "{v}");
+        ifcnext_close(h);
+
+        // create: no handle, the whole file from one request
+        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}","units":"mm","ops":[{{"op":"storey","name":"L1"}},{{"op":"slab","rect":[0,0,4000,3000],"thickness":200}}]}}"#), &[]);
+        assert_eq!(st, OK, "{v}");
+        assert_eq!(v["summary"]["elements"], 1, "{v}");
+        let (st, v) = call(std::ptr::null(), r#"{"op":"version"}"#, &[]);
+        assert_eq!(st, OK);
+        assert!(v["static_ops"].to_string().contains("create") && v["writer_ops"].to_string().contains("wall"), "{v}");
+        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}","ops":[{{"op":"wall"}}]}}"#), &[]);
+        assert!(st < 0 && v.to_string().contains("ops[0] (wall)"), "{v}");
+    }
+    let m = ifcnext::Model::open(&p1).unwrap();
+    assert_eq!((m.count_of("IFCOPENINGELEMENT"), m.count_of("IFCRELFILLSELEMENT"), m.count_of("IFCWINDOW")), (2, 2, 1));
+    assert!(std::path::Path::new(&p2).exists(), "a failed create keeps the previous file");
+    let _ = std::fs::remove_file(&p1);
+    let _ = std::fs::remove_file(&p2);
+}

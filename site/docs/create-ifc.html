@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create IFC files · ifcnext docs</title>
+<meta name="description" content="Write new IFC models with walls, doors, windows, slabs, spaces, columns, beams and furniture from any language, the CLI or an AI agent (MCP).">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="create-ifc" data-updated="2026-12-08">
+<main>
+<h1>Create IFC files <span class="tag">new</span></h1>
+<p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms,
+columns, beams, furniture) and ifcnext writes a valid IFC4 or IFC2X3 file. Openings are real
+<code>IfcOpeningElement</code>s that cut the wall, doors and windows fill them, and base quantities
+(<code>Qto_*</code>, net of openings) and <code>Pset_WallCommon</code> are filled in for you.</p>
+
+<p>The same small operation language works everywhere:</p>
+<ul>
+  <li><strong>SDKs</strong>: a <code>Writer</code> object (one method per operation) and a one-call
+    <code>create(path, ops)</code> in all 12 languages.</li>
+  <li><strong>CLI</strong>: <code>ifcnext create spec.json -o out.ifc</code>.</li>
+  <li><strong>AI agents</strong>: the MCP tool <code>ifc_create</code> (see <a href="mcp.html">MCP server</a>), so you can
+    ask Claude for "a 6 × 4 m flat with a bedroom" and get a file.</li>
+  <li><strong>HTTP</strong>: <code>POST /v1/create</code> on <code>ifcnext serve --allow-write</code>.</li>
+</ul>
+
+<h2>A small flat in one command</h2>
+<p>A spec is the writer options plus an <code>ops</code> list, run in order. This one is a 6 × 4 m flat: four
+external walls with an entrance door and three windows, a partition with a bedroom door, floor and roof, two rooms,
+a bed and a column. Lengths are in millimetres (<code>"units": "mm"</code>).</p>
+<pre data-lang="json" data-source="crates/ifcnext-write/examples/apartment.json"><code>{
+  "schema": "IFC4",
+  "units": "mm",
+  "project": "Small flat",
+  "building": "Block A",
+  "ops": [
+    {"op": "storey", "name": "Level 1", "elevation": 0},
+    {"op": "material", "name": "Concrete", "color": "#B0B0B0"},
+    {"op": "material", "name": "Plaster", "color": "#EDE8DF"},
+
+    {"op": "wall", "name": "South", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 800, "width": 900, "height": 2100, "name": "Entrance"},
+                  {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "East", "start": [6000, 0], "end": [6000, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 1400, "width": 1200, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "North", "start": [6000, 4000], "end": [0, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 3600, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "West", "start": [0, 4000], "end": [0, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete"},
+    {"op": "wall", "name": "Partition", "start": [3500, 0], "end": [3500, 4000], "thickness": 100, "height": 3000,
+     "material": "Plaster",
+     "openings": [{"offset": 2600, "width": 800, "height": 2100, "name": "Bedroom door"}]},
+
+    {"op": "slab", "name": "Floor", "rect": [0, 0, 6000, 4000], "thickness": 200, "material": "Concrete"},
+    {"op": "slab", "name": "Roof", "class": "IfcRoof", "rect": [0, 0, 6000, 4000], "thickness": 200, "elevation": 3200,
+     "material": "Concrete"},
+
+    {"op": "space", "name": "101", "long_name": "Living room", "rect": [0, 0, 3500, 4000], "height": 3000},
+    {"op": "space", "name": "102", "long_name": "Bedroom", "rect": [3500, 0, 6000, 4000], "height": 3000},
+
+    {"op": "box", "class": "IfcFurniture", "name": "Bed", "min": [4000, 1600, 0], "max": [5800, 3600, 500],
+     "color": "#8A6E4B"},
+    {"op": "column", "name": "Corner post", "at": [300, 300], "width": 200, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<p>Write it, then read it back with the same tool:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext validate flat.ifc
+401 entities checked, 0 problem(s)
+$ ifcnext elements flat.ifc -t IfcWall -s name,Qto_WallBaseQuantities.NetSideArea,Qto_WallBaseQuantities.NetVolume
+South	14.31	2.862
+East	10.56	2.112
+North	16.2	3.24
+West	12	2.4
+Partition	10.32	1.032
+$ ifcnext elements flat.ifc -t IfcDoor,IfcWindow -g type
+IFCWINDOW	3
+IFCDOOR	2</code></pre>
+<p>The south wall is 6 m × 3 m = 18 m²; minus the door (0.9 × 2.1) and the window (1.5 × 1.2) that leaves
+14.31 m², and 2.862 m³ at 200 mm. Convert it to GLB (<code>ifcnext convert flat.ifc flat.glb</code>) to see the holes.</p>
+
+<h2>From code</h2>
+<p>Each SDK has a <code>Writer</code>: open it with a path and options, call one method per operation, and
+<code>finish</code> (or close it) to complete the file. Methods take the required values as arguments and any other
+request field as keyword arguments or a map. Here is the south wall, the floor and a room in every language:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Writer("flat.ifc", units="mm", project="Small flat") as w:
+    w.storey("Level 1", 0)
+    w.material("Concrete", "#B0B0B0")
+    w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True, material="Concrete",
+           openings=[{"offset": 800, "width": 900, "height": 2100},
+                     {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}])
+    w.slab(200, rect=[0, 0, 6000, 4000], name="Floor")
+    w.space(3000, rect=[0, 0, 6000, 4000], name="101", long_name="Living room")
+print(w.summary)   # {'elements': 4, 'openings': 2, 'spaces': 1, ...}
+
+# or the whole list at once (atomic: no file unless every op succeeds)
+ifcnext.create("flat2.ifc", [{"op": "storey", "name": "L1"},
+                             {"op": "slab", "rect": [0, 0, 6, 4], "thickness": 0.2}])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("ifcnext");
+
+const w = new ifcnext.Writer("flat.ifc", { units: "mm", project: "Small flat" });
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall([0, 0], [6000, 0], 200, 3000, {
+  external: true, material: "Concrete",
+  openings: [{ offset: 800, width: 900, height: 2100 },
+             { offset: 3800, width: 1500, height: 1200, sill: 900 }],
+});
+w.slab(200, { rect: [0, 0, 6000, 4000], name: "Floor" });
+w.space(3000, { rect: [0, 0, 6000, 4000], name: "101", long_name: "Living room" });
+console.log(w.finish());   // { elements: 4, openings: 2, spaces: 1, ... }
+
+ifcnext.create("flat2.ifc", [{ op: "storey", name: "L1" }, { op: "slab", rect: [0, 0, 6, 4], thickness: 0.2 }]);</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Ifcnext;
+
+using (var w = Writer.Create("flat.ifc", units: "mm", options: new { project = "Small flat" }))
+{
+    w.Storey("Level 1", 0);
+    w.Material("Concrete", "#B0B0B0");
+    w.Wall([0, 0], [6000, 0], 200, 3000, new {
+        external = true, material = "Concrete",
+        openings = new object[] { new { offset = 800, width = 900, height = 2100 },
+                                  new { offset = 3800, width = 1500, height = 1200, sill = 900 } } });
+    w.Slab(200, new { rect = new[] { 0, 0, 6000, 4000 }, name = "Floor" });
+    w.Space(3000, new { rect = new[] { 0, 0, 6000, 4000 }, name = "101", long_name = "Living room" });
+    Console.WriteLine(w.Finish());   // {"elements":4,"openings":2,...}
+}
+
+Ifc.Create("flat2.ifc", new object[] { new { op = "storey", name = "L1" },
+                                       new { op = "slab", rect = new[] { 0, 0, 6, 4 }, thickness = 0.2 } });</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>#include "ifcnext.hpp"
+
+ifcnext::Writer w("flat.ifc", R"({"units":"mm","project":"Small flat"})");
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall({0, 0}, {6000, 0}, 200, 3000, R"({"external":true,"material":"Concrete",
+  "openings":[{"offset":800,"width":900,"height":2100},
+              {"offset":3800,"width":1500,"height":1200,"sill":900}]})");
+w.slab(200, R"({"rect":[0,0,6000,4000],"name":"Floor"})");
+w.space(3000, R"({"rect":[0,0,6000,4000],"name":"101","long_name":"Living room"})");
+std::string summary = w.finish();   // the destructor also finishes
+
+ifcnext::create("flat2.ifc", R"([{"op":"storey","name":"L1"},{"op":"slab","rect":[0,0,6,4],"thickness":0.2}])");</code></pre>
+</div>
+<div class="panel" data-tab="C">
+<pre data-lang="c"><code>ifcnext_handle *w = NULL;
+ifcnext_bytes j = {0}, b = {0};
+ifcnext_new("{\"op\":\"writer.new\",\"path\":\"flat.ifc\",\"units\":\"mm\"}", &amp;w, &amp;j);
+ifcnext_free(j);
+const char *ops[] = {
+    "{\"op\":\"storey\",\"name\":\"Level 1\"}",
+    "{\"op\":\"wall\",\"start\":[0,0],\"end\":[6000,0],\"thickness\":200,\"height\":3000,"
+    "\"openings\":[{\"offset\":800,\"width\":900,\"height\":2100}]}",
+    "{\"op\":\"slab\",\"rect\":[0,0,6000,4000],\"thickness\":200}",
+    "{\"op\":\"finish\"}",
+};
+for (int i = 0; i &lt; 4; i++) {
+    if (ifcnext_call(w, ops[i], NULL, 0, &amp;j, &amp;b) != IFCNEXT_OK) { /* j holds {"error":...} */ }
+    ifcnext_free(j);
+    ifcnext_free(b);
+}
+ifcnext_close(w);</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rust"><code>// ifcnext-write = { path = "...", features = ["json"] }
+let spec = serde_json::json!({
+    "units": "mm",
+    "ops": [
+        {"op": "storey", "name": "Level 1"},
+        {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+         "openings": [{"offset": 800, "width": 900, "height": 2100}]},
+        {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+    ]
+});
+let done = ifcnext_write::json::build(std::fs::File::create("flat.ifc")?, &amp;spec)?;
+println!("{}", done["summary"]);   // or ifcnext_write::Writer for typed calls</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>import dev.ifcnext.Ifcnext;
+import java.util.List;
+import java.util.Map;
+
+try (var w = new Ifcnext.Writer("flat.ifc", "mm")) {
+    w.storey("Level 1", 0);
+    w.wall(new double[]{0, 0}, new double[]{6000, 0}, 200, 3000, Map.of(
+        "external", true,
+        "openings", List.of(Map.of("offset", 800, "width", 900, "height", 2100))));
+    w.slab(200, new double[]{0, 0, 6000, 4000});
+    System.out.println(w.finish());
+}</code></pre>
+</div>
+<div class="panel" data-tab="Kotlin">
+<pre data-lang="kotlin"><code>import dev.ifcnext.kotlin.writer
+
+val summary = writer("flat.ifc", units = "mm") {
+    storey("Level 1")
+    wall(listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000, fields = mapOf(
+        "external" to true,
+        "openings" to listOf(mapOf("offset" to 800, "width" to 900, "height" to 2100))))
+    slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>w, err := ifcnext.NewWriter("flat.ifc", map[string]any{"units": "mm"})
+if err != nil { log.Fatal(err) }
+defer w.Close()
+w.Storey("Level 1", 0, nil)
+w.Wall([]float64{0, 0}, []float64{6000, 0}, 200, 3000, map[string]any{
+    "external": true,
+    "openings": []map[string]any{{"offset": 800, "width": 900, "height": 2100}}})
+w.Slab(200, map[string]any{"rect": []float64{0, 0, 6000, 4000}})
+summary, err := w.Finish()</code></pre>
+</div>
+<div class="panel" data-tab="Swift">
+<pre data-lang="swift"><code>import Ifcnext
+
+let w = try Writer(path: "flat.ifc", units: "mm")
+_ = try w.storey("Level 1")
+_ = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
+               fields: ["external": true,
+                        "openings": [["offset": 800, "width": 900, "height": 2100]]])
+_ = try w.slab(thickness: 200, fields: ["rect": [0, 0, 6000, 4000]])
+let summary = try w.finish()</code></pre>
+</div>
+<div class="panel" data-tab="Ruby">
+<pre data-lang="ruby"><code>require_relative "ifcnext"
+
+summary = Ifcnext::Writer.open("flat.ifc", units: "mm") do |w|
+  w.storey("Level 1")
+  w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
+         openings: [{ offset: 800, width: 900, height: 2100 }])
+  w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
+end</code></pre>
+</div>
+<div class="panel" data-tab="PHP">
+<pre data-lang="php"><code>require __DIR__ . '/Ifcnext.php';
+
+$w = new Ifcnext\Writer('flat.ifc', units: 'mm');
+$w-&gt;storey('Level 1');
+$w-&gt;wall([0, 0], [6000, 0], 200, 3000, [
+    'external' =&gt; true,
+    'openings' =&gt; [['offset' =&gt; 800, 'width' =&gt; 900, 'height' =&gt; 2100]],
+]);
+$w-&gt;slab(200, [0, 0, 6000, 4000]);
+$summary = $w-&gt;finish();</code></pre>
+</div>
+</div>
+<p>Every binding's smoke test (<code>bindings/test_all.ps1</code>, run in CI on Linux, macOS and Windows) writes a wall
+with a door and a window plus a slab, reads the file back and checks for 4 elements, 2 openings and the door and
+window.</p>
+
+<h2>Operations</h2>
+<p>Lengths are in the writer's <code>units</code> (<code>m</code> by default, or <code>mm</code>, <code>cm</code>,
+<code>ft</code>, <code>in</code>). Plan coordinates are world x/y. Heights (<code>base</code>,
+<code>elevation</code>, <code>sill</code>, the z of <code>beam</code> and <code>box</code>) are relative to the
+storey, and an operation goes to the last storey added unless <code>storey</code> names another.</p>
+<div class="table-wrap"><table>
+<tr><th>Operation</th><th>Required</th><th>Optional</th></tr>
+<tr><td><code>storey</code></td><td><code>name</code></td><td><code>elevation</code>, <code>long_name</code>, <code>psets</code></td></tr>
+<tr><td><code>material</code></td><td><code>name</code></td><td><code>color</code> (<code>"#RRGGBB[AA]"</code> or <code>[r,g,b,a]</code> in 0..1), <code>category</code></td></tr>
+<tr><td><code>type</code></td><td><code>class</code> (<code>IfcWallType</code>, <code>IfcDoorType</code>, ...)</td><td><code>name</code>, <code>predefined_type</code>, <code>material</code>, <code>psets</code></td></tr>
+<tr><td><code>wall</code></td><td><code>start</code> [x,y], <code>end</code> [x,y], <code>thickness</code>, <code>height</code></td><td><code>base</code>, <code>external</code>, <code>load_bearing</code>, <code>extend_start</code>, <code>extend_end</code>, <code>openings</code></td></tr>
+<tr><td><code>slab</code></td><td><code>rect</code> [x0,y0,x1,y1] or <code>outline</code> [[x,y],...], <code>thickness</code></td><td><code>elevation</code> (top face, default 0), <code>holes</code>, <code>class</code> (<code>IfcRoof</code>, <code>IfcCovering</code>, ...)</td></tr>
+<tr><td><code>space</code></td><td><code>rect</code> or <code>outline</code>, <code>height</code></td><td><code>name</code> (room number), <code>long_name</code>, <code>base</code></td></tr>
+<tr><td><code>column</code></td><td><code>at</code> [x,y], <code>height</code>, <code>width</code> (+ <code>depth</code>) or <code>diameter</code></td><td><code>rotation</code> (degrees), <code>base</code></td></tr>
+<tr><td><code>beam</code></td><td><code>start</code> [x,y,z], <code>end</code> [x,y,z], <code>width</code>, <code>height</code></td><td><code>justify</code> (<code>center</code>, <code>top</code>, <code>bottom</code>)</td></tr>
+<tr><td><code>box</code></td><td><code>class</code> (<code>IfcFurniture</code>, <code>IfcSanitaryTerminal</code>, ...), <code>min</code> [x,y,z], <code>max</code> [x,y,z]</td><td></td></tr>
+<tr><td><code>element</code></td><td><code>class</code></td><td>any geometry in world coordinates: <code>extrusions</code>, <code>items</code>, <code>mesh</code>, <code>placement</code></td></tr>
+<tr><td><code>opening</code></td><td><code>host</code> (element id), geometry</td><td><code>fill</code>: an element id or an element request</td></tr>
+<tr><td><code>pset</code></td><td><code>element</code>, <code>name</code>, <code>properties</code> or <code>quantities</code></td><td></td></tr>
+</table></div>
+<p>Every element operation also takes <code>name</code>, <code>description</code>, <code>tag</code>,
+<code>material</code> and <code>type</code> (by name or id), <code>color</code>, <code>psets</code>
+(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>, and <code>key</code>, a stable
+id of yours (a Revit UniqueId, a database key) that gives the same GlobalId on every export. Your values win over the
+computed ones. The full request and reply of each operation are in <code>docs/ABI.md</code> (Writer).</p>
+
+<h3 id="openings">Doors, windows and openings</h3>
+<p>A wall's <code>openings</code> are <code>{offset, width, height, sill?, kind?, name?, fill?}</code>.
+<code>offset</code> runs along the wall from <code>start</code> to the near edge of the opening. Each opening is an
+<code>IfcOpeningElement</code> through the wall, filled with an <code>IfcDoor</code> when <code>sill</code> is 0 (the
+default) or an <code>IfcWindow</code> otherwise. Set <code>kind</code> to <code>door</code>, <code>window</code> or
+<code>opening</code> to choose; <code>"fill": false</code> or <code>kind: "opening"</code> leaves a bare hole, and
+<code>"fill": {"name": "D01", "type": "Single door"}</code> adds fields to the door or window. The wall's reply lists
+the ids: <code>{"id", "guid", "openings": [{"id", "fill"}]}</code>.</p>
+
+<h3 id="errors">Errors</h3>
+<p>A bad request fails with <code>bad_request</code> and names the operation, for example
+<code>ops[3] (wall): wall needs "height"</code>. <code>create</code> writes to a temporary file and renames it only
+when every operation succeeded, so a failure never leaves a half-written model. An existing file is refused unless
+you pass <code>overwrite</code>.</p>
+
+<h2>From an AI agent</h2>
+<p><code>ifcnext mcp --root ./models</code> offers <code>ifc_create</code> next to the query tools (start it with
+<code>--read-only</code> to hide it). The tool's description teaches the agent the operations above, so a prompt such
+as <em>"Create designs/flat.ifc: a 6 × 4 m flat, 3 m high, entrance door on the south side, a bedroom on the east
+with a window"</em> produces a file the agent can immediately check with <code>ifc_count</code> or
+<code>ifc_elements</code>. Paths stay inside <code>--root</code> and must end in <code>.ifc</code>. With
+<code>ifcnext serve</code>, the tool and <code>POST /v1/create</code> exist only with <code>--allow-write</code>.</p>
+
+<h2>Lower level</h2>
+<p>For exporters that already have geometry (Revit, Blender, glTF), use <code>element</code> with
+<code>mesh</code> or <code>extrusions</code> and your own placement; see <a href="ifc-export.html">Export IFC from
+any app</a>. Both levels can be mixed in one file.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

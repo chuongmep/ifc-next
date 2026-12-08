@@ -20,21 +20,21 @@ toolchain is installed. Each test checks the ABI version, <code>version</code>, 
 <code>get</code>, the <code>elements</code> stream and two error cases against the sample model. Results observed on
 Windows 11 x64:</p>
 <div class="table-wrap"><table>
-<tr><th>Language</th><th>Mechanism</th><th>Dependencies</th><th>Status</th></tr>
-<tr><td><a href="sdk-rust.html">Rust</a></td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-c.html">C</a></td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-cpp.html">C++</a></td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-python.html">Python</a></td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>Bun</td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-java.html">Java</a></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-go.html">Go</a></td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-swift.html">Swift</a></td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-ruby.html">Ruby</a></td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-php.html">PHP</a></td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>WebAssembly</td><td>WASI build + JS glue</td><td>—</td><td><span class="badge no">Blocked</span>: needs an allocator export in the ABI</td></tr>
+<tr><th>Language</th><th>Install</th><th>Mechanism</th><th>Dependencies</th><th>Status</th></tr>
+<tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-c.html">C</a></td><td>C archive</td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-cpp.html">C++</a></td><td>C archive</td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-python.html">Python</a></td><td><code>pip install ifcnext</code></td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Bun</td><td><code>bun add ifcnext</code></td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>from source</td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>from source</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>WebAssembly</td><td>—</td><td>WASI build + JS glue</td><td>—</td><td><span class="badge no">Blocked</span>: needs an allocator export in the ABI</td></tr>
 </table></div>
 <div class="callout warn">
 <strong>"Written, not run yet" means exactly that</strong>
@@ -46,7 +46,8 @@ toolchain was not installed on the test machine. Treat them as drafts. To promot
 <h2>How every binding works</h2>
 <ol class="steps">
 <li><b>Load</b> <code>ifcnext.dll</code> / <code>libifcnext.so</code> / <code>libifcnext.dylib</code>. It is looked up in
-the <code>IFCNEXT_LIB</code> environment variable first, then next to the binding, then on the system loader path.</li>
+the <code>IFCNEXT_LIB</code> environment variable first, then in the package (<code>native/&lt;os&gt;-&lt;arch&gt;/</code>), then next
+to the binding, then on the system loader path.</li>
 <li><b>Check</b> that <code>ifcnext_abi_version()</code> returns 1.</li>
 <li><b>Generic core</b>: <code>call(op, args)</code> and <code>stream(op, args)</code> on any handle. Each returned buffer is copied and
 released, and <code>{"error":{…}}</code> becomes a native exception or error value carrying <code>code</code>.</li>
@@ -62,9 +63,9 @@ streaming, errors and an API table. Every example does the same thing, so you ca
 The examples for the tested languages are run by <code>bindings/test_all.ps1 -Examples</code>, and the site check
 fails if a page and its example file differ.</p>
 <div class="cards">
-  <a class="card" href="sdk-python.html"><h4>Python</h4><p>ctypes, one file, no install</p></a>
-  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>Node.js and Bun, koffi</p></a>
-  <a class="card" href="sdk-csharp.html"><h4>C# / .NET</h4><p>P/Invoke, .NET 8+, add-ins</p></a>
+  <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
+  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>npm install ifcnext</p></a>
+  <a class="card" href="sdk-csharp.html"><h4>C# / .NET</h4><p>dotnet add package Ifcnext</p></a>
   <a class="card" href="sdk-cpp.html"><h4>C++</h4><p>Header-only, RAII, C++17</p></a>
   <a class="card" href="sdk-c.html"><h4>C</h4><p>The 9-function ABI itself</p></a>
   <a class="card" href="sdk-rust.html"><h4>Rust</h4><p>The engine crate, no FFI</p></a>
@@ -72,7 +73,7 @@ fails if a page and its example file differ.</p>
   <a class="card" href="sdk-kotlin.html"><h4>Kotlin</h4><p>On the Java binding (draft)</p></a>
   <a class="card" href="sdk-go.html"><h4>Go</h4><p>cgo (draft)</p></a>
   <a class="card" href="sdk-swift.html"><h4>Swift</h4><p>SwiftPM (draft)</p></a>
-  <a class="card" href="sdk-ruby.html"><h4>Ruby</h4><p>Fiddle, no gems (draft)</p></a>
+  <a class="card" href="sdk-ruby.html"><h4>Ruby</h4><p>gem install ifcnext (draft)</p></a>
   <a class="card" href="sdk-php.html"><h4>PHP</h4><p>FFI extension (draft)</p></a>
 </div>
 <p>The source code of every binding, with build commands for each platform, is in <code>bindings/&lt;language&gt;/</code>.
@@ -87,10 +88,32 @@ fails if a page and its example file differ.</p>
 <tr><td>WebAssembly needs an exported allocator and an "open from bytes" operation</td><td>WASM</td><td><span class="badge wip">Planned</span></td></tr>
 </table></div>
 
-<h2>Packaging</h2>
-<p>Bindings are distributed as source files today: copy the file, set <code>IFCNEXT_LIB</code>. Packages that bundle the
-native library (PyPI wheel, npm, NuGet, Maven Central, Go module, SwiftPM, gem, Composer) are on the
-<a href="roadmap.html">roadmap</a>.</p>
+<h2 id="packaging">Packaging</h2>
+<p>You install a package and use it: the native library for Windows x64/ARM64, Linux x64/ARM64 (glibc 2.17+) and
+macOS x64/ARM64 is inside, so there is nothing to build and no <code>IFCNEXT_LIB</code> to set.</p>
+<div class="table-wrap"><table>
+<tr><th>Language</th><th>Package</th><th>Clean-install test</th></tr>
+<tr><td>Python</td><td>wheel per platform, <code>pip install ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>Node.js / Bun</td><td>one npm package, <code>npm install ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>.NET</td><td>NuGet <code>Ifcnext</code> (<code>runtimes/&lt;rid&gt;/native</code>)</td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>C / C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code>: headers + libraries</td><td><span class="badge ok">PASS</span> Windows x64 (MSVC)</td></tr>
+<tr><td>Rust</td><td>crate <code>ifcnext</code></td><td><span class="badge ok">PASS</span> <code>cargo package</code> builds</td></tr>
+<tr><td>Java / Kotlin</td><td>jars <code>io.github.chuongmep:ifcnext</code>, <code>ifcnext-kotlin</code></td><td><span class="badge wip">CI only</span></td></tr>
+<tr><td>Ruby</td><td>gem <code>ifcnext</code></td><td><span class="badge wip">CI only</span></td></tr>
+<tr><td>PHP</td><td>Composer package as a zip (artifact repository)</td><td><span class="badge wip">CI only</span></td></tr>
+<tr><td>Go, Swift</td><td>none yet: from source, library from the C archive</td><td>—</td></tr>
+</table></div>
+<p><code>packaging/build.py</code> builds every package from the CI-built libraries and
+<code>packaging/test_packages.py</code> installs each one in an empty project, with nothing from the repository on the
+path, runs the documented example and compares its output. CI (<code>.github/workflows/ci.yml</code>) does this on
+Windows, Linux and macOS for every commit; a version tag attaches the packages to a GitHub Release and publishes them
+to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io (see <a href="releasing.html">CI/CD &amp; releasing</a>).</p>
+<div class="callout warn">
+<strong>Not on the public registries yet</strong>
+No version has been released, so <code>pip install ifcnext</code> and the other registry commands do not work yet.
+Until the first release, install the files from a CI run or a release the same way, for example
+<code>pip install ./ifcnext-0.1.0-py3-none-win_amd64.whl</code>.
+</div>
 </main>
 <script src="../assets/search-index.js"></script>
 <script src="../assets/app.js"></script>

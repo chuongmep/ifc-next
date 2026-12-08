@@ -171,3 +171,33 @@ fn glb_is_split_when_large() {
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize, b.len());
     }
 }
+
+#[test]
+fn create_from_spec() {
+    let spec = tmp("house.json");
+    std::fs::write(
+        &spec,
+        r#"{"units": "mm", "project": "House", "ops": [
+            {"op": "storey", "name": "L1", "elevation": 0},
+            {"op": "wall", "start": [0, 0], "end": [5000, 0], "thickness": 200, "height": 3000,
+             "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+            {"op": "slab", "rect": [0, 0, 5000, 4000], "thickness": 200}
+        ]}"#,
+    )
+    .unwrap();
+    let out = tmp("house.ifc");
+    let o = run(&["create", spec.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(stdout(&o).contains("3 elements, 1 openings"), "{}", stdout(&o));
+    let v = run(&["validate", out.to_str().unwrap()]);
+    assert!(v.status.success(), "{}", stdout(&v));
+    let o = run(&["-f", "json", "elements", out.to_str().unwrap(), "-t", "IfcDoor", "--count"]);
+    assert!(stdout(&o).contains('1'), "{}", stdout(&o));
+    // errors name the operation and leave no file
+    std::fs::write(&spec, r#"{"ops": [{"op": "slab", "thickness": 0.2}]}"#).unwrap();
+    let bad = tmp("bad.ifc");
+    let o = run(&["create", spec.to_str().unwrap(), "-o", bad.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("ops[0] (slab)"), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!bad.exists());
+}

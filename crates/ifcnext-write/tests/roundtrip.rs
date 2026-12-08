@@ -233,3 +233,109 @@ fn many_elements_stream() {
     assert!(errors.is_empty());
     assert_eq!(shapes.len(), n as usize);
 }
+
+/// A small apartment through the JSON building operations (`wall` with door
+/// and window openings, `slab`, `space`, `column`, `beam`, `box`), read back
+/// with the reader: relationships, quantities and the subtracted openings.
+fn apartment(schema: &str, units: &str) -> (std::path::PathBuf, serde_json::Value) {
+    use serde_json::json;
+    let k = if units == "mm" { 1000.0 } else { 1.0 };
+    let s = |x: f64| x * k;
+    let spec = json!({
+        "schema": schema, "units": units, "project": "Apartment", "seed": "apt", "timestamp": 0,
+        "ops": [
+            {"op": "storey", "name": "L1", "elevation": s(3.0)},
+            {"op": "material", "name": "Brick", "color": "#EDE6DA"},
+            {"op": "slab", "name": "Floor", "rect": [0, 0, s(8.0), s(6.0)], "thickness": s(0.2), "material": "Brick"},
+            {"op": "wall", "name": "South", "start": [0, s(0.1)], "end": [s(8.0), s(0.1)], "thickness": s(0.2), "height": s(3.0),
+             "external": true, "material": "Brick",
+             "openings": [{"offset": s(1.0), "width": s(0.9), "height": s(2.1), "name": "D1"},
+                          {"offset": s(3.0), "width": s(1.5), "height": s(1.2), "sill": s(0.9), "name": "W1"}]},
+            {"op": "wall", "name": "Partition", "start": [s(5.0), s(0.2)], "end": [s(5.0), s(5.8)], "thickness": s(0.1), "height": s(3.0),
+             "openings": [{"offset": s(1.0), "width": s(0.8), "height": s(2.0), "kind": "opening"}]},
+            {"op": "space", "name": "P01", "long_name": "Living", "rect": [s(0.2), s(0.2), s(4.95), s(5.8)], "height": s(3.0)},
+            {"op": "column", "name": "C1", "at": [s(7.5), s(5.5)], "width": s(0.3), "height": s(3.0)},
+            {"op": "beam", "name": "B1", "start": [0, s(6.0), s(3.0)], "end": [s(8.0), s(6.0), s(3.0)], "width": s(0.2), "height": s(0.4), "justify": "top"},
+            {"op": "box", "class": "IfcFurniture", "name": "Bed", "min": [s(5.8), s(3.6), 0], "max": [s(7.4), s(5.6), s(0.45)]}
+        ]
+    });
+    let path = tmp(&format!("apartment-{schema}-{units}.ifc"));
+    let out = json::build(std::fs::File::create(&path).unwrap(), &spec).unwrap();
+    (path, out)
+}
+
+fn check_apartment(schema: &str, units: &str) {
+    let (path, out) = apartment(schema, units);
+    let sum = &out["summary"];
+    assert_eq!(sum["openings"], 3, "{out}");
+    assert_eq!(sum["elements"], 8, "slab, 2 walls, door, window, column, beam, bed: {out}");
+    assert_eq!(sum["spaces"], 1);
+    assert_eq!(out["results"].as_array().unwrap().len(), 9);
+    let south = &out["results"][3];
+    assert_eq!(south["openings"][0]["fill"]["guid"].as_str().unwrap().len(), 22, "{south}");
+
+    let m = Model::open(&path).unwrap();
+    assert!(problems(&m).is_empty(), "{:?}", problems(&m));
+    assert_eq!(m.count_of("IFCOPENINGELEMENT"), 3);
+    assert_eq!(m.count_of("IFCRELVOIDSELEMENT"), 3);
+    assert_eq!(m.count_of("IFCRELFILLSELEMENT"), 2);
+    assert_eq!(m.count_of("IFCDOOR"), 1);
+    assert_eq!(m.count_of("IFCWINDOW"), 1);
+    assert_eq!(m.count_of("IFCCOLUMN"), 1);
+    assert_eq!(m.count_of("IFCBEAM"), 1);
+    assert_eq!(m.count_of(if schema == "IFC4" { "IFCFURNITURE" } else { "IFCFURNISHINGELEMENT" }), 1);
+
+    // quantities (areas in m², whatever the length unit)
+    let idx = meta::pset_index(&m);
+    let wall = m.by_type("IFCWALL").find(|w| w.args().unwrap()[2].as_str().as_deref() == Some("South")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&meta::properties_json(&m, &idx, wall.id())).unwrap();
+    let q = &v["Qto_WallBaseQuantities"];
+    assert!(approx(q["GrossSideArea"].as_f64().unwrap(), 24.0), "{v}");
+    assert!(approx(q["NetSideArea"].as_f64().unwrap(), 24.0 - 0.9 * 2.1 - 1.5 * 1.2), "{v}");
+    assert!(approx(q["NetVolume"].as_f64().unwrap(), (24.0 - 0.9 * 2.1 - 1.5 * 1.2) * 0.2), "{v}");
+    assert_eq!(v["Pset_WallCommon"]["IsExternal"], true);
+
+    // geometry: the openings are subtracted from the walls
+    let vol = |openings: bool| {
+        let k = Kernel::new(&m, Settings { openings, ..Settings::default() });
+        let (shapes, errors) = k.shapes();
+        assert!(errors.is_empty(), "{errors:?}");
+        let get = |n: &str| shapes.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("no shape {n}")).world_mesh(k.length_unit);
+        let south = get("South");
+        let (lo, hi) = south.bbox().unwrap();
+        // storey at 3 m: the wall stands from 3 to 6 m, along y = 0..0.2
+        assert!(approx(lo.z, 3.0) && approx(hi.z, 6.0) && approx(lo.y, 0.0) && approx(hi.y, 0.2), "{lo:?} {hi:?}");
+        let bed = get("Bed").bbox().unwrap();
+        assert!(approx(bed.0.z, 3.0) && approx(bed.1.z, 3.45), "{bed:?}");
+        let beam = get("B1").bbox().unwrap();
+        assert!(approx(beam.1.z, 6.0) && approx(beam.0.z, 5.6), "beam top at 6 m: {beam:?}");
+        (south.volume(), get("Partition").volume())
+    };
+    let (full_s, full_p) = vol(false);
+    let (cut_s, cut_p) = vol(true);
+    assert!(approx(full_s, 8.0 * 3.0 * 0.2), "{full_s}");
+    assert!(approx(cut_s, (24.0 - 0.9 * 2.1 - 1.5 * 1.2) * 0.2), "south wall with openings: {cut_s}");
+    assert!(approx(full_p - cut_p, 0.8 * 2.0 * 0.1), "partition opening: {full_p} {cut_p}");
+}
+
+#[test]
+fn apartment_ifc4_mm() {
+    check_apartment("IFC4", "mm");
+}
+
+#[test]
+fn apartment_ifc4_m() {
+    check_apartment("IFC4", "m");
+}
+
+#[test]
+fn apartment_ifc2x3_mm() {
+    check_apartment("IFC2X3", "mm");
+}
+
+#[test]
+fn build_errors_name_the_operation() {
+    let e = json::build(Vec::new(), &serde_json::json!({"ops": [{"op": "storey", "name": "L1"}, {"op": "wall", "start": [0, 0]}]})).unwrap_err();
+    assert!(e.0.starts_with("ops[1] (wall): "), "{}", e.0);
+    assert!(json::build(Vec::new(), &serde_json::json!({})).unwrap_err().0.contains("ops"));
+}

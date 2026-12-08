@@ -1,0 +1,246 @@
+"""Build bench/COMPARISON.md and docs/assets/benchmark.svg from the measured results.
+
+    python bench/compare/report.py            # reads results.json (IfcOpenShell) and results-node.json (IFClite)
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+PY = json.loads((HERE / "results.json").read_text(encoding="utf-8"))
+NODE = json.loads((HERE / "results-node.json").read_text(encoding="utf-8"))
+
+TASKS = {
+    "open": "Open + parse",
+    "count": "Count 12 classes",
+    "props": "All properties of every element",
+    "query": "Filtered query (container + property)",
+    "geometry": "Triangulate every product",
+    "write": "Write 20,000 walls with property sets",
+}
+
+
+def secs(v):
+    if v is None:
+        return "timeout"
+    return f"{v * 1000:.0f} ms" if v < 1 else f"{v:.2f} s"
+
+
+def mem(v):
+    return "-" if v is None else f"{v:,.0f} MB"
+
+
+def ratio(a, b):
+    if a is None or b is None or b <= 0:
+        return "-"
+    r = a / b
+    return f"{r:,.0f}×" if r >= 10 else f"{r:.1f}×"
+
+
+def speed(a, b):
+    """How ifcnext compares, in words: '12× faster' or '1.1× slower'."""
+    if a is None or b is None or b <= 0 or a <= 0:
+        return "-"
+    return f"**{ratio(a, b)} faster**" if a >= b else f"{ratio(b, a)} slower"
+
+
+def rows(data):
+    return {(r["task"], r["model"]): r for r in data["runs"]}
+
+
+def verdict(task, a, b):
+    """Do two libraries give the same answer? (computed here, from the stored results)"""
+    if "timeout_s" in a or "timeout_s" in b:
+        return "-"
+    if task == "open":
+        return "yes" if a["schema"].upper() == b["schema"].upper() else "no"
+    if task == "geometry":
+        return "yes (products)" if a["products"] == b["products"] else f"no: {a['products']:,} vs {b['products']:,} products ²"
+    if task == "props" and a["elements"] == b["elements"] and a["properties"] != b["properties"]:
+        d = a["properties"] - b["properties"]
+        return f"yes, +{d} predefined ¹" if d > 0 else f"no ({d})"
+    return "yes" if a == b else "no"
+
+
+def table(data, other, other_label, extra=(), child_geometry=False):
+    out = [f"| Task | Model | {other_label} | ifcnext | ifcnext is | Same answer |",
+           "|---|---|---:|---:|---:|:---:|"]
+    for r in data["runs"]:
+        o, n = r["results"].get(other), r["results"].get("ifcnext")
+        if not o or not n:
+            continue
+        agree = verdict(r["task"], o["result"], n["result"])
+        # from Node, `ifcnext convert` runs in a child process the harness does not measure
+        n_mem = "-" if child_geometry and r["task"] == "geometry" else mem(n["mem_mb"])
+        out.append(f"| {TASKS.get(r['task'], r['task'])} | {r['model']} | {secs(o['seconds'])} · {mem(o['mem_mb'])} | "
+                   f"{secs(n['seconds'])} · {n_mem} | {speed(o['seconds'], n['seconds'])} | {agree} |")
+        for name in extra:
+            if name in r["results"] and r["task"] in ("open", "geometry"):
+                v = r["results"][name]
+                out.append(f"| ↳ {name} | | | {secs(v['seconds'])} | | |")
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ chart (static SVG for the README)
+
+def chart(model):
+    """Horizontal bars, log time axis, one group per task, three libraries."""
+    py, nd = rows(PY), rows(NODE)
+    libs = [("ifcnext", "#257de0", "#338ced"), ("IFClite", "#00b894", "#00a888"), ("IfcOpenShell", "#f47230", "#e76624")]
+    groups = []
+    for task in ("open", "count", "props", "query", "geometry", "write"):
+        key = (task, model) if task != "write" else (task, next(k[1] for k in py if k[0] == "write"))
+        p, n = py.get(key), nd.get(key)
+        if not p or not n:
+            continue
+        vals = {"ifcnext": n["results"]["ifcnext"]["seconds"], "IFClite": n["results"]["ifclite"]["seconds"],
+                "IfcOpenShell": p["results"]["ifcopenshell"]["seconds"]}
+        groups.append((TASKS[task], vals))
+    lo, hi = -3, 3  # 1 ms .. 1000 s
+    W, left, right, top = 1000, 300, 150, 92
+    bar, gap, ggap = 14, 4, 26
+    plot_w = W - left - right
+    H = top + len(groups) * (3 * bar + 2 * gap + ggap) + 56
+
+    def x(v):
+        v = min(max(v, 10 ** lo), 10 ** hi)
+        return left + (math.log10(v) - lo) / (hi - lo) * plot_w
+
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif">',
+         f"<title>Benchmark: ifcnext vs IFClite vs IfcOpenShell on {model} (median wall time, log scale, lower is better)</title>",
+         "<style>.bg{fill:#ffffff}.t1{fill:#191919}.t2{fill:#666666}.grid{stroke:#e5e5e5}"
+         + "".join(f".s{i}{{fill:{c}}}" for i, (_, c, _) in enumerate(libs))
+         + "@media (prefers-color-scheme: dark){.bg{fill:#191919}.t1{fill:#efefef}.t2{fill:#9c9c9c}.grid{stroke:#333333}"
+         + "".join(f".s{i}{{fill:{d}}}" for i, (_, _, d) in enumerate(libs)) + "}</style>",
+         f'<rect class="bg" width="{W}" height="{H}" rx="14"/>',
+         f'<text class="t1" x="28" y="40" font-size="20" font-weight="700">Same tasks, same file: {model}</text>',
+         '<text class="t2" x="28" y="64" font-size="14">median wall time per task, log scale: shorter is faster. Each run is a fresh process.</text>']
+    # legend (always present for >= 2 series)
+    lx = W - right - 300
+    for i, (name, _, _) in enumerate(libs):
+        s.append(f'<rect class="s{i}" x="{lx + i * 110}" y="30" width="12" height="12" rx="3"/><text class="t1" x="{lx + i * 110 + 18}" y="41" font-size="13">{name}</text>')
+    # grid
+    ticks = {-3: "1 ms", -2: "10 ms", -1: "0.1 s", 0: "1 s", 1: "10 s", 2: "100 s", 3: "1000 s"}
+    gy0, gy1 = top - 8, H - 44
+    for e, lab in ticks.items():
+        xx = x(10 ** e)
+        s.append(f'<line class="grid" x1="{xx:.1f}" y1="{gy0}" x2="{xx:.1f}" y2="{gy1}" stroke-width="1"/>')
+        s.append(f'<text class="t2" x="{xx:.1f}" y="{gy1 + 20}" font-size="12" text-anchor="middle">{lab}</text>')
+    y = top
+    for label, vals in groups:
+        s.append(f'<text class="t1" x="28" y="{y + 1.5 * bar + gap + 5}" font-size="14" font-weight="600">{label}</text>')
+        fastest = min(v for v in vals.values() if v)
+        for i, (name, _, _) in enumerate(libs):
+            v = vals[name]
+            yy = y + i * (bar + gap)
+            if v is None:
+                s.append(f'<text class="t2" x="{left + 4}" y="{yy + bar - 3}" font-size="12">timeout</text>')
+                continue
+            w = max(4.0, x(v) - left)
+            s.append(f'<path class="s{i}" d="M{left},{yy} h{w - 4:.1f} a4,4 0 0 1 4,4 v{bar - 8} a4,4 0 0 1 -4,4 h-{w - 4:.1f} z"><title>{name}: {secs(v)}</title></path>')
+            note = secs(v) + ("" if name == "ifcnext" else f"  ({ratio(v, vals['ifcnext'])})")
+            s.append(f'<text class="t2" x="{left + w + 6:.1f}" y="{yy + bar - 3}" font-size="12">{note}</text>')
+        y += 3 * bar + 2 * gap + ggap
+    s.append("</svg>")
+    return "\n".join(s)
+
+
+# ------------------------------------------------------------------ features (documented, not measured)
+
+FEATURES = """| | IfcOpenShell | IFClite | ifcnext |
+|---|---|---|---|
+| **Core language** | C++ (OpenCASCADE / CGAL) | Rust → WASM + TypeScript | Rust (no geometry library) |
+| **Use it from** | Python, C++ | JavaScript / TypeScript (browser, Node), Rust crates, Python geometry wheel | **12 languages** on one C ABI: Python, JS/TS, C#, Java, Kotlin, Go, Rust, C, C++, Swift, Ruby, PHP |
+| **Schemas** | IFC2X3, IFC4, IFC4X3 (+ any EXPRESS) | IFC2X3, IFC4, IFC4X3, IFC5 (IFCX) | IFC2X3, IFC4, IFC4X3 (schema-agnostic reader) |
+| **Files larger than RAM** | no (whole model in memory) | desktop / native path for 500 MB+ | **yes**: memory-mapped, saved index, tested on 35 GB |
+| **Query by type / storey / property** | yes (`ifcopenshell.util`, selectors) | yes (query builder, SQL via DuckDB) | yes (filters, group, sum) |
+| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | no (measured) | no (measured) |
+| **Geometry** | OpenCASCADE / CGAL kernels | exact-arithmetic CSG | own kernel, BSP booleans, parallel |
+| **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | GLB, OBJ, STL |
+| **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no (planned) |
+| **Create new IFC** | yes (full schema, `ifcopenshell.api`) | yes (`@ifc-lite/create`, 29 element types) | yes (writer: elements from meshes / extrusions, psets, quantities) |
+| **Edit an existing IFC** | yes (full) | yes (properties, attributes) | no |
+| **Validation** | EXPRESS rules, where-rules | structural checks, IDS | syntax, duplicate ids, dangling references |
+| **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | no |
+| **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | `ifcnext` (info, validate, elements, props, convert, write) |
+| **HTTP API** | no | yes (server) | yes (`ifcnext serve`, token auth) |
+| **MCP server for AI agents** | no official one | yes | yes |
+| **Viewer** | Blender add-on (Bonsai) | WebGPU browser viewer | no (exports GLB) |
+| **License** | LGPL-3.0 | MPL-2.0 | LGPL-3.0-or-later |"""
+
+
+def main():
+    pv, nv = PY["versions"], NODE["versions"]
+    m = PY["machine"]
+    models = PY.get("models", {})
+    lines = [
+        "# ifcnext vs IfcOpenShell vs IFClite",
+        "",
+        "Measured on one machine with the scripts in [`bench/compare/`](compare/), on real models.",
+        "Every number is the median of fresh-process runs, and a speed is only compared when both",
+        "libraries gave the same answer (last column). Regenerate with `python bench/compare/report.py`.",
+        "",
+        f"- **Machine:** {m['os']}, {m['cpu']}, {m['cores']} cores / {m['threads']} threads, {m['ram_gb']} GB RAM, NVMe SSD",
+        f"- **Versions:** ifcnext {pv['ifcnext']} · IfcOpenShell {pv['ifcopenshell']} (Python {m['python']}) · "
+        f"IFClite `@ifc-lite/sdk` {nv['@ifc-lite/sdk']}, `@ifc-lite/geometry` {nv['@ifc-lite/geometry']}, `@ifc-lite/create` {nv['@ifc-lite/create']} (Node {nv['node']})",
+        f"- **Runs:** median of {PY['repeat']} (IfcOpenShell geometry: 1 run, it takes minutes)",
+        "",
+        "| Model | Size | Entities | Kind |",
+        "|---|---:|---:|---|",
+    ]
+    kinds = {"MyHouseRCP.ifc": "Revit architecture sample", "RME_basic_sample_project.ifc": "Revit MEP sample (ducts, pipes, fittings)",
+             "synthetic_20000.ifc": "generated: 20,000 cells, 40,000 openings (`cargo run --release --example gen`)"}
+    for name, v in models.items():
+        lines.append(f"| {name} | {v['mb']} MB | {v['entities'] or '-':,} | {kinds.get(name, '')} |")
+    lines += ["", "![benchmark](../docs/assets/benchmark.svg)", "",
+              "## In Python: ifcnext vs IfcOpenShell", "",
+              "Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak private memory added by the task.", "",
+              table(PY, "ifcopenshell", "IfcOpenShell", extra=("ifcnext 1 thread", "ifcopenshell 1 thread")), "",
+              "## In Node.js: ifcnext vs IFClite", "",
+              "Both from Node.js (`@ifc-lite/sdk` headless + `@ifc-lite/geometry` + `@ifc-lite/create`, and the `ifcnext` Node SDK).", "",
+              table(NODE, "ifclite", "IFClite", child_geometry=True), "",
+              "## How each task is done", "",
+              "| Task | IfcOpenShell | IFClite | ifcnext |",
+              "|---|---|---|---|",
+              "| Open + parse | `ifcopenshell.open` | `openModel(bytes)` (file read included) | `ifcnext.open(path).info()` |",
+              "| Count | `by_type(cls, include_subtypes=False)` | `query().byType(cls)`, exact class kept | `count(types=[cls])` |",
+              "| Properties | `util.element.get_psets` (occurrence + type, quantities) | `properties` + `quantities` + `typeProperties` | `elements(select=['props'])` |",
+              "| Query | `get_container` + `get_psets` | `containedIn` + `property` | `elements(where=['container=…', 'Pset.Prop?'])` |",
+              "| Geometry | `geom.iterator`, world coords, all cores (and 1) | `GeometryProcessor.process` (WASM) | `ifcnext convert` to GLB, all cores (and `-j 1`) |",
+              "| Write | low-level `create_entity` (the fast path) + `write` | `IfcCreator.addIfcWall` + `addIfcPropertySet` + `toIfc` | writer `element` op with an extrusion and a pset |",
+              "",
+              "## Notes on the answers", "",
+              "- ¹ **Properties:** IfcOpenShell also returns the attributes of predefined property sets",
+              "  (`IfcDoorPanelProperties`: `PanelOperation`, `PanelPosition`) as properties. ifcnext and IFClite list",
+              "  only `IfcPropertySet` and `IfcElementQuantity` values. Checked per element: every difference",
+              "  (2 on MyHouseRCP, 248 = 124 doors × 2 on RME) is one of these; all other properties are identical.",
+              "- **Geometry:** IFClite also meshes `IfcOpeningElement`s; they are left out of its product and",
+              "  triangle counts (its time includes them). On the real models the three then triangulate the same products; triangle",
+              "  counts differ by design (different boolean kernels and curve segmentation), so only the product",
+              "  count is compared. ifcnext geometry time includes writing the GLB file; the others keep meshes in memory.",
+              "  ifcnext geometry memory is that of the `ifcnext` process (measured from Python; the Node harness",
+              "  does not measure the child process, hence \"-\").",
+              "- ² **Synthetic model, IFClite:** it produced no mesh for any of the 20,000 `IfcSlab`s (walls, columns and",
+              "  furniture: 20,000 each). Those slabs are extruded downward (`IfcExtrudedAreaSolid` with",
+              "  `ExtrudedDirection (0,0,-1)`), which is valid IFC; IfcOpenShell and ifcnext mesh all 80,000 products.",
+              "- **Write:** each library reads the files written by the others (cross-read in the JSON results).",
+              "- **Memory** is the peak private memory added by the task, on top of the loaded runtime.",
+              "",
+              "## Features", "",
+              "From each project's documentation (December 2026) and, where marked, from these measurements.", "",
+              FEATURES, "",
+              "In short: **IfcOpenShell** is the most complete toolkit (editing, validation, drawings, every schema);",
+              "**IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);",
+              "**ifcnext** focuses on speed, very large files and reaching every language and AI agent",
+              "through one small C ABI, and does not yet edit files, validate IDS or draw plans.", ""]
+    (ROOT / "bench" / "COMPARISON.md").write_text("\n".join(lines), encoding="utf-8")
+    main_model = "RME_basic_sample_project.ifc" if "RME_basic_sample_project.ifc" in models else next(iter(models))
+    (ROOT / "docs" / "assets" / "benchmark.svg").write_text(chart(main_model), encoding="utf-8")
+    print("wrote bench/COMPARISON.md and docs/assets/benchmark.svg")
+
+
+if __name__ == "__main__":
+    main()

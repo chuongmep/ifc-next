@@ -1,188 +1,167 @@
-# ifc-open-next
+<div align="center">
 
-A from-scratch Rust reimplementation of the core of
-[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell): IFC parsing,
-geometry tessellation and an IfcConvert-style command line. It is pure Rust with a
-handful of dependencies (`memchr`, `rayon`, `memmap2`, `clap`, `serde_json`) and needs
-no OpenCASCADE, CGAL or code generation.
+# ifcnext
 
-```
-crates/ifcnext       library: parser, geometry kernel, queries, exporters, metadata
-crates/ifcnext-cli   `ifcnext` binary (agent/data oriented, see docs/CLI.md)
-crates/ifcnext-ffi   stable C ABI (9 functions) used by every language binding (docs/ABI.md)
-bench/              scaling benchmarks (bench/RESULTS.md)
-```
+**Read, query, mesh and create IFC (BIM) models in milliseconds, from any language or AI agent.**
 
-## Use it from any language (SDK)
+[![CI](https://github.com/chuongmep/ifc-open-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-open-next/actions/workflows/ci.yml)
+[![License: LGPL-3.0-or-later](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)](#license)
+[![Rust 1.97](https://img.shields.io/badge/rust-1.97-orange?logo=rust)](rust-toolchain.toml)
+[![IFC 2x3 · 4 · 4x3](https://img.shields.io/badge/IFC-2x3%20%C2%B7%204%20%C2%B7%204x3-0a7bbb)](docs/DESIGN.md)
+[![SDKs: 12 languages](https://img.shields.io/badge/SDKs-12%20languages-5b4fd6)](#use-it-from-your-language)
+[![MCP server](https://img.shields.io/badge/MCP-server-111)](#ai-agents-mcp)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20(x64%2C%20ARM64)-555)](packaging/)
 
-Everything (open, info, count, group, elements, entities, and future
-operations) is available from 12 language families through one native library
-(`cargo build --release -p ifcnext-ffi` → `ifcnext.dll` / `libifcnext.so` /
-`libifcnext.dylib`). Each binding is a single source file in `bindings/<language>/`;
-set `IFCNEXT_LIB` to the library path.
+<img src="docs/assets/overview.svg" alt="ifcnext: an IFC file goes in; the Rust engine parses, queries, meshes and writes IFC; it is used through the MCP server, SDKs in 12 languages, an HTTP API and the CLI" width="900">
 
-| Language | File | Status |
-|---|---|---|
-| Rust | the `ifcnext` crate | tested |
-| C / C++ | `crates/ifcnext-ffi/include/ifcnext.h`, `bindings/cpp/ifcnext.hpp` | tested |
-| Python | `bindings/python/ifcnext.py` (ctypes, no install) | tested |
-| Node.js / Bun / TypeScript | `bindings/node/` (koffi) | tested |
-| .NET (C#, F#, VB) | `bindings/dotnet/Ifcnext.cs` | tested |
-| Java / Kotlin | `bindings/java/`, `bindings/kotlin/` (JDK 22+ FFM) | written, not run yet |
-| Go | `bindings/go/` (cgo) | written, not run yet |
-| Swift | `bindings/swift/` | written, not run yet |
-| Ruby | `bindings/ruby/ifcnext.rb` (Fiddle) | written, not run yet |
-| PHP | `bindings/php/Ifcnext.php` (FFI) | written, not run yet |
-| WebAssembly | `bindings/wasm/` | blocked on an ABI allocator export |
+</div>
 
-```python
-import ifcnext                      # bindings/python/ifcnext.py
-with ifcnext.open("model.ifc") as m:
-    print(m.count(types=["IfcWall"]))
-    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
-        print(rec)
-```
+ifcnext is an open, from-scratch Rust implementation of the core of
+[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell). One small native library, with no
+OpenCASCADE or generated code, gives you the same IFC engine everywhere: a CLI, an MCP server for AI
+agents, a self-hosted HTTP API and SDKs for 12 languages.
 
-`powershell -File bindings/test_all.ps1` builds the library and runs every
-binding's smoke test whose toolchain is installed. "Not run yet" means that
-toolchain was not available on the test machine. See `bindings/README.md`.
+- **Fast.** It opens a 34 MB model in 25 ms and meshes it in 0.19 s, 50–130× faster than IfcOpenShell. [Benchmark ↓](#benchmark)
+- **Small and out-of-core.** Files are memory-mapped, and the index takes about 12 bytes per entity. Meshing a 54 MB model with 80,000 products takes 0.9 s and 330 MB, where IfcOpenShell needs 140 s and 1.26 GB.
+- **Reads and writes.** Query entities, properties, quantities and spatial structure, then export GLB/OBJ/STL. You can also *create* IFC: walls with doors and windows, slabs, spaces, columns, beams and furniture.
+- **Built for agents.** `ifcnext mcp` gives Claude, VS Code or any MCP client tools to list, query and create IFC models.
 
-## HTTP API and MCP server (self-hosted)
+## Install
 
 ```sh
-ifcnext serve --root ./models                 # HTTP API + MCP at /mcp, http://127.0.0.1:8080
-ifcnext mcp --root ./models                   # MCP over stdio, for Claude Desktop / Claude Code / VS Code
-curl 'http://127.0.0.1:8080/v1/count?model=house.ifc&types=IfcDoor'
+pip install ifcnext            # Python
+npm install ifcnext            # Node.js / Bun / TypeScript
+dotnet add package Ifcnext     # C# / F# / VB
+cargo add ifcnext              # Rust
+```
+
+> **Pre-release:** the packages are built and clean-install tested by CI on every commit, but they
+> are not on the public registries until the first tagged release. Until then, install the files
+> from a CI run (`pip install ./ifcnext-0.1.0-py3-none-win_amd64.whl`) or
+> [build from source](#build-from-source).
+
+## 30-second tour
+
+**Query a model (Python):**
+
+```python
+import ifcnext
+
+with ifcnext.open("house.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for door in m.elements(types=["IfcDoor"], where=["Pset_DoorCommon.FireRating?"],
+                           select=["guid", "name", "storey"]):
+        print(door)
+```
+
+**Create a model:**
+
+```python
+with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
+    w.storey("Level 1", 0)
+    w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True,
+           openings=[{"offset": 1000, "width": 900, "height": 2100, "kind": "door"},
+                     {"offset": 3000, "width": 1500, "height": 1200, "sill": 900}])
+    w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+```
+
+<img src="docs/assets/apartment-3d.jpg" alt="A one-bedroom apartment (walls, doors, windows, slab, furniture) created with the ifcnext Writer" width="720">
+
+*A one-bedroom apartment created entirely through the Writer API: 25 products, valid IFC4.*
+
+**Command line:**
+
+```sh
+ifcnext info     house.ifc
+ifcnext elements house.ifc -t IfcDoor -s id,name,storey -g storey
+ifcnext convert  house.ifc house.glb
+ifcnext create   spec.json -o out.ifc
+```
+
+### AI agents (MCP)
+
+```sh
 claude mcp add ifcnext -- ifcnext mcp --root ./models
 ```
 
-The server is read-only and confined to `--root`. Binding a non-local address requires
-a token (`IFCNEXT_TOKEN`), and `elements` streams NDJSON with flat memory. To run it for
-a team, use `docker compose up -d` (see `Dockerfile`, `compose.yaml`) or
-`deploy/ifcnext.service` (systemd). Guides: `site/docs/http-api.html`, `mcp.html`,
-`self-hosting.html`.
+The agent receives `ifc_list_models`, `ifc_info`, `ifc_count`, `ifc_group`, `ifc_elements`, `ifc_get`
+and `ifc_create`. For example, ask it "How many fire-rated doors are on level 2?" or "Build a 6×4 m
+room with one door". `ifcnext serve --root ./models` provides the same tools over HTTP (`/v1/*`, MCP at
+`/mcp`). For a team, use `docker compose up -d`.
+
+## Use it from your language
+
+| Rust | C / C++ | Python | Node / TS | .NET | Java | Kotlin | Go | Swift | Ruby | PHP | WASM |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🚧 |
+
+Every SDK wraps the same 9-function C ABI ([docs/ABI.md](docs/ABI.md)), so every language gets the
+same operations: open, info, count, group, elements, entities, and the Writer. ✅ means CI runs a
+smoke test in that language. See [`bindings/`](bindings/README.md).
+
+## Benchmark
+
+These are measured against **IfcOpenShell 0.9** (Python) and **IFClite** (`@ifc-lite`, Node). Each
+library answers the same question on the same file, and a time counts only when the answers match.
+The numbers are medians of 3 fresh processes on Windows 11 with a 20-thread Intel CPU.
+
+<img src="docs/assets/benchmark.svg" alt="Benchmark chart: ifcnext vs IfcOpenShell vs IFClite on RME_basic_sample_project.ifc, log scale" width="760">
+
+| 34 MB Revit MEP model | IfcOpenShell | IFClite | **ifcnext** |
+|---|--:|--:|--:|
+| Open | 1.27 s | 1.71 s | **0.025 s** |
+| All properties | 5.01 s | 3.02 s | **0.21 s** |
+| Filtered query (class + storey + property) | 2.00 s | 2.27 s | **0.076 s** |
+| Geometry, all threads | 25.2 s | 3.26 s | **0.19 s** |
+| Write 20,000 walls | 10.5 s | 1.02 s | **0.52 s** |
+
+ifcnext times are from its Python SDK; from Node they are similar (both are in the full report).
+On the small MyHouse model, IFClite meshes as fast as ifcnext (0.96 s vs 1.02 s).
+
+The full report has three models, peak memory, the IFClite results, how each task is implemented,
+the feature matrix and the known gaps: [**bench/COMPARISON.md**](bench/COMPARISON.md). You can
+reproduce it with `bench/compare/`.
+
+## How it compares
+
+|  | ifcnext | IfcOpenShell | IFClite |
+|---|:-:|:-:|:-:|
+| Parse, query, properties | ✅ | ✅ | ✅ |
+| Geometry (extrusions, breps, booleans, sweeps) | ✅ own kernel | ✅ OpenCASCADE / CGAL | ✅ |
+| Files larger than RAM | ✅ memory-mapped | — | desktop build |
+| Create IFC | ✅ building elements | ✅ full schema | ✅ building elements |
+| Edit an existing IFC | — | ✅ | ✅ properties |
+| Use it from | 12 languages + CLI + HTTP | Python, C++ | JS/TS, Rust |
+| MCP server for AI agents | ✅ | — | ✅ |
+| 2D drawings, IDS, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |
+
+ifcnext does not aim to replace the whole IfcOpenShell ecosystem. It aims to be the fast, embeddable
+core. [docs/DESIGN.md](docs/DESIGN.md) lists what is covered and what is not.
 
 ## Documentation
 
-The full guide is a static website in `site/` (no build step): quickstart, querying,
-large models, geometry, AI agents, CLI and C ABI references, bindings, benchmarks.
-Open `site/index.html`, or run `node site/tools/serve.mjs` for http://localhost:4173.
-`node site/tools/check.mjs` checks every link and runs every example marked as
-verified against the real binary.
+- **Guide** (static site, no build step): open [`site/index.html`](site/index.html), or run
+  `node site/tools/serve.mjs`. It covers the quickstart, querying, large models, geometry, creating
+  IFC, AI agents, self-hosting and every SDK.
+- [CLI reference](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
-## Build and test
+## Build from source
 
-```powershell
-cargo build --release          # binary: target/release/ifcnext(.exe)
-cargo test --workspace         # unit + integration + CLI + C ABI tests
+```sh
+cargo build --release          # target/release/ifcnext(.exe) + the ifcnext_ffi library
+cargo test --workspace
+powershell -File bindings/test_all.ps1   # every SDK whose toolchain is installed
 ```
 
-## CLI
+Releases: `python packaging/version.py set X.Y.Z`, then tag `vX.Y.Z`. CI publishes to PyPI, npm,
+NuGet, Maven Central, RubyGems and crates.io ([releasing guide](site/docs/releasing.html)).
 
-Full guide for people, scripts and AI agents: [docs/CLI.md](docs/CLI.md); `ifcnext describe` prints it as JSON.
+## Contributing
 
-```text
-ifcnext [-f text|json|ndjson|csv] [--no-index] [-j N] <command>
-  info      model.ifc                      header, schema, units, type histogram, index status
-  validate  model.ifc                      syntax errors, duplicate ids, dangling refs (exit 1 if any)
-  index     model.ifc                      save model.ifc.ifcx: later commands open instantly
-  query     model.ifc '#12' IfcWall 'Ifc*Type'
-  elements  model.ifc -t IfcDoor -w 'Pset_DoorCommon.FireRating?' -s id,name,storey -g storey
-  tree      model.ifc
-  props     model.ifc [--id N]
-  convert   model.ifc out.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings] [--center]
-  describe                                 machine-readable interface description
-```
+Issues and pull requests are welcome. Real-world IFC files that fail to parse or mesh are the most
+valuable reports. See [site/docs/contributing.html](site/docs/contributing.html).
 
-Defaults match IfcConvert. `IfcOpeningElement` and `IfcSpace` are excluded,
-openings are subtracted, and GLB is written Y-up with one node per product.
-Each node is named by its GlobalId and carries `{id, type, name}` extras.
+## License
 
-## Design
-
-* **Schema-agnostic.** IfcOpenShell generates C++ classes from the EXPRESS
-  schemas. This project relies instead on attribute positions, which are
-  identical in IFC2X3, IFC4 and IFC4X3. A product is detected structurally: a
-  GlobalId, an ObjectPlacement, and a Representation that points to an
-  `IfcProductDefinitionShape`. Any schema in that family works without
-  generated code.
-* **Out-of-core.** Files are memory-mapped, never copied into RAM. The index
-  costs about 12 bytes per entity (offset and type packed in one `u64` per id,
-  plus per-type lists) and can be saved next to the file and memory-mapped on
-  the next open. Exports stream in batches. See `bench/RESULTS.md`.
-* **Parallel zero-copy parsing.** The DATA section is split into chunks on
-  statement boundaries and indexed with `memchr` in parallel. If a boundary
-  ever lands inside a multi-line string, a sequential scan takes over. The
-  arguments of an entity are decoded lazily, only when it is read, into
-  values that borrow the file buffer.
-* **Parallel geometry.** Placements are resolved once, mapped representations
-  are cached and instanced, and products are meshed with rayon. A panic or
-  error in one product cannot stop the whole conversion.
-
-## Geometry coverage
-
-Extruded (incl. tapered), revolved, swept-disk and directrix sweeps (mitred
-joints, rotation-minimising frames); every parameterised profile (rectangle,
-rounded and hollow rectangles, circle, hollow circle, ellipse, I, asymmetric
-I, L, T, U, C, Z, trapezium, with fillets); arbitrary profiles (with voids,
-open, centre-line), derived, mirrored and composite profiles. Curves:
-polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse,
-line, polyline), conics, rational B-splines, offset curves. Solids: faceted
-and advanced breps (planar faces, plus cylindrical faces triangulated in
-parameter space), triangulated and polygonal face sets (incl. `PnIndex` and
-faces with voids), shell- and face-based surface models, CSG primitives,
-`IfcBooleanResult`/`IfcBooleanClippingResult` (union, difference,
-intersection), plain, boxed and polygonal-bounded half spaces, mapped items
-with uniform and non-uniform transformation operators, openings. Colours
-come from styled items, then from material styles, then from per-type
-defaults. SI prefixes and conversion-based units (feet, degrees) are
-supported.
-
-### Robustness fixes built in
-
-| Problem in real-world files | Handling |
-|---|---|
-| Non-orthogonal or parallel `RefDirection`, zero-length axes | Gram–Schmidt repair, IFC default axes |
-| Negative extrusion depth, downward extrusions | Direction flipped; output always outward-facing |
-| Inverted brep / tessellation orientation | Closed shells re-oriented by signed volume |
-| Mirroring transforms (negative determinant) | Triangle winding flipped automatically |
-| Duplicate, closing, collinear or spike points | Rings cleaned before triangulation |
-| Wrong ring orientation (CW outer, CCW holes) | Normalised |
-| Face bounds without an `IfcFaceOuterBound` marker | Largest loop is used as the outer bound |
-| Degree values in radian models (trims, revolve angles) | Detected and converted |
-| Composite segments stored backwards | Re-oriented to connect |
-| Opening not closed / degenerate | Skipped with a warning instead of corrupting the host |
-| T-junctions after booleans | Repaired, so results are watertight |
-| Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
-| Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |
-
-## Performance
-
-Measured on a synthetic model of 56 MB with 880k entities and 80k products,
-40k of which have two openings each. It produces 5.3M triangles on a
-20-thread CPU (`cargo run --release --example gen -- bench.ifc 20000`).
-
-| Step | Time |
-|---|---|
-| Parse and index | 0.06 s (~800 MB/s) |
-| Geometry incl. booleans, 20 threads | 0.47 s |
-| Geometry, 1 thread | 4.3 s |
-| Write GLB / STL / OBJ | 0.39 s / 0.15 s / 0.94 s |
-
-## Not covered (compared with IfcOpenShell)
-
-The following parts of IfcOpenShell have no equivalent here:
-
-* the Python API and editing (`ifcopenshell.api`)
-* writing IFC
-* the EXPRESS rule and where-rule validator
-* BCF and IDS
-* SVG, Collada, STEP, IGES and HDF5 output
-* B-spline and other non-planar surfaces except cylinders (these fall back to
-  planar triangulation)
-* `IfcGridPlacement`
-* IFC4.3 alignment geometry (`IfcCurveSegment`, sectioned solids)
-* `IfcIndexedColourMap`
-
-The BSP booleans are exact for typical walls and openings. For very complex
-operands they may produce more triangles than OpenCASCADE would.
+[LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html), the same license as IfcOpenShell. You can use it in
+open and closed-source software.

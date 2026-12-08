@@ -16,36 +16,38 @@
 <strong>Verified</strong>
 The complete example below is <code>bindings/rust/example.rs</code>, shown unchanged. <code>bindings/test_all.ps1 -Examples</code> builds and runs it
 against the sample model and compares its output with the expected output shown here. Last result on Windows 11 x64:
-output matches.
+output matches. The package was installed in a clean project, with nothing from the repository
+on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats both on Windows, Linux and macOS.
 </div>
 
 <div class="table-wrap"><table>
 
-<tr><td>Binding</td><td><code>crates/ifcnext (the library crate)</code></td></tr>
+<tr><td>Package</td><td><code>cargo add ifcnext</code></td></tr>
+<tr><td>Binding source</td><td><code>crates/ifcnext (the library crate)</code></td></tr>
 <tr><td>Mechanism</td><td>The <code>ifcnext</code> crate itself: no FFI, no binding</td></tr>
 <tr><td>Requirements</td><td>Rust 1.75+</td></tr>
 <tr><td>Complete example</td><td><code>bindings/rust/example.rs</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
 
-<h2>1. Build the native library</h2>
-<p>Not needed: Rust uses the engine crate directly.</p>
+<h2>1. Install</h2>
+<pre data-lang="sh"><code>cargo add ifcnext</code></pre>
+<p>A Rust crate with no native dependencies: nothing else to install.</p>
+<div class="callout warn">
+<strong>Before the first release</strong>
+The package is built and tested on every commit, but it is not on crates.io yet: CI publishes it when version
+<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
+install it the same way:
+<pre data-lang="sh"><code>cargo add ifcnext --git https://github.com/chuongmep/ifc-open-next</code></pre>
+</div>
 
-<h2>2. Add ifcnext to your project</h2>
-<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
-<pre data-lang="toml"><code>[dependencies]
-ifcnext = { path = "../ifc-open-next/crates/ifcnext" }</code></pre>
-
-<h2>3. Load the library</h2>
-<p>Nothing to load: the engine is compiled into your program.</p>
-
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="rs" data-source="bindings/rust/example.rs"><code>//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "&lt;repo&gt;/crates/ifcnext" }
-//! Run: cargo run -- &lt;model.ifc&gt;
+//! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- &lt;model.ifc&gt;
 use ifcnext::query::{group, Filter, Query, Val};
 use ifcnext::Model;
 
@@ -103,11 +105,11 @@ walls: 1
 Level 1: 2 elements
 error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;, &lt;=) or FIELD? / !FIELD?</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 <div class="table-wrap"><table>
 <tr><th>Argument</th><th>Meaning</th><th>Example value</th></tr>
-<tr><td><code>types</code></td><td>IFC classes, subtypes included</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
+<tr><td><code>types</code></td><td>Exact IFC classes; list subtypes yourself (<a href="querying.html">why</a>)</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
 <tr><td><code>where</code></td><td>Filters, all must match (<a href="querying.html">syntax</a>)</td><td><code>["storey=Level 1", "Pset_WallCommon.IsExternal=true"]</code></td></tr>
 <tr><td><code>select</code></td><td>Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)</td><td><code>["id", "name", "storey"]</code></td></tr>
 <tr><td><code>limit</code></td><td>Stop after N records</td><td><code>100</code></td></tr>
@@ -116,17 +118,17 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p>Records are passed to your closure one at a time; nothing is collected unless you collect it. Return <code>false</code> from the closure to stop early. <code>Model</code> unmaps the file when it is dropped.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>Every fallible call returns <code>Result</code>. The error types implement <code>std::error::Error</code>, so <code>?</code> works with <code>Box&lt;dyn Error&gt;</code>, <code>anyhow</code> or <code>thiserror</code>.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>Model::open(path)</code></td><td>Result&lt;Model&gt;</td><td>Memory-maps the file; uses <code>&lt;file&gt;.ifcx</code> when present</td></tr>
@@ -139,9 +141,24 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 </table></div>
 
 
+<h2 id="writing">7. Create IFC files</h2>
+<p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
+windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
+test of the binding writes a wall with a
+door and a window plus a slab and reads it back. The Rust code and the operation language are on
+<a href="create-ifc.html">Create IFC files</a>.</p>
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
+<pre data-lang="toml"><code>[dependencies]
+ifcnext = { path = "../ifc-open-next/crates/ifcnext" }</code></pre>
+
 <h2>Next steps</h2>
 <div class="cards">
   <a class="card" href="querying.html"><h4>Querying elements</h4><p>Filters, fields and grouping in detail.</p></a>
+  <a class="card" href="create-ifc.html"><h4>Create IFC files</h4><p>Walls, doors, windows, slabs and rooms.</p></a>
   <a class="card" href="c-abi.html"><h4>Operations</h4><p>Every operation and its arguments.</p></a>
   <a class="card" href="bindings.html"><h4>All SDKs</h4><p>Status of the 12 language bindings.</p></a>
 </div>

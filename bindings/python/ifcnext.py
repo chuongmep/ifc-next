@@ -1,7 +1,7 @@
 """ifcnext for Python: a ctypes wrapper over the frozen ifcnext C ABI.
 
-No compile step: it loads ifcnext.dll / libifcnext.so / libifcnext.dylib at import.
-Set IFCNEXT_LIB to the library path, or put the library next to this file / on the
+`pip install ifcnext` ships the native library inside the wheel. Otherwise it is
+looked up in IFCNEXT_LIB, then native/<os>-<arch>/ and this file's folder, then the
 loader path.
 
     import ifcnext
@@ -9,6 +9,10 @@ loader path.
         print(m.info()["schema"], m.count(types=["IfcWall"]))
         for rec in m.elements(types=["IfcWall"], select=["id", "name"]):
             print(rec)
+
+    with ifcnext.Writer("new.ifc", units="mm") as w:     # create IFC files
+        w.storey("Level 1", 0)
+        w.wall([0, 0], [5000, 0], thickness=200, height=3000)
 
 Every feature is a JSON operation (see docs/ABI.md): `m.call("op", **args)` and
 `m.stream("op", **args)` reach operations this file does not know about.
@@ -46,10 +50,21 @@ def _lib_names() -> list[str]:
     return ["libifcnext.so"]
 
 
+def _rid() -> str:
+    """<os>-<arch> of this process, e.g. win-x64, linux-arm64, osx-arm64."""
+    import platform
+
+    osn = "win" if sys.platform == "win32" else "osx" if sys.platform == "darwin" else "linux"
+    m = platform.machine().lower()
+    arch = "arm64" if m in ("arm64", "aarch64") else "x64"
+    return f"{osn}-{arch}"
+
+
 def _load() -> C.CDLL:
     path = os.environ.get("IFCNEXT_LIB")
     candidates = [path] if path else []
     here = os.path.dirname(os.path.abspath(__file__))
+    candidates += [os.path.join(here, "native", _rid(), n) for n in _lib_names()]
     candidates += [os.path.join(here, n) for n in _lib_names()] + _lib_names()
     err = None
     for c in candidates:
@@ -221,6 +236,105 @@ class Model(Handle):
 
 def open(path: str) -> Model:  # noqa: A001 - mirrors the op name
     return Model(path)
+
+
+def _kw(ifc_class: str | None = None, **kw) -> dict:
+    """Keyword arguments to request fields (`ifc_class` is sent as "class")."""
+    if ifc_class is not None:
+        kw["class"] = ifc_class
+    return kw
+
+
+class Writer(Handle):
+    """Create an IFC file (`{"op":"writer.new"}`). Every method writes at once;
+    `finish()` (or leaving the `with` block) completes the file.
+
+        with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
+            w.storey("Level 1", 0)
+            w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True,
+                   openings=[{"offset": 1000, "width": 900, "height": 2100},
+                             {"offset": 3000, "width": 1500, "height": 1200, "sill": 900}])
+            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+
+    Lengths are in `units`; heights (base, elevation, sill, z of beam/box) are
+    relative to the storey; building operations use the last storey unless
+    `storey=` names another. Extra keyword arguments are request fields (name,
+    material, type, color, psets, quantities, key, ...), see docs/ABI.md.
+    """
+
+    def __init__(self, path: str, schema: str = "IFC4", units: str = "m", **options):
+        super().__init__(_req("writer.new", {"path": os.fspath(path), "schema": schema, "units": units, **options}))
+        self.summary: dict | None = None
+
+    def storey(self, name: str, elevation: float = 0.0, **kw) -> int:
+        return self.call("storey", name=name, elevation=elevation, **kw)["id"]
+
+    def material(self, name: str, color=None, **kw) -> int:
+        return self.call("material", name=name, color=color, **kw)["id"]
+
+    def type(self, ifc_class: str, name: str | None = None, **kw) -> int:  # noqa: A003
+        return self.call("type", **_kw(ifc_class, name=name, **kw))["id"]
+
+    def mesh(self, positions, indices, color=None) -> int:
+        """A triangle mesh (flat x,y,z list and 0-based triangle indices); returns the geometry item."""
+        return self.call("mesh", positions=list(positions), indices=list(indices), color=color)["item"]
+
+    def extrusion(self, profile: dict, depth: float, position: dict | None = None, direction=None, color=None) -> int:
+        return self.call("extrusion", profile=profile, depth=depth, position=position, direction=direction, color=color)["item"]
+
+    def element(self, ifc_class: str, **kw) -> dict:
+        """Any element in world coordinates: items, extrusions, meshes, placement, openings, ... -> {id, guid}."""
+        return self.call("element", **_kw(ifc_class, **kw))
+
+    def opening(self, host: int, **kw) -> dict:
+        """Cut an opening into `host` (geometry as for element); `fill=` an element id or request."""
+        return self.call("opening", host=host, **kw)
+
+    def pset(self, element, name: str, properties: dict | None = None, quantities: dict | None = None):
+        return self.call("pset", element=element, name=name, properties=properties, quantities=quantities)["id"]
+
+    def wall(self, start, end, thickness: float, height: float, **kw) -> dict:
+        """A straight wall; `openings=[{offset, width, height, sill?, kind?, name?, fill?}]` adds doors and windows."""
+        return self.call("wall", start=list(start), end=list(end), thickness=thickness, height=height, **kw)
+
+    def slab(self, thickness: float, rect=None, outline=None, **kw) -> dict:
+        """A slab (or `ifc_class="IfcRoof"`, ...) from `rect=[x0,y0,x1,y1]` or `outline=[[x,y],...]`; top at `elevation`."""
+        return self.call("slab", **_kw(kw.pop("ifc_class", None), thickness=thickness, rect=rect, outline=outline, **kw))
+
+    def space(self, height: float, rect=None, outline=None, **kw) -> dict:
+        return self.call("space", height=height, rect=rect, outline=outline, **kw)
+
+    def column(self, at, height: float, **kw) -> dict:
+        """`width=`/`depth=` (rectangle) or `diameter=`; `rotation=` in degrees."""
+        return self.call("column", at=list(at), height=height, **kw)
+
+    def beam(self, start, end, width: float, height: float, **kw) -> dict:
+        return self.call("beam", start=list(start), end=list(end), width=width, height=height, **kw)
+
+    def box(self, ifc_class: str, min, max, **kw) -> dict:  # noqa: A002 - field names
+        """A box-shaped element (furniture, equipment, ...) from its min and max corners."""
+        return self.call("box", **_kw(ifc_class, min=list(min), max=list(max), **kw))
+
+    def finish(self) -> dict:
+        """Complete the file; returns the summary (counts and warnings)."""
+        if self.summary is None:
+            self.summary = self.call("finish")
+        return self.summary
+
+    def close(self) -> None:
+        if self._h and self.summary is None:
+            try:
+                self.finish()
+            except Error:
+                pass
+        super().close()
+
+
+def create(path: str, ops: list[dict], **options) -> dict:
+    """Write a whole IFC file in one call: writer options plus a list of
+    operations (`{"op": "wall", ...}`). Returns {"summary", "results", "path"}.
+    The file appears only when every operation succeeded."""
+    return call("create", path=os.fspath(path), ops=list(ops), **options)
 
 
 def call(op: str, data: bytes | None = None, **args) -> Any:

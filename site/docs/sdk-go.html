@@ -22,37 +22,28 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Binding</td><td>bindings/go (module <code>github.com/ifc-open-next/ifcnext-go</code>)</td></tr>
+<tr><td>Package</td><td>none yet: from source</td></tr>
+<tr><td>Binding source</td><td>bindings/go (module <code>github.com/ifc-open-next/ifcnext-go</code>)</td></tr>
 <tr><td>Mechanism</td><td>cgo</td></tr>
 <tr><td>Requirements</td><td>Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)</td></tr>
 <tr><td>Complete example</td><td><code>bindings/go/example/main.go</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
 
-<h2>1. Build the native library</h2>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-
-<h2>2. Add ifcnext to your project</h2>
+<h2>1. Install</h2>
+<p>Go has no package yet: use the binding from the repository and the native library from the
+C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
+<a href="#from-source">build it</a>.</p>
 <p>The package is not published yet. Use the folder with a <code>replace</code> directive:</p>
 <pre data-lang="sh"><code>go mod edit -require=github.com/ifc-open-next/ifcnext-go@v0.0.0 \
   -replace=github.com/ifc-open-next/ifcnext-go=../ifc-open-next/bindings/go</code></pre>
 <p>The cgo header path points into this repository (<code>crates/ifcnext-ffi/include</code>), so keep the repository layout.</p>
-
-<h2>3. Load the library</h2>
+<h3>Load the library</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
 <code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS). Tell the Go linker where the library is with <code>CGO_LDFLAGS</code>.</p>
 
-<h2>4. Complete example</h2>
+<h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="go" data-source="bindings/go/example/main.go"><code>// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
@@ -155,11 +146,11 @@ walls: 1
 Level 1: 2 elements
 error: bad_request</code></pre>
 
-<h2>5. Queries</h2>
+<h2>3. Queries</h2>
 <p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
 <div class="table-wrap"><table>
 <tr><th>Argument</th><th>Meaning</th><th>Example value</th></tr>
-<tr><td><code>types</code></td><td>IFC classes, subtypes included</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
+<tr><td><code>types</code></td><td>Exact IFC classes; list subtypes yourself (<a href="querying.html">why</a>)</td><td><code>["IfcWall", "IfcSlab"]</code></td></tr>
 <tr><td><code>where</code></td><td>Filters, all must match (<a href="querying.html">syntax</a>)</td><td><code>["storey=Level 1", "Pset_WallCommon.IsExternal=true"]</code></td></tr>
 <tr><td><code>select</code></td><td>Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)</td><td><code>["id", "name", "storey"]</code></td></tr>
 <tr><td><code>limit</code></td><td>Stop after N records</td><td><code>100</code></td></tr>
@@ -168,17 +159,17 @@ error: bad_request</code></pre>
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
 
-<h2>6. Streaming and cleanup</h2>
+<h2>4. Streaming and cleanup</h2>
 <p>Loop with <code>for it.Next()</code>, then check <code>it.Err()</code>. <code>defer it.Close()</code> releases the stream if you stop early. A <code>Records</code> value must stay on one goroutine; separate models can be used from separate goroutines.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>7. Errors</h2>
+<h2>5. Errors</h2>
 <p>Errors are <code>*ifcnext.Error</code> values; use <code>errors.As(err, &amp;e)</code> to read <code>e.Code</code>.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
 
-<h2>8. API reference</h2>
+<h2>6. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>ifcnext.Open(path)</code></td><td>(*Model, error)</td><td><code>defer m.Close()</code></td></tr>
@@ -192,9 +183,33 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 </table></div>
 
 
+<h2 id="writing">7. Create IFC files</h2>
+<p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
+windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
+test of the binding writes a wall with a
+door and a window plus a slab and reads it back. The Go code and the operation language are on
+<a href="create-ifc.html">Create IFC files</a>.</p>
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+<h3>Build the native library</h3>
+<p>Every binding loads the same native library, built from this repository with a stable Rust
+toolchain (1.75+):</p>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
+<div class="table-wrap"><table>
+<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
+<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
+<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
+<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
+</table></div>
+<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
+
+
 <h2>Next steps</h2>
 <div class="cards">
   <a class="card" href="querying.html"><h4>Querying elements</h4><p>Filters, fields and grouping in detail.</p></a>
+  <a class="card" href="create-ifc.html"><h4>Create IFC files</h4><p>Walls, doors, windows, slabs and rooms.</p></a>
   <a class="card" href="c-abi.html"><h4>Operations</h4><p>Every operation and its arguments.</p></a>
   <a class="card" href="bindings.html"><h4>All SDKs</h4><p>Status of the 12 language bindings.</p></a>
 </div>

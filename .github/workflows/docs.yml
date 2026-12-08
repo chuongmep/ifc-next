@@ -1,0 +1,59 @@
+# Docs: check the site on every change (links, anchors, navigation, generated SDK pages
+# up to date, and every command example run against the real binary), then publish
+# site/ to GitHub Pages from main.
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+# (Pages on a private repository needs a paid GitHub plan.)
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: build the CLI the examples run against
+        run: cargo build --release -p ifcnext-cli
+      - name: generated SDK pages are committed
+        run: |
+          node site/tools/gen-sdk.mjs > /dev/null
+          git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
+      - name: links, anchors, navigation and examples
+        run: node site/tools/check.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

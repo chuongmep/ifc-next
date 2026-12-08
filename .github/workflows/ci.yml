@@ -1,0 +1,127 @@
+# CI for every push and pull request:
+#   checks       version consistency, packaging unit tests, generated docs up to date
+#   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#   bindings     each language's unit tests + smoke tests + documented examples, from source
+#   build        natives for 6 platforms -> packages -> clean installs on 3 OSes (build.yml)
+# Docs have their own workflow (docs.yml); publishing is release.yml.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  JAVA_VERSION: "22"
+  KOTLIN_VERSION: "2.1.0"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: one version everywhere
+        run: python packaging/version.py check
+      - name: one Rust toolchain everywhere (rust-toolchain.toml = every workflow)
+        run: |
+          want=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          [ -n "$want" ] || { echo "::error::no channel in rust-toolchain.toml"; exit 1; }
+          bad=$(grep -rnE '^[[:space:]]+toolchain: ' .github/workflows | grep -vF "toolchain: \"$want\"" || true)
+          [ -z "$bad" ] || { echo "::error::workflows must use Rust $want (rust-toolchain.toml):"; echo "$bad"; exit 1; }
+          if grep -rnE 'uses:[[:space:]]+dtolnay/rust-toolchain@stable' .github/workflows; then echo "::error::use the pinned toolchain, not @stable"; exit 1; fi
+      - name: packaging unit tests
+        run: python -m unittest discover -s packaging/tests -v
+      - name: generated SDK pages are committed
+        run: |
+          node site/tools/gen-sdk.mjs > /dev/null
+          git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
+
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: crate is publishable
+        run: cargo publish -p ifcnext --dry-run
+
+  bindings:
+    name: bindings (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/toolchains
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          kotlin-version: ${{ env.KOTLIN_VERSION }}
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.22", cache: false }
+      - name: smoke tests (builds the library)
+        shell: pwsh
+        run: ./bindings/test_all.ps1
+      - name: point the unit tests at the library
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) lib=ifcnext.dll ;; macOS) lib=libifcnext.dylib ;; *) lib=libifcnext.so ;;
+          esac
+          echo "IFCNEXT_LIB=$GITHUB_WORKSPACE/target/debug/$lib" >> "$GITHUB_ENV"
+      - name: unit tests - Python
+        run: python -m unittest discover -s bindings/python -p "test_*.py" -v
+      - name: unit tests - Node.js
+        working-directory: bindings/node
+        run: npm ci --no-audit --no-fund && npm test
+      - name: unit tests - Bun
+        working-directory: bindings/node
+        run: bun test ./test
+      - name: unit tests - .NET
+        run: dotnet test bindings/dotnet/Tests --logger "console;verbosity=normal"
+      - name: unit tests - Go
+        if: runner.os != 'Windows'
+        working-directory: bindings/go
+        shell: bash
+        run: CGO_LDFLAGS="-L$GITHUB_WORKSPACE/target/debug" LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" DYLD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" go test ./...
+      - name: documented examples
+        shell: pwsh
+        run: ./bindings/test_all.ps1 -NoBuild -Examples
+      - name: summary
+        if: always()
+        shell: bash
+        run: cat target/bindings/results.md target/bindings/examples.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  build:
+    needs: checks
+    uses: ./.github/workflows/build.yml

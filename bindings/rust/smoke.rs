@@ -1,9 +1,8 @@
 //! Rust needs no binding: use the `ifcnext` crate directly (same engine the C ABI wraps).
 //!
 //! In a Cargo project:  ifcnext = { path = "<repo>/crates/ifcnext" }
-//! This file is compiled standalone by bindings/test_all.ps1:
-//!   cargo build -p ifcnext
-//!   rustc --edition 2021 smoke.rs --extern ifcnext=target/debug/libifcnext.rlib -L target/debug/deps
+//! Run (bindings/rust/Cargo.toml):
+//!   cargo run --manifest-path bindings/rust/Cargo.toml --bin smoke -- model.ifc
 use ifcnext::query::{Filter, Query};
 use ifcnext::Model;
 
@@ -35,5 +34,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(Model::open(format!("{path}.missing")).is_err());
 
     println!("PASS rust: {} entities, elements={:?}", m.len(), ids);
+
+    // writer: build an IFC from JSON operations (the same language as the
+    // `create` op, `ifcnext create` and the MCP ifc_create tool), then reread it
+    let out = std::env::temp_dir().join("ifcnext_smoke_writer_rust.ifc");
+    let spec = serde_json::json!({
+        "units": "mm",
+        "ops": [
+            {"op": "storey", "name": "Level 1"},
+            {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+             "openings": [{"offset": 1000, "width": 900, "height": 2100},
+                          {"offset": 3500, "width": 1200, "height": 1200, "sill": 900}]},
+            {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+        ]
+    });
+    let done = ifcnext_write::json::build(std::fs::File::create(&out)?, &spec)?;
+    assert_eq!(done["summary"]["elements"], 4);
+    assert_eq!(done["summary"]["openings"], 2);
+    let r = Model::open(&out)?;
+    let fills = Query { types: vec!["IfcDoor".into(), "IfcWindow".into()], filters: vec![], select: None, limit: None };
+    assert_eq!(fills.count(&r)?, 2);
+    drop(r);
+    std::fs::remove_file(&out)?;
+    let bad = serde_json::json!({"ops": [{"op": "wall", "start": [0, 0]}]});
+    let err = ifcnext_write::json::build(std::io::sink(), &bad).unwrap_err();
+    assert!(err.to_string().contains("ops[0] (wall)"), "{err}");
+
+    println!("PASS rust writer: 4 elements, 2 openings");
     Ok(())
 }

@@ -1,0 +1,179 @@
+"""Unit tests for the Python binding (standard library unittest, no pytest needed).
+
+    python -m unittest discover -s bindings/python -p "test_*.py" -v
+
+The library comes from IFCNEXT_LIB, a bundled native/<rid>/ folder or the loader path,
+exactly as for users. The fixture is crates/ifcnext/tests/data/wall_opening.ifc
+(override with IFCNEXT_FIXTURE).
+"""
+import gc
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ifcnext  # noqa: E402
+
+FIXTURE = os.environ.get("IFCNEXT_FIXTURE") or os.path.join(HERE, "..", "..", "crates", "ifcnext", "tests", "data", "wall_opening.ifc")
+
+
+class Stateless(unittest.TestCase):
+    def test_version(self):
+        v = ifcnext.version()
+        self.assertEqual(v["abi"], ifcnext.ABI_VERSION)
+        self.assertIn("elements (stream)", v["model_ops"])
+        self.assertRegex(v["version"], r"^\d+\.\d+\.\d+")
+
+    def test_unknown_operation(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.call("no_such_op")
+        self.assertEqual(cm.exception.code, "unknown_op")
+
+    def test_open_missing_file(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.open(FIXTURE + ".missing")
+        self.assertIn(cm.exception.code, ("io", "ifc"))
+        self.assertTrue(cm.exception.message)
+
+    def test_rid(self):
+        self.assertRegex(ifcnext._rid(), r"^(win|linux|osx)-(x64|arm64|x86)$")
+
+
+class ModelTests(unittest.TestCase):
+    def setUp(self):
+        self.m = ifcnext.open(FIXTURE)
+
+    def tearDown(self):
+        self.m.close()
+
+    def test_info(self):
+        info = self.m.info()
+        self.assertEqual(info["schema"], "IFC4")
+        self.assertEqual(info["entities"], 69)
+        self.assertEqual(info["types"]["IFCWALL"], 1)
+
+    def test_count(self):
+        self.assertEqual(self.m.count(types=["IfcWall"]), 1)
+        self.assertEqual(self.m.count(types=["IfcWall", "IfcSlab"]), 2)
+        self.assertEqual(self.m.count(types=["IfcDoor"]), 0)
+
+    def test_count_exact_types(self):
+        # types match exactly; supertypes are not expanded (site/docs/querying.html)
+        self.assertEqual(self.m.count(types=["IfcElement"]), 0)
+        self.assertEqual(self.m.count(types=["ifcwall"]), 1)  # case-insensitive
+
+    def test_get(self):
+        wall, missing = self.m.get([100, 999999])
+        self.assertEqual(wall["type"], "IFCWALL")
+        self.assertEqual(wall["args"][2], "Wall 'A'")
+        self.assertIsNone(missing)
+
+    def test_elements_select(self):
+        recs = list(self.m.elements(types=["IfcWall", "IfcSlab"], select=["id", "name"]))
+        self.assertEqual(sorted(r["id"] for r in recs), [100, 300])
+        for r in recs:
+            self.assertEqual(set(r), {"id", "name"})
+
+    def test_elements_limit(self):
+        self.assertEqual(len(list(self.m.elements(limit=1))), 1)
+
+    def test_elements_bad_filter(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            list(self.m.elements(where=["bad"]))
+        self.assertEqual(cm.exception.code, "bad_request")
+
+    def test_stream_early_exit_releases(self):
+        # leaving a stream early must not leak or break later calls
+        for _ in range(200):
+            for _rec in self.m.elements():
+                break
+        gc.collect()
+        self.assertEqual(self.m.count(types=["IfcWall"]), 1)
+
+    def test_entities(self):
+        walls = list(self.m.entities(type="IfcWall"))
+        self.assertEqual([w["id"] for w in walls], [100])
+
+    def test_generic_group(self):
+        g = self.m.call("group", by=["type"])
+        rows = {r["keys"][0]: r["count"] for r in g["rows"]}
+        self.assertEqual(rows["IFCWALL"], 1)
+        self.assertEqual(rows["IFCSLAB"], 1)
+
+    def test_closed_model(self):
+        self.m.close()
+        with self.assertRaises(ifcnext.Error) as cm:
+            self.m.info()
+        self.assertEqual(cm.exception.code, "closed")
+        self.m.close()  # closing twice is fine
+
+    def test_context_manager(self):
+        with ifcnext.open(FIXTURE) as m2:
+            self.assertEqual(m2.count(types=["IfcSlab"]), 1)
+        with self.assertRaises(ifcnext.Error):
+            m2.info()
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+import tempfile  # noqa: E402
+
+
+class Writing(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="ifcnext_py_")
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def test_apartment(self):
+        p = self.path("flat.ifc")
+        with ifcnext.Writer(p, units="mm", project="Flat", seed="t") as w:
+            self.assertEqual(w.description["kind"], "writer")
+            w.storey("Level 1", 0)
+            w.material("Brick", "#EDE6DA")
+            south = w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True, material="Brick",
+                           openings=[{"offset": 1000, "width": 900, "height": 2100, "name": "D1"},
+                                     {"offset": 3000, "width": 1500, "height": 1200, "sill": 900, "name": "W1"}])
+            self.assertEqual(len(south["openings"]), 2)
+            self.assertEqual(len(south["openings"][0]["fill"]["guid"]), 22)
+            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+            w.space(3000, rect=[0, 0, 6000, 4000], name="101", long_name="Living")
+            w.column([5800, 3800], 3000, width=300)
+            w.beam([0, 4000, 3000], [6000, 4000, 3000], 200, 400, justify="top")
+            w.box("IfcFurniture", [1000, 2000, 0], [3000, 3000, 800], name="Sofa")
+            w.opening(south["id"], extrusion={"profile": {"type": "rectangle", "x": 600, "y": 300}, "depth": 600,
+                                              "position": {"origin": [5000, 0, 1500]}})
+            s = w.finish()
+        self.assertEqual(s["openings"], 3)
+        self.assertEqual(s["elements"], 7)  # wall, door, window, slab, column, beam, sofa
+        self.assertEqual(s["spaces"], 1)
+        with ifcnext.open(p) as m:
+            self.assertEqual(m.count(types=["IfcDoor", "IfcWindow"]), 2)
+            rec = next(m.elements(types=["IfcWall"], select=["Qto_WallBaseQuantities.NetSideArea", "Pset_WallCommon.IsExternal"]))
+            self.assertAlmostEqual(rec["Qto_WallBaseQuantities.NetSideArea"], 18 - 0.9 * 2.1 - 1.5 * 1.2, places=6)  # computed when the wall was written
+            self.assertIs(rec["Pset_WallCommon.IsExternal"], True)
+
+    def test_create_in_one_call(self):
+        p = self.path("one.ifc")
+        r = ifcnext.create(p, [{"op": "storey", "name": "L1"}, {"op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2}], project="P")
+        self.assertEqual(r["summary"]["elements"], 1)
+        with ifcnext.open(p) as m:
+            self.assertEqual(m.count(types=["IfcSlab"]), 1)
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.create(self.path("bad.ifc"), [{"op": "wall", "start": [0, 0]}])
+        self.assertIn("ops[0] (wall)", cm.exception.message)
+        self.assertFalse(os.path.exists(self.path("bad.ifc")))
+
+    def test_errors_and_close(self):
+        w = ifcnext.Writer(self.path("e.ifc"))
+        with self.assertRaises(ifcnext.Error) as cm:
+            w.wall([0, 0], [0, 0], thickness=0.2, height=3)
+        self.assertEqual(cm.exception.code, "bad_request")
+        w.close()  # finishes the file
+        w.close()  # idempotent
+        with ifcnext.open(self.path("e.ifc")) as m:
+            self.assertGreater(m.info()["entities"], 0)

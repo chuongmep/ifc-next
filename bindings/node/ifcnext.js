@@ -1,14 +1,14 @@
 // ifcnext for Node.js (and Bun) via koffi: no native addon to compile.
 //
-//   npm install koffi
-//   const ifcnext = require("./ifcnext");
+//   npm install ifcnext           (the native library for your platform is inside)
+//   const ifcnext = require("ifcnext");
 //   const m = ifcnext.open("model.ifc");
 //   console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
 //   for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) console.log(rec);
 //   m.close();
 //
-// Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib next to this
-// file or on the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
+// Library: IFCNEXT_LIB, else native/<platform>-<arch>/ in this package, else next to this
+// file, else the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
 "use strict";
 
 const fs = require("fs");
@@ -30,8 +30,11 @@ class IfcError extends Error {
 function libPath() {
   if (process.env.IFCNEXT_LIB) return process.env.IFCNEXT_LIB;
   const name = process.platform === "win32" ? "ifcnext.dll" : process.platform === "darwin" ? "libifcnext.dylib" : "libifcnext.so";
-  const local = path.join(__dirname, name);
-  return fs.existsSync(local) ? local : name;
+  const rid = `${process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
+  for (const p of [path.join(__dirname, "native", rid, name), path.join(__dirname, name)]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return name;
 }
 
 const lib = koffi.load(libPath());
@@ -146,6 +149,59 @@ class Model extends Handle {
   entities(type) { return this.stream("entities", { type }); }
 }
 
+/**
+ * Create an IFC file ({"op":"writer.new"}). Every method writes at once;
+ * finish() (or close()) completes the file. Lengths are in `units`; heights
+ * (base, elevation, sill, z of beam/box) are relative to the storey; building
+ * operations use the last storey unless `storey` names another. `opts` are
+ * request fields: name, material, type, color, psets, quantities, key, ...
+ *
+ *   const w = new Writer("flat.ifc", { units: "mm" });
+ *   w.storey("Level 1", 0);
+ *   w.wall([0, 0], [6000, 0], 200, 3000, { openings: [{ offset: 1000, width: 900, height: 2100 }] });
+ *   w.close();
+ */
+class Writer extends Handle {
+  constructor(file, { schema = "IFC4", units = "m", ...options } = {}) {
+    super(request("writer.new", { path: String(file), schema, units, ...options }));
+    this.summary = null;
+  }
+  storey(name, elevation = 0, opts = {}) { return this.call("storey", { name, elevation, ...opts }).id; }
+  material(name, color, opts = {}) { return this.call("material", { name, color, ...opts }).id; }
+  type(ifcClass, name, opts = {}) { return this.call("type", { class: ifcClass, name, ...opts }).id; }
+  /** Flat x,y,z positions and 0-based triangle indices; returns the geometry item. */
+  mesh(positions, indices, color) { return this.call("mesh", { positions: Array.from(positions), indices: Array.from(indices), color }).item; }
+  extrusion(profile, depth, opts = {}) { return this.call("extrusion", { profile, depth, ...opts }).item; }
+  /** Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): { id, guid }. */
+  element(ifcClass, opts = {}) { return this.call("element", { class: ifcClass, ...opts }); }
+  /** Cut an opening into `host`; `fill` is an element id or an element request. */
+  opening(host, opts = {}) { return this.call("opening", { host, ...opts }); }
+  pset(element, name, { properties, quantities } = {}) { return this.call("pset", { element, name, properties, quantities }).id; }
+  /** A straight wall; opts.openings = [{ offset, width, height, sill?, kind?, name?, fill? }]. */
+  wall(start, end, thickness, height, opts = {}) { return this.call("wall", { start, end, thickness, height, ...opts }); }
+  /** opts.rect = [x0,y0,x1,y1] or opts.outline = [[x,y],...]; opts.class = "IfcRoof", ... */
+  slab(thickness, opts = {}) { return this.call("slab", { thickness, ...opts }); }
+  space(height, opts = {}) { return this.call("space", { height, ...opts }); }
+  /** opts.width / opts.depth, or opts.diameter; opts.rotation in degrees. */
+  column(at, height, opts = {}) { return this.call("column", { at, height, ...opts }); }
+  beam(start, end, width, height, opts = {}) { return this.call("beam", { start, end, width, height, ...opts }); }
+  box(ifcClass, min, max, opts = {}) { return this.call("box", { class: ifcClass, min, max, ...opts }); }
+  /** Complete the file; returns the summary (counts and warnings). */
+  finish() {
+    if (this.summary === null) this.summary = this.call("finish");
+    return this.summary;
+  }
+  close() {
+    if (this._h && this.summary === null) { try { this.finish(); } catch { /* closing still completes the file */ } }
+    super.close();
+  }
+}
+
+/** Write a whole IFC file in one call: options plus a list of operations ({ op: "wall", ... }). */
+function create(file, ops, options = {}) {
+  return call("create", { path: String(file), ops, ...options });
+}
+
 /** A stateless operation, e.g. call("version"). */
 function call(op, args, data) {
   const j = {}, b = {};
@@ -157,7 +213,7 @@ function call(op, args, data) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, call,
+  ABI_VERSION, IfcError, Handle, Model, Writer, call, create,
   open: (file) => new Model(file),
   version: () => call("version"),
 };

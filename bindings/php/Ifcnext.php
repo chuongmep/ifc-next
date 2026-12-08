@@ -7,6 +7,11 @@
 //   foreach ($m->elements(types: ["IfcWall"], select: ["id", "name"]) as $rec) print_r($rec);
 //   $m->close();
 //
+//   $w = new Ifcnext\Writer("new.ifc", units: "mm");       // create IFC files
+//   $w->storey("Level 1", 0);
+//   $w->wall([0, 0], [5000, 0], 200, 3000);
+//   $w->close();                                          // finishes the file
+//
 // Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
 // path. Every feature is a JSON op: $h->call($op, $args) / $h->stream($op, $args).
 declare(strict_types=1);
@@ -47,11 +52,16 @@ C;
     public static function ffi(): FFI
     {
         if (self::$ffi === null) {
-            $lib = getenv('IFCNEXT_LIB') ?: match (PHP_OS_FAMILY) {
+            $name = match (PHP_OS_FAMILY) {
                 'Windows' => 'ifcnext.dll',
                 'Darwin' => 'libifcnext.dylib',
                 default => 'libifcnext.so',
             };
+            // IFCNEXT_LIB, else the library packed with this file (native/<os>-<arch>/), else the loader path
+            $rid = match (PHP_OS_FAMILY) { 'Windows' => 'win', 'Darwin' => 'osx', default => 'linux' }
+                . '-' . (preg_match('/arm64|aarch64/i', php_uname('m')) ? 'arm64' : 'x64');
+            $bundled = __DIR__ . "/native/$rid/$name";
+            $lib = getenv('IFCNEXT_LIB') ?: (is_file($bundled) ? $bundled : $name);
             self::$ffi = FFI::cdef(self::CDEF, $lib);
             $v = self::$ffi->ifcnext_abi_version();
             if ($v !== 1) {
@@ -245,6 +255,166 @@ final class Model extends Handle
     {
         return $this->stream('entities', ['type' => $type]);
     }
+}
+
+/**
+ * Create an IFC file ({"op":"writer.new"}). Every method writes at once; finish()
+ * (or close(), or the destructor) completes the file.
+ *
+ *   $w = new Ifcnext\Writer('flat.ifc', units: 'mm', options: ['project' => 'Flat']);
+ *   $w->storey('Level 1', 0);
+ *   $w->wall([0, 0], [6000, 0], 200, 3000, ['external' => true, 'openings' => [
+ *       ['offset' => 1000, 'width' => 900, 'height' => 2100],
+ *       ['offset' => 3000, 'width' => 1500, 'height' => 1200, 'sill' => 900]]]);
+ *   $w->slab(200, rect: [0, 0, 6000, 4000]);
+ *   $summary = $w->finish();
+ *   $w->close();
+ *
+ * Lengths are in $units; heights (base, elevation, sill, z of beam/box) are relative to
+ * the storey; building operations use the last storey unless 'storey' names another.
+ * $fields are extra request fields (name, material, type, color, psets, quantities, key,
+ * ...), see docs/ABI.md; 'ifc_class' is sent as "class".
+ */
+final class Writer extends Handle
+{
+    public ?array $summary = null;
+
+    public function __construct(string $path, string $schema = 'IFC4', string $units = 'm', array $options = [])
+    {
+        parent::__construct('writer.new', ['path' => $path, 'schema' => $schema, 'units' => $units] + $options);
+    }
+
+    /** Request fields: 'ifc_class' sent as "class"; empty psets/properties/quantities as {} (not []). */
+    public static function fields(array $fields): array
+    {
+        $out = [];
+        foreach ($fields as $k => $v) {
+            $k = $k === 'ifc_class' ? 'class' : (string) $k;
+            if (is_array($v) && in_array($k, ['psets', 'properties', 'quantities'], true)) {
+                if ($k === 'psets') {
+                    $v = array_map(fn ($p) => is_array($p) && $p === [] ? new \stdClass() : $p, $v);
+                }
+                $v = $v === [] ? new \stdClass() : $v;
+            }
+            $out[$k] = $v;
+        }
+        return $out;
+    }
+
+    /** Any writer operation; returns the decoded reply. */
+    public function call(string $op, array $args = []): mixed
+    {
+        return parent::call($op, self::fields($args));
+    }
+
+    public function storey(string $name, float $elevation = 0.0, array $fields = []): int
+    {
+        return $this->call('storey', ['name' => $name, 'elevation' => $elevation] + $fields)['id'];
+    }
+
+    public function material(string $name, mixed $color = null, array $fields = []): int
+    {
+        return $this->call('material', ['name' => $name, 'color' => $color] + $fields)['id'];
+    }
+
+    public function type(string $ifcClass, ?string $name = null, array $fields = []): int
+    {
+        return $this->call('type', ['class' => $ifcClass, 'name' => $name] + $fields)['id'];
+    }
+
+    /** A triangle mesh (flat x,y,z positions, 0-based triangle indices); returns the geometry item. */
+    public function mesh(array $positions, array $indices, mixed $color = null): int
+    {
+        return $this->call('mesh', ['positions' => array_values($positions), 'indices' => array_values($indices), 'color' => $color])['item'];
+    }
+
+    public function extrusion(array $profile, float $depth, ?array $position = null, ?array $direction = null, mixed $color = null): int
+    {
+        return $this->call('extrusion', ['profile' => $profile, 'depth' => $depth, 'position' => $position, 'direction' => $direction, 'color' => $color])['item'];
+    }
+
+    /** Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): ['id', 'guid']. */
+    public function element(string $ifcClass, array $fields = []): array
+    {
+        return $this->call('element', ['class' => $ifcClass] + $fields);
+    }
+
+    /** Cut an opening into $host; 'fill' is an element id or an element request. */
+    public function opening(int $host, array $fields = []): array
+    {
+        return $this->call('opening', ['host' => $host] + $fields);
+    }
+
+    public function pset(mixed $element, string $name, ?array $properties = null, ?array $quantities = null): int
+    {
+        return $this->call('pset', ['element' => $element, 'name' => $name, 'properties' => $properties, 'quantities' => $quantities])['id'];
+    }
+
+    /** A straight wall; $fields['openings'] = [['offset', 'width', 'height', 'sill'?, 'kind'?, 'name'?, 'fill'?], ...]. */
+    public function wall(array $start, array $end, float $thickness, float $height, array $fields = []): array
+    {
+        return $this->call('wall', ['start' => $start, 'end' => $end, 'thickness' => $thickness, 'height' => $height] + $fields);
+    }
+
+    /** A slab (or 'ifc_class' => 'IfcRoof', ...) from $rect = [x0, y0, x1, y1] or $outline = [[x, y], ...]. */
+    public function slab(float $thickness, ?array $rect = null, ?array $outline = null, array $fields = []): array
+    {
+        return $this->call('slab', ['thickness' => $thickness, 'rect' => $rect, 'outline' => $outline] + $fields);
+    }
+
+    public function space(float $height, ?array $rect = null, ?array $outline = null, array $fields = []): array
+    {
+        return $this->call('space', ['height' => $height, 'rect' => $rect, 'outline' => $outline] + $fields);
+    }
+
+    /** $fields: 'width'/'depth' (rectangle) or 'diameter'; 'rotation' in degrees. */
+    public function column(array $at, float $height, array $fields = []): array
+    {
+        return $this->call('column', ['at' => $at, 'height' => $height] + $fields);
+    }
+
+    public function beam(array $start, array $end, float $width, float $height, array $fields = []): array
+    {
+        return $this->call('beam', ['start' => $start, 'end' => $end, 'width' => $width, 'height' => $height] + $fields);
+    }
+
+    /** A box-shaped element (furniture, equipment, ...) from its min and max corners. */
+    public function box(string $ifcClass, array $min, array $max, array $fields = []): array
+    {
+        return $this->call('box', ['class' => $ifcClass, 'min' => $min, 'max' => $max] + $fields);
+    }
+
+    /** Complete the file; returns the summary (counts and warnings). Cached. */
+    public function finish(): array
+    {
+        if ($this->summary === null) {
+            $this->summary = $this->call('finish');
+        }
+        return $this->summary;
+    }
+
+    /** Finishes the file if needed, then releases the handle. Idempotent. */
+    public function close(): void
+    {
+        if ($this->summary === null) {
+            try {
+                $this->finish();
+            } catch (IfcException) {
+                // already closed, or finishing failed: closing still completes the file
+            }
+        }
+        parent::close();
+    }
+}
+
+/**
+ * Write a whole IFC file in one call: writer options plus a list of operations
+ * (['op' => 'wall', ...]). Returns ['summary', 'results', 'path']; the file appears
+ * only when every operation succeeded.
+ */
+function create(string $path, array $ops, array $options = []): array
+{
+    return call('create', ['path' => $path, 'ops' => array_values(array_map(fn ($o) => Writer::fields($o), $ops))] + $options);
 }
 
 /** A stateless operation, e.g. call('version'). */

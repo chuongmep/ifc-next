@@ -181,6 +181,19 @@ enum Cmd {
         #[arg(long)]
         class: Option<String>,
     },
+    /// Create an IFC file from a JSON spec: storeys, walls with doors and windows, slabs, spaces, ...
+    ///
+    /// The spec holds writer options (schema, units, project, ...) and `ops`,
+    /// a list such as {"op":"wall","start":[0,0],"end":[8,0],"thickness":0.2,
+    /// "height":3,"openings":[{"offset":1,"width":0.9,"height":2.1}]}. Same
+    /// language as the SDK writers and the MCP tool ifc_create; see docs/ABI.md
+    /// (Writer). Reads the spec from stdin when SPEC is `-`.
+    Create {
+        spec: PathBuf,
+        /// Output file (default: `path` in the spec, else SPEC with .ifc)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
     ///
     /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
@@ -215,11 +228,16 @@ enum Cmd {
         /// Do not serve MCP at /mcp
         #[arg(long)]
         no_mcp: bool,
+        /// Allow POST /v1/create and the MCP tool ifc_create to write new IFC files into the folder
+        #[arg(long)]
+        allow_write: bool,
     },
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
     /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
-    /// ifc_get, over the IFC files in --root.
+    /// ifc_get over the IFC files in --root, and ifc_create, which writes new
+    /// IFC files into --root (never outside it; never over an existing file
+    /// unless asked) unless --read-only is given.
     Mcp {
         /// Folder whose IFC files are served (nothing outside it can be read)
         #[arg(long, default_value = ".")]
@@ -227,6 +245,9 @@ enum Cmd {
         /// Models kept open in memory
         #[arg(long, default_value_t = 16)]
         max_models: usize,
+        /// Do not offer ifc_create (no writes to the folder)
+        #[arg(long)]
+        read_only: bool,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -827,6 +848,47 @@ fn convert(
 }
 
 /// Machine-readable description generated from the clap definitions.
+fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>) -> R {
+    let text = if spec_path.as_os_str() == "-" {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| Fail::input(format!("stdin: {e}")))?;
+        s
+    } else {
+        std::fs::read_to_string(spec_path).map_err(|e| Fail::input(format!("{}: {e}", spec_path.display())))?
+    };
+    let spec: Json = serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", spec_path.display())))?;
+    let out = match (output, spec.get("path").and_then(Json::as_str)) {
+        (Some(o), _) => o,
+        (None, Some(p)) => PathBuf::from(p),
+        (None, None) if spec_path.as_os_str() != "-" => spec_path.with_extension("ifc"),
+        (None, None) => return Err(Fail::input("give -o out.ifc (or \"path\" in the spec) when the spec comes from stdin")),
+    };
+    let mut spec = spec;
+    if let Some(m) = spec.as_object_mut() {
+        m.remove("path");
+    }
+    let r = ifcnext_ops::ops::write::create_at(&out, &spec, true).map_err(|e| Fail::input(e.message))?;
+    let s = &r["summary"];
+    if cx.fmt == Format::Text {
+        println!(
+            "wrote {}: {} elements, {} openings, {} spaces, {} storeys, {} entities",
+            out.display(),
+            s["elements"],
+            s["openings"],
+            s["spaces"],
+            s["storeys"],
+            s["entities"]
+        );
+        for w in s["warnings"].as_array().into_iter().flatten() {
+            eprintln!("warning: {}", w.as_str().unwrap_or_default());
+        }
+    } else {
+        let mut o = Out::new(cx.fmt);
+        o.doc(&r)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn describe() -> R {
     let cmd = Cli::command();
     let arg = |a: &clap::Arg| {
@@ -877,14 +939,14 @@ fn describe() -> R {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool) -> R {
+fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool, allow_write: bool) -> R {
     let token = token.filter(|t| !t.is_empty());
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind).trim_matches(['[', ']']);
     let local = matches!(host, "127.0.0.1" | "localhost" | "::1");
     if !local && token.is_none() && !no_auth {
         return Err(Fail::input(format!("refusing to serve {bind} without authentication: set --token or IFCNEXT_TOKEN (or pass --no-auth behind your own auth proxy)")));
     }
-    let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?;
+    let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(allow_write);
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)).max(2);
     let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp };
     http::run(std::sync::Arc::new(ws), cfg)?;
@@ -910,11 +972,12 @@ fn main() -> ExitCode {
             convert(&cx, &input, &output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose)
         }
         Cmd::Write { input, output, meta, schema, units, input_units, up, class } => write::run(cx.fmt, &input, &output, meta.as_deref(), schema, units, input_units, up, class),
-        Cmd::Serve { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp } => {
-            serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp)
+        Cmd::Serve { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write } => {
+            serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write)
         }
-        Cmd::Mcp { root, max_models } => {
-            let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?;
+        Cmd::Create { spec, output } => create(&cx, &spec, output),
+        Cmd::Mcp { root, max_models, read_only } => {
+            let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(!read_only);
             mcp::run_stdio(&ws)?;
             Ok(ExitCode::SUCCESS)
         }

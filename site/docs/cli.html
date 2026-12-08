@@ -39,6 +39,7 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 <tr><td><a href="#props"><code>props</code></a></td><td>Property sets of objects as JSON</td></tr>
 <tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB or OBJ (+ a metadata sidecar) to IFC</td></tr>
+<tr><td><a href="#create"><code>create</code></a></td><td>Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces)</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server on stdin/stdout for AI agents</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
@@ -167,14 +168,26 @@ the result is written to a file.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
 2 products, 108 triangles, 0 failed, 0 warnings | parse …</code></pre>
 
+<h2 id="create">create</h2>
+<pre data-lang="sh"><code>ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc</code></pre>
+<p>Writes a new IFC file from a JSON spec: writer options (<code>schema</code>, <code>units</code>, <code>project</code>, ...)
+and an <code>ops</code> list of building operations. The file appears only if every operation succeeded.
+The operation language is on <a href="create-ifc.html">Create IFC files</a>.</p>
+<pre data-lang="json"><code>{"units": "mm", "ops": [
+  {"op": "storey", "name": "Level 1"},
+  {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+   "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+  {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+]}</code></pre>
+
 <h2 id="serve">serve</h2>
-<pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--cors ORIGIN] [--no-mcp]</code></pre>
+<pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGIN] [--no-mcp]</code></pre>
 <p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
 MCP endpoint (<code>POST /mcp</code>). A non-local <code>--bind</code> needs a token. All options are on the
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
 
 <h2 id="mcp">mcp</h2>
-<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N]</code></pre>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--read-only]</code></pre>
 <p>A Model Context Protocol server over stdio, for Claude Desktop, Claude Code, VS Code and other MCP clients. See
 <a href="mcp.html">MCP server</a>.</p>
 

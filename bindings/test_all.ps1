@@ -26,7 +26,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows runners can put MSYS/Git `usr/bin` (coreutils `link.exe`) ahead of MSVC on PATH
+# (e.g. Ruby's msys64); rustc would then call the wrong linker. Move those entries last.
+if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+    $parts = $env:PATH -split ';' | Where-Object { $_ }
+    $usrBin = '[\\/]usr[\\/]bin[\\/]?$'
+    $msys = @($parts | Where-Object { $_ -match $usrBin })
+    $env:PATH = ((@($parts | Where-Object { $_ -notmatch $usrBin }) + $msys) -join ';')
+}
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
+# Paths below are written with '\'; on Linux/macOS pwsh, .NET calls and the native
+# commands we build would take '\' literally, so make every joined path native.
+function Join-Path([string]$Path, [string]$ChildPath) {
+    (Microsoft.PowerShell.Management\Join-Path $Path $ChildPath).Replace('\', [IO.Path]::DirectorySeparatorChar)
+}
 $Root = Split-Path -Parent $PSScriptRoot
 $B = Join-Path $Root 'bindings'
 $Out = Join-Path $Root 'target\bindings'
@@ -122,10 +135,8 @@ $JOut = Join-Path $Out 'java'
 # name -> scriptblock returning @{Skip = reason} or @{Line = command line; Cwd = dir}
 $tests = [ordered]@{
     'rust'   = {
-        $rlib = Join-Path $LibDir 'libifcnext.rlib'
-        $exe = Join-Path $Out ('rust\' + (S 'smoke' 'example') + $(if ($Win) { '.exe' } else { '' }))
-        New-Item -ItemType Directory -Force (Join-Path $Out 'rust') | Out-Null
-        @{ Line = "cargo build -q -p ifcnext && rustc --edition 2021 $(Q (Join-Path $B ('rust\' + (S 'smoke' 'example') + '.rs'))) --extern ifcnext=$(Q $rlib) -L $(Q (Join-Path $LibDir 'deps')) -o $(Q $exe) && $(Q $exe) $(Q $Fixture)" }
+        # a standalone Cargo project (bindings/rust/Cargo.toml) sharing the workspace target dir
+        @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $B 'rust\Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) --bin $(S 'smoke' 'example') -- $(Q $Fixture)" }
     }
     'c'      = { $l = Get-CCommand 'c'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'c') } } else { @{ Skip = 'no C compiler (MSVC cl / gcc / clang)' } } }
     'cpp'    = { $l = Get-CCommand 'cpp'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'cpp') } } else { @{ Skip = 'no C++ compiler (MSVC cl / g++ / clang++)' } } }
@@ -170,14 +181,22 @@ $tests = [ordered]@{
         if (-not (Has 'go')) { return @{ Skip = 'no go' } }
         if (-not ((Has 'gcc') -or (Has 'clang'))) { return @{ Skip = 'go found but cgo needs gcc/clang (MinGW on Windows)' } }
         $env:CGO_ENABLED = '1'
-        $env:CGO_LDFLAGS = "-L$LibDir -lifcnext"
+        $goLib = $LibDir
+        if ($Win) {
+            # MinGW's -lifcnext would pick the MSVC static library ifcnext.lib next to the DLL;
+            # give it a folder holding only ifcnext.dll, which ld links directly
+            $goLib = Join-Path ([IO.Path]::GetTempPath()) 'ifcnext-go-lib'
+            New-Item -ItemType Directory -Force $goLib | Out-Null
+            Copy-Item $Lib $goLib -Force
+        }
+        $env:CGO_LDFLAGS = "-L$($goLib -replace '\\', '/') -lifcnext"
         @{ Line = $(if ($Examples) { "go run ./example $(Q $Fixture)" } else { 'go test -v -count=1 .' }); Cwd = (Join-Path $B 'go') }
     }
     'swift'  = {
         if (-not (Has 'swift')) { return @{ Skip = 'no swift toolchain' } }
         @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) $(S 'Smoke' 'Example') $(Q $Fixture)"; Cwd = (Join-Path $B 'swift') }
     }
-    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby $(Q (Join-Path $B ('ruby\' + (S 'smoke_test' 'example') + '.rb'))) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
+    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $B ('ruby\' + (S 'smoke_test' 'example') + '.rb'))) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
     'php'    = {
         if (-not (Has 'php')) { return @{ Skip = 'no php' } }
         if ((Invoke-Line 'php -d ffi.enable=1 -r "exit(extension_loaded(''ffi'') ? 0 : 1);"').Code -ne 0) { return @{ Skip = 'php found without the FFI extension' } }

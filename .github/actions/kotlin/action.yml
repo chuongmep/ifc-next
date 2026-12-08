@@ -1,0 +1,19 @@
+name: kotlinc
+description: Put the Kotlin compiler (kotlinc) on PATH.
+inputs:
+  version:
+    description: Kotlin version
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        dir="$RUNNER_TEMP/kotlinc-${{ inputs.version }}"
+        if [ ! -d "$dir" ]; then
+          curl -fsSL -o "$RUNNER_TEMP/kotlinc.zip" "https://github.com/JetBrains/kotlin/releases/download/v${{ inputs.version }}/kotlin-compiler-${{ inputs.version }}.zip"
+          mkdir -p "$dir" && unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$dir"
+        fi
+        bin="$dir/kotlinc/bin"
+        if [ "$RUNNER_OS" = "Windows" ]; then bin="$(cygpath -w "$bin")"; fi
+        echo "$bin" >> "$GITHUB_PATH"

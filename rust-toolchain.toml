@@ -1,0 +1,8 @@
+# One Rust version for local builds and every CI job, so a new stable release
+# (new clippy lints, new cargo layout) never breaks CI by surprise. Bump it
+# deliberately: edit `channel` here and every `toolchain:` line in .github/workflows/*.yml
+# (the `checks` CI job fails when they differ).
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
