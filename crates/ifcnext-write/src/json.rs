@@ -1,0 +1,550 @@
+//! JSON operation protocol over a [`Writer`] (feature `json`). The C ABI
+//! (`writer.*` operations, see docs/ABI.md) and the `ifcnext write` command
+//! both drive the writer through [`Session::call`], so every host exporter
+//! speaks the same small language:
+//!
+//! | op | request | reply |
+//! |---|---|---|
+//! | `storey` | `name`, `elevation`, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}` |
+//! | `material` | `name`, `color`?, `category`? | `{"id"}` (same name → same id) |
+//! | `type` | `class`, `name`?, `predefined_type`?, `element_type`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
+//! | `mesh` | `vertices`, `triangles`, `float`? + binary, or `positions`/`indices`; `color`? | `{"item"}` |
+//! | `extrusion` | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
+//! | `element` | `class`, `name`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusions`?, `type`?, `material`?, `color`?, `psets`?, `quantities`?, ... | `{"id","guid"}` |
+//! | `pset` | `element`, `name`, `properties` or `quantities` | `{"id"}` |
+//! | `finish` | | summary |
+
+use crate::*;
+use serde_json::{json, Map, Value as Json};
+
+/// Operations understood by [`Session::call`].
+pub const OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "pset", "status", "finish"];
+
+fn err<T>(m: impl Into<String>) -> Result<T> {
+    Err(Error(m.into()))
+}
+
+fn s<'a>(v: &'a Json, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(Json::as_str)
+}
+fn owned(v: &Json, k: &str) -> Option<String> {
+    s(v, k).map(str::to_string)
+}
+fn f(v: &Json, k: &str) -> Result<Option<f64>> {
+    match v.get(k) {
+        None | Some(Json::Null) => Ok(None),
+        Some(x) => x.as_f64().map(Some).ok_or_else(|| Error(format!("{k:?} must be a number"))),
+    }
+}
+fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
+    let a = v.as_array().filter(|a| a.len() == 3).ok_or_else(|| Error(format!("{what} must be [x,y,z]")))?;
+    let mut o = [0.0; 3];
+    for (i, x) in a.iter().enumerate() {
+        o[i] = x.as_f64().ok_or_else(|| Error(format!("{what} must contain numbers")))?;
+    }
+    Ok(o)
+}
+
+/// Writer options from `writer.new` / sidecar JSON.
+pub fn options(v: &Json) -> Result<Options> {
+    let mut o = Options::default();
+    if let Some(x) = s(v, "schema") {
+        o.schema = Schema::parse(x).ok_or_else(|| Error(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
+    }
+    if let Some(x) = s(v, "units").or_else(|| s(v, "length_unit")) {
+        o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;
+    }
+    let set = |dst: &mut String, k: &str| {
+        if let Some(x) = s(v, k) {
+            *dst = x.to_string();
+        }
+    };
+    set(&mut o.project, "project");
+    set(&mut o.site, "site");
+    set(&mut o.building, "building");
+    set(&mut o.file_name, "file_name");
+    set(&mut o.author, "author");
+    set(&mut o.organization, "organization");
+    set(&mut o.application, "application");
+    set(&mut o.application_version, "application_version");
+    if let Some(t) = v.get("timestamp").and_then(Json::as_i64) {
+        o.timestamp = Some(t);
+    }
+    o.seed = owned(v, "seed");
+    o.project_key = owned(v, "project_key");
+    Ok(o)
+}
+
+/// `[r,g,b]`, `[r,g,b,a]` (0..1) or `"#RRGGBB"` / `"#RRGGBBAA"`.
+pub fn color(v: &Json) -> Result<Option<Rgba>> {
+    match v {
+        Json::Null => Ok(None),
+        Json::Array(a) if a.len() == 3 || a.len() == 4 => {
+            let mut c = [1.0; 4];
+            for (i, x) in a.iter().enumerate() {
+                c[i] = x.as_f64().ok_or_else(|| Error("color components must be numbers".into()))?;
+            }
+            Ok(Some(c))
+        }
+        Json::String(h) if h.starts_with('#') && (h.len() == 7 || h.len() == 9) => {
+            let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).map(|b| b as f64 / 255.0).map_err(|_| Error(format!("bad colour {h:?}")));
+            Ok(Some([byte(1)?, byte(3)?, byte(5)?, if h.len() == 9 { byte(7)? } else { 1.0 }]))
+        }
+        _ => err(format!("bad colour {v} (use [r,g,b,a] in 0..1 or \"#RRGGBB\")")),
+    }
+}
+
+/// `{"origin","x_axis","z_axis"}`, `{"matrix":[16]}` or a bare 16-number
+/// column-major matrix (rigid only).
+pub fn placement(v: &Json) -> Result<Placement> {
+    let m = match v {
+        Json::Null => return Ok(Placement::default()),
+        Json::Array(_) => Some(v),
+        Json::Object(o) => o.get("matrix"),
+        _ => return err("placement must be an object or a 16-number matrix"),
+    };
+    if let Some(m) = m {
+        let a = m.as_array().filter(|a| a.len() == 16).ok_or_else(|| Error("matrix must have 16 numbers (column-major)".into()))?;
+        let mut mm = [0.0; 16];
+        for (i, x) in a.iter().enumerate() {
+            mm[i] = x.as_f64().ok_or_else(|| Error("matrix must contain numbers".into()))?;
+        }
+        return Placement::from_matrix(&mm).ok_or_else(|| Error("placement matrix must be rigid (no scale, shear or mirror): bake it into the mesh".into()));
+    }
+    let mut p = Placement::default();
+    if let Some(x) = v.get("origin") {
+        p.origin = vec3(x, "origin")?;
+    }
+    if let Some(x) = v.get("x_axis") {
+        p.x_axis = vec3(x, "x_axis")?;
+    }
+    if let Some(x) = v.get("z_axis") {
+        p.z_axis = vec3(x, "z_axis")?;
+    }
+    Ok(p)
+}
+
+/// One property value: string, bool, integer, real, or
+/// `{"type":"IfcLengthMeasure","value":2.5}`. `null` → `None`.
+pub fn prop_value(v: &Json) -> Result<Option<PropValue>> {
+    Ok(Some(match v {
+        Json::Null => return Ok(None),
+        Json::Bool(b) => PropValue::Bool(*b),
+        Json::String(x) => PropValue::text(x.as_str()),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => PropValue::Integer(i),
+            None => PropValue::Real(n.as_f64().unwrap_or(0.0)),
+        },
+        Json::Array(a) => PropValue::text(a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(", ")),
+        Json::Object(o) => {
+            let inner = o.get("value").map(prop_value).transpose()?.flatten();
+            let Some(inner) = inner else { return Ok(None) };
+            match o.get("type").and_then(Json::as_str) {
+                Some(t) => PropValue::Typed(t.to_string(), Box::new(inner)),
+                None => inner,
+            }
+        }
+    }))
+}
+
+/// `{"Pset_WallCommon": {"IsExternal": true}}` → property sets.
+pub fn psets(v: Option<&Json>) -> Result<Vec<PropertySet>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
+    let o = v.as_object().ok_or_else(|| Error("psets must be an object {\"Pset\": {\"Prop\": value}}".into()))?;
+    o.iter().map(|(name, props)| Ok(PropertySet { name: name.clone(), properties: properties(props)? })).collect()
+}
+
+/// `{"Prop": value}` → properties (nulls skipped).
+pub fn properties(v: &Json) -> Result<Vec<(String, PropValue)>> {
+    let o = v.as_object().ok_or_else(|| Error("properties must be an object".into()))?;
+    let mut out = vec![];
+    for (k, x) in o {
+        if let Some(p) = prop_value(x)? {
+            out.push((k.clone(), p));
+        }
+    }
+    Ok(out)
+}
+
+/// `{"Qto_WallBaseQuantities": {"Length": 4, "NetVolume": {"type":"volume","value":1.2}}}`.
+pub fn quantity_sets(v: Option<&Json>) -> Result<Vec<QuantitySet>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
+    let o = v.as_object().ok_or_else(|| Error("quantities must be an object {\"Qto\": {\"Name\": value}}".into()))?;
+    o.iter().map(|(name, q)| Ok(QuantitySet { name: name.clone(), quantities: quantities(q)? })).collect()
+}
+
+fn quantities(v: &Json) -> Result<Vec<(String, QuantityKind, f64)>> {
+    let o = v.as_object().ok_or_else(|| Error("a quantity set must be an object".into()))?;
+    let mut out = vec![];
+    for (k, x) in o {
+        let (kind, val) = match x {
+            Json::Number(n) => (QuantityKind::guess(k), n.as_f64().unwrap_or(0.0)),
+            Json::Object(q) => {
+                let kind = match q.get("type").and_then(Json::as_str) {
+                    Some(t) => QuantityKind::parse(t).ok_or_else(|| Error(format!("unknown quantity type {t:?}")))?,
+                    None => QuantityKind::guess(k),
+                };
+                (kind, q.get("value").and_then(Json::as_f64).ok_or_else(|| Error(format!("quantity {k:?} needs a numeric value")))?)
+            }
+            Json::Null => continue,
+            _ => return err(format!("quantity {k:?} must be a number or {{\"type\",\"value\"}}")),
+        };
+        out.push((k.clone(), kind, val));
+    }
+    Ok(out)
+}
+
+/// Extrusion: `{"profile":{"type":"rectangle","x":4,"y":0.2}, "depth":3, "position"?, "direction"?, "color"?}`.
+/// Profiles: `rectangle` (x, y; centred), `circle` (radius), `polygon` (points, holes?).
+pub fn extrusion(v: &Json) -> Result<Extrusion> {
+    let p = v.get("profile").ok_or_else(|| Error("extrusion needs a profile".into()))?;
+    let pts = |x: &Json| -> Result<Vec<[f64; 2]>> {
+        x.as_array()
+            .ok_or_else(|| Error("polygon points must be [[x,y],...]".into()))?
+            .iter()
+            .map(|q| match q.as_array().map(|a| a.iter().filter_map(Json::as_f64).collect::<Vec<_>>()) {
+                Some(a) if a.len() == 2 => Ok([a[0], a[1]]),
+                _ => err("polygon points must be [[x,y],...]"),
+            })
+            .collect()
+    };
+    let profile = match s(p, "type").unwrap_or("").to_ascii_lowercase().as_str() {
+        "rectangle" | "rect" => Profile::Rectangle { x: f(p, "x")?.unwrap_or(0.0), y: f(p, "y")?.unwrap_or(0.0) },
+        "circle" => Profile::Circle { radius: f(p, "radius")?.unwrap_or(0.0) },
+        "polygon" | "polyline" => Profile::Polygon {
+            outer: pts(p.get("points").unwrap_or(&Json::Null))?,
+            holes: p.get("holes").and_then(Json::as_array).map(|h| h.iter().map(pts).collect::<Result<Vec<_>>>()).transpose()?.unwrap_or_default(),
+        },
+        t => return err(format!("unknown profile type {t:?} (rectangle, circle, polygon)")),
+    };
+    Ok(Extrusion {
+        profile,
+        position: placement(v.get("position").unwrap_or(&Json::Null))?,
+        direction: v.get("direction").map(|d| vec3(d, "direction")).transpose()?.unwrap_or([0.0, 0.0, 1.0]),
+        depth: f(v, "depth")?.ok_or_else(|| Error("extrusion needs a depth".into()))?,
+        color: color(v.get("color").unwrap_or(&Json::Null))?,
+    })
+}
+
+/// Mesh arrays from inline JSON (`positions`, `indices`) or from the binary
+/// buffer: `vertices` × 3 floats (`float`: `f64` default or `f32`, little
+/// endian) then `triangles` × 3 `u32`, starting at byte `offset` (default 0).
+/// Returns the arrays and the number of binary bytes used.
+pub fn mesh_arrays(v: &Json, bin: &[u8]) -> Result<(Vec<f64>, Vec<u32>, usize)> {
+    if let Some(p) = v.get("positions") {
+        let positions = p.as_array().ok_or_else(|| Error("positions must be an array".into()))?.iter().map(|x| x.as_f64().ok_or_else(|| Error("positions must be numbers".into()))).collect::<Result<Vec<_>>>()?;
+        let indices = v
+            .get("indices")
+            .and_then(Json::as_array)
+            .ok_or_else(|| Error("indices must be an array".into()))?
+            .iter()
+            .map(|x| x.as_u64().filter(|i| *i <= u32::MAX as u64).map(|i| i as u32).ok_or_else(|| Error("indices must be non-negative integers".into())))
+            .collect::<Result<Vec<_>>>()?;
+        return Ok((positions, indices, 0));
+    }
+    let nv = v.get("vertices").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs \"vertices\" and \"triangles\" counts (binary) or \"positions\"/\"indices\" arrays".into()))? as usize;
+    let nt = v.get("triangles").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs a \"triangles\" count".into()))? as usize;
+    let fsize = match s(v, "float").unwrap_or("f64") {
+        "f64" | "double" => 8,
+        "f32" | "float" => 4,
+        x => return err(format!("float must be f32 or f64, not {x:?}")),
+    };
+    let off = v.get("offset").and_then(Json::as_u64).unwrap_or(0) as usize;
+    let need = nv.checked_mul(3 * fsize).and_then(|a| nt.checked_mul(12).and_then(|b| a.checked_add(b))).ok_or_else(|| Error("mesh too large".into()))?;
+    if off.checked_add(need).is_none_or(|end| end > bin.len()) {
+        return err(format!("binary input has {} bytes, mesh needs {need} from offset {off} ({nv} vertices as {}, {nt} triangles as u32)", bin.len(), if fsize == 8 { "f64" } else { "f32" }));
+    }
+    let b = &bin[off..off + need];
+    let (pb, ib) = b.split_at(nv * 3 * fsize);
+    let positions: Vec<f64> = if fsize == 8 {
+        pb.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+    } else {
+        pb.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect()
+    };
+    let indices: Vec<u32> = ib.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    Ok((positions, indices, need))
+}
+
+/// A writer driven by JSON operations, with name lookups for storeys,
+/// materials and types.
+pub struct Session<W: Write> {
+    w: Option<Writer<W>>,
+    storeys: HashMap<String, Id>,
+    materials: HashMap<String, Id>,
+    types: HashMap<String, Id>,
+    summary: Option<Summary>,
+}
+
+impl<W: Write> Session<W> {
+    pub fn new(out: W, opts: Options) -> Result<Session<W>> {
+        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), summary: None })
+    }
+
+    pub fn writer(&mut self) -> Result<&mut Writer<W>> {
+        self.w.as_mut().ok_or_else(|| Error("the writer is finished".into()))
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.w.is_none()
+    }
+
+    /// Finish once; later calls return the same summary.
+    pub fn finish(&mut self) -> Result<Summary> {
+        if let Some(w) = self.w.take() {
+            self.summary = Some(w.finish()?);
+        }
+        Ok(self.summary.clone().unwrap_or_default())
+    }
+
+    fn lookup(&self, v: Option<&Json>, map: &HashMap<String, Id>, what: &str) -> Result<Option<Id>> {
+        match v {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::Number(n)) => n.as_u64().map(Some).ok_or_else(|| Error(format!("{what} id must be a positive integer"))),
+            Some(Json::String(name)) => map.get(name).copied().map(Some).ok_or_else(|| Error(format!("unknown {what} {name:?}"))),
+            Some(x) => err(format!("{what} must be an id or a name, not {x}")),
+        }
+    }
+
+    fn target(&mut self, v: Option<&Json>) -> Result<Id> {
+        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        match v.and_then(Json::as_str) {
+            Some("project") => return Ok(w.project),
+            Some("site") => return Ok(w.site),
+            Some("building") => return Ok(w.building),
+            _ => {}
+        }
+        self.lookup(v, &self.storeys, "element or storey")?.ok_or_else(|| Error("pset needs \"element\"".into()))
+    }
+
+    /// Geometry items from `mesh`, `meshes` and `extrusions` fields.
+    fn items(&mut self, req: &Json, bin: &[u8]) -> Result<Vec<Id>> {
+        let mut items: Vec<Id> = match req.get("items") {
+            None | Some(Json::Null) => vec![],
+            Some(Json::Array(a)) => a.iter().map(|x| x.as_u64().ok_or_else(|| Error("items must be ids".into()))).collect::<Result<_>>()?,
+            Some(_) => return err("items must be an array of ids"),
+        };
+        let mut meshes: Vec<&Json> = vec![];
+        if let Some(m) = req.get("mesh").filter(|m| !m.is_null()) {
+            meshes.push(m);
+        }
+        if let Some(a) = req.get("meshes").and_then(Json::as_array) {
+            meshes.extend(a.iter());
+        }
+        let mut cursor = 0usize;
+        for m in meshes {
+            // consecutive binary meshes follow each other unless an offset is given
+            let mut m2 = m.clone();
+            if m.get("positions").is_none() && m.get("offset").is_none() {
+                m2["offset"] = json!(cursor);
+            }
+            let (p, i, used) = mesh_arrays(&m2, bin)?;
+            cursor = m2.get("offset").and_then(Json::as_u64).unwrap_or(0) as usize + used;
+            let c = color(m.get("color").unwrap_or(&Json::Null))?;
+            items.push(self.writer()?.add_mesh(&Mesh { positions: &p, indices: &i, color: c })?);
+        }
+        let mut ex: Vec<&Json> = vec![];
+        if let Some(x) = req.get("extrusion").filter(|x| !x.is_null()) {
+            ex.push(x);
+        }
+        if let Some(a) = req.get("extrusions").and_then(Json::as_array) {
+            ex.extend(a.iter());
+        }
+        for x in ex {
+            let x = extrusion(x)?;
+            items.push(self.writer()?.add_extrusion(&x)?);
+        }
+        Ok(items)
+    }
+
+    /// Run one operation.
+    pub fn call(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+        match op {
+            "status" => Ok(json!({"finished": self.is_finished(), "entities": self.w.as_ref().map(|w| w.entities())})),
+            "finish" => {
+                let s = self.finish()?;
+                Ok(summary_json(&s))
+            }
+            "storey" => {
+                let name = owned(req, "name").unwrap_or_else(|| format!("Level {}", self.storeys.len() + 1));
+                if let Some(&id) = self.storeys.get(&name) {
+                    return Ok(json!({"id": id, "existing": true}));
+                }
+                let d = StoreyDef {
+                    name: name.clone(),
+                    elevation: f(req, "elevation")?.unwrap_or(0.0),
+                    long_name: owned(req, "long_name"),
+                    guid: owned(req, "guid"),
+                    key: owned(req, "key"),
+                    psets: psets(req.get("psets"))?,
+                };
+                let id = self.writer()?.add_storey(&d)?;
+                self.storeys.insert(name, id);
+                Ok(json!({"id": id}))
+            }
+            "material" => {
+                let name = owned(req, "name").ok_or_else(|| Error("material needs a name".into()))?;
+                if let Some(&id) = self.materials.get(&name) {
+                    return Ok(json!({"id": id, "existing": true}));
+                }
+                let c = color(req.get("color").unwrap_or(&Json::Null))?;
+                let id = self.writer()?.add_material(&name, c, s(req, "category"))?;
+                self.materials.insert(name, id);
+                Ok(json!({"id": id}))
+            }
+            "type" => {
+                let class = owned(req, "class").ok_or_else(|| Error("type needs a class".into()))?;
+                let material = self.lookup(req.get("material"), &self.materials, "material")?;
+                let d = TypeDef {
+                    class,
+                    name: owned(req, "name"),
+                    description: owned(req, "description"),
+                    element_type: owned(req, "element_type"),
+                    predefined_type: owned(req, "predefined_type"),
+                    tag: owned(req, "tag"),
+                    guid: owned(req, "guid"),
+                    key: owned(req, "key"),
+                    material,
+                    psets: psets(req.get("psets"))?,
+                };
+                let id = self.writer()?.add_type(&d)?;
+                if let Some(n) = &d.name {
+                    self.types.insert(n.clone(), id);
+                }
+                Ok(json!({"id": id}))
+            }
+            "mesh" => {
+                let (p, i, _) = mesh_arrays(req, bin)?;
+                let c = color(req.get("color").unwrap_or(&Json::Null))?;
+                let id = self.writer()?.add_mesh(&Mesh { positions: &p, indices: &i, color: c })?;
+                Ok(json!({"item": id}))
+            }
+            "extrusion" => {
+                let x = extrusion(req)?;
+                Ok(json!({"item": self.writer()?.add_extrusion(&x)?}))
+            }
+            "element" => {
+                let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
+                let type_id = self.lookup(req.get("type"), &self.types, "type")?;
+                let material = self.lookup(req.get("material"), &self.materials, "material")?;
+                let items = self.items(req, bin)?;
+                let d = ElementDef {
+                    class: owned(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
+                    name: owned(req, "name"),
+                    description: owned(req, "description"),
+                    object_type: owned(req, "object_type"),
+                    tag: owned(req, "tag"),
+                    predefined_type: owned(req, "predefined_type"),
+                    long_name: owned(req, "long_name"),
+                    guid: owned(req, "guid"),
+                    key: owned(req, "key"),
+                    storey,
+                    placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
+                    items,
+                    type_id,
+                    material,
+                    color: color(req.get("color").unwrap_or(&Json::Null))?,
+                    overall_height: f(req, "overall_height")?,
+                    overall_width: f(req, "overall_width")?,
+                    psets: psets(req.get("psets"))?,
+                    quantities: quantity_sets(req.get("quantities"))?,
+                };
+                let w = self.writer()?;
+                let id = w.add_element(&d)?;
+                Ok(json!({"id": id, "guid": w.last_guid()}))
+            }
+            "pset" => {
+                let t = self.target(req.get("element"))?;
+                let name = owned(req, "name").ok_or_else(|| Error("pset needs a name".into()))?;
+                let id = if let Some(q) = req.get("quantities") {
+                    let q = QuantitySet { name, quantities: quantities(q)? };
+                    self.writer()?.add_quantities(t, &q)?
+                } else {
+                    let p = PropertySet { name, properties: properties(req.get("properties").unwrap_or(&Json::Object(Map::new())))? };
+                    self.writer()?.add_pset(t, &p)?
+                };
+                Ok(json!({"id": id}))
+            }
+            _ => err(format!("unknown writer operation {op:?}")),
+        }
+    }
+}
+
+pub fn summary_json(s: &Summary) -> Json {
+    json!({
+        "entities": s.entities, "elements": s.elements, "spaces": s.spaces, "storeys": s.storeys,
+        "types": s.types, "materials": s.materials, "items": s.items, "triangles": s.triangles,
+        "psets": s.psets, "warnings": s.warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_ops() {
+        let mut buf = Vec::new();
+        {
+            let o = options(&json!({"schema":"IFC4","units":"mm","project":"P","seed":"s","timestamp":0})).unwrap();
+            assert_eq!(o.length_unit, LengthUnit::Millimetre);
+            let mut s = Session::new(&mut buf, o).unwrap();
+            let l = s.call("storey", &json!({"name":"L1","elevation":0}), &[]).unwrap()["id"].as_u64().unwrap();
+            assert_eq!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap()["id"], l);
+            s.call("material", &json!({"name":"Brick","color":"#C04020"}), &[]).unwrap();
+            s.call("type", &json!({"class":"IfcWall","name":"WT","material":"Brick","psets":{"Pset_WallCommon":{"LoadBearing":false}}}), &[]).unwrap();
+            // binary mesh: 3 vertices f32 + 1 triangle
+            let mut bin = vec![];
+            for v in [0f32, 0., 0., 1000., 0., 0., 0., 1000., 0.] {
+                bin.extend_from_slice(&v.to_le_bytes());
+            }
+            for i in [0u32, 1, 2] {
+                bin.extend_from_slice(&i.to_le_bytes());
+            }
+            let r = s
+                .call(
+                    "element",
+                    &json!({"class":"IfcWall","name":"W","storey":"L1","type":"WT","material":"Brick","key":"x",
+                            "mesh":{"vertices":3,"triangles":1,"float":"f32"},
+                            "extrusions":[{"profile":{"type":"circle","radius":50},"depth":100}],
+                            "psets":{"Custom":{"Note":"hi","N":3,"R":1.5,"L":{"type":"IfcLengthMeasure","value":2}}},
+                            "quantities":{"Qto":{"Length":4000,"NetArea":{"type":"area","value":2}}}}),
+                    &bin,
+                )
+                .unwrap();
+            assert_eq!(r["guid"], guid::from_key("x"));
+            let id = r["id"].as_u64().unwrap();
+            assert!(s.call("element", &json!({"mesh":{"vertices":3,"triangles":1}}), &bin).is_err(), "f64 needs more bytes");
+            assert!(s.call("element", &json!({"storey":"nope"}), &[]).is_err());
+            assert!(s.call("pset", &json!({"element": id, "name":"Later","properties":{"A":true}}), &[]).unwrap()["id"].is_u64());
+            assert!(s.call("pset", &json!({"element": "building", "name":"B","quantities":{"Height":3}}), &[]).is_ok());
+            assert!(s.call("pset", &json!({"element": 999999, "name":"x","properties":{"A":1}}), &[]).is_err());
+            let sum = s.call("finish", &json!({}), &[]).unwrap();
+            assert_eq!(sum["elements"], 1);
+            assert_eq!(sum["items"], 2);
+            assert!(s.call("storey", &json!({}), &[]).is_err());
+            assert_eq!(s.call("finish", &json!({}), &[]).unwrap(), sum);
+        }
+        let t = String::from_utf8(buf).unwrap();
+        assert!(t.contains("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)"));
+        assert!(t.contains("IFCCOLOURRGB($,0.7529411764705882,0.25098039215686274,0.12549019607843137)"));
+        assert!(t.contains("IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.F.),$)"));
+        assert!(t.contains("IFCLENGTHMEASURE(2.)"));
+        assert!(t.contains("IFCQUANTITYAREA('NetArea',$,$,2.,$)"));
+        assert!(t.contains("'Body','Tessellation'") || t.contains("'Body','SolidModel'") || t.contains("'Body','Tessellation'"));
+    }
+
+    #[test]
+    fn parsing_helpers() {
+        assert_eq!(color(&json!([1, 0, 0])).unwrap(), Some([1.0, 0.0, 0.0, 1.0]));
+        assert!(color(&json!("red")).is_err());
+        let p = placement(&json!({"origin":[1,2,3]})).unwrap();
+        assert_eq!(p.origin, [1.0, 2.0, 3.0]);
+        assert!(placement(&json!([2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])).is_err());
+        assert_eq!(prop_value(&json!(null)).unwrap(), None);
+        assert_eq!(prop_value(&json!(["a", 1])).unwrap(), Some(PropValue::Label("a, 1".into())));
+        assert!(extrusion(&json!({"profile":{"type":"hexagon"},"depth":1})).is_err());
+        let e = extrusion(&json!({"profile":{"type":"polygon","points":[[0,0],[1,0],[0,1]],"holes":[]},"depth":2})).unwrap();
+        assert_eq!(e.depth, 2.0);
+        assert!(options(&json!({"schema":"IFC5"})).is_err());
+    }
+}

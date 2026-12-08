@@ -1,0 +1,28 @@
+// Entry point for verify_in_revit.py (not compiled into the add-in).
+namespace IfcNext.Verify
+{
+    using IfcNext.Exporters;
+    using IfcNext.Revit;
+
+    public static class Entry
+    {
+        public static object Main(Document doc, string outDir, int perCategory = 4)
+        {
+            var ids = new List<ElementId>();
+            foreach (var bic in new[] { BuiltInCategory.OST_Walls, BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows, BuiltInCategory.OST_Floors })
+                ids.AddRange(new FilteredElementCollector(doc).OfCategory(bic).WhereElementIsNotElementType().ToElementIds().Take(perCategory));
+            var s = new ExportSettings { Only = ids };
+            var opts = RevitIfcExport.WriterOptions(doc, s, doc.Application.VersionNumber);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            ExportReport rep;
+            int ops;
+            using (var rec = new OpsRecorder(Path.Combine(outDir, "revit_ops.ndjson"), opts))
+            {
+                rep = RevitIfcExport.Export(doc, rec, s);
+                rec.Call("finish", null);
+                ops = rec.Count;
+            }
+            return new { selected = ids.Count, report = rep.ToString(), errors = rep.Errors, ops, ms = sw.ElapsedMilliseconds };
+        }
+    }
+}

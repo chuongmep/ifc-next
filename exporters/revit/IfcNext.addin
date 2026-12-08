@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ifcnext IFC exporter</Name>
+    <Assembly>IfcNext.Revit.dll</Assembly>
+    <AddInId>6f1d8f8e-2f0c-4a77-9f63-1b1f0f4ce0a1</AddInId>
+    <FullClassName>IfcNext.Revit.App</FullClassName>
+    <VendorId>IFCNEXT</VendorId>
+    <VendorDescription>ifcnext open-source IFC toolkit</VendorDescription>
+  </AddIn>
+</RevitAddIns>

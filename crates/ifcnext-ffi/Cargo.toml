@@ -13,3 +13,4 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 ifcnext = { path = "../ifcnext" }
 serde_json = "1"
+ifcnext-write = { path = "../ifcnext-write", features = ["json"] }

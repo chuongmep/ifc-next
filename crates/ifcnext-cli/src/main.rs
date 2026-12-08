@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod write;
+
 #[derive(Parser)]
 #[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files")]
 struct Cli {
@@ -147,6 +149,34 @@ enum Cmd {
         /// Print per-product warnings
         #[arg(short, long)]
         verbose: bool,
+    },
+    /// Write IFC from glTF / GLB / OBJ geometry plus a JSON metadata sidecar.
+    ///
+    /// Each glTF node with a mesh (each OBJ object or group) becomes one
+    /// element. The sidecar sets schema, units, project, storeys, materials,
+    /// types, and maps object names (`match` globs) to classes, property sets
+    /// and quantities; see docs/ABI.md (Writer) for the element fields.
+    Write {
+        input: PathBuf,
+        output: PathBuf,
+        /// JSON metadata sidecar
+        #[arg(short, long)]
+        meta: Option<PathBuf>,
+        /// IFC4 (default) or IFC2X3 (overrides the sidecar)
+        #[arg(long)]
+        schema: Option<String>,
+        /// IFC length unit: m, cm, mm, ft, in (overrides the sidecar)
+        #[arg(long)]
+        units: Option<String>,
+        /// Unit of the input coordinates (default m; glTF is always metres)
+        #[arg(long)]
+        input_units: Option<String>,
+        /// Up axis of the input: y (glTF convention, default) or z
+        #[arg(long)]
+        up: Option<String>,
+        /// Class for objects no rule matches (default IfcBuildingElementProxy)
+        #[arg(long)]
+        class: Option<String>,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -813,6 +843,7 @@ fn main() -> ExitCode {
         Cmd::Convert { input, output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose } => {
             convert(&cx, &input, &output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose)
         }
+        Cmd::Write { input, output, meta, schema, units, input_units, up, class } => write::run(cx.fmt, &input, &output, meta.as_deref(), schema, units, input_units, up, class),
         Cmd::Describe => describe(),
     }));
     let r = r.unwrap_or_else(|p| {

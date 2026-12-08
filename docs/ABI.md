@@ -63,3 +63,76 @@ use either the CLI or a binding with identical data shapes.
 | Writer ops | `crates/ifcnext-ffi/src/ops/write.rs` |
 | Bindings | `bindings/<language>/` |
 | Host exporters | `exporters/<host>/` |
+
+## Writer
+
+A writer object streams an IFC4 (default) or IFC2X3 file to disk: every
+operation writes its entities immediately, so memory stays bounded no matter
+how large the export is (the writer keeps 8 bytes per element for the
+relationships written by `finish`). Implementation: `crates/ifcnext-write`
+(also usable directly from Rust); ops: `crates/ifcnext-ffi/src/ops/write.rs`.
+Host exporters in any language use it through these operations
+(`exporters/<host>/`); `ifcnext write` (docs/CLI.md) drives the same
+operations from glTF / OBJ files. This section supersedes the "planned"
+writer rows in the table above.
+
+```
+h = ifcnext_new({"op":"writer.new","path":"out.ifc","schema":"IFC4","units":"mm","project":"P"})
+ifcnext_call(h, {"op":"storey","name":"Level 1","elevation":0})                  → {"id":28}
+ifcnext_call(h, {"op":"material","name":"Concrete","color":[0.6,0.6,0.6]})        → {"id":33}
+ifcnext_call(h, {"op":"mesh","vertices":8,"triangles":12}, <binary>)              → {"item":40}
+ifcnext_call(h, {"op":"element","class":"IfcWall","name":"W1","storey":"Level 1",
+                 "items":[40],"material":"Concrete","psets":{"Pset_WallCommon":{"IsExternal":true}}})
+                                                                                   → {"id":45,"guid":"..."}
+ifcnext_call(h, {"op":"finish"})                                                   → summary
+ifcnext_close(h)   // also finishes the file if `finish` was not called
+```
+
+| Operation | Kind | Request | Reply |
+|---|---|---|---|
+| `writer.new` | new | `path`, `schema`? (`IFC4`, `IFC2X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
+| `storey` | call | `name`, `elevation`?, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}`; the same name returns the existing storey |
+| `material` | call | `name`, `color`?, `category`? | `{"id"}`; the same name returns the existing material |
+| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
+| `mesh` | call | binary: `vertices`, `triangles`, `float`? (`f64` default, `f32`), `offset`?; or JSON `positions`, `indices`; `color`? | `{"item"}` |
+| `extrusion` | call | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
+| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `psets`?, `quantities`? | `{"id","guid"}` |
+| `pset` | call | `element` (id, storey name, `"project"`, `"site"`, `"building"`), `name`, and `properties` or `quantities` | `{"id"}` (`null` when empty) |
+| `status` | call | | `{"finished","entities"}` |
+| `finish` | call | | `{"entities","elements","spaces","storeys","types","materials","items","triangles","psets","warnings"}`; later operations fail |
+
+Values and conventions:
+
+- **Units.** Coordinates and lengths are in `units`; areas m², volumes m³, weights kg.
+- **References.** `storey`, `material` and `type` take the returned id or the name.
+  `items` are ids from `mesh` / `extrusion`; one item may be shared by several elements.
+- **Binary meshes.** Little-endian; `vertices`×3 floats followed by `triangles`×3 `u32`
+  (0-based) starting at byte `offset`. In `element`, `mesh` (one) or `meshes` (several)
+  read the input buffer back to back unless each gives its own `offset`. Degenerate
+  triangles are dropped; unused vertices are removed. IFC4 writes
+  `IfcTriangulatedFaceSet` (`Closed` computed from the edges); IFC2X3 writes
+  `IfcFacetedBrep` for closed meshes and `IfcShellBasedSurfaceModel` otherwise.
+- **Placement.** `{"origin":[x,y,z],"x_axis":[..],"z_axis":[..]}` or a rigid 16-number
+  column-major matrix (`{"matrix":[..]}` or the bare array). Geometry is in the
+  placement's coordinates; the identity (default) means world coordinates. Scale and
+  mirroring must be baked into meshes. Elements are placed relative to their storey.
+- **Profiles.** `{"type":"rectangle","x","y"}` and `{"type":"circle","radius"}` are
+  centred on the `position` origin; `{"type":"polygon","points":[[x,y],..],"holes"?:[..]}`.
+  `direction` defaults to +Z of `position`.
+- **Colours.** `[r,g,b]` / `[r,g,b,a]` in 0..1 or `"#RRGGBB"` / `"#RRGGBBAA"`. Item colour
+  wins, then the element `color`, then the colour of its `material`.
+- **GlobalIds.** `guid` (22-char IFC form or a UUID) is used as is; `key` (any stable host
+  id, e.g. a Revit UniqueId) gives the same GlobalId on every export; otherwise random.
+- **Classes.** Wall, curtain wall, slab, beam, column, member, plate, covering, railing,
+  roof, stair, stair flight, ramp, ramp flight, footing, pile, building element proxy, door,
+  window, furniture, furnishing element, flow / sanitary / air terminal, light fixture,
+  discrete accessory, transport element, chimney, shading device, and `IfcSpace`.
+  Attribute lists follow the chosen schema (e.g. `IfcFurniture` becomes
+  `IfcFurnishingElement` in IFC2X3, door/window types become styles). Other classes are
+  written as `IfcBuildingElementProxy` with the class name in `ObjectType`, and a warning.
+- **Properties.** `{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"}}`: strings →
+  `IfcLabel` (`IfcText` over 255 chars), booleans → `IfcBoolean`, integers → `IfcInteger`,
+  other numbers → `IfcReal`, `{"type":"IfcLengthMeasure","value":2.5}` for explicit types;
+  `null` is skipped. Quantities: `{"Qto_WallBaseQuantities":{"Length":4000,
+  "NetVolume":{"type":"volume","value":2.4}}}` (type from the name when omitted:
+  `*Area*`, `*Volume*`, `*Count*`, `*Weight*`, else length).

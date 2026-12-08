@@ -1,0 +1,191 @@
+//! `ifcnext write`: glTF / GLB / OBJ + sidecar → IFC, checked by reading the
+//! result back with the same binary (validate, elements, convert).
+
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn data(name: &str) -> String {
+    format!("{}/../ifcnext/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().expect("run ifcnext")
+}
+
+fn ok(args: &[&str]) -> String {
+    let o = run(args);
+    assert!(o.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ifcnext-cli-write-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d.join(name)
+}
+
+fn p(b: &Path) -> &str {
+    b.to_str().unwrap()
+}
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            s.push(if k <= c.len() { T[(n >> (18 - 6 * k)) as usize & 63] as char } else { '=' });
+        }
+    }
+    s
+}
+
+fn records(out: &str) -> Vec<Value> {
+    out.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+/// A hand-made glTF (data URI, TRS nodes, a shared mesh, a scaled parent).
+fn gltf() -> String {
+    let pos: [f32; 24] = [0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0., 0., 0., 1., 1., 0., 1., 1., 1., 1., 0., 1., 1.];
+    // glTF is Y-up: these indices make an outward-facing unit cube either way
+    let idx: [u16; 36] = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+    let mut bin = vec![];
+    pos.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+    idx.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+    json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1, 2]}],
+        "nodes": [
+            {"name": "Wall A", "mesh": 0, "translation": [10, 0, 0], "extras": {"Mark": "W-01", "ifc": {"tag": "T1"}}},
+            {"name": "Door 1", "mesh": 0, "translation": [0, 3, 0], "rotation": [0, std::f64::consts::FRAC_1_SQRT_2, 0, std::f64::consts::FRAC_1_SQRT_2]},
+            {"name": "Group", "scale": [2, 2, 2], "children": [3]},
+            {"name": "Scaled box", "mesh": 0}
+        ],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+        "materials": [{"name": "Brick", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.3, 0.2, 1.0]}}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"}
+        ],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 96}, {"buffer": 0, "byteOffset": 96, "byteLength": 72}],
+        "buffers": [{"byteLength": bin.len(), "uri": format!("data:application/octet-stream;base64,{}", b64(&bin))}]
+    })
+    .to_string()
+}
+
+#[test]
+fn gltf_with_sidecar() {
+    let src = tmp("scene.gltf");
+    std::fs::write(&src, gltf()).unwrap();
+    let meta = tmp("scene.json");
+    std::fs::write(
+        &meta,
+        json!({
+            "schema": "IFC4", "units": "mm", "project": "Sidecar test", "seed": "cli",
+            "storeys": [{"name": "Ground", "elevation": 0}, {"name": "First", "elevation": 3000}],
+            "types": [{"class": "IfcWall", "name": "Brick wall", "psets": {"Pset_WallCommon": {"LoadBearing": true}}}],
+            "elements": [
+                {"match": "Wall*", "class": "IfcWall", "type": "Brick wall", "psets": {"Pset_WallCommon": {"IsExternal": true}},
+                 "quantities": {"Qto_WallBaseQuantities": {"Length": 1000}}},
+                {"match": "Door*", "class": "IfcDoor", "storey": "First"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out = tmp("scene.ifc");
+    let s = ok(&["--format", "json", "write", p(&src), p(&out), "--meta", p(&meta)]);
+    let v: Value = serde_json::from_str(&s).unwrap();
+    assert_eq!(v["elements"], 3, "{v}");
+    assert_eq!(v["storeys"], 2);
+    assert_eq!(v["items"], 2, "the shared mesh is written once for the two rigid nodes: {v}");
+    assert!(ok(&["validate", p(&out)]).contains("0 problem(s)"));
+
+    let els = records(&ok(&["-f", "ndjson", "elements", p(&out), "-t", "IfcWall,IfcDoor,IfcBuildingElementProxy", "-s", "type,name,storey,tag,material,type_name,Pset_WallCommon.IsExternal,Pset_WallCommon.LoadBearing,Extras.Mark"]));
+    let get = |n: &str| els.iter().find(|r| r["name"] == n).unwrap_or_else(|| panic!("{n} in {els:?}")).clone();
+    let wall = get("Wall A");
+    assert_eq!(wall["type"], "IFCWALL");
+    assert_eq!(wall["storey"], "Ground");
+    assert_eq!(wall["tag"], "T1");
+    assert_eq!(wall["material"], "Brick");
+    assert_eq!(wall["type_name"], "Brick wall");
+    assert_eq!(wall["Pset_WallCommon.IsExternal"], true);
+    assert_eq!(wall["Pset_WallCommon.LoadBearing"], true);
+    assert_eq!(wall["Extras.Mark"], "W-01");
+    assert_eq!(get("Door 1")["type"], "IFCDOOR");
+    assert_eq!(get("Door 1")["storey"], "First");
+    assert_eq!(get("Scaled box")["type"], "IFCBUILDINGELEMENTPROXY");
+
+    // geometry: glTF Y-up metres → IFC Z-up millimetres
+    let obj = tmp("scene_back.obj");
+    let err = String::from_utf8_lossy(&run(&["convert", p(&out), p(&obj)]).stderr).into_owned();
+    assert!(err.contains("3 products") && err.contains("0 failed"), "{err}");
+    let text = std::fs::read_to_string(&obj).unwrap();
+    let verts: Vec<[f64; 3]> = text.lines().filter(|l| l.starts_with("v ")).map(|l| {
+        let v: Vec<f64> = l[2..].split_whitespace().map(|x| x.parse().unwrap()).collect();
+        [v[0], v[1], v[2]]
+    }).collect();
+    // OBJ output is in metres, Z-up: the wall cube spans x 10..11, y -1..0, z 0..1;
+    // the 2x scaled box reaches 2 m; the door is lifted to z 3..4
+    let has = |f: &dyn Fn(&[f64; 3]) -> bool| verts.iter().any(f);
+    assert!(has(&|v| (v[0] - 11.0).abs() < 1e-4 && (v[1] + 1.0).abs() < 1e-4 && (v[2] - 1.0).abs() < 1e-4), "wall corner");
+    assert!(has(&|v| (v[0] - 2.0).abs() < 1e-4 && (v[1] + 2.0).abs() < 1e-4 && (v[2] - 2.0).abs() < 1e-4), "scaled box corner");
+    assert!(has(&|v| (v[2] - 4.0).abs() < 1e-4), "door top");
+    assert!(verts.iter().all(|v| v[2] > -1e-4), "Z-up: nothing below ground");
+}
+
+#[test]
+fn glb_round_trip_keeps_classes_names_and_guids() {
+    let glb = tmp("geom.glb");
+    let o = run(&["convert", &data("wall_opening.ifc"), p(&glb)]);
+    assert!(o.status.success());
+    let out = tmp("geom_rt.ifc");
+    let s = ok(&["write", p(&glb), p(&out), "--schema", "IFC2X3"]);
+    assert!(s.contains("2 elements"), "{s}");
+    assert!(ok(&["validate", p(&out)]).contains("0 problem(s)"));
+    let els = records(&ok(&["-f", "ndjson", "elements", p(&out), "-t", "IfcWall,IfcSlab", "-s", "type,guid,name"]));
+    assert_eq!(els.len(), 2, "{els:?}");
+    assert!(els.iter().any(|r| r["type"] == "IFCWALL" && r["guid"] == "0aS3BCk291UvhgP2a6eflL" && r["name"] == "Wall 'A'"), "{els:?}");
+    assert!(els.iter().any(|r| r["type"] == "IFCSLAB" && r["guid"] == "0dS3BCk291UvhgP2a6eflL"), "{els:?}");
+    assert!(std::fs::read_to_string(&out).unwrap().contains("FILE_SCHEMA(('IFC2X3'))"));
+    let err = String::from_utf8_lossy(&run(&["convert", p(&out), p(&tmp("again.glb"))]).stderr).into_owned();
+    assert!(err.contains("2 products") && err.contains("0 failed"), "{err}");
+}
+
+#[test]
+fn obj_input() {
+    let obj = tmp("two.obj");
+    std::fs::write(tmp("two.mtl"), "newmtl red\nKd 1 0 0\nd 0.5\n").unwrap();
+    std::fs::write(
+        &obj,
+        "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\no Floor\nusemtl red\nf 1 2 3 4\no Roof\nv 0 0 3\nv 1 0 3\nv 1 1 3\nf -3 -2 -1\n",
+    )
+    .unwrap();
+    let out = tmp("two.ifc");
+    let s = ok(&["write", p(&obj), p(&out), "--up", "z", "--class", "IfcSlab"]);
+    assert!(s.contains("2 elements"), "{s}");
+    assert!(ok(&["validate", p(&out)]).contains("0 problem(s)"));
+    let els = records(&ok(&["-f", "ndjson", "elements", p(&out), "-t", "IfcSlab", "-s", "name,material"]));
+    assert_eq!(els.len(), 2);
+    assert!(els.iter().any(|r| r["name"] == "Floor" && r["material"] == "red"));
+    assert!(std::fs::read_to_string(&out).unwrap().contains("IFCSURFACESTYLERENDERING(#") );
+}
+
+#[test]
+fn write_errors() {
+    assert_eq!(run(&["write", "x.dae", p(&tmp("x.ifc"))]).status.code(), Some(2));
+    assert_eq!(run(&["write", "missing.glb", p(&tmp("x.ifc"))]).status.code(), Some(2));
+    let bad = tmp("bad.obj");
+    std::fs::write(&bad, "v 0 0 0\nf 1 2 3\n").unwrap();
+    let o = run(&["-f", "json", "write", p(&bad), p(&tmp("bad.ifc"))]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("out of range"));
+    let side = tmp("bad.json");
+    std::fs::write(&side, r#"{"schema":"IFC9"}"#).unwrap();
+    std::fs::write(tmp("ok.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let o = run(&["write", p(&tmp("ok.obj")), p(&tmp("ok.ifc")), "--meta", p(&side)]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unsupported schema"));
+}

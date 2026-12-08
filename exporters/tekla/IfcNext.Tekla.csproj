@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tekla Structures application (exe): start it while a model is open.
+    Build:  dotnet build -c Release -p:TeklaVersion=2024.0.0
+    Needs the Tekla Open API NuGet package matching your Tekla version, and
+    ifcnext.dll (release build of crates/ifcnext-ffi) next to the exe.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <TeklaVersion Condition="'$(TeklaVersion)' == ''">2024.0.0</TeklaVersion>
+    <AssemblyName>IfcNext.Tekla</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\common\IfcNext.cs" Link="IfcNext.cs" />
+    <Compile Remove="TriangulatorTest\**" />
+    <PackageReference Include="Tekla.Structures.Model" Version="$(TeklaVersion)" />
+    <PackageReference Include="System.ValueTuple" Version="4.5.0" />
+  </ItemGroup>
+</Project>

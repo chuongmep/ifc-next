@@ -150,12 +150,22 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "ifcnext",
+ "ifcnext-write",
  "rayon",
  "serde_json",
 ]
 
 [[package]]
 name = "ifcnext-ffi"
+version = "0.1.0"
+dependencies = [
+ "ifcnext",
+ "ifcnext-write",
+ "serde_json",
+]
+
+[[package]]
+name = "ifcnext-write"
 version = "0.1.0"
 dependencies = [
  "ifcnext",
