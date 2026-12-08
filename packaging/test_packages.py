@@ -50,7 +50,7 @@ def sh(cmd, cwd: Path, extra_env: dict | None = None) -> tuple[int, str]:
     e = env()
     e.update(extra_env or {})
     r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=e, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       shell=WIN and Path(str(cmd[0])).suffix == "" and str(cmd[0]) in ("npm", "gem", "composer"))
+                       shell=WIN and Path(str(cmd[0])).suffix == "" and str(cmd[0]) in ("npm", "gem", "composer", "kotlinc"))
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 

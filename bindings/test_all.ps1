@@ -26,6 +26,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows runners can put MSYS/Git `usr/bin` (coreutils `link.exe`) ahead of MSVC on PATH
+# (e.g. Ruby's msys64); rustc would then call the wrong linker. Move those entries last.
+if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+    $parts = $env:PATH -split ';' | Where-Object { $_ }
+    $usrBin = '[\\/]usr[\\/]bin[\\/]?$'
+    $msys = @($parts | Where-Object { $_ -match $usrBin })
+    $env:PATH = ((@($parts | Where-Object { $_ -notmatch $usrBin }) + $msys) -join ';')
+}
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
 # Paths below are written with '\'; on Linux/macOS pwsh, .NET calls and the native
 # commands we build would take '\' literally, so make every joined path native.

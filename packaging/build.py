@@ -90,7 +90,7 @@ Documentation: {REPO_URL} (site/docs/sdk-*.html). License: {LICENSE}.
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
     print("  $", " ".join(map(str, cmd)))
-    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True, shell=os.name == "nt" and cmd[0] in ("npm", "gem"))
+    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True, shell=os.name == "nt" and cmd[0] in ("npm", "gem", "kotlinc"))
 
 
 def tool(name: str) -> bool:
