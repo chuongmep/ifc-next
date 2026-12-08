@@ -40,7 +40,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - name: checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
@@ -89,7 +89,7 @@ jobs:
       TOKEN: ${{ secrets.PYPI_API_TOKEN }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - run: mkdir pypi && mv dist/*.whl pypi/ && pip install twine && twine check --strict pypi/*
       - name: already published?
@@ -119,9 +119,9 @@ jobs:
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "20", registry-url: "https://registry.npmjs.org" }
       - name: already published?
         id: have
@@ -144,9 +144,9 @@ jobs:
     env:
       TOKEN: ${{ secrets.NUGET_API_KEY }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: "8.0.x" }
       - name: publish (an existing version is skipped)
         run: |
@@ -162,7 +162,7 @@ jobs:
       GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - uses: ruby/setup-ruby@v1
         with: { ruby-version: "3.3" }
@@ -184,7 +184,7 @@ jobs:
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
@@ -207,8 +207,8 @@ jobs:
       MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - name: publish (an existing version is skipped)
         run: |

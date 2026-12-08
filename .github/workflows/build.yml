@@ -30,7 +30,7 @@ jobs:
           - { rid: osx-arm64, os: macos-15, target: aarch64-apple-darwin, macos: "11.0" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
@@ -59,7 +59,7 @@ jobs:
           done
           ls -la "$dest"
           ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for ${{ matrix.rid }}"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.rid }}
           path: natives/${{ matrix.rid }}
@@ -69,8 +69,8 @@ jobs:
     needs: natives
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: native-*
           path: natives
@@ -79,13 +79,13 @@ jobs:
           cd natives && for d in native-*; do mv "$d" "${d#native-}"; done
           ls -R .
           test "$(ls | wc -l)" -eq 6 || { echo "::error::expected 6 platforms"; exit 1; }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "20" }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: "8.0.x" }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
       - uses: ./.github/actions/kotlin
         with: { version: "${{ env.KOTLIN_VERSION }}" }
@@ -100,7 +100,7 @@ jobs:
           twine check --strict dist/*.whl
           python packaging/maven_bundle.py --dist dist --out "$RUNNER_TEMP/maven-bundle.zip" --no-sign
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: dist
@@ -115,8 +115,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - uses: ./.github/actions/toolchains
         with:
