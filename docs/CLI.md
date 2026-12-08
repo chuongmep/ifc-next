@@ -1,0 +1,79 @@
+# ifcnext CLI — for people, scripts and AI agents
+
+```
+ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] <command> ...
+```
+
+Run `ifcnext describe` to get this whole interface as JSON: commands, arguments,
+record fields, filter syntax, formats and exit codes. It is generated from the
+argument parser, so it is always in sync with the binary.
+
+## Contract
+
+| | |
+|---|---|
+| Output | `text` for people; `json` (one document), `ndjson` (one record per line, streamed), `csv` (header + rows) |
+| Errors | machine formats print `{"error":{"code":"...","message":"..."}}` on stderr; codes `bad_input`, `io`, `ifc`, `internal` |
+| Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
+| Streaming | `ndjson` / `csv` results are produced in bounded batches, so `| head` stops the work early |
+| Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `info FILE` | header, schema, units, entity and type counts, index status |
+| `validate FILE` | syntax errors, duplicate ids, dangling references |
+| `index FILE` | build and save the index (`FILE.ifcx`) |
+| `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`) |
+| `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
+| `tree FILE` | spatial decomposition |
+| `props FILE` | property sets per object |
+| `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
+| `describe` | machine-readable description of everything above |
+
+## Element records
+
+Every object (IfcRoot with a GlobalId, not a relationship or property definition)
+is a record with these fields:
+
+`id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`,
+`container`, `type_name`, `material`, `props`, and any property or quantity as
+`PsetName.PropName` (case-insensitive fallback).
+
+Only what a query touches is computed: `--count` and `-g type` without filters are
+answered from the index alone; property sets, spatial structure, types and
+materials are indexed only when a field or filter needs them.
+
+### Filters (`-w`, repeatable, all must match)
+
+| Syntax | Meaning |
+|---|---|
+| `FIELD=VALUE` | equal: numbers numerically, text case-insensitively, `*` / `?` wildcards |
+| `FIELD!=VALUE` | not equal |
+| `FIELD~TEXT` | contains (case-insensitive) |
+| `FIELD>N`, `>=`, `<`, `<=` | ordered comparison (numbers, else text) |
+| `FIELD?` / `!FIELD?` | present / absent |
+
+### Examples
+
+```sh
+# how many doors per storey?
+ifcnext -f json elements model.ifc -t IfcDoor -g storey
+
+# external walls with their fire rating, as CSV
+ifcnext -f csv elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s id,guid,name,storey,Pset_WallCommon.FireRating
+
+# total net volume of concrete elements by type
+ifcnext -f json elements model.ifc -w material~concrete -g type --sum Qto_WallBaseQuantities.NetVolume
+
+# doors that lack a fire rating
+ifcnext -f ndjson elements model.ifc -t IfcDoor -w "!Pset_DoorCommon.FireRating?" -s id,name,storey
+
+# index a huge file once, then query it instantly
+ifcnext index huge.ifc
+ifcnext -f json elements huge.ifc -t IfcWall --count
+```
+
+The same operations are available in every language binding through the C ABI
+(`count`, `group`, `elements` stream; see `docs/ABI.md`).

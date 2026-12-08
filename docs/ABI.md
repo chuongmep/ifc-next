@@ -43,6 +43,9 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `info` | call | schema, entity count, bytes, per-type counts |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
+| model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
+| model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
+| model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | planned: schema, units, project/site/building/storey |
 | writer | `writer.*` | call | planned: add products with meshes/extrusions (binary input), psets, materials, `writer.save` |
 

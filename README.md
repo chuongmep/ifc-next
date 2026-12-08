@@ -2,34 +2,39 @@
 
 A from-scratch Rust reimplementation of the core of
 [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell): IFC parsing,
-geometry tessellation and an IfcConvert-style command line. It is about 5.5k
-lines of pure Rust with 3 dependencies (`memchr`, `rayon`, `clap`), and needs
+geometry tessellation and an IfcConvert-style command line. It is pure Rust with a
+handful of dependencies (`memchr`, `rayon`, `memmap2`, `clap`, `serde_json`) and needs
 no OpenCASCADE, CGAL or code generation.
 
 ```
-crates/ifcnext       library: parser, geometry kernel, exporters, metadata
-crates/ifcnext-cli   `ifcnext` binary
+crates/ifcnext       library: parser, geometry kernel, queries, exporters, metadata
+crates/ifcnext-cli   `ifcnext` binary (agent/data oriented, see docs/CLI.md)
+crates/ifcnext-ffi   stable C ABI (9 functions) used by every language binding (docs/ABI.md)
+bench/              scaling benchmarks (bench/RESULTS.md)
 ```
 
 ## Build and test
 
 ```powershell
 cargo build --release          # binary: target/release/ifcnext(.exe)
-cargo test                     # 52 unit + integration + CLI tests
+cargo test --workspace         # unit + integration + CLI + C ABI tests
 ```
 
 ## CLI
 
+Full guide for people, scripts and AI agents: [docs/CLI.md](docs/CLI.md); `ifcnext describe` prints it as JSON.
+
 ```text
-ifcnext info     model.ifc [--top N]           header, schema, units, type histogram, parse speed
-ifcnext validate model.ifc                     syntax errors, duplicate ids, dangling refs (exit 1 if any)
-ifcnext query    model.ifc '#12' IfcWall [--json]
-ifcnext tree     model.ifc [--json]            spatial decomposition (aggregates/nests/containment)
-ifcnext props    model.ifc [--id N]... [-o f]  property sets + quantities (incl. type psets) as JSON
-ifcnext convert  model.ifc out.{glb,obj,stl}
-                 [--include T,..] [--exclude T,..] [--no-openings] [--segments 24]
-                 [--y-up|--z-up] [--center] [-v]
-ifcnext -j 4 ...                               limit worker threads
+ifcnext [-f text|json|ndjson|csv] [--no-index] [-j N] <command>
+  info      model.ifc                      header, schema, units, type histogram, index status
+  validate  model.ifc                      syntax errors, duplicate ids, dangling refs (exit 1 if any)
+  index     model.ifc                      save model.ifc.ifcx: later commands open instantly
+  query     model.ifc '#12' IfcWall 'Ifc*Type'
+  elements  model.ifc -t IfcDoor -w 'Pset_DoorCommon.FireRating?' -s id,name,storey -g storey
+  tree      model.ifc
+  props     model.ifc [--id N]
+  convert   model.ifc out.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings] [--center]
+  describe                                 machine-readable interface description
 ```
 
 Defaults match IfcConvert. `IfcOpeningElement` and `IfcSpace` are excluded,
@@ -44,6 +49,10 @@ Each node is named by its GlobalId and carries `{id, type, name}` extras.
   GlobalId, an ObjectPlacement, and a Representation that points to an
   `IfcProductDefinitionShape`. Any schema in that family works without
   generated code.
+* **Out-of-core.** Files are memory-mapped, never copied into RAM. The index
+  costs about 12 bytes per entity (offset and type packed in one `u64` per id,
+  plus per-type lists) and can be saved next to the file and memory-mapped on
+  the next open. Exports stream in batches. See `bench/RESULTS.md`.
 * **Parallel zero-copy parsing.** The DATA section is split into chunks on
   statement boundaries and indexed with `memchr` in parallel. If a boundary
   ever lands inside a multi-line string, a sequential scan takes over. The
