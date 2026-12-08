@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit IFC files · ifcnext docs</title>
+<meta name="description" content="Change attributes, properties and quantities, delete elements and add new ones to an existing IFC file, without loading it into memory, from any language, the CLI or an AI agent (MCP).">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="edit-ifc" data-updated="2026-12-08">
+<main>
+<h1>Edit IFC files <span class="tag">new</span></h1>
+<p class="lead">Open an existing IFC2X3 or IFC4 file, change attribute values, properties and quantities, delete
+elements, add new walls, slabs or columns to its storeys, and save it, in place or to a new file. The file is never
+loaded into memory: every entity you did not touch is copied byte for byte from the original.</p>
+
+<p>The same operations work everywhere:</p>
+<ul>
+  <li><strong>SDKs</strong>: an <code>Editor</code> object in every language, and a one-call
+    <code>edit(input, output, ops)</code>.</li>
+  <li><strong>CLI</strong>: <code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>.</li>
+  <li><strong>AI agents</strong>: the MCP tool <code>ifc_edit</code> (see <a href="mcp.html">MCP server</a>).</li>
+  <li><strong>HTTP</strong>: <code>POST /v1/edit</code> on <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>, then
+    <code>ifcnext_call</code> (see <a href="c-abi.html">C ABI</a>).</li>
+</ul>
+
+<h2>Operations</h2>
+<p>Elements are named by their <code>#id</code> (a number or <code>"#51"</code>) or by their GlobalId.</p>
+<div class="table-wrap"><table>
+<tr><th>Operation</th><th>Fields</th><th>What it does</th></tr>
+<tr><td><code>set_attribute</code></td><td><code>id</code>, <code>attribute</code> (name or index) and <code>value</code>, or <code>attributes</code> {name: value}</td><td>Sets direct attributes (<code>Name</code>, <code>Description</code>, <code>Tag</code>, <code>PredefinedType</code>, …). Strings, numbers, enums (<code>".SOLID."</code>), references (<code>"#12"</code>) and <code>null</code> (<code>$</code>) are accepted.</td></tr>
+<tr><td><code>set_property</code></td><td><code>element</code>, <code>pset</code>, <code>name</code> and <code>value</code>, or <code>properties</code> {name: value}</td><td>Updates a single value, adds it to the element's set, or creates the set. A set shared with other elements is copied first, so they keep their values. <code>null</code> removes a property, and an empty set is removed.</td></tr>
+<tr><td><code>set_quantity</code></td><td><code>element</code>, <code>qto</code>, <code>name</code> and <code>value</code> (<code>kind</code>: length, area, volume, count, weight, time), or <code>quantities</code></td><td>The same for quantity sets (<code>IfcElementQuantity</code>). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (<code>…Area</code> → area).</td></tr>
+<tr><td><code>delete_element</code> (<code>delete</code>)</td><td><code>id</code> or <code>ids</code></td><td>Deletes elements and what belongs only to them: their openings and the doors and windows filling them, parts they aggregate, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty.</td></tr>
+<tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td>As in <a href="create-ifc.html">Create IFC files</a>, with <code>storey</code> naming an existing storey</td><td>Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused.</td></tr>
+<tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>Reads entities as they are now (with your changes), and counts what has changed.</td></tr>
+<tr><td><code>save</code></td><td><code>path</code>?</td><td>Writes the file. Without a path it replaces the original atomically (a temporary file is written, synced and renamed) and you can keep editing.</td></tr>
+</table></div>
+<p>New entities are numbered after the highest id in the file. A failed operation returns an error and leaves the
+edit as it was before, and nothing is written to disk until you save.</p>
+
+<h2>Renovating the small flat</h2>
+<p>Starting from the flat in <a href="create-ifc.html">Create IFC files</a>, this spec removes the partition (its
+bedroom door goes with it), renames the floor slab, gives the south wall a fire rating, changes a quantity and adds a
+column:</p>
+<pre data-lang="json" data-source="crates/ifcnext-edit/examples/renovate.json"><code>{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "set_attribute", "id": 294, "attributes": {"Name": "Ground floor", "Tag": "SL-01"}},
+    {"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "properties": {"FireRating": "REI60", "AcousticRating": "45 dB"}},
+    {"op": "set_quantity", "element": 294, "qto": "Qto_SlabBaseQuantities", "name": "Width", "value": 250},
+    {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+$ ifcnext validate flat2.ifc
+397 entities checked, 0 problem(s)
+$ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
+IFCWALL	South	REI60
+IFCWALL	East
+IFCWALL	North
+IFCWALL	West
+IFCSLAB	Ground floor
+IFCCOLUMN	Corner post
+IFCCOLUMN	New column
+IFCDOOR	Entrance	</code></pre>
+<p>Leave out <code>-o</code> to change the file in place. An existing output file is replaced only with
+<code>--overwrite</code>, and <code>-</code> reads the operations from stdin.</p>
+
+<h2>From code</h2>
+<p>The <code>Editor</code> keeps the original file mapped and your changes in memory until you save. Each operation is
+a method that takes the same fields as the JSON above (<code>set_properties</code> and <code>set_quantities</code> take a map):</p>
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+    ed.set_attribute(294, "Name", "Ground floor")
+    ed.delete(245)
+    ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+    ed.save()                      # atomically, in place; or ed.save("flat2.ifc")
+
+ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call</code></pre>
+<p>See the SDK pages for the same in the other languages. From C, open an editor with
+<code>{"op":"editor.open","path":"flat.ifc"}</code> and send each operation as JSON to <code>ifcnext_call</code>.</p>
+
+<h2>For AI agents</h2>
+<p><code>ifcnext mcp --root DIR</code> offers <code>ifc_edit</code> (unless <code>--read-only</code>);
+<code>ifcnext serve</code> offers it, and <code>POST /v1/edit</code>, only with <code>--allow-write</code>. It takes
+<code>model</code>, <code>ops</code>, and optionally <code>output</code> and <code>overwrite</code>, and returns the
+result of every operation. A prompt such as <em>"Set the fire rating of every external wall in tower.ifc to REI90"</em>
+lets the agent find the walls with <code>ifc_elements</code> and change them with one <code>ifc_edit</code> call. Paths
+stay inside <code>--root</code>.</p>
+
+<h2>Big files</h2>
+<p>Editing costs the size of your changes, not the size of the file: opening maps the file, the indexes needed (which
+property sets belong to which element, GlobalIds) are built on first use with a parallel scan, and saving streams the
+unchanged byte ranges to the new file.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

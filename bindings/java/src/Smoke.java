@@ -42,6 +42,7 @@ public class Smoke {
         }
         System.out.println("PASS java: 69 entities, elements=" + recs.size());
         writer();
+        editor();
     }
 
     static void writer() throws Exception {
@@ -79,5 +80,44 @@ public class Smoke {
             check(e.code.equals("bad_request") && e.getMessage().contains("ops[0] (wall)"), "create error " + e.getMessage());
         }
         System.out.println("PASS java writer: " + elements + " elements, " + openings + " openings");
+    }
+
+    static void editor() throws Exception {
+        String tmp = System.getProperty("java.io.tmpdir");
+        String src = Path.of(tmp, "ifcnext_smoke_edit_java.ifc").toString();
+        String dst = Path.of(tmp, "ifcnext_smoke_edited_java.ifc").toString();
+        Files.deleteIfExists(Path.of(dst));
+        long wallId, slabId;
+        try (Ifcnext.Writer w = new Ifcnext.Writer(src)) {
+            w.storey("L1", 0);
+            wallId = Ifcnext.jsonLong(w.wall(new double[]{0, 0}, new double[]{5, 0}, 0.2, 3, Map.of(
+                    "name", "W1", "openings", List.of(Map.of("offset", 1, "width", 0.9, "height", 2.1)))), "id");
+            slabId = Ifcnext.jsonLong(w.slab(0.2, new double[]{0, 0, 5, 4}, Map.of("name", "S1")), "id");
+        }
+        try (Ifcnext.Editor e = new Ifcnext.Editor(src)) {
+            check(e.description.contains("\"kind\":\"editor\""), "editor kind " + e.description);
+            e.setProperty(slabId, "Pset_SlabCommon", "IsExternal", true);
+            e.setAttribute(slabId, "Name", "Floor");
+            String del = e.delete(wallId);
+            check(del.contains("\"deleted\""), "delete " + del);
+            e.wall(new double[]{0, 4}, new double[]{5, 4}, 0.2, 3, Map.of("storey", "L1", "name", "W2"));
+            e.save(dst);
+            try {
+                e.save(dst);
+                check(false, "save over an existing file accepted");
+            } catch (IfcException x) {
+                check(x.code.equals("exists"), "save exists " + x.code);
+            }
+        }
+        try (Ifcnext.Model m = Ifcnext.open(dst)) {
+            check(m.count(List.of("IfcDoor", "IfcOpeningElement"), null) == 0, "edited: door gone");
+            check(m.count(List.of("IfcSlab"), List.of("name=Floor", "Pset_SlabCommon.IsExternal=true")) == 1, "edited: slab");
+            check(m.count(List.of("IfcWall"), List.of("name=W2")) == 1, "edited: new wall");
+        }
+        String r = Ifcnext.edit(dst, List.of(Map.of("op", "set_attribute", "id", slabId, "attribute", "Name", "value", "Deck")));
+        check(r.contains("\"saved\""), "edit " + r);
+        Files.deleteIfExists(Path.of(src));
+        Files.deleteIfExists(Path.of(dst));
+        System.out.println("PASS java editor: edit round trip ok");
     }
 }

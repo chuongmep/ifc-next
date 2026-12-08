@@ -16,6 +16,7 @@
       ["large-models", "Large models (100+ GB)"],
       ["geometry", "Geometry & conversion"],
       ["create-ifc", "Create IFC files", "new"],
+      ["edit-ifc", "Edit IFC files", "new"],
       ["agents", "AI agents & automation"],
       ["recipes", "Recipes"],
     ]],

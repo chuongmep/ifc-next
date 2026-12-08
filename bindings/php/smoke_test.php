@@ -6,6 +6,7 @@ require __DIR__ . '/Ifcnext.php';
 use Ifcnext\IfcException;
 use Ifcnext\Model;
 use Ifcnext\Writer;
+use Ifcnext\Editor;
 
 function check(bool $ok, string $what): void
 {
@@ -74,3 +75,42 @@ try {
     check($e->errorCode === 'bad_request' && str_contains($e->detail, 'ops[0] (wall)'), "create error {$e->errorCode}: {$e->detail}");
 }
 echo "PASS php writer: {$summary['elements']} elements, {$summary['openings']} openings\n";
+
+// editor: create -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
+$src = $tmp . DIRECTORY_SEPARATOR . 'ifcnext_smoke_edit_php.ifc';
+$dst = $tmp . DIRECTORY_SEPARATOR . 'ifcnext_smoke_edited_php.ifc';
+@unlink($dst);
+$made = Ifcnext\create($src, [
+    ['op' => 'storey', 'name' => 'L1'],
+    ['op' => 'wall', 'name' => 'W1', 'start' => [0, 0], 'end' => [5, 0], 'thickness' => 0.2, 'height' => 3,
+     'openings' => [['offset' => 1, 'width' => 0.9, 'height' => 2.1]]],
+    ['op' => 'slab', 'name' => 'S1', 'rect' => [0, 0, 5, 4], 'thickness' => 0.2],
+]);
+$wallId = $made['results'][1]['id'];
+$slabId = $made['results'][2]['id'];
+$e = new Editor($src);
+check($e->description['kind'] === 'editor', 'editor kind ' . json_encode($e->description));
+$e->setProperty($slabId, 'Pset_SlabCommon', 'IsExternal', true);
+$e->setAttribute($slabId, 'Name', 'Floor');
+$del = $e->delete($wallId);
+check(count($del['deleted']) === 3, 'delete ' . json_encode($del));
+$e->wall([0, 4], [5, 4], 0.2, 3, ['storey' => 'L1', 'name' => 'W2']);
+check($e->get($wallId) === [null], 'deleted get');
+$e->save($dst);
+try {
+    $e->save($dst);
+    check(false, 'save over an existing file accepted');
+} catch (IfcException $x) {
+    check($x->errorCode === 'exists', "save exists {$x->errorCode}");
+}
+$e->close();
+$m = Model::open($dst);
+check($m->count(types: ['IfcDoor', 'IfcOpeningElement']) === 0, 'edited: door gone');
+check($m->count(types: ['IfcSlab'], where: ['name=Floor', 'Pset_SlabCommon.IsExternal=true']) === 1, 'edited: slab');
+check($m->count(types: ['IfcWall'], where: ['name=W2']) === 1, 'edited: new wall');
+$m->close();
+$r = Ifcnext\edit($dst, [['op' => 'set_attribute', 'id' => $slabId, 'attribute' => 'Name', 'value' => 'Deck']]);
+check(isset($r['saved']), 'edit ' . json_encode($r));
+@unlink($src);
+@unlink($dst);
+echo "PASS php editor: edit round trip ok\n";

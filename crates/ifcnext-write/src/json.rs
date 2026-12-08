@@ -279,12 +279,48 @@ pub struct Session<W: Write> {
     /// storey id → elevation, for the storey-relative building operations
     elevations: HashMap<Id, f64>,
     last_storey: Option<Id>,
+    /// Appending: coordinates are storey-local (every storey at elevation 0).
+    local: bool,
     summary: Option<Summary>,
 }
 
 impl<W: Write> Session<W> {
     pub fn new(out: W, opts: Options) -> Result<Session<W>> {
-        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None })
+        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: false })
+    }
+
+    /// A session that appends to an existing file (see [`Writer::append`]).
+    /// Coordinates and heights are local to the storey, so every storey
+    /// counts as being at elevation 0. Name the file's storeys, materials
+    /// and types with [`Session::name`] so that requests can use names.
+    pub fn append(out: W, opts: Options, base: &Base) -> Result<Session<W>> {
+        let w = Writer::append(out, opts, base)?;
+        Ok(Session { w: Some(w), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: true })
+    }
+
+    /// Make an object of the file known by name: `kind` is `storey`,
+    /// `material` or `type`. The first object with a name keeps it.
+    pub fn name(&mut self, kind: &str, name: &str, id: Id) {
+        let map = match kind {
+            "storey" => &mut self.storeys,
+            "material" => &mut self.materials,
+            _ => &mut self.types,
+        };
+        map.entry(name.to_string()).or_insert(id);
+    }
+
+    /// Ids by name of one kind (`storey`, `material`, `type`).
+    pub fn names(&self, kind: &str) -> &HashMap<String, Id> {
+        match kind {
+            "storey" => &self.storeys,
+            "material" => &self.materials,
+            _ => &self.types,
+        }
+    }
+
+    /// The writer, taken out of the session (appending sessions end this way).
+    pub fn take_writer(&mut self) -> Option<Writer<W>> {
+        self.w.take()
     }
 
     pub fn writer(&mut self) -> Result<&mut Writer<W>> {
@@ -457,7 +493,9 @@ impl<W: Write> Session<W> {
                 };
                 let id = self.writer()?.add_storey(&d)?;
                 self.storeys.insert(name, id);
-                self.elevations.insert(id, d.elevation);
+                if !self.local {
+                    self.elevations.insert(id, d.elevation);
+                }
                 self.last_storey = Some(id);
                 Ok(json!({"id": id}))
             }

@@ -58,7 +58,7 @@ void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
 <div class="table-wrap"><table>
 <tr><th>Function</th><th>Purpose</th></tr>
 <tr><td><code>ifcnext_abi_version</code></td><td>Returns the ABI version. Must equal <code>IFCNEXT_ABI_VERSION</code>; bindings check it when they load the library.</td></tr>
-<tr><td><code>ifcnext_new</code></td><td>Creates an object: <code>{"op":"open","path":…}</code> opens a model, <code>{"op":"writer.new",…}</code> creates an IFC writer. <code>out_json</code> describes the new object.</td></tr>
+<tr><td><code>ifcnext_new</code></td><td>Creates an object: <code>{"op":"open","path":…}</code> opens a model, <code>{"op":"writer.new",…}</code> creates an IFC writer, <code>{"op":"editor.open","path":…}</code> opens a file for editing. <code>out_json</code> describes the new object.</td></tr>
 <tr><td><code>ifcnext_call</code></td><td>Runs one operation. <code>h</code> may be <code>NULL</code> for stateless operations such as <code>version</code>. <code>in</code> is optional binary input.</td></tr>
 <tr><td><code>ifcnext_stream</code></td><td>Starts a lazy stream of records. Nothing is computed until <code>ifcnext_next</code> is called.</td></tr>
 <tr><td><code>ifcnext_next</code></td><td>Next record: <code>IFCNEXT_OK</code> with data, <code>IFCNEXT_END</code> when exhausted, or a negative error</td></tr>
@@ -100,6 +100,7 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → element records (see <a href="concepts.html#element-records-objects-as-rows">fields</a>)</td></tr>
 <tr><td>writer</td><td><code>writer.new</code>, <code>writer.*</code></td><td>new / call</td><td>IFC writing. See <a href="ifc-export.html">Export IFC</a> <span class="tag">beta</span></td></tr>
+<tr><td>editor</td><td><code>editor.open</code>, <code>set_attribute</code>, <code>set_property</code>, <code>set_quantity</code>, <code>delete_element</code>, the writer operations, <code>save</code>; static <code>edit</code></td><td>new / call</td><td>Editing existing files. See <a href="edit-ifc.html">Edit IFC files</a> <span class="tag">new</span></td></tr>
 </table></div>
 <p>Raw entity records look like <code>{"id":12,"type":"IFCWALL","args":[…]}</code>. In <code>args</code>, references are
 strings like <code>"#12"</code>, unset values are <code>null</code>, and enums are bare strings. These are the same shapes as

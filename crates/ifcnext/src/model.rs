@@ -182,6 +182,15 @@ impl<'a> Entity<'a> {
     pub fn args(&self) -> Result<Vec<Value<'a>>> {
         parse_args(self.raw_args()).map_err(|e| crate::Error(format!("#{}: {}", self.id, e.0)))
     }
+    /// Byte range of the whole statement (`#id=...;`, the `;` included).
+    pub fn span(&self) -> std::ops::Range<usize> {
+        let buf: &'a [u8] = &self.m.buf;
+        let start = self.offset();
+        match step::args_at(buf, start) {
+            Some((_, ae)) => start..step::stmt_end(buf, ae, buf.len()).map(|p| p + 1).unwrap_or(buf.len()),
+            None => start..start,
+        }
+    }
     /// The entity as a STEP statement.
     pub fn to_step(&self) -> String {
         format!("#{}={}{};", self.id, self.type_name(), String::from_utf8_lossy(self.raw_args()))
@@ -435,6 +444,17 @@ impl Model {
     }
     pub fn file_size(&self) -> usize {
         self.buf.len()
+    }
+    /// The file contents (memory-mapped: the OS pages it in on demand).
+    pub fn bytes(&self) -> &[u8] {
+        &self.buf
+    }
+    /// Largest `#id` in the file (0 when empty).
+    pub fn max_id(&self) -> u64 {
+        match &self.table {
+            Table::Dense { base, slots } => (0..slots.len()).rev().find(|&i| slots[i] != EMPTY).map(|i| base + i as u64).unwrap_or(0),
+            Table::Sparse { ids, .. } => ids.last().copied().unwrap_or(0),
+        }
     }
     /// Approximate heap + index bytes held by the model (excluding the
     /// mapped file itself).

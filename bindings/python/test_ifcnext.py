@@ -168,6 +168,42 @@ class Writing(unittest.TestCase):
         self.assertIn("ops[0] (wall)", cm.exception.message)
         self.assertFalse(os.path.exists(self.path("bad.ifc")))
 
+    def test_editor(self):
+        p, out = self.path("src.ifc"), self.path("edited.ifc")
+        r = ifcnext.create(p, [
+            {"op": "storey", "name": "L1"},
+            {"op": "wall", "name": "W1", "start": [0, 0], "end": [5, 0], "thickness": 0.2, "height": 3,
+             "openings": [{"offset": 1, "width": 0.9, "height": 2.1}]},
+            {"op": "slab", "name": "S1", "rect": [0, 0, 5, 4], "thickness": 0.2}])
+        wall, slab = r["results"][1]["id"], r["results"][2]["id"]
+        with ifcnext.Editor(p) as e:
+            self.assertEqual(e.description["kind"], "editor")
+            e.set_attributes(slab, {"Name": "Floor", "Tag": "S-01"})
+            e.set_properties(slab, "Custom", {"Code": "A", "Weight": 12.5})
+            e.set_quantity(slab, "Qto_Custom", "Things", 7, kind="count")
+            self.assertEqual(len(e.delete([wall])["deleted"]), 3)
+            w2 = e.wall([0, 4], [5, 4], thickness=0.2, height=3, storey="L1", name="W2")["id"]
+            self.assertIsNone(e.get([wall])[0])
+            self.assertGreater(e.status()["added"], 0)
+            with self.assertRaises(ifcnext.Error) as cm:
+                e.delete(wall)
+            self.assertEqual(cm.exception.code, "not_found")
+            e.save(out)
+            with self.assertRaises(ifcnext.Error) as cm:
+                e.save(out)
+            self.assertEqual(cm.exception.code, "exists")
+        with ifcnext.open(out) as m:
+            self.assertEqual(m.count(types=["IfcDoor", "IfcOpeningElement"]), 0)
+            rec = next(m.elements(types=["IfcSlab"], select=["name", "tag", "Custom.Code", "Custom.Weight"]))
+            self.assertEqual(rec, {"name": "Floor", "tag": "S-01", "Custom.Code": "A", "Custom.Weight": 12.5})
+            self.assertEqual(m.get([w2])[0]["type"], "IFCWALL")
+        # one call, in place
+        r = ifcnext.edit(out, [{"op": "set_attribute", "id": slab, "attribute": "Description", "value": "x"}])
+        self.assertEqual(r["saved"]["changed"], 1)
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.edit(out, [{"op": "delete_element", "id": 999999}])
+        self.assertIn("ops[0] (delete_element)", cm.exception.message)
+
     def test_errors_and_close(self):
         w = ifcnext.Writer(self.path("e.ifc"))
         with self.assertRaises(ifcnext.Error) as cm:

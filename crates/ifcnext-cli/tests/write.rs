@@ -189,3 +189,59 @@ fn write_errors() {
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("unsupported schema"));
 }
+
+/// `ifcnext create`, then `ifcnext edit` (to a new file and in place), then
+/// `ifcnext validate` and `ifcnext elements` on the result.
+#[test]
+fn edit_command() {
+    let spec = tmp("edit_house.json");
+    std::fs::write(&spec, json!({"units": "mm", "ops": [
+        {"op": "storey", "name": "Level 1"},
+        {"op": "wall", "name": "W1", "start": [0, 0], "end": [5000, 0], "thickness": 200, "height": 3000, "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+        {"op": "slab", "name": "S1", "rect": [0, 0, 5000, 4000], "thickness": 200}]}).to_string()).unwrap();
+    let src = tmp("edit_house.ifc");
+    ok(&["create", p(&spec), "-o", p(&src)]);
+    let recs: Value = serde_json::from_str(&ok(&["elements", p(&src), "-t", "IfcWall,IfcSlab", "-s", "id,name", "--format", "json"])).unwrap();
+    let id = |name: &str| recs.as_array().unwrap().iter().find(|r| r["name"] == name).unwrap()["id"].as_u64().unwrap();
+    let ops = tmp("edit_ops.json");
+    std::fs::write(&ops, json!([
+        {"op": "set_attribute", "id": id("S1"), "attribute": "Name", "value": "Floor"},
+        {"op": "set_property", "element": id("S1"), "pset": "Pset_SlabCommon", "name": "LoadBearing", "value": true},
+        {"op": "delete_element", "id": id("W1")},
+        {"op": "column", "storey": "Level 1", "name": "C1", "at": [500, 500], "width": 300, "height": 3000}
+    ]).to_string()).unwrap();
+    let out = tmp("edit_house_out.ifc");
+    let _ = std::fs::remove_file(&out);
+    let text = ok(&["edit", p(&src), p(&ops), "-o", p(&out)]);
+    assert!(text.starts_with("wrote ") && text.contains("4 operation(s)"), "{text}");
+    assert!(ok(&["validate", p(&out)]).contains(" 0 problem(s)"));
+    let recs: Value = serde_json::from_str(&ok(&["elements", p(&out), "-s", "type,name,storey,Pset_SlabCommon.LoadBearing", "--format", "json"])).unwrap();
+    let names: Vec<&str> = recs.as_array().unwrap().iter().filter_map(|r| r["name"].as_str()).collect();
+    assert!(names.contains(&"Floor") && names.contains(&"C1") && !names.contains(&"W1"), "{recs}");
+    assert!(recs.to_string().contains("\"Pset_SlabCommon.LoadBearing\":true"), "{recs}");
+    // the output exists now: replacing it needs --overwrite
+    let o = run(&["edit", p(&src), p(&ops), "-o", p(&out)]);
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("exists"));
+    // in place, from stdin; a failing op leaves the file alone
+    let before = std::fs::read(&src).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(r#"[{"op":"delete_element","id":99999}]"#);
+    assert!(!child.status.success());
+    assert_eq!(std::fs::read(&src).unwrap(), before);
+    child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["--format", "json", "edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(&json!({"ops": [{"op": "set_attribute", "id": id("W1"), "attribute": "Tag", "value": "T-1"}]}).to_string());
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
+    let v: Value = serde_json::from_slice(&child.stdout).unwrap();
+    assert_eq!(v["saved"]["changed"], 1);
+    assert!(std::fs::read_to_string(&src).unwrap().contains("'T-1'"));
+}
+
+trait OutputWith {
+    fn output_with(&mut self, input: &str) -> Output;
+}
+impl OutputWith for Command {
+    fn output_with(&mut self, input: &str) -> Output {
+        use std::io::Write;
+        let mut c = self.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        c.wait_with_output().unwrap()
+    }
+}

@@ -60,18 +60,8 @@ impl Workspace {
             return Err(OpError::new("forbidden", "creating files is disabled on this server (ifcnext serve --allow-write; ifcnext mcp without --read-only)"));
         }
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
-        let relp = check_rel(rel)?;
-        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-            return Err(OpError::new("bad_request", "the path must end in .ifc"));
-        }
-        let dest = self.root.join(&relp);
-        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
-        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
-        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
-        if !real_parent.starts_with(&self.root) {
-            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
-        }
-        let dest = real_parent.join(dest.file_name().unwrap_or_default());
+        let dest = self.new_file(rel)?;
+        self.forget(&dest);
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
         let mut spec = args.clone();
         if let Some(m) = spec.as_object_mut() {
@@ -83,6 +73,57 @@ impl Workspace {
         let rel = rel.replace('\\', "/");
         out["path"] = json!(rel);
         out["model"] = json!(rel);
+        Ok(out)
+    }
+
+    /// A client path for a file to write: `.ifc`, inside the root (parent
+    /// folders are created).
+    fn new_file(&self, rel: &str) -> OpResult<PathBuf> {
+        let relp = check_rel(rel)?;
+        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
+            return Err(OpError::new("bad_request", "the path must end in .ifc"));
+        }
+        let dest = self.root.join(&relp);
+        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
+        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        if !real_parent.starts_with(&self.root) {
+            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+        }
+        Ok(real_parent.join(dest.file_name().unwrap_or_default()))
+    }
+
+    /// Drop a cached model, so that its file (mapped) can be replaced.
+    fn forget(&self, path: &Path) {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.remove(path);
+        if let Ok(real) = fs::canonicalize(path) {
+            cache.remove(&real);
+        }
+    }
+
+    /// Edit the model `model` (relative to the root) with `ops` (see
+    /// `ifcnext_edit::json`) and save it to `output` (relative; existing files
+    /// are kept unless `"overwrite": true`) or, without `output`, in place.
+    /// The result appears atomically; a failing operation writes nothing.
+    pub fn edit(&self, args: &Json) -> OpResult<Json> {
+        if !self.writable {
+            return Err(OpError::new("forbidden", "editing files is disabled on this server (ifcnext serve --allow-write; ifcnext mcp without --read-only)"));
+        }
+        let rel = model_arg(args)?;
+        let input = self.resolve(rel)?;
+        let out_rel = args.get("output").and_then(Json::as_str);
+        let output = out_rel.map(|o| self.new_file(o)).transpose()?;
+        let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+        // the editor maps the file itself; cached copies must let go of it
+        self.forget(&input);
+        if let Some(o) = &output {
+            self.forget(o);
+        }
+        let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite)?;
+        let model = out_rel.unwrap_or(rel).replace('\\', "/");
+        out["path"] = json!(model);
+        out["model"] = json!(model);
         Ok(out)
     }
 
@@ -161,6 +202,7 @@ impl Workspace {
             "models" => return Ok(self.list()),
             "version" => ops::call_static(op, req, &[])?,
             "create" => return self.create(req),
+            "edit" => return self.edit(req),
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };

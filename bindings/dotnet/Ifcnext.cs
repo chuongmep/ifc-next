@@ -198,31 +198,12 @@ public sealed class Model : Handle
     public IEnumerable<JsonElement> Entities(string? type = null) => Stream("entities", new { type });
 }
 
-/// <summary>
-/// Creates an IFC file. Every method writes at once; <see cref="Finish"/> (or
-/// Dispose) completes the file. Lengths are in <c>units</c>; heights (base,
-/// elevation, sill, z of beam/box) are relative to the storey; building
-/// operations use the last storey unless <c>storey</c> names another.
-/// <c>fields</c> are extra request fields (name, material, type, color, psets,
-/// quantities, key, openings, ...) as an anonymous object (<c>@class</c> for
-/// "class"), a dictionary or a JsonObject; see docs/ABI.md (Writer).
-/// <code>
-/// using var w = Writer.Create("flat.ifc", units: "mm");
-/// w.Storey("Level 1");
-/// w.Wall([0, 0], [6000, 0], 200, 3000, new { openings = new[] { new { offset = 1000, width = 900, height = 2100 } } });
-/// </code>
-/// </summary>
-public sealed class Writer : Handle
+/// Building operations shared by <see cref="Writer"/> and <see cref="Editor"/> (Storey, Wall, Slab, ...).
+public abstract class Building : Handle
 {
-    Writer(string path, string schema, string units, object? options)
-        : base("writer.new", Native.Merge(new { path, schema, units }, options)) { }
+    protected Building(string op, object args) : base(op, args) { }
 
-    public static Writer Create(string path, string schema = "IFC4", string units = "m", object? options = null) => new(path, schema, units, options);
-
-    /// The summary once the file is finished.
-    public JsonElement? Summary { get; private set; }
-
-    static long Id(JsonElement e, string k = "id") => e.GetProperty(k).GetInt64();
+    protected static long Id(JsonElement e, string k = "id") => e.GetProperty(k).GetInt64();
 
     public long Storey(string name, double elevation = 0, object? fields = null) => Id(Call("storey", Native.Merge(new { name, elevation }, fields)));
     public long Material(string name, string? color = null, object? fields = null) => Id(Call("material", Native.Merge(new { name, color }, fields)));
@@ -253,6 +234,32 @@ public sealed class Writer : Handle
     public JsonElement Box(string ifcClass, double[] min, double[] max, object? fields = null)
         => Call("box", Native.Merge(new { @class = ifcClass, min, max }, fields));
 
+}
+
+/// <summary>
+/// Creates an IFC file. Every method writes at once; <see cref="Finish"/> (or
+/// Dispose) completes the file. Lengths are in <c>units</c>; heights (base,
+/// elevation, sill, z of beam/box) are relative to the storey; building
+/// operations use the last storey unless <c>storey</c> names another.
+/// <c>fields</c> are extra request fields (name, material, type, color, psets,
+/// quantities, key, openings, ...) as an anonymous object (<c>@class</c> for
+/// "class"), a dictionary or a JsonObject; see docs/ABI.md (Writer).
+/// <code>
+/// using var w = Writer.Create("flat.ifc", units: "mm");
+/// w.Storey("Level 1");
+/// w.Wall([0, 0], [6000, 0], 200, 3000, new { openings = new[] { new { offset = 1000, width = 900, height = 2100 } } });
+/// </code>
+/// </summary>
+public sealed class Writer : Building
+{
+    Writer(string path, string schema, string units, object? options)
+        : base("writer.new", Native.Merge(new { path, schema, units }, options)) { }
+
+    public static Writer Create(string path, string schema = "IFC4", string units = "m", object? options = null) => new(path, schema, units, options);
+
+    /// The summary once the file is finished.
+    public JsonElement? Summary { get; private set; }
+
     /// Complete the file; returns the summary (counts and warnings).
     public JsonElement Finish() => Summary ??= Call("finish");
 
@@ -262,11 +269,52 @@ public sealed class Writer : Handle
     }
 }
 
+/// <summary>
+/// Edits an existing IFC file. Edits stay in an overlay on the memory-mapped
+/// original until <see cref="Save"/>; untouched entities are copied byte for byte.
+/// Elements are ids or GlobalIds; building operations (Wall, Slab, ...) add to the
+/// file's storeys, in storey-local coordinates. Disposing without Save discards edits.
+/// <code>
+/// using var e = Editor.Open("model.ifc");
+/// e.SetProperty(wallId, "Pset_WallCommon", "FireRating", "REI60");
+/// e.Delete(doorId);
+/// e.Save("edited.ifc");   // or e.Save() to replace model.ifc atomically
+/// </code>
+/// </summary>
+public sealed class Editor : Building
+{
+    Editor(string path) : base("editor.open", new { path }) { }
+    public static Editor Open(string path) => new(path);
+
+    /// attribute: Name, Description, ObjectType, Tag, LongName, PredefinedType, ... or an index.
+    public JsonElement SetAttribute(object id, object attribute, object? value)
+        => Call("set_attribute", new { id, attributes = new Dictionary<string, object?> { [attribute.ToString()!] = value } });
+    public JsonElement SetAttributes(object id, IDictionary<string, object?> attributes) => Call("set_attribute", new { id, attributes });
+    /// Change or add a property (the set is created when missing); null removes it.
+    public JsonElement SetProperty(object element, string pset, string name, object? value)
+        => Call("set_property", new { element, pset, properties = new Dictionary<string, object?> { [name] = value } });
+    public JsonElement SetProperties(object element, string pset, IDictionary<string, object?> properties) => Call("set_property", new { element, pset, properties });
+    /// kind: length, area, volume, count, weight, time (default: from the existing quantity or the name).
+    public JsonElement SetQuantity(object element, string qto, string name, double? value, string? kind = null)
+        => Call("set_quantity", new { element, qto, quantities = new Dictionary<string, object?> { [name] = kind is null ? value : new { type = kind, value } } });
+    public JsonElement SetQuantities(object element, string qto, IDictionary<string, object?> quantities) => Call("set_quantity", new { element, qto, quantities });
+    /// Delete elements (ids or GlobalIds) with their openings, fillings and parts.
+    public JsonElement Delete(params object[] ids) => Call("delete_element", new { ids });
+    public JsonElement Get(params long[] ids) => Call("get", new { ids });
+    public JsonElement Status() => Call("status");
+    /// Write to <paramref name="path"/>, or atomically over the opened file when null.
+    public JsonElement Save(string? path = null, bool overwrite = false) => Call("save", new { path, overwrite });
+}
+
 public static class Ifc
 {
     /// <summary>Write a whole IFC file in one call: options plus a list of operations (<c>new { op = "wall", ... }</c>).
     /// The file appears only when every operation succeeded.</summary>
     public static JsonElement Create(string path, object ops, object? options = null) => Call("create", Native.Merge(new { path, ops }, options));
+
+    /// <summary>Edit a file in one call: open, run <paramref name="ops"/>, save to <paramref name="output"/>
+    /// (default: in place, atomically). Nothing is written when an operation fails.</summary>
+    public static JsonElement Edit(string path, object ops, string? output = null, bool overwrite = false) => Call("edit", new { path, ops, output, overwrite });
 
     /// A stateless operation, e.g. Ifc.Call("version").
     public static unsafe JsonElement Call(string op, object? args = null)

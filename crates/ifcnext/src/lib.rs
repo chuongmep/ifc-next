@@ -22,7 +22,7 @@ mod step;
 pub mod tess;
 
 pub use model::{index_path_for, Entity, Model, OpenOptions};
-pub use step::{decode_string, Header, Value};
+pub use step::{decode_string, parse_args, Header, Value};
 
 /// Library error: a message with enough context to locate the problem.
 #[derive(Debug, Clone, PartialEq)]

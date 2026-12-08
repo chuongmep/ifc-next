@@ -12,6 +12,10 @@
 //   $w->wall([0, 0], [5000, 0], 200, 3000);
 //   $w->close();                                          // finishes the file
 //
+//   $e = new Ifcnext\Editor("new.ifc");                  // edit IFC files
+//   $e->setProperty($id, "Pset_WallCommon", "IsExternal", true);
+//   $e->save("edited.ifc");                               // no path: in place
+//
 // Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
 // path. Every feature is a JSON op: $h->call($op, $args) / $h->stream($op, $args).
 declare(strict_types=1);
@@ -258,32 +262,14 @@ final class Model extends Handle
 }
 
 /**
- * Create an IFC file ({"op":"writer.new"}). Every method writes at once; finish()
- * (or close(), or the destructor) completes the file.
- *
- *   $w = new Ifcnext\Writer('flat.ifc', units: 'mm', options: ['project' => 'Flat']);
- *   $w->storey('Level 1', 0);
- *   $w->wall([0, 0], [6000, 0], 200, 3000, ['external' => true, 'openings' => [
- *       ['offset' => 1000, 'width' => 900, 'height' => 2100],
- *       ['offset' => 3000, 'width' => 1500, 'height' => 1200, 'sill' => 900]]]);
- *   $w->slab(200, rect: [0, 0, 6000, 4000]);
- *   $summary = $w->finish();
- *   $w->close();
- *
- * Lengths are in $units; heights (base, elevation, sill, z of beam/box) are relative to
- * the storey; building operations use the last storey unless 'storey' names another.
- * $fields are extra request fields (name, material, type, color, psets, quantities, key,
- * ...), see docs/ABI.md; 'ifc_class' is sent as "class".
+ * The building operations shared by Writer and Editor. Lengths are in the file's units;
+ * heights (base, elevation, sill, z of beam/box) are relative to the storey; building
+ * operations use the last storey unless 'storey' names another. $fields are extra request
+ * fields (name, material, type, color, psets, quantities, key, ...), see docs/ABI.md;
+ * 'ifc_class' is sent as "class".
  */
-final class Writer extends Handle
+abstract class Building extends Handle
 {
-    public ?array $summary = null;
-
-    public function __construct(string $path, string $schema = 'IFC4', string $units = 'm', array $options = [])
-    {
-        parent::__construct('writer.new', ['path' => $path, 'schema' => $schema, 'units' => $units] + $options);
-    }
-
     /** Request fields: 'ifc_class' sent as "class"; empty psets/properties/quantities as {} (not []). */
     public static function fields(array $fields): array
     {
@@ -383,6 +369,31 @@ final class Writer extends Handle
     {
         return $this->call('box', ['class' => $ifcClass, 'min' => $min, 'max' => $max] + $fields);
     }
+}
+
+/**
+ * Create an IFC file ({"op":"writer.new"}). Every method writes at once; finish()
+ * (or close(), or the destructor) completes the file.
+ *
+ *   $w = new Ifcnext\Writer('flat.ifc', units: 'mm', options: ['project' => 'Flat']);
+ *   $w->storey('Level 1', 0);
+ *   $w->wall([0, 0], [6000, 0], 200, 3000, ['external' => true, 'openings' => [
+ *       ['offset' => 1000, 'width' => 900, 'height' => 2100],
+ *       ['offset' => 3000, 'width' => 1500, 'height' => 1200, 'sill' => 900]]]);
+ *   $w->slab(200, rect: [0, 0, 6000, 4000]);
+ *   $summary = $w->finish();
+ *   $w->close();
+ *
+ * Lengths are in $units.
+ */
+final class Writer extends Building
+{
+    public ?array $summary = null;
+
+    public function __construct(string $path, string $schema = 'IFC4', string $units = 'm', array $options = [])
+    {
+        parent::__construct('writer.new', ['path' => $path, 'schema' => $schema, 'units' => $units] + $options);
+    }
 
     /** Complete the file; returns the summary (counts and warnings). Cached. */
     public function finish(): array
@@ -408,13 +419,107 @@ final class Writer extends Handle
 }
 
 /**
+ * Edit an existing IFC file ({"op":"editor.open"}): change attributes, properties and
+ * quantities, delete elements, add new ones with the building operations (storey-local
+ * coordinates, in the file's units). Nothing is written until save().
+ *
+ *   $e = new Ifcnext\Editor('flat.ifc');
+ *   $e->setProperty($slabId, 'Pset_SlabCommon', 'IsExternal', true);
+ *   $e->setAttribute($slabId, 'Name', 'Floor');
+ *   $e->delete($wallId);
+ *   $e->save('flat-edited.ifc');          // no path: in place, atomically
+ *   $e->close();
+ *
+ * Elements are entity ids (int) or GlobalIds (string); null clears an attribute or
+ * removes a property.
+ */
+final class Editor extends Building
+{
+    public function __construct(string $path)
+    {
+        parent::__construct('editor.open', ['path' => $path]);
+    }
+
+    /** One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index). */
+    public function setAttribute(int $id, string|int $attribute, mixed $value): array
+    {
+        // null must survive the request (top-level nulls are dropped), so it goes in a map
+        return $value === null
+            ? $this->call('set_attribute', ['id' => $id, 'attributes' => [(string) $attribute => null]])
+            : $this->call('set_attribute', ['id' => $id, 'attribute' => $attribute, 'value' => $value]);
+    }
+
+    public function setAttributes(int $id, array $attributes): array
+    {
+        return $this->call('set_attribute', ['id' => $id, 'attributes' => $attributes]);
+    }
+
+    /** One property of $element in $pset (the set is created when missing). */
+    public function setProperty(int|string $element, string $pset, string $name, mixed $value): array
+    {
+        return $this->call('set_property', ['element' => $element, 'pset' => $pset, 'properties' => [$name => $value]]);
+    }
+
+    public function setProperties(int|string $element, string $pset, array $properties): array
+    {
+        return $this->call('set_property', ['element' => $element, 'pset' => $pset, 'properties' => $properties]);
+    }
+
+    /** One quantity; $kind (length, area, volume, count, weight, time) null infers it from the name. */
+    public function setQuantity(int|string $element, string $qto, string $name, float $value, ?string $kind = null): array
+    {
+        return $this->call('set_quantity', ['element' => $element, 'qto' => $qto, 'name' => $name, 'value' => $value, 'kind' => $kind]);
+    }
+
+    /** $quantities: [name => number or ['type' => .., 'value' => ..]]. */
+    public function setQuantities(int|string $element, string $qto, array $quantities): array
+    {
+        return $this->call('set_quantity', ['element' => $element, 'qto' => $qto, 'quantities' => $quantities]);
+    }
+
+    /** Delete elements with what only they use; returns ['deleted' => [ids], 'relationships', 'property_sets', 'updated']. */
+    public function delete(int|string ...$ids): array
+    {
+        return $this->call('delete_element', ['ids' => array_values($ids)]);
+    }
+
+    /** The current (edited) records; deleted ids are null. */
+    public function get(int ...$ids): array
+    {
+        return $this->call('get', ['ids' => array_values($ids)]);
+    }
+
+    /** ['path', 'schema', 'entities', 'changed', 'added', 'deleted', 'next_id']. */
+    public function status(): array
+    {
+        return $this->call('status');
+    }
+
+    /** Write the edits to $path (null: the opened file, atomically); an existing path needs $overwrite. */
+    public function save(?string $path = null, bool $overwrite = false): array
+    {
+        return $this->call('save', ['path' => $path, 'overwrite' => $overwrite ?: null]);
+    }
+}
+
+/**
  * Write a whole IFC file in one call: writer options plus a list of operations
  * (['op' => 'wall', ...]). Returns ['summary', 'results', 'path']; the file appears
  * only when every operation succeeded.
  */
 function create(string $path, array $ops, array $options = []): array
 {
-    return call('create', ['path' => $path, 'ops' => array_values(array_map(fn ($o) => Writer::fields($o), $ops))] + $options);
+    return call('create', ['path' => $path, 'ops' => array_values(array_map(fn ($o) => Building::fields($o), $ops))] + $options);
+}
+
+/**
+ * Edit an IFC file in one call: the operations (['op' => 'set_property', ...] or any building
+ * operation) run in order and are saved to $output (null: in place) only when every one
+ * succeeded. Returns ['path', 'saved', 'results'].
+ */
+function edit(string $path, array $ops, ?string $output = null, bool $overwrite = false): array
+{
+    return call('edit', ['path' => $path, 'output' => $output, 'overwrite' => $overwrite ?: null, 'ops' => array_values(array_map(fn ($o) => Building::fields($o), $ops))]);
 }
 
 /** A stateless operation, e.g. call('version'). */

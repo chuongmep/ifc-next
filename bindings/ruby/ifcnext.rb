@@ -11,6 +11,11 @@
 #     w.wall([0, 0], [5000, 0], thickness: 200, height: 3000)
 #   end
 #
+#   Ifcnext::Editor.open("new.ifc") do |e|                 # edit IFC files
+#     e.set_property(id, "Pset_WallCommon", "IsExternal", true)
+#     e.save("edited.ifc")                                  # no path: in place
+#   end
+#
 # Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
 # path. Every feature is a JSON op: handle.call(op, **args) / handle.stream(op, **args).
 require "fiddle"
@@ -207,42 +212,12 @@ module Ifcnext
     end
   end
 
-  # Create an IFC file ({"op":"writer.new"}). Every method writes at once; #finish
-  # (or #close, or the end of a Writer.open block) completes the file.
-  #
-  #   Ifcnext::Writer.open("flat.ifc", units: "mm", project: "Flat") do |w|
-  #     w.storey("Level 1", 0)
-  #     w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
-  #            openings: [{ offset: 1000, width: 900, height: 2100 },
-  #                       { offset: 3000, width: 1500, height: 1200, sill: 900 }])
-  #     w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
-  #   end
-  #
-  # Lengths are in +units+; heights (base, elevation, sill, z of beam/box) are relative
-  # to the storey; building operations use the last storey unless +storey:+ names
-  # another. Extra keyword args are request fields (name, material, type, color, psets,
-  # quantities, key, ...), see docs/ABI.md; +ifc_class:+ is sent as "class".
-  class Writer < Handle
-    attr_reader :summary
-
-    def initialize(path, schema: "IFC4", units: "m", **options)
-      super("writer.new", path: path.to_s, schema: schema, units: units, **options)
-      @summary = nil
-    end
-
-    # With a block: yields the writer, then finishes and closes it; returns the summary.
-    def self.open(path, **options)
-      w = new(path, **options)
-      return w unless block_given?
-
-      begin
-        yield w
-        w.finish
-      ensure
-        w.close
-      end
-    end
-
+  # The building operations shared by Writer and Editor. Lengths are in the file's units;
+  # heights (base, elevation, sill, z of beam/box) are relative to the storey; building
+  # operations use the last storey unless +storey:+ names another. Extra keyword args are
+  # request fields (name, material, type, color, psets, quantities, key, ...), see
+  # docs/ABI.md; +ifc_class:+ is sent as "class".
+  module Building
     # Any writer operation: fields as a Hash and/or keyword args; returns the decoded reply.
     def call(op, fields = {}, **kw)
       Ifcnext.call_raw(live, op, nil, Ifcnext.fields(fields.merge(kw)))[0]
@@ -287,6 +262,42 @@ module Ifcnext
 
     # A box-shaped element (furniture, equipment, ...) from its min and max corners.
     def box(ifc_class, min, max, **kw) = call("box", ifc_class: ifc_class, min: min.to_a, max: max.to_a, **kw)
+  end
+
+  # Create an IFC file ({"op":"writer.new"}). Every method writes at once; #finish
+  # (or #close, or the end of a Writer.open block) completes the file.
+  #
+  #   Ifcnext::Writer.open("flat.ifc", units: "mm", project: "Flat") do |w|
+  #     w.storey("Level 1", 0)
+  #     w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
+  #            openings: [{ offset: 1000, width: 900, height: 2100 },
+  #                       { offset: 3000, width: 1500, height: 1200, sill: 900 }])
+  #     w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
+  #   end
+  #
+  # Lengths are in +units+; see Building for the operations.
+  class Writer < Handle
+    include Building
+
+    attr_reader :summary
+
+    def initialize(path, schema: "IFC4", units: "m", **options)
+      super("writer.new", path: path.to_s, schema: schema, units: units, **options)
+      @summary = nil
+    end
+
+    # With a block: yields the writer, then finishes and closes it; returns the summary.
+    def self.open(path, **options)
+      w = new(path, **options)
+      return w unless block_given?
+
+      begin
+        yield w
+        w.finish
+      ensure
+        w.close
+      end
+    end
 
     # Complete the file; returns the summary (counts and warnings). Cached.
     def finish
@@ -306,11 +317,77 @@ module Ifcnext
     end
   end
 
+  # Edit an existing IFC file ({"op":"editor.open"}): change attributes, properties and
+  # quantities, delete elements, add new ones with the Building operations (storey-local
+  # coordinates, in the file's units). Nothing is written until #save.
+  #
+  #   Ifcnext::Editor.open("flat.ifc") do |e|
+  #     e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", true)
+  #     e.set_attribute(slab_id, "Name", "Floor")
+  #     e.delete(wall_id)
+  #     e.save("flat-edited.ifc")            # no path: in place, atomically
+  #   end
+  #
+  # Elements are entity ids (Integer) or GlobalIds (String); nil clears an attribute or
+  # removes a property.
+  class Editor < Handle
+    include Building
+
+    def initialize(path) = super("editor.open", path: path.to_s)
+
+    # With a block: yields the editor, then closes it; returns the block's value.
+    def self.open(path)
+      e = new(path)
+      return e unless block_given?
+
+      begin
+        yield e
+      ensure
+        e.close
+      end
+    end
+
+    # One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index).
+    def set_attribute(id, attribute, value) = call("set_attribute", id: id, attributes: { attribute.to_s => value })
+    def set_attributes(id, attributes) = call("set_attribute", id: id, attributes: attributes)
+
+    # One property of +element+ in +pset+ (the set is created when missing).
+    def set_property(element, pset, name, value) = call("set_property", element: element, pset: pset, properties: { name.to_s => value })
+    def set_properties(element, pset, properties) = call("set_property", element: element, pset: pset, properties: properties)
+
+    # One quantity; +kind:+ (length, area, volume, count, weight, time) nil infers it from the name.
+    def set_quantity(element, qto, name, value, kind: nil)
+      call("set_quantity", element: element, qto: qto, name: name, value: value, kind: kind)
+    end
+
+    # quantities: { name => number or { "type" => .., "value" => .. } }.
+    def set_quantities(element, qto, quantities) = call("set_quantity", element: element, qto: qto, quantities: quantities)
+
+    # Delete elements with what only they use; returns {"deleted" => [ids], "relationships", ...}.
+    def delete(*ids) = call("delete_element", ids: ids.flatten)
+
+    # The current (edited) records; deleted ids are nil.
+    def get(*ids) = call("get", ids: ids.flatten)
+
+    # {"path", "schema", "entities", "changed", "added", "deleted", "next_id"}.
+    def status = call("status")
+
+    # Write the edits to +path+ (nil: the opened file, atomically); an existing path needs +overwrite:+.
+    def save(path = nil, overwrite: false) = call("save", path: path&.to_s, overwrite: overwrite || nil)
+  end
+
   # Write a whole IFC file in one call: writer options plus a list of operations
   # ({"op" => "wall", ...}). Returns {"summary", "results", "path"}; the file
   # appears only when every operation succeeded.
   def self.create(path, ops, **options)
     call_raw(nil, "create", nil, { "path" => path.to_s, "ops" => ops.to_a }.merge(fields(options)))[0]
+  end
+
+  # Edit an IFC file in one call: the operations ({"op" => "set_property", ...} or any
+  # building operation) run in order and are saved to +output:+ (nil: in place) only
+  # when every one succeeded. Returns {"path", "saved", "results"}.
+  def self.edit(path, ops, output: nil, overwrite: false)
+    call_raw(nil, "edit", nil, { "path" => path.to_s, "ops" => ops.to_a, "output" => output&.to_s, "overwrite" => overwrite || nil })[0]
   end
 
   # Open a model; with a block, closes it afterwards.

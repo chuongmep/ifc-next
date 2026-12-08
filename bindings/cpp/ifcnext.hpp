@@ -11,6 +11,11 @@
 //   w.wall({0, 0}, {6000, 0}, 200, 3000, R"({"openings":[{"offset":1000,"width":900,"height":2100}]})");
 //   std::string summary = w.finish();
 //
+//   ifcnext::Editor e("flat.ifc");                             // edit IFC files
+//   e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", "true");
+//   e.delete_elements({wall_id});
+//   e.save("flat-edited.ifc");
+//
 // The wrapper returns JSON as std::string so it does not impose a JSON library:
 // pass it to nlohmann::json, simdjson, boost::json, ... Errors throw ifcnext::Error
 // with the ABI error code and message.
@@ -247,25 +252,13 @@ public:
     }
 };
 
-// Creates an IFC file. Every method writes at once; finish() (or the
-// destructor) completes the file. `fields` are extra request fields as JSON
-// object text (name, material, type, color, psets, quantities, key, openings,
-// ...), see docs/ABI.md (Writer). Lengths are in `units`; heights (base,
-// elevation, sill, z of beam/box) are relative to the storey; building
-// operations use the last storey unless "storey" names another.
-class Writer : public Handle {
+// The building operations shared by Writer and Editor. `fields` are extra
+// request fields as JSON object text (name, material, type, color, psets,
+// quantities, key, openings, ...), see docs/ABI.md (Writer). Lengths are in
+// `units`; heights (base, elevation, sill, z of beam/box) are relative to the
+// storey; building operations use the last storey unless "storey" names another.
+class Building : public Handle {
 public:
-    // options: JSON object text, e.g. R"({"schema":"IFC4","units":"mm","project":"Flat"})".
-    explicit Writer(const std::string& path, const std::string& options = "{}")
-        : Handle(detail::merge("{\"op\":\"writer.new\",\"path\":" + detail::quote(path), options)) {}
-    Writer(Writer&& o) noexcept : Handle(std::move(o)), finished_(o.finished_), summary_(std::move(o.summary_)) { o.finished_ = true; }
-    Writer& operator=(Writer&&) = delete;
-    ~Writer() {
-        if (!finished_) {
-            try { finish(); } catch (...) {}  // closing still completes the file
-        }
-    }
-
     // Any writer operation: {"op":op, ...fields}; returns the JSON reply.
     std::string op(const std::string& name, const std::string& fields = "{}") const {
         return call(detail::merge("{\"op\":" + detail::quote(name), fields));
@@ -328,14 +321,8 @@ public:
         return call(detail::merge("{\"op\":\"box\",\"class\":" + detail::quote(ifc_class) + ",\"min\":" + detail::arr(min) + ",\"max\":" + detail::arr(max), fields));
     }
 
-    // Complete the file; returns the summary JSON (counts and warnings).
-    std::string finish() {
-        if (!finished_) {
-            summary_ = call(R"({"op":"finish"})");
-            finished_ = true;
-        }
-        return summary_;
-    }
+protected:
+    explicit Building(const std::string& request) : Handle(request) {}
 
 private:
     static void le(uint8_t* p, double v) {
@@ -346,8 +333,102 @@ private:
     static void le32(uint8_t* p, uint32_t v) {
         for (int i = 0; i < 4; i++) p[i] = static_cast<uint8_t>(v >> (8 * i));
     }
+};
+
+// Creates an IFC file. Every method writes at once; finish() (or the
+// destructor) completes the file.
+class Writer : public Building {
+public:
+    // options: JSON object text, e.g. R"({"schema":"IFC4","units":"mm","project":"Flat"})".
+    explicit Writer(const std::string& path, const std::string& options = "{}")
+        : Building(detail::merge("{\"op\":\"writer.new\",\"path\":" + detail::quote(path), options)) {}
+    Writer(Writer&& o) noexcept : Building(std::move(o)), finished_(o.finished_), summary_(std::move(o.summary_)) { o.finished_ = true; }
+    Writer& operator=(Writer&&) = delete;
+    ~Writer() {
+        if (!finished_) {
+            try { finish(); } catch (...) {}  // closing still completes the file
+        }
+    }
+
+    // Complete the file; returns the summary JSON (counts and warnings).
+    std::string finish() {
+        if (!finished_) {
+            summary_ = call(R"({"op":"finish"})");
+            finished_ = true;
+        }
+        return summary_;
+    }
+
+private:
     bool finished_ = false;
     std::string summary_;
+};
+
+// Edits an existing IFC file: change attributes, properties and quantities,
+// delete elements, add new ones with the building operations (storey-local
+// coordinates, in the file's units). Nothing is written until save(); with no
+// path, save() replaces the file in place (atomically). Elements are entity
+// ids; the string overloads take a GlobalId. Values are JSON text
+// (R"("Floor")", "true", "3.5", "null" to clear).
+class Editor : public Building {
+public:
+    explicit Editor(const std::string& path) : Building("{\"op\":\"editor.open\",\"path\":" + detail::quote(path) + "}") {}
+
+    std::string set_attribute(int64_t id, const std::string& attribute, const std::string& value_json) const {
+        return call("{\"op\":\"set_attribute\",\"id\":" + std::to_string(id) + ",\"attribute\":" + detail::quote(attribute) + ",\"value\":" + value_json + "}");
+    }
+    // attributes: JSON object text, e.g. R"({"Name":"W1","Description":null})".
+    std::string set_attributes(int64_t id, const std::string& attributes_json) const {
+        return call("{\"op\":\"set_attribute\",\"id\":" + std::to_string(id) + ",\"attributes\":" + attributes_json + "}");
+    }
+    std::string set_property(int64_t element, const std::string& pset, const std::string& name, const std::string& value_json) const {
+        return set_property(std::to_string(element), pset, name, value_json, 0);
+    }
+    std::string set_property(const std::string& global_id, const std::string& pset, const std::string& name, const std::string& value_json) const {
+        return set_property(detail::quote(global_id), pset, name, value_json, 0);
+    }
+    // properties: JSON object text, e.g. R"({"IsExternal":true,"FireRating":"EI60"})".
+    std::string set_properties(int64_t element, const std::string& pset, const std::string& properties_json) const {
+        return call("{\"op\":\"set_property\",\"element\":" + std::to_string(element) + ",\"pset\":" + detail::quote(pset) + ",\"properties\":" + properties_json + "}");
+    }
+    // kind: "" (inferred from the name), "length", "area", "volume", "count", "weight" or "time".
+    std::string set_quantity(int64_t element, const std::string& qto, const std::string& name, double value, const std::string& kind = "") const {
+        std::string r = "{\"op\":\"set_quantity\",\"element\":" + std::to_string(element) + ",\"qto\":" + detail::quote(qto) + ",\"name\":" + detail::quote(name) + ",\"value\":" + detail::num(value);
+        if (!kind.empty()) r += ",\"kind\":" + detail::quote(kind);
+        return call(r + "}");
+    }
+    // quantities: JSON object text: {"NetArea":12.5} or {"Count":{"type":"count","value":3}}.
+    std::string set_quantities(int64_t element, const std::string& qto, const std::string& quantities_json) const {
+        return call("{\"op\":\"set_quantity\",\"element\":" + std::to_string(element) + ",\"qto\":" + detail::quote(qto) + ",\"quantities\":" + quantities_json + "}");
+    }
+    // Deletes the elements with what only they use (openings, fillings,
+    // placements, geometry, relationships); returns {"deleted":[ids...]}.
+    std::string delete_elements(const std::vector<int64_t>& ids) const {
+        return call("{\"op\":\"delete_element\",\"ids\":" + id_list(ids) + "}");
+    }
+    // The current (edited) records; deleted ids are null.
+    std::string get(const std::vector<int64_t>& ids) const {
+        return call("{\"op\":\"get\",\"ids\":" + id_list(ids) + "}");
+    }
+    std::string status() const { return call(R"({"op":"status"})"); }
+    // Write the edits: to `path` ("" = the opened file, atomically) unless it
+    // exists and overwrite is false (error "exists").
+    std::string save(const std::string& path = "", bool overwrite = false) const {
+        std::string r = "{\"op\":\"save\"";
+        if (!path.empty()) r += ",\"path\":" + detail::quote(path);
+        if (overwrite) r += ",\"overwrite\":true";
+        return call(r + "}");
+    }
+
+private:
+    std::string set_property(const std::string& element_json, const std::string& pset, const std::string& name, const std::string& value_json, int) const {
+        return call("{\"op\":\"set_property\",\"element\":" + element_json + ",\"pset\":" + detail::quote(pset) + ",\"name\":" + detail::quote(name) + ",\"value\":" + value_json + "}");
+    }
+    static std::string id_list(const std::vector<int64_t>& ids) {
+        std::string r = "[";
+        for (size_t i = 0; i < ids.size(); i++) r += (i ? "," : "") + std::to_string(ids[i]);
+        return r + "]";
+    }
 };
 
 // A stateless operation, e.g. call_static(R"({"op":"version"})").
@@ -363,6 +444,16 @@ inline std::string call_static(const std::string& request) {
 // {"summary","results","path"}; the file appears only if every op succeeded.
 inline std::string create(const std::string& path, const std::string& ops, const std::string& options = "{}") {
     return call_static(detail::merge("{\"op\":\"create\",\"path\":" + detail::quote(path) + ",\"ops\":" + ops, options));
+}
+
+// Edit an IFC file in one call: ops (a JSON array text of editor operations)
+// run in order and are saved to `output` ("" = in place) only if every op
+// succeeded. Returns {"path","saved","results"}.
+inline std::string edit(const std::string& path, const std::string& ops, const std::string& output = "", bool overwrite = false) {
+    std::string r = "{\"op\":\"edit\",\"path\":" + detail::quote(path) + ",\"ops\":" + ops;
+    if (!output.empty()) r += ",\"output\":" + detail::quote(output);
+    if (overwrite) r += ",\"overwrite\":true";
+    return call_static(r + "}");
 }
 
 inline void check_abi() {

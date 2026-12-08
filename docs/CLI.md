@@ -31,6 +31,7 @@ argument parser, so it is always in sync with the binary.
 | `props FILE` | property sets per object |
 | `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
 | `create SPEC -o OUT.ifc` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer) |
+| `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `describe` | machine-readable description of everything above |
 
 ## Element records
@@ -78,3 +79,23 @@ ifcnext -f json elements huge.ifc -t IfcWall --count
 
 The same operations are available in every language binding through the C ABI
 (`count`, `group`, `elements` stream; see `docs/ABI.md`).
+
+## Editing
+
+`ifcnext edit FILE SPEC` runs a JSON list of operations (or `{"ops": [...]}`; `-`
+reads stdin) on an existing file and saves it in place, atomically, or to `-o OUT`
+(an existing `OUT` needs `--overwrite`). Untouched entities are copied byte for
+byte and the file is never loaded into memory. Nothing is written when an
+operation fails; the error names it (`ops[2] (delete_element): ...`).
+
+```sh
+# ids and GlobalIds from `elements`
+ifcnext elements flat.ifc -t IfcWall -s id,guid,name
+ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat-v2.ifc
+ifcnext validate flat-v2.ifc
+echo '[{"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]' | ifcnext edit flat-v2.ifc -
+```
+
+Operations: `set_attribute`, `set_property`, `set_quantity`, `delete_element`, and the
+`create` operations (`wall`, `slab`, `column`, ...) with `storey` naming an existing
+storey; see docs/ABI.md, Editor.

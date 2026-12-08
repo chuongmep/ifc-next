@@ -162,7 +162,78 @@ int main(int argc, char **argv) {
     CHECK(st == IFCNEXT_ERROR && strstr(s, "bad_request") && strstr(s, "ops[0] (wall)"), "bad create", s);
     free(s);
 
+    /* editor: create -> open for edit (property, rename, delete, add wall) -> save -> reopen */
+    const char *src = "ifcnext_smoke_edit_c.ifc", *dst = "ifcnext_smoke_edited_c.ifc";
+    remove(src);
+    remove(dst);
+    s = call(NULL, "{\"op\":\"create\",\"path\":\"ifcnext_smoke_edit_c.ifc\",\"ops\":["
+                   "{\"op\":\"storey\",\"name\":\"L1\"},"
+                   "{\"op\":\"wall\",\"name\":\"W1\",\"start\":[0,0],\"end\":[5,0],\"thickness\":0.2,\"height\":3,"
+                   "\"openings\":[{\"offset\":1,\"width\":0.9,\"height\":2.1}]},"
+                   "{\"op\":\"slab\",\"name\":\"S1\",\"rect\":[0,0,5,4],\"thickness\":0.2}]}", &st);
+    CHECK(st == 0, "create for edit", s);
+    /* results[1] is the wall, results[2] the slab: the first "id" after each "},{" */
+    long wall_id = 0, slab_id = 0;
+    const char *res = strstr(s, "\"results\":[");
+    const char *r1 = res ? strstr(res, "},{") : NULL;
+    const char *r2 = r1 ? strstr(r1 + 3, "},{") : NULL;
+    const char *q;
+    if (r1 && (q = strstr(r1, "\"id\":")) != NULL) wall_id = atol(q + 5);
+    if (r2 && (q = strstr(r2, "\"id\":")) != NULL) slab_id = atol(q + 5);
+    CHECK(wall_id > 0 && slab_id > 0, "create ids", s);
+    free(s);
+
+    ifcnext_handle *e = NULL;
+    st = ifcnext_new("{\"op\":\"editor.open\",\"path\":\"ifcnext_smoke_edit_c.ifc\"}", &e, &j);
+    s = take(&j);
+    CHECK(st == IFCNEXT_OK && e && strstr(s, "\"kind\":\"editor\""), "editor.open", s);
+    free(s);
+    if (!e) return 1;
+    snprintf(req, sizeof req, "{\"op\":\"set_property\",\"element\":%ld,\"pset\":\"Pset_SlabCommon\","
+                              "\"name\":\"IsExternal\",\"value\":true}", slab_id);
+    s = call(e, req, &st);
+    CHECK(st == 0, "set_property", s);
+    free(s);
+    snprintf(req, sizeof req, "{\"op\":\"set_attribute\",\"id\":%ld,\"attribute\":\"Name\",\"value\":\"Floor\"}", slab_id);
+    s = call(e, req, &st);
+    CHECK(st == 0, "set_attribute", s);
+    free(s);
+    snprintf(req, sizeof req, "{\"op\":\"delete_element\",\"id\":%ld}", wall_id);
+    s = call(e, req, &st);
+    CHECK(st == 0 && strstr(s, "\"deleted\""), "delete_element", s);
+    free(s);
+    s = call(e, "{\"op\":\"wall\",\"storey\":\"L1\",\"name\":\"W2\",\"start\":[0,4],\"end\":[5,4],"
+                "\"thickness\":0.2,\"height\":3}", &st);
+    CHECK(st == 0, "editor wall", s);
+    free(s);
+    s = call(e, "{\"op\":\"save\",\"path\":\"ifcnext_smoke_edited_c.ifc\"}", &st);
+    CHECK(st == 0, "save", s);
+    free(s);
+    s = call(e, "{\"op\":\"save\",\"path\":\"ifcnext_smoke_edited_c.ifc\"}", &st);
+    CHECK(st == IFCNEXT_ERROR && strstr(s, "\"code\":\"exists\""), "save exists", s);
+    free(s);
+    ifcnext_close(e);
+
+    m = NULL;
+    st = ifcnext_new("{\"op\":\"open\",\"path\":\"ifcnext_smoke_edited_c.ifc\"}", &m, &j);
+    s = take(&j);
+    CHECK(st == IFCNEXT_OK && m, "open edited", s);
+    free(s);
+    if (!m) return 1;
+    s = call(m, "{\"op\":\"count\",\"types\":[\"IfcDoor\",\"IfcOpeningElement\"]}", &st);
+    CHECK(st == 0 && strcmp(s, "{\"count\":0}") == 0, "edited: door gone", s);
+    free(s);
+    s = call(m, "{\"op\":\"count\",\"types\":[\"IfcSlab\"],\"where\":[\"name=Floor\",\"Pset_SlabCommon.IsExternal=true\"]}", &st);
+    CHECK(st == 0 && strcmp(s, "{\"count\":1}") == 0, "edited: slab", s);
+    free(s);
+    s = call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"],\"where\":[\"name=W2\"]}", &st);
+    CHECK(st == 0 && strcmp(s, "{\"count\":1}") == 0, "edited: new wall", s);
+    free(s);
+    ifcnext_close(m);
+    remove(src);
+    remove(dst);
+
     if (failures) return 1;
-    printf("PASS c writer: 4 elements, 2 openings\n");
+    printf("PASS c writer: 4 elements, 2 openings; editor round trip ok\n");
     return 0;
 }

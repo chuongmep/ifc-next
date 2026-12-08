@@ -194,6 +194,25 @@ enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Edit an existing IFC file: attributes, properties, quantities, deletes, new elements.
+    ///
+    /// SPEC is a JSON list of operations (or {"ops": [...]}), e.g.
+    /// [{"op":"set_property","element":123,"pset":"Pset_WallCommon","name":"FireRating","value":"REI60"},
+    /// {"op":"delete_element","ids":[456]},{"op":"wall","storey":"Level 1","start":[0,0],"end":[5,0],"thickness":0.2,"height":3}].
+    /// Untouched entities are copied byte for byte; the file is never loaded
+    /// into memory. Saves in place (atomically) unless -o is given; nothing is
+    /// written if an operation fails. Same operations as the SDK editors and
+    /// the MCP tool ifc_edit; see docs/ABI.md (Editor). SPEC `-` reads stdin.
+    Edit {
+        file: PathBuf,
+        spec: PathBuf,
+        /// Write the result here instead of replacing FILE
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Let --output replace an existing file
+        #[arg(long)]
+        overwrite: bool,
+    },
     /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
     ///
     /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
@@ -228,16 +247,17 @@ enum Cmd {
         /// Do not serve MCP at /mcp
         #[arg(long)]
         no_mcp: bool,
-        /// Allow POST /v1/create and the MCP tool ifc_create to write new IFC files into the folder
+        /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
         #[arg(long)]
         allow_write: bool,
     },
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
     /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
-    /// ifc_get over the IFC files in --root, and ifc_create, which writes new
+    /// ifc_get over the IFC files in --root, plus ifc_create, which writes new
     /// IFC files into --root (never outside it; never over an existing file
-    /// unless asked) unless --read-only is given.
+    /// unless asked), and ifc_edit, which edits a model in place or into a
+    /// new file, unless --read-only is given.
     Mcp {
         /// Folder whose IFC files are served (nothing outside it can be read)
         #[arg(long, default_value = ".")]
@@ -245,7 +265,7 @@ enum Cmd {
         /// Models kept open in memory
         #[arg(long, default_value_t = 16)]
         max_models: usize,
-        /// Do not offer ifc_create (no writes to the folder)
+        /// Do not offer ifc_create and ifc_edit (no writes to the folder)
         #[arg(long)]
         read_only: bool,
     },
@@ -848,6 +868,42 @@ fn convert(
 }
 
 /// Machine-readable description generated from the clap definitions.
+fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
+    let text = if spec_path.as_os_str() == "-" {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| Fail::input(format!("stdin: {e}")))?;
+        s
+    } else {
+        std::fs::read_to_string(spec_path).map_err(|e| Fail::input(format!("{}: {e}", spec_path.display())))?
+    };
+    let spec: Json = serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", spec_path.display())))?;
+    let spec = if spec.is_array() { serde_json::json!({ "ops": spec }) } else { spec };
+    if !file.is_file() {
+        return Err(Fail::input(format!("{}: no such file", file.display())));
+    }
+    let r = ifcnext_ops::ops::edit::edit_at(file, output.as_deref(), &spec, overwrite).map_err(|e| Fail::input(e.message))?;
+    if cx.fmt == Format::Text {
+        let s = &r["saved"];
+        println!(
+            "wrote {}: {} operation(s); {} entities changed, {} added, {} deleted; {} entities, {} bytes",
+            r["path"].as_str().unwrap_or_default(),
+            r["results"].as_array().map(Vec::len).unwrap_or(0),
+            s["changed"],
+            s["added"],
+            s["deleted"],
+            s["entities"],
+            s["bytes"]
+        );
+        for w in s["warnings"].as_array().into_iter().flatten() {
+            eprintln!("warning: {}", w.as_str().unwrap_or_default());
+        }
+    } else {
+        let mut o = Out::new(cx.fmt);
+        o.doc(&r)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>) -> R {
     let text = if spec_path.as_os_str() == "-" {
         let mut s = String::new();
@@ -976,6 +1032,7 @@ fn main() -> ExitCode {
             serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write)
         }
         Cmd::Create { spec, output } => create(&cx, &spec, output),
+        Cmd::Edit { file, spec, output, overwrite } => edit(&cx, &file, &spec, output, overwrite),
         Cmd::Mcp { root, max_models, read_only } => {
             let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(!read_only);
             mcp::run_stdio(&ws)?;

@@ -15,6 +15,15 @@
 //
 // or in one call: try Ifcnext.create(path: "flat.ifc", ops: [["op": "storey", "name": "L1"], ...]).
 //
+// Editing a file (nothing is written until save; no path = in place, atomically):
+//
+//   let e = try Editor(path: "flat.ifc")
+//   try e.setProperty(slabID, pset: "Pset_SlabCommon", "IsExternal", true)
+//   try e.delete([wallID])
+//   try e.save("flat-edited.ifc")
+//
+// or in one call: try Ifcnext.edit(path: "flat.ifc", ops: [["op": "set_property", ...]]).
+//
 // Records are Foundation JSON values ([String: Any]); every feature is a JSON op:
 // handle.call(op, args) / handle.stream(op, args).
 import CIfcnext
@@ -167,22 +176,12 @@ func replyID(_ r: [String: Any], _ key: String) throws -> Int64 {
     return n.int64Value
 }
 
-/// Creates an IFC file (`{"op":"writer.new"}`). Every method writes at once;
-/// `finish()` (or `close()`) completes the file. Lengths are in `units`; heights
-/// (base, elevation, sill, z of beam/box) are relative to the storey. `fields`
-/// holds extra request fields (name, material, type, color, psets, quantities,
-/// storey, key, ...; see docs/ABI.md), merged on top of the fixed arguments.
-public final class Writer: Handle {
-    /// The summary once the file is finished.
-    public private(set) var summary: [String: Any]? = nil
-
-    public init(path: String, schema: String = "IFC4", units: String = "m", options: [String: Any] = [:]) throws {
-        var args: [String: Any?] = ["schema": schema, "units": units]
-        for (k, v) in options { args.updateValue(v, forKey: k) }
-        args.updateValue(path, forKey: "path")
-        try super.init("writer.new", args)
-    }
-
+/// The building operations shared by Writer and Editor. Lengths are in the
+/// file's units; heights (base, elevation, sill, z of beam/box) are relative to
+/// the storey. `fields` holds extra request fields (name, material, type, color,
+/// psets, quantities, storey, key, ...; see docs/ABI.md), merged on top of the
+/// fixed arguments.
+public class Building: Handle {
     /// Any writer operation; returns the decoded JSON reply.
     public func call(_ op: String, fields: [String: Any]) throws -> [String: Any] {
         try send(op, [:], fields)
@@ -264,6 +263,20 @@ public final class Writer: Handle {
     public func box(_ ifcClass: String, min: [Double], max: [Double], fields: [String: Any] = [:]) throws -> [String: Any] {
         try send("box", ["class": ifcClass, "min": min, "max": max], fields)
     }
+}
+
+/// Creates an IFC file (`{"op":"writer.new"}`). Every method writes at once;
+/// `finish()` (or `close()`) completes the file. Lengths are in `units`.
+public final class Writer: Building {
+    /// The summary once the file is finished.
+    public private(set) var summary: [String: Any]? = nil
+
+    public init(path: String, schema: String = "IFC4", units: String = "m", options: [String: Any] = [:]) throws {
+        var args: [String: Any?] = ["schema": schema, "units": units]
+        for (k, v) in options { args.updateValue(v, forKey: k) }
+        args.updateValue(path, forKey: "path")
+        try super.init("writer.new", args)
+    }
 
     /// Complete the file; returns the summary (counts and warnings). Later calls return the same summary.
     @discardableResult
@@ -281,6 +294,69 @@ public final class Writer: Handle {
     }
 }
 
+/// Edits an existing IFC file (`{"op":"editor.open"}`): change attributes,
+/// properties and quantities, delete elements, add new ones with the building
+/// operations (storey-local coordinates, in the file's units). Nothing is
+/// written until `save()`. Elements are ids (Int64) or GlobalIds (String); nil
+/// clears an attribute or removes a property.
+public final class Editor: Building {
+    public init(path: String) throws {
+        try super.init("editor.open", ["path": path])
+    }
+
+    /// One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index).
+    @discardableResult
+    public func setAttribute(_ id: Int64, _ attribute: String, _ value: Any?) throws -> [String: Any] {
+        try setAttributes(id, [attribute: value ?? NSNull()])
+    }
+
+    @discardableResult
+    public func setAttributes(_ id: Int64, _ attributes: [String: Any]) throws -> [String: Any] {
+        try send("set_attribute", ["id": id, "attributes": attributes], [:])
+    }
+
+    /// One property of `element` in `pset` (the set is created when missing).
+    @discardableResult
+    public func setProperty(_ element: Any, pset: String, _ name: String, _ value: Any?) throws -> [String: Any] {
+        try setProperties(element, pset: pset, [name: value ?? NSNull()])
+    }
+
+    @discardableResult
+    public func setProperties(_ element: Any, pset: String, _ properties: [String: Any]) throws -> [String: Any] {
+        try send("set_property", ["element": element, "pset": pset, "properties": properties], [:])
+    }
+
+    /// One quantity; `kind` (length, area, volume, count, weight, time) nil infers it from the name.
+    @discardableResult
+    public func setQuantity(_ element: Any, qto: String, _ name: String, _ value: Double, kind: String? = nil) throws -> [String: Any] {
+        try send("set_quantity", ["element": element, "qto": qto, "name": name, "value": value, "kind": kind], [:])
+    }
+
+    /// `quantities`: [name: number or ["type": .., "value": ..]].
+    @discardableResult
+    public func setQuantities(_ element: Any, qto: String, _ quantities: [String: Any]) throws -> [String: Any] {
+        try send("set_quantity", ["element": element, "qto": qto, "quantities": quantities], [:])
+    }
+
+    /// Deletes elements with what only they use; returns {deleted: [ids], relationships, property_sets, updated}.
+    @discardableResult
+    public func delete(_ ids: [Any]) throws -> [String: Any] {
+        try send("delete_element", ["ids": ids], [:])
+    }
+
+    /// The current (edited) records; deleted ids are NSNull.
+    public func get(_ ids: [Int64]) throws -> [Any] { try call("get", ["ids": ids]) as? [Any] ?? [] }
+
+    /// {path, schema, entities, changed, added, deleted, next_id}.
+    public func status() throws -> [String: Any] { try send("status", [:], [:]) }
+
+    /// Writes the edits to `path` (nil: the opened file, atomically); an existing path needs `overwrite`.
+    @discardableResult
+    public func save(_ path: String? = nil, overwrite: Bool = false) throws -> [String: Any] {
+        try send("save", ["path": path, "overwrite": overwrite ? true : nil], [:])
+    }
+}
+
 /// Write a whole IFC file in one call: writer options plus a list of operations
 /// (`["op": "wall", ...]`). Returns {summary, results, path}; the file appears
 /// only when every operation succeeded.
@@ -290,4 +366,11 @@ public func create(path: String, ops: [[String: Any]], options: [String: Any] = 
     args.updateValue(path, forKey: "path")
     args.updateValue(ops, forKey: "ops")
     return try call("create", args) as? [String: Any] ?? [:]
+}
+
+/// Edit an IFC file in one call: the operations (`["op": "set_property", ...]`
+/// or any building operation) run in order and are saved to `output` (nil: in
+/// place) only when every one succeeded. Returns {path, saved, results}.
+public func edit(path: String, ops: [[String: Any]], output: String? = nil, overwrite: Bool = false) throws -> [String: Any] {
+    try call("edit", ["path": path, "ops": ops, "output": output, "overwrite": overwrite ? true : nil]) as? [String: Any] ?? [:]
 }

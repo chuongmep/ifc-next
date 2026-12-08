@@ -4,6 +4,7 @@ usage: IFCNEXT_LIB=<path to library> python smoke_test.py <fixture.ifc>
 """
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ifcnext  # noqa: E402
@@ -35,7 +36,33 @@ def main(path):
         check(False, "missing file opened")
     except ifcnext.Error as e:
         check(e.code in ("io", "ifc"), f"open error code {e.code}")
-    print(f"PASS python: {info['entities']} entities, elements={[r['id'] for r in recs]}")
+    edited = edit_round_trip()
+    print(f"PASS python: edit ok ({edited}), {info['entities']} entities, elements={[r['id'] for r in recs]}")
+
+
+def edit_round_trip():
+    """create -> Editor (property, rename, delete, add wall) -> save -> reopen."""
+    d = tempfile.mkdtemp()
+    src, out = os.path.join(d, "src.ifc"), os.path.join(d, "out.ifc")
+    r = ifcnext.create(src, [
+        {"op": "storey", "name": "L1"},
+        {"op": "wall", "name": "W1", "start": [0, 0], "end": [5, 0], "thickness": 0.2, "height": 3,
+         "openings": [{"offset": 1, "width": 0.9, "height": 2.1}]},
+        {"op": "slab", "name": "S1", "rect": [0, 0, 5, 4], "thickness": 0.2}])
+    wall, slab = r["results"][1]["id"], r["results"][2]["id"]
+    with ifcnext.Editor(src) as e:
+        e.set_property(slab, "Pset_SlabCommon", "IsExternal", True)
+        e.set_attribute(slab, "Name", "Floor")
+        check(len(e.delete(wall)["deleted"]) == 3, "delete wall+opening+door")
+        e.wall([0, 4], [5, 4], thickness=0.2, height=3, storey="L1", name="W2")
+        e.save(out)
+    with ifcnext.open(out) as m:
+        check(m.count(types=["IfcDoor"]) == 0, "door deleted")
+        walls = list(m.elements(types=["IfcWall"], select=["name"]))
+        check([w["name"] for w in walls] == ["W2"], f"walls: {walls}")
+        check(m.get([slab])[0]["args"][2] == "Floor", "renamed")
+        check(m.count(types=["IfcSlab"], where=["Pset_SlabCommon.IsExternal=true"]) == 1, "property")
+    return "W2"
 
 
 if __name__ == "__main__":

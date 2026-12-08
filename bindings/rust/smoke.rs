@@ -61,5 +61,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(err.to_string().contains("ops[0] (wall)"), "{err}");
 
     println!("PASS rust writer: 4 elements, 2 openings");
+
+    // editor (crate ifcnext-edit): create -> edit (property, rename, delete,
+    // add wall) -> save to a new path -> reopen
+    use serde_json::json;
+    let src = std::env::temp_dir().join("ifcnext_smoke_edit_rust.ifc");
+    let dst = std::env::temp_dir().join("ifcnext_smoke_edited_rust.ifc");
+    let _ = std::fs::remove_file(&dst);
+    let made = ifcnext_write::json::build(std::fs::File::create(&src)?, &json!({"ops": [
+        {"op": "storey", "name": "L1"},
+        {"op": "wall", "name": "W1", "start": [0, 0], "end": [5, 0], "thickness": 0.2, "height": 3,
+         "openings": [{"offset": 1, "width": 0.9, "height": 2.1}]},
+        {"op": "slab", "name": "S1", "rect": [0, 0, 5, 4], "thickness": 0.2}
+    ]}))?;
+    let wall_id = made["results"][1]["id"].as_u64().ok_or("no wall id")?;
+    let slab_id = made["results"][2]["id"].as_u64().ok_or("no slab id")?;
+    {
+        let mut e = ifcnext_edit::Editor::open(&src)?;
+        e.set_properties(slab_id, "Pset_SlabCommon", &[("IsExternal".into(), json!(true))])?;
+        e.set_attribute(slab_id, &json!("Name"), &json!("Floor"))?;
+        let deleted = e.delete(&[wall_id])?;
+        assert_eq!(deleted.elements.len(), 3, "{deleted:?}"); // wall, opening, door
+        // building operations and the JSON ops go through call (as in the C ABI)
+        e.call("wall", &json!({"storey": "L1", "name": "W2", "start": [0, 4], "end": [5, 4], "thickness": 0.2, "height": 3}), &[])?;
+        assert!(!e.contains(wall_id));
+        e.save(Some(&dst))?;
+    }
+    let r = Model::open(&dst)?;
+    let count = |types: &[&str], filters: &[&str]| -> Result<u64, Box<dyn std::error::Error>> {
+        let q = Query {
+            types: types.iter().map(|t| t.to_string()).collect(),
+            filters: filters.iter().map(|f| Filter::parse(f)).collect::<Result<_, _>>()?,
+            select: None,
+            limit: None,
+        };
+        Ok(q.count(&r)? as u64)
+    };
+    assert_eq!(count(&["IfcDoor", "IfcOpeningElement"], &[])?, 0);
+    assert_eq!(count(&["IfcSlab"], &["name=Floor", "Pset_SlabCommon.IsExternal=true"])?, 1);
+    assert_eq!(count(&["IfcWall"], &["name=W2"])?, 1);
+    drop(r);
+    // the static form: ops run in order, saved only if all succeed
+    let done = ifcnext_edit::json::edit(&dst, None, &json!({"ops": [{"op": "set_attribute", "id": slab_id, "attribute": "Name", "value": "Deck"}]}))?;
+    assert!(done.get("saved").is_some(), "{done}");
+    let bad = ifcnext_edit::json::edit(&dst, None, &json!({"ops": [{"op": "delete_element", "id": 999999}]})).unwrap_err();
+    assert!(bad.to_string().contains("ops[0] (delete_element)"), "{bad}");
+    std::fs::remove_file(&src)?;
+    std::fs::remove_file(&dst)?;
+    println!("PASS rust editor: edit round trip ok");
     Ok(())
 }

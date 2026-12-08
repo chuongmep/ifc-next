@@ -40,6 +40,7 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 <tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB or OBJ (+ a metadata sidecar) to IFC</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces)</td></tr>
+<tr><td><a href="#edit"><code>edit</code></a></td><td>Edit an existing IFC file: attributes, properties, quantities, deletes, new elements</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server on stdin/stdout for AI agents</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
@@ -179,6 +180,16 @@ The operation language is on <a href="create-ifc.html">Create IFC files</a>.</p>
    "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
   {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
 ]}</code></pre>
+
+<h2 id="edit">edit</h2>
+<pre data-lang="sh"><code>ifcnext edit FILE SPEC [-o OUT.ifc] [--overwrite]     # SPEC - reads stdin</code></pre>
+<p>Runs a JSON list of operations (or <code>{"ops": [...]}</code>) on an existing file and saves it atomically in place,
+or to <code>-o</code> (an existing output needs <code>--overwrite</code>). Untouched entities are copied byte for byte, and
+the file is never loaded into memory. Nothing is written if an operation fails. The operations are on
+<a href="edit-ifc.html">Edit IFC files</a>.</p>
+<pre data-lang="json"><code>[{"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "name": "FireRating", "value": "REI60"},
+ {"op": "delete_element", "ids": [245]},
+ {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]</code></pre>
 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGIN] [--no-mcp]</code></pre>

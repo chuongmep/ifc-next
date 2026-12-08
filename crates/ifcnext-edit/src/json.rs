@@ -1,0 +1,196 @@
+//! JSON operations on an [`Editor`]: the `editor.open` object of the C ABI,
+//! the static `edit` operation, `ifcnext edit` and the MCP tool `ifc_edit`
+//! all run [`Editor::call`] (see docs/ABI.md, "Editor").
+//!
+//! | op | request | reply |
+//! |---|---|---|
+//! | `set_attribute` | `id` (or `element`), `attribute` (name or index), `value`; or `attributes` {name: value} | `{"id","set":{name: index}}` |
+//! | `set_property` | `element`, `pset`, `name` + `value`, or `properties` {name: value} | `{"element","pset","created"}` |
+//! | `set_quantity` | `element`, `qto`, `name` + `value` (+ `kind`?), or `quantities` {name: value or {type,value}} | `{"element","qto","created"}` |
+//! | `delete_element` | `id` / `ids` / `element` (ids or GlobalIds) | `{"deleted":[ids],"relationships","property_sets","updated"}` |
+//! | `get` | `ids` | `[{"id","type","args"} or null]` |
+//! | `status` | | `{"path","schema","entities","changed","added","deleted","next_id"}` |
+//! | `save` | `path`? (default: in place, atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
+//! | writer ops | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | as for writers |
+
+use crate::{Editor, Error, Result};
+use ifcnext_write::QuantityKind;
+use serde_json::{json, Value as Json};
+use std::path::Path;
+
+/// Editing operations (besides the writer operations in [`WRITER_OPS`]).
+pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "delete_element", "get", "status", "save"];
+/// Writer operations an editor runs on the opened file.
+pub const WRITER_OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "opening", "pset", "wall", "slab", "space", "column", "beam", "box"];
+
+fn s<'a>(v: &'a Json, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(Json::as_str)
+}
+
+impl Editor {
+    /// An object named by id or GlobalId.
+    fn object(&mut self, v: Option<&Json>, what: &str) -> Result<u64> {
+        match v {
+            Some(Json::Number(n)) => {
+                let id = n.as_u64().ok_or_else(|| Error(format!("{what} must be an id or a GlobalId")))?;
+                if !self.contains(id) {
+                    return Err(Error(format!("#{id} does not exist")));
+                }
+                Ok(id)
+            }
+            Some(Json::String(g)) => {
+                if let Some(id) = g.strip_prefix('#').and_then(|x| x.parse::<u64>().ok()) {
+                    return self.object(Some(&json!(id)), what);
+                }
+                self.find_guid(g).ok_or_else(|| Error(format!("no object with GlobalId {g:?}")))
+            }
+            _ => Err(Error(format!("missing {what:?} (an id or a GlobalId)"))),
+        }
+    }
+
+    /// Run one operation (see the module documentation).
+    pub fn call(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+        match op {
+            "status" => {
+                let (changed, added, deleted) = self.counts();
+                Ok(json!({
+                    "path": self.path().to_string_lossy(), "schema": self.schema(), "entities": self.len(),
+                    "changed": changed, "added": added, "deleted": deleted, "next_id": self.next_id(), "warnings": self.warnings(),
+                }))
+            }
+            "get" => {
+                let ids = req.get("ids").and_then(Json::as_array).ok_or_else(|| Error("missing array argument \"ids\"".into()))?;
+                self.flush()?;
+                let recs: Vec<Json> = ids
+                    .iter()
+                    .map(|x| {
+                        let id = x.as_u64().ok_or_else(|| Error("ids must be integers".into()))?;
+                        Ok(self.entity_json(id).map(|s| serde_json::from_str(&s).unwrap_or(Json::Null)).unwrap_or(Json::Null))
+                    })
+                    .collect::<Result<_>>()?;
+                Ok(Json::Array(recs))
+            }
+            "set_attribute" => {
+                let id = self.object(req.get("id").or_else(|| req.get("element")), "id")?;
+                let mut set = serde_json::Map::new();
+                if let Some(attrs) = req.get("attributes") {
+                    let o = attrs.as_object().ok_or_else(|| Error("attributes must be an object {\"Name\": value}".into()))?;
+                    for (k, v) in o {
+                        let i = self.set_attribute(id, &json!(k), v)?;
+                        set.insert(k.clone(), json!(i));
+                    }
+                } else {
+                    let a = req.get("attribute").ok_or_else(|| Error("set_attribute needs \"attribute\" (e.g. \"Name\") and \"value\", or \"attributes\"".into()))?;
+                    let v = req.get("value").ok_or_else(|| Error("set_attribute needs \"value\" (null clears it)".into()))?;
+                    let i = self.set_attribute(id, a, v)?;
+                    set.insert(a.as_str().map(str::to_string).unwrap_or_else(|| a.to_string()), json!(i));
+                }
+                Ok(json!({"id": id, "set": set}))
+            }
+            "set_property" => {
+                let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
+                let pset = s(req, "pset").ok_or_else(|| Error("set_property needs \"pset\" (the property set name)".into()))?.to_string();
+                let props: Vec<(String, Json)> = match (req.get("properties"), s(req, "name")) {
+                    (Some(p), _) => p.as_object().ok_or_else(|| Error("properties must be an object {\"Name\": value}".into()))?.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+                    (None, Some(n)) => vec![(n.to_string(), req.get("value").cloned().ok_or_else(|| Error("set_property needs \"value\" (null removes the property)".into()))?)],
+                    _ => return Err(Error("set_property needs \"name\" and \"value\", or \"properties\"".into())),
+                };
+                let (id, created) = self.set_properties(el, &pset, &props)?;
+                Ok(json!({"element": el, "pset": if self.contains(id) { json!(id) } else { Json::Null }, "created": created}))
+            }
+            "set_quantity" => {
+                let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
+                let qto = s(req, "qto").or_else(|| s(req, "set")).ok_or_else(|| Error("set_quantity needs \"qto\" (the quantity set name)".into()))?.to_string();
+                let one = |v: &Json, kind: Option<&str>, name: &str| -> Result<(Option<f64>, Option<QuantityKind>)> {
+                    let kind = kind.map(|k| QuantityKind::parse(k).ok_or_else(|| Error(format!("unknown quantity kind {k:?} (length, area, volume, count, weight, time)")))).transpose()?;
+                    match v {
+                        Json::Null => Ok((None, kind)),
+                        Json::Object(o) => {
+                            let k = o.get("type").or_else(|| o.get("kind")).and_then(Json::as_str);
+                            let val = o.get("value").ok_or_else(|| Error(format!("quantity {name:?} needs a value")))?;
+                            let inner = if val.is_null() { None } else { Some(val.as_f64().ok_or_else(|| Error(format!("quantity {name:?} must be a number")))?) };
+                            Ok((inner, match k {
+                                Some(k) => Some(QuantityKind::parse(k).ok_or_else(|| Error(format!("unknown quantity kind {k:?}")))?),
+                                None => kind,
+                            }))
+                        }
+                        _ => Ok((Some(v.as_f64().ok_or_else(|| Error(format!("quantity {name:?} must be a number")))?), kind)),
+                    }
+                };
+                let mut qs = vec![];
+                match (req.get("quantities"), s(req, "name")) {
+                    (Some(q), _) => {
+                        for (k, v) in q.as_object().ok_or_else(|| Error("quantities must be an object {\"Name\": value}".into()))? {
+                            let (val, kind) = one(v, None, k)?;
+                            qs.push((k.clone(), val, kind));
+                        }
+                    }
+                    (None, Some(n)) => {
+                        let v = req.get("value").ok_or_else(|| Error("set_quantity needs \"value\" (null removes the quantity)".into()))?;
+                        let (val, kind) = one(v, s(req, "kind").or_else(|| s(req, "type")), n)?;
+                        qs.push((n.to_string(), val, kind));
+                    }
+                    _ => return Err(Error("set_quantity needs \"name\" and \"value\", or \"quantities\"".into())),
+                }
+                let (id, created) = self.set_quantities(el, &qto, &qs)?;
+                Ok(json!({"element": el, "qto": if self.contains(id) { json!(id) } else { Json::Null }, "created": created}))
+            }
+            "delete_element" | "delete" => {
+                let mut list: Vec<Json> = vec![];
+                for k in ["id", "element"] {
+                    if let Some(v) = req.get(k) {
+                        list.push(v.clone());
+                    }
+                }
+                for k in ["ids", "elements"] {
+                    if let Some(a) = req.get(k) {
+                        list.extend(a.as_array().ok_or_else(|| Error(format!("{k} must be an array")))?.iter().cloned());
+                    }
+                }
+                if list.is_empty() {
+                    return Err(Error("delete_element needs \"id\" or \"ids\" (ids or GlobalIds)".into()));
+                }
+                let ids = list.iter().map(|v| self.object(Some(v), "id")).collect::<Result<Vec<_>>>()?;
+                let d = self.delete(&ids)?;
+                Ok(json!({"deleted": d.elements, "relationships": d.relationships, "property_sets": d.property_sets, "updated": d.updated}))
+            }
+            "save" => {
+                let path = s(req, "path").or_else(|| s(req, "output"));
+                if let Some(p) = path {
+                    let p = Path::new(p);
+                    let overwrite = req.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+                    if p.exists() && !overwrite && !crate::same_file(p, self.path()) {
+                        return Err(Error(format!("{} exists (pass \"overwrite\": true to replace it)", p.display())));
+                    }
+                }
+                let r = self.save(path.map(Path::new))?;
+                Ok(json!({"path": r.path.to_string_lossy(), "bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted}))
+            }
+            _ if WRITER_OPS.contains(&op) => self.writer_call(op, req, bin),
+            _ => Err(Error(format!("unknown editor operation {op:?}"))),
+        }
+    }
+}
+
+/// Open `input`, run `spec["ops"]` (`[{"op":"set_property",...}, ...]`) in
+/// order and save to `output` (default: `input`, replaced atomically).
+/// Returns `{"path","saved","results"}`. An error names the operation
+/// (`ops[2] (delete_element): ...`) and nothing is written.
+pub fn edit(input: &Path, output: Option<&Path>, spec: &Json) -> Result<Json> {
+    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error("the spec needs \"ops\": [{\"op\": \"set_property\", ...}, ...]".into()))?;
+    let mut ed = Editor::open(input)?;
+    let mut results = Vec::with_capacity(ops.len());
+    for (i, o) in ops.iter().enumerate() {
+        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error(format!("ops[{i}] has no \"op\"")))?;
+        if op == "save" {
+            return Err(Error(format!("ops[{i}]: \"save\" is implied (the output path is given separately)")));
+        }
+        results.push(ed.call(op, o, &[]).map_err(|e| Error(format!("ops[{i}] ({op}): {}", e.0)))?);
+    }
+    let r = ed.save(output)?;
+    Ok(json!({
+        "path": r.path.to_string_lossy(),
+        "saved": {"bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted, "warnings": ed.warnings()},
+        "results": results,
+    }))
+}
