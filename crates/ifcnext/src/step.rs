@@ -389,7 +389,10 @@ impl<'a> Parser<'a> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RawEnt {
     pub id: u64,
+    /// Offset of the leading `#`.
+    pub start: usize,
     pub ty: (usize, usize),
+    #[cfg_attr(not(test), allow(dead_code))]
     pub args: (usize, usize),
 }
 
@@ -451,7 +454,13 @@ fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
 
 /// Scan `#id=TYPE(...);` statements in `buf[i..end]`. Stops at the final
 /// `ENDSEC;` (further `DATA;` sections are followed). Returns the stop offset.
-pub(crate) fn scan(buf: &[u8], mut i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
+#[cfg(test)]
+pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
+    scan_with(buf, i, end, |r| out.push(r))
+}
+
+/// Like [`scan`] but hands each statement to `f` (no intermediate vector).
+pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(RawEnt)) -> Result<usize> {
     loop {
         i = skip_ws(buf, i, end);
         if i >= end {
@@ -486,7 +495,7 @@ pub(crate) fn scan(buf: &[u8], mut i: usize, end: usize, out: &mut Vec<RawEnt>) 
             while ae > a0 && is_ws(buf[ae - 1]) {
                 ae -= 1;
             }
-            out.push(RawEnt { id, ty: (ts, te), args: (a0, ae) });
+            f(RawEnt { id, start: i, ty: (ts, te), args: (a0, ae) });
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
@@ -500,6 +509,33 @@ pub(crate) fn scan(buf: &[u8], mut i: usize, end: usize, out: &mut Vec<RawEnt>) 
             return Err(err_at(buf, i, "unexpected token"));
         }
     }
+}
+
+/// Argument range `(a0, a1)` of the statement starting at `start` (its `#`),
+/// re-derived lazily so that the index needs to store only the start.
+pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
+    let end = buf.len();
+    let mut j = start + 1;
+    while j < end && buf[j].is_ascii_digit() {
+        j += 1;
+    }
+    j = skip_ws(buf, j, end);
+    if j >= end || buf[j] != b'=' {
+        return None;
+    }
+    let mut te = skip_ws(buf, j + 1, end);
+    while te < end && is_kw(buf[te]) {
+        te += 1;
+    }
+    let a0 = skip_ws(buf, te, end);
+    if a0 >= end || buf[a0] != b'(' {
+        return None;
+    }
+    let mut ae = stmt_end(buf, a0, end)?;
+    while ae > a0 && is_ws(buf[ae - 1]) {
+        ae -= 1;
+    }
+    Some((a0, ae))
 }
 
 /// Parsed HEADER section.
