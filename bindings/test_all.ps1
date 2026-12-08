@@ -9,13 +9,20 @@
   Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
   Build outputs go to target/bindings (inside the workspace target dir).
 
+.PARAMETER Examples
+  Run each language's documented example (bindings/<lang>/example.*, the code shown on
+  site/docs/sdk-<lang>.html) instead of the smoke test, and compare its output with
+  bindings/<lang>/example.out if present, else bindings/example_output.txt.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1
+  powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Examples
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Only python,node
 #>
 param(
     [string[]]$Only = @(),
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [switch]$Examples
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,14 +66,16 @@ $env:PATH = "$LibDir$([IO.Path]::PathSeparator)$env:PATH"
 if (-not $Win) { $env:LD_LIBRARY_PATH = "${LibDir}:$env:LD_LIBRARY_PATH"; $env:DYLD_LIBRARY_PATH = "${LibDir}:$env:DYLD_LIBRARY_PATH" }
 
 $Inc = Join-Path $Root 'crates\ifcnext-ffi\include'
+# smoke test or documented example: pick the name for the current mode
+function S([string]$smoke, [string]$example) { if ($Examples) { $example } else { $smoke } }
 
 
 # A C/C++ compiler: cl via vcvars (MSVC), else gcc/clang on PATH.
 function Get-CCommand([string]$lang) {
-    $src = if ($lang -eq 'c') { Join-Path $B 'c\smoke.c' } else { Join-Path $B 'cpp\smoke.cpp' }
+    $src = Join-Path $B ("$lang\" + (S 'smoke' 'example') + $(if ($lang -eq 'c') { '.c' } else { '.cpp' }))
     $dir = Join-Path $Out $lang
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $exe = Join-Path $dir ('smoke' + $(if ($Win) { '.exe' } else { '' }))
+    $exe = Join-Path $dir ((S 'smoke' 'example') + $(if ($Win) { '.exe' } else { '' }))
     if ($Win) {
         $vcvars = $null
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -114,23 +123,23 @@ $JOut = Join-Path $Out 'java'
 $tests = [ordered]@{
     'rust'   = {
         $rlib = Join-Path $LibDir 'libifcnext.rlib'
-        $exe = Join-Path $Out ('rust\smoke' + $(if ($Win) { '.exe' } else { '' }))
+        $exe = Join-Path $Out ('rust\' + (S 'smoke' 'example') + $(if ($Win) { '.exe' } else { '' }))
         New-Item -ItemType Directory -Force (Join-Path $Out 'rust') | Out-Null
-        @{ Line = "cargo build -q -p ifcnext && rustc --edition 2021 $(Q (Join-Path $B 'rust\smoke.rs')) --extern ifcnext=$(Q $rlib) -L $(Q (Join-Path $LibDir 'deps')) -o $(Q $exe) && $(Q $exe) $(Q $Fixture)" }
+        @{ Line = "cargo build -q -p ifcnext && rustc --edition 2021 $(Q (Join-Path $B ('rust\' + (S 'smoke' 'example') + '.rs'))) --extern ifcnext=$(Q $rlib) -L $(Q (Join-Path $LibDir 'deps')) -o $(Q $exe) && $(Q $exe) $(Q $Fixture)" }
     }
     'c'      = { $l = Get-CCommand 'c'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'c') } } else { @{ Skip = 'no C compiler (MSVC cl / gcc / clang)' } } }
     'cpp'    = { $l = Get-CCommand 'cpp'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'cpp') } } else { @{ Skip = 'no C++ compiler (MSVC cl / g++ / clang++)' } } }
-    'python' = { $py = Get-Python; if ($py) { @{ Line = "$py $(Q (Join-Path $B 'python\smoke_test.py')) $(Q $Fixture)" } } else { @{ Skip = 'no python' } } }
+    'python' = { $py = Get-Python; if ($py) { @{ Line = "$py $(Q (Join-Path $B ('python\' + (S 'smoke_test' 'example') + '.py'))) $(Q $Fixture)" } } else { @{ Skip = 'no python' } } }
     'node'   = {
         if (-not (Has 'node')) { return @{ Skip = 'no node' } }
         $nd = Join-Path $B 'node'
         $install = if (Test-Path (Join-Path $nd 'node_modules\koffi')) { '' } else { 'npm install --no-audit --no-fund --silent && ' }
-        @{ Line = "${install}node smoke_test.js $(Q $Fixture)"; Cwd = $nd }
+        @{ Line = "${install}node $(S 'smoke_test' 'example').js $(Q $Fixture)"; Cwd = $nd }
     }
     'node (bun)' = {
         if (-not (Has 'bun')) { return @{ Skip = 'no bun' } }
         if (-not (Test-Path (Join-Path $B 'node\node_modules\koffi'))) { return @{ Skip = 'koffi not installed (run the node test first)' } }
-        @{ Line = "bun smoke_test.js $(Q $Fixture)"; Cwd = (Join-Path $B 'node') }
+        @{ Line = "bun $(S 'smoke_test' 'example').js $(Q $Fixture)"; Cwd = (Join-Path $B 'node') }
     }
     'wasm'   = {
         $t = if (Has 'rustup') { (Invoke-Line 'rustup target list --installed').Text } else { '' }
@@ -139,39 +148,40 @@ $tests = [ordered]@{
     }
     'dotnet' = {
         if (-not (Has 'dotnet')) { return @{ Skip = 'no dotnet SDK' } }
-        $dll = Join-Path $Out 'dotnet\bin\Smoke\debug\Smoke.dll'
-        @{ Line = "dotnet build $(Q (Join-Path $B 'dotnet\Smoke')) --artifacts-path $(Q (Join-Path $Out 'dotnet')) -v q -nologo && dotnet $(Q $dll) $(Q $Fixture)" }
+        $proj = S 'Smoke' 'Example'
+        $dll = Join-Path $Out "dotnet\bin\$proj\debug\$proj.dll"
+        @{ Line = "dotnet build $(Q (Join-Path $B "dotnet\$proj")) --artifacts-path $(Q (Join-Path $Out 'dotnet')) -v q -nologo && dotnet $(Q $dll) $(Q $Fixture)" }
     }
     'java'   = {
         $v = Get-JavaMajor
         if ($v -lt 22 -or -not (Has 'javac')) { return @{ Skip = $(if ($v) { "java $v found, FFM needs JDK 22+" } else { 'no JDK 22+ (java/javac)' }) } }
-        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B 'java\src\Smoke.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) Smoke $(Q $Fixture)" }
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B "java\src\$(S 'Smoke' 'Example').java")) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) $(S 'Smoke' 'Example') $(Q $Fixture)" }
     }
     'kotlin' = {
         $v = Get-JavaMajor
         if (-not (Has 'kotlinc')) { return @{ Skip = 'no kotlinc' } }
         if ($v -lt 22 -or -not (Has 'javac')) { return @{ Skip = 'no JDK 22+ (the Kotlin binding runs on the Java FFM binding)' } }
-        $jar = Join-Path $Out 'kotlin\smoke.jar'
+        $jar = Join-Path $Out "kotlin\$(S 'smoke' 'example').jar"
         New-Item -ItemType Directory -Force (Join-Path $Out 'kotlin') | Out-Null
-        $kt = "$(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B 'kotlin\src\Smoke.kt'))"
-        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $kt -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) SmokeKt $(Q $Fixture)" }
+        $kt = "$(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B "kotlin\src\$(S 'Smoke' 'Example').kt"))"
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $kt -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) $(S 'SmokeKt' 'ExampleKt') $(Q $Fixture)" }
     }
     'go'     = {
         if (-not (Has 'go')) { return @{ Skip = 'no go' } }
         if (-not ((Has 'gcc') -or (Has 'clang'))) { return @{ Skip = 'go found but cgo needs gcc/clang (MinGW on Windows)' } }
         $env:CGO_ENABLED = '1'
         $env:CGO_LDFLAGS = "-L$LibDir -lifcnext"
-        @{ Line = 'go test -v -count=1 .'; Cwd = (Join-Path $B 'go') }
+        @{ Line = $(if ($Examples) { "go run ./example $(Q $Fixture)" } else { 'go test -v -count=1 .' }); Cwd = (Join-Path $B 'go') }
     }
     'swift'  = {
         if (-not (Has 'swift')) { return @{ Skip = 'no swift toolchain' } }
-        @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) Smoke $(Q $Fixture)"; Cwd = (Join-Path $B 'swift') }
+        @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) $(S 'Smoke' 'Example') $(Q $Fixture)"; Cwd = (Join-Path $B 'swift') }
     }
-    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby $(Q (Join-Path $B 'ruby\smoke_test.rb')) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
+    'ruby'   = { if (Has 'ruby') { @{ Line = "ruby $(Q (Join-Path $B ('ruby\' + (S 'smoke_test' 'example') + '.rb'))) $(Q $Fixture)" } } else { @{ Skip = 'no ruby' } } }
     'php'    = {
         if (-not (Has 'php')) { return @{ Skip = 'no php' } }
         if ((Invoke-Line 'php -d ffi.enable=1 -r "exit(extension_loaded(''ffi'') ? 0 : 1);"').Code -ne 0) { return @{ Skip = 'php found without the FFI extension' } }
-        @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\smoke_test.php')) $(Q $Fixture)" }
+        @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B ('php\' + (S 'smoke_test' 'example') + '.php'))) $(Q $Fixture)" }
     }
 }
 
@@ -186,7 +196,19 @@ foreach ($name in $tests.Keys) {
         $cwd = if ($plan.Cwd) { $plan.Cwd } else { $Root }
         $r = Invoke-Line $plan.Line $cwd
         if ($r.Text) { Write-Host $r.Text }
-        $results[$name] = if ($r.Code -eq 0 -and $r.Text -match 'PASS') { 'PASS' } else { "FAIL (exit $($r.Code))" }
+        if ($Examples) {
+            # the example's output must end with the expected lines (build tools may print before it)
+            $lang = ($name -split ' ')[0]
+            $f = Join-Path $B "$lang\example.out"
+            if (-not (Test-Path $f)) { $f = Join-Path $B 'example_output.txt' }
+            $want = @((Get-Content $f) | Where-Object { $_ -ne '' })
+            $got = @(($r.Text -split "\r?\n") | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -ne '' })
+            $tail = if ($got.Count -ge $want.Count) { $got[($got.Count - $want.Count)..($got.Count - 1)] } else { $got }
+            $same = $r.Code -eq 0 -and (($tail -join "`n") -ceq ($want -join "`n"))
+            $results[$name] = if ($same) { 'PASS (output matches ' + (Split-Path -Leaf $f) + ')' } else { "FAIL (exit $($r.Code), output differs from $(Split-Path -Leaf $f))" }
+        } else {
+            $results[$name] = if ($r.Code -eq 0 -and $r.Text -match 'PASS') { 'PASS' } else { "FAIL (exit $($r.Code))" }
+        }
     }
     Write-Host "-> $($results[$name])"
 }
@@ -196,6 +218,6 @@ Write-Host "| Language | Result |"
 Write-Host "|---|---|"
 foreach ($k in $results.Keys) { Write-Host "| $k | $($results[$k]) |" }
 $summary = ($results.Keys | ForEach-Object { "| $_ | $($results[$_]) |" }) -join "`n"
-[IO.File]::WriteAllText((Join-Path $Out 'results.md'), "| Language | Result |`n|---|---|`n$summary`n")
+[IO.File]::WriteAllText((Join-Path $Out $(S 'results.md' 'examples.md')), "| Language | Result |`n|---|---|`n$summary`n")
 if ($results.Values | Where-Object { $_ -like 'FAIL*' }) { exit 1 }
 exit 0

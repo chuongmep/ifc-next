@@ -88,6 +88,11 @@ with ifcnext.open("model.ifc") as m:
     print(m.count(types=["IfcWall"]))
     for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
         print(rec)</code></pre>
+<p>Hướng dẫn từng bước cho từng ngôn ngữ (cài đặt, nạp thư viện, ví dụ đầy đủ kèm kết quả mong đợi, truy vấn, xử lý lỗi, bảng API):
+<a href="sdk-python.html">Python</a>, <a href="sdk-javascript.html">JavaScript/TypeScript</a>, <a href="sdk-csharp.html">C#/.NET</a>,
+<a href="sdk-cpp.html">C++</a>, <a href="sdk-c.html">C</a>, <a href="sdk-rust.html">Rust</a> (đã chạy thử); <a href="sdk-java.html">Java</a>,
+<a href="sdk-kotlin.html">Kotlin</a>, <a href="sdk-go.html">Go</a>, <a href="sdk-swift.html">Swift</a>, <a href="sdk-ruby.html">Ruby</a>, <a href="sdk-php.html">PHP</a>
+(đã viết, chưa chạy vì máy test chưa có toolchain).</p>
 <p>Chi tiết: <a href="bindings.html">Language bindings</a>, <a href="c-abi.html">C ABI</a>. Xuất IFC từ Revit, ArchiCAD
 và các phần mềm khác: <a href="ifc-export.html">Export IFC</a> (đang phát triển).</p>
 

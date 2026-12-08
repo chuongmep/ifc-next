@@ -21,19 +21,19 @@ toolchain is installed. Each test checks the ABI version, <code>version</code>, 
 Windows 11 x64:</p>
 <div class="table-wrap"><table>
 <tr><th>Language</th><th>Mechanism</th><th>Dependencies</th><th>Status</th></tr>
-<tr><td>Rust</td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>C</td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>C++</td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>Python</td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>Node.js / TypeScript</td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-rust.html">Rust</a></td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-c.html">C</a></td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-cpp.html">C++</a></td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-python.html">Python</a></td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td>Bun</td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>.NET (C#, F#, VB)</td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>Java</td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>Kotlin</td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>Go</td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>Swift</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>Ruby</td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>PHP</td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
 <tr><td>WebAssembly</td><td>WASI build + JS glue</td><td>—</td><td><span class="badge no">Blocked</span>: needs an allocator export in the ABI</td></tr>
 </table></div>
 <div class="callout warn">
@@ -56,89 +56,24 @@ released, and <code>{"error":{…}}</code> becomes a native exception or error v
 <p>Because of the generic core, an operation added to the library later can be used right away, for example
 <code>m.call("group", by=["storey"])</code>, without updating the binding.</p>
 
-<h2>Examples</h2>
-<div class="tabs">
-<div class="panel" data-tab="Python">
-<pre data-lang="py"><code># bindings/python/ifcnext.py — copy it next to your code; no install, no compiler
-import ifcnext
-
-with ifcnext.open("model.ifc") as m:
-    print(m.info()["schema"], m.count(types=["IfcWall"]))
-    for rec in m.elements(types=["IfcWall"], select=["id", "name", "storey"]):
-        print(rec)
-    rows = m.call("group", types=["IfcDoor"], by=["storey"])   # any operation
-try:
-    ifcnext.open("missing.ifc")
-except ifcnext.Error as e:
-    print(e.code)          # "io"</code></pre>
-</div>
-<div class="panel" data-tab="Node / TypeScript">
-<pre data-lang="js"><code>// cd bindings/node && npm install   (koffi, prebuilt)
-const ifcnext = require("./ifcnext");
-
-const m = ifcnext.open("model.ifc");
-console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
-for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) {
-  console.log(rec);            // breaking out of the loop frees the native stream
-}
-m.close();</code></pre>
-</div>
-<div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>// bindings/dotnet/Ifcnext.cs — one file, net8.0+, AllowUnsafeBlocks
-using var m = Ifcnext.Model.Open("model.ifc");
-Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
-foreach (var rec in m.Elements(types: new[] { "IfcWall" }))
-    Console.WriteLine(rec);</code></pre>
-</div>
-<div class="panel" data-tab="C++">
-<pre data-lang="cpp"><code>// bindings/cpp/ifcnext.hpp — header-only, C++17
-#include "ifcnext.hpp"
-
-int main() {
-    ifcnext::Model m("model.ifc");                          // throws ifcnext::Error
-    std::cout &lt;&lt; m.count(R"(["IfcWall"])") &lt;&lt; "\n";      // arguments are JSON array text
-    for (const auto&amp; rec : m.elements(R"(["IfcWall"])", "", R"(["id","name"])"))
-        std::cout &lt;&lt; rec &lt;&lt; "\n";                        // JSON text; parse with your library
-}   // model and streams close themselves</code></pre>
-</div>
-<div class="panel" data-tab="C">
-<pre data-lang="c"><code>/* see the full program on the C ABI page */
-ifcnext_handle *m = NULL;
-ifcnext_bytes json = {0}, bin = {0};
-ifcnext_new("{\"op\":\"open\",\"path\":\"model.ifc\"}", &amp;m, &amp;json);
-ifcnext_free(json);
-ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json, &amp;bin);
-/* json = {"count":N} */
-ifcnext_free(json); ifcnext_free(bin);
-ifcnext_close(m);</code></pre>
-</div>
-<div class="panel" data-tab="Rust">
-<pre data-lang="rs"><code>// no binding needed: depend on the crate
-let m = ifcnext::Model::open("model.ifc")?;
-let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
-println!("{}", q.count(&amp;m)?);</code></pre>
-</div>
-<div class="panel" data-tab="Java">
-<pre data-lang="java"><code>// JDK 22+, run with --enable-native-access=ALL-UNNAMED   (draft: not run yet)
-try (var m = dev.ifcnext.Ifcnext.open("model.ifc");
-     var recs = m.elements(List.of("IfcWall"), List.of(), List.of("id", "name"))) {
-    System.out.println(m.count(List.of("IfcWall"), List.of()));
-    for (String rec : recs) System.out.println(rec);      // JSON text
-}</code></pre>
-</div>
-<div class="panel" data-tab="Go">
-<pre data-lang="go"><code>// cgo; CGO_LDFLAGS="-L&lt;libdir&gt; -lifcnext"   (draft: not run yet)
-m, err := ifcnext.Open("model.ifc")
-if err != nil { log.Fatal(err) }
-defer m.Close()
-n, _ := m.Count([]string{"IfcWall"}, nil)
-fmt.Println(n)
-recs, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: []string{"id", "name"}})
-if err != nil { log.Fatal(err) }
-defer recs.Close()
-for recs.Next() { fmt.Println(string(recs.JSON())) }
-if err := recs.Err(); err != nil { log.Fatal(err) }</code></pre>
-</div>
+<h2>Guides per language</h2>
+<p>Each language has its own guide: setup, loading the library, a complete example with its expected output, queries,
+streaming, errors and an API table. Every example does the same thing, so you can compare languages line by line.
+The examples for the tested languages are run by <code>bindings/test_all.ps1 -Examples</code>, and the site check
+fails if a page and its example file differ.</p>
+<div class="cards">
+  <a class="card" href="sdk-python.html"><h4>Python</h4><p>ctypes, one file, no install</p></a>
+  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>Node.js and Bun, koffi</p></a>
+  <a class="card" href="sdk-csharp.html"><h4>C# / .NET</h4><p>P/Invoke, .NET 8+, add-ins</p></a>
+  <a class="card" href="sdk-cpp.html"><h4>C++</h4><p>Header-only, RAII, C++17</p></a>
+  <a class="card" href="sdk-c.html"><h4>C</h4><p>The 9-function ABI itself</p></a>
+  <a class="card" href="sdk-rust.html"><h4>Rust</h4><p>The engine crate, no FFI</p></a>
+  <a class="card" href="sdk-java.html"><h4>Java</h4><p>FFM API, JDK 22+ (draft)</p></a>
+  <a class="card" href="sdk-kotlin.html"><h4>Kotlin</h4><p>On the Java binding (draft)</p></a>
+  <a class="card" href="sdk-go.html"><h4>Go</h4><p>cgo (draft)</p></a>
+  <a class="card" href="sdk-swift.html"><h4>Swift</h4><p>SwiftPM (draft)</p></a>
+  <a class="card" href="sdk-ruby.html"><h4>Ruby</h4><p>Fiddle, no gems (draft)</p></a>
+  <a class="card" href="sdk-php.html"><h4>PHP</h4><p>FFI extension (draft)</p></a>
 </div>
 <p>The source code of every binding, with build commands for each platform, is in <code>bindings/&lt;language&gt;/</code>.
 <code>bindings/README.md</code> has the notes for each language.</p>

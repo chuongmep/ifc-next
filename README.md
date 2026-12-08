@@ -13,6 +13,40 @@ crates/ifcnext-ffi   stable C ABI (9 functions) used by every language binding (
 bench/              scaling benchmarks (bench/RESULTS.md)
 ```
 
+## Use it from any language (SDK)
+
+Everything (open, info, count, group, elements, entities, and future
+operations) is available from 12 language families through one native library
+(`cargo build --release -p ifcnext-ffi` → `ifcnext.dll` / `libifcnext.so` /
+`libifcnext.dylib`). Each binding is a single source file in `bindings/<language>/`;
+set `IFCNEXT_LIB` to the library path.
+
+| Language | File | Status |
+|---|---|---|
+| Rust | the `ifcnext` crate | tested |
+| C / C++ | `crates/ifcnext-ffi/include/ifcnext.h`, `bindings/cpp/ifcnext.hpp` | tested |
+| Python | `bindings/python/ifcnext.py` (ctypes, no install) | tested |
+| Node.js / Bun / TypeScript | `bindings/node/` (koffi) | tested |
+| .NET (C#, F#, VB) | `bindings/dotnet/Ifcnext.cs` | tested |
+| Java / Kotlin | `bindings/java/`, `bindings/kotlin/` (JDK 22+ FFM) | written, not run yet |
+| Go | `bindings/go/` (cgo) | written, not run yet |
+| Swift | `bindings/swift/` | written, not run yet |
+| Ruby | `bindings/ruby/ifcnext.rb` (Fiddle) | written, not run yet |
+| PHP | `bindings/php/Ifcnext.php` (FFI) | written, not run yet |
+| WebAssembly | `bindings/wasm/` | blocked on an ABI allocator export |
+
+```python
+import ifcnext                      # bindings/python/ifcnext.py
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)
+```
+
+`powershell -File bindings/test_all.ps1` builds the library and runs every
+binding's smoke test whose toolchain is installed. "Not run yet" means that
+toolchain was not available on the test machine. See `bindings/README.md`.
+
 ## Documentation
 
 The full guide is a static website in `site/` (no build step): quickstart, querying,

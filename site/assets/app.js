@@ -27,6 +27,20 @@
       ["bindings", "Language bindings", "beta"],
       ["ifc-export", "Export IFC from any app", "beta"],
     ]],
+    ["SDK guides", [
+      ["sdk-python", "Python"],
+      ["sdk-javascript", "JavaScript / TypeScript"],
+      ["sdk-csharp", "C# / .NET"],
+      ["sdk-cpp", "C++"],
+      ["sdk-c", "C"],
+      ["sdk-rust", "Rust"],
+      ["sdk-java", "Java", "draft"],
+      ["sdk-kotlin", "Kotlin", "draft"],
+      ["sdk-go", "Go", "draft"],
+      ["sdk-swift", "Swift", "draft"],
+      ["sdk-ruby", "Ruby", "draft"],
+      ["sdk-php", "PHP", "draft"],
+    ]],
     ["Project", [
       ["architecture", "Architecture"],
       ["benchmarks", "Benchmarks"],
@@ -69,6 +83,7 @@
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">Docs</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +
+    '<a href="' + docHref("bindings") + '">SDK</a>' +
     '<a href="' + docHref("c-abi") + '">API</a>' +
     '<a href="' + docHref("benchmarks") + '">Benchmarks</a>' +
     '<a href="' + docHref("roadmap") + '">Roadmap</a>' +
