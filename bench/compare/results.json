@@ -1,0 +1,740 @@
+{
+ "machine": {
+  "os": "Windows 11",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "cores": 14,
+  "threads": 20,
+  "ram_gb": 64,
+  "python": "3.12.7"
+ },
+ "versions": {
+  "ifcnext": "0.1.0",
+  "ifcopenshell": "0.9.0.post1"
+ },
+ "repeat": 3,
+ "runs": [
+  {
+   "task": "open",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 0.5436714999959804,
+     "all": [
+      0.5436714999959804,
+      0.5349842000287026,
+      0.5497757999692112
+     ],
+     "mem_mb": 89.33984375,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.018638000008650124,
+     "all": [
+      0.02079440001398325,
+      0.018638000008650124,
+      0.014367199968546629
+     ],
+     "mem_mb": 7.93359375,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 0.02996090002125129,
+     "all": [
+      0.02996090002125129,
+      0.027925799950025976,
+      0.031027299992274493
+     ],
+     "mem_mb": 7.30859375,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 0.5380465000052936,
+     "all": [
+      0.5380465000052936,
+      0.5419238999602385,
+      0.5352600999758579
+     ],
+     "mem_mb": 89.25,
+     "result": {
+      "IfcBuildingElementProxy": 11,
+      "IfcWall": 6,
+      "IfcFurniture": 3,
+      "IfcDoor": 1,
+      "IfcSlab": 1,
+      "IfcWindow": 1,
+      "IfcLightFixture": 1
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.014555100002326071,
+     "all": [
+      0.02979080000659451,
+      0.014555100002326071,
+      0.014462099992670119
+     ],
+     "mem_mb": 7.8515625,
+     "result": {
+      "IfcBuildingElementProxy": 11,
+      "IfcWall": 6,
+      "IfcFurniture": 3,
+      "IfcDoor": 1,
+      "IfcSlab": 1,
+      "IfcWindow": 1,
+      "IfcLightFixture": 1
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 0.5732915000407957,
+     "all": [
+      0.5848536000121385,
+      0.5732915000407957,
+      0.5668893000110984
+     ],
+     "mem_mb": 89.3984375,
+     "result": {
+      "elements": 24,
+      "properties": 1050
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.01809919998049736,
+     "all": [
+      0.018370700010564178,
+      0.017968099971767515,
+      0.01809919998049736
+     ],
+     "mem_mb": 7.890625,
+     "result": {
+      "elements": 24,
+      "properties": 1048
+     }
+    }
+   },
+   "agree": false
+  },
+  {
+   "task": "query",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 0.5474990999791771,
+     "all": [
+      0.5474990999791771,
+      0.5578355999896303,
+      0.5419933999655768
+     ],
+     "mem_mb": 89.4140625,
+     "result": {
+      "rows": 8,
+      "guids": [
+       "0NRgW6xS996BnWDbZrZ33Y",
+       "0NRgW6xS996BnWDbZrZ36k",
+       "0NUBh4uzjElfAA8udrbeBY",
+       "1j8dGFJJzCngH2Z9ZTqJAf",
+       "1j8dGFJJzCngH2Z9ZTqSmk"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.017510700039565563,
+     "all": [
+      0.03250840003602207,
+      0.015621700033079833,
+      0.017510700039565563
+     ],
+     "mem_mb": 7.8984375,
+     "result": {
+      "rows": 8,
+      "guids": [
+       "0NRgW6xS996BnWDbZrZ33Y",
+       "0NRgW6xS996BnWDbZrZ36k",
+       "0NUBh4uzjElfAA8udrbeBY",
+       "1j8dGFJJzCngH2Z9ZTqJAf",
+       "1j8dGFJJzCngH2Z9ZTqSmk"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 47.257744700007606,
+     "all": [
+      47.257744700007606
+     ],
+     "mem_mb": 1212.24609375,
+     "result": {
+      "products": 24,
+      "triangles": 207542
+     }
+    },
+    "ifcnext": {
+     "seconds": 1.0193445999757387,
+     "all": [
+      1.0254142999765463,
+      1.0193445999757387,
+      1.0176530000171624
+     ],
+     "mem_mb": 35.81328125,
+     "result": {
+      "products": 24,
+      "triangles": 209021
+     }
+    },
+    "ifcopenshell 1 thread": {
+     "seconds": 50.83476590004284,
+     "all": [
+      50.83476590004284
+     ],
+     "mem_mb": 1210.0703125,
+     "result": {
+      "products": 24,
+      "triangles": 207542
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 1.1416734000085853,
+     "all": [
+      1.1416734000085853,
+      1.1422795999678783,
+      1.1287009000079706
+     ],
+     "mem_mb": 33.0859375,
+     "result": {
+      "products": 24,
+      "triangles": 209021
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 1.2740389000391588,
+     "all": [
+      1.2740389000391588,
+      1.2693029000074603,
+      1.3344358000322245
+     ],
+     "mem_mb": 211.87109375,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.025060600019060075,
+     "all": [
+      0.02445379999699071,
+      0.026429600024130195,
+      0.025060600019060075
+     ],
+     "mem_mb": 10.7578125,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 0.05869119998533279,
+     "all": [
+      0.05869119998533279,
+      0.06162630004109815,
+      0.0557738000061363
+     ],
+     "mem_mb": 9.58203125,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 1.3184527999837883,
+     "all": [
+      1.3184527999837883,
+      1.3584070000215434,
+      1.2831067999941297
+     ],
+     "mem_mb": 211.87890625,
+     "result": {
+      "IfcMember": 1450,
+      "IfcDuctFitting": 935,
+      "IfcDuctSegment": 837,
+      "IfcBuildingElementProxy": 648,
+      "IfcPlate": 629,
+      "IfcPipeSegment": 491,
+      "IfcLightFixture": 410,
+      "IfcAirTerminal": 309,
+      "IfcColumn": 135,
+      "IfcWall": 133,
+      "IfcDoor": 124,
+      "IfcCovering": 43
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.02410550002241507,
+     "all": [
+      0.02224930003285408,
+      0.025678300007712096,
+      0.02410550002241507
+     ],
+     "mem_mb": 11.21484375,
+     "result": {
+      "IfcMember": 1450,
+      "IfcDuctFitting": 935,
+      "IfcDuctSegment": 837,
+      "IfcBuildingElementProxy": 648,
+      "IfcPlate": 629,
+      "IfcPipeSegment": 491,
+      "IfcLightFixture": 410,
+      "IfcAirTerminal": 309,
+      "IfcColumn": 135,
+      "IfcWall": 133,
+      "IfcDoor": 124,
+      "IfcCovering": 43
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 5.009561099985149,
+     "all": [
+      5.09830700000748,
+      4.971218699996825,
+      5.009561099985149
+     ],
+     "mem_mb": 211.75,
+     "result": {
+      "elements": 6286,
+      "properties": 267909
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.21196410001721233,
+     "all": [
+      0.21772949997102842,
+      0.21196410001721233,
+      0.2106902999803424
+     ],
+     "mem_mb": 70.8671875,
+     "result": {
+      "elements": 6286,
+      "properties": 267661
+     }
+    }
+   },
+   "agree": false
+  },
+  {
+   "task": "query",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 2.000103099970147,
+     "all": [
+      2.000103099970147,
+      1.986033099994529,
+      2.115481799992267
+     ],
+     "mem_mb": 211.8046875,
+     "result": {
+      "rows": 1297,
+      "guids": [
+       "3XrBtx9eX7mQE6EqWHPe$C",
+       "3XrBtx9eX7mQE6EqWHPe$D",
+       "3XrBtx9eX7mQE6EqWHPe$F",
+       "3XrBtx9eX7mQE6EqWHPe$m",
+       "3XrBtx9eX7mQE6EqWHPe$n"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.07562209997558966,
+     "all": [
+      0.07562209997558966,
+      0.08869080001022667,
+      0.06733739998890087
+     ],
+     "mem_mb": 17.60546875,
+     "result": {
+      "rows": 1297,
+      "guids": [
+       "3XrBtx9eX7mQE6EqWHPe$C",
+       "3XrBtx9eX7mQE6EqWHPe$D",
+       "3XrBtx9eX7mQE6EqWHPe$F",
+       "3XrBtx9eX7mQE6EqWHPe$m",
+       "3XrBtx9eX7mQE6EqWHPe$n"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 25.16561119997641,
+     "all": [
+      25.16561119997641
+     ],
+     "mem_mb": 529.1484375,
+     "result": {
+      "products": 6249,
+      "triangles": 698892
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.18791290000081062,
+     "all": [
+      0.18791290000081062,
+      0.1604574000230059,
+      0.21823920001043007
+     ],
+     "mem_mb": 64.646875,
+     "result": {
+      "products": 6249,
+      "triangles": 647687
+     }
+    },
+    "ifcopenshell 1 thread": {
+     "seconds": 62.91963250003755,
+     "all": [
+      62.91963250003755
+     ],
+     "mem_mb": 266.47265625,
+     "result": {
+      "products": 6249,
+      "triangles": 698892
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 0.4331531999632716,
+     "all": [
+      0.4331531999632716,
+      0.49260110000614077,
+      0.4328690000111237
+     ],
+     "mem_mb": 50.05234375,
+     "result": {
+      "products": 6249,
+      "triangles": 647687
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 2.680943999963347,
+     "all": [
+      2.680943999963347,
+      2.599930000025779,
+      2.9182571000419557
+     ],
+     "mem_mb": 373.5,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.04083729995181784,
+     "all": [
+      0.04083729995181784,
+      0.03948069998295978,
+      0.04857919999631122
+     ],
+     "mem_mb": 28.61328125,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 0.10667469998588786,
+     "all": [
+      0.1052225999883376,
+      0.10691430000588298,
+      0.10667469998588786
+     ],
+     "mem_mb": 18.56640625,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 2.6070099000353366,
+     "all": [
+      2.652019899978768,
+      2.6070099000353366,
+      2.5682499000104144
+     ],
+     "mem_mb": 373.54296875,
+     "result": {
+      "IfcColumn": 20000,
+      "IfcSlab": 20000,
+      "IfcWall": 20000,
+      "IfcFurniture": 20000
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.04148090002126992,
+     "all": [
+      0.039137199986726046,
+      0.045933399989735335,
+      0.04148090002126992
+     ],
+     "mem_mb": 28.73046875,
+     "result": {
+      "IfcColumn": 20000,
+      "IfcSlab": 20000,
+      "IfcWall": 20000,
+      "IfcFurniture": 20000
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 6.2420389000326395,
+     "all": [
+      6.612472200009506,
+      6.19231969997054,
+      6.2420389000326395
+     ],
+     "mem_mb": 373.40234375,
+     "result": {
+      "elements": 80000,
+      "properties": 0
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.5305148999905214,
+     "all": [
+      0.5141002000309527,
+      0.530773299979046,
+      0.5305148999905214
+     ],
+     "mem_mb": 59.7734375,
+     "result": {
+      "elements": 80000,
+      "properties": 0
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 2.936783600016497,
+     "all": [
+      3.0971908000065014,
+      2.9165791000123136,
+      2.936783600016497
+     ],
+     "mem_mb": 373.421875,
+     "result": {
+      "rows": 20000,
+      "guids": [
+       "0000000000000000000134",
+       "0000000000000000000178",
+       "0000000000000000000222",
+       "0000000000000000000266",
+       "0000000000000000000310"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.16438380000181496,
+     "all": [
+      0.20381320000160486,
+      0.16273759998148307,
+      0.16438380000181496
+     ],
+     "mem_mb": 36.98046875,
+     "result": {
+      "rows": 20000,
+      "guids": [
+       "0000000000000000000134",
+       "0000000000000000000178",
+       "0000000000000000000222",
+       "0000000000000000000266",
+       "0000000000000000000310"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 140.50784500001464,
+     "all": [
+      140.50784500001464
+     ],
+     "mem_mb": 1258.0390625,
+     "result": {
+      "products": 80000,
+      "triangles": 4560000
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.8751714000245556,
+     "all": [
+      0.8610208000172861,
+      0.8998828000039794,
+      0.8751714000245556
+     ],
+     "mem_mb": 330.4859375,
+     "result": {
+      "products": 80000,
+      "triangles": 6040000
+     }
+    },
+    "ifcopenshell 1 thread": {
+     "seconds": 445.9900866000098,
+     "all": [
+      445.9900866000098
+     ],
+     "mem_mb": 977.91015625,
+     "result": {
+      "products": 80000,
+      "triangles": 4560000
+     }
+    },
+    "ifcnext 1 thread": {
+     "seconds": 3.37055460002739,
+     "all": [
+      3.360719699994661,
+      3.37055460002739,
+      3.419500000018161
+     ],
+     "mem_mb": 325.12890625,
+     "result": {
+      "products": 80000,
+      "triangles": 6040000
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "write",
+   "model": "20000 walls",
+   "results": {
+    "ifcopenshell": {
+     "seconds": 10.454662500007544,
+     "all": [
+      10.410722200002056,
+      10.465360299975146,
+      10.454662500007544
+     ],
+     "mem_mb": 115.375,
+     "result": {
+      "walls": 20000
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.5160640000249259,
+     "all": [
+      0.5129283000133,
+      0.5221670999890193,
+      0.5160640000249259
+     ],
+     "mem_mb": 3.0625,
+     "result": {
+      "walls": 20000
+     }
+    }
+   },
+   "cross": {
+    "ifcopenshell reads ifcnext file: walls": 20000,
+    "ifcnext reads ifcopenshell file: walls": 20000,
+    "file MB": {
+     "ifcopenshell": 15.79,
+     "ifcnext": 14.21
+    }
+   },
+   "agree": true
+  }
+ ],
+ "models": {
+  "MyHouseRCP.ifc": {
+   "mb": 17.8,
+   "entities": 202026,
+   "class": "IfcBuildingElementProxy",
+   "storey": "A001",
+   "prop": "Constraints.Default Elevation"
+  },
+  "RME_basic_sample_project.ifc": {
+   "mb": 33.6,
+   "entities": 376473,
+   "class": "IfcMember",
+   "storey": "Level 1",
+   "prop": "Constraints.Angle"
+  },
+  "synthetic_20000.ifc": {
+   "mb": 53.5,
+   "entities": 880015,
+   "class": "IfcColumn",
+   "storey": "",
+   "prop": null
+  }
+ }
+}

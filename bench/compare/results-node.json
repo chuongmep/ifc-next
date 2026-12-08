@@ -1,0 +1,612 @@
+{
+ "versions": {
+  "node": "v24.14.0",
+  "ifcnext": "0.1.0",
+  "@ifc-lite/sdk": "11.2.0",
+  "@ifc-lite/geometry": "10.1.0",
+  "@ifc-lite/create": "6.3.0"
+ },
+ "repeat": 3,
+ "runs": [
+  {
+   "task": "open",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.9295329000000001,
+     "all": [
+      0.9295329000000001,
+      0.9384214000000002,
+      0.8574204
+     ],
+     "mem_mb": 74.390625,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.014687000000000004,
+     "all": [
+      0.014383399999999994,
+      0.0180985,
+      0.014687000000000004
+     ],
+     "mem_mb": 1.74609375,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.8502358000000004,
+     "all": [
+      0.8898795,
+      0.8501471000000002,
+      0.8502358000000004
+     ],
+     "mem_mb": 71.30859375,
+     "result": {
+      "IfcBuildingElementProxy": 11,
+      "IfcWall": 6,
+      "IfcFurniture": 3,
+      "IfcDoor": 1,
+      "IfcSlab": 1,
+      "IfcWindow": 1,
+      "IfcLightFixture": 1
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.015308500000000003,
+     "all": [
+      0.015308500000000003,
+      0.0165732,
+      0.014508500000000006
+     ],
+     "mem_mb": 1.8125,
+     "result": {
+      "IfcBuildingElementProxy": 11,
+      "IfcWall": 6,
+      "IfcFurniture": 3,
+      "IfcDoor": 1,
+      "IfcSlab": 1,
+      "IfcWindow": 1,
+      "IfcLightFixture": 1
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.8850351999999998,
+     "all": [
+      0.8940435000000002,
+      0.8796523999999999,
+      0.8850351999999998
+     ],
+     "mem_mb": 77.7109375,
+     "result": {
+      "elements": 24,
+      "properties": 1048
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.0187622,
+     "all": [
+      0.0187622,
+      0.0174568,
+      0.02122379999999999
+     ],
+     "mem_mb": 2.83984375,
+     "result": {
+      "elements": 24,
+      "properties": 1048
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.8612739000000001,
+     "all": [
+      0.8918096999999998,
+      0.8612739000000001,
+      0.8454906999999998
+     ],
+     "mem_mb": 73.68359375,
+     "result": {
+      "rows": 8,
+      "guids": [
+       "0NRgW6xS996BnWDbZrZ33Y",
+       "0NRgW6xS996BnWDbZrZ36k",
+       "0NUBh4uzjElfAA8udrbeBY",
+       "1j8dGFJJzCngH2Z9ZTqJAf",
+       "1j8dGFJJzCngH2Z9ZTqSmk"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.018074099999999996,
+     "all": [
+      0.018074099999999996,
+      0.019195600000000007,
+      0.016270600000000003
+     ],
+     "mem_mb": 2.0390625,
+     "result": {
+      "rows": 8,
+      "guids": [
+       "0NRgW6xS996BnWDbZrZ33Y",
+       "0NRgW6xS996BnWDbZrZ36k",
+       "0NUBh4uzjElfAA8udrbeBY",
+       "1j8dGFJJzCngH2Z9ZTqJAf",
+       "1j8dGFJJzCngH2Z9ZTqSmk"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "MyHouseRCP.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.9630453000000002,
+     "all": [
+      0.9777950000000001,
+      0.9630453000000002,
+      0.9500474999999997
+     ],
+     "mem_mb": 221.38671875,
+     "result": {
+      "products": 24,
+      "triangles": 206728,
+      "opening_meshes": 3
+     }
+    },
+    "ifcnext": {
+     "seconds": 1.0216388,
+     "all": [
+      1.0190556,
+      1.0358817999999999,
+      1.0216388
+     ],
+     "mem_mb": 0.67578125,
+     "result": {
+      "products": 24,
+      "triangles": 209021
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.7090317999999998,
+     "all": [
+      1.7090317999999998,
+      1.6952486000000004,
+      1.726518
+     ],
+     "mem_mb": 241.42578125,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.025527100000000004,
+     "all": [
+      0.025527100000000004,
+      0.02377170000000001,
+      0.02905010000000001
+     ],
+     "mem_mb": 1.90625,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.8012737,
+     "all": [
+      1.8012737,
+      1.7714962,
+      1.8085563000000002
+     ],
+     "mem_mb": 244.4765625,
+     "result": {
+      "IfcMember": 1450,
+      "IfcDuctFitting": 935,
+      "IfcDuctSegment": 837,
+      "IfcBuildingElementProxy": 648,
+      "IfcPlate": 629,
+      "IfcPipeSegment": 491,
+      "IfcLightFixture": 410,
+      "IfcAirTerminal": 309,
+      "IfcColumn": 135,
+      "IfcWall": 133,
+      "IfcDoor": 124,
+      "IfcCovering": 43
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.029466799999999998,
+     "all": [
+      0.03052759999999999,
+      0.029466799999999998,
+      0.023165499999999995
+     ],
+     "mem_mb": 1.859375,
+     "result": {
+      "IfcMember": 1450,
+      "IfcDuctFitting": 935,
+      "IfcDuctSegment": 837,
+      "IfcBuildingElementProxy": 648,
+      "IfcPlate": 629,
+      "IfcPipeSegment": 491,
+      "IfcLightFixture": 410,
+      "IfcAirTerminal": 309,
+      "IfcColumn": 135,
+      "IfcWall": 133,
+      "IfcDoor": 124,
+      "IfcCovering": 43
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 3.0226163000000006,
+     "all": [
+      2.8482513999999997,
+      3.0226163000000006,
+      3.8210768
+     ],
+     "mem_mb": 272.40625,
+     "result": {
+      "elements": 6286,
+      "properties": 267661
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.1714025,
+     "all": [
+      0.17926920000000002,
+      0.1714025,
+      0.16725020000000002
+     ],
+     "mem_mb": 14.9765625,
+     "result": {
+      "elements": 6286,
+      "properties": 267661
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 2.2681313999999997,
+     "all": [
+      2.5277807,
+      2.2640567000000007,
+      2.2681313999999997
+     ],
+     "mem_mb": 270.67578125,
+     "result": {
+      "rows": 1297,
+      "guids": [
+       "3XrBtx9eX7mQE6EqWHPe$C",
+       "3XrBtx9eX7mQE6EqWHPe$D",
+       "3XrBtx9eX7mQE6EqWHPe$F",
+       "3XrBtx9eX7mQE6EqWHPe$m",
+       "3XrBtx9eX7mQE6EqWHPe$n"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.0676808,
+     "all": [
+      0.0675258,
+      0.0676808,
+      0.0725256
+     ],
+     "mem_mb": 7.17578125,
+     "result": {
+      "rows": 1297,
+      "guids": [
+       "3XrBtx9eX7mQE6EqWHPe$C",
+       "3XrBtx9eX7mQE6EqWHPe$D",
+       "3XrBtx9eX7mQE6EqWHPe$F",
+       "3XrBtx9eX7mQE6EqWHPe$m",
+       "3XrBtx9eX7mQE6EqWHPe$n"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "RME_basic_sample_project.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 3.2616037000000007,
+     "all": [
+      3.2616037000000007,
+      3.6202276999999996,
+      3.1001317
+     ],
+     "mem_mb": 314.296875,
+     "result": {
+      "products": 6249,
+      "triangles": 666801,
+      "opening_meshes": 131
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.183845,
+     "all": [
+      0.19191039999999998,
+      0.16836679999999998,
+      0.183845
+     ],
+     "mem_mb": 0.734375,
+     "result": {
+      "products": 6249,
+      "triangles": 647687
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 3.6271237000000003,
+     "all": [
+      3.6271237000000003,
+      3.5935821999999997,
+      3.6899731
+     ],
+     "mem_mb": 435.16796875,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.048803900000000004,
+     "all": [
+      0.0565566,
+      0.048803900000000004,
+      0.039384699999999995
+     ],
+     "mem_mb": 1.8203125,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 4.0376145999999995,
+     "all": [
+      4.1947714,
+      4.0376145999999995,
+      3.9745587999999996
+     ],
+     "mem_mb": 420.84375,
+     "result": {
+      "IfcColumn": 20000,
+      "IfcSlab": 20000,
+      "IfcWall": 20000,
+      "IfcFurniture": 20000
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.038116699999999996,
+     "all": [
+      0.038116699999999996,
+      0.0376152,
+      0.0467941
+     ],
+     "mem_mb": 2.5,
+     "result": {
+      "IfcColumn": 20000,
+      "IfcSlab": 20000,
+      "IfcWall": 20000,
+      "IfcFurniture": 20000
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 4.2192150999999996,
+     "all": [
+      4.4056653,
+      4.1467873,
+      4.2192150999999996
+     ],
+     "mem_mb": 425.90625,
+     "result": {
+      "elements": 80000,
+      "properties": 0
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.32969139999999997,
+     "all": [
+      0.32969139999999997,
+      0.3374814,
+      0.3280542
+     ],
+     "mem_mb": 10.41015625,
+     "result": {
+      "elements": 80000,
+      "properties": 0
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 3.8646358000000003,
+     "all": [
+      3.8646358000000003,
+      3.7274298999999997,
+      3.9164834
+     ],
+     "mem_mb": 413.7265625,
+     "result": {
+      "rows": 20000,
+      "guids": [
+       "0000000000000000000134",
+       "0000000000000000000178",
+       "0000000000000000000222",
+       "0000000000000000000266",
+       "0000000000000000000310"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.1331217,
+     "all": [
+      0.1392453,
+      0.1331217,
+      0.1315461
+     ],
+     "mem_mb": 14.8203125,
+     "result": {
+      "rows": 20000,
+      "guids": [
+       "0000000000000000000134",
+       "0000000000000000000178",
+       "0000000000000000000222",
+       "0000000000000000000266",
+       "0000000000000000000310"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "synthetic_20000.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 81.1399492,
+     "all": [
+      88.3691039,
+      81.0431417,
+      81.1399492
+     ],
+     "mem_mb": 1396.04296875,
+     "result": {
+      "products": 60000,
+      "triangles": 3920000,
+      "opening_meshes": 40000
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.8782319,
+     "all": [
+      0.8782319,
+      0.8664766,
+      0.891889
+     ],
+     "mem_mb": 0.71484375,
+     "result": {
+      "products": 80000,
+      "triangles": 6040000
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "write",
+   "model": "20000 walls",
+   "results": {
+    "ifclite": {
+     "seconds": 1.0249608,
+     "all": [
+      1.0627051,
+      0.9900495999999999,
+      1.0249608
+     ],
+     "mem_mb": 291.14453125,
+     "result": {
+      "walls": 20000
+     },
+     "file_mb": 19.54645824432373
+    },
+    "ifcnext": {
+     "seconds": 0.3578843,
+     "all": [
+      0.3578843,
+      0.3585912,
+      0.35379269999999996
+     ],
+     "mem_mb": 4.66015625,
+     "result": {
+      "walls": 20000
+     },
+     "file_mb": 14.21176528930664
+    }
+   },
+   "cross": {
+    "ifclite file: IfcWall": 20000,
+    "ifcnext file: IfcWall": 20000,
+    "IFClite reads ifcnext file: IfcWall": 20000
+   },
+   "agree": true
+  }
+ ]
+}
