@@ -6,6 +6,11 @@
 #     m.elements(types: ["IfcWall"], select: %w[id name]).each { |rec| p rec }
 #   end
 #
+#   Ifcnext::Writer.open("new.ifc", units: "mm") do |w|   # create IFC files
+#     w.storey("Level 1", 0)
+#     w.wall([0, 0], [5000, 0], thickness: 200, height: 3000)
+#   end
+#
 # Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
 # path. Every feature is a JSON op: handle.call(op, **args) / handle.stream(op, **args).
 require "fiddle"
@@ -192,6 +197,120 @@ module Ifcnext
     def get(*ids) = call("get", ids: ids.flatten)
     def elements(types: nil, where: nil, select: nil, limit: nil) = stream("elements", types: types, where: where, select: select, limit: limit)
     def entities(type: nil) = stream("entities", type: type)
+  end
+
+  # Request fields from a Hash / keyword args: string keys, +ifc_class+ sent as "class".
+  def self.fields(hash)
+    hash.each_with_object({}) do |(k, v), o|
+      k = k.to_s
+      o[k == "ifc_class" ? "class" : k] = v
+    end
+  end
+
+  # Create an IFC file ({"op":"writer.new"}). Every method writes at once; #finish
+  # (or #close, or the end of a Writer.open block) completes the file.
+  #
+  #   Ifcnext::Writer.open("flat.ifc", units: "mm", project: "Flat") do |w|
+  #     w.storey("Level 1", 0)
+  #     w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
+  #            openings: [{ offset: 1000, width: 900, height: 2100 },
+  #                       { offset: 3000, width: 1500, height: 1200, sill: 900 }])
+  #     w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
+  #   end
+  #
+  # Lengths are in +units+; heights (base, elevation, sill, z of beam/box) are relative
+  # to the storey; building operations use the last storey unless +storey:+ names
+  # another. Extra keyword args are request fields (name, material, type, color, psets,
+  # quantities, key, ...), see docs/ABI.md; +ifc_class:+ is sent as "class".
+  class Writer < Handle
+    attr_reader :summary
+
+    def initialize(path, schema: "IFC4", units: "m", **options)
+      super("writer.new", path: path.to_s, schema: schema, units: units, **options)
+      @summary = nil
+    end
+
+    # With a block: yields the writer, then finishes and closes it; returns the summary.
+    def self.open(path, **options)
+      w = new(path, **options)
+      return w unless block_given?
+
+      begin
+        yield w
+        w.finish
+      ensure
+        w.close
+      end
+    end
+
+    # Any writer operation: fields as a Hash and/or keyword args; returns the decoded reply.
+    def call(op, fields = {}, **kw)
+      Ifcnext.call_raw(live, op, nil, Ifcnext.fields(fields.merge(kw)))[0]
+    end
+
+    def storey(name, elevation = 0.0, **kw) = call("storey", name: name, elevation: elevation, **kw)["id"]
+    def material(name, color = nil, **kw) = call("material", name: name, color: color, **kw)["id"]
+    def type(ifc_class, name = nil, **kw) = call("type", ifc_class: ifc_class, name: name, **kw)["id"]
+
+    # A triangle mesh (flat x,y,z positions, 0-based triangle indices); returns the geometry item.
+    def mesh(positions, indices, color: nil) = call("mesh", positions: positions.to_a, indices: indices.to_a, color: color)["item"]
+
+    def extrusion(profile, depth, position: nil, direction: nil, color: nil)
+      call("extrusion", profile: profile, depth: depth, position: position, direction: direction, color: color)["item"]
+    end
+
+    # Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): {"id", "guid"}.
+    def element(ifc_class, **kw) = call("element", ifc_class: ifc_class, **kw)
+
+    # Cut an opening into +host+; +fill:+ is an element id or an element request.
+    def opening(host, **kw) = call("opening", host: host, **kw)
+
+    def pset(element, name, properties: nil, quantities: nil)
+      call("pset", element: element, name: name, properties: properties, quantities: quantities)["id"]
+    end
+
+    # A straight wall from +from+ to +to+ ([x, y]); openings: [{offset, width, height, sill?, kind?, name?, fill?}].
+    def wall(from, to, thickness:, height:, **kw)
+      call("wall", start: from.to_a, end: to.to_a, thickness: thickness, height: height, **kw)
+    end
+
+    # A slab (or ifc_class: "IfcRoof", ...) from rect: [x0, y0, x1, y1] or outline: [[x, y], ...].
+    def slab(thickness:, rect: nil, outline: nil, **kw) = call("slab", thickness: thickness, rect: rect, outline: outline, **kw)
+    def space(height:, rect: nil, outline: nil, **kw) = call("space", height: height, rect: rect, outline: outline, **kw)
+
+    # width:/depth: (rectangle) or diameter:; rotation: in degrees.
+    def column(at, height:, **kw) = call("column", at: at.to_a, height: height, **kw)
+
+    def beam(from, to, width:, height:, **kw)
+      call("beam", start: from.to_a, end: to.to_a, width: width, height: height, **kw)
+    end
+
+    # A box-shaped element (furniture, equipment, ...) from its min and max corners.
+    def box(ifc_class, min, max, **kw) = call("box", ifc_class: ifc_class, min: min.to_a, max: max.to_a, **kw)
+
+    # Complete the file; returns the summary (counts and warnings). Cached.
+    def finish
+      @summary ||= call("finish")
+    end
+
+    # Finishes the file if needed, then releases the handle. Idempotent.
+    def close
+      if @h && @summary.nil?
+        begin
+          finish
+        rescue Error
+          nil
+        end
+      end
+      super
+    end
+  end
+
+  # Write a whole IFC file in one call: writer options plus a list of operations
+  # ({"op" => "wall", ...}). Returns {"summary", "results", "path"}; the file
+  # appears only when every operation succeeded.
+  def self.create(path, ops, **options)
+    call_raw(nil, "create", nil, { "path" => path.to_s, "ops" => ops.to_a }.merge(fields(options)))[0]
   end
 
   # Open a model; with a block, closes it afterwards.

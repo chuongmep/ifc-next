@@ -117,3 +117,63 @@ class ModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import tempfile  # noqa: E402
+
+
+class Writing(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="ifcnext_py_")
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def test_apartment(self):
+        p = self.path("flat.ifc")
+        with ifcnext.Writer(p, units="mm", project="Flat", seed="t") as w:
+            self.assertEqual(w.description["kind"], "writer")
+            w.storey("Level 1", 0)
+            w.material("Brick", "#EDE6DA")
+            south = w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True, material="Brick",
+                           openings=[{"offset": 1000, "width": 900, "height": 2100, "name": "D1"},
+                                     {"offset": 3000, "width": 1500, "height": 1200, "sill": 900, "name": "W1"}])
+            self.assertEqual(len(south["openings"]), 2)
+            self.assertEqual(len(south["openings"][0]["fill"]["guid"]), 22)
+            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+            w.space(3000, rect=[0, 0, 6000, 4000], name="101", long_name="Living")
+            w.column([5800, 3800], 3000, width=300)
+            w.beam([0, 4000, 3000], [6000, 4000, 3000], 200, 400, justify="top")
+            w.box("IfcFurniture", [1000, 2000, 0], [3000, 3000, 800], name="Sofa")
+            w.opening(south["id"], extrusion={"profile": {"type": "rectangle", "x": 600, "y": 300}, "depth": 600,
+                                              "position": {"origin": [5000, 0, 1500]}})
+            s = w.finish()
+        self.assertEqual(s["openings"], 3)
+        self.assertEqual(s["elements"], 7)  # wall, door, window, slab, column, beam, sofa
+        self.assertEqual(s["spaces"], 1)
+        with ifcnext.open(p) as m:
+            self.assertEqual(m.count(types=["IfcDoor", "IfcWindow"]), 2)
+            rec = next(m.elements(types=["IfcWall"], select=["Qto_WallBaseQuantities.NetSideArea", "Pset_WallCommon.IsExternal"]))
+            self.assertAlmostEqual(rec["Qto_WallBaseQuantities.NetSideArea"], 18 - 0.9 * 2.1 - 1.5 * 1.2, places=6)  # computed when the wall was written
+            self.assertIs(rec["Pset_WallCommon.IsExternal"], True)
+
+    def test_create_in_one_call(self):
+        p = self.path("one.ifc")
+        r = ifcnext.create(p, [{"op": "storey", "name": "L1"}, {"op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2}], project="P")
+        self.assertEqual(r["summary"]["elements"], 1)
+        with ifcnext.open(p) as m:
+            self.assertEqual(m.count(types=["IfcSlab"]), 1)
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.create(self.path("bad.ifc"), [{"op": "wall", "start": [0, 0]}])
+        self.assertIn("ops[0] (wall)", cm.exception.message)
+        self.assertFalse(os.path.exists(self.path("bad.ifc")))
+
+    def test_errors_and_close(self):
+        w = ifcnext.Writer(self.path("e.ifc"))
+        with self.assertRaises(ifcnext.Error) as cm:
+            w.wall([0, 0], [0, 0], thickness=0.2, height=3)
+        self.assertEqual(cm.exception.code, "bad_request")
+        w.close()  # finishes the file
+        w.close()  # idempotent
+        with ifcnext.open(self.path("e.ifc")) as m:
+            self.assertGreater(m.info()["entities"], 0)

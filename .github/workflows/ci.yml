@@ -35,6 +35,13 @@ jobs:
         with: { node-version: "20" }
       - name: one version everywhere
         run: python packaging/version.py check
+      - name: one Rust toolchain everywhere (rust-toolchain.toml = every workflow)
+        run: |
+          want=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          [ -n "$want" ] || { echo "::error::no channel in rust-toolchain.toml"; exit 1; }
+          bad=$(grep -rnE '^[[:space:]]+toolchain: ' .github/workflows | grep -vF "toolchain: \"$want\"" || true)
+          [ -z "$bad" ] || { echo "::error::workflows must use Rust $want (rust-toolchain.toml):"; echo "$bad"; exit 1; }
+          if grep -rnE 'uses:[[:space:]]+dtolnay/rust-toolchain@stable' .github/workflows; then echo "::error::use the pinned toolchain, not @stable"; exit 1; fi
       - name: packaging unit tests
         run: python -m unittest discover -s packaging/tests -v
       - name: generated SDK pages are committed
@@ -47,12 +54,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
@@ -65,13 +73,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/toolchains
         with:

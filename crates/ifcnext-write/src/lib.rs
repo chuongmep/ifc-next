@@ -24,6 +24,8 @@
 pub mod guid;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json")]
+pub mod shapes;
 pub mod schema;
 pub mod step;
 
@@ -426,6 +428,20 @@ pub struct ElementDef {
     pub quantities: Vec<QuantitySet>,
 }
 
+/// An opening (`IfcOpeningElement`) that voids a host element, see
+/// [`Writer::add_opening`]. A door or window that fills it is linked with
+/// [`Writer::add_fill`].
+#[derive(Clone, Debug, Default)]
+pub struct OpeningDef {
+    pub name: Option<String>,
+    pub guid: Option<String>,
+    pub key: Option<String>,
+    /// World placement, as for elements; the geometry items are in its coordinates.
+    pub placement: Placement,
+    /// The solid cut from the host (extrusions or closed meshes).
+    pub items: Vec<Id>,
+}
+
 /// What [`Writer::finish`] reports.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
@@ -438,6 +454,8 @@ pub struct Summary {
     pub items: u64,
     pub triangles: u64,
     pub psets: u64,
+    /// `IfcOpeningElement`s (voids in walls, slabs, ...).
+    pub openings: u64,
     /// Non-fatal problems (unknown classes, dropped triangles, ...).
     pub warnings: Vec<String>,
 }
@@ -485,6 +503,9 @@ pub struct Writer<W: Write> {
     styled: HashSet<Id>,
     styles: HashMap<[u64; 4], Id>,
     elements: HashSet<Id>,
+    /// element → (container placement, container elevation), for openings
+    el_parent: HashMap<Id, (Id, f64)>,
+    openings: HashSet<Id>,
     warned: HashSet<String>,
     last_guid: String,
     summary: Summary,
@@ -529,6 +550,8 @@ impl<W: Write> Writer<W> {
             styled: HashSet::new(),
             styles: HashMap::new(),
             elements: HashSet::new(),
+            el_parent: HashMap::new(),
+            openings: HashSet::new(),
             warned: HashSet::new(),
             last_guid: String::new(),
             summary: Summary::default(),
@@ -996,13 +1019,7 @@ impl<W: Write> Writer<W> {
                 bail!("#{m} is not a material added to this writer");
             }
         }
-        let mut kinds = vec![];
-        for i in &el.items {
-            match self.items.get(i) {
-                Some(k) => kinds.push(*k),
-                None => bail!("#{i} is not a geometry item added to this writer"),
-            }
-        }
+        self.item_kinds(&el.items)?;
         // colour items that have none
         let color = el.color.or_else(|| el.material.and_then(|m| self.materials.get(&m).and_then(|x| x.0)));
         if let Some(c) = color {
@@ -1015,21 +1032,7 @@ impl<W: Write> Writer<W> {
         rel.origin[2] -= elevation;
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
-        let shape = if el.items.is_empty() {
-            "$".to_string()
-        } else {
-            let rt = match (kinds.iter().all(|k| *k == kinds[0]), kinds[0]) {
-                (true, Kind::Tessellation) => "Tessellation",
-                (true, Kind::Brep) => "Brep",
-                (true, Kind::Surface) => "SurfaceModel",
-                (true, Kind::Swept) => "SweptSolid",
-                (false, _) if kinds.iter().all(|k| matches!(k, Kind::Brep | Kind::Swept)) => "SolidModel",
-                (false, _) if !kinds.contains(&Kind::Tessellation) => "SurfaceModel",
-                _ => "Tessellation",
-            };
-            let rep = self.e(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body, step::refs(&el.items)))?;
-            format!("#{}", self.e(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?)
-        };
+        let shape = self.body_shape(&el.items)?;
         let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
         self.last_guid.clone_from(&g);
         let head = |ent: &str, ot: Option<&str>, oh: Id| {
@@ -1085,6 +1088,7 @@ impl<W: Write> Writer<W> {
             id
         };
         self.elements.insert(id);
+        self.el_parent.insert(id, (parent_pl, elevation));
         if let Some(t) = el.type_id {
             self.types.get_mut(&t).expect("checked").1.push(id);
         }
@@ -1098,6 +1102,69 @@ impl<W: Write> Writer<W> {
             self.add_quantities(id, q)?;
         }
         Ok(id)
+    }
+
+    fn item_kinds(&self, items: &[Id]) -> Result<Vec<Kind>> {
+        items
+            .iter()
+            .map(|i| self.items.get(i).copied().ok_or_else(|| Error(format!("#{i} is not a geometry item added to this writer"))))
+            .collect()
+    }
+
+    /// `IfcProductDefinitionShape` with one 'Body' representation (or `$`).
+    fn body_shape(&mut self, items: &[Id]) -> Result<String> {
+        let kinds = self.item_kinds(items)?;
+        if items.is_empty() {
+            return Ok("$".to_string());
+        }
+        let rt = match (kinds.iter().all(|k| *k == kinds[0]), kinds[0]) {
+            (true, Kind::Tessellation) => "Tessellation",
+            (true, Kind::Brep) => "Brep",
+            (true, Kind::Surface) => "SurfaceModel",
+            (true, Kind::Swept) => "SweptSolid",
+            (false, _) if kinds.iter().all(|k| matches!(k, Kind::Brep | Kind::Swept)) => "SolidModel",
+            (false, _) if !kinds.contains(&Kind::Tessellation) => "SurfaceModel",
+            _ => "Tessellation",
+        };
+        let rep = self.e(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body, step::refs(items)))?;
+        Ok(format!("#{}", self.e(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?))
+    }
+
+    /// Cut an opening into `host` (an element added to this writer):
+    /// `IfcOpeningElement` + `IfcRelVoidsElement`. Returns the opening id.
+    pub fn add_opening(&mut self, host: Id, o: &OpeningDef) -> Result<Id> {
+        let Some(&(parent_pl, elevation)) = self.el_parent.get(&host) else {
+            bail!("#{host} is not an element added to this writer")
+        };
+        if o.items.is_empty() {
+            bail!("an opening needs geometry (the solid to cut)");
+        }
+        let shape = self.body_shape(&o.items)?;
+        let mut rel = o.placement;
+        rel.origin[2] -= elevation;
+        let ax = self.axis3(&rel)?;
+        let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
+        let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
+        let tail = if self.ifc4() { ",$,.OPENING.)" } else { ",$)" };
+        let id = self.e(&format!("IFCOPENINGELEMENT('{g}',#{},{},$,$,#{pl},{shape}{tail}", self.oh, step::opt_string(o.name.as_deref())))?;
+        let g2 = self.new_guid();
+        self.e(&format!("IFCRELVOIDSELEMENT('{g2}',#{},$,$,#{host},#{id})", self.oh))?;
+        self.openings.insert(id);
+        self.summary.openings += 1;
+        Ok(id)
+    }
+
+    /// Fill an opening with an element (a door or window): `IfcRelFillsElement`.
+    pub fn add_fill(&mut self, opening: Id, element: Id) -> Result<()> {
+        if !self.openings.contains(&opening) {
+            bail!("#{opening} is not an opening added to this writer");
+        }
+        if !self.elements.contains(&element) {
+            bail!("#{element} is not an element added to this writer");
+        }
+        let g = self.new_guid();
+        self.e(&format!("IFCRELFILLSELEMENT('{g}',#{},$,$,#{opening},#{element})", self.oh))?;
+        Ok(())
     }
 
     fn check_target(&self, target: Id) -> Result<()> {

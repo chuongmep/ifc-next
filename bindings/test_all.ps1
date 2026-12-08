@@ -127,10 +127,8 @@ $JOut = Join-Path $Out 'java'
 # name -> scriptblock returning @{Skip = reason} or @{Line = command line; Cwd = dir}
 $tests = [ordered]@{
     'rust'   = {
-        $rlib = Join-Path $LibDir 'libifcnext.rlib'
-        $exe = Join-Path $Out ('rust\' + (S 'smoke' 'example') + $(if ($Win) { '.exe' } else { '' }))
-        New-Item -ItemType Directory -Force (Join-Path $Out 'rust') | Out-Null
-        @{ Line = "cargo build -q -p ifcnext && rustc --edition 2021 $(Q (Join-Path $B ('rust\' + (S 'smoke' 'example') + '.rs'))) --extern ifcnext=$(Q $rlib) -L $(Q (Join-Path $LibDir 'deps')) -o $(Q $exe) && $(Q $exe) $(Q $Fixture)" }
+        # a standalone Cargo project (bindings/rust/Cargo.toml) sharing the workspace target dir
+        @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $B 'rust\Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) --bin $(S 'smoke' 'example') -- $(Q $Fixture)" }
     }
     'c'      = { $l = Get-CCommand 'c'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'c') } } else { @{ Skip = 'no C compiler (MSVC cl / gcc / clang)' } } }
     'cpp'    = { $l = Get-CCommand 'cpp'; if ($l) { @{ Line = $l; Cwd = (Join-Path $Out 'cpp') } } else { @{ Skip = 'no C++ compiler (MSVC cl / g++ / clang++)' } } }

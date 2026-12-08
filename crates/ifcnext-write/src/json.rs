@@ -11,14 +11,18 @@
 //! | `mesh` | `vertices`, `triangles`, `float`? + binary, or `positions`/`indices`; `color`? | `{"item"}` |
 //! | `extrusion` | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
 //! | `element` | `class`, `name`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusions`?, `type`?, `material`?, `color`?, `psets`?, `quantities`?, ... | `{"id","guid"}` |
+//! | `opening` | `host`, geometry as for `element`, `placement`?, `name`?, `fill`? (element id or element request) | `{"id","fill"?}` |
 //! | `pset` | `element`, `name`, `properties` or `quantities` | `{"id"}` |
+//! | `wall`, `slab`, `space`, `column`, `beam`, `box` | see [`crate::shapes`] | as `element` |
 //! | `finish` | | summary |
 
 use crate::*;
 use serde_json::{json, Map, Value as Json};
 
 /// Operations understood by [`Session::call`].
-pub const OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "pset", "status", "finish"];
+pub const OPS: &[&str] = &[
+    "storey", "material", "type", "mesh", "extrusion", "element", "opening", "pset", "wall", "slab", "space", "column", "beam", "box", "status", "finish",
+];
 
 fn err<T>(m: impl Into<String>) -> Result<T> {
     Err(Error(m.into()))
@@ -272,12 +276,15 @@ pub struct Session<W: Write> {
     storeys: HashMap<String, Id>,
     materials: HashMap<String, Id>,
     types: HashMap<String, Id>,
+    /// storey id → elevation, for the storey-relative building operations
+    elevations: HashMap<Id, f64>,
+    last_storey: Option<Id>,
     summary: Option<Summary>,
 }
 
 impl<W: Write> Session<W> {
     pub fn new(out: W, opts: Options) -> Result<Session<W>> {
-        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), summary: None })
+        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None })
     }
 
     pub fn writer(&mut self) -> Result<&mut Writer<W>> {
@@ -356,6 +363,77 @@ impl<W: Write> Session<W> {
         Ok(items)
     }
 
+    /// `element`, plus its `openings` (each cut into it and optionally filled).
+    fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
+                let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
+                let type_id = self.lookup(req.get("type"), &self.types, "type")?;
+                let material = self.lookup(req.get("material"), &self.materials, "material")?;
+                let items = self.items(req, bin)?;
+                let d = ElementDef {
+                    class: owned(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
+                    name: owned(req, "name"),
+                    description: owned(req, "description"),
+                    object_type: owned(req, "object_type"),
+                    tag: owned(req, "tag"),
+                    predefined_type: owned(req, "predefined_type"),
+                    long_name: owned(req, "long_name"),
+                    guid: owned(req, "guid"),
+                    key: owned(req, "key"),
+                    storey,
+                    placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
+                    items,
+                    type_id,
+                    material,
+                    color: color(req.get("color").unwrap_or(&Json::Null))?,
+                    overall_height: f(req, "overall_height")?,
+                    overall_width: f(req, "overall_width")?,
+                    psets: psets(req.get("psets"))?,
+                    quantities: quantity_sets(req.get("quantities"))?,
+                };
+                let w = self.writer()?;
+                let id = w.add_element(&d)?;
+                let mut out = json!({"id": id, "guid": w.last_guid()});
+                if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
+                    let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+                    let mut res = vec![];
+                    for (i, o) in a.iter().enumerate() {
+                        res.push(self.opening(id, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?);
+                    }
+                    out["openings"] = Json::Array(res);
+                }
+                Ok(out)
+            
+    }
+
+    /// Cut an opening into `host`; `fill` is an element id or an element request.
+    fn opening(&mut self, host: Id, req: &Json) -> Result<Json> {
+        let items = self.items(req, &[])?;
+        let d = OpeningDef {
+            name: owned(req, "name"),
+            guid: owned(req, "guid"),
+            key: owned(req, "key"),
+            placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
+            items,
+        };
+        let id = self.writer()?.add_opening(host, &d)?;
+        let fill = match req.get("fill") {
+            None | Some(Json::Null) => Json::Null,
+            Some(Json::Number(n)) => {
+                let e = n.as_u64().ok_or_else(|| Error("fill must be an element id or an element request".into()))?;
+                self.writer()?.add_fill(id, e)?;
+                json!({"id": e})
+            }
+            Some(f @ Json::Object(_)) => {
+                let r = self.element(f, &[])?;
+                let e = r["id"].as_u64().unwrap_or_default();
+                self.writer()?.add_fill(id, e)?;
+                r
+            }
+            Some(_) => return err("fill must be an element id or an element request"),
+        };
+        Ok(if fill.is_null() { json!({"id": id}) } else { json!({"id": id, "fill": fill}) })
+    }
+
     /// Run one operation.
     pub fn call(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
@@ -379,6 +457,8 @@ impl<W: Write> Session<W> {
                 };
                 let id = self.writer()?.add_storey(&d)?;
                 self.storeys.insert(name, id);
+                self.elevations.insert(id, d.elevation);
+                self.last_storey = Some(id);
                 Ok(json!({"id": id}))
             }
             "material" => {
@@ -422,35 +502,24 @@ impl<W: Write> Session<W> {
                 let x = extrusion(req)?;
                 Ok(json!({"item": self.writer()?.add_extrusion(&x)?}))
             }
-            "element" => {
-                let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
-                let type_id = self.lookup(req.get("type"), &self.types, "type")?;
-                let material = self.lookup(req.get("material"), &self.materials, "material")?;
-                let items = self.items(req, bin)?;
-                let d = ElementDef {
-                    class: owned(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
-                    name: owned(req, "name"),
-                    description: owned(req, "description"),
-                    object_type: owned(req, "object_type"),
-                    tag: owned(req, "tag"),
-                    predefined_type: owned(req, "predefined_type"),
-                    long_name: owned(req, "long_name"),
-                    guid: owned(req, "guid"),
-                    key: owned(req, "key"),
-                    storey,
-                    placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
-                    items,
-                    type_id,
-                    material,
-                    color: color(req.get("color").unwrap_or(&Json::Null))?,
-                    overall_height: f(req, "overall_height")?,
-                    overall_width: f(req, "overall_width")?,
-                    psets: psets(req.get("psets"))?,
-                    quantities: quantity_sets(req.get("quantities"))?,
+            "element" => self.element(req, bin),
+            "opening" => {
+                let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error("opening needs \"host\" (the element id)".into()))?;
+                self.opening(host, req)
+            }
+            "wall" | "slab" | "space" | "column" | "beam" | "box" => {
+                let mut r = req.clone();
+                let storey = match self.lookup(req.get("storey"), &self.storeys, "storey")? {
+                    Some(id) => Some(id),
+                    None => self.last_storey,
                 };
-                let w = self.writer()?;
-                let id = w.add_element(&d)?;
-                Ok(json!({"id": id, "guid": w.last_guid()}))
+                if let (Some(id), Some(m)) = (storey, r.as_object_mut()) {
+                    m.insert("storey".into(), json!(id));
+                }
+                let elev = storey.and_then(|id| self.elevations.get(&id).copied()).unwrap_or(0.0);
+                let unit = self.writer()?.options().length_unit.metres();
+                let el = crate::shapes::expand(op, &r, elev, unit)?;
+                self.element(&el, &[])
             }
             "pset" => {
                 let t = self.target(req.get("element"))?;
@@ -469,11 +538,36 @@ impl<W: Write> Session<W> {
     }
 }
 
+/// Write a whole file from one JSON spec: writer options (`schema`, `units`,
+/// `project`, ...) plus `ops`, a list of operation requests (`{"op":"wall",...}`).
+/// Returns `{"summary", "results"}` (one reply per op). An error names the op:
+/// `ops[3] (wall): ...`; the output is then incomplete.
+pub fn build<W: Write>(out: W, spec: &Json) -> Result<Json> {
+    if !spec.is_object() {
+        return err("the spec must be a JSON object with \"ops\"");
+    }
+    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error("the spec needs \"ops\": [{\"op\": \"storey\", ...}, ...]".into()))?;
+    let mut s = Session::new(out, options(spec)?)?;
+    let mut results = Vec::with_capacity(ops.len());
+    for (i, o) in ops.iter().enumerate() {
+        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error(format!("ops[{i}] has no \"op\"")))?;
+        if op == "finish" {
+            if i + 1 != ops.len() {
+                return err(format!("ops[{i}]: finish must be the last operation"));
+            }
+            break;
+        }
+        results.push(s.call(op, o, &[]).map_err(|e| Error(format!("ops[{i}] ({op}): {}", e.0)))?);
+    }
+    let summary = s.finish()?;
+    Ok(json!({"summary": summary_json(&summary), "results": results}))
+}
+
 pub fn summary_json(s: &Summary) -> Json {
     json!({
         "entities": s.entities, "elements": s.elements, "spaces": s.spaces, "storeys": s.storeys,
         "types": s.types, "materials": s.materials, "items": s.items, "triangles": s.triangles,
-        "psets": s.psets, "warnings": s.warnings,
+        "psets": s.psets, "openings": s.openings, "warnings": s.warnings,
     })
 }
 

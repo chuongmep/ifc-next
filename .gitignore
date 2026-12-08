@@ -6,3 +6,5 @@ target/
 /models/
 .env
 /dist/
+bindings/rust/Cargo.lock
+node_modules/

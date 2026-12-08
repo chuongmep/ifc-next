@@ -15,10 +15,11 @@ application's API and passes them to the writer. The writer is reached through t
 (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) or any other language.</p>
 
 <div class="callout warn">
-<strong>Work in progress</strong>
-The writer library (<code>crates/ifcnext-write</code>) exists and has round-trip tests. The ABI operations, the
-<code>ifcnext write</code> command and the host exporters are being built now. This page describes the design and the
-interface. The status table below says exactly what is available and what has been tested.
+<strong>Status</strong>
+The writer library (<code>crates/ifcnext-write</code>), its ABI operations, the writer in every SDK and the
+<code>ifcnext write</code> / <code>ifcnext create</code> commands are available and tested. The host exporters are
+still being built; the status table below says exactly what is available. To model a building from scratch (walls,
+doors, windows, slabs, rooms), see <a href="create-ifc.html">Create IFC files</a>.
 </div>
 
 <h2>Why write our own exporter?</h2>

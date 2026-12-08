@@ -18,12 +18,14 @@ pub fn new_object(op: &str, req: &Json) -> OpResult<Arc<dyn Object>> {
 }
 
 /// Operations that need no handle.
-pub fn call_static(op: &str, _req: &Json, _input: &[u8]) -> OpResult<Out> {
+pub fn call_static(op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
     match op {
+        "create" => write::create(req).map(Out::json),
         "version" => Ok(Out::json(json!({
             "abi": crate::ABI_VERSION,
             "version": env!("CARGO_PKG_VERSION"),
             "objects": ["open", "writer.new"],
+            "static_ops": ["version", "create"],
             "model_ops": model::OPS,
             "writer_ops": write::OPS,
         }))),

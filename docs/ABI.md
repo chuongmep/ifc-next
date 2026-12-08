@@ -97,9 +97,17 @@ ifcnext_close(h)   // also finishes the file if `finish` was not called
 | `mesh` | call | binary: `vertices`, `triangles`, `float`? (`f64` default, `f32`), `offset`?; or JSON `positions`, `indices`; `color`? | `{"item"}` |
 | `extrusion` | call | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
 | `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `psets`?, `quantities`? | `{"id","guid"}` |
+| `opening` | call | `host` (element id), geometry as for `element` (world coordinates), `name`?, `guid`? / `key`?, `fill`? (an element id, or an element request that is created and placed in the opening) | `{"id","guid","fill"?}` |
+| `wall` | call | `start` [x,y], `end` [x,y], `thickness`, `height`, `base`?, `external`?, `load_bearing`?, `extend_start`?, `extend_end`?, `openings`? (below), plus any `element` field | `{"id","guid","openings":[{"id","fill"?}]}` |
+| `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...) | as `element` |
+| `space` | call | `rect` or `outline`, `height`, `base`?, `name` (number), `long_name`? | as `element` |
+| `column` | call | `at` [x,y], `height`, `width` + `depth`? or `diameter`, `rotation`? (degrees), `base`? | as `element` |
+| `beam` | call | `start` [x,y,z], `end` [x,y,z], `width`, `height`, `justify`? (`center`, `top`, `bottom`) | as `element` |
+| `box` | call | `class` (`IfcFurniture`, `IfcSanitaryTerminal`, ...), `min` [x,y,z], `max` [x,y,z] | as `element` |
 | `pset` | call | `element` (id, storey name, `"project"`, `"site"`, `"building"`), `name`, and `properties` or `quantities` | `{"id"}` (`null` when empty) |
 | `status` | call | | `{"finished","entities"}` |
-| `finish` | call | | `{"entities","elements","spaces","storeys","types","materials","items","triangles","psets","warnings"}`; later operations fail |
+| `finish` | call | | `{"entities","elements","spaces","storeys","types","materials","items","triangles","psets","openings","warnings"}`; later operations fail |
+| `create` | static | `path`, `ops` (the operations above, in order), `overwrite`?, and any `writer.new` option | `{"summary","results","path"}` |
 
 Values and conventions:
 
@@ -136,3 +144,46 @@ Values and conventions:
   `null` is skipped. Quantities: `{"Qto_WallBaseQuantities":{"Length":4000,
   "NetVolume":{"type":"volume","value":2.4}}}` (type from the name when omitted:
   `*Area*`, `*Volume*`, `*Count*`, `*Weight*`, else length).
+
+### Building operations
+
+`wall`, `slab`, `space`, `column`, `beam` and `box` describe a building the way
+an architect would and expand into ordinary `element` requests
+(`crates/ifcnext-write/src/shapes.rs`): profile extrusions, `Qto_*BaseQuantities`
+(lengths in `units`, areas m², volumes m³, net of openings) and the common
+property set (`Pset_WallCommon.IsExternal`, `LoadBearing`). Every other
+`element` field (`name`, `material`, `type`, `color`, `psets`, `quantities`,
+`key`, ...) passes through; user values win over computed ones.
+
+- **Storeys.** Heights (`base`, `elevation`, `sill`, the z of `beam` / `box`) are
+  relative to the storey; the plan coordinates are world x/y. Without `storey`
+  an operation goes to the last storey added.
+- **Wall openings.** `openings: [{offset, width, height, sill?, kind?, name?, fill?}]`;
+  `offset` runs along the wall from `start` to the near edge of the opening.
+  Each one writes an `IfcOpeningElement` (`IfcRelVoidsElement`) through the wall
+  and fills it (`IfcRelFillsElement`) with an `IfcDoor` when `sill` is 0 (the
+  default) or an `IfcWindow` otherwise. `kind` (`door`, `window`, `opening`)
+  overrides that; `fill: false` or `kind: "opening"` leaves a bare hole and
+  `fill: {...}` adds element fields (name, type, psets) to the door or window.
+
+### Writing a file in one call
+
+The static `create` operation runs a whole list of operations and writes the
+file atomically: it goes to a temporary file that is renamed into place only
+when every operation succeeded, so a failed `create` never leaves a partial
+file. An existing file is an error unless `overwrite` is true. Errors name the
+operation that failed, e.g. `ops[2] (wall): wall needs "height"`.
+
+```
+ifcnext_call(NULL, {"op":"create","path":"flat.ifc","units":"mm","ops":[
+  {"op":"storey","name":"Level 1"},
+  {"op":"wall","start":[0,0],"end":[6000,0],"thickness":200,"height":3000,"external":true,
+   "openings":[{"offset":1000,"width":900,"height":2100},
+               {"offset":3500,"width":1200,"height":1200,"sill":900}]},
+  {"op":"slab","rect":[0,0,6000,4000],"thickness":200}]})
+→ {"path":"flat.ifc","summary":{"elements":4,"openings":2,...},"results":[{"id":28},...]}
+```
+
+The same list is the input of `ifcnext create spec.json -o out.ifc` (the spec
+is `{"units":..,"ops":[..]}`), of the MCP tool `ifc_create` and of
+`POST /v1/create` (`ifcnext serve --allow-write`).

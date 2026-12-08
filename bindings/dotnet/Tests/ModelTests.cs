@@ -116,3 +116,69 @@ static class Fixture
         throw new FileNotFoundException("wall_opening.ifc not found; set IFCNEXT_FIXTURE");
     }
 }
+
+public class WriterTests
+{
+    static string Tmp(string name)
+    {
+        var d = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ifcnext_dotnet_" + Environment.ProcessId);
+        Directory.CreateDirectory(d);
+        return System.IO.Path.Combine(d, name);
+    }
+
+    [Fact]
+    public void Apartment()
+    {
+        var file = Tmp("flat.ifc");
+        using (var w = Writer.Create(file, units: "mm", options: new { project = "Flat", seed = "t" }))
+        {
+            Assert.Equal("writer", w.Description.GetProperty("kind").GetString());
+            w.Storey("Level 1");
+            w.Material("Brick", "#EDE6DA");
+            var south = w.Wall([0, 0], [6000, 0], 200, 3000, new
+            {
+                external = true,
+                material = "Brick",
+                openings = new object[] { new { offset = 1000, width = 900, height = 2100, name = "D1" }, new { offset = 3000, width = 1500, height = 1200, sill = 900 } },
+            });
+            Assert.Equal(2, south.GetProperty("openings").GetArrayLength());
+            Assert.Equal(22, south.GetProperty("openings")[0].GetProperty("fill").GetProperty("guid").GetString()!.Length);
+            w.Slab(200, new { rect = new[] { 0, 0, 6000, 4000 } });
+            w.Space(3000, new { rect = new[] { 0, 0, 6000, 4000 }, name = "101", long_name = "Living" });
+            w.Column([5800, 3800], 3000, new { width = 300 });
+            w.Beam([0, 4000, 3000], [6000, 4000, 3000], 200, 400, new { justify = "top" });
+            w.Box("IfcFurniture", [1000, 2000, 0], [3000, 3000, 800], new { name = "Sofa" });
+            var s = w.Finish();
+            Assert.Equal(2, s.GetProperty("openings").GetInt32());
+            Assert.Equal(7, s.GetProperty("elements").GetInt32());
+        }
+        using var m = Model.Open(file);
+        Assert.Equal(2, m.Count(new[] { "IfcDoor", "IfcWindow" }));
+        var rec = m.Elements(new[] { "IfcWall" }, select: new[] { "Qto_WallBaseQuantities.NetSideArea" }).First();
+        Assert.Equal(18 - 0.9 * 2.1 - 1.5 * 1.2, rec.GetProperty("Qto_WallBaseQuantities.NetSideArea").GetDouble(), 6);
+    }
+
+    [Fact]
+    public void CreateInOneCall()
+    {
+        var file = Tmp("one.ifc");
+        var r = Ifc.Create(file, new object[] { new { op = "storey", name = "L1" }, new { op = "slab", rect = new[] { 0, 0, 4, 3 }, thickness = 0.2 } });
+        Assert.Equal(1, r.GetProperty("summary").GetProperty("elements").GetInt32());
+        var e = Assert.Throws<IfcException>(() => Ifc.Create(Tmp("bad.ifc"), new object[] { new { op = "wall", start = new[] { 0, 0 } } }));
+        Assert.Contains("ops[0] (wall)", e.Detail);
+        Assert.False(File.Exists(Tmp("bad.ifc")));
+    }
+
+    [Fact]
+    public void DisposeCompletesTheFile()
+    {
+        var file = Tmp("e.ifc");
+        var w = Writer.Create(file);
+        var e = Assert.Throws<IfcException>(() => w.Wall([0, 0], [0, 0], 0.2, 3));
+        Assert.Equal("bad_request", e.Code);
+        w.Dispose();
+        w.Dispose();
+        using var m = Model.Open(file);
+        Assert.True(m.Info().GetProperty("entities").GetInt64() > 0);
+    }
+}

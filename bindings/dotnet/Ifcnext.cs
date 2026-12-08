@@ -87,6 +87,16 @@ internal static unsafe class Native
         return doc;
     }
 
+    /// Fixed arguments with optional extra fields on top (anonymous object, dictionary or JsonObject).
+    public static JsonObject Merge(object fixedArgs, object? extra)
+    {
+        var o = JsonSerializer.SerializeToNode(fixedArgs)!.AsObject();
+        if (extra is not null)
+            foreach (var (k, v) in JsonSerializer.SerializeToNode(extra)!.AsObject())
+                o[k] = v?.DeepClone();
+        return o;
+    }
+
     /// {"op": op, ...args} as NUL-terminated UTF-8. Null-valued args are dropped.
     public static byte[] Request(string op, object? args)
     {
@@ -159,9 +169,16 @@ public class Handle : IDisposable
         finally { Native.ifcnext_stream_close(s); }
     }
 
+    /// Runs once before the handle is closed (a writer finishes its file here).
+    protected virtual void BeforeClose() { }
+
     public void Dispose()
     {
-        if (_h != IntPtr.Zero) { Native.ifcnext_close(_h); _h = IntPtr.Zero; }
+        if (_h != IntPtr.Zero)
+        {
+            try { BeforeClose(); }
+            finally { Native.ifcnext_close(_h); _h = IntPtr.Zero; }
+        }
         GC.SuppressFinalize(this);
     }
     ~Handle() { if (_h != IntPtr.Zero) Native.ifcnext_close(_h); }
@@ -181,8 +198,76 @@ public sealed class Model : Handle
     public IEnumerable<JsonElement> Entities(string? type = null) => Stream("entities", new { type });
 }
 
+/// <summary>
+/// Creates an IFC file. Every method writes at once; <see cref="Finish"/> (or
+/// Dispose) completes the file. Lengths are in <c>units</c>; heights (base,
+/// elevation, sill, z of beam/box) are relative to the storey; building
+/// operations use the last storey unless <c>storey</c> names another.
+/// <c>fields</c> are extra request fields (name, material, type, color, psets,
+/// quantities, key, openings, ...) as an anonymous object (<c>@class</c> for
+/// "class"), a dictionary or a JsonObject; see docs/ABI.md (Writer).
+/// <code>
+/// using var w = Writer.Create("flat.ifc", units: "mm");
+/// w.Storey("Level 1");
+/// w.Wall([0, 0], [6000, 0], 200, 3000, new { openings = new[] { new { offset = 1000, width = 900, height = 2100 } } });
+/// </code>
+/// </summary>
+public sealed class Writer : Handle
+{
+    Writer(string path, string schema, string units, object? options)
+        : base("writer.new", Native.Merge(new { path, schema, units }, options)) { }
+
+    public static Writer Create(string path, string schema = "IFC4", string units = "m", object? options = null) => new(path, schema, units, options);
+
+    /// The summary once the file is finished.
+    public JsonElement? Summary { get; private set; }
+
+    static long Id(JsonElement e, string k = "id") => e.GetProperty(k).GetInt64();
+
+    public long Storey(string name, double elevation = 0, object? fields = null) => Id(Call("storey", Native.Merge(new { name, elevation }, fields)));
+    public long Material(string name, string? color = null, object? fields = null) => Id(Call("material", Native.Merge(new { name, color }, fields)));
+    public long Type(string ifcClass, string? name = null, object? fields = null) => Id(Call("type", Native.Merge(new { @class = ifcClass, name }, fields)));
+    /// Flat x,y,z positions and 0-based triangle indices; returns the geometry item.
+    public long Mesh(double[] positions, uint[] indices, string? color = null) => Id(Call("mesh", new { positions, indices, color }), "item");
+    /// fields: position, direction, color.
+    public long Extrusion(object profile, double depth, object? fields = null) => Id(Call("extrusion", Native.Merge(new { profile, depth }, fields)), "item");
+    /// Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): {id, guid}.
+    public JsonElement Element(string ifcClass, object? fields = null) => Call("element", Native.Merge(new { @class = ifcClass }, fields));
+    /// Cut an opening into <paramref name="host"/>; <c>fill</c> is an element id or an element request.
+    public JsonElement Opening(long host, object fields) => Call("opening", Native.Merge(new { host }, fields));
+    public long? Pset(object element, string name, object? properties = null, object? quantities = null)
+    {
+        var r = Call("pset", new { element, name, properties, quantities }).GetProperty("id");
+        return r.ValueKind == JsonValueKind.Null ? null : r.GetInt64();
+    }
+    /// A straight wall; fields.openings = [{offset, width, height, sill?, kind?, name?, fill?}].
+    public JsonElement Wall(double[] start, double[] end, double thickness, double height, object? fields = null)
+        => Call("wall", Native.Merge(new { start, end, thickness, height }, fields));
+    /// fields: rect [x0,y0,x1,y1] or outline [[x,y],...], elevation (top), holes, @class (IfcRoof, ...).
+    public JsonElement Slab(double thickness, object fields) => Call("slab", Native.Merge(new { thickness }, fields));
+    public JsonElement Space(double height, object fields) => Call("space", Native.Merge(new { height }, fields));
+    /// fields: width / depth, or diameter; rotation in degrees; base.
+    public JsonElement Column(double[] at, double height, object fields) => Call("column", Native.Merge(new { at, height }, fields));
+    public JsonElement Beam(double[] start, double[] end, double width, double height, object? fields = null)
+        => Call("beam", Native.Merge(new { start, end, width, height }, fields));
+    public JsonElement Box(string ifcClass, double[] min, double[] max, object? fields = null)
+        => Call("box", Native.Merge(new { @class = ifcClass, min, max }, fields));
+
+    /// Complete the file; returns the summary (counts and warnings).
+    public JsonElement Finish() => Summary ??= Call("finish");
+
+    protected override void BeforeClose()
+    {
+        if (Summary is null) { try { Finish(); } catch (IfcException) { /* closing still completes the file */ } }
+    }
+}
+
 public static class Ifc
 {
+    /// <summary>Write a whole IFC file in one call: options plus a list of operations (<c>new { op = "wall", ... }</c>).
+    /// The file appears only when every operation succeeded.</summary>
+    public static JsonElement Create(string path, object ops, object? options = null) => Call("create", Native.Merge(new { path, ops }, options));
+
     /// A stateless operation, e.g. Ifc.Call("version").
     public static unsafe JsonElement Call(string op, object? args = null)
     {

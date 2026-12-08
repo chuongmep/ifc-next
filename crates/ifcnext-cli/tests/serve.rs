@@ -227,3 +227,126 @@ fn mcp_over_stdio() {
     drop(stdin); // EOF ends the server
     assert!(child.wait().unwrap().success());
 }
+
+fn tmp_root(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ifcnext_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn house_ops() -> Value {
+    json!([
+        {"op": "storey", "name": "Level 1", "elevation": 0},
+        {"op": "wall", "name": "South", "start": [0, 0], "end": [6, 0], "thickness": 0.2, "height": 3, "external": true,
+         "openings": [{"offset": 1, "width": 0.9, "height": 2.1}, {"offset": 3, "width": 1.5, "height": 1.2, "sill": 0.9}]},
+        {"op": "wall", "name": "East", "start": [6, 0], "end": [6, 4], "thickness": 0.2, "height": 3},
+        {"op": "slab", "rect": [0, 0, 6, 4], "thickness": 0.2},
+        {"op": "space", "name": "101", "long_name": "Living", "rect": [0, 0, 6, 4], "height": 3},
+        {"op": "box", "class": "IfcFurniture", "name": "Sofa", "min": [1, 2, 0], "max": [3, 3, 0.8]}
+    ])
+}
+
+#[test]
+fn mcp_creates_files() {
+    let dir = tmp_root("mcp_create");
+    let run = |extra: &[&str], msgs: Vec<Value>| -> Vec<Value> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+            .args(["mcp", "--root"])
+            .arg(&dir)
+            .args(extra)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut out = vec![];
+        for m in msgs {
+            writeln!(stdin, "{m}").unwrap();
+            stdin.flush().unwrap();
+            out.push(serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap());
+        }
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        out
+    };
+    let call = |id: u64, name: &str, args: Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+    let r = run(
+        &[],
+        vec![
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            call(2, "ifc_create", json!({"path": "designs/house.ifc", "project": "House", "ops": house_ops()})),
+            call(3, "ifc_count", json!({"model": "designs/house.ifc", "types": ["IfcWall"]})),
+            call(4, "ifc_count", json!({"model": "designs/house.ifc", "types": ["IfcDoor", "IfcWindow"]})),
+            call(5, "ifc_group", json!({"model": "designs/house.ifc", "types": ["IfcWall"], "by": ["Pset_WallCommon.IsExternal"], "sum": ["Qto_WallBaseQuantities.NetSideArea"]})),
+            call(6, "ifc_create", json!({"path": "designs/house.ifc", "ops": house_ops()})),
+            call(7, "ifc_create", json!({"path": "designs/house.ifc", "ops": house_ops(), "overwrite": true})),
+            call(8, "ifc_create", json!({"path": "../escape.ifc", "ops": house_ops()})),
+            call(9, "ifc_create", json!({"path": "bad.ifc", "ops": [{"op": "wall", "start": [0, 0]}]})),
+        ],
+    );
+    let names: Vec<&str> = r[0]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"ifc_create"), "{names:?}");
+    let c = &r[1]["result"];
+    assert_eq!(c["isError"], false, "{c}");
+    assert_eq!(c["structuredContent"]["model"], "designs/house.ifc");
+    assert_eq!(c["structuredContent"]["summary"]["openings"], 2);
+    assert_eq!(c["structuredContent"]["ops"], 6);
+    assert_eq!(r[2]["result"]["structuredContent"]["count"], 2);
+    assert_eq!(r[3]["result"]["structuredContent"]["count"], 2);
+    let rows = &r[4]["result"]["structuredContent"]["rows"];
+    let ext = rows.as_array().unwrap().iter().find(|x| x["keys"][0] == "true").unwrap();
+    let net = ext["sums"][0].as_f64().unwrap();
+    assert!((net - (18.0 - 0.9 * 2.1 - 1.5 * 1.2)).abs() < 1e-6, "{rows}");
+    assert_eq!(r[5]["result"]["isError"], true, "no silent overwrite");
+    assert!(r[5]["result"]["content"][0]["text"].as_str().unwrap().contains("exists"));
+    assert_eq!(r[6]["result"]["isError"], false);
+    assert_eq!(r[7]["result"]["isError"], true);
+    assert!(!dir.parent().unwrap().join("escape.ifc").exists());
+    let bad = r[8]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(bad.contains("ops[0] (wall)"), "{bad}");
+    assert!(!dir.join("bad.ifc").exists(), "failed creates leave nothing behind");
+    assert_eq!(std::fs::read_dir(dir.join("designs")).unwrap().count(), 1, "no temp files left");
+
+    // --read-only: the tool is not offered and cannot be called
+    let r = run(&["--read-only"], vec![json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), call(2, "ifc_create", json!({"path": "x.ifc", "ops": []}))]);
+    assert!(!r[0]["result"]["tools"].to_string().contains("ifc_create"));
+    assert_eq!(r[1]["error"]["code"], -32602);
+    assert!(!dir.join("x.ifc").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn http_create_needs_allow_write() {
+    let dir = tmp_root("http_create");
+    let serve = |extra: &[&str]| {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let addr = format!("127.0.0.1:{port}");
+        let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", &addr, "--root"]).arg(&dir).args(extra).stderr(Stdio::null()).spawn().unwrap();
+        let s = Server { child, addr };
+        let t = Instant::now();
+        while TcpStream::connect(&s.addr).is_err() {
+            assert!(t.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        s
+    };
+    let body = json!({"path": "a.ifc", "units": "m", "ops": house_ops()}).to_string();
+    let s = serve(&[]);
+    let (st, _, b) = http(&s.addr, "POST", "/v1/create", &[], body.as_bytes());
+    assert_eq!(st, 403, "{b}");
+    let tools = rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert!(!tools.to_string().contains("ifc_create"), "read-only server must not offer ifc_create");
+    drop(s);
+    let s = serve(&["--allow-write"]);
+    let (st, _, b) = http(&s.addr, "POST", "/v1/create", &[], body.as_bytes());
+    assert_eq!(st, 200, "{b}");
+    let v: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!(v["summary"]["elements"], 6, "{v}");
+    assert_eq!(v["results"].as_array().unwrap().len(), 6);
+    assert_eq!(get(&s.addr, "/v1/count?model=a.ifc&types=IfcWindow").1, json!({"count": 1}));
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}

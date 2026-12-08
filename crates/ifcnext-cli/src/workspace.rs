@@ -29,6 +29,8 @@ pub struct Workspace {
     root: PathBuf,
     max_models: usize,
     cache: Mutex<HashMap<PathBuf, Cached>>,
+    /// Whether `create` may write new IFC files into the root.
+    writable: bool,
 }
 
 impl Workspace {
@@ -37,7 +39,51 @@ impl Workspace {
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
         }
-        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()) })
+        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false })
+    }
+
+    /// Allow (or forbid) `create` to write IFC files into the root.
+    pub fn with_writes(mut self, on: bool) -> Workspace {
+        self.writable = on;
+        self
+    }
+
+    pub fn is_writable(&self) -> bool {
+        self.writable
+    }
+
+    /// Write a new IFC file at `path` (relative to the root) from writer
+    /// options plus `ops` (see `ifcnext_write::json::build`). Existing files
+    /// are kept unless `"overwrite": true`. The file appears atomically.
+    pub fn create(&self, args: &Json) -> OpResult<Json> {
+        if !self.writable {
+            return Err(OpError::new("forbidden", "creating files is disabled on this server (ifcnext serve --allow-write; ifcnext mcp without --read-only)"));
+        }
+        let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
+        let relp = check_rel(rel)?;
+        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
+            return Err(OpError::new("bad_request", "the path must end in .ifc"));
+        }
+        let dest = self.root.join(&relp);
+        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
+        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        if !real_parent.starts_with(&self.root) {
+            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+        }
+        let dest = real_parent.join(dest.file_name().unwrap_or_default());
+        let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+        let mut spec = args.clone();
+        if let Some(m) = spec.as_object_mut() {
+            for k in ["op", "path", "overwrite", "model"] {
+                m.remove(k);
+            }
+        }
+        let mut out = ops::write::create_at(&dest, &spec, overwrite)?;
+        let rel = rel.replace('\\', "/");
+        out["path"] = json!(rel);
+        out["model"] = json!(rel);
+        Ok(out)
     }
 
     /// The served folder, for messages (without the Windows `\\?\` prefix).
@@ -114,6 +160,7 @@ impl Workspace {
         let out = match op {
             "models" => return Ok(self.list()),
             "version" => ops::call_static(op, req, &[])?,
+            "create" => return self.create(req),
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };

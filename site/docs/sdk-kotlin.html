@@ -22,7 +22,7 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Package</td><td><code>dev.ifcnext:ifcnext-kotlin</code></td></tr>
+<tr><td>Package</td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td></tr>
 <tr><td>Binding source</td><td><code>bindings/kotlin/src/Ifcnext.kt (+ the Java file)</code></td></tr>
 <tr><td>Mechanism</td><td>Idiomatic layer on the Java binding</td></tr>
 <tr><td>Requirements</td><td>Kotlin 1.9+ on JDK 22+</td></tr>
@@ -31,7 +31,7 @@ PASS only if the output matches the expected output below exactly.
 </table></div>
 
 <h2>1. Install</h2>
-<pre data-lang="kotlin"><code>implementation("dev.ifcnext:ifcnext-kotlin:0.1.0")   // pulls dev.ifcnext:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.1.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Kotlin extensions over the Java package, which carries the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Java 22+; run with
 <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
@@ -133,6 +133,13 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 </table></div>
 
 
+<h2 id="writing">7. Create IFC files</h2>
+<p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
+windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
+test of the binding writes a wall with a
+door and a window plus a slab and reads it back. The Kotlin code and the operation language are on
+<a href="create-ifc.html">Create IFC files</a>.</p>
+
 <h2 id="from-source">Advanced: build from source</h2>
 <p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
 itself. The packages above already contain everything.</p>
@@ -183,6 +190,7 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2>Next steps</h2>
 <div class="cards">
   <a class="card" href="querying.html"><h4>Querying elements</h4><p>Filters, fields and grouping in detail.</p></a>
+  <a class="card" href="create-ifc.html"><h4>Create IFC files</h4><p>Walls, doors, windows, slabs and rooms.</p></a>
   <a class="card" href="c-abi.html"><h4>Operations</h4><p>Every operation and its arguments.</p></a>
   <a class="card" href="bindings.html"><h4>All SDKs</h4><p>Status of the 12 language bindings.</p></a>
 </div>

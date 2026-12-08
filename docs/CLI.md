@@ -30,6 +30,7 @@ argument parser, so it is always in sync with the binary.
 | `tree FILE` | spatial decomposition |
 | `props FILE` | property sets per object |
 | `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
+| `create SPEC -o OUT.ifc` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer) |
 | `describe` | machine-readable description of everything above |
 
 ## Element records

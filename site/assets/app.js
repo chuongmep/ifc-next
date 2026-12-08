@@ -15,6 +15,7 @@
       ["querying", "Querying elements"],
       ["large-models", "Large models (100+ GB)"],
       ["geometry", "Geometry & conversion"],
+      ["create-ifc", "Create IFC files", "new"],
       ["agents", "AI agents & automation"],
       ["recipes", "Recipes"],
     ]],

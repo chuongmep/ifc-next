@@ -79,3 +79,55 @@ describe("model", () => {
     m.close();
   });
 });
+
+describe("writer", () => {
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_node_"));
+  test("apartment with doors and windows", () => {
+    const file = path.join(dir, "flat.ifc");
+    const w = new ifcnext.Writer(file, { units: "mm", project: "Flat", seed: "t" });
+    assert.equal(w.description.kind, "writer");
+    w.storey("Level 1", 0);
+    w.material("Brick", "#EDE6DA");
+    const south = w.wall([0, 0], [6000, 0], 200, 3000, {
+      external: true, material: "Brick",
+      openings: [{ offset: 1000, width: 900, height: 2100, name: "D1" }, { offset: 3000, width: 1500, height: 1200, sill: 900 }],
+    });
+    assert.equal(south.openings.length, 2);
+    assert.equal(south.openings[0].fill.guid.length, 22);
+    w.slab(200, { rect: [0, 0, 6000, 4000] });
+    w.space(3000, { rect: [0, 0, 6000, 4000], name: "101", long_name: "Living" });
+    w.column([5800, 3800], 3000, { width: 300 });
+    w.beam([0, 4000, 3000], [6000, 4000, 3000], 200, 400, { justify: "top" });
+    w.box("IfcFurniture", [1000, 2000, 0], [3000, 3000, 800], { name: "Sofa" });
+    const s = w.finish();
+    assert.equal(s.openings, 2);
+    assert.equal(s.elements, 7);
+    w.close();
+    const m = ifcnext.open(file);
+    try {
+      assert.equal(m.count({ types: ["IfcDoor", "IfcWindow"] }), 2);
+      const [rec] = [...m.elements({ types: ["IfcWall"], select: ["Qto_WallBaseQuantities.NetSideArea"] })];
+      assert.ok(Math.abs(rec["Qto_WallBaseQuantities.NetSideArea"] - (18 - 0.9 * 2.1 - 1.5 * 1.2)) < 1e-6);
+    } finally { m.close(); }
+  });
+  test("create in one call, errors name the operation", () => {
+    const file = path.join(dir, "one.ifc");
+    const r = ifcnext.create(file, [{ op: "storey", name: "L1" }, { op: "slab", rect: [0, 0, 4, 3], thickness: 0.2 }]);
+    assert.equal(r.summary.elements, 1);
+    assert.throws(() => ifcnext.create(path.join(dir, "bad.ifc"), [{ op: "wall", start: [0, 0] }]),
+      (e) => e.code === "bad_request" && e.message.includes("ops[0] (wall)"));
+    assert.ok(!fs.existsSync(path.join(dir, "bad.ifc")));
+  });
+  test("bad request, close completes the file", () => {
+    const file = path.join(dir, "e.ifc");
+    const w = new ifcnext.Writer(file);
+    assert.throws(() => w.wall([0, 0], [0, 0], 0.2, 3), (e) => e.code === "bad_request");
+    w.close();
+    w.close();
+    const m = ifcnext.open(file);
+    assert.ok(m.info().entities > 0);
+    m.close();
+  });
+});

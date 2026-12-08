@@ -185,7 +185,9 @@ jobs:
       VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
       - name: publish (an existing version is skipped)
         run: |
           if [ "$DRY_RUN" = true ]; then cargo publish -p ifcnext --dry-run; exit 0; fi

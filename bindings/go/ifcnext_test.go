@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -62,4 +64,63 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("open missing: %v", err)
 	}
 	t.Logf("PASS go: %d entities, elements=%v", info.Entities, ids)
+}
+
+func TestWriter(t *testing.T) {
+	path := filepath.Join(os.TempDir(), "ifcnext_smoke_writer_go.ifc")
+	w, err := NewWriter(path, map[string]any{"units": "mm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Storey("Level 1", 0, nil); err != nil {
+		t.Fatalf("storey: %v", err)
+	}
+	if _, err := w.Wall([]float64{0, 0}, []float64{6000, 0}, 200, 3000, map[string]any{
+		"external": true,
+		"openings": []map[string]any{
+			{"offset": 1000, "width": 900, "height": 2100},
+			{"offset": 3000, "width": 1500, "height": 1200, "sill": 900},
+		},
+	}); err != nil {
+		t.Fatalf("wall: %v", err)
+	}
+	if _, err := w.Slab(200, map[string]any{"rect": []float64{0, 0, 6000, 4000}}); err != nil {
+		t.Fatalf("slab: %v", err)
+	}
+	summary, err := w.Finish()
+	if err != nil || summary["openings"] != float64(2) || summary["elements"] != float64(4) {
+		t.Fatalf("finish: %v %v", summary, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	m, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if n, err := m.Count([]string{"IfcDoor", "IfcWindow"}, nil); err != nil || n != 2 {
+		t.Fatalf("reopen count: %d %v", n, err)
+	}
+
+	r, err := Create(filepath.Join(os.TempDir(), "ifcnext_smoke_create_go.ifc"), []map[string]any{
+		{"op": "storey", "name": "L1"},
+		{"op": "slab", "rect": []float64{0, 0, 4, 3}, "thickness": 0.2},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if s, _ := r["summary"].(map[string]any); s == nil || s["elements"] != float64(1) {
+		t.Fatalf("create summary: %v", r)
+	}
+	var e *Error
+	_, err = Create(filepath.Join(os.TempDir(), "ifcnext_smoke_create_go.ifc"), []map[string]any{
+		{"op": "wall", "start": []float64{0, 0}},
+	}, nil)
+	if !errors.As(err, &e) || e.Code != "bad_request" || !strings.Contains(e.Message, "ops[0] (wall)") {
+		t.Fatalf("create bad: %v", err)
+	}
+	t.Logf("PASS go writer: %v elements, %v openings", summary["elements"], summary["openings"])
 }
