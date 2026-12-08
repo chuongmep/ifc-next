@@ -1,0 +1,5 @@
+target/
+*.glb
+*.obj
+*.mtl
+*.stl

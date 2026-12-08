@@ -1,0 +1,672 @@
+//! Geometry kernel: IFC products → triangle meshes.
+//!
+//! All geometry is computed in model length units and in the product's
+//! object coordinate system (numerically stable even for georeferenced
+//! models far from the origin); [`Shape::placement`] positions it and
+//! [`Kernel::length_unit`] converts to metres at export time.
+
+mod csg;
+mod curve;
+mod profile;
+mod solid;
+
+pub use csg::{boolean, Op};
+pub use profile::Profile;
+pub use solid::{extrude, loft, sweep};
+
+use crate::math::{frame, v3, Tf, V3};
+use crate::mesh::Mesh;
+use crate::{bail, FxMap, Model, Result, Value};
+use rayon::prelude::*;
+use std::sync::{Arc, RwLock};
+
+pub type Rgba = [f32; 4];
+
+/// Conversion options.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// Segments used to discretise a full circle.
+    pub segments: usize,
+    /// Subtract `IfcOpeningElement`s from their host elements.
+    pub openings: bool,
+    /// Only these entity types (upper or mixed case). Empty = all products.
+    pub include: Vec<String>,
+    /// Skip these entity types.
+    pub exclude: Vec<String>,
+    /// Weld vertices and drop degenerate triangles.
+    pub weld: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            segments: 24,
+            openings: true,
+            include: vec![],
+            exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
+            weld: true,
+        }
+    }
+}
+
+/// A piece of a shape with a single colour.
+#[derive(Clone, Debug, Default)]
+pub struct Part {
+    pub mesh: Mesh,
+    pub color: Option<Rgba>,
+}
+
+/// Tessellated product.
+#[derive(Clone, Debug)]
+pub struct Shape {
+    pub id: u64,
+    pub guid: String,
+    /// Upper-case entity type, e.g. `IFCWALL`.
+    pub ty: String,
+    pub name: String,
+    /// Object placement (model units).
+    pub placement: Tf,
+    /// Geometry in object coordinates (model units).
+    pub parts: Vec<Part>,
+    /// Non-fatal problems met while building the shape.
+    pub warnings: Vec<String>,
+}
+
+impl Shape {
+    pub fn triangle_count(&self) -> usize {
+        self.parts.iter().map(|p| p.mesh.tri.len()).sum()
+    }
+    /// Product geometry merged into one mesh in world coordinates.
+    pub fn world_mesh(&self, scale: f64) -> Mesh {
+        let tf = Tf::scale(scale).mul(&self.placement);
+        let mut m = Mesh::default();
+        for p in &self.parts {
+            m.append(&p.mesh);
+        }
+        m.transformed(&tf)
+    }
+}
+
+/// Default colours per entity type (used when no style is assigned).
+pub fn default_color(ty: &str) -> Rgba {
+    match ty {
+        "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCWALLELEMENTEDCASE" => [0.8, 0.8, 0.8, 1.0],
+        "IFCSLAB" | "IFCSLABSTANDARDCASE" | "IFCSLABELEMENTEDCASE" | "IFCCOVERING" => [0.4, 0.4, 0.4, 1.0],
+        "IFCWINDOW" | "IFCWINDOWSTANDARDCASE" => [0.75, 0.8, 0.75, 0.3],
+        "IFCDOOR" | "IFCDOORSTANDARDCASE" => [0.55, 0.3, 0.15, 1.0],
+        "IFCROOF" => [0.24, 0.08, 0.04, 1.0],
+        "IFCSPACE" => [0.6, 0.6, 0.6, 0.2],
+        "IFCOPENINGELEMENT" => [0.2, 0.2, 0.9, 0.3],
+        "IFCBEAM" | "IFCCOLUMN" | "IFCMEMBER" | "IFCBEAMSTANDARDCASE" | "IFCCOLUMNSTANDARDCASE" | "IFCMEMBERSTANDARDCASE" => {
+            [0.6, 0.6, 0.65, 1.0]
+        }
+        "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" => [0.75, 0.7, 0.6, 1.0],
+        "IFCFURNISHINGELEMENT" | "IFCFURNITURE" => [0.75, 0.6, 0.4, 1.0],
+        "IFCSITE" | "IFCGEOGRAPHICELEMENT" => [0.75, 0.8, 0.65, 1.0],
+        "IFCPLATE" | "IFCCURTAINWALL" => [0.7, 0.75, 0.8, 0.5],
+        _ => [0.7, 0.7, 0.7, 1.0],
+    }
+}
+
+fn si_prefix(p: Option<&str>) -> f64 {
+    match p.unwrap_or("") {
+        "EXA" => 1e18,
+        "PETA" => 1e15,
+        "TERA" => 1e12,
+        "GIGA" => 1e9,
+        "MEGA" => 1e6,
+        "KILO" => 1e3,
+        "HECTO" => 1e2,
+        "DECA" => 1e1,
+        "DECI" => 1e-1,
+        "CENTI" => 1e-2,
+        "MILLI" => 1e-3,
+        "MICRO" => 1e-6,
+        "NANO" => 1e-9,
+        "PICO" => 1e-12,
+        "FEMTO" => 1e-15,
+        "ATTO" => 1e-18,
+        _ => 1.0,
+    }
+}
+
+pub struct Kernel<'m> {
+    pub model: &'m Model,
+    pub settings: Settings,
+    /// Metres per model length unit.
+    pub length_unit: f64,
+    /// Radians per model plane-angle unit.
+    pub angle_unit: f64,
+    /// Geometric tolerance in model units.
+    pub eps: f64,
+    placements: FxMap<u64, Tf>,
+    styles: FxMap<u64, Rgba>,
+    product_colors: FxMap<u64, Rgba>,
+    openings: FxMap<u64, Vec<u64>>,
+    map_cache: RwLock<FxMap<u64, Arc<Vec<Part>>>>,
+}
+
+/// Small accessor helpers over decoded argument lists.
+pub(crate) trait ArgsExt<'a> {
+    fn f(&self, i: usize) -> Result<f64>;
+    fn fo(&self, i: usize) -> Option<f64>;
+    fn r(&self, i: usize) -> Result<u64>;
+    fn ro(&self, i: usize) -> Option<u64>;
+    fn at(&self, i: usize) -> &Value<'a>;
+}
+const NULL: Value<'static> = Value::Null;
+impl<'a> ArgsExt<'a> for [Value<'a>] {
+    fn f(&self, i: usize) -> Result<f64> {
+        match self.get(i).and_then(|v| v.as_f64()) {
+            Some(x) if x.is_finite() => Ok(x),
+            _ => bail!("expected number at argument {i}"),
+        }
+    }
+    fn fo(&self, i: usize) -> Option<f64> {
+        self.get(i).and_then(|v| v.as_f64()).filter(|x| x.is_finite())
+    }
+    fn r(&self, i: usize) -> Result<u64> {
+        match self.get(i).and_then(|v| v.as_ref()) {
+            Some(x) => Ok(x),
+            None => bail!("expected reference at argument {i}"),
+        }
+    }
+    fn ro(&self, i: usize) -> Option<u64> {
+        self.get(i).and_then(|v| v.as_ref())
+    }
+    fn at(&self, i: usize) -> &Value<'a> {
+        self.get(i).unwrap_or(&NULL)
+    }
+}
+
+impl<'m> Kernel<'m> {
+    pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        let mut k = Kernel {
+            model,
+            settings,
+            length_unit: 1.0,
+            angle_unit: 1.0,
+            eps: 1e-6,
+            placements: FxMap::default(),
+            styles: FxMap::default(),
+            product_colors: FxMap::default(),
+            openings: FxMap::default(),
+            map_cache: RwLock::new(FxMap::default()),
+        };
+        k.read_units();
+        k.eps = 1e-6 / k.length_unit;
+        k.read_placements();
+        k.read_styles();
+        k.read_openings();
+        k
+    }
+
+    /// Decode `#id` into (type, args).
+    pub(crate) fn ent(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
+        let e = match self.model.get(id) {
+            Some(e) => e,
+            None => bail!("dangling reference #{id}"),
+        };
+        Ok((e.type_name(), e.args()?))
+    }
+
+    // ------------------------------------------------------------ units
+
+    fn unit_factor(&self, id: u64, depth: usize) -> Option<(String, f64)> {
+        let (ty, a) = self.ent(id).ok()?;
+        let kind = a.at(1).as_enum()?.to_string();
+        match ty {
+            "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
+            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
+                let (_, m) = self.ent(a.ro(3)?).ok()?;
+                let v = m.at(0).as_f64()?;
+                let base = m.ro(1).and_then(|u| self.unit_factor(u, depth + 1)).map(|x| x.1).unwrap_or(1.0);
+                Some((kind, v * base))
+            }
+            _ => None,
+        }
+    }
+
+    fn read_units(&mut self) {
+        let ua = self
+            .model
+            .by_type("IFCPROJECT")
+            .next()
+            .and_then(|p| p.args().ok()?.ro(8))
+            .or_else(|| self.model.by_type("IFCUNITASSIGNMENT").next().map(|e| e.id()));
+        let Some(ua) = ua else { return };
+        let Ok((_, a)) = self.ent(ua) else { return };
+        for u in a.at(0).as_refs() {
+            if let Some((kind, f)) = self.unit_factor(u, 0) {
+                match kind.as_str() {
+                    "LENGTHUNIT" if f > 0.0 => self.length_unit = f,
+                    "PLANEANGLEUNIT" if f > 0.0 => self.angle_unit = f,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ placements
+
+    pub(crate) fn point(&self, v: &Value) -> Result<V3> {
+        let id = match v.as_ref() {
+            Some(id) => id,
+            None => bail!("expected point reference"),
+        };
+        let (_, a) = self.ent(id)?;
+        let c = a.at(0).as_f64s().unwrap_or_default();
+        Ok(v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)))
+    }
+
+    pub(crate) fn direction(&self, v: &Value) -> Option<V3> {
+        let (_, a) = self.ent(v.as_ref()?).ok()?;
+        let c = a.at(0).as_f64s()?;
+        v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)).norm()
+    }
+
+    /// IfcAxis2Placement2D/3D, IfcAxis1Placement (or `$` → identity).
+    pub(crate) fn placement(&self, v: &Value) -> Result<Tf> {
+        let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
+        let (ty, a) = self.ent(id)?;
+        let o = self.point(a.at(0))?;
+        Ok(match ty {
+            "IFCAXIS2PLACEMENT3D" => frame(o, self.direction(a.at(1)), self.direction(a.at(2))),
+            "IFCAXIS2PLACEMENT2D" => frame(o, None, self.direction(a.at(1))),
+            "IFCAXIS1PLACEMENT" => frame(o, self.direction(a.at(1)), None),
+            _ => bail!("unsupported placement {ty}"),
+        })
+    }
+
+    /// IfcCartesianTransformationOperator2D/3D (incl. non-uniform).
+    pub(crate) fn transform_op(&self, v: &Value) -> Result<Tf> {
+        let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
+        let (ty, a) = self.ent(id)?;
+        let o = self.point(a.at(2))?;
+        let s = a.fo(3).unwrap_or(1.0);
+        let three = ty.contains("3D");
+        let ax1 = self.direction(a.at(0));
+        let ax2 = self.direction(a.at(1));
+        let (x, y, z) = if three {
+            let z = self.direction(a.at(4)).unwrap_or(V3::Z);
+            let f = frame(V3::ZERO, Some(z), ax1);
+            // second axis: Axis2 projected, else z × x
+            let y = ax2.and_then(|y| (y - f.z * y.dot(f.z) - f.x * y.dot(f.x)).norm()).unwrap_or(f.y);
+            (f.x, y, f.z)
+        } else {
+            let x = ax1.unwrap_or(V3::X);
+            let y = ax2.and_then(|y| (y - x * y.dot(x)).norm()).unwrap_or(v3(-x.y, x.x, 0.0));
+            (x, y, V3::Z)
+        };
+        let (s2, s3) = if ty.ends_with("NONUNIFORM") {
+            if three {
+                (a.fo(5).unwrap_or(s), a.fo(6).unwrap_or(s))
+            } else {
+                (a.fo(4).unwrap_or(s), 1.0)
+            }
+        } else {
+            (s, if three { s } else { 1.0 })
+        };
+        Ok(Tf { x: x * s, y: y * s2, z: z * s3, t: o })
+    }
+
+    fn object_placement(&self, id: u64, depth: usize, memo: &mut FxMap<u64, Tf>) -> Tf {
+        if let Some(t) = memo.get(&id) {
+            return *t;
+        }
+        let tf = (|| -> Result<Tf> {
+            let (ty, a) = self.ent(id)?;
+            Ok(match ty {
+                "IFCLOCALPLACEMENT" => {
+                    let parent = match a.ro(0) {
+                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
+                        _ => Tf::IDENTITY,
+                    };
+                    parent.mul(&self.placement(a.at(1))?)
+                }
+                // IFC4X3: the derived Cartesian position is stored explicitly
+                "IFCLINEARPLACEMENT" => {
+                    let parent = match a.ro(0) {
+                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
+                        _ => Tf::IDENTITY,
+                    };
+                    parent.mul(&self.placement(a.at(2))?)
+                }
+                _ => Tf::IDENTITY,
+            })
+        })()
+        .unwrap_or(Tf::IDENTITY);
+        memo.insert(id, tf);
+        tf
+    }
+
+    fn read_placements(&mut self) {
+        let mut memo = FxMap::default();
+        for ty in ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"] {
+            for e in self.model.by_type(ty) {
+                self.object_placement(e.id(), 0, &mut memo);
+            }
+        }
+        self.placements = memo;
+    }
+
+    /// World transform of an `IfcObjectPlacement`.
+    pub fn object_transform(&self, id: u64) -> Tf {
+        self.placements.get(&id).copied().unwrap_or(Tf::IDENTITY)
+    }
+
+    // ------------------------------------------------------------ styles
+
+    fn colour_of_style(&self, id: u64, depth: usize) -> Option<Rgba> {
+        if depth > 6 {
+            return None;
+        }
+        let (ty, a) = self.ent(id).ok()?;
+        match ty {
+            "IFCPRESENTATIONSTYLEASSIGNMENT" => a.at(0).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1)),
+            "IFCSURFACESTYLE" => a.at(2).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1)),
+            "IFCSURFACESTYLESHADING" | "IFCSURFACESTYLERENDERING" => {
+                let (cty, c) = self.ent(a.ro(0)?).ok()?;
+                if cty != "IFCCOLOURRGB" {
+                    return None;
+                }
+                let t = a.fo(1).unwrap_or(0.0).clamp(0.0, 1.0);
+                let ch = |i: usize| c.fo(i).unwrap_or(0.8).clamp(0.0, 1.0) as f32;
+                Some([ch(1), ch(2), ch(3), (1.0 - t) as f32])
+            }
+            "IFCSTYLEDITEM" => a.at(1).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1)),
+            _ => None,
+        }
+    }
+
+    fn material_ids(&self, id: u64, depth: usize, out: &mut Vec<u64>) {
+        if depth > 6 {
+            return;
+        }
+        let Ok((ty, a)) = self.ent(id) else { return };
+        let mut go = |v: &Value| {
+            for r in v.as_refs().into_iter().chain(v.as_ref()) {
+                self.material_ids(r, depth + 1, out)
+            }
+        };
+        match ty {
+            "IFCMATERIAL" => out.push(id),
+            "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => go(a.at(0)),
+            "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" | "IFCMATERIALLAYER" => go(a.at(0)),
+            "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" | "IFCMATERIALPROFILE" | "IFCMATERIALCONSTITUENT" => go(a.at(2)),
+            _ => {}
+        }
+    }
+
+    fn read_styles(&mut self) {
+        let m = self.model;
+        let styled: Vec<(u64, Rgba)> = m
+            .by_type("IFCSTYLEDITEM")
+            .collect::<Vec<_>>()
+            .par_iter()
+            .filter_map(|e| {
+                let a = e.args().ok()?;
+                Some((a.ro(0)?, self.colour_of_style(e.id(), 0)?))
+            })
+            .collect();
+        self.styles = styled.into_iter().collect();
+        // material colours (IfcMaterialDefinitionRepresentation)
+        let mut mat: FxMap<u64, Rgba> = FxMap::default();
+        for e in m.by_type("IFCMATERIALDEFINITIONREPRESENTATION") {
+            let Ok(a) = e.args() else { continue };
+            let Some(mid) = a.ro(3) else { continue };
+            let c = a.at(2).as_refs().into_iter().find_map(|rep| {
+                let (_, ra) = self.ent(rep).ok()?;
+                ra.at(3).as_refs().into_iter().find_map(|si| self.colour_of_style(si, 0))
+            });
+            if let Some(c) = c {
+                mat.insert(mid, c);
+            }
+        }
+        if mat.is_empty() {
+            return;
+        }
+        for e in m.by_type("IFCRELASSOCIATESMATERIAL") {
+            let Ok(a) = e.args() else { continue };
+            let Some(rm) = a.ro(5) else { continue };
+            let mut ids = vec![];
+            self.material_ids(rm, 0, &mut ids);
+            if let Some(c) = ids.iter().find_map(|i| mat.get(i)) {
+                for o in a.at(4).as_refs() {
+                    self.product_colors.entry(o).or_insert(*c);
+                }
+            }
+        }
+    }
+
+    fn read_openings(&mut self) {
+        for e in self.model.by_type("IFCRELVOIDSELEMENT") {
+            if let Ok(a) = e.args() {
+                if let (Some(host), Some(op)) = (a.ro(4), a.ro(5)) {
+                    self.openings.entry(host).or_default().push(op);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ products
+
+    /// Ids of all products with geometry that pass the include/exclude filter.
+    pub fn products(&self) -> Vec<u64> {
+        let up = |v: &Vec<String>| v.iter().map(|s| s.to_ascii_uppercase()).collect::<Vec<_>>();
+        let (inc, exc) = (up(&self.settings.include), up(&self.settings.exclude));
+        let mut out = Vec::new();
+        for (name, _) in self.model.type_counts() {
+            if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (exc.iter().any(|t| t == name) && !inc.iter().any(|t| t == name)) {
+                continue;
+            }
+            let mut is_product = None;
+            for e in self.model.by_type(name) {
+                let Ok(a) = e.args() else { continue };
+                // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
+                let shaped = a.len() >= 7
+                    && matches!(a[0].as_str(), Some(ref g) if g.len() == 22)
+                    && (a[5].is_null() || a[5].as_ref().is_some())
+                    && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"));
+                if shaped {
+                    is_product = Some(true);
+                    out.push(e.id());
+                } else if is_product.is_none() && !(a.len() >= 7 && a[0].as_str().is_some_and(|g| g.len() == 22)) {
+                    break; // structurally not a product type: skip remaining instances
+                }
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
+    fn select_reps(&self, pds: u64) -> Result<Vec<u64>> {
+        let (_, a) = self.ent(pds)?;
+        let mut body = vec![];
+        let mut facet = vec![];
+        let mut other = vec![];
+        for r in a.at(2).as_refs() {
+            let (_, ra) = self.ent(r)?;
+            let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
+            let rtype = ra.at(2).as_str().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+            if let Some(ctx) = ra.ro(0) {
+                if let Ok((_, ca)) = self.ent(ctx) {
+                    if ca.at(1).as_str().is_some_and(|t| t.eq_ignore_ascii_case("plan")) {
+                        continue;
+                    }
+                }
+            }
+            match ident.as_deref() {
+                Some("body") => body.push(r),
+                Some("facetation") | Some("body-fallback") => facet.push(r),
+                None | Some("")
+                    if !matches!(rtype.as_str(), "curve2d" | "curve3d" | "curve" | "geometriccurveset" | "annotation2d" | "point" | "pointcloud" | "boundingbox") => {
+                        other.push(r)
+                    }
+                _ => {}
+            }
+        }
+        Ok(if !body.is_empty() { body } else if !facet.is_empty() { facet } else { other })
+    }
+
+    fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Vec<Part>> {
+        let (_, a) = self.ent(rep)?;
+        let mut out = vec![];
+        for it in a.at(3).as_refs() {
+            if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth) {
+                warnings.push(format!("#{it}: {e}"));
+            }
+        }
+        Ok(out)
+    }
+
+    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<Vec<Part>>> {
+        if let Some(p) = self.map_cache.read().unwrap().get(&rep) {
+            return Ok(p.clone());
+        }
+        let p = Arc::new(self.rep_parts(rep, warnings, depth)?);
+        self.map_cache.write().unwrap().insert(rep, p.clone());
+        Ok(p)
+    }
+
+    /// Tessellate one representation item into `out` (transformed by `tf`).
+    fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize) -> Result<()> {
+        if depth > 16 {
+            bail!("mapped item nesting too deep");
+        }
+        let (ty, a) = self.ent(id)?;
+        let color = self.styles.get(&id).copied().or(color);
+        if ty == "IFCMAPPEDITEM" {
+            let (_, ma) = self.ent(a.r(0)?)?;
+            let origin = self.placement(ma.at(0))?;
+            let target = self.transform_op(a.at(1))?;
+            let t = tf.mul(&target).mul(&origin);
+            for p in self.mapped_parts(ma.r(1)?, warnings, depth + 1)?.iter() {
+                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color) });
+            }
+            return Ok(());
+        }
+        let mut m = self.solid(id)?;
+        if m.is_empty() {
+            return Ok(());
+        }
+        m.transform(tf);
+        out.push(Part { mesh: m, color });
+        Ok(())
+    }
+
+    /// Merged mesh of a single representation item (in its own coordinates).
+    pub fn item_mesh(&self, id: u64) -> Result<Mesh> {
+        let mut parts = vec![];
+        let mut w = vec![];
+        self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0)?;
+        let mut m = Mesh::default();
+        parts.iter().for_each(|p| m.append(&p.mesh));
+        Ok(m)
+    }
+
+    /// Body geometry of a product (or opening), merged, in object coordinates.
+    fn body_parts(&self, a: &[Value], warnings: &mut Vec<String>) -> Result<Vec<Part>> {
+        let Some(pds) = a.ro(6) else { return Ok(vec![]) };
+        let mut parts = vec![];
+        for rep in self.select_reps(pds)? {
+            parts.extend(self.rep_parts(rep, warnings, 0)?);
+        }
+        Ok(parts)
+    }
+
+    /// Tessellate one product.
+    pub fn shape(&self, id: u64) -> Result<Option<Shape>> {
+        let e = match self.model.get(id) {
+            Some(e) => e,
+            None => bail!("#{id} does not exist"),
+        };
+        let a = e.args()?;
+        let placement = a.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
+        let mut warnings = vec![];
+        let mut parts = self.body_parts(&a, &mut warnings)?;
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let weld_eps = 1e-5 / self.length_unit;
+        if self.settings.openings {
+            if let Some(ops) = self.openings.get(&id) {
+                let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+                for &op in ops {
+                    let r = (|| -> Result<()> {
+                        let oa = self.ent(op)?.1;
+                        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+                        for p in self.body_parts(&oa, &mut warnings)? {
+                            let mut cutter = p.mesh.transformed(&rel);
+                            cutter.weld(weld_eps);
+                            if !cutter.is_closed() {
+                                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+                                continue;
+                            }
+                            cutter.orient_outward();
+                            for part in parts.iter_mut() {
+                                part.mesh.weld(weld_eps);
+                                part.mesh = boolean(&part.mesh, &cutter, Op::Difference);
+                            }
+                        }
+                        Ok(())
+                    })();
+                    if let Err(er) = r {
+                        warnings.push(format!("opening #{op}: {er}"));
+                    }
+                }
+            }
+        }
+        let ty = e.type_name().to_string();
+        let fallback = self.product_colors.get(&id).copied();
+        for p in parts.iter_mut() {
+            if self.settings.weld {
+                p.mesh.weld(weld_eps);
+            }
+            p.color = p.color.or(fallback);
+        }
+        parts.retain(|p| !p.mesh.is_empty());
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Shape {
+            id,
+            guid: a.at(0).as_str().map(|s| s.into_owned()).unwrap_or_default(),
+            name: a.at(2).as_str().map(|s| s.into_owned()).unwrap_or_default(),
+            ty,
+            placement,
+            parts,
+            warnings,
+        }))
+    }
+
+    /// Tessellate all products in parallel. Returns shapes (sorted by id)
+    /// and `(id, error)` for products that failed entirely.
+    pub fn shapes(&self) -> (Vec<Shape>, Vec<(u64, String)>) {
+        let ids = self.products();
+        let res: Vec<(u64, std::result::Result<Option<Shape>, String>)> = ids
+            .par_iter()
+            .map(|&id| {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.shape(id)));
+                (
+                    id,
+                    match r {
+                        Ok(Ok(s)) => Ok(s),
+                        Ok(Err(e)) => Err(e.0),
+                        Err(_) => Err("internal panic while meshing".into()),
+                    },
+                )
+            })
+            .collect();
+        let mut shapes = vec![];
+        let mut errors = vec![];
+        for (id, r) in res {
+            match r {
+                Ok(Some(s)) => shapes.push(s),
+                Ok(None) => {}
+                Err(e) => errors.push((id, e)),
+            }
+        }
+        (shapes, errors)
+    }
+}

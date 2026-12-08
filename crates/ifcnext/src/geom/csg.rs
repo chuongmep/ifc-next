@@ -1,0 +1,314 @@
+//! Mesh booleans with BSP trees (arena-based and iterative: no recursion
+//! depth limits). Polygons of the first operand that lie outside the second
+//! operand's bounding box bypass clipping entirely, which makes the common
+//! "wall minus small opening" case cheap.
+
+use crate::math::V3;
+use crate::mesh::Mesh;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Union,
+    Difference,
+    Intersection,
+}
+
+#[derive(Clone)]
+struct Poly {
+    v: Vec<V3>,
+    n: V3,
+    w: f64,
+}
+
+const NONE: u32 = u32::MAX;
+
+struct Node {
+    n: V3,
+    w: f64,
+    front: u32,
+    back: u32,
+}
+
+struct Bsp {
+    nodes: Vec<Node>,
+}
+
+const COPLANAR: u8 = 0;
+const FRONT: u8 = 1;
+const BACK: u8 = 2;
+const SPANNING: u8 = 3;
+
+/// Split `p` by plane (n, w) into (front, back, coplanar-same, coplanar-opposite).
+#[allow(clippy::too_many_arguments)]
+fn split(p: Poly, n: V3, w: f64, eps: f64, f: &mut Vec<Poly>, b: &mut Vec<Poly>, cs: &mut Vec<Poly>, co: &mut Vec<Poly>) {
+    let mut kind = 0u8;
+    let mut types = [0u8; 16];
+    let mut tv: Vec<u8> = Vec::new();
+    let big = p.v.len() > 16;
+    for (i, v) in p.v.iter().enumerate() {
+        let t = n.dot(*v) - w;
+        let k = if t < -eps { BACK } else if t > eps { FRONT } else { COPLANAR };
+        kind |= k;
+        if big {
+            tv.push(k);
+        } else {
+            types[i] = k;
+        }
+    }
+    let ty = |i: usize| if big { tv[i] } else { types[i] };
+    match kind {
+        COPLANAR => {
+            if n.dot(p.n) > 0.0 {
+                cs.push(p)
+            } else {
+                co.push(p)
+            }
+        }
+        FRONT => f.push(p),
+        BACK => b.push(p),
+        _ => {
+            let (mut fv, mut bv) = (Vec::with_capacity(p.v.len() + 1), Vec::with_capacity(p.v.len() + 1));
+            let m = p.v.len();
+            for i in 0..m {
+                let j = (i + 1) % m;
+                let (ti, tj) = (ty(i), ty(j));
+                let (vi, vj) = (p.v[i], p.v[j]);
+                if ti != BACK {
+                    fv.push(vi);
+                }
+                if ti != FRONT {
+                    bv.push(vi);
+                }
+                if (ti | tj) == SPANNING {
+                    let t = (w - n.dot(vi)) / n.dot(vj - vi);
+                    let x = vi.lerp(vj, t);
+                    fv.push(x);
+                    bv.push(x);
+                }
+            }
+            if fv.len() >= 3 {
+                f.push(Poly { v: fv, n: p.n, w: p.w });
+            }
+            if bv.len() >= 3 {
+                b.push(Poly { v: bv, n: p.n, w: p.w });
+            }
+        }
+    }
+}
+
+impl Bsp {
+    fn build(polys: Vec<Poly>, eps: f64) -> Bsp {
+        let mut t = Bsp { nodes: Vec::new() };
+        if polys.is_empty() {
+            return t;
+        }
+        let mut stack: Vec<(u32, Vec<Poly>)> = vec![(t.push(&polys[0]), polys)];
+        while let Some((id, list)) = stack.pop() {
+            let (n, w) = (t.nodes[id as usize].n, t.nodes[id as usize].w);
+            let (mut f, mut b, mut cs, mut co) = (vec![], vec![], vec![], vec![]);
+            for p in list {
+                split(p, n, w, eps, &mut f, &mut b, &mut cs, &mut co);
+            }
+            if !f.is_empty() {
+                let c = t.push(&f[0]);
+                t.nodes[id as usize].front = c;
+                stack.push((c, f));
+            }
+            if !b.is_empty() {
+                let c = t.push(&b[0]);
+                t.nodes[id as usize].back = c;
+                stack.push((c, b));
+            }
+        }
+        t
+    }
+    fn push(&mut self, p: &Poly) -> u32 {
+        self.nodes.push(Node { n: p.n, w: p.w, front: NONE, back: NONE });
+        self.nodes.len() as u32 - 1
+    }
+    /// Keep the parts of `polys` that are inside (or outside) this solid.
+    /// `same_front` / `opp_front` decide where coplanar fragments go.
+    fn clip(&self, polys: Vec<Poly>, keep_inside: bool, same_front: bool, opp_front: bool, eps: f64, out: &mut Vec<Poly>) {
+        if self.nodes.is_empty() {
+            if !keep_inside {
+                out.extend(polys);
+            }
+            return;
+        }
+        let mut stack = vec![(0u32, polys)];
+        while let Some((id, list)) = stack.pop() {
+            let node = &self.nodes[id as usize];
+            let (mut f, mut b, mut cs, mut co) = (vec![], vec![], vec![], vec![]);
+            for p in list {
+                split(p, node.n, node.w, eps, &mut f, &mut b, &mut cs, &mut co);
+            }
+            if same_front { f.append(&mut cs) } else { b.append(&mut cs) }
+            if opp_front { f.append(&mut co) } else { b.append(&mut co) }
+            if !f.is_empty() {
+                if node.front != NONE {
+                    stack.push((node.front, f));
+                } else if !keep_inside {
+                    out.extend(f);
+                }
+            }
+            if !b.is_empty() {
+                if node.back != NONE {
+                    stack.push((node.back, b));
+                } else if keep_inside {
+                    out.extend(b);
+                }
+            }
+        }
+    }
+}
+
+fn polys(m: &Mesh) -> Vec<Poly> {
+    m.tri
+        .iter()
+        .filter_map(|t| {
+            let v = vec![m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]];
+            let n = (v[1] - v[0]).cross(v[2] - v[0]).norm()?;
+            Some(Poly { w: n.dot(v[0]), n, v })
+        })
+        .collect()
+}
+
+fn to_mesh(ps: Vec<Poly>, flip: bool, out: &mut Mesh) {
+    for p in ps {
+        let b = out.pos.len() as u32;
+        out.pos.extend_from_slice(&p.v);
+        for i in 1..p.v.len() as u32 - 1 {
+            out.tri.push(if flip { [b, b + i + 1, b + i] } else { [b, b + i, b + i + 1] });
+        }
+    }
+}
+
+fn overlaps(a: (V3, V3), b: (V3, V3), eps: f64) -> bool {
+    a.0.x <= b.1.x + eps && b.0.x <= a.1.x + eps && a.0.y <= b.1.y + eps && b.0.y <= a.1.y + eps && a.0.z <= b.1.z + eps && b.0.z <= a.1.z + eps
+}
+
+/// Boolean of two closed, outward-oriented meshes.
+pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
+    let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else {
+        return match op {
+            Op::Union => {
+                let mut m = a.clone();
+                m.append(b);
+                m
+            }
+            Op::Difference => a.clone(),
+            Op::Intersection => Mesh::default(),
+        };
+    };
+    let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
+    let eps = 1e-7 * diag.max(1e-3);
+    if !overlaps(ba, bb, eps) {
+        return match op {
+            Op::Union => {
+                let mut m = a.clone();
+                m.append(b);
+                m
+            }
+            Op::Difference => a.clone(),
+            Op::Intersection => Mesh::default(),
+        };
+    }
+    // Polygons of A away from B's box are unaffected by B.
+    let (mut near, mut far) = (Vec::new(), Vec::new());
+    for p in polys(a) {
+        let (lo, hi) = p.v.iter().fold((p.v[0], p.v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
+        if overlaps((lo, hi), bb, eps) { near.push(p) } else { far.push(p) }
+    }
+    let pa = {
+        let mut all = near.clone();
+        all.extend(far.iter().cloned());
+        all
+    };
+    let ta = Bsp::build(pa, eps);
+    let tb = Bsp::build(polys(b), eps);
+    let mut out_a = Vec::new();
+    let mut out_b = Vec::new();
+    let mut res = Mesh::default();
+    match op {
+        Op::Difference => {
+            tb.clip(near, false, false, true, eps, &mut out_a);
+            ta.clip(polys(b), true, true, true, eps, &mut out_b);
+            out_a.extend(far);
+            to_mesh(out_a, false, &mut res);
+            to_mesh(out_b, true, &mut res);
+        }
+        Op::Union => {
+            tb.clip(near, false, true, false, eps, &mut out_a);
+            ta.clip(polys(b), false, false, false, eps, &mut out_b);
+            out_a.extend(far);
+            to_mesh(out_a, false, &mut res);
+            to_mesh(out_b, false, &mut res);
+        }
+        Op::Intersection => {
+            tb.clip(near, true, false, true, eps, &mut out_a);
+            ta.clip(polys(b), true, true, true, eps, &mut out_b);
+            to_mesh(out_a, false, &mut res);
+            to_mesh(out_b, false, &mut res);
+        }
+    }
+    res.weld(eps * 10.0);
+    res.fix_t_junctions(eps * 10.0);
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::v3;
+
+    fn cube(a: f64, b: f64) -> Mesh {
+        Mesh::cuboid(v3(a, a, a), v3(b, b, b))
+    }
+
+    #[test]
+    fn difference_through_hole() {
+        let wall = Mesh::cuboid(V3::ZERO, v3(4., 0.2, 3.));
+        let hole = Mesh::cuboid(v3(1., -1., 1.), v3(2., 1., 2.));
+        let r = boolean(&wall, &hole, Op::Difference);
+        assert!((r.volume() - (2.4 - 0.2)).abs() < 1e-9, "{}", r.volume());
+    }
+
+    #[test]
+    fn difference_flush_faces() {
+        // opening exactly as thick as the wall (coplanar faces)
+        let wall = Mesh::cuboid(V3::ZERO, v3(4., 0.2, 3.));
+        let hole = Mesh::cuboid(v3(1., 0., 0.), v3(2., 0.2, 2.));
+        let r = boolean(&wall, &hole, Op::Difference);
+        assert!((r.volume() - (2.4 - 0.4)).abs() < 1e-9, "{}", r.volume());
+    }
+
+    #[test]
+    fn union_and_intersection() {
+        let a = cube(0., 2.);
+        let b = cube(1., 3.);
+        assert!((boolean(&a, &b, Op::Union).volume() - 15.0).abs() < 1e-9);
+        assert!((boolean(&a, &b, Op::Intersection).volume() - 1.0).abs() < 1e-9);
+        assert!((boolean(&a, &b, Op::Difference).volume() - 7.0).abs() < 1e-9);
+        // touching faces union
+        let c = Mesh::cuboid(v3(2., 0., 0.), v3(4., 2., 2.));
+        assert!((boolean(&a, &c, Op::Union).volume() - 16.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn disjoint_shortcuts() {
+        let a = cube(0., 1.);
+        let b = cube(5., 6.);
+        assert_eq!(boolean(&a, &b, Op::Difference), a);
+        assert!(boolean(&a, &b, Op::Intersection).is_empty());
+        assert!((boolean(&a, &b, Op::Union).volume() - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn result_is_closed() {
+        let a = cube(0., 2.);
+        let b = cube(1., 3.);
+        let mut r = boolean(&a, &b, Op::Difference);
+        r.weld(1e-9);
+        assert!(r.volume() > 0.0);
+    }
+}

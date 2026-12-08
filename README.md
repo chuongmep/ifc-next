@@ -1,0 +1,122 @@
+# ifc-open-next
+
+A from-scratch Rust reimplementation of the core of
+[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell): IFC parsing,
+geometry tessellation and an IfcConvert-style command line. It is about 5.5k
+lines of pure Rust with 3 dependencies (`memchr`, `rayon`, `clap`), and needs
+no OpenCASCADE, CGAL or code generation.
+
+```
+crates/ifcnext       library: parser, geometry kernel, exporters, metadata
+crates/ifcnext-cli   `ifcnext` binary
+```
+
+## Build and test
+
+```powershell
+cargo build --release          # binary: target/release/ifcnext(.exe)
+cargo test                     # 52 unit + integration + CLI tests
+```
+
+## CLI
+
+```text
+ifcnext info     model.ifc [--top N]           header, schema, units, type histogram, parse speed
+ifcnext validate model.ifc                     syntax errors, duplicate ids, dangling refs (exit 1 if any)
+ifcnext query    model.ifc '#12' IfcWall [--json]
+ifcnext tree     model.ifc [--json]            spatial decomposition (aggregates/nests/containment)
+ifcnext props    model.ifc [--id N]... [-o f]  property sets + quantities (incl. type psets) as JSON
+ifcnext convert  model.ifc out.{glb,obj,stl}
+                 [--include T,..] [--exclude T,..] [--no-openings] [--segments 24]
+                 [--y-up|--z-up] [--center] [-v]
+ifcnext -j 4 ...                               limit worker threads
+```
+
+Defaults match IfcConvert. `IfcOpeningElement` and `IfcSpace` are excluded,
+openings are subtracted, and GLB is written Y-up with one node per product.
+Each node is named by its GlobalId and carries `{id, type, name}` extras.
+
+## Design
+
+* **Schema-agnostic.** IfcOpenShell generates C++ classes from the EXPRESS
+  schemas. This project relies instead on attribute positions, which are
+  identical in IFC2X3, IFC4 and IFC4X3. A product is detected structurally: a
+  GlobalId, an ObjectPlacement, and a Representation that points to an
+  `IfcProductDefinitionShape`. Any schema in that family works without
+  generated code.
+* **Parallel zero-copy parsing.** The DATA section is split into chunks on
+  statement boundaries and indexed with `memchr` in parallel. If a boundary
+  ever lands inside a multi-line string, a sequential scan takes over. The
+  arguments of an entity are decoded lazily, only when it is read, into
+  values that borrow the file buffer.
+* **Parallel geometry.** Placements are resolved once, mapped representations
+  are cached and instanced, and products are meshed with rayon. A panic or
+  error in one product cannot stop the whole conversion.
+
+## Geometry coverage
+
+Extruded (incl. tapered), revolved, swept-disk and directrix sweeps (mitred
+joints, rotation-minimising frames); every parameterised profile (rectangle,
+rounded and hollow rectangles, circle, hollow circle, ellipse, I, asymmetric
+I, L, T, U, C, Z, trapezium, with fillets); arbitrary profiles (with voids,
+open, centre-line), derived, mirrored and composite profiles. Curves:
+polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse,
+line, polyline), conics, rational B-splines, offset curves. Solids: faceted
+and advanced breps (planar faces, plus cylindrical faces triangulated in
+parameter space), triangulated and polygonal face sets (incl. `PnIndex` and
+faces with voids), shell- and face-based surface models, CSG primitives,
+`IfcBooleanResult`/`IfcBooleanClippingResult` (union, difference,
+intersection), plain, boxed and polygonal-bounded half spaces, mapped items
+with uniform and non-uniform transformation operators, openings. Colours
+come from styled items, then from material styles, then from per-type
+defaults. SI prefixes and conversion-based units (feet, degrees) are
+supported.
+
+### Robustness fixes built in
+
+| Problem in real-world files | Handling |
+|---|---|
+| Non-orthogonal or parallel `RefDirection`, zero-length axes | Gram–Schmidt repair, IFC default axes |
+| Negative extrusion depth, downward extrusions | Direction flipped; output always outward-facing |
+| Inverted brep / tessellation orientation | Closed shells re-oriented by signed volume |
+| Mirroring transforms (negative determinant) | Triangle winding flipped automatically |
+| Duplicate, closing, collinear or spike points | Rings cleaned before triangulation |
+| Wrong ring orientation (CW outer, CCW holes) | Normalised |
+| Face bounds without an `IfcFaceOuterBound` marker | Largest loop is used as the outer bound |
+| Degree values in radian models (trims, revolve angles) | Detected and converted |
+| Composite segments stored backwards | Re-oriented to connect |
+| Opening not closed / degenerate | Skipped with a warning instead of corrupting the host |
+| T-junctions after booleans | Repaired, so results are watertight |
+| Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
+| Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |
+
+## Performance
+
+Measured on a synthetic model of 56 MB with 880k entities and 80k products,
+40k of which have two openings each. It produces 5.3M triangles on a
+20-thread CPU (`cargo run --release --example gen -- bench.ifc 20000`).
+
+| Step | Time |
+|---|---|
+| Parse and index | 0.06 s (~800 MB/s) |
+| Geometry incl. booleans, 20 threads | 0.47 s |
+| Geometry, 1 thread | 4.3 s |
+| Write GLB / STL / OBJ | 0.39 s / 0.15 s / 0.94 s |
+
+## Not covered (compared with IfcOpenShell)
+
+The following parts of IfcOpenShell have no equivalent here:
+
+* the Python API and editing (`ifcopenshell.api`)
+* writing IFC
+* the EXPRESS rule and where-rule validator
+* BCF and IDS
+* SVG, Collada, STEP, IGES and HDF5 output
+* B-spline and other non-planar surfaces except cylinders (these fall back to
+  planar triangulation)
+* `IfcGridPlacement`
+* IFC4.3 alignment geometry (`IfcCurveSegment`, sectioned solids)
+* `IfcIndexedColourMap`
+
+The BSP booleans are exact for typical walls and openings. For very complex
+operands they may produce more triangles than OpenCASCADE would.

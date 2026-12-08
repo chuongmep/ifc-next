@@ -1,0 +1,10 @@
+[package]
+name = "ifcnext"
+description = "Fast IFC (STEP) parser and geometry kernel in pure Rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+memchr = "2"
+rayon = "1"

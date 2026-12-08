@@ -1,0 +1,15 @@
+[package]
+name = "ifcnext-cli"
+description = "Native command line for ifcnext (info, validate, query, tree, props, convert)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ifcnext"
+path = "src/main.rs"
+
+[dependencies]
+ifcnext = { path = "../ifcnext" }
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
