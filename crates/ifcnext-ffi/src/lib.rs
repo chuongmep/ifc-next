@@ -300,6 +300,24 @@ mod tests {
             }
             assert_eq!(names, ["W1", "W2"]);
             ifcnext_stream_close(s);
+            // element queries through the generic ops
+            let path = fixture();
+            let r = CString::new(format!(r#"{{"op":"open","path":"{path}"}}"#)).unwrap();
+            assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK);
+            take(&mut j);
+            let r = CString::new(r#"{"op":"count","types":["IfcW*"]}"#).unwrap();
+            assert_eq!(ifcnext_call(h, r.as_ptr(), std::ptr::null(), 0, &mut j, &mut b), OK);
+            assert_eq!(take(&mut j), r#"{"count":2}"#);
+            let r = CString::new(r#"{"op":"elements","where":["name=W2"],"select":["id","name"]}"#).unwrap();
+            assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
+            assert_eq!(ifcnext_next(s, &mut j, &mut b), OK);
+            assert_eq!(take(&mut j), r#"{"id":2,"name":"W2"}"#);
+            assert_eq!(ifcnext_next(s, &mut j, &mut b), END);
+            ifcnext_stream_close(s);
+            let r = CString::new(r#"{"op":"elements","where":["bad"]}"#).unwrap();
+            assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), ERROR);
+            assert!(take(&mut j).contains("bad_request"));
+            ifcnext_close(h);
         }
     }
 }

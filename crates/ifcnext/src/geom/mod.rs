@@ -201,6 +201,25 @@ impl<'m> Kernel<'m> {
         k
     }
 
+    /// `(length unit in metres, plane angle unit in radians)` without the
+    /// whole-model preparation [`Kernel::new`] does (cheap on huge files).
+    pub fn units(model: &'m Model) -> (f64, f64) {
+        let mut k = Kernel {
+            model,
+            settings: Settings::default(),
+            length_unit: 1.0,
+            angle_unit: 1.0,
+            eps: 1e-6,
+            placements: FxMap::default(),
+            styles: FxMap::default(),
+            product_colors: FxMap::default(),
+            openings: FxMap::default(),
+            map_cache: RwLock::new(FxMap::default()),
+        };
+        k.read_units();
+        (k.length_unit, k.angle_unit)
+    }
+
     /// Decode `#id` into (type, args).
     pub(crate) fn ent(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
         let e = match self.model.get(id) {

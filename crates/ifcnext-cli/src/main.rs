@@ -1,10 +1,18 @@
-//! `ifcnext` — native command line for IFC files.
+//! `ifcnext` command line, designed for people, scripts and AI agents:
+//! - every command can emit machine-readable output (`--format json|ndjson|csv`);
+//! - errors are JSON on stderr in machine formats, with stable codes and
+//!   exit codes (0 ok, 1 nothing found / problems, 2 bad input, 3 internal);
+//! - `describe` prints a JSON description of all commands, fields and the
+//!   filter syntax, generated from the same definitions as the parser;
+//! - large files stream: results are produced in bounded batches.
 
-use clap::{Parser, Subcommand};
-use ifcnext::export::{self, ExportOptions};
-use ifcnext::geom::{Kernel, Settings};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use ifcnext::export::{ExportOptions, GlbWriter, ObjWriter, StlWriter};
+use ifcnext::geom::{Kernel, Settings, Shape};
 use ifcnext::meta::{self, json_str};
-use ifcnext::{Model, Value};
+use ifcnext::query::{self, Filter, Query, Val};
+use ifcnext::{Model, OpenOptions, Value};
+use serde_json::{json, Value as Json};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -12,13 +20,27 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 #[derive(Parser)]
-#[command(name = "ifcnext", version, about = "Fast IFC toolkit: inspect, validate, query and convert IFC files")]
+#[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files")]
 struct Cli {
     /// Worker threads (default: all cores)
     #[arg(short = 'j', long, global = true)]
     threads: Option<usize>,
+    /// Output format (machine formats also report errors as JSON on stderr)
+    #[arg(short = 'f', long, global = true, value_enum, default_value_t = Format::Text)]
+    format: Format,
+    /// Ignore a saved index (<file>.ifcx) and re-scan the file
+    #[arg(long, global = true)]
+    no_index: bool,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    Text,
+    Json,
+    Ndjson,
+    Csv,
 }
 
 #[derive(Subcommand)]
@@ -31,31 +53,70 @@ enum Cmd {
         top: usize,
     },
     /// Check syntax, duplicate ids and dangling references
-    Validate { file: PathBuf },
-    /// Print entities by #id or by type name (e.g. `#12 IfcWall`)
+    Validate {
+        file: PathBuf,
+        /// Maximum problems to list
+        #[arg(long, default_value_t = 1000)]
+        max: usize,
+    },
+    /// Build and save the index (<file>.ifcx) so later commands open instantly
+    Index {
+        file: PathBuf,
+        /// Index location (default: <file>.ifcx)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Print raw entities by #id or by type name / glob (e.g. `#12 IfcWall Ifc*Type`)
     Query {
         file: PathBuf,
         selectors: Vec<String>,
-        /// Print decoded attributes as JSON lines
+        /// Same as --format ndjson
         #[arg(long)]
         json: bool,
+    },
+    /// Query objects as flat records: filter, select fields, group and count.
+    ///
+    /// Fields: id, type, guid, name, description, object_type, tag, storey,
+    /// container, type_name, material, props, and any property or quantity
+    /// as `Pset.Property`. Filters: `FIELD=VALUE` (`*` wildcard), `!=`, `~`
+    /// (contains), `>`, `>=`, `<`, `<=`, `FIELD?` (exists), `!FIELD?` (missing).
+    #[command(alias = "select")]
+    Elements {
+        file: PathBuf,
+        /// Entity types or globs, case-insensitive (repeatable / comma separated)
+        #[arg(short = 't', long = "type", value_delimiter = ',')]
+        types: Vec<String>,
+        /// Filter expression (repeatable, all must match)
+        #[arg(short = 'w', long = "where")]
+        filters: Vec<String>,
+        /// Fields to output (comma separated; default: everything)
+        #[arg(short, long, value_delimiter = ',')]
+        select: Option<Vec<String>>,
+        /// Group by these fields and count
+        #[arg(short, long, value_delimiter = ',')]
+        group_by: Vec<String>,
+        /// With --group-by: also sum these numeric fields
+        #[arg(long, value_delimiter = ',')]
+        sum: Vec<String>,
+        /// Stop after N records
+        #[arg(short, long)]
+        limit: Option<usize>,
+        /// Only print the number of matches
+        #[arg(long)]
+        count: bool,
     },
     /// Print the spatial decomposition tree
-    Tree {
-        file: PathBuf,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Export property sets of products (or given ids) as JSON
+    Tree { file: PathBuf },
+    /// Export property sets of objects (or given ids) as JSON
     Props {
         file: PathBuf,
         /// Only these ids
-        #[arg(long = "id")]
+        #[arg(long = "id", value_delimiter = ',')]
         ids: Vec<u64>,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Convert geometry to .obj, .stl, .glb
+    /// Convert geometry to .obj, .stl, .glb (streamed in batches)
     Convert {
         input: PathBuf,
         output: PathBuf,
@@ -77,62 +138,211 @@ enum Cmd {
         /// Z-up output (IFC convention; default for .obj/.stl)
         #[arg(long, conflicts_with = "y_up")]
         z_up: bool,
-        /// Move the model bounding-box centre to the origin
+        /// Move the model bounding-box centre to the origin (needs an extra pass)
         #[arg(long)]
         center: bool,
+        /// Start a new .glb part when the binary buffer exceeds this many MB
+        #[arg(long, default_value_t = 1536)]
+        glb_split_mb: usize,
         /// Print per-product warnings
         #[arg(short, long)]
         verbose: bool,
     },
+    /// Describe all commands, fields, filters, formats and exit codes as JSON
+    Describe,
 }
 
-type R = Result<ExitCode, Box<dyn std::error::Error>>;
+// ------------------------------------------------------------------ errors
 
-fn load(p: &Path) -> Result<(Model, f64), Box<dyn std::error::Error>> {
-    let t = Instant::now();
-    let m = Model::open(p)?;
-    Ok((m, t.elapsed().as_secs_f64()))
+struct Fail {
+    code: &'static str,
+    exit: u8,
+    message: String,
 }
 
-fn info(file: &Path, top: usize) -> R {
-    let (m, secs) = load(file)?;
-    let h = &m.header;
-    let k = Kernel::new(&m, Settings::default());
-    println!("file          {}", file.display());
-    println!("size          {:.2} MB", m.file_size() as f64 / 1e6);
-    println!("schema        {}", h.schemas.join(", "));
-    println!("description   {}", h.description.join("; "));
-    println!("name          {}", h.name);
-    println!("timestamp     {}", h.time_stamp);
-    println!("author        {}", h.author.join(", "));
-    println!("organization  {}", h.organization.join(", "));
-    println!("application   {} / {}", h.originating_system, h.preprocessor_version);
-    println!("length unit   {} m", k.length_unit);
-    println!("angle unit    {} rad", k.angle_unit);
-    println!("entities      {}", m.len());
-    println!("parse time    {:.3} s ({:.0} MB/s)", secs, m.file_size() as f64 / 1e6 / secs.max(1e-9));
-    let counts = m.type_counts();
-    println!("types         {}", counts.len());
-    let n = if top == 0 { counts.len() } else { top.min(counts.len()) };
-    for (t, c) in &counts[..n] {
-        println!("  {c:>10}  {t}");
+impl Fail {
+    fn input(m: impl Into<String>) -> Fail {
+        Fail { code: "bad_input", exit: 2, message: m.into() }
     }
+}
+
+impl From<ifcnext::Error> for Fail {
+    fn from(e: ifcnext::Error) -> Self {
+        let code = if e.0.contains("os error") || e.0.contains("cannot find") { "io" } else { "ifc" };
+        Fail { code, exit: 2, message: e.0 }
+    }
+}
+impl From<std::io::Error> for Fail {
+    fn from(e: std::io::Error) -> Self {
+        Fail { code: "io", exit: 2, message: e.to_string() }
+    }
+}
+
+type R = Result<ExitCode, Fail>;
+
+// ------------------------------------------------------------------ output
+
+struct Out {
+    w: BufWriter<std::io::StdoutLock<'static>>,
+    fmt: Format,
+}
+
+impl Out {
+    fn new(fmt: Format) -> Out {
+        Out { w: BufWriter::with_capacity(1 << 20, std::io::stdout().lock()), fmt }
+    }
+    fn machine(&self) -> bool {
+        self.fmt != Format::Text
+    }
+    fn line(&mut self, s: &str) -> std::io::Result<()> {
+        self.w.write_all(s.as_bytes())?;
+        self.w.write_all(b"\n")
+    }
+    /// A single JSON document (pretty in `json`, one line in `ndjson`).
+    fn doc(&mut self, v: &Json) -> std::io::Result<()> {
+        let s = if self.fmt == Format::Json { serde_json::to_string_pretty(v) } else { serde_json::to_string(v) }.unwrap_or_default();
+        self.line(&s)
+    }
+}
+
+fn csv_cell(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+/// Streams records as a JSON array, NDJSON lines, CSV rows or text lines.
+struct RecordSink<'a> {
+    out: &'a mut Out,
+    n: usize,
+}
+
+impl<'a> RecordSink<'a> {
+    fn new(out: &'a mut Out, cols: Vec<String>) -> std::io::Result<Self> {
+        match out.fmt {
+            Format::Json => out.w.write_all(b"[")?,
+            Format::Csv => {
+                let h: Vec<String> = cols.iter().map(|c| csv_cell(c)).collect();
+                out.line(&h.join(","))?;
+            }
+            _ => {}
+        }
+        Ok(RecordSink { out, n: 0 })
+    }
+    /// `json` renders the record; `cells` gives CSV/text cells.
+    fn push(&mut self, json: &str, cells: impl FnOnce() -> Vec<String>) -> std::io::Result<()> {
+        match self.out.fmt {
+            Format::Json => {
+                if self.n > 0 {
+                    self.out.w.write_all(b",")?;
+                }
+                self.out.w.write_all(b"\n")?;
+                self.out.w.write_all(json.as_bytes())?;
+            }
+            Format::Ndjson => self.out.line(json)?,
+            Format::Csv => self.out.line(&cells().iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","))?,
+            Format::Text => self.out.line(&cells().join("\t"))?,
+        }
+        self.n += 1;
+        Ok(())
+    }
+    fn finish(self) -> std::io::Result<usize> {
+        if self.out.fmt == Format::Json {
+            self.out.w.write_all(if self.n > 0 { b"\n]\n" } else { b"]\n" })?;
+        }
+        self.out.w.flush()?;
+        Ok(self.n)
+    }
+}
+
+// ------------------------------------------------------------------ helpers
+
+struct Ctx {
+    fmt: Format,
+    no_index: bool,
+}
+
+impl Ctx {
+    fn load(&self, p: &Path) -> Result<(Model, f64), Fail> {
+        let t = Instant::now();
+        let m = Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?;
+        Ok((m, t.elapsed().as_secs_f64()))
+    }
+}
+
+fn found(n: usize) -> ExitCode {
+    if n > 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+// ------------------------------------------------------------------ commands
+
+fn info(cx: &Ctx, file: &Path, top: usize) -> R {
+    let (m, secs) = cx.load(file)?;
+    let h = &m.header;
+    let (lu, au) = Kernel::units(&m);
+    let counts = m.type_counts();
+    let n = if top == 0 { counts.len() } else { top.min(counts.len()) };
+    let saved = ifcnext::index_path_for(file).exists() && !cx.no_index;
+    let mut out = Out::new(cx.fmt);
+    if out.machine() {
+        let types: serde_json::Map<String, Json> = counts[..n].iter().map(|(t, c)| (t.to_string(), json!(c))).collect();
+        out.doc(&json!({
+            "file": file.display().to_string(),
+            "bytes": m.file_size(),
+            "schema": h.schemas,
+            "header": {
+                "description": h.description, "name": h.name, "time_stamp": h.time_stamp,
+                "author": h.author, "organization": h.organization,
+                "preprocessor": h.preprocessor_version, "application": h.originating_system,
+                "authorization": h.authorization,
+            },
+            "units": {"length_m": lu, "angle_rad": au},
+            "entities": m.len(),
+            "type_count": counts.len(),
+            "types": types,
+            "duplicates": m.duplicates.len(),
+            "index": {"saved": saved, "bytes": m.index_bytes()},
+            "open_seconds": secs,
+        }))?;
+    } else {
+        let w = &mut out;
+        let s = format!(
+            "file          {}\nsize          {:.2} MB\nschema        {}\ndescription   {}\nname          {}\ntimestamp     {}\nauthor        {}\norganization  {}\napplication   {} / {}\nlength unit   {} m\nangle unit    {} rad\nentities      {}\nindex         {} ({:.1} MB)\nopen time     {:.3} s ({:.0} MB/s)\ntypes         {}",
+            file.display(), m.file_size() as f64 / 1e6, h.schemas.join(", "), h.description.join("; "), h.name, h.time_stamp,
+            h.author.join(", "), h.organization.join(", "), h.originating_system, h.preprocessor_version, lu, au, m.len(),
+            if saved { "saved" } else { "in memory" }, m.index_bytes() as f64 / 1e6, secs, m.file_size() as f64 / 1e6 / secs.max(1e-9), counts.len()
+        );
+        w.line(&s)?;
+        for (t, c) in &counts[..n] {
+            w.line(&format!("  {c:>10}  {t}"))?;
+        }
+        if !m.duplicates.is_empty() {
+            w.line(&format!("duplicates    {}", m.duplicates.len()))?;
+        }
+    }
+    out.w.flush()?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn validate(file: &Path) -> R {
-    let (m, _) = load(file)?;
+fn validate(cx: &Ctx, file: &Path, max: usize) -> R {
+    let (m, _) = cx.load(file)?;
     use rayon::prelude::*;
-    let problems: Vec<String> = m
+    let mut problems: Vec<(u64, String)> = m
         .par_iter()
         .flat_map_iter(|e| {
             let mut out = vec![];
             match e.args() {
-                Err(er) => out.push(er.0),
+                Err(er) => out.push((e.id(), er.0)),
                 Ok(a) => {
-                    fn walk(v: &Value, m: &Model, id: u64, out: &mut Vec<String>) {
+                    fn walk(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
                         match v {
-                            Value::Ref(r) if !m.contains(*r) => out.push(format!("#{id}: dangling reference #{r}")),
+                            Value::Ref(r) if !m.contains(*r) => out.push((id, format!("#{id}: dangling reference #{r}"))),
                             Value::List(l) => l.iter().for_each(|x| walk(x, m, id, out)),
                             Value::Typed(_, x) => walk(x, m, id, out),
                             _ => {}
@@ -144,65 +354,171 @@ fn validate(file: &Path) -> R {
             out
         })
         .collect();
-    for d in &m.duplicates {
-        println!("duplicate id #{d}");
+    problems.par_sort_by_key(|p| p.0);
+    let mut all: Vec<String> = m.duplicates.iter().map(|d| format!("duplicate id #{d}")).collect();
+    all.extend(problems.into_iter().map(|p| p.1));
+    let n = all.len();
+    let mut out = Out::new(cx.fmt);
+    match cx.fmt {
+        Format::Text => {
+            for p in all.iter().take(max) {
+                out.line(p)?;
+            }
+            if n > max {
+                out.line(&format!("... {} more", n - max))?;
+            }
+            out.line(&format!("{} entities checked, {} problem(s)", m.len(), n))?;
+        }
+        Format::Ndjson | Format::Csv => {
+            for p in all.iter().take(max) {
+                out.line(&json!({"problem": p}).to_string())?;
+            }
+        }
+        Format::Json => out.doc(&json!({"entities": m.len(), "problem_count": n, "problems": all.iter().take(max).collect::<Vec<_>>(), "valid": n == 0}))?,
     }
-    for p in problems.iter().take(1000) {
-        println!("{p}");
-    }
-    if problems.len() > 1000 {
-        println!("... {} more", problems.len() - 1000);
-    }
-    let n = problems.len() + m.duplicates.len();
-    println!("{} entities checked, {} problem(s)", m.len(), n);
+    out.w.flush()?;
     Ok(if n == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
-fn query(file: &Path, sel: &[String], json: bool) -> R {
-    let (m, _) = load(file)?;
-    let out = std::io::stdout();
-    let mut out = BufWriter::new(out.lock());
-    let mut emit = |e: ifcnext::Entity| -> std::io::Result<()> {
-        if json {
-            let a = e.args().unwrap_or_default();
-            writeln!(out, r#"{{"id":{},"type":{},"args":[{}]}}"#, e.id(), json_str(e.type_name()), a.iter().map(meta::value_json).collect::<Vec<_>>().join(","))
-        } else {
-            writeln!(out, "{}", e.to_step())
-        }
-    };
-    let mut found = 0;
-    for s in sel {
-        if let Some(id) = s.strip_prefix('#').and_then(|x| x.parse::<u64>().ok()).or_else(|| s.parse().ok()) {
-            if let Some(e) = m.get(id) {
-                emit(e)?;
-                found += 1;
-            }
-        } else {
-            for e in m.by_type(s) {
-                emit(e)?;
-                found += 1;
-            }
-        }
-    }
-    out.flush()?;
-    Ok(if found > 0 { ExitCode::SUCCESS } else { ExitCode::from(1) })
-}
-
-fn tree(file: &Path, json: bool) -> R {
-    let (m, _) = load(file)?;
-    let roots = meta::spatial_tree(&m);
-    if json {
-        println!("[{}]", roots.iter().map(|r| r.to_json()).collect::<Vec<_>>().join(","));
+fn index(cx: &Ctx, file: &Path, output: Option<PathBuf>) -> R {
+    let t = Instant::now();
+    let path = output.unwrap_or_else(|| ifcnext::index_path_for(file));
+    let m = Model::open_with(file, &OpenOptions { use_index: false, write_index: true, index_path: Some(path.clone()) })?;
+    let secs = t.elapsed().as_secs_f64();
+    let bytes = std::fs::metadata(&path)?.len();
+    let mut out = Out::new(cx.fmt);
+    if out.machine() {
+        out.doc(&json!({"index": path.display().to_string(), "index_bytes": bytes, "entities": m.len(), "file_bytes": m.file_size(), "seconds": secs}))?;
     } else {
-        let mut s = String::new();
-        roots.iter().for_each(|r| r.render(&mut s, 0));
-        print!("{s}");
+        out.line(&format!("indexed {} entities in {:.2} s -> {} ({:.1} MB)", m.len(), secs, path.display(), bytes as f64 / 1e6))?;
     }
+    out.w.flush()?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn props(file: &Path, ids: &[u64], output: Option<&Path>) -> R {
-    let (m, _) = load(file)?;
+fn entity_json(e: &ifcnext::Entity) -> String {
+    let a = e.args().unwrap_or_default();
+    format!(r#"{{"id":{},"type":{},"args":[{}]}}"#, e.id(), json_str(e.type_name()), a.iter().map(meta::value_json).collect::<Vec<_>>().join(","))
+}
+
+fn raw_query(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
+    let (m, _) = cx.load(file)?;
+    let fmt = if json && cx.fmt == Format::Text { Format::Ndjson } else { cx.fmt };
+    let mut out = Out::new(fmt);
+    let mut sink = RecordSink::new(&mut out, vec!["id".into(), "type".into(), "step".into()])?;
+    let types: Vec<&str> = m.type_counts().into_iter().map(|x| x.0).collect();
+    for s in sel {
+        let id = s.strip_prefix('#').unwrap_or(s).parse::<u64>().ok();
+        let ents: Vec<ifcnext::Entity> = match id {
+            Some(id) => m.get(id).into_iter().collect(),
+            None => {
+                let p = s.to_ascii_uppercase();
+                types.iter().filter(|t| query::wildcard(t, &p)).flat_map(|t| m.by_type(t)).collect()
+            }
+        };
+        for e in ents {
+            if fmt == Format::Text {
+                sink.out.line(&e.to_step())?;
+                sink.n += 1;
+            } else {
+                sink.push(&entity_json(&e), || vec![e.id().to_string(), e.type_name().to_string(), e.to_step()])?;
+            }
+        }
+    }
+    Ok(found(sink.finish()?))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn elements(cx: &Ctx, file: &Path, types: Vec<String>, filters: Vec<String>, select: Option<Vec<String>>, group_by: Vec<String>, sum: Vec<String>, limit: Option<usize>, count: bool) -> R {
+    let filters: Vec<Filter> = filters.iter().map(|f| Filter::parse(f)).collect::<Result<_, _>>().map_err(|e| Fail::input(e.0))?;
+    let (m, _) = cx.load(file)?;
+    let mut q = Query { types, filters, select, limit };
+    let mut out = Out::new(cx.fmt);
+    if count {
+        q.select = Some(vec!["id".into()]);
+        let n = q.run(&m, |_| true)?;
+        if out.machine() {
+            out.doc(&json!({"count": n}))?;
+        } else {
+            out.line(&n.to_string())?;
+        }
+        out.w.flush()?;
+        return Ok(found(n));
+    }
+    if !group_by.is_empty() {
+        let rows = query::group(&m, &q, &group_by, &sum)?;
+        let mut cols = group_by.clone();
+        cols.push("count".into());
+        cols.extend(sum.iter().map(|s| format!("sum({s})")));
+        let mut sink = RecordSink::new(&mut out, cols.clone())?;
+        for (keys, n, sums) in &rows {
+            let mut obj = serde_json::Map::new();
+            for (k, v) in group_by.iter().zip(keys) {
+                obj.insert(k.clone(), json!(v));
+            }
+            obj.insert("count".into(), json!(n));
+            for (k, v) in sum.iter().zip(sums) {
+                obj.insert(format!("sum({k})"), json!(v));
+            }
+            let j = Json::Object(obj).to_string();
+            sink.push(&j, || {
+                let mut c = keys.clone();
+                c.push(n.to_string());
+                c.extend(sums.iter().map(|s| format!("{s}")));
+                c
+            })?;
+        }
+        return Ok(found(sink.finish()?));
+    }
+    // CSV / text need fixed columns
+    let cols: Vec<String> = match (&q.select, cx.fmt) {
+        (Some(s), _) => s.clone(),
+        (None, Format::Csv | Format::Text) => ["id", "type", "guid", "name", "storey", "type_name"].iter().map(|s| s.to_string()).collect(),
+        (None, _) => vec![],
+    };
+    if matches!(cx.fmt, Format::Csv | Format::Text) && q.select.is_none() {
+        q.select = Some(cols.clone());
+    }
+    let select = q.select.clone();
+    let mut sink = RecordSink::new(&mut out, cols.clone())?;
+    let mut err = None;
+    q.run(&m, |r| {
+        let j = r.to_json(select.as_deref());
+        match sink.push(&j, || cols.iter().map(|c| r.get(c).map(Val::to_text).unwrap_or_default()).collect()) {
+            Ok(()) => true,
+            Err(e) => {
+                err = Some(e);
+                false
+            }
+        }
+    })?;
+    if let Some(e) = err {
+        // a closed pipe (e.g. `| head`) is not an error
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            return Err(e.into());
+        }
+    }
+    Ok(found(sink.finish()?))
+}
+
+fn tree(cx: &Ctx, file: &Path) -> R {
+    let (m, _) = cx.load(file)?;
+    let roots = meta::spatial_tree(&m);
+    let mut out = Out::new(cx.fmt);
+    if out.machine() {
+        let v: Json = serde_json::from_str(&format!("[{}]", roots.iter().map(|r| r.to_json()).collect::<Vec<_>>().join(","))).unwrap_or(Json::Null);
+        out.doc(&v)?;
+    } else {
+        let mut s = String::new();
+        roots.iter().for_each(|r| r.render(&mut s, 0));
+        out.w.write_all(s.as_bytes())?;
+    }
+    out.w.flush()?;
+    Ok(found(roots.len()))
+}
+
+fn props(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> R {
+    let (m, _) = cx.load(file)?;
     let idx = meta::pset_index(&m);
     let ids: Vec<u64> = if ids.is_empty() {
         let mut v: Vec<u64> = idx.keys().copied().collect();
@@ -215,7 +531,10 @@ fn props(file: &Path, ids: &[u64], output: Option<&Path>) -> R {
         Some(p) => Box::new(BufWriter::new(File::create(p)?)),
         None => Box::new(BufWriter::new(std::io::stdout())),
     };
-    writeln!(w, "[")?;
+    let nd = cx.fmt == Format::Ndjson;
+    if !nd {
+        writeln!(w, "[")?;
+    }
     for (i, id) in ids.iter().enumerate() {
         let Some(e) = m.get(*id) else { continue };
         let a = e.args().unwrap_or_default();
@@ -228,16 +547,19 @@ fn props(file: &Path, ids: &[u64], output: Option<&Path>) -> R {
             json_str(&s(0)),
             json_str(&s(2)),
             meta::properties_json(&m, &idx, *id),
-            if i + 1 < ids.len() { "," } else { "" }
+            if !nd && i + 1 < ids.len() { "," } else { "" }
         )?;
     }
-    writeln!(w, "]")?;
+    if !nd {
+        writeln!(w, "]")?;
+    }
     w.flush()?;
-    Ok(ExitCode::SUCCESS)
+    Ok(found(ids.len()))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn convert(
+    cx: &Ctx,
     input: &Path,
     output: &Path,
     include: Vec<String>,
@@ -247,62 +569,215 @@ fn convert(
     y_up: bool,
     z_up: bool,
     center: bool,
+    glb_split_mb: usize,
     verbose: bool,
 ) -> R {
+    use rayon::prelude::*;
     let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if !matches!(ext.as_str(), "obj" | "stl" | "glb") {
-        return Err(format!("unsupported output format '.{ext}' (use .obj, .stl or .glb)").into());
+        return Err(Fail::input(format!("unsupported output format '.{ext}' (use .obj, .stl or .glb)")));
     }
-    let (m, t_parse) = load(input)?;
+    let (m, t_parse) = cx.load(input)?;
     let mut settings = Settings { segments: segments.clamp(3, 1024), openings: !no_openings, include, ..Settings::default() };
     if let Some(ex) = exclude {
         settings.exclude = ex;
     }
     let t = Instant::now();
     let k = Kernel::new(&m, settings);
-    let (shapes, errors) = k.shapes();
-    let t_geom = t.elapsed().as_secs_f64();
+    let ids = k.products();
+    let t_prep = t.elapsed().as_secs_f64();
+    const BATCH: usize = 4096;
+    let batch = |chunk: &[u64]| -> Vec<(u64, Result<Option<Shape>, String>)> {
+        chunk
+            .par_iter()
+            .map(|&id| {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id)));
+                (
+                    id,
+                    match r {
+                        Ok(Ok(s)) => Ok(s),
+                        Ok(Err(e)) => Err(e.0),
+                        Err(_) => Err("internal error".into()),
+                    },
+                )
+            })
+            .collect()
+    };
     let mut opts = ExportOptions { scale: k.length_unit, y_up: if ext == "glb" { !z_up } else { y_up }, ..Default::default() };
     if center {
-        opts.offset = export::center(&shapes, k.length_unit);
+        // first pass: bounding box only
+        let (mut lo, mut hi) = (None::<ifcnext::math::V3>, None::<ifcnext::math::V3>);
+        for chunk in ids.chunks(BATCH) {
+            let shapes: Vec<Shape> = batch(chunk).into_iter().filter_map(|(_, r)| r.ok().flatten()).collect();
+            if shapes.is_empty() {
+                continue;
+            }
+            for s in &shapes {
+                let tf = ifcnext::math::Tf::scale(k.length_unit).mul(&s.placement);
+                for p in &s.parts {
+                    if let Some((a, b)) = p.mesh.bbox() {
+                        for q in [a, b] {
+                            let w = tf.point(q);
+                            lo = Some(lo.map_or(w, |l| l.min(w)));
+                            hi = Some(hi.map_or(w, |h| h.max(w)));
+                        }
+                    }
+                }
+            }
+        }
+        if let (Some(l), Some(h)) = (lo, hi) {
+            opts.offset = (l + h) * 0.5;
+        }
     }
     let t = Instant::now();
-    let mut w = BufWriter::with_capacity(1 << 20, File::create(output)?);
-    match ext.as_str() {
+    let (mut products, mut tris, mut warnings, mut errors) = (0usize, 0usize, 0usize, Vec::<(u64, String)>::new());
+    let mut parts: Vec<PathBuf> = vec![output.to_path_buf()];
+    enum W {
+        Obj(ObjWriter<BufWriter<File>, BufWriter<File>>),
+        Stl(StlWriter<BufWriter<File>>),
+        Glb(GlbWriter),
+    }
+    let mut w = match ext.as_str() {
         "obj" => {
             let mtl_path = output.with_extension("mtl");
-            let mut mtl = BufWriter::new(File::create(&mtl_path)?);
             let name = mtl_path.file_name().unwrap().to_string_lossy().to_string();
-            export::write_obj(&shapes, &opts, &mut w, &mut mtl, &name)?;
-            mtl.flush()?;
+            W::Obj(ObjWriter::new(BufWriter::with_capacity(1 << 20, File::create(output)?), BufWriter::new(File::create(&mtl_path)?), &name, &opts)?)
         }
-        "stl" => export::write_stl(&shapes, &opts, &mut w)?,
-        _ => export::write_glb(&shapes, &opts, &mut w)?,
-    }
-    w.flush()?;
-    let t_write = t.elapsed().as_secs_f64();
-    let tris: usize = shapes.iter().map(|s| s.triangle_count()).sum();
-    let warnings: usize = shapes.iter().map(|s| s.warnings.len()).sum();
-    if verbose {
-        for s in &shapes {
-            for wmsg in &s.warnings {
-                eprintln!("warning #{} {}: {wmsg}", s.id, s.ty);
+        "stl" => W::Stl(StlWriter::new(BufWriter::with_capacity(1 << 20, File::create(output)?), &opts)?),
+        _ => W::Glb(GlbWriter::new(&opts)),
+    };
+    let part_path = |n: usize| -> PathBuf {
+        let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+        output.with_file_name(format!("{stem}.part{n}.glb"))
+    };
+    for chunk in ids.chunks(BATCH) {
+        for (id, r) in batch(chunk) {
+            match r {
+                Ok(Some(s)) => {
+                    products += 1;
+                    tris += s.triangle_count();
+                    warnings += s.warnings.len();
+                    if verbose {
+                        for wm in &s.warnings {
+                            eprintln!("warning #{} {}: {wm}", s.id, s.ty);
+                        }
+                    }
+                    match &mut w {
+                        W::Obj(o) => o.add(&s)?,
+                        W::Stl(o) => o.add(&s)?,
+                        W::Glb(g) => {
+                            g.add(&s);
+                            if g.bin_len() > glb_split_mb << 20 {
+                                let p = if parts.len() == 1 { part_path(1) } else { part_path(parts.len()) };
+                                if parts.len() == 1 {
+                                    parts[0] = p.clone();
+                                }
+                                let mut f = BufWriter::new(File::create(&p)?);
+                                g.finish(&mut f)?;
+                                f.flush()?;
+                                parts.push(part_path(parts.len() + 1));
+                            }
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => errors.push((id, e)),
             }
         }
     }
+    match w {
+        W::Obj(o) => {
+            let (mut a, mut b) = o.finish()?;
+            a.flush()?;
+            b.flush()?;
+        }
+        W::Stl(o) => o.finish()?.flush()?,
+        W::Glb(mut g) => {
+            let p = parts.last().unwrap().clone();
+            if parts.len() == 1 || g.node_count() > 0 {
+                let mut f = BufWriter::new(File::create(&p)?);
+                g.finish(&mut f)?;
+                f.flush()?;
+            } else {
+                parts.pop();
+            }
+        }
+    }
+    let t_write = t.elapsed().as_secs_f64();
     for (id, e) in &errors {
         eprintln!("error #{id}: {e}");
     }
-    eprintln!(
-        "{} products, {} triangles, {} failed, {} warnings | parse {:.3}s, geometry {:.3}s, write {:.3}s",
-        shapes.len(),
+    let summary = format!(
+        "{} products, {} triangles, {} failed, {} warnings | parse {:.3}s, prepare {:.3}s, geometry+write {:.3}s",
+        products,
         tris,
         errors.len(),
         warnings,
         t_parse,
-        t_geom,
+        t_prep,
         t_write
     );
+    eprintln!("{summary}");
+    if cx.fmt != Format::Text {
+        let mut out = Out::new(cx.fmt);
+        out.doc(&json!({
+            "products": products, "triangles": tris, "failed": errors.len(), "warnings": warnings,
+            "errors": errors.iter().map(|(id, e)| json!({"id": id, "error": e})).collect::<Vec<_>>(),
+            "files": parts.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "seconds": {"parse": t_parse, "prepare": t_prep, "geometry_and_write": t_write},
+        }))?;
+        out.w.flush()?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Machine-readable description generated from the clap definitions.
+fn describe() -> R {
+    let cmd = Cli::command();
+    let arg = |a: &clap::Arg| {
+        json!({
+            "name": a.get_id().as_str(),
+            "long": a.get_long(),
+            "short": a.get_short().map(|c| c.to_string()),
+            "positional": a.is_positional(),
+            "required": a.is_required_set(),
+            "takes_value": a.get_action().takes_values(),
+            "repeatable": matches!(a.get_action(), clap::ArgAction::Append),
+            "default": a.get_default_values().iter().map(|v| v.to_string_lossy().to_string()).collect::<Vec<_>>(),
+            "values": a.get_possible_values().iter().map(|v| v.get_name().to_string()).collect::<Vec<_>>(),
+            "help": a.get_help().map(|h| h.to_string()),
+        })
+    };
+    let commands: Vec<Json> = cmd
+        .get_subcommands()
+        .map(|s| {
+            json!({
+                "name": s.get_name(),
+                "aliases": s.get_all_aliases().collect::<Vec<_>>(),
+                "about": s.get_about().map(|h| h.to_string()),
+                "details": s.get_long_about().map(|h| h.to_string()),
+                "args": s.get_arguments().filter(|a| !a.is_global_set() && a.get_id() != "help").map(arg).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let v = json!({
+        "name": "ifcnext",
+        "version": env!("CARGO_PKG_VERSION"),
+        "global_args": cmd.get_arguments().filter(|a| a.get_id() != "help" && a.get_id() != "version").map(arg).collect::<Vec<_>>(),
+        "commands": commands,
+        "record_fields": query::FIELDS,
+        "property_fields": "Any property or quantity as `PropertySetName.PropertyName` (case-insensitive fallback)",
+        "filter_syntax": {
+            "operators": {"=": "equals (numbers numerically, text case-insensitively, * and ? wildcards)", "!=": "not equal", "~": "contains (case-insensitive)", ">": "greater", ">=": "greater or equal", "<": "less", "<=": "less or equal", "FIELD?": "field present", "!FIELD?": "field absent"},
+            "combine": "repeat --where; all must match",
+            "examples": ["type=IFCWALL", "storey=Level 1", "Pset_WallCommon.IsExternal=true", "Qto_WallBaseQuantities.NetVolume>2.5", "name~door", "!Pset_DoorCommon.FireRating?"],
+        },
+        "formats": {"text": "human readable", "json": "one JSON document", "ndjson": "one JSON record per line (streaming)", "csv": "header + rows (records and groups)"},
+        "exit_codes": {"0": "success", "1": "nothing found / validation problems", "2": "bad input (file, arguments, IFC syntax)", "3": "internal error"},
+        "errors": "in json/ndjson/csv formats errors are printed to stderr as {\"error\":{\"code\":...,\"message\":...}}; codes: bad_input, io, ifc, internal",
+        "large_files": "files are memory-mapped; run `ifcnext index FILE` once to save an index (<file>.ifcx) that makes later commands open instantly",
+    });
+    println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -311,21 +786,43 @@ fn main() -> ExitCode {
     if let Some(n) = cli.threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
-    let r = match cli.cmd {
-        Cmd::Info { file, top } => info(&file, top),
-        Cmd::Validate { file } => validate(&file),
-        Cmd::Query { file, selectors, json } => query(&file, &selectors, json),
-        Cmd::Tree { file, json } => tree(&file, json),
-        Cmd::Props { file, ids, output } => props(&file, &ids, output.as_deref()),
-        Cmd::Convert { input, output, include, exclude, no_openings, segments, y_up, z_up, center, verbose } => {
-            convert(&input, &output, include, exclude, no_openings, segments, y_up, z_up, center, verbose)
+    let cx = Ctx { fmt: cli.format, no_index: cli.no_index };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
+        Cmd::Info { file, top } => info(&cx, &file, top),
+        Cmd::Validate { file, max } => validate(&cx, &file, max),
+        Cmd::Index { file, output } => index(&cx, &file, output),
+        Cmd::Query { file, selectors, json } => raw_query(&cx, &file, &selectors, json),
+        Cmd::Elements { file, types, filters, select, group_by, sum, limit, count } => elements(&cx, &file, types, filters, select, group_by, sum, limit, count),
+        Cmd::Tree { file } => tree(&cx, &file),
+        Cmd::Props { file, ids, output } => props(&cx, &file, &ids, output.as_deref()),
+        Cmd::Convert { input, output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose } => {
+            convert(&cx, &input, &output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose)
         }
-    };
+        Cmd::Describe => describe(),
+    }));
+    let r = r.unwrap_or_else(|p| {
+        let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+        Err(Fail { code: "internal", exit: 3, message: msg })
+    });
     match r {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("error: {e}");
-            ExitCode::from(2)
+        Err(f) if f.code == "io" && f.message.contains("pipe") => ExitCode::SUCCESS,
+        Err(f) => {
+            if cx.fmt == Format::Text {
+                eprintln!("error: {}", f.message);
+            } else {
+                eprintln!("{}", json!({"error": {"code": f.code, "message": f.message}}));
+            }
+            ExitCode::from(f.exit)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cli_definition_is_consistent() {
+        use clap::CommandFactory;
+        super::Cli::command().debug_assert();
     }
 }

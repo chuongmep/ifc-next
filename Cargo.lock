@@ -151,6 +151,7 @@ dependencies = [
  "clap",
  "ifcnext",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]

@@ -227,6 +227,9 @@ fn chunk_bounds(buf: &[u8], start: usize) -> Vec<usize> {
     b
 }
 
+/// Local type names and `(id, packed)` records of one chunk.
+type ChunkIndex<'a> = (Vec<&'a [u8]>, Vec<(u64, u64)>);
+
 /// Incrementally built id table.
 #[derive(Default)]
 struct Builder {
@@ -245,7 +248,7 @@ impl Builder {
         }
         if id >= self.dense.len() as u64 {
             if id > 4 * self.count as u64 + DENSE_SLACK {
-                self.to_sparse();
+                self.make_sparse();
                 self.sparse.as_mut().unwrap().push((id, packed));
                 return;
             }
@@ -260,13 +263,13 @@ impl Builder {
             self.duplicates.push(id);
         }
     }
-    fn to_sparse(&mut self) {
+    fn make_sparse(&mut self) {
         let d = std::mem::take(&mut self.dense);
         self.sparse = Some(d.into_iter().enumerate().filter(|x| x.1 != EMPTY).map(|(i, p)| (i as u64, p)).collect());
     }
     fn finish(mut self) -> (Table, usize, Vec<u64>) {
         if self.sparse.is_none() && self.dense.len() as u64 > 4 * self.count as u64 + DENSE_SLACK {
-            self.to_sparse();
+            self.make_sparse();
         }
         match self.sparse {
             None => {
@@ -372,7 +375,7 @@ impl Model {
         let mut type_ids: FxMap<String, u32> = FxMap::default();
         let mut names: Vec<String> = Vec::new();
         for group in windows.chunks(batch) {
-            let parts: Vec<Result<(Vec<&[u8]>, Vec<(u64, u64)>)>> = group
+            let parts: Vec<Result<ChunkIndex>> = group
                 .par_iter()
                 .map(|&(s, e)| {
                     let mut map: FxMap<&[u8], u32> = FxMap::default();

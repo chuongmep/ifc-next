@@ -15,12 +15,13 @@ pub mod export;
 pub mod geom;
 pub mod math;
 pub mod mesh;
+pub mod query;
 pub mod meta;
 mod model;
 mod step;
 pub mod tess;
 
-pub use model::{Entity, Model};
+pub use model::{index_path_for, Entity, Model, OpenOptions};
 pub use step::{decode_string, Header, Value};
 
 /// Library error: a message with enough context to locate the problem.

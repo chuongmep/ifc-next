@@ -80,3 +80,94 @@ fn convert_all_formats() {
     // missing file
     assert_eq!(run(&["info", "does-not-exist.ifc"]).status.code(), Some(2));
 }
+
+fn json(o: &Output) -> serde_json::Value {
+    serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("{e}: {}", stdout(o)))
+}
+
+#[test]
+fn elements_for_agents() {
+    let f = data("wall_opening.ifc");
+    // full records as NDJSON
+    let o = run(&["-f", "ndjson", "elements", &f, "--type", "IfcWall"]);
+    assert!(o.status.success());
+    let rec: serde_json::Value = serde_json::from_str(stdout(&o).lines().next().unwrap()).unwrap();
+    assert_eq!(rec["id"], 100);
+    assert_eq!(rec["name"], "Wall 'A'");
+    assert_eq!(rec["storey"], "Level 1");
+    assert_eq!(rec["props"]["Pset_WallCommon"]["FireRating"], "REI60");
+    // filter + select as a JSON array
+    let o = run(&["-f", "json", "elements", &f, "-w", "Pset_WallCommon.IsExternal=true", "-s", "id,name,Pset_WallCommon.FireRating"]);
+    assert_eq!(json(&o), serde_json::json!([{"id": 100, "name": "Wall 'A'", "Pset_WallCommon.FireRating": "REI60"}]));
+    // CSV
+    let o = run(&["-f", "csv", "elements", &f, "--type", "IfcWall,IfcSlab", "-s", "id,type,storey"]);
+    assert_eq!(stdout(&o), "id,type,storey\n100,IFCWALL,Level 1\n300,IFCSLAB,Level 1\n");
+    // grouping and counting
+    let o = run(&["-f", "json", "elements", &f, "--type", "IfcWall,IfcSlab,IfcOpeningElement", "-g", "storey,type"]);
+    let g = json(&o);
+    assert_eq!(g.as_array().unwrap().len(), 3, "{g}");
+    let o = run(&["-f", "json", "elements", &f, "--count", "-w", "name~wall"]);
+    assert_eq!(json(&o), serde_json::json!({"count": 1}));
+    // no match -> exit 1, bad filter -> exit 2 with a JSON error on stderr
+    assert_eq!(run(&["elements", &f, "-w", "name=nothing"]).status.code(), Some(1));
+    let bad = run(&["-f", "json", "elements", &f, "-w", "oops"]);
+    assert_eq!(bad.status.code(), Some(2));
+    let e: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&bad.stderr).trim()).unwrap();
+    assert_eq!(e["error"]["code"], "bad_input");
+}
+
+#[test]
+fn machine_formats_and_describe() {
+    let f = data("wall_opening.ifc");
+    let i = json(&run(&["-f", "json", "info", &f, "--top", "0"]));
+    assert_eq!(i["schema"][0], "IFC4");
+    assert_eq!(i["units"]["length_m"], 0.001);
+    assert!(i["types"]["IFCWALL"].as_u64() == Some(1));
+    let v = json(&run(&["-f", "json", "validate", &data("broken.ifc")]));
+    assert_eq!(v["valid"], false);
+    assert_eq!(v["problem_count"], 3);
+    let t = json(&run(&["-f", "json", "tree", &f]));
+    assert_eq!(t[0]["type"], "IFCPROJECT");
+    let q = run(&["-f", "ndjson", "query", &f, "IfcProperty*"]);
+    assert_eq!(stdout(&q).lines().count(), 3);
+    let d = json(&run(&["describe"]));
+    let names: Vec<&str> = d["commands"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    for c in ["info", "validate", "index", "query", "elements", "tree", "props", "convert", "describe"] {
+        assert!(names.contains(&c), "{c} missing from describe");
+    }
+    assert!(d["record_fields"].as_array().unwrap().iter().any(|x| x == "storey"));
+    // missing file is a JSON io error
+    let o = run(&["-f", "json", "info", "does-not-exist.ifc"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("\"code\":\"io\""), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn saved_index_is_used() {
+    let src = tmp("indexed.ifc");
+    std::fs::copy(data("wall_opening.ifc"), &src).unwrap();
+    let o = run(&["-f", "json", "index", src.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let j = json(&o);
+    assert!(j["index_bytes"].as_u64().unwrap() > 0);
+    let i = json(&run(&["-f", "json", "info", src.to_str().unwrap()]));
+    assert_eq!(i["index"]["saved"], true);
+    let direct = stdout(&run(&["-f", "ndjson", "elements", src.to_str().unwrap()]));
+    let rescanned = stdout(&run(&["--no-index", "-f", "ndjson", "elements", src.to_str().unwrap()]));
+    assert_eq!(direct, rescanned);
+}
+
+#[test]
+fn glb_is_split_when_large() {
+    let out = tmp("split.glb");
+    let o = run(&["-f", "json", "convert", &data("geometry.ifc"), out.to_str().unwrap(), "--glb-split-mb", "0"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let j = json(&o);
+    let files = j["files"].as_array().unwrap();
+    assert!(files.len() > 1, "{j}");
+    for f in files {
+        let b = std::fs::read(f.as_str().unwrap()).unwrap();
+        assert_eq!(&b[..4], b"glTF");
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize, b.len());
+    }
+}

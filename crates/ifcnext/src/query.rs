@@ -1,0 +1,694 @@
+//! Element queries for agents and data pipelines.
+//!
+//! Every IFC object (an entity with a GlobalId that is not a relationship or
+//! a property definition) becomes a flat [`Record`]: built-in fields
+//! (`id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`,
+//! `storey`, `container`, `type_name`, `material`) plus every property and
+//! quantity as `Pset.Property`. Records can be filtered (`--where`),
+//! projected (`--select`) and grouped, and are produced in parallel
+//! batches so memory stays bounded on huge files.
+
+use crate::meta::json_str;
+use crate::{bail, Entity, FxMap, Model, Result, Value};
+use rayon::prelude::*;
+
+/// Built-in fields, in output order.
+pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"];
+
+/// A field value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Val {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    /// Pre-rendered JSON (lists, bounded values).
+    Json(String),
+}
+
+impl Val {
+    pub fn from_value(v: &Value) -> Val {
+        match v {
+            Value::Null | Value::Derived => Val::Null,
+            Value::Int(i) => Val::Num(*i as f64),
+            Value::Real(r) => Val::Num(*r),
+            Value::Str(_) => Val::Str(v.as_str().unwrap_or_default().into_owned()),
+            Value::Enum(_) => match v.as_bool() {
+                Some(b) => Val::Bool(b),
+                None => match v.as_enum() {
+                    Some("UNKNOWN") | Some("U") => Val::Null,
+                    e => Val::Str(e.unwrap_or_default().to_string()),
+                },
+            },
+            Value::Binary(b) => Val::Str(String::from_utf8_lossy(b).into_owned()),
+            Value::Ref(r) => Val::Str(format!("#{r}")),
+            Value::List(_) => Val::Json(crate::meta::value_json(v)),
+            Value::Typed(_, inner) => Val::from_value(inner),
+        }
+    }
+    pub fn to_json(&self) -> String {
+        match self {
+            Val::Null => "null".into(),
+            Val::Bool(b) => b.to_string(),
+            Val::Num(n) if n.is_finite() => format!("{n}"),
+            Val::Num(_) => "null".into(),
+            Val::Str(s) => json_str(s),
+            Val::Json(j) => j.clone(),
+        }
+    }
+    /// Plain text (CSV cells, grouping keys).
+    pub fn to_text(&self) -> String {
+        match self {
+            Val::Null => String::new(),
+            Val::Bool(b) => b.to_string(),
+            Val::Num(n) => format!("{n}"),
+            Val::Str(s) => s.clone(),
+            Val::Json(j) => j.clone(),
+        }
+    }
+    pub fn as_num(&self) -> Option<f64> {
+        match self {
+            Val::Num(n) => Some(*n),
+            Val::Str(s) => s.trim().parse().ok(),
+            Val::Bool(b) => Some(*b as u8 as f64),
+            _ => None,
+        }
+    }
+}
+
+/// One object as flat fields.
+#[derive(Clone, Debug)]
+pub struct Record {
+    pub id: u64,
+    pub fields: Vec<(&'static str, Val)>,
+    /// `(property set, property, value)`.
+    pub props: Vec<(String, String, Val)>,
+}
+
+impl Record {
+    /// Built-in field, or `Pset.Prop` (exact first, then case-insensitive).
+    pub fn get(&self, field: &str) -> Option<&Val> {
+        if let Some((_, v)) = self.fields.iter().find(|f| f.0 == field) {
+            return Some(v);
+        }
+        let (ps, p) = field.split_once('.')?;
+        self.props
+            .iter()
+            .find(|x| x.0 == ps && x.1 == p)
+            .or_else(|| self.props.iter().find(|x| x.0.eq_ignore_ascii_case(ps) && x.1.eq_ignore_ascii_case(p)))
+            .map(|x| &x.2)
+    }
+
+    /// Full JSON object (`props` nested by set), or only `select`ed fields.
+    pub fn to_json(&self, select: Option<&[String]>) -> String {
+        let mut s = String::with_capacity(256);
+        s.push('{');
+        let mut first = true;
+        let mut put = |s: &mut String, k: &str, v: String| {
+            if !std::mem::take(&mut first) {
+                s.push(',');
+            }
+            s.push_str(&json_str(k));
+            s.push(':');
+            s.push_str(&v);
+        };
+        match select {
+            Some(sel) => {
+                for f in sel {
+                    if f == "props" {
+                        put(&mut s, "props", self.props_json());
+                    } else {
+                        put(&mut s, f, self.get(f).map(Val::to_json).unwrap_or_else(|| "null".into()));
+                    }
+                }
+            }
+            None => {
+                for (k, v) in &self.fields {
+                    if *v != Val::Null || matches!(*k, "id" | "type" | "guid" | "name") {
+                        put(&mut s, k, v.to_json());
+                    }
+                }
+                if !self.props.is_empty() {
+                    put(&mut s, "props", self.props_json());
+                }
+            }
+        }
+        s.push('}');
+        s
+    }
+
+    fn props_json(&self) -> String {
+        let mut s = String::from("{");
+        let mut i = 0;
+        while i < self.props.len() {
+            let set = &self.props[i].0;
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&json_str(set));
+            s.push_str(":{");
+            let mut j = i;
+            while j < self.props.len() && &self.props[j].0 == set {
+                if j > i {
+                    s.push(',');
+                }
+                s.push_str(&json_str(&self.props[j].1));
+                s.push(':');
+                s.push_str(&self.props[j].2.to_json());
+                j += 1;
+            }
+            s.push('}');
+            i = j;
+        }
+        s.push('}');
+        s
+    }
+}
+
+// ------------------------------------------------------------------ filters
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Op {
+    Eq,
+    Ne,
+    /// case-insensitive substring
+    Contains,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Exists,
+    Missing,
+}
+
+/// `field OP value`: `=`, `!=`, `~` (contains, case-insensitive), `>`, `>=`,
+/// `<`, `<=`; `field?` (exists) and `!field?` (missing). Values compare as
+/// numbers when both sides are numeric, otherwise as case-insensitive text;
+/// `*` in a `=`/`!=` value is a wildcard.
+#[derive(Clone, Debug)]
+pub struct Filter {
+    pub field: String,
+    pub op: Op,
+    pub value: String,
+}
+
+impl Filter {
+    pub fn parse(s: &str) -> Result<Filter> {
+        let s = s.trim();
+        if let Some(f) = s.strip_suffix('?') {
+            return Ok(match f.strip_prefix('!') {
+                Some(f) => Filter { field: f.trim().into(), op: Op::Missing, value: String::new() },
+                None => Filter { field: f.trim().into(), op: Op::Exists, value: String::new() },
+            });
+        }
+        // earliest operator position wins; longer operators first at a position
+        const OPS: [(&str, Op); 7] = [("!=", Op::Ne), (">=", Op::Ge), ("<=", Op::Le), ("=", Op::Eq), ("~", Op::Contains), (">", Op::Gt), ("<", Op::Lt)];
+        let mut best: Option<(usize, &str, Op)> = None;
+        for (t, op) in OPS {
+            if let Some(p) = s.find(t) {
+                if best.is_none_or(|b| p < b.0) {
+                    best = Some((p, t, op));
+                }
+            }
+        }
+        let Some((p, t, op)) = best else { bail!("filter {s:?}: expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?") };
+        let field = s[..p].trim();
+        if field.is_empty() {
+            bail!("filter {s:?}: missing field name");
+        }
+        let v = s[p + t.len()..].trim();
+        let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|x| x.strip_suffix('\''))).unwrap_or(v);
+        Ok(Filter { field: field.into(), op, value: v.into() })
+    }
+
+    pub fn matches(&self, r: &Record) -> bool {
+        let v = r.get(&self.field).filter(|v| **v != Val::Null);
+        match self.op {
+            Op::Exists => v.is_some(),
+            Op::Missing => v.is_none(),
+            _ => {
+                let Some(v) = v else { return self.op == Op::Ne };
+                let num = v.as_num().zip(self.value.trim().parse::<f64>().ok());
+                let text = v.to_text();
+                match self.op {
+                    Op::Contains => text.to_lowercase().contains(&self.value.to_lowercase()),
+                    Op::Eq | Op::Ne => {
+                        let eq = match num {
+                            Some((a, b)) => (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0),
+                            None => wildcard(&text.to_lowercase(), &self.value.to_lowercase()),
+                        };
+                        eq == (self.op == Op::Eq)
+                    }
+                    _ => {
+                        let ord = match num {
+                            Some((a, b)) => a.partial_cmp(&b),
+                            None => Some(text.to_lowercase().cmp(&self.value.to_lowercase())),
+                        };
+                        let Some(o) = ord else { return false };
+                        match self.op {
+                            Op::Gt => o.is_gt(),
+                            Op::Ge => o.is_ge(),
+                            Op::Lt => o.is_lt(),
+                            _ => o.is_le(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Glob with `*` (any run) and `?` (one char).
+pub fn wildcard(text: &str, pat: &str) -> bool {
+    let (t, p): (Vec<char>, Vec<char>) = (text.chars().collect(), pat.chars().collect());
+    let (mut ti, mut pi, mut star, mut mark) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            ti += 1;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == '*')
+}
+
+// ------------------------------------------------------------------- index
+
+/// Which relationship indices a query needs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Need {
+    pub props: bool,
+    pub spatial: bool,
+    pub types: bool,
+    pub material: bool,
+}
+
+impl Need {
+    pub fn all() -> Need {
+        Need { props: true, spatial: true, types: true, material: true }
+    }
+    /// From the fields a query touches (`None` = full records).
+    pub fn for_fields<'a>(fields: Option<impl IntoIterator<Item = &'a str>>) -> Need {
+        let Some(fields) = fields else { return Need::all() };
+        let mut n = Need::default();
+        for f in fields {
+            match f {
+                "storey" | "container" => n.spatial = true,
+                "type_name" => n.types = true,
+                "material" => n.material = true,
+                "props" => n.props = true,
+                f if f.contains('.') => n.props = true,
+                _ => {}
+            }
+        }
+        n
+    }
+}
+
+/// Relationship indices over a model, built once per query.
+pub struct Index<'m> {
+    m: &'m Model,
+    need: Need,
+    psets: FxMap<u64, Vec<u64>>,
+    parent: FxMap<u64, u64>,
+    contained: FxMap<u64, u64>,
+    types: FxMap<u64, u64>,
+    material: FxMap<u64, u64>,
+}
+
+fn rel_pairs(m: &Model, ty: &str, objs: usize, target: usize) -> Vec<(u64, u64)> {
+    m.by_type(ty)
+        .collect::<Vec<_>>()
+        .par_iter()
+        .flat_map_iter(|e| {
+            let a = e.args().unwrap_or_default();
+            let t = a.get(target).and_then(|v| v.as_ref());
+            let o = a.get(objs).map(|v| v.as_refs()).unwrap_or_default();
+            o.into_iter().filter_map(move |o| Some((o, t?)))
+        })
+        .collect()
+}
+
+impl<'m> Index<'m> {
+    pub fn new(m: &'m Model, need: Need) -> Index<'m> {
+        let mut ix = Index { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default() };
+        if need.props {
+            ix.psets = crate::meta::pset_index(m);
+        }
+        if need.spatial {
+            for t in ["IFCRELAGGREGATES", "IFCRELNESTS"] {
+                // parent at 4, children at 5
+                ix.parent.extend(rel_pairs(m, t, 5, 4));
+            }
+            ix.contained.extend(rel_pairs(m, "IFCRELCONTAINEDINSPATIALSTRUCTURE", 4, 5));
+        }
+        if need.types {
+            ix.types.extend(rel_pairs(m, "IFCRELDEFINESBYTYPE", 4, 5));
+        }
+        if need.material {
+            ix.material.extend(rel_pairs(m, "IFCRELASSOCIATESMATERIAL", 4, 5));
+        }
+        ix
+    }
+
+    fn name_of(&self, id: u64) -> Option<String> {
+        self.m.args(id).ok()?.get(2)?.as_str().map(|s| s.into_owned())
+    }
+
+    /// Nearest spatial container and the storey above it.
+    fn spatial(&self, id: u64) -> (Option<u64>, Option<u64>) {
+        let mut cur = id;
+        let mut container = None;
+        for _ in 0..64 {
+            let next = self.contained.get(&cur).or_else(|| self.parent.get(&cur)).copied();
+            let Some(n) = next else { break };
+            if container.is_none() && self.contained.contains_key(&cur) {
+                container = Some(n);
+            }
+            if self.m.type_of(n) == Some("IFCBUILDINGSTOREY") {
+                return (container.or(Some(n)), Some(n));
+            }
+            cur = n;
+        }
+        (container, None)
+    }
+
+    fn material_name(&self, id: u64, depth: usize) -> Vec<String> {
+        let Some(e) = self.m.get(id) else { return vec![] };
+        let Ok(a) = e.args() else { return vec![] };
+        if depth > 6 {
+            return vec![];
+        }
+        let sub = |v: Option<&Value>| -> Vec<String> { v.map(|v| v.as_refs()).unwrap_or_default().into_iter().flat_map(|r| self.material_name(r, depth + 1)).collect() };
+        let one = |v: Option<&Value>| -> Vec<String> { v.and_then(|v| v.as_ref()).map(|r| self.material_name(r, depth + 1)).unwrap_or_default() };
+        match e.type_name() {
+            "IFCMATERIAL" => a.first().and_then(|v| v.as_str()).map(|s| vec![s.into_owned()]).unwrap_or_default(),
+            "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => one(a.first()),
+            "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" => sub(a.first()),
+            "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => one(a.first()),
+            "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" => sub(a.get(2)),
+            "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALCONSTITUENT" => one(a.get(2)),
+            _ => vec![],
+        }
+    }
+
+    /// Record for one object (no check that it *is* an object).
+    pub fn record(&self, e: &Entity) -> Record {
+        let a = e.args().unwrap_or_default();
+        let st = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| Val::Str(s.into_owned())).unwrap_or(Val::Null);
+        let id = e.id();
+        let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
+        fields.push(("id", Val::Num(id as f64)));
+        fields.push(("type", Val::Str(e.type_name().to_string())));
+        fields.push(("guid", st(0)));
+        fields.push(("name", st(2)));
+        fields.push(("description", st(3)));
+        fields.push(("object_type", st(4)));
+        // Tag (IfcElement attribute 7, after ObjectPlacement/Representation)
+        let is_product = a.len() >= 8 && matches!(a.get(5), Some(Value::Ref(_)) | Some(Value::Null));
+        fields.push(("tag", if is_product { st(7) } else { Val::Null }));
+        if self.need.spatial {
+            let (c, s) = self.spatial(id);
+            fields.push(("storey", s.and_then(|s| self.name_of(s)).map(Val::Str).unwrap_or(Val::Null)));
+            fields.push(("container", c.and_then(|c| self.name_of(c)).map(Val::Str).unwrap_or(Val::Null)));
+        }
+        if self.need.types {
+            fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(Val::Str).unwrap_or(Val::Null)));
+        }
+        if self.need.material {
+            let names = self.material.get(&id).map(|&mt| self.material_name(mt, 0)).unwrap_or_default();
+            fields.push(("material", if names.is_empty() { Val::Null } else { Val::Str(names.join(" / ")) }));
+        }
+        let mut props = Vec::new();
+        if self.need.props {
+            for &p in self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
+                collect_props(self.m, p, &mut props);
+            }
+        }
+        Record { id, fields, props }
+    }
+}
+
+/// Properties of one property set / quantity set; later sets override
+/// earlier ones (occurrence over type), keeping set order stable.
+fn collect_props(m: &Model, id: u64, out: &mut Vec<(String, String, Val)>) {
+    let Some(e) = m.get(id) else { return };
+    let Ok(a) = e.args() else { return };
+    let list = match e.type_name() {
+        "IFCPROPERTYSET" => a.get(4),
+        "IFCELEMENTQUANTITY" => a.get(5),
+        _ => None,
+    };
+    let Some(list) = list else { return };
+    let set = a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+    for p in list.as_refs() {
+        let Some(pe) = m.get(p) else { continue };
+        let Ok(pa) = pe.args() else { continue };
+        let name = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+        let val = match pe.type_name() {
+            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => pa.get(2).map(|v| match v.as_list() {
+                Some(l) if l.len() == 1 => Val::from_value(&l[0]),
+                _ => Val::from_value(v),
+            }),
+            "IFCPROPERTYLISTVALUE" => pa.get(2).map(Val::from_value),
+            "IFCPROPERTYBOUNDEDVALUE" => Some(Val::Json(format!(
+                r#"{{"upper":{},"lower":{}}}"#,
+                pa.get(2).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into()),
+                pa.get(3).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into())
+            ))),
+            t if t.starts_with("IFCQUANTITY") => pa.get(3).map(Val::from_value),
+            _ => None,
+        };
+        let Some(v) = val else { continue };
+        match out.iter_mut().find(|x| x.0 == set && x.1 == name) {
+            Some(x) => x.2 = v,
+            None => {
+                // keep sets contiguous
+                let at = out.iter().rposition(|x| x.0 == set).map(|i| i + 1).unwrap_or(out.len());
+                out.insert(at, (set.clone(), name, v));
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------- query
+
+/// Entity types whose instances are objects: rooted (GlobalId first) and not
+/// relationships or property definitions.
+pub fn object_types(m: &Model) -> Vec<String> {
+    const NOT_OBJECTS: &[&str] = &["IFCPROPERTYSET", "IFCELEMENTQUANTITY", "IFCPROPERTYSETTEMPLATE", "IFCPROPERTYTEMPLATE", "IFCSIMPLEPROPERTYTEMPLATE", "IFCCOMPLEXPROPERTYTEMPLATE"];
+    m.type_counts()
+        .into_iter()
+        .filter(|(t, _)| !t.starts_with("IFCREL") && !NOT_OBJECTS.contains(t) && !t.starts_with("IFCPRE") && !t.ends_with("PROPERTIES"))
+        .filter(|(t, _)| {
+            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.first().and_then(|v| v.as_str()).map(|s| s.len() == 22)).unwrap_or(false)
+        })
+        .map(|(t, _)| t.to_string())
+        .collect()
+}
+
+/// A query over objects.
+#[derive(Clone, Debug, Default)]
+pub struct Query {
+    /// Type globs, case-insensitive (`IfcWall*`); empty = all object types.
+    pub types: Vec<String>,
+    pub filters: Vec<Filter>,
+    /// Output fields (`None` = full records).
+    pub select: Option<Vec<String>>,
+    pub limit: Option<usize>,
+}
+
+impl Query {
+    /// Fields that records must carry for filters and output.
+    pub fn need(&self) -> Need {
+        match &self.select {
+            None => Need::all(),
+            Some(sel) => Need::for_fields(Some(sel.iter().map(String::as_str).chain(self.filters.iter().map(|f| f.field.as_str())))),
+        }
+    }
+
+    /// Matching type names in the model.
+    pub fn resolve_types(&self, m: &Model) -> Vec<String> {
+        let objs = object_types(m);
+        if self.types.is_empty() {
+            return objs;
+        }
+        let pats: Vec<String> = self.types.iter().map(|t| t.to_ascii_uppercase()).collect();
+        let all: Vec<&str> = m.type_counts().into_iter().map(|x| x.0).collect();
+        let mut out: Vec<String> = all.into_iter().filter(|t| pats.iter().any(|p| wildcard(t, p))).map(str::to_string).collect();
+        out.sort();
+        out
+    }
+
+    /// Stream matching records in id order to `sink` (return `false` to
+    /// stop). Records are built in parallel batches of `batch` objects.
+    pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
+        let ix = Index::new(m, self.need());
+        let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+        ids.par_sort_unstable();
+        const BATCH: usize = 1 << 16;
+        let mut n = 0;
+        for chunk in ids.chunks(BATCH) {
+            let recs: Vec<Record> = chunk
+                .par_iter()
+                .filter_map(|&id| {
+                    let e = m.get(id)?;
+                    let r = ix.record(&e);
+                    self.filters.iter().all(|f| f.matches(&r)).then_some(r)
+                })
+                .collect();
+            for r in &recs {
+                if self.limit.is_some_and(|l| n >= l) {
+                    return Ok(n);
+                }
+                n += 1;
+                if !sink(r) {
+                    return Ok(n);
+                }
+            }
+        }
+        Ok(n)
+    }
+}
+
+/// Group matching records by `keys`, counting and summing `sum` fields.
+/// Rows are sorted by descending count.
+/// A group: key values, record count, sums.
+pub type GroupRow = (Vec<String>, usize, Vec<f64>);
+
+pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
+    let mut q = q.clone();
+    let mut sel: Vec<String> = keys.to_vec();
+    sel.extend(sums.iter().cloned());
+    q.select = Some(sel);
+    let mut g: FxMap<Vec<String>, (usize, Vec<f64>)> = FxMap::default();
+    q.run(m, |r| {
+        let k: Vec<String> = keys.iter().map(|f| r.get(f).map(Val::to_text).unwrap_or_default()).collect();
+        let e = g.entry(k).or_insert_with(|| (0, vec![0.0; sums.len()]));
+        e.0 += 1;
+        for (i, s) in sums.iter().enumerate() {
+            e.1[i] += r.get(s).and_then(Val::as_num).unwrap_or(0.0);
+        }
+        true
+    })?;
+    let mut rows: Vec<GroupRow> = g.into_iter().map(|(k, (c, s))| (k, c, s)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model() -> Model {
+        let data = r#"
+#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);
+#2=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);
+#3=IFCBUILDINGSTOREY('2aS3BCk291UvhgP2a6eflL',$,'Level 2',$,$,$,$,$,.ELEMENT.,3000.);
+#4=IFCRELAGGREGATES('3aS3BCk291UvhgP2a6eflL',$,$,$,#1,(#2,#3));
+#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,'T-10',.STANDARD.);
+#11=IFCWALL('5aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,$,$);
+#12=IFCDOOR('6aS3BCk291UvhgP2a6eflL',$,'D1',$,$,$,$,$,2100.,900.,$,$,$);
+#13=IFCRELCONTAINEDINSPATIALSTRUCTURE('7aS3BCk291UvhgP2a6eflL',$,$,$,(#10,#12),#2);
+#14=IFCRELCONTAINEDINSPATIALSTRUCTURE('8aS3BCk291UvhgP2a6eflL',$,$,$,(#11),#3);
+#20=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
+#21=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('EI30'),$);
+#22=IFCPROPERTYSET('9aS3BCk291UvhgP2a6eflL',$,'Pset_WallCommon',$,(#20,#21));
+#23=IFCRELDEFINESBYPROPERTIES('AaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#22);
+#24=IFCQUANTITYLENGTH('Width',$,$,200.,$);
+#25=IFCQUANTITYVOLUME('NetVolume',$,$,2.5,$);
+#26=IFCELEMENTQUANTITY('BaS3BCk291UvhgP2a6eflL',$,'Qto_WallBaseQuantities',$,$,(#24,#25));
+#27=IFCRELDEFINESBYPROPERTIES('CaS3BCk291UvhgP2a6eflL',$,$,$,(#10,#11),#26);
+#30=IFCWALLTYPE('DaS3BCk291UvhgP2a6eflL',$,'Basic 200',$,$,$,$,$,$,.STANDARD.);
+#31=IFCRELDEFINESBYTYPE('EaS3BCk291UvhgP2a6eflL',$,$,$,(#10,#11),#30);
+#40=IFCMATERIAL('Concrete',$,$);
+#41=IFCMATERIAL('Plaster',$,$);
+#42=IFCMATERIALLAYER(#40,180.,$,$,$,$,$);
+#43=IFCMATERIALLAYER(#41,20.,$,$,$,$,$);
+#44=IFCMATERIALLAYERSET((#42,#43),'Wall 200',$);
+#45=IFCRELASSOCIATESMATERIAL('FaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#44);
+"#;
+        let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
+        Model::from_bytes(f.into_bytes()).unwrap()
+    }
+
+    fn ids(m: &Model, q: &Query) -> Vec<u64> {
+        let mut v = vec![];
+        q.run(m, |r| {
+            v.push(r.id);
+            true
+        })
+        .unwrap();
+        v
+    }
+
+    #[test]
+    fn records_carry_spatial_type_material_and_props() {
+        let m = model();
+        let ix = Index::new(&m, Need::all());
+        let r = ix.record(&m.get(10).unwrap());
+        assert_eq!(r.get("name"), Some(&Val::Str("W1".into())));
+        assert_eq!(r.get("tag"), Some(&Val::Str("T-10".into())));
+        assert_eq!(r.get("storey"), Some(&Val::Str("Level 1".into())));
+        assert_eq!(r.get("container"), Some(&Val::Str("Level 1".into())));
+        assert_eq!(r.get("type_name"), Some(&Val::Str("Basic 200".into())));
+        assert_eq!(r.get("material"), Some(&Val::Str("Concrete / Plaster".into())));
+        assert_eq!(r.get("Pset_WallCommon.IsExternal"), Some(&Val::Bool(true)));
+        assert_eq!(r.get("pset_wallcommon.firerating"), Some(&Val::Str("EI30".into())));
+        assert_eq!(r.get("Qto_WallBaseQuantities.NetVolume"), Some(&Val::Num(2.5)));
+        let j = r.to_json(None);
+        assert!(j.contains(r#""props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"EI30"},"Qto_WallBaseQuantities":{"Width":200,"NetVolume":2.5}}"#), "{j}");
+        let j = r.to_json(Some(&["id".into(), "storey".into(), "Pset_WallCommon.FireRating".into(), "nope".into()]));
+        assert_eq!(j, r#"{"id":10,"storey":"Level 1","Pset_WallCommon.FireRating":"EI30","nope":null}"#);
+    }
+
+    #[test]
+    fn filters() {
+        let m = model();
+        let q = |types: &[&str], w: &[&str]| Query { types: types.iter().map(|s| s.to_string()).collect(), filters: w.iter().map(|f| Filter::parse(f).unwrap()).collect(), ..Query::default() };
+        assert_eq!(ids(&m, &q(&["IfcWall"], &[])), vec![10, 11]);
+        assert_eq!(ids(&m, &q(&["ifcw*"], &[])), vec![10, 11, 30]);
+        assert_eq!(ids(&m, &q(&[], &["storey=level 2"])), vec![11]);
+        assert_eq!(ids(&m, &q(&[], &["Pset_WallCommon.IsExternal=true"])), vec![10]);
+        assert_eq!(ids(&m, &q(&[], &["Qto_WallBaseQuantities.NetVolume>=2"])), vec![10, 11]); // the quantity set is shared
+        assert_eq!(ids(&m, &q(&[], &["Qto_WallBaseQuantities.NetVolume<2"])), Vec::<u64>::new());
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["Pset_WallCommon.FireRating?"])), vec![10]);
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["!Pset_WallCommon.FireRating?"])), vec![11]);
+        assert_eq!(ids(&m, &q(&[], &["name~w"])), vec![10, 11]);
+        assert_eq!(ids(&m, &q(&[], &["name=w*", "storey!=Level 2"])), vec![10]);
+        assert_eq!(ids(&m, &q(&[], &["material~plaster"])), vec![10]);
+        // objects only: no relationships, property sets or materials
+        let all = ids(&m, &q(&[], &[]));
+        assert_eq!(all, vec![1, 2, 3, 10, 11, 12, 30]);
+        assert!(Filter::parse("nonsense").is_err());
+        let lim = Query { limit: Some(2), ..q(&[], &[]) };
+        assert_eq!(ids(&m, &lim), vec![1, 2]);
+    }
+
+    #[test]
+    fn grouping() {
+        let m = model();
+        let q = Query { types: vec!["IfcWall".into(), "IfcDoor".into()], ..Query::default() };
+        let rows = group(&m, &q, &["storey".into(), "type".into()], &["Qto_WallBaseQuantities.NetVolume".into()]).unwrap();
+        assert_eq!(rows[0], (vec!["Level 1".into(), "IFCDOOR".into()], 1, vec![0.0]));
+        assert!(rows.contains(&(vec!["Level 1".into(), "IFCWALL".into()], 1, vec![2.5])));
+        assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn globs() {
+        assert!(wildcard("ifcwallstandardcase", "ifcwall*"));
+        assert!(wildcard("abc", "a?c"));
+        assert!(!wildcard("abc", "a?d"));
+        assert!(wildcard("", "*"));
+    }
+}
