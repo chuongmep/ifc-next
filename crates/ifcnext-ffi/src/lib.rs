@@ -63,8 +63,30 @@ unsafe fn put(slot: *mut Bytes, v: Vec<u8>) {
     }
 }
 
+/// Keep the library loaded until the process ends. The engine runs a worker
+/// thread pool (rayon) whose idle threads wait inside this library; a host that
+/// unloads it at exit (FreeLibrary from Node's koffi, .NET, ...) would leave them
+/// running unmapped code and crash the process with an access violation.
+#[cfg(windows)]
+fn pin_library() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        extern "system" {
+            fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut std::ffi::c_void) -> i32;
+        }
+        const PIN: u32 = 0x1; // GET_MODULE_HANDLE_EX_FLAG_PIN
+        const FROM_ADDRESS: u32 = 0x4; // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+        let mut module = std::ptr::null_mut();
+        // SAFETY: the address names a function of this module; `module` is a valid out pointer.
+        unsafe { GetModuleHandleExW(PIN | FROM_ADDRESS, pin_library as *const u16, &mut module) };
+    });
+}
+#[cfg(not(windows))]
+fn pin_library() {}
+
 /// Run `f` at the boundary: panics and errors become status codes + JSON.
 unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> OpResult<Out>) -> i32 {
+    pin_library();
     put(out_json, Vec::new());
     put(out_bin, Vec::new());
     match catch_unwind(AssertUnwindSafe(f)) {
