@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ifcnext — query, validate and convert IFC at any size</title>
+<meta name="description" content="ifcnext is a fast, dependency-light Rust toolkit for IFC (BIM) files: open a 36 GB model in 0.07 s, query it like a database, convert geometry, and use it from any language or AI agent.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-root="" data-page="home">
+<main>
+
+<section class="hero">
+  <span class="eyebrow"><span class="badge ok">New</span> Out-of-core engine · tested on a 36 GB model</span>
+  <h1>Query BIM models like a database. <em>At any size.</em></h1>
+  <p>ifcnext is a ground-up Rust reimplementation of the core of IfcOpenShell. It inspects, validates,
+  queries and converts IFC files from a single small binary. It works for engineers, for scripts and for AI agents.</p>
+  <div class="cta">
+    <a class="btn primary" href="docs/quickstart.html">Get started in 5 minutes →</a>
+    <a class="btn" href="docs/introduction.html">Read the docs</a>
+    <a class="btn" href="docs/benchmarks.html">See benchmarks</a>
+  </div>
+<pre data-lang="sh" data-title="Terminal"><code># index a huge model once, then every question is instant
+$ ifcnext index tower.ifc
+$ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
+$ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
+$ ifcnext convert tower.ifc tower.glb</code></pre>
+</section>
+
+<section class="section">
+  <h2>Numbers we measured, not promised</h2>
+  <p class="sub">Measured on one Windows workstation with the commands in <code>bench/scale.ps1</code>. Method and raw output are on the <a href="docs/benchmarks.html">benchmarks</a> page.</p>
+  <div class="stats">
+    <div class="stat"><b>0.07 s</b><span>to open a 35.8 GB IFC file with a saved index (550 million entities)</span></div>
+    <div class="stat"><b>0.09 s</b><span>to count 12.5 million walls in that file</span></div>
+    <div class="stat"><b>~1.1 GB</b><span>peak private memory while scanning the 35.8 GB file for the first time</span></div>
+    <div class="stat"><b>5.7×</b><span>less memory than our previous in-RAM engine on a 1 GB file, with byte-identical output</span></div>
+  </div>
+</section>
+
+<section class="section band" style="max-width:none">
+  <div style="max-width:1160px;margin:0 auto">
+  <h2>Everything you need to work with IFC</h2>
+  <p class="sub">One binary, one library, one protocol. Every feature is available from the CLI, from C, and from any language.</p>
+  <div class="features">
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
+      <h3>Out-of-core by design</h3><p>Files are memory-mapped, never copied into RAM. A saved index opens in milliseconds, whatever the file size. Tested up to 36 GB, designed for 1 TiB.</p></div>
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M6 12h12M10 19h4"/></svg></div>
+      <h3>A query language for BIM</h3><p>Filter by type, attribute, property set, quantity, storey or material. Then select fields, group, sum and count. Output is text, JSON, NDJSON or CSV.</p></div>
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></div>
+      <h3>Built for AI agents</h3><p><code>ifcnext describe</code> prints the whole interface as JSON. Errors are typed and exit codes are stable. NDJSON streams can be cut short with <code>| head</code>.</p></div>
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg></div>
+      <h3>Robust geometry</h3><p>Extrusions, sweeps, breps, booleans with openings, mapped items, many profile types. Built-in fixes for the defects that real-world exports contain.</p></div>
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg></div>
+      <h3>Any language</h3><p>A frozen 9-function C ABI where every feature is a JSON operation. Bindings stay tiny and never need rewriting when features are added.</p></div>
+    <div class="feature"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></div>
+      <h3>Export IFC from any app <span class="tag">beta</span></h3><p>Our own IFC writer takes geometry from a host application's API, with exporters for Revit, ArchiCAD and others built on the same writer.</p></div>
+  </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="split">
+    <div>
+      <h3>Ask the model questions, get data back</h3>
+      <p>Each object becomes a flat record. Its fields include the attributes, storey, type, material and every
+      <code>Pset.Property</code>. Only what a query touches is computed. Counts and type groups come straight from the index.</p>
+      <ul class="checks">
+        <li>Doors without a fire rating, per storey</li>
+        <li>Net concrete volume by element type</li>
+        <li>All external walls as CSV for a spreadsheet</li>
+      </ul>
+      <p><a href="docs/querying.html">Querying guide →</a></p>
+    </div>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+{"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}</code></pre>
+  </div>
+</section>
+
+<section class="section band" style="max-width:none">
+  <div style="max-width:1160px;margin:0 auto" class="split">
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json validate crates/ifcnext/tests/data/broken.ifc
+{
+  "entities": 3,
+  "problem_count": 3,
+  "problems": [
+    "duplicate id #1",
+    "#2: dangling reference #99",
+    "#3: syntax error at offset 8 in `((0.,0.)`"
+  ],
+  "valid": false
+}</code></pre>
+    <div>
+      <h3>Machine contracts, not screen scraping</h3>
+      <p>Every command has a stable JSON shape. Machine formats report errors as JSON on stderr,
+      with the codes <code>bad_input</code>, <code>io</code>, <code>ifc</code> and <code>internal</code>.
+      Exit codes are 0, 1, 2 and 3. An agent can learn the whole tool from one call to <code>ifcnext describe</code>.</p>
+      <p><a href="docs/agents.html">AI agents &amp; automation →</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <h2>Start in three steps</h2>
+  <p class="sub">There are no system dependencies, no OpenCASCADE and no code generation. You need a Rust toolchain.</p>
+  <div class="cards">
+    <a class="card" href="docs/installation.html"><h4>1 · Install</h4><p><code>cargo build --release</code> produces one self-contained binary.</p></a>
+    <a class="card" href="docs/quickstart.html"><h4>2 · Explore</h4><p><code>info</code>, <code>tree</code>, <code>elements</code>: see what is in a model.</p></a>
+    <a class="card" href="docs/large-models.html"><h4>3 · Scale</h4><p><code>ifcnext index</code> once and every later query is instant.</p></a>
+  </div>
+</section>
+
+</main>
+<footer class="footer"><div class="inner">
+  <div><b style="color:var(--fg)">ifcnext</b><br>Open-source IFC toolkit · LGPL-3.0-or-later<br>A Rust reimplementation inspired by IfcOpenShell.</div>
+  <div class="cols">
+    <div><h6>Docs</h6><a href="docs/quickstart.html">Quickstart</a><a href="docs/cli.html">CLI reference</a><a href="docs/c-abi.html">C ABI</a><a href="docs/recipes.html">Recipes</a></div>
+    <div><h6>Project</h6><a href="docs/architecture.html">Architecture</a><a href="docs/benchmarks.html">Benchmarks</a><a href="docs/roadmap.html">Roadmap</a><a href="docs/contributing.html">Contributing</a></div>
+    <div><h6>Tiếng Việt</h6><a href="docs/vi.html">Bắt đầu nhanh</a></div>
+  </div>
+</div></footer>
+<script src="assets/search-index.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

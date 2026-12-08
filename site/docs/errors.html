@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors &amp; exit codes · ifcnext docs</title>
+<meta name="description" content="Error codes, JSON error shape and exit codes of the ifcnext CLI and C ABI.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="errors" data-updated="2026-12-08">
+<main>
+<h1>Errors &amp; exit codes</h1>
+<p class="lead">ifcnext reports failures in the same shape everywhere, so scripts and agents can handle them without
+parsing prose.</p>
+
+<h2>CLI exit codes</h2>
+<div class="table-wrap"><table>
+<tr><th>Code</th><th>Meaning</th><th>Typical causes</th><th>What to do</th></tr>
+<tr><td><code>0</code></td><td>Success</td><td>—</td><td>—</td></tr>
+<tr><td><code>1</code></td><td>Nothing found, or validation problems</td><td><code>elements</code> or <code>query</code> matched nothing; <code>validate</code> found problems</td><td>Not a crash. Treat it as "empty" or "invalid model".</td></tr>
+<tr><td><code>2</code></td><td>Bad input</td><td>Missing or unreadable file, unknown option, malformed filter, unreadable IFC header</td><td>Fix the call or the file. The message says what is wrong.</td></tr>
+<tr><td><code>3</code></td><td>Internal error</td><td>A bug in ifcnext</td><td>Please report it with the command and, if possible, the file.</td></tr>
+</table></div>
+
+<h2>CLI error shape</h2>
+<p>With <code>-f json</code>, <code>ndjson</code> or <code>csv</code>, errors are printed to <b>stderr</b> as one JSON line.
+stdout then contains only data, or nothing:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" &gt; notifc.ifc &amp;&amp; ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}</code></pre>
+<p>In <code>text</code> format, the same message is printed for people as <code>error: …</code>.</p>
+<div class="callout warn">
+<strong>One exception: argument syntax</strong>
+Unknown options and missing arguments are rejected by the argument parser before ifcnext runs. They are always printed as
+text, with usage help, and exit with code 2, even with <code>-f json</code>. Agents can avoid them by building calls from
+<code>ifcnext describe</code>.
+</div>
+<div class="table-wrap"><table>
+<tr><th>Code</th><th>Meaning</th></tr>
+<tr><td><code>bad_input</code></td><td>Invalid arguments or filter syntax</td></tr>
+<tr><td><code>io</code></td><td>The file cannot be opened, read or written</td></tr>
+<tr><td><code>ifc</code></td><td>The file is not a usable IFC/STEP file</td></tr>
+<tr><td><code>internal</code></td><td>Unexpected failure (exit code 3)</td></tr>
+</table></div>
+
+<h2>C ABI status and error codes</h2>
+<div class="table-wrap"><table>
+<tr><th>Status</th><th>Constant</th><th>Meaning</th></tr>
+<tr><td><code>0</code></td><td><code>IFCNEXT_OK</code></td><td>Success; <code>out_json</code> holds the result</td></tr>
+<tr><td><code>1</code></td><td><code>IFCNEXT_END</code></td><td><code>ifcnext_next</code> only: the stream is exhausted</td></tr>
+<tr><td><code>-1</code></td><td><code>IFCNEXT_ERROR</code></td><td><code>out_json</code> holds <code>{"error":{"code","message"}}</code></td></tr>
+<tr><td><code>-2</code></td><td><code>IFCNEXT_PANIC</code></td><td>Internal error caught at the boundary; code <code>panic</code></td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>ABI error code</th><th>Meaning</th></tr>
+<tr><td><code>bad_request</code></td><td>Not valid JSON, missing <code>op</code>, wrong argument type, malformed filter</td></tr>
+<tr><td><code>unknown_op</code></td><td>The operation does not exist for this object. Check <code>{"op":"version"}</code>.</td></tr>
+<tr><td><code>not_implemented</code></td><td>The operation is planned but not available in this build</td></tr>
+<tr><td><code>ifc</code></td><td>Problem in the IFC data</td></tr>
+<tr><td><code>io</code></td><td>File system problem</td></tr>
+<tr><td><code>panic</code></td><td>Internal error, with status <code>-2</code></td></tr>
+</table></div>
+
+<h2>Common messages</h2>
+<div class="table-wrap"><table>
+<tr><th>Message</th><th>Fix</th></tr>
+<tr><td><code>filter "…": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;, &lt;=) or FIELD? / !FIELD?</code></td><td>Add an operator, and quote the filter in your shell: <code>-w "storey=Level 1"</code></td></tr>
+<tr><td>Output is empty and the exit code is 1</td><td>Nothing matched. Check type names with <code>ifcnext info FILE --top 0</code> and property names with one full record (<code>-l 1</code>).</td></tr>
+<tr><td>A <code>.ifcx</code> index is not used</td><td>The IFC file changed after indexing (size or time), or <code>--no-index</code> was given. Run <code>ifcnext index</code> again.</td></tr>
+<tr><td><code>convert</code> reports <code>failed</code> &gt; 0</td><td>Some products had unusable geometry. Run with <code>-v</code> to see which ones and why. The rest of the model is still written.</td></tr>
+</table></div>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

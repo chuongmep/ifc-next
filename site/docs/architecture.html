@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture · ifcnext docs</title>
+<meta name="description" content="How ifcnext is built: crates, parsing, the index, queries, the geometry kernel, exporters and the C ABI, with key design decisions.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="architecture" data-updated="2026-12-08">
+<main>
+<h1>Architecture</h1>
+<p class="lead">ifcnext has a small core and thin edges. One Rust library does all the work. The CLI, the C ABI and every
+language binding are thin layers on top of it. This page is for contributors and for anyone who wants to know why it is fast.</p>
+
+<h2>Repository layout</h2>
+<div class="table-wrap"><table>
+<tr><th>Path</th><th>What it is</th></tr>
+<tr><td><code>crates/ifcnext</code></td><td>The library: STEP parser, index, model, queries, metadata, geometry kernel, exporters</td></tr>
+<tr><td><code>crates/ifcnext-cli</code></td><td>The <code>ifcnext</code> binary: argument parsing, output formats, error contract, <code>describe</code></td></tr>
+<tr><td><code>crates/ifcnext-ffi</code></td><td>The C ABI: 9 functions, the operation registry (<code>src/ops/</code>), the header <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext-write</code></td><td>The streaming IFC writer <span class="tag">beta</span></td></tr>
+<tr><td><code>bindings/</code></td><td>One folder per language, plus <code>test_all.ps1</code></td></tr>
+<tr><td><code>bench/</code></td><td>Scaling benchmarks and results</td></tr>
+<tr><td><code>docs/</code>, <code>site/</code></td><td>Markdown references and this website</td></tr>
+</table></div>
+
+<h2>Library modules</h2>
+<div class="table-wrap"><table>
+<tr><th>Module</th><th>Responsibility</th></tr>
+<tr><td><code>step.rs</code></td><td>Zero-copy STEP tokenizer: statement scanning (<code>memchr</code>), argument decoding into values that borrow the file buffer, string decoding (<code>\X2\</code>, <code>\X\</code>, <code>\S\</code>)</td></tr>
+<tr><td><code>model.rs</code></td><td>Memory-mapped file, parallel index builder, dense/sparse id tables, per-type positions, saved index (<code>.ifcx</code>)</td></tr>
+<tr><td><code>query.rs</code></td><td>Element records, the filter language, select/group/sum, fast paths from the index</td></tr>
+<tr><td><code>meta.rs</code></td><td>Header, units, spatial tree, property sets</td></tr>
+<tr><td><code>geom/</code></td><td>Geometry kernel: placements, profiles (<code>profile.rs</code>), curves (<code>curve.rs</code>), solids and breps (<code>solid.rs</code>), booleans (<code>csg.rs</code>)</td></tr>
+<tr><td><code>tess.rs</code>, <code>mesh.rs</code></td><td>Polygon triangulation (ear clipping with holes), mesh welding, orientation, T-junction repair</td></tr>
+<tr><td><code>export.rs</code></td><td>Streaming OBJ, STL and GLB writers</td></tr>
+<tr><td><code>math.rs</code></td><td>Vectors, transforms, the small linear algebra the kernel needs</td></tr>
+</table></div>
+
+<h2>Reading a file</h2>
+<ol class="steps">
+<li><b>Map.</b> The file is memory-mapped with <code>memmap2</code>. Nothing is copied. The OS loads pages as they are touched and can evict them under memory pressure.</li>
+<li><b>Header.</b> The header section is parsed for schema, description and application.</li>
+<li><b>Split.</b> The DATA section is cut into chunks on statement boundaries (<code>;</code> followed by a new <code>#</code>).</li>
+<li><b>Scan in parallel.</b> Each chunk is scanned with <code>memchr</code> for <code>#id=TYPE(</code> by a rayon worker. A callback
+records the offset and type of each entity into a compact batch. There are no per-entity vectors and no argument parsing.</li>
+<li><b>Merge.</b> Batches are merged in order. If an id appears twice, the first occurrence wins and the duplicate is
+counted. In the rare case where a chunk boundary falls inside a multi-line string, a sequential scan takes over, so correctness never depends on luck.</li>
+<li><b>Lay out.</b> Ids become a dense table (<code>slot = id − base</code>) when they are compact, and a sorted sparse table
+otherwise. Each slot is a <code>u64</code>: <code>(offset &lt;&lt; 24) | type_id</code>. Per-type position lists (CSR) give <code>by_type</code> in O(count).</li>
+<li><b>Decode lazily.</b> An entity's argument range is found again from its offset when it is read (<code>args_at</code>), and only then is it decoded.</li>
+</ol>
+
+<h3>The saved index</h3>
+<p><code>ifcnext index</code> writes the same tables to <code>&lt;file&gt;.ifcx</code>: a magic number, a format version, the IFC
+file's length and modification time, and 8-byte-aligned sections. On open, the index is memory-mapped and used directly
+through a <code>Store&lt;T&gt;</code> abstraction that is either an owned <code>Vec</code> or a mapped slice. That is why
+opening a 36 GB model takes 0.07 s and almost no memory. It is written to a temporary file and renamed, so it is atomic.</p>
+
+<h2>Queries</h2>
+<p>A query computes a <code>Need</code> set from its selected fields and filters: attributes, properties, spatial, types,
+material. It then builds only the relationship maps it needs (for example
+<code>IfcRelContainedInSpatialStructure</code> for <code>storey</code>), and streams records in batches of 65,536 to a
+sink that can stop early. <code>count</code> and <code>group by type</code> without filters are answered from the per-type
+index without reading any entity.</p>
+
+<h2>Geometry pipeline</h2>
+<pre><code> products ──▶ placements (resolved once, cached)
+          ──▶ representation items ──▶ profiles / curves / solids / breps
+          ──▶ mapped items: meshed once, instanced with a transform
+          ──▶ openings: BSP booleans in object space
+          ──▶ repair: weld, orient by signed volume, fix T-junctions
+          ──▶ batch of 4,096 shapes ──▶ writer thread (GLB / OBJ / STL)</code></pre>
+<p>Products are meshed in parallel with rayon. Each product is isolated: an error or a panic in one product is caught and
+counted, and the conversion continues. Booleans run in the element's local coordinate system, so georeferenced coordinates
+of millions of metres do not destroy floating-point precision.</p>
+
+<h2>The ABI layer</h2>
+<p><code>ifcnext-ffi</code> implements objects (model, writer) behind an <code>Object</code> trait with
+<code>describe</code>, <code>call</code> and <code>stream</code>. Each exported function is wrapped in a guard that catches
+panics and turns them into status <code>-2</code>. Streams hold an <code>Arc</code> of their object, which is why a model can
+be closed while its stream is still being read. Streaming operations run on a worker thread connected by a bounded channel, so
+memory stays bounded while the caller iterates.</p>
+
+<h2>Key decisions</h2>
+<div class="table-wrap"><table>
+<tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr>
+<tr><td>Schema-agnostic, position-based access</td><td>No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary</td><td>No compile-time types per entity, and no EXPRESS rule validation</td></tr>
+<tr><td>Memory mapping instead of reading</td><td>File size is bounded by disk, not RAM</td><td>Performance depends on the OS page cache and disk speed on the first scan</td></tr>
+<tr><td>Offset + type packed in one <code>u64</code></td><td>About 12 bytes per entity of index</td><td>File size limit of 1 TiB, 16 M type names</td></tr>
+<tr><td>JSON operations over a frozen ABI</td><td>Bindings are written once; adding features never breaks them</td><td>JSON encoding cost per call; bulk data uses the binary side buffer</td></tr>
+<tr><td>Own BSP booleans and tessellation</td><td>No OpenCASCADE; deterministic and fast for walls and openings</td><td>May produce more triangles than OpenCASCADE on very complex operands; non-planar surfaces other than cylinders are approximated</td></tr>
+<tr><td>Lazy record fields</td><td>Counts and narrow selects stay fast on huge files</td><td>The first query that needs properties pays to build the property index</td></tr>
+</table></div>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

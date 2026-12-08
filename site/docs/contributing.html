@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributing · ifcnext docs</title>
+<meta name="description" content="How to build, test and contribute to ifcnext: development setup, quality bar, where code lives, and how to update these docs.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="contributing" data-updated="2026-12-08">
+<main>
+<h1>Contributing</h1>
+<p class="lead">Contributions are welcome: bug reports with sample files, geometry fixes, bindings, exporters and
+documentation. This page explains how to work on the code and what a change needs before it is merged.</p>
+
+<h2>Development setup</h2>
+<pre data-lang="sh"><code>$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ cargo fmt --all</code></pre>
+<p>Useful extras:</p>
+<pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index</code></pre>
+
+<h2>The quality bar</h2>
+<p>Our rule is <b>"show it, don't claim it"</b>. Every change comes with evidence:</p>
+<ul>
+  <li><b>Bug fixes</b> include a test that fails before the fix and passes after it. For geometry, add a minimal IFC fixture
+  under <code>crates/ifcnext/tests/</code> and assert on volume, bounding box or closedness, not only "no panic".</li>
+  <li><b>Performance changes</b> include before/after numbers from <code>bench/measure.ps1</code> or <code>bench/scale.ps1</code>,
+  and proof that the output is unchanged (for example, matching SHA-256 hashes of the converted files).</li>
+  <li><b>New CLI options</b> show up automatically in <code>ifcnext describe</code>. Add a CLI test in
+  <code>crates/ifcnext-cli/tests/cli.rs</code> and document the option on this site.</li>
+  <li><b>New ABI operations</b> are added in <code>crates/ifcnext-ffi/src/ops/</code>, listed in <code>docs/ABI.md</code>, and
+  covered by the ABI round-trip test. The 9 C functions never change.</li>
+  <li><b>Bindings</b> report PASS from <code>bindings/test_all.ps1</code> on a real toolchain before they are called "tested".</li>
+  <li>Clippy is clean with <code>-D warnings</code>.</li>
+</ul>
+
+<h2>Where things live</h2>
+<div class="table-wrap"><table>
+<tr><th>To change…</th><th>Edit</th></tr>
+<tr><td>Parsing, the index, the saved index format</td><td><code>crates/ifcnext/src/step.rs</code>, <code>model.rs</code></td></tr>
+<tr><td>Element records, filters, grouping</td><td><code>crates/ifcnext/src/query.rs</code></td></tr>
+<tr><td>Geometry for a representation type</td><td><code>crates/ifcnext/src/geom/</code> (<code>solid.rs</code>, <code>profile.rs</code>, <code>curve.rs</code>, <code>csg.rs</code>)</td></tr>
+<tr><td>Triangulation and mesh repair</td><td><code>crates/ifcnext/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
+<tr><td>Output formats</td><td><code>crates/ifcnext/src/export.rs</code></td></tr>
+<tr><td>CLI commands and the error contract</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
+<tr><td>ABI operations</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>A language binding</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
+<tr><td>An application exporter</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
+<tr><td>This website</td><td><code>site/</code> (see below)</td></tr>
+</table></div>
+
+<h2>Reporting a bug</h2>
+<ol class="steps">
+<li>Run the failing command with <code>-f json</code> and keep the full output and exit code.</li>
+<li>For geometry problems, run <code>cargo run --release --example audit -- file.ifc</code> and note the affected ids (<code>-v</code> on <code>convert</code> also lists them).</li>
+<li>Reduce the file if you can: <code>ifcnext query file.ifc '#id'</code> shows the entities involved.</li>
+<li>Include the ifcnext version (<code>ifcnext --version</code>), your OS, and which application exported the file.</li>
+</ol>
+
+<h2>Working on the docs</h2>
+<p>The site is plain HTML with one stylesheet and one script. There is no build step, and it works from disk or from any
+static host such as GitHub Pages.</p>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Purpose</th></tr>
+<tr><td><code>site/index.html</code></td><td>Landing page</td></tr>
+<tr><td><code>site/docs/*.html</code></td><td>One file per page; contains only the page's <code>&lt;main&gt;</code> content</td></tr>
+<tr><td><code>site/assets/app.js</code></td><td>Sidebar (the <code>NAV</code> list), top bar, table of contents, search, tabs, copy buttons, dark mode</td></tr>
+<tr><td><code>site/assets/style.css</code></td><td>All styles, light and dark</td></tr>
+<tr><td><code>site/assets/search-index.js</code></td><td>Generated search index; do not edit</td></tr>
+<tr><td><code>site/tools/check.mjs</code></td><td>Checks links, anchors and navigation, runs examples, rebuilds the search index</td></tr>
+</table></div>
+<p>To add a page, copy an existing one, change <code>data-page</code>, <code>&lt;title&gt;</code> and the content, add it to
+<code>NAV</code> in <code>app.js</code>, then run the check. Mark a terminal example with <code>data-verify</code> to have its
+output compared with the real binary. Write <code>…</code> for parts that vary, such as timings:</p>
+<pre data-lang="html"><code>&lt;pre data-lang="sh" data-verify&gt;&lt;code&gt;$ ifcnext tree crates/ifcnext/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…&lt;/code&gt;&lt;/pre&gt;</code></pre>
+<pre data-lang="sh"><code>$ cargo build --release
+$ node site/tools/check.mjs
+# 22 pages, 21 in sidebar, … search entries, … examples run
+# OK</code></pre>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C ABI &amp; operations · ifcnext docs</title>
+<meta name="description" content="The frozen 9-function C ABI of ifcnext and the JSON operation protocol used by every language binding.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="c-abi" data-updated="2026-12-08">
+<main>
+<h1>C ABI &amp; operations</h1>
+<p class="lead">One native library exposes <b>9 frozen C functions</b>. Every feature is a JSON <em>operation</em> sent
+through those functions. A language binding only marshals strings and buffers, so it is written once and gains each new
+feature automatically.</p>
+
+<pre><code> your code (Python, C#, Java, Go, JS, …)
+        │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
+        ▼
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 9 C functions, never change
+        │
+        ▼
+ operation registry (Rust)  →  model · query · geometry · writer
+        │
+        ▼  JSON result  (+ binary side buffer for meshes, GLB, arrays)</code></pre>
+
+<h2>The library</h2>
+<div class="table-wrap"><table>
+<tr><th>Platform</th><th>Dynamic</th><th>Static</th><th>Header</th></tr>
+<tr><td>Windows</td><td><code>ifcnext.dll</code> + import library <code>ifcnext.dll.lib</code></td><td><code>ifcnext.lib</code></td><td rowspan="3"><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
+<tr><td>Linux</td><td><code>libifcnext.so</code></td><td><code>libifcnext.a</code></td></tr>
+<tr><td>macOS</td><td><code>libifcnext.dylib</code></td><td><code>libifcnext.a</code></td></tr>
+</table></div>
+<p>Build it with <code>cargo build --release -p ifcnext-ffi</code>. The output is in <code>target/release/</code>.</p>
+
+<h2>Functions</h2>
+<pre data-lang="c" data-title="ifcnext.h (declarations)"><code>#define IFCNEXT_ABI_VERSION 1
+#define IFCNEXT_OK     0   /* success                              */
+#define IFCNEXT_END    1   /* ifcnext_next: no more records        */
+#define IFCNEXT_ERROR (-1) /* details in the JSON output           */
+#define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
+
+typedef struct ifcnext_handle ifcnext_handle;          /* a model, a writer, ... */
+struct ifcnext_stream;                                  /* a lazy record sequence */
+typedef struct ifcnext_stream ifcnext_stream_t;
+typedef struct ifcnext_bytes { uint8_t *ptr; size_t len; } ifcnext_bytes;
+
+uint32_t ifcnext_abi_version(void);
+int32_t  ifcnext_new(const char *request, ifcnext_handle **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_call(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                      ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t  ifcnext_stream(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                        struct ifcnext_stream **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_next(struct ifcnext_stream *s, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+void     ifcnext_stream_close(struct ifcnext_stream *s);
+void     ifcnext_close(ifcnext_handle *h);
+void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Function</th><th>Purpose</th></tr>
+<tr><td><code>ifcnext_abi_version</code></td><td>Returns the ABI version. Must equal <code>IFCNEXT_ABI_VERSION</code>; bindings check it when they load the library.</td></tr>
+<tr><td><code>ifcnext_new</code></td><td>Creates an object: <code>{"op":"open","path":…}</code> opens a model, <code>{"op":"writer.new",…}</code> creates an IFC writer. <code>out_json</code> describes the new object.</td></tr>
+<tr><td><code>ifcnext_call</code></td><td>Runs one operation. <code>h</code> may be <code>NULL</code> for stateless operations such as <code>version</code>. <code>in</code> is optional binary input.</td></tr>
+<tr><td><code>ifcnext_stream</code></td><td>Starts a lazy stream of records. Nothing is computed until <code>ifcnext_next</code> is called.</td></tr>
+<tr><td><code>ifcnext_next</code></td><td>Next record: <code>IFCNEXT_OK</code> with data, <code>IFCNEXT_END</code> when exhausted, or a negative error</td></tr>
+<tr><td><code>ifcnext_stream_close</code>, <code>ifcnext_close</code></td><td>Release a stream or an object. A stream keeps its object alive, so closing the model first is safe.</td></tr>
+<tr><td><code>ifcnext_free</code></td><td>Release every <code>ifcnext_bytes</code> returned to you. Passing an empty one is allowed.</td></tr>
+</table></div>
+<div class="callout">
+<strong>Why <code>struct ifcnext_stream</code>?</strong>
+In C, typedef names and function names share one namespace, so a typedef called <code>ifcnext_stream</code> would clash
+with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stream *</code> or use the alias
+<code>ifcnext_stream_t</code>. The header compiles cleanly both as C and as C++.
+</div>
+
+<h2>Protocol</h2>
+<ul>
+  <li><b>Requests</b> are UTF-8 JSON objects with an <code>"op"</code> field. Unknown fields are ignored, so new optional arguments never break old callers.</li>
+  <li><b>Responses</b> are UTF-8 JSON. Bulk data (vertices, indices, GLB bytes) travels in the binary side buffer,
+  which the JSON describes, for example <code>{"bin":{"layout":…,"offsets":…}}</code>.</li>
+  <li><b>Errors</b> return status <code>-1</code> with <code>{"error":{"code":"…","message":"…"}}</code> in the JSON
+  output. The codes are <code>bad_request</code>, <code>unknown_op</code>, <code>not_implemented</code>, <code>ifc</code>
+  and <code>io</code>. Status <code>-2</code> with code <code>panic</code> means an internal error was caught at the boundary.
+  Panics never cross into your process.</li>
+  <li><b>Memory</b>: every buffer you receive is yours, and you release it with <code>ifcnext_free</code>.
+  Strings you pass in are copied; you keep ownership of them.</li>
+  <li><b>Threads</b>: read operations on one handle may run concurrently from several threads. Use each stream from one thread at a time.</li>
+  <li><b>Feature detection</b>: <code>{"op":"version"}</code> (with a <code>NULL</code> handle) returns the ABI version, the
+  crate version and the list of operations.</li>
+</ul>
+
+<h2>Operations (ABI v1)</h2>
+<div class="table-wrap"><table>
+<tr><th>Object</th><th>Operation</th><th>Kind</th><th>Request → result</th></tr>
+<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists</td></tr>
+<tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path"}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
+<tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema, entity count, bytes, per-type counts</td></tr>
+<tr><td>model</td><td><code>get</code></td><td>call</td><td><code>{"ids":[1,2]}</code> → array of <code>{"id","type","args"}</code></td></tr>
+<tr><td>model</td><td><code>entities</code></td><td>stream</td><td><code>{"type"?}</code> → one raw entity per record</td></tr>
+<tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>. Index only when there are no filters.</td></tr>
+<tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
+<tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → element records (see <a href="concepts.html#element-records-objects-as-rows">fields</a>)</td></tr>
+<tr><td>writer</td><td><code>writer.new</code>, <code>writer.*</code></td><td>new / call</td><td>IFC writing. See <a href="ifc-export.html">Export IFC</a> <span class="tag">beta</span></td></tr>
+</table></div>
+<p>Raw entity records look like <code>{"id":12,"type":"IFCWALL","args":[…]}</code>. In <code>args</code>, references are
+strings like <code>"#12"</code>, unset values are <code>null</code>, and enums are bare strings. These are the same shapes as
+<code>ifcnext -f json query</code>.</p>
+
+<h2>Example in C</h2>
+<p>This program was compiled with MSVC, both as C and as C++ (<code>/W4</code>, no warnings from the header), and run against
+<code>ifcnext.dll</code>. Its output is shown below.</p>
+<pre data-lang="c" data-title="example.c"><code>#include &lt;stdio.h&gt;
+#include "ifcnext.h"
+
+/* print a returned buffer as text and release it */
+static void show(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc &lt; 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 3;
+    ifcnext_bytes json = {0}, bin = {0};
+    char req[1024];
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", argv[1]);
+
+    ifcnext_handle *model = NULL;
+    if (ifcnext_new(req, &amp;model, &amp;json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    show("opened: ", json);
+
+    if (ifcnext_call(model, "{\"op\":\"count\",\"types\":[\"IfcWall*\"]}", NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+        show("walls: ", json);
+    ifcnext_free(bin);
+
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"select\":[\"id\",\"type\",\"name\"],\"limit\":3}";
+    if (ifcnext_stream(model, q, NULL, 0, &amp;s, &amp;json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    ifcnext_free(json);
+    int rc;
+    while ((rc = ifcnext_next(s, &amp;json, &amp;bin)) == IFCNEXT_OK) { show("  ", json); ifcnext_free(bin); }
+    if (rc &lt; 0) show("error: ", json);
+    ifcnext_stream_close(s);
+    ifcnext_close(model);
+    return 0;
+}</code></pre>
+<pre data-lang="sh" data-title="Build and run"><code># Windows (Developer PowerShell)
+$ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dll.lib
+# Linux / macOS
+$ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
+
+$ example crates/ifcnext/tests/data/wall_opening.ifc
+opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
+walls: {"count":1}
+  {"id":1,"type":"IFCPROJECT","name":"Demo École"}
+  {"id":30,"type":"IFCSITE","name":"Site"}
+  {"id":40,"type":"IFCBUILDING","name":"Building"}</code></pre>
+
+<h2>Using the Rust crate directly</h2>
+<p>In Rust you do not need the ABI. Depend on the <code>ifcnext</code> crate. This program was compiled and run against the
+sample file:</p>
+<pre data-lang="rs" data-title="main.rs"><code>use ifcnext::query::{Filter, Query};
+use ifcnext::Model;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let path = std::env::args().nth(1).expect("usage: example FILE");
+    let m = Model::open(&amp;path)?; // uses FILE.ifcx when present
+    println!("{} entities, schema {}", m.len(), m.schema());
+
+    // raw entities by type
+    for wall in m.by_type("IFCWALL") {
+        let args = wall.args()?;
+        println!("#{} name={:?}", wall.id(), args.get(2).and_then(|v| v.as_str()));
+    }
+
+    // element records: the same engine as `ifcnext elements`
+    let q = Query {
+        types: vec!["IfcWall*".into(), "IfcSlab".into()],
+        filters: vec![Filter::parse("!Pset_WallCommon.FireRating?")?],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        limit: None,
+    };
+    println!("{} match", q.count(&amp;m)?);
+    q.run(&amp;m, |r| {
+        println!("{}", r.to_json(q.select.as_deref()));
+        true // return false to stop early
+    })?;
+    Ok(())
+}</code></pre>
+<pre data-title="Output"><code>69 entities, schema IFC4
+#100 name=Some("Wall 'A'")
+1 match
+{"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
+<pre data-title="Cargo.toml"><code>[dependencies]
+ifcnext = { path = "path/to/ifc-open-next/crates/ifcnext" }</code></pre>
+
+<h2>Versioning policy</h2>
+<ul>
+  <li>The 9 functions and their signatures are frozen for ABI version 1. A breaking change would ship as version 2,
+  side by side, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they do not understand.</li>
+  <li>New features are new operations or new optional fields. Old bindings keep working and can discover new operations through <code>version</code>.</li>
+  <li>Removing or renaming an operation or a result field counts as a breaking change.</li>
+</ul>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

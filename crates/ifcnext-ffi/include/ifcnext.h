@@ -34,7 +34,12 @@ extern "C" {
 #define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
 
 typedef struct ifcnext_handle ifcnext_handle; /* a model, a writer, ... */
-typedef struct ifcnext_stream ifcnext_stream; /* a lazy sequence of records */
+/* A lazy sequence of records. Spelled `struct ifcnext_stream` (or the alias
+ * ifcnext_stream_t): a typedef named ifcnext_stream would clash with the
+ * function ifcnext_stream() below, because C typedefs and functions share one
+ * namespace. */
+struct ifcnext_stream;
+typedef struct ifcnext_stream ifcnext_stream_t;
 
 typedef struct ifcnext_bytes {
     uint8_t *ptr;
@@ -58,12 +63,12 @@ int32_t ifcnext_call(ifcnext_handle *handle, const char *request,
 /* Start a streaming operation (e.g. {"op":"entities","type":"IfcWall"}). */
 int32_t ifcnext_stream(ifcnext_handle *handle, const char *request,
                        const uint8_t *in, size_t in_len,
-                       ifcnext_stream **out, ifcnext_bytes *out_json);
+                       struct ifcnext_stream **out, ifcnext_bytes *out_json);
 
 /* Next record: IFCNEXT_OK with data, IFCNEXT_END when exhausted, or < 0. */
-int32_t ifcnext_next(ifcnext_stream *stream, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t ifcnext_next(struct ifcnext_stream *stream, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
 
-void ifcnext_stream_close(ifcnext_stream *stream);
+void ifcnext_stream_close(struct ifcnext_stream *stream);
 void ifcnext_close(ifcnext_handle *handle);
 void ifcnext_free(ifcnext_bytes bytes);
 

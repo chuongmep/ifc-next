@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI agents &amp; automation · ifcnext docs</title>
+<meta name="description" content="Use ifcnext as a reliable tool for AI agents, scripts and CI: self-description, typed errors, stable exit codes and streaming output.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="agents" data-updated="2026-12-08">
+<main>
+<h1>AI agents &amp; automation</h1>
+<p class="lead">ifcnext was designed to be called by programs, including LLM agents. It can describe itself, it never
+mixes data with chatter, it reports errors in a fixed shape, and it uses stable exit codes. An agent can learn it from
+one call and use it without guessing.</p>
+
+<h2>The contract</h2>
+<div class="table-wrap"><table>
+<tr><th>Guarantee</th><th>Detail</th></tr>
+<tr><td>Self-description</td><td><code>ifcnext describe</code> prints every command, argument, default, record field, filter operator, format and exit code as JSON. It is generated from the argument parser, so it cannot drift from the binary.</td></tr>
+<tr><td>Data on stdout only</td><td>In <code>json</code>, <code>ndjson</code> and <code>csv</code>, stdout contains only the result. Progress and summaries go to stderr.</td></tr>
+<tr><td>Typed errors</td><td>On stderr: <code>{"error":{"code":"…","message":"…"}}</code> with codes <code>bad_input</code>, <code>io</code>, <code>ifc</code>, <code>internal</code></td></tr>
+<tr><td>Exit codes</td><td><code>0</code> success · <code>1</code> nothing found / validation problems · <code>2</code> bad input · <code>3</code> internal error</td></tr>
+<tr><td>Bounded output</td><td>ndjson and csv stream in batches. Use <code>-l N</code> or <code>| head</code> to cap the size of a tool result.</td></tr>
+<tr><td>Read-only</td><td>No command modifies the IFC file. Only <code>index</code> writes, and only its own <code>.ifcx</code> file.</td></tr>
+</table></div>
+
+<h2>Discover the interface</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext describe | head -n 5
+{
+  "commands": [
+    {
+      "about": "Header, schema, units and entity statistics",
+      "aliases": [],</code></pre>
+<p>Top-level keys: <code>name</code>, <code>version</code>, <code>commands</code> (each with <code>name</code>, <code>about</code>,
+<code>aliases</code> and <code>args</code>), <code>global_args</code>, <code>record_fields</code>, <code>property_fields</code>,
+<code>filter_syntax</code> (operators and examples), <code>formats</code>, <code>errors</code>, <code>exit_codes</code> and
+<code>large_files</code>. Each argument lists <code>long</code>, <code>short</code>, <code>help</code>, <code>default</code>,
+<code>values</code> (the allowed choices), <code>required</code>, <code>repeatable</code> and <code>positional</code>.</p>
+<div class="callout">
+<strong>Tip for agent builders</strong>
+Put the output of <code>ifcnext describe</code> into the system prompt or the tool description. It is about 15 KB, so the
+agent knows every option without trial and error.
+</div>
+
+<h2>A tool definition for function calling</h2>
+<p>Most agent frameworks need a JSON Schema for each tool. A good pattern is to expose one tool per question type
+rather than a raw shell. This is an example for <code>elements</code>:</p>
+<pre data-title="tool: ifc_elements"><code>{
+  "name": "ifc_elements",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "file":     { "type": "string", "description": "Path to the .ifc file" },
+      "types":    { "type": "array", "items": { "type": "string" }, "description": "Entity types or globs, e.g. IfcDoor, IfcWall*" },
+      "where":    { "type": "array", "items": { "type": "string" }, "description": "Filters, all must match" },
+      "select":   { "type": "array", "items": { "type": "string" }, "description": "Fields to return" },
+      "group_by": { "type": "array", "items": { "type": "string" } },
+      "sum":      { "type": "array", "items": { "type": "string" } },
+      "count":    { "type": "boolean" },
+      "limit":    { "type": "integer", "default": 200 }
+    },
+    "required": ["file"]
+  }
+}</code></pre>
+<p>The tool handler turns the input into an argument list and runs the binary. Pass the arguments as a list, never as one
+shell string, so filters with <code>&lt;</code>, <code>&gt;</code> or <code>!</code> are not interpreted by a shell:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, subprocess
+
+def ifc_elements(file, types=(), where=(), select=(), group_by=(), sum=(), count=False, limit=200):
+    args = ["ifcnext", "-f", "ndjson", "elements", file]
+    for t in types:    args += ["-t", t]
+    for w in where:    args += ["-w", w]
+    if select:         args += ["-s", ",".join(select)]
+    if group_by:       args += ["-g", ",".join(group_by)]
+    if sum:            args += ["--sum", ",".join(sum)]
+    if count:          args += ["--count"]
+    elif limit:        args += ["-l", str(limit)]
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode == 1:                       # nothing matched: not an error
+        return []
+    if p.returncode != 0:                       # typed error from stderr
+        raise RuntimeError(json.loads(p.stderr)["error"])
+    return [json.loads(line) for line in p.stdout.splitlines() if line]</code></pre>
+</div>
+<div class="panel" data-tab="TypeScript">
+<pre data-lang="ts"><code>import { spawnSync } from "node:child_process";
+
+export function ifcElements(file: string, o: { types?: string[]; where?: string[]; select?: string[]; limit?: number } = {}) {
+  const args = ["-f", "ndjson", "elements", file];
+  for (const t of o.types ?? []) args.push("-t", t);
+  for (const w of o.where ?? []) args.push("-w", w);
+  if (o.select?.length) args.push("-s", o.select.join(","));
+  args.push("-l", String(o.limit ?? 200));
+  const p = spawnSync("ifcnext", args, { encoding: "utf8" });
+  if (p.status === 1) return [];
+  if (p.status !== 0) throw new Error(JSON.parse(p.stderr).error.message);
+  return p.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}</code></pre>
+</div>
+</div>
+<p>Inside an application, call the <a href="c-abi.html">C ABI</a> or a <a href="bindings.html">language binding</a>
+instead. They accept the same arguments as JSON and need no process start-up.</p>
+
+<h2>Recommended agent strategy</h2>
+<ol class="steps">
+<li><b>Orient.</b> Run <code>ifcnext -f json info FILE --top 0</code>. It returns the schema, units and the count of every
+entity type. Then the agent knows, for example, whether walls are <code>IfcWall</code> or <code>IfcWallStandardCase</code>.</li>
+<li><b>Count before listing.</b> Use <code>--count</code> or <code>-g type</code> first. Both come from the index and are instant.
+List records only when the count is small enough for the context window.</li>
+<li><b>Select fields.</b> Ask for <code>-s id,guid,name,storey,…</code> instead of full records, which include every property set.</li>
+<li><b>Discover property names.</b> Get one full record (<code>-t IfcDoor -l 1</code>) to see which property sets exist in
+this model. Then filter on them.</li>
+<li><b>Aggregate in the tool, not in the model.</b> Use <code>-g</code> and <code>--sum</code> rather than reading thousands
+of rows into the context.</li>
+<li><b>Treat exit code 1 as "no results".</b> It is not a failure.</li>
+</ol>
+
+<h2>Errors an agent should expect</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements missing.ifc
+{"error":{"code":"io","message":"missing.ifc: …"}}
+$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -w "storey Level 1"
+{"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
+<p>The message text is written so that an agent can correct its own call, for example by adding the missing
+operator. The complete list is in <a href="errors.html">Errors &amp; exit codes</a>.</p>
+
+<h2>CI and batch pipelines</h2>
+<pre data-lang="sh" data-title="Validate every model in a folder (bash)"><code>status=0
+for f in models/*.ifc; do
+  ifcnext -f json validate "$f" > "reports/$(basename "$f").json" || status=1
+done
+exit $status</code></pre>
+<pre data-lang="ps" data-title="Index and export door schedules (PowerShell)"><code>Get-ChildItem models\*.ifc | ForEach-Object {
+  ifcnext index $_.FullName
+  ifcnext -f csv elements $_.FullName -t IfcDoor -s guid,name,storey,type_name,Pset_DoorCommon.FireRating |
+    Set-Content "schedules\$($_.BaseName)-doors.csv" -Encoding utf8
+}</code></pre>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI reference · ifcnext docs</title>
+<meta name="description" content="Complete reference of the ifcnext command line: global options, every command, arguments, output shapes and examples.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="cli" data-updated="2026-12-08">
+<main>
+<h1>CLI reference</h1>
+<p class="lead">This is the complete reference of the <code>ifcnext</code> command, version 0.1. To get the same
+information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;command&gt; --help</code>, or
+<code>ifcnext describe</code> for JSON.</p>
+
+<pre data-lang="sh"><code>ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] &lt;COMMAND&gt; [ARGS]</code></pre>
+
+<h2>Global options</h2>
+<p>Global options can appear before or after the command name.</p>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Default</th><th>Description</th></tr>
+<tr><td><code>-f, --format &lt;FORMAT&gt;</code></td><td><code>text</code></td><td><code>text</code>, <code>json</code>, <code>ndjson</code> or <code>csv</code>. In machine formats, errors are also reported as JSON on stderr.</td></tr>
+<tr><td><code>-j, --threads &lt;N&gt;</code></td><td>all cores</td><td>Number of worker threads</td></tr>
+<tr><td><code>--no-index</code></td><td>off</td><td>Ignore a saved index (<code>&lt;file&gt;.ifcx</code>) and scan the file</td></tr>
+<tr><td><code>-h, --help</code></td><td></td><td>Help for the tool or a command</td></tr>
+<tr><td><code>-V, --version</code></td><td></td><td>Print the version</td></tr>
+</table></div>
+
+<h2>Commands</h2>
+<div class="table-wrap"><table>
+<tr><th>Command</th><th>Purpose</th></tr>
+<tr><td><a href="#info"><code>info</code></a></td><td>Header, schema, units and entity statistics</td></tr>
+<tr><td><a href="#validate"><code>validate</code></a></td><td>Check syntax, duplicate ids and dangling references</td></tr>
+<tr><td><a href="#index"><code>index</code></a></td><td>Build and save the index so later commands open instantly</td></tr>
+<tr><td><a href="#query"><code>query</code></a></td><td>Raw entities by <code>#id</code>, type name or glob</td></tr>
+<tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>Objects as flat records: filter, select, group, sum, count</td></tr>
+<tr><td><a href="#tree"><code>tree</code></a></td><td>Spatial decomposition tree</td></tr>
+<tr><td><a href="#props"><code>props</code></a></td><td>Property sets of objects as JSON</td></tr>
+<tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
+<tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
+</table></div>
+
+<h2 id="info">info</h2>
+<pre data-lang="sh"><code>ifcnext info FILE [--top N]</code></pre>
+<p>Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units,
+the entity count, the index status, the open time and the most common entity types. <code>--top N</code> sets how many
+types are listed (default 20, <code>0</code> = all).</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext/tests/data/wall_opening.ifc --top 3
+{
+  "bytes": 4028,
+  "duplicates": 0,
+  "entities": 69,
+  "file": "…wall_opening.ifc",
+  "header": {
+    "application": "ifcnext tests",
+    "author": [
+      "Tester"
+    ],
+    "authorization": "",
+    "description": [
+      "ViewDefinition [ReferenceView]"
+    ],
+    "name": "wall_opening.ifc",
+    "organization": [
+      "ifcnext"
+    ],
+    "preprocessor": "ifcnext",
+    "time_stamp": "2026-01-01T00:00:00"
+  },
+  "index": {
+    "bytes": 3884,
+    "saved": false
+  },
+  "open_seconds": …,
+  "schema": [
+    "IFC4"
+  ],
+  "type_count": 37,
+  "types": {
+    "IFCAXIS2PLACEMENT3D": 4,
+    "IFCCARTESIANPOINT": 5,
+    "IFCLOCALPLACEMENT": 6
+  },
+  "units": {
+    "angle_rad": 1.0,
+    "length_m": 0.001
+  }
+}</code></pre>
+<p><code>units.length_m</code> is the size of one model length unit in metres (0.001 = millimetres). <code>units.angle_rad</code>
+is the size of one angle unit in radians (0.01745… = degrees). <code>index.saved</code> tells you whether a saved
+<code>.ifcx</code> was used.</p>
+
+<h2 id="validate">validate</h2>
+<pre data-lang="sh"><code>ifcnext validate FILE [--max N]</code></pre>
+<p>Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist. Lists up to
+<code>--max</code> problems (default 1000). Exits with code <b>1</b> if there is any problem. Memory use is small at any
+file size (88 MB on 35.8 GB).</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)</code></pre>
+<p>JSON shape: <code>{"entities", "problem_count", "problems": [..], "valid"}</code>. This checks the file structure. It does
+not check EXPRESS where-rules (see <a href="roadmap.html">roadmap</a>).</p>
+
+<h2 id="index">index</h2>
+<pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>
+<p>Scans the file and saves the index to <code>FILE.ifcx</code>, or to <code>PATH</code>. Every later command that opens
+<code>FILE</code> finds the index next to it and memory-maps it. A stale index (the file's size or modification time changed)
+is ignored. See <a href="large-models.html">Large models</a>.</p>
+
+<h2 id="query">query</h2>
+<pre data-lang="sh"><code>ifcnext query FILE SELECTOR...</code></pre>
+<p>Prints raw entities. A selector is <code>#id</code>, an entity type (<code>IfcWall</code>) or a glob
+(<code>Ifc*Type</code>). Text output is the STEP line as it appears in the file. JSON output decodes the arguments:
+strings, numbers, <code>null</code> for <code>$</code>, enums without dots, and references as <code>"#id"</code> strings.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson query crates/ifcnext/tests/data/wall_opening.ifc '#100' IfcSlab
+{"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
+{"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}</code></pre>
+
+<h2 id="elements">elements</h2>
+<pre data-lang="sh"><code>ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FIELDS]] [-l N] [--count]</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Description</th></tr>
+<tr><td><code>-t, --type &lt;TYPES&gt;</code></td><td>Entity types or globs, case-insensitive (repeatable / comma separated)</td></tr>
+<tr><td><code>-w, --where &lt;FILTER&gt;</code></td><td>Filter expression (repeatable; all must match)</td></tr>
+<tr><td><code>-s, --select &lt;FIELDS&gt;</code></td><td>Fields to output, comma separated (default: every field with a value)</td></tr>
+<tr><td><code>-g, --group-by &lt;FIELDS&gt;</code></td><td>Group by these fields and count</td></tr>
+<tr><td><code>--sum &lt;FIELDS&gt;</code></td><td>With <code>-g</code>: also sum these numeric fields</td></tr>
+<tr><td><code>-l, --limit &lt;N&gt;</code></td><td>Stop after N records</td></tr>
+<tr><td><code>--count</code></td><td>Only print the number of matches</td></tr>
+</table></div>
+<p>Exits with code 1 when nothing matches. The full guide, with every operator, is <a href="querying.html">Querying elements</a>.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
+100	Wall 'A'	Level 1</code></pre>
+
+<h2 id="tree">tree</h2>
+<pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
+<p>Prints the spatial decomposition, following <code>IfcRelAggregates</code>, <code>IfcRelNests</code> and
+<code>IfcRelContainedInSpatialStructure</code>. In JSON, each node is
+<code>{"id", "type", "guid", "name", "children": [..]}</code>.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"</code></pre>
+
+<h2 id="props">props</h2>
+<pre data-lang="sh"><code>ifcnext props FILE [--id N]... [-o, --output PATH]</code></pre>
+<p>Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array. With <code>-o</code>,
+the result is written to a file.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext props crates/ifcnext/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]</code></pre>
+
+<h2 id="convert">convert</h2>
+<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
+                [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
+<p>All options and output details are on <a href="geometry.html">Geometry &amp; conversion</a>.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
+2 products, 108 triangles, 0 failed, 0 warnings | parse …</code></pre>
+
+<h2 id="describe">describe</h2>
+<pre data-lang="sh"><code>ifcnext describe</code></pre>
+<p>Prints the full interface as JSON: commands with their arguments, global options, record fields, filter syntax,
+formats, error codes and exit codes. See <a href="agents.html#discover-the-interface">AI agents</a>.</p>
+
+<h2>Exit codes</h2>
+<div class="table-wrap"><table>
+<tr><th>Code</th><th>Meaning</th></tr>
+<tr><td><code>0</code></td><td>Success</td></tr>
+<tr><td><code>1</code></td><td>Nothing found, or validation problems</td></tr>
+<tr><td><code>2</code></td><td>Bad input: file, arguments or IFC syntax</td></tr>
+<tr><td><code>3</code></td><td>Internal error. Please report it.</td></tr>
+</table></div>
+<p>Details and error codes: <a href="errors.html">Errors &amp; exit codes</a>.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

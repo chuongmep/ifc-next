@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geometry fixes · ifcnext docs</title>
+<meta name="description" content="Defects in real-world IFC exports that ifcnext detects and repairs, and long-standing upstream geometry issues it addresses, each with a test.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="geometry-fixes" data-updated="2026-12-08">
+<main>
+<h1>Geometry fixes</h1>
+<p class="lead">IFC exports are rarely perfect. ifcnext handles the defects that show up in real files, so the output is
+watertight and outward-facing, and a broken element never stops a conversion. Every fix on this page is covered by an
+automated test.</p>
+
+<h2>Repairs built into the kernel</h2>
+<div class="table-wrap"><table>
+<tr><th>Problem in real-world files</th><th>What ifcnext does</th></tr>
+<tr><td>Non-orthogonal or parallel <code>RefDirection</code>, zero-length axes</td><td>Repairs the frame with Gram–Schmidt orthogonalisation, falling back to IFC's default axes</td></tr>
+<tr><td>Negative extrusion depth, downward extrusions</td><td>Flips the direction; output is always outward-facing</td></tr>
+<tr><td>Inverted brep or tessellation orientation</td><td>Re-orients closed shells by signed volume</td></tr>
+<tr><td>Mirroring transforms (negative determinant)</td><td>Flips triangle winding automatically</td></tr>
+<tr><td>Duplicate, closing, collinear or spike points in profiles</td><td>Cleans rings before triangulation</td></tr>
+<tr><td>Wrong ring orientation (clockwise outer, counter-clockwise holes)</td><td>Normalises orientation</td></tr>
+<tr><td>Face bounds without an <code>IfcFaceOuterBound</code> marker</td><td>Uses the largest loop as the outer bound</td></tr>
+<tr><td>Degree values in radian models (trims, revolve angles)</td><td>Detects and converts them</td></tr>
+<tr><td>Composite curve segments stored backwards</td><td>Re-orients segments so they connect</td></tr>
+<tr><td>Openings that are not closed or are degenerate</td><td>Skips them with a warning instead of corrupting the host element</td></tr>
+<tr><td>T-junctions after booleans, and needle triangles</td><td>Repairs them, so results are watertight</td></tr>
+<tr><td>Polygons with holes touching along shared lines; vertices lying exactly on an edge</td><td>Tolerance-aware ear clipping that neither over-triangulates nor drops faces</td></tr>
+<tr><td>Large coordinates (georeferenced models)</td><td>Runs booleans in object space; <code>--center</code> on export</td></tr>
+<tr><td>Out-of-range indices, dangling references, cyclic placements</td><td>Skipped or guarded; never a panic</td></tr>
+</table></div>
+
+<h2>Found by auditing real files</h2>
+<p>We converted real models, including exports from Autodesk Revit, and audited every product for meshes that were empty,
+open or inside-out. Three defects surfaced and were fixed, each with a regression test:</p>
+<div class="table-wrap"><table>
+<tr><th>Symptom</th><th>Cause</th><th>Fix</th><th>Test</th></tr>
+<tr><td>Walls with small holes after cutting openings</td><td>Needle (zero-area) triangles left behind by T-junction repair</td><td>Drop them during repair</td><td><code>t_junction_with_needle_triangle</code></td></tr>
+<tr><td>Slab profiles with holes produced about 14% too many triangles</td><td>Flat and spike vertices kept by ear clipping</td><td>Remove them without emitting triangles</td><td><code>holes_bridged_along_shared_lines</code></td></tr>
+<tr><td>Missing triangle on stair profiles</td><td>A vertex exactly on an edge was missed because of rounding</td><td>Point-in-triangle test with a tolerance</td><td><code>stair_profile_with_vertices_on_the_nosing_line</code></td></tr>
+</table></div>
+
+<h2>Long-standing upstream issues</h2>
+<p>Some geometry problems have stayed open in IfcOpenShell's issue tracker for years. We reproduce each one with a minimal IFC
+file, check ifcnext's behaviour, and fix it where needed. The areas covered:</p>
+<ul>
+  <li>Swept disk solids: closed directrices, reversed arcs, direction-independent volume, polygonal directrices with fillets, and swept-disk openings</li>
+  <li>Trimmed curves: circles trimmed against the sense flag, B-splines trimmed by parameter, lines whose trim uses the vector magnitude</li>
+  <li>Composite curves with segments that share the same sense</li>
+  <li>Indexed poly curves whose arcs must pass through their midpoint</li>
+  <li>Profiles: several voids, voids kept on tapered extrusions, thin-walled hollow circles, centre-line thickness, I-shape fillets and flange edges, rounded rectangles, derived profiles</li>
+  <li>Mapped items with non-uniform scale</li>
+  <li>Half-space solids: normal direction and the <code>AgreementFlag</code></li>
+</ul>
+<p>The fixtures are in <code>crates/ifcnext/tests/fixtures/upstream/</code> and the tests in
+<code>crates/ifcnext/tests/upstream.rs</code>. <code>docs/UPSTREAM_FIXES.md</code> lists each upstream issue with a link, the
+symptom, our status (fixed, already correct, or not applicable) and the test that verifies it.</p>
+<pre data-lang="sh"><code>$ cargo test -p ifcnext --test upstream</code></pre>
+
+<h2>Audit your own files</h2>
+<p>The repository includes the audit tool used to find these defects. It reports products whose geometry produced nothing,
+open meshes, inside-out solids, warnings, and the representation item types used:</p>
+<pre data-lang="sh"><code>$ cargo run --release --example audit -- path/to/model.ifc</code></pre>
+<p>If it finds a problem, please open an issue with the output and, if you can, a minimal file. See <a href="contributing.html">Contributing</a>.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

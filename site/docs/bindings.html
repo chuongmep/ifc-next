@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language bindings · ifcnext docs</title>
+<meta name="description" content="Use ifcnext from Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby and PHP.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="bindings" data-updated="2026-12-08">
+<main>
+<h1>Language bindings <span class="tag">beta</span></h1>
+<p class="lead">ifcnext works from 12 language families. Every binding wraps the same <a href="c-abi.html">9-function C
+ABI</a>. Each one is a few hundred lines, and none needs to change when new features are added. Pick the language your
+team already uses.</p>
+
+<h2>Status</h2>
+<p>Each binding has a smoke test. <code>bindings/test_all.ps1</code> builds the library and runs every test for which a
+toolchain is installed. Each test checks the ABI version, <code>version</code>, <code>info</code>, <code>count</code>,
+<code>get</code>, the <code>elements</code> stream and two error cases against the sample model. Results observed on
+Windows 11 x64:</p>
+<div class="table-wrap"><table>
+<tr><th>Language</th><th>Mechanism</th><th>Dependencies</th><th>Status</th></tr>
+<tr><td>Rust</td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>C</td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>C++</td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Python</td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Node.js / TypeScript</td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Bun</td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>.NET (C#, F#, VB)</td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Java</td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>Kotlin</td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>Go</td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>Swift</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>Ruby</td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>PHP</td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
+<tr><td>WebAssembly</td><td>WASI build + JS glue</td><td>—</td><td><span class="badge no">Blocked</span>: needs an allocator export in the ABI</td></tr>
+</table></div>
+<div class="callout warn">
+<strong>"Written, not run yet" means exactly that</strong>
+Those bindings follow the same specification and were reviewed by hand, but they have never been compiled or run, because the
+toolchain was not installed on the test machine. Treat them as drafts. To promote one, install the toolchain and run
+<code>bindings/test_all.ps1 -Only &lt;language&gt;</code>. It finds the toolchain on <code>PATH</code> and needs no other setup.
+</div>
+
+<h2>How every binding works</h2>
+<ol class="steps">
+<li><b>Load</b> <code>ifcnext.dll</code> / <code>libifcnext.so</code> / <code>libifcnext.dylib</code>. It is looked up in
+the <code>IFCNEXT_LIB</code> environment variable first, then next to the binding, then on the system loader path.</li>
+<li><b>Check</b> that <code>ifcnext_abi_version()</code> returns 1.</li>
+<li><b>Generic core</b>: <code>call(op, args)</code> and <code>stream(op, args)</code> on any handle. Each returned buffer is copied and
+released, and <code>{"error":{…}}</code> becomes a native exception or error value carrying <code>code</code>.</li>
+<li><b>Typed helpers</b> on <code>Model</code>: <code>open</code>, <code>info</code>, <code>count</code>, <code>get</code>,
+<code>elements</code> (stream), <code>entities</code> (stream) and <code>close</code>, plus the stateless <code>version</code>.</li>
+</ol>
+<p>Because of the generic core, an operation added to the library later can be used right away, for example
+<code>m.call("group", by=["storey"])</code>, without updating the binding.</p>
+
+<h2>Examples</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code># bindings/python/ifcnext.py — copy it next to your code; no install, no compiler
+import ifcnext
+
+with ifcnext.open("model.ifc") as m:
+    print(m.info()["schema"], m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcWall"], select=["id", "name", "storey"]):
+        print(rec)
+    rows = m.call("group", types=["IfcDoor"], by=["storey"])   # any operation
+try:
+    ifcnext.open("missing.ifc")
+except ifcnext.Error as e:
+    print(e.code)          # "io"</code></pre>
+</div>
+<div class="panel" data-tab="Node / TypeScript">
+<pre data-lang="js"><code>// cd bindings/node && npm install   (koffi, prebuilt)
+const ifcnext = require("./ifcnext");
+
+const m = ifcnext.open("model.ifc");
+console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
+for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) {
+  console.log(rec);            // breaking out of the loop frees the native stream
+}
+m.close();</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>// bindings/dotnet/Ifcnext.cs — one file, net8.0+, AllowUnsafeBlocks
+using var m = Ifcnext.Model.Open("model.ifc");
+Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
+foreach (var rec in m.Elements(types: new[] { "IfcWall" }))
+    Console.WriteLine(rec);</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>// bindings/cpp/ifcnext.hpp — header-only, C++17
+#include "ifcnext.hpp"
+
+int main() {
+    ifcnext::Model m("model.ifc");                          // throws ifcnext::Error
+    std::cout &lt;&lt; m.count(R"(["IfcWall"])") &lt;&lt; "\n";      // arguments are JSON array text
+    for (const auto&amp; rec : m.elements(R"(["IfcWall"])", "", R"(["id","name"])"))
+        std::cout &lt;&lt; rec &lt;&lt; "\n";                        // JSON text; parse with your library
+}   // model and streams close themselves</code></pre>
+</div>
+<div class="panel" data-tab="C">
+<pre data-lang="c"><code>/* see the full program on the C ABI page */
+ifcnext_handle *m = NULL;
+ifcnext_bytes json = {0}, bin = {0};
+ifcnext_new("{\"op\":\"open\",\"path\":\"model.ifc\"}", &amp;m, &amp;json);
+ifcnext_free(json);
+ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json, &amp;bin);
+/* json = {"count":N} */
+ifcnext_free(json); ifcnext_free(bin);
+ifcnext_close(m);</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rs"><code>// no binding needed: depend on the crate
+let m = ifcnext::Model::open("model.ifc")?;
+let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
+println!("{}", q.count(&amp;m)?);</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>// JDK 22+, run with --enable-native-access=ALL-UNNAMED   (draft: not run yet)
+try (var m = dev.ifcnext.Ifcnext.open("model.ifc");
+     var recs = m.elements(List.of("IfcWall"), List.of(), List.of("id", "name"))) {
+    System.out.println(m.count(List.of("IfcWall"), List.of()));
+    for (String rec : recs) System.out.println(rec);      // JSON text
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>// cgo; CGO_LDFLAGS="-L&lt;libdir&gt; -lifcnext"   (draft: not run yet)
+m, err := ifcnext.Open("model.ifc")
+if err != nil { log.Fatal(err) }
+defer m.Close()
+n, _ := m.Count([]string{"IfcWall"}, nil)
+fmt.Println(n)
+recs, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: []string{"id", "name"}})
+if err != nil { log.Fatal(err) }
+defer recs.Close()
+for recs.Next() { fmt.Println(string(recs.JSON())) }
+if err := recs.Err(); err != nil { log.Fatal(err) }</code></pre>
+</div>
+</div>
+<p>The source code of every binding, with build commands for each platform, is in <code>bindings/&lt;language&gt;/</code>.
+<code>bindings/README.md</code> has the notes for each language.</p>
+
+<h2>Known ABI items</h2>
+<p>Writing 12 bindings against one ABI found three issues. They are tracked openly:</p>
+<div class="table-wrap"><table>
+<tr><th>Issue</th><th>Impact</th><th>Status</th></tr>
+<tr><td>The typedef <code>ifcnext_stream</code> clashed with the function <code>ifcnext_stream()</code>, so the header did not compile as C or C++</td><td>C, C++, Swift, Go</td><td><span class="badge ok">Fixed</span> header-only (<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>); the binary ABI is unchanged</td></tr>
+<tr><td><code>ifcnext_free</code> takes a struct by value</td><td>Ruby's Fiddle cannot pass structs by value, so it relies on the platform calling convention</td><td><span class="badge wip">Planned</span>: add <code>ifcnext_free_ptr(ifcnext_bytes*)</code></td></tr>
+<tr><td>WebAssembly needs an exported allocator and an "open from bytes" operation</td><td>WASM</td><td><span class="badge wip">Planned</span></td></tr>
+</table></div>
+
+<h2>Packaging</h2>
+<p>Bindings are distributed as source files today: copy the file, set <code>IFCNEXT_LIB</code>. Packages that bundle the
+native library (PyPI wheel, npm, NuGet, Maven Central, Go module, SwiftPM, gem, Composer) are on the
+<a href="roadmap.html">roadmap</a>.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

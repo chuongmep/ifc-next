@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bắt đầu nhanh (Tiếng Việt) · ifcnext docs</title>
+<meta name="description" content="Hướng dẫn bắt đầu nhanh ifcnext bằng tiếng Việt: cài đặt, truy vấn mô hình IFC, file lớn, chuyển đổi hình học và dùng với AI agent.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="vi" data-updated="2026-12-08">
+<main>
+<h1>Bắt đầu nhanh (Tiếng Việt)</h1>
+<p class="lead">ifcnext là bộ công cụ mã nguồn mở viết bằng Rust để đọc, kiểm tra, truy vấn và chuyển đổi file IFC (BIM)
+ở mọi kích thước. Trang này tóm tắt những gì cần biết để bắt đầu. Tài liệu chi tiết ở các trang tiếng Anh, có liên kết bên dưới.</p>
+
+<h2>Có gì đặc biệt</h2>
+<ul>
+  <li><b>Không giới hạn bởi RAM:</b> file được memory-map, không đọc hết vào bộ nhớ. Với index đã lưu, mở file 35,8 GB (550 triệu entity) mất <b>0,07 giây</b>.</li>
+  <li><b>Truy vấn như cơ sở dữ liệu:</b> lọc theo loại, thuộc tính, Pset, khối lượng, tầng, vật liệu; rồi nhóm, cộng tổng, đếm.</li>
+  <li><b>Dành cho AI agent:</b> output JSON, NDJSON, CSV; mã lỗi có kiểu; exit code ổn định; <code>ifcnext describe</code> mô tả toàn bộ giao diện bằng JSON.</li>
+  <li><b>Mọi ngôn ngữ:</b> C ABI gồm 9 hàm cố định. Binding đã kiểm thử cho Rust, C, C++, Python, Node.js, Bun và .NET. Java, Kotlin, Go, Swift, Ruby và PHP đã viết xong nhưng chưa chạy thử.</li>
+  <li><b>Hình học bền vững:</b> tự sửa các lỗi thường gặp trong file xuất từ phần mềm, xuất ra GLB, OBJ, STL.</li>
+</ul>
+
+<h2>1. Cài đặt</h2>
+<p>Cần Rust 1.75 trở lên (<a href="https://rustup.rs">rustup.rs</a>). Không cần thư viện nào khác.</p>
+<pre data-lang="sh"><code>$ cargo build --release
+# file chạy: target/release/ifcnext (Windows: ifcnext.exe)</code></pre>
+<p>Chi tiết: <a href="installation.html">Installation</a>.</p>
+
+<h2>2. Xem nội dung mô hình</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"</code></pre>
+
+<h2>3. Truy vấn phần tử</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -s id,type,name,storey
+id,type,name,storey
+100,IFCWALL,Wall 'A',Level 1
+300,IFCSLAB,Slab,Level 1
+$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+{"id":300,"name":"Slab"}</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Cú pháp lọc</th><th>Ý nghĩa</th></tr>
+<tr><td><code>FIELD=VALUE</code></td><td>Bằng (số so sánh theo giá trị, chữ không phân biệt hoa thường, hỗ trợ <code>*</code> <code>?</code>)</td></tr>
+<tr><td><code>FIELD!=VALUE</code></td><td>Khác</td></tr>
+<tr><td><code>FIELD~TEXT</code></td><td>Có chứa</td></tr>
+<tr><td><code>&gt;</code> <code>&gt;=</code> <code>&lt;</code> <code>&lt;=</code></td><td>So sánh thứ tự</td></tr>
+<tr><td><code>FIELD?</code> / <code>!FIELD?</code></td><td>Có giá trị / thiếu giá trị</td></tr>
+</table></div>
+<p>Các trường: <code>id</code>, <code>type</code>, <code>guid</code>, <code>name</code>, <code>description</code>,
+<code>object_type</code>, <code>tag</code>, <code>storey</code>, <code>container</code>, <code>type_name</code>, <code>material</code>,
+và mọi thuộc tính dạng <code>TênPset.TênThuộcTính</code>. Chi tiết: <a href="querying.html">Querying elements</a>,
+ví dụ thực tế: <a href="recipes.html">Recipes</a>.</p>
+
+<h2>4. File rất lớn</h2>
+<pre data-lang="sh"><code>$ ifcnext index thap.ifc        # quét một lần, lưu thap.ifc.ifcx
+$ ifcnext -f json elements thap.ifc -t IfcWall --count     # ~0,09 giây với file 36 GB</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Bước (file 35,8 GB, 550 triệu entity)</th><th class="num">Thời gian / RAM riêng</th></tr>
+<tr><td>Quét lần đầu</td><td class="num">77,2 s / 1157 MB</td></tr>
+<tr><td>Tạo và lưu index</td><td class="num">69,7 s / 1158 MB</td></tr>
+<tr><td>Mở với index đã lưu</td><td class="num">0,07 s / 0 MB</td></tr>
+<tr><td>Đếm 12,5 triệu tường</td><td class="num">0,09 s / 1 MB</td></tr>
+<tr><td>Nhóm toàn bộ đối tượng theo loại</td><td class="num">0,07 s / 86 MB</td></tr>
+<tr><td><code>validate</code> toàn bộ entity</td><td class="num">56,0 s / 88 MB</td></tr>
+</table></div>
+<p>Chi tiết: <a href="large-models.html">Large models</a>, <a href="benchmarks.html">Benchmarks</a>.</p>
+
+<h2>5. Kiểm tra và chuyển đổi</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc tuong.glb
+2 products, 108 triangles, 0 failed, 0 warnings | parse …</code></pre>
+<p>Exit code: <code>0</code> thành công, <code>1</code> không tìm thấy hoặc model có lỗi, <code>2</code> đầu vào sai, <code>3</code> lỗi nội bộ.</p>
+
+<h2>6. Dùng từ ngôn ngữ khác</h2>
+<pre data-lang="py"><code>import ifcnext   # bindings/python/ifcnext.py — không cần cài, không cần biên dịch
+
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)</code></pre>
+<p>Chi tiết: <a href="bindings.html">Language bindings</a>, <a href="c-abi.html">C ABI</a>. Xuất IFC từ Revit, ArchiCAD
+và các phần mềm khác: <a href="ifc-export.html">Export IFC</a> (đang phát triển).</p>
+
+<div class="callout">
+<strong>Nguyên tắc của tài liệu</strong>
+Mọi con số đều đo thật. Các ví dụ có dấu <span style="color:var(--brand)">✓ verified</span> được chạy lại trên binary thật
+bằng <code>node site/tools/check.mjs</code>. Nếu output thay đổi, bước kiểm tra sẽ báo lỗi.
+</div>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

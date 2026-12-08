@@ -1,0 +1,150 @@
+// Checks the docs site and rebuilds its search index. No dependencies.
+//
+//   node site/tools/check.mjs            # links, anchors, navigation, examples
+//   node site/tools/check.mjs --no-run   # skip running the examples
+//
+// 1. Every internal link points to an existing file, and every #anchor exists.
+// 2. Every page in the sidebar exists, and every page is in the sidebar.
+// 3. Every <pre data-verify> block is run against the real `ifcnext` binary
+//    (from the repository root, with Git Bash or sh) and its output must match.
+//    Expected lines may use "…" for "anything"; a line that is only "…" skips
+//    any number of lines.
+// 4. Writes site/assets/search-index.js.
+//
+// The binary is $IFCNEXT_BIN, else target/release/ifcnext(.exe).
+import { readFileSync, writeFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve, relative } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(site, "..");
+const run = !process.argv.includes("--no-run");
+const problems = [];
+const fail = (where, msg) => problems.push(`${where}: ${msg}`);
+
+const decode = (s) => s
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+const strip = (s) => decode(s.replace(/<[^>]+>/g, ""));
+const slugify = (t) => t.toLowerCase().replace(/[`'"’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+const pages = ["index.html", ...readdirSync(join(site, "docs")).filter((f) => f.endsWith(".html")).map((f) => `docs/${f}`)];
+const html = Object.fromEntries(pages.map((p) => [p, readFileSync(join(site, p), "utf8")]));
+
+// ids of each page: explicit id="" plus generated ids of h2/h3 (same rule as app.js)
+const ids = {};
+for (const [p, src] of Object.entries(html)) {
+  const set = new Set();
+  for (const m of src.matchAll(/\sid="([^"]+)"/g)) set.add(m[1]);
+  for (const m of src.matchAll(/<h([23])(\s[^>]*)?>([\s\S]*?)<\/h\1>/g)) {
+    if (!/\sid="/.test(m[2] || "")) set.add(slugify(strip(m[3])));
+  }
+  ids[p] = set;
+}
+
+// 1. links
+for (const [p, src] of Object.entries(html)) {
+  for (const m of src.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+    const url = m[1];
+    if (/^(https?:|mailto:|data:|javascript:)/.test(url)) continue;
+    const [file, anchor] = url.split("#");
+    const target = file ? relative(site, resolve(join(site, dirname(p)), file)).replace(/\\/g, "/") : p;
+    if (file && !existsSync(join(site, target))) { fail(p, `broken link ${url}`); continue; }
+    if (anchor && ids[target] && !ids[target].has(anchor)) fail(p, `missing anchor ${url}`);
+  }
+}
+
+// 2. navigation
+const app = readFileSync(join(site, "assets/app.js"), "utf8");
+const navBlock = app.slice(app.indexOf("var NAV"), app.indexOf("var PAGES"));
+const nav = [...navBlock.matchAll(/\["([a-z0-9-]+)", "([^"]+)"/g)].map((m) => m[1]);
+for (const slug of nav) if (!html[`docs/${slug}.html`]) fail("app.js", `sidebar page docs/${slug}.html is missing`);
+for (const p of pages) {
+  if (p === "index.html") continue;
+  const slug = p.slice(5, -5);
+  if (!nav.includes(slug)) fail(p, "not in the sidebar (app.js NAV)");
+  const page = (html[p].match(/data-page="([^"]+)"/) || [])[1];
+  if (page !== slug) fail(p, `data-page="${page}" should be "${slug}"`);
+}
+
+// 3. examples
+let ran = 0;
+const scratch = mkdtempSync(join(tmpdir(), "ifcnext-docs-"));
+const bin = process.env.IFCNEXT_BIN ||
+  [join(repo, "target/release/ifcnext.exe"), join(repo, "target/release/ifcnext")].find(existsSync);
+const shell = ["C:/Program Files/Git/bin/bash.exe", "/usr/bin/bash", "/bin/sh"].find(existsSync) || "bash";
+function matches(expected, actual) {
+  // returns true if `actual` lines match `expected` lines with "…" wildcards
+  const rx = (line) => new RegExp("^" + line.split("…").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+  const go = (i, j) => {
+    if (i === expected.length) return j === actual.length;
+    if (expected[i] === "…") {
+      for (let k = j; k <= actual.length; k++) if (go(i + 1, k)) return true;
+      return false;
+    }
+    return j < actual.length && rx(expected[i]).test(actual[j]) && go(i + 1, j + 1);
+  };
+  return go(0, 0);
+}
+if (run) {
+  if (!bin) fail("examples", "no ifcnext binary: run `cargo build --release` or set IFCNEXT_BIN");
+  else {
+    for (const [p, src] of Object.entries(html)) {
+      for (const m of src.matchAll(/<pre([^>]*\sdata-verify[^>]*)>(?:<code>)?([\s\S]*?)(?:<\/code>)?<\/pre>/g)) {
+        const lines = strip(m[2]).replace(/\r/g, "").split("\n");
+        const blocks = [];
+        for (const line of lines) {
+          if (line.startsWith("$ ")) blocks.push({ cmd: line.slice(2), out: [] });
+          else if (blocks.length) blocks.at(-1).out.push(line.replace(/\s+$/, ""));
+        }
+        for (const b of blocks) {
+          while (b.out.length && b.out.at(-1) === "") b.out.pop();
+          // run in a scratch folder so outputs (e.g. wall.glb) never land in the repository;
+          // sample paths (crates/...) are made absolute
+          const cmd = b.cmd
+            .replace(/(^|\|\s*|&&\s*|;\s*)ifcnext\b/g, `$1"${bin.replace(/\\/g, "/")}"`)
+            .replace(/(^|[\s'"=])crates\//g, `$1${repo.replace(/\\/g, "/")}/crates/`);
+          const r = spawnSync(shell, ["-c", `${cmd} 2>&1`], { cwd: scratch, encoding: "utf8" });
+          const actual = (r.stdout || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+          while (actual.length && actual.at(-1) === "") actual.pop();
+          ran++;
+          if (!matches(b.out, actual)) {
+            fail(p, `example output differs\n  $ ${b.cmd}\n  expected:\n    ${b.out.join("\n    ")}\n  actual:\n    ${actual.join("\n    ")}`);
+          }
+        }
+      }
+    }
+  }
+}
+
+rmSync(scratch, { recursive: true, force: true });
+
+// 4. search index
+const titleOf = (src) => strip((src.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || src.match(/<title>([\s\S]*?)<\/title>/) || ["", ""])[1]).trim();
+const index = [];
+for (const [p, src] of Object.entries(html)) {
+  if (p === "index.html") continue;
+  const body = (src.match(/<main[^>]*>([\s\S]*)<\/main>/) || ["", ""])[1]
+    .replace(/<script[\s\S]*?<\/script>/g, "");
+  const title = titleOf(src);
+  const parts = body.split(/(?=<h[23][\s>])/);
+  for (const part of parts) {
+    const hm = part.match(/^<h([23])(\s[^>]*)?>([\s\S]*?)<\/h\1>/);
+    const heading = hm ? strip(hm[3]).trim() : "";
+    const id = hm ? ((hm[2] || "").match(/id="([^"]+)"/) || [])[1] || slugify(heading) : "";
+    const text = strip(hm ? part.slice(hm[0].length) : part.replace(/<h1[\s\S]*?<\/h1>/, ""))
+      .replace(/\s+/g, " ").trim().slice(0, 600);
+    index.push({ u: p + (id ? "#" + id : ""), t: title, h: heading || title, x: text });
+  }
+}
+writeFileSync(join(site, "assets/search-index.js"),
+  "// Generated by site/tools/check.mjs — do not edit.\nwindow.IFCNEXT_SEARCH = " + JSON.stringify(index) + ";\n");
+
+console.log(`${pages.length} pages, ${nav.length} in sidebar, ${index.length} search entries, ${ran} examples run`);
+if (problems.length) {
+  console.error(`\n${problems.length} problem(s):\n- ` + problems.join("\n- "));
+  process.exit(1);
+}
+console.log("OK");

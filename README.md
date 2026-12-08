@@ -13,6 +13,14 @@ crates/ifcnext-ffi   stable C ABI (9 functions) used by every language binding (
 bench/              scaling benchmarks (bench/RESULTS.md)
 ```
 
+## Documentation
+
+The full guide is a static website in `site/` (no build step): quickstart, querying,
+large models, geometry, AI agents, CLI and C ABI references, bindings, benchmarks.
+Open `site/index.html`, or run `node site/tools/serve.mjs` for http://localhost:4173.
+`node site/tools/check.mjs` checks every link and runs every example marked as
+verified against the real binary.
+
 ## Build and test
 
 ```powershell
