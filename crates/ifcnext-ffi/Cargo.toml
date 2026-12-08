@@ -1,0 +1,15 @@
+[package]
+name = "ifcnext-ffi"
+description = "Stable C ABI for ifcnext: one tiny interface shared by every language binding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ifcnext"
+# library file: ifcnext.dll / libifcnext.so / libifcnext.dylib
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+ifcnext = { path = "../ifcnext" }
+serde_json = "1"
