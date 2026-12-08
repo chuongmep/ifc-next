@@ -649,41 +649,57 @@ fn convert(
         let stem = output.file_stem().unwrap_or_default().to_string_lossy();
         output.with_file_name(format!("{stem}.part{n}.glb"))
     };
-    for chunk in ids.chunks(BATCH) {
-        for (id, r) in batch(chunk) {
-            match r {
-                Ok(Some(s)) => {
-                    products += 1;
-                    tris += s.triangle_count();
-                    warnings += s.warnings.len();
-                    if verbose {
-                        for wm in &s.warnings {
-                            eprintln!("warning #{} {}: {wm}", s.id, s.ty);
-                        }
-                    }
-                    match &mut w {
-                        W::Obj(o) => o.add(&s)?,
-                        W::Stl(o) => o.add(&s)?,
-                        W::Glb(g) => {
-                            g.add(&s);
-                            if g.bin_len() > glb_split_mb << 20 {
-                                let p = if parts.len() == 1 { part_path(1) } else { part_path(parts.len()) };
-                                if parts.len() == 1 {
-                                    parts[0] = p.clone();
+    // geometry of the next batch is computed while this one is written
+    type Batch = Vec<(u64, Result<Option<Shape>, String>)>;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Batch>(2);
+    let written: Result<(), Fail> = std::thread::scope(|sc| {
+        let writer = sc.spawn(|| -> Result<(), Fail> {
+            for b in rx {
+                for (id, r) in b {
+                    match r {
+                        Ok(Some(s)) => {
+                            products += 1;
+                            tris += s.triangle_count();
+                            warnings += s.warnings.len();
+                            if verbose {
+                                for wm in &s.warnings {
+                                    eprintln!("warning #{} {}: {wm}", s.id, s.ty);
                                 }
-                                let mut f = BufWriter::new(File::create(&p)?);
-                                g.finish(&mut f)?;
-                                f.flush()?;
-                                parts.push(part_path(parts.len() + 1));
+                            }
+                            match &mut w {
+                                W::Obj(o) => o.add(&s)?,
+                                W::Stl(o) => o.add(&s)?,
+                                W::Glb(g) => {
+                                    g.add(&s);
+                                    if g.bin_len() > glb_split_mb << 20 {
+                                        let p = if parts.len() == 1 { part_path(1) } else { part_path(parts.len()) };
+                                        if parts.len() == 1 {
+                                            parts[0] = p.clone();
+                                        }
+                                        let mut f = BufWriter::new(File::create(&p)?);
+                                        g.finish(&mut f)?;
+                                        f.flush()?;
+                                        parts.push(part_path(parts.len() + 1));
+                                    }
+                                }
                             }
                         }
+                        Ok(None) => {}
+                        Err(e) => errors.push((id, e)),
                     }
                 }
-                Ok(None) => {}
-                Err(e) => errors.push((id, e)),
+            }
+            Ok(())
+        });
+        for chunk in ids.chunks(BATCH) {
+            if tx.send(batch(chunk)).is_err() {
+                break; // the writer failed; its error is reported below
             }
         }
-    }
+        drop(tx);
+        writer.join().unwrap_or_else(|_| Err(Fail { code: "internal", exit: 3, message: "writer thread panicked".into() }))
+    });
+    written?;
     match w {
         W::Obj(o) => {
             let (mut a, mut b) = o.finish()?;
