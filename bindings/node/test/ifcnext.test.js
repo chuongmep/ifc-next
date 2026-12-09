@@ -38,6 +38,22 @@ describe("model", () => {
     assert.equal(info.entities, 69);
     assert.equal(info.types.IFCWALL, 1);
   });
+  test("getEntity", () => {
+    const e = m.getEntity(1);
+    assert.equal(e.id, 1);
+    assert.equal(e.type, "IFCPROJECT");
+    assert.ok(Array.isArray(e.args));
+    assert.equal(m.getEntity(999999), null);
+  });
+  test("group", () => {
+    const g = m.group({ by: ["storey"], types: ["IfcWall"], sum: ["Qto_WallBaseQuantities.NetVolume"] });
+    assert.deepEqual(g.by, ["storey"]);
+    assert.deepEqual(g.sum, ["Qto_WallBaseQuantities.NetVolume"]);
+    assert.equal(g.rows.length, 1);
+    assert.deepEqual(g.rows[0].keys, ["Level 1"]);
+    assert.equal(g.rows[0].count, 1);
+    assert.equal(g.rows[0].sums.length, 1);
+  });
   test("count: exact, case-insensitive types", () => {
     assert.equal(m.count({ types: ["IfcWall"] }), 1);
     assert.equal(m.count({ types: ["ifcwall", "IfcSlab"] }), 2);

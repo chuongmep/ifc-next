@@ -77,10 +77,12 @@ pub struct ObjWriter<W: Write, M: Write> {
 }
 
 impl<W: Write, M: Write> ObjWriter<W, M> {
+    /// Start an OBJ stream on `out` that references the material library `mtl_name`; materials are written to `mtl` by [`ObjWriter::finish`].
     pub fn new(mut out: W, mtl: M, mtl_name: &str, o: &ExportOptions) -> io::Result<Self> {
         writeln!(out, "# ifcnext\nmtllib {mtl_name}")?;
         Ok(ObjWriter { out, mtl, o: o.clone(), mats: Vec::new(), base: 1 })
     }
+    /// Append a shape as an OBJ group (named by GlobalId, or `id<n>` without one), in world coordinates, with one material per part colour.
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         writeln!(self.out, "g {}", if s.guid.is_empty() { format!("id{}", s.id) } else { s.guid.clone() })?;
         let tf = self.o.world(s);
@@ -102,6 +104,7 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
         }
         Ok(())
     }
+    /// Write the collected materials to the MTL stream and return both streams.
     pub fn finish(mut self) -> io::Result<(W, M)> {
         for c in &self.mats {
             writeln!(self.mtl, "newmtl {}\nKd {} {} {}\nKa 0 0 0\nd {}\n", mat_name(*c), c[0], c[1], c[2], c[3])?;
@@ -167,14 +170,17 @@ pub struct StlWriter<W: Write + Seek> {
 }
 
 impl<W: Write + Seek> StlWriter<W> {
+    /// Start a binary STL stream; the header's triangle count is patched in by [`StlWriter::finish`].
     pub fn new(mut out: W, o: &ExportOptions) -> io::Result<Self> {
         stl_header(&mut out, 0)?;
         Ok(StlWriter { out, o: o.clone(), n: 0 })
     }
+    /// Append the triangles of a shape, in world coordinates.
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         self.n += stl_tris(s, &self.o, &mut self.out)?;
         Ok(())
     }
+    /// Patch the triangle count into the header and return the stream; fails above `u32::MAX` triangles.
     pub fn finish(mut self) -> io::Result<W> {
         let n = u32::try_from(self.n).map_err(|_| io::Error::other("binary STL is limited to 4G triangles"))?;
         self.out.seek(SeekFrom::Start(80))?;
@@ -202,15 +208,19 @@ pub struct GlbWriter {
 }
 
 impl GlbWriter {
+    /// An empty builder using the given export options.
     pub fn new(o: &ExportOptions) -> Self {
         GlbWriter { o: o.clone(), ..GlbWriter::default() }
     }
+    /// Size in bytes of the binary buffer so far.
     pub fn bin_len(&self) -> usize {
         self.bin.len()
     }
+    /// Number of nodes (non-empty products) added so far.
     pub fn node_count(&self) -> usize {
         self.node_count
     }
+    /// Add a shape as one node, in world coordinates, with its parts merged by colour into primitives; shapes without triangles are skipped.
     pub fn add(&mut self, s: &Shape) {
         let tf = self.o.world(s);
         // merge parts with the same colour

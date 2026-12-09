@@ -1,6 +1,9 @@
 // Build (MSVC): cl /nologo /EHsc /std:c++17 /I ..\..\crates\ifcnext-ffi\include smoke.cpp ifcnext.dll.lib
+#include <array>
 #include <cstdio>
 #include <iostream>
+#include <string>
+#include <vector>
 
 #include "ifcnext.hpp"
 
@@ -33,6 +36,19 @@ int main(int argc, char** argv) {
                 s300 |= rec.find("\"id\":300,") != std::string::npos;
             }
             CHECK(n == 2 && s100 && s300, "elements");
+            // typed replies
+            CHECK(info.schema() == "IFC4" && info.entities() == 69 && info["schema"].as_string() == "IFC4", "typed info " + info);
+            auto ent = m.get_entity(100);
+            CHECK(ent && ent->id() == 100 && !ent->type().empty(), "get_entity");
+            CHECK(!m.get_entity(999999), "get_entity missing");
+            auto groups = m.group({"storey"}, {"IfcWall", "IfcSlab"});
+            CHECK(groups.by().size() == 1 && groups.rows().size() == 1 && groups.rows()[0].count() == 2, "group " + groups);
+            int typed_n = 0;
+            for (const ifcnext::ElementRecord& rec : m.elements(R"(["IfcWall"])", "", R"(["id","name"])")) {
+                CHECK(rec.id() == 100 && rec.name() && rec.name()->find("Wall") == 0, "typed element " + rec);
+                typed_n++;
+            }
+            CHECK(typed_n == 1, "typed elements");
             try {
                 m.elements("", R"(["bad"])");
                 CHECK(false, "bad filter accepted");
@@ -68,6 +84,7 @@ int main(int argc, char** argv) {
         std::remove(out.c_str());
         auto made = ifcnext::create(out, R"([{"op":"storey","name":"L1"},{"op":"slab","rect":[0,0,4,3],"thickness":0.2}])");
         CHECK(made.find("\"elements\":1") != std::string::npos, "create " + made);
+        CHECK(made.summary().elements() == 1, "typed create " + made);
         std::remove(out.c_str());
         try {
             ifcnext::create("ifcnext_smoke_bad_cpp.ifc", R"([{"op":"wall","start":[0,0]}])");
@@ -76,6 +93,37 @@ int main(int argc, char** argv) {
             CHECK(e.code() == "bad_request" && std::string(e.what()).find("ops[0] (wall)") != std::string::npos,
                   std::string("bad create ") + e.what());
         }
+        {
+            // the same file with typed options
+            ifcnext::WriterOptions wopts;
+            wopts.project = "Smoke";
+            ifcnext::WallOpening door;
+            door.offset = 1000;
+            door.width = 900;
+            door.height = 2100;
+            ifcnext::WallOpening window;
+            window.offset = 3500;
+            window.width = 1200;
+            window.height = 1200;
+            window.sill = 900.0;
+            ifcnext::WallOptions wall;
+            wall.name = "W1";
+            wall.openings = std::vector<ifcnext::WallOpening>{door, window};
+            ifcnext::SlabOptions slab;
+            slab.rect = std::array<double, 4>{0, 0, 6000, 4000};
+            ifcnext::WriteSummary typed;
+            {
+                ifcnext::Writer w(out, wopts, "", "mm");
+                w.storey("Level 1", 0);
+                ifcnext::ElementResult wr = w.wall({0, 0}, {6000, 0}, 200, 3000, wall);
+                CHECK(wr.id() > 0 && wr.guid() && wr.openings().size() == 2 && wr.openings()[0].fill(), "typed wall " + wr);
+                CHECK(w.slab(200, slab).id() > 0, "typed slab");
+                typed = w.finish();
+            }
+            CHECK(typed.elements() == 4 && typed.openings() == 2, "typed summary " + typed);
+            std::remove(out.c_str());
+        }
+        CHECK(ifcnext::version().abi() == 1, "typed version");
         std::printf("PASS cpp writer: 4 elements, 2 openings\n");
 
         // editor: write -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
@@ -92,10 +140,13 @@ int main(int argc, char** argv) {
         {
             ifcnext::Editor e(src);
             CHECK(e.description().find("\"kind\":\"editor\"") != std::string::npos, "editor kind " + e.description());
-            e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", "true");
+            auto ps = e.set_property(slab_id, "Pset_SlabCommon", "IsExternal", "true");
+            CHECK(ps.element() == slab_id && ps.set_id() > 0, "typed set_property " + ps);
             e.set_attribute(slab_id, "Name", R"("Floor")");
             auto del = e.delete_elements({wall_id});
             CHECK(del.find("\"deleted\"") != std::string::npos, "delete " + del);
+            CHECK(!del.deleted().empty() && e.status().deleted() > 0, "typed delete " + del);
+            CHECK(!e.get_entity(wall_id) && e.get_entity(slab_id), "typed get_entity");
             e.wall({0, 4}, {5, 4}, 0.2, 3, R"({"storey":"L1","name":"W2"})");
             CHECK(e.get({wall_id}).find("null") != std::string::npos, "deleted get");
             e.save(dst);
@@ -114,6 +165,7 @@ int main(int argc, char** argv) {
         }
         auto edited = ifcnext::edit(dst, R"([{"op":"set_attribute","id":)" + std::to_string(slab_id) + R"(,"attribute":"Name","value":"Deck"}])");
         CHECK(edited.find("\"saved\"") != std::string::npos, "static edit " + edited);
+        CHECK(!edited.path().empty() && edited.saved().entities() > 0, "typed edit " + edited);
         {
             ifcnext::Model r(dst);
             CHECK(r.count(R"(["IfcSlab"])", R"(["name=Deck"])") == 1, "static edit reread");

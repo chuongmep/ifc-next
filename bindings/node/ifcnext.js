@@ -147,6 +147,10 @@ class Model extends Handle {
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
   elements({ types, where, select, limit } = {}) { return this.stream("elements", { types, where, select, limit }); }
   entities(type) { return this.stream("entities", { type }); }
+  /** One entity by STEP id, or null. */
+  getEntity(id) { return this.get([id])[0]; }
+  /** Count (and sum) elements grouped by fields, like SQL GROUP BY. */
+  group({ by, types, where, sum } = {}) { return this.call("group", { by, types, where, sum }); }
 }
 
 /** Building operations shared by Writer and Editor (storey, wall, slab, ...). */
@@ -226,6 +230,8 @@ class Editor extends Building {
   /** Delete elements with their openings, fillings and parts. */
   delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
+  /** One entity by STEP id, or null. */
+  getEntity(id) { return this.get([id])[0]; }
   status() { return this.call("status"); }
   /** Write to `file`, or atomically over the opened file when omitted. */
   save(file, { overwrite = false } = {}) {

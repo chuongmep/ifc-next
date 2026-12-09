@@ -11,6 +11,8 @@
 //! that matter are identical across these schemas, so no generated schema
 //! code is required.
 
+#![warn(missing_docs)]
+
 pub mod export;
 pub mod geom;
 pub mod math;
@@ -40,6 +42,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// Result with the crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[macro_export]
@@ -91,4 +94,5 @@ impl FxHasher {
     }
 }
 
+/// `HashMap` using [`FxHasher`].
 pub type FxMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;

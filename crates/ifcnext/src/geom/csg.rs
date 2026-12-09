@@ -6,10 +6,14 @@
 use crate::math::V3;
 use crate::mesh::Mesh;
 
+/// Mesh boolean operation, see [`boolean`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
+    /// Everything inside either operand.
     Union,
+    /// The first operand minus the second.
     Difference,
+    /// Only what is inside both operands.
     Intersection,
 }
 

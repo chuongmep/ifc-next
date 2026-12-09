@@ -101,6 +101,52 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(rows["IFCWALL"], 1)
         self.assertEqual(rows["IFCSLAB"], 1)
 
+    def test_group(self):
+        g = self.m.group(["storey", "type"], types=["IfcWall", "IfcSlab"], sum=["Qto_WallBaseQuantities.Length"])
+        self.assertIsInstance(g, dict)  # typed as GroupResult, still a plain dict
+        self.assertEqual(g["by"], ["storey", "type"])
+        self.assertEqual(g["sum"], ["Qto_WallBaseQuantities.Length"])
+        rows = {tuple(r["keys"]): r for r in g["rows"]}
+        self.assertEqual(rows[("Level 1", "IFCWALL")]["count"], 1)
+        self.assertEqual(rows[("Level 1", "IFCWALL")]["sums"], [4000.0])
+        self.assertEqual(rows[("Level 1", "IFCSLAB")]["sums"], [0.0])
+        # one field as a string; no sum gives an empty list
+        g = self.m.group("type", where=["Pset_WallCommon.IsExternal=true"])
+        self.assertEqual(g["sum"], [])
+        self.assertEqual([(r["keys"], r["count"], r["sums"]) for r in g["rows"]], [(["IFCWALL"], 1, [])])
+        self.assertEqual(g, self.m.call("group", by=["type"], where=["Pset_WallCommon.IsExternal=true"]))
+
+    def test_group_bad_request(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            self.m.group(["type"], where=["bad"])
+        self.assertEqual(cm.exception.code, "bad_request")
+
+    def test_get_entity(self):
+        wall = self.m.get_entity(100)
+        self.assertEqual(wall, self.m.get([100])[0])
+        self.assertEqual((wall["id"], wall["type"], wall["args"][2]), (100, "IFCWALL", "Wall 'A'"))
+        self.assertIsNone(self.m.get_entity(999999))
+
+    def test_record_helpers(self):
+        rec = next(self.m.elements(types=["IfcWall"], select=["props", "Pset_WallCommon.IsExternal"]))
+        self.assertIs(ifcnext.get_property(rec, "Pset_WallCommon", "IsExternal"), True)
+        self.assertEqual(ifcnext.get_property(rec, "Pset_WallCommon", "FireRating"), "REI60")
+        self.assertEqual(ifcnext.get_property(rec, "Qto_WallBaseQuantities", "Length"), 4000)
+        self.assertIsNone(ifcnext.get_property(rec, "Pset_WallCommon", "Missing"))
+        self.assertEqual(ifcnext.get_property(rec, "Nope", "X", default=0), 0)
+        self.assertIs(ifcnext.get_value(rec, "Pset_WallCommon.IsExternal"), True)
+        self.assertEqual(ifcnext.get_value(rec, "name", "?"), "?")  # not selected
+        flat = next(self.m.elements(types=["IfcWall"], select=["Pset_WallCommon.FireRating"]))
+        self.assertEqual(ifcnext.get_property(flat, "Pset_WallCommon", "FireRating"), "REI60")  # "Pset.Name" field
+
+    def test_typed_dicts_are_plain_dicts(self):
+        self.assertIs(type(self.m.info()), dict)
+        self.assertIs(type(next(self.m.elements(limit=1))), dict)
+        self.assertEqual(ifcnext.ElementRecord(id=1, name="x"), {"id": 1, "name": "x"})
+        self.assertEqual(ifcnext.WallOptions.__required_keys__, frozenset())
+        self.assertEqual(ifcnext.ElementRef.__required_keys__, {"id", "guid"})
+        self.assertEqual(ifcnext.OpeningRef.__optional_keys__, {"fill"})
+
     def test_closed_model(self):
         self.m.close()
         with self.assertRaises(ifcnext.Error) as cm:
@@ -188,6 +234,9 @@ class Writing(unittest.TestCase):
             with self.assertRaises(ifcnext.Error) as cm:
                 e.delete(wall)
             self.assertEqual(cm.exception.code, "not_found")
+            self.assertIsNone(e.get_entity(wall))  # deleted
+            self.assertEqual(e.get_entity(w2)["type"], "IFCWALL")  # added, not saved yet
+            self.assertEqual(e.get_entity(slab)["args"][2], "Floor")  # as edited
             e.save(out)
             with self.assertRaises(ifcnext.Error) as cm:
                 e.save(out)

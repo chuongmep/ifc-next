@@ -3,26 +3,33 @@
 use crate::math::{Tf, V3};
 use crate::FxMap;
 
+/// Indexed triangle mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
+    /// Vertex positions.
     pub pos: Vec<V3>,
+    /// Triangles as three 0-based indices into `pos`.
     pub tri: Vec<[u32; 3]>,
 }
 
 impl Mesh {
+    /// Whether the mesh has no triangles.
     pub fn is_empty(&self) -> bool {
         self.tri.is_empty()
     }
+    /// Push a vertex and return its index.
     #[inline]
     pub fn vertex(&mut self, p: V3) -> u32 {
         self.pos.push(p);
         self.pos.len() as u32 - 1
     }
+    /// Append another mesh's vertices and triangles.
     pub fn append(&mut self, o: &Mesh) {
         let base = self.pos.len() as u32;
         self.pos.extend_from_slice(&o.pos);
         self.tri.extend(o.tri.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
     }
+    /// Reverse the winding of every triangle.
     pub fn flip(&mut self) {
         self.tri.iter_mut().for_each(|t| t.swap(1, 2));
     }
@@ -36,10 +43,12 @@ impl Mesh {
             self.flip();
         }
     }
+    /// Consuming version of [`Mesh::transform`].
     pub fn transformed(mut self, tf: &Tf) -> Mesh {
         self.transform(tf);
         self
     }
+    /// Bounding box `(min, max)` of the vertices used by triangles, or `None` when there are none.
     pub fn bbox(&self) -> Option<(V3, V3)> {
         let mut it = self.tri.iter().flatten().map(|&i| self.pos[i as usize]);
         let f = it.next()?;
@@ -56,9 +65,11 @@ impl Mesh {
             .sum::<f64>()
             / 6.0
     }
+    /// Total surface area.
     pub fn area(&self) -> f64 {
         self.tri.iter().map(|t| self.tri_normal(t).len() * 0.5).sum()
     }
+    /// Unnormalised normal of a triangle (its length is twice the triangle's area).
     #[inline]
     pub fn tri_normal(&self, t: &[u32; 3]) -> V3 {
         let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);

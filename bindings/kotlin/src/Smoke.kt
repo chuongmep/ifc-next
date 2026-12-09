@@ -1,12 +1,6 @@
 // kotlinc -cp ../java/out src/Ifcnext.kt src/Smoke.kt -d out
 // java --enable-native-access=ALL-UNNAMED -cp out;../java/out;<kotlin-stdlib.jar> SmokeKt <fixture.ifc>
-import dev.ifcnext.kotlin.IfcEditor
-import dev.ifcnext.kotlin.IfcException
-import dev.ifcnext.kotlin.IfcModel
-import dev.ifcnext.kotlin.IfcWriter
-import dev.ifcnext.kotlin.editor
-import dev.ifcnext.kotlin.jsonLong
-import dev.ifcnext.kotlin.writer
+import dev.ifcnext.kotlin.*
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -19,14 +13,24 @@ fun check(ok: Boolean, what: String) {
 
 fun main(args: Array<String>) {
     val file = args[0]
-    check("\"abi\":1" in IfcModel.version(), "version")
+    val version = IfcModel.version()
+    check(version.abi == 1 && "\"abi\":1" in version.json() && "group" in version.modelOps, "version $version")
     val recs = IfcModel.open(file).use { m ->
         val info = m.info()
-        check("\"schema\":\"IFC4\"" in info && "\"entities\":69" in info, "info $info")
+        check(info.schema == "IFC4" && info.entities == 69L && info.types["IFCWALL"] == 1L, "info $info")
         check(m.count(types = listOf("IfcWall")) == 1L, "count")
         check("Wall 'A'" in m.get(100), "get")
+        val entity = m.getEntity(100)
+        check(entity != null && entity.id == 100L && entity.type == "IFCWALL" && entity.args.isNotEmpty(), "getEntity $entity")
+        check(m.getEntity(999999) == null, "getEntity missing")
         val recs = m.elements(types = listOf("IfcWall", "IfcSlab"), select = listOf("id", "name")).toList()
-        check(recs.size == 2 && recs.any { it.startsWith("{\"id\":100,") } && recs.any { it.startsWith("{\"id\":300,") }, "elements $recs")
+        check(
+            recs.size == 2 && recs.any { it.id == 100L && it.name == "Wall 'A'" && it.json().startsWith("{\"id\":100,") } &&
+                recs.any { it.id == 300L },
+            "elements $recs",
+        )
+        val g = m.group(by = listOf("storey"), types = listOf("IfcWall", "IfcSlab"))
+        check(g.by == listOf("storey") && g.rows.size == 1 && g.rows[0].count == 2L && g.rows[0].keys == listOf("Level 1"), "group $g")
         try {
             m.elements(where = listOf("bad"))
             check(false, "bad filter accepted")
@@ -49,23 +53,26 @@ fun main(args: Array<String>) {
 fun writerCheck() {
     val tmp = System.getProperty("java.io.tmpdir")
     val out = File(tmp, "ifcnext_smoke_writer_kotlin.ifc").path
+    var wallResult: ElementResult? = null
     val summary = writer(out, units = "mm") {
         storey("Level 1", 0)
-        wall(
+        wallResult = wall(
             listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000,
-            fields = mapOf(
-                "external" to true,
-                "openings" to listOf(
-                    mapOf("offset" to 1000, "width" to 900, "height" to 2100),
-                    mapOf("offset" to 3000, "width" to 1500, "height" to 1200, "sill" to 900),
+            options = WallOptions(
+                external = true,
+                openings = listOf(
+                    WallOpening(offset = 1000, width = 900, height = 2100),
+                    WallOpening(offset = 3000, width = 1500, height = 1200, sill = 900),
                 ),
             ),
         )
         slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
     }
-    val openings = jsonLong(summary, "openings")
-    val elements = jsonLong(summary, "elements")
-    check(openings == 2L && elements == 4L, "writer summary $summary")
+    val w = wallResult
+    check(w != null && w.id > 0L && w.guid != null && w.openings.size == 2 && w.openings[0].fill != null, "wall $w")
+    val openings = summary.openings
+    val elements = summary.elements
+    check(openings == 2L && elements == 4L && jsonLong(summary.json(), "openings") == 2L, "writer summary $summary")
     IfcModel.open(out).use { m ->
         check(m.count(types = listOf("IfcDoor", "IfcWindow")) == 2L, "writer reopen ${m.info()}")
     }
@@ -79,8 +86,7 @@ fun writerCheck() {
             mapOf("op" to "slab", "rect" to listOf(0, 0, 4, 3), "thickness" to 0.2),
         ),
     )
-    val at = r.indexOf("\"summary\":")
-    check(at >= 0 && jsonLong(r.substring(at), "elements") == 1L, "create $r")
+    check(r.summary.elements == 1L && r.results.size == 2, "create $r")
     check(created.exists(), "create wrote no file")
     try {
         IfcWriter.create(created.path, listOf(mapOf("op" to "wall", "start" to listOf(0, 0))))
@@ -100,21 +106,26 @@ fun editorCheck() {
     var slabId = 0L
     writer(src.path) {
         storey("L1")
-        wallId = jsonLong(
-            wall(listOf(0, 0), listOf(5, 0), thickness = 0.2, height = 3, fields = mapOf(
-                "name" to "W1", "openings" to listOf(mapOf("offset" to 1, "width" to 0.9, "height" to 2.1)),
-            )),
-            "id",
-        )
-        slabId = jsonLong(slab(thickness = 0.2, rect = listOf(0, 0, 5, 4), fields = mapOf("name" to "S1")), "id")
+        wallId = wall(listOf(0, 0), listOf(5, 0), thickness = 0.2, height = 3, fields = mapOf(
+            "name" to "W1", "openings" to listOf(mapOf("offset" to 1, "width" to 0.9, "height" to 2.1)),
+        )).id
+        slabId = slab(thickness = 0.2, options = SlabOptions(rect = listOf(0, 0, 5, 4)).apply { name = "S1" }).id
     }
     editor(src.path) {
         check("\"kind\":\"editor\"" in description, "editor kind $description")
-        setProperty(slabId, "Pset_SlabCommon", "IsExternal", true)
-        setAttribute(slabId, "Name", "Floor")
-        check("\"deleted\"" in delete(wallId), "delete")
-        wall(listOf(0, 4), listOf(5, 4), thickness = 0.2, height = 3, fields = mapOf("storey" to "L1", "name" to "W2"))
-        save(dst.path)
+        val p = setProperty(slabId, "Pset_SlabCommon", "IsExternal", true)
+        check(p.element == slabId && p.setId > 0L, "set_property $p")
+        val a = setAttribute(slabId, "Name", "Floor")
+        check(a.id == slabId && "Name" in a.set, "set_attribute $a")
+        check(getEntity(slabId)?.json()?.contains("Floor") == true, "editor getEntity")
+        val del = delete(wallId)
+        check(del.deleted.isNotEmpty() && "\"deleted\"" in del.json(), "delete $del")
+        check(getEntity(wallId) == null, "deleted wall still there")
+        wall(listOf(0, 4), listOf(5, 4), thickness = 0.2, height = 3, options = WallOptions().apply { storey = "L1"; name = "W2" })
+        val st = status()
+        check(st.added > 0L && st.deleted > 0L && st.changed > 0L, "status $st")
+        val saved = save(dst.path)
+        check(saved.bytes > 0L && saved.entities > 0L, "save $saved")
         try {
             save(dst.path)
             check(false, "save over an existing file accepted")
@@ -128,7 +139,7 @@ fun editorCheck() {
         check(m.count(listOf("IfcWall"), listOf("name=W2")) == 1L, "edited: new wall")
     }
     val r = IfcEditor.edit(dst.path, listOf(mapOf("op" to "set_attribute", "id" to slabId, "attribute" to "Name", "value" to "Deck")))
-    check("\"saved\"" in r, "edit $r")
+    check(r.has("saved") && r.saved.entities > 0L && r.results.size == 1, "edit $r")
     src.delete()
     dst.delete()
     println("PASS kotlin editor: edit round trip ok")

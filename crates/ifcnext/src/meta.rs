@@ -46,10 +46,15 @@ pub fn value_json(v: &Value) -> String {
 /// Node of the spatial / decomposition tree.
 #[derive(Debug, Clone)]
 pub struct Node {
+    /// STEP id (`#id`).
     pub id: u64,
+    /// Upper-case entity type, e.g. `IFCBUILDINGSTOREY`.
     pub ty: String,
+    /// Name attribute (empty when unset).
     pub name: String,
+    /// GlobalId (empty when absent).
     pub guid: String,
+    /// Aggregated, nested and contained objects, sorted by id.
     pub children: Vec<Node>,
 }
 
@@ -94,6 +99,7 @@ impl Node {
             c.render(out, indent + 1);
         }
     }
+    /// JSON object `{id, type, name, guid, children}`.
     pub fn to_json(&self) -> String {
         format!(
             r#"{{"id":{},"type":{},"name":{},"guid":{},"children":[{}]}}"#,
@@ -104,6 +110,7 @@ impl Node {
             self.children.iter().map(|c| c.to_json()).collect::<Vec<_>>().join(",")
         )
     }
+    /// Number of nodes in this subtree, including `self`.
     pub fn count(&self) -> usize {
         1 + self.children.iter().map(Node::count).sum::<usize>()
     }

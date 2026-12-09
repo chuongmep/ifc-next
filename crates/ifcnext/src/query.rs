@@ -18,15 +18,20 @@ pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "obje
 /// A field value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
+    /// No value (`$`, `*` or an unknown logical).
     Null,
+    /// Boolean (`.T.` / `.F.`).
     Bool(bool),
+    /// Number (integers are converted to `f64`).
     Num(f64),
+    /// Text: strings, enums (without dots), binaries and references (`#id`).
     Str(String),
     /// Pre-rendered JSON (lists, bounded values).
     Json(String),
 }
 
 impl Val {
+    /// Convert a decoded STEP value (typed values are unwrapped).
     pub fn from_value(v: &Value) -> Val {
         match v {
             Value::Null | Value::Derived => Val::Null,
@@ -46,6 +51,7 @@ impl Val {
             Value::Typed(_, inner) => Val::from_value(inner),
         }
     }
+    /// JSON rendering (`null` for nulls and non-finite numbers).
     pub fn to_json(&self) -> String {
         match self {
             Val::Null => "null".into(),
@@ -66,6 +72,7 @@ impl Val {
             Val::Json(j) => j.clone(),
         }
     }
+    /// Numeric value: numbers, numeric strings, booleans as 1 / 0.
     pub fn as_num(&self) -> Option<f64> {
         match self {
             Val::Num(n) => Some(*n),
@@ -79,7 +86,9 @@ impl Val {
 /// One object as flat fields.
 #[derive(Clone, Debug)]
 pub struct Record {
+    /// STEP id (`#id`) of the object.
     pub id: u64,
+    /// Built-in fields (see [`FIELDS`]) as `(name, value)`.
     pub fields: Vec<(&'static str, Val)>,
     /// `(property set, property, value)`.
     pub props: Vec<(String, String, Val)>,
@@ -167,17 +176,26 @@ impl Record {
 
 // ------------------------------------------------------------------ filters
 
+/// Comparison operator of a [`Filter`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Op {
+    /// `=`: equal (with `*` / `?` wildcards for text).
     Eq,
+    /// `!=`: not equal.
     Ne,
     /// case-insensitive substring
     Contains,
+    /// `>`: greater than.
     Gt,
+    /// `>=`: greater than or equal.
     Ge,
+    /// `<`: less than.
     Lt,
+    /// `<=`: less than or equal.
     Le,
+    /// `field?`: the field has a non-null value.
     Exists,
+    /// `!field?`: the field is null or absent.
     Missing,
 }
 
@@ -187,12 +205,16 @@ pub enum Op {
 /// `*` in a `=`/`!=` value is a wildcard.
 #[derive(Clone, Debug)]
 pub struct Filter {
+    /// Built-in field or `Pset.Property`.
     pub field: String,
+    /// Comparison operator.
     pub op: Op,
+    /// Value to compare with (quotes stripped; empty for exists / missing).
     pub value: String,
 }
 
 impl Filter {
+    /// Parse `field OP value`, `field?` or `!field?`.
     pub fn parse(s: &str) -> Result<Filter> {
         let s = s.trim();
         if let Some(f) = s.strip_suffix('?') {
@@ -221,6 +243,7 @@ impl Filter {
         Ok(Filter { field: field.into(), op, value: v.into() })
     }
 
+    /// Whether a record passes this filter.
     pub fn matches(&self, r: &Record) -> bool {
         let v = r.get(&self.field).filter(|v| **v != Val::Null);
         match self.op {
@@ -288,13 +311,18 @@ pub fn wildcard(text: &str, pat: &str) -> bool {
 pub struct Need {
     /// The object's own attributes (guid, name, description, ...).
     pub attrs: bool,
+    /// Property sets and quantities (`Pset.Property` fields).
     pub props: bool,
+    /// Spatial containment and aggregation (`storey`, `container`).
     pub spatial: bool,
+    /// Type objects (`type_name`).
     pub types: bool,
+    /// Material associations (`material`).
     pub material: bool,
 }
 
 impl Need {
+    /// Every index.
     pub fn all() -> Need {
         Need { attrs: true, props: true, spatial: true, types: true, material: true }
     }
@@ -342,6 +370,7 @@ fn rel_pairs(m: &Model, ty: &str, objs: usize, target: usize) -> Vec<(u64, u64)>
 }
 
 impl<'m> Index<'m> {
+    /// Build the indices that `need` asks for.
     pub fn new(m: &'m Model, need: Need) -> Index<'m> {
         let mut ix = Index { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default() };
         if need.props {
@@ -505,9 +534,11 @@ pub fn object_types(m: &Model) -> Vec<String> {
 pub struct Query {
     /// Type globs, case-insensitive (`IfcWall*`); empty = all object types.
     pub types: Vec<String>,
+    /// Filters that every record must pass.
     pub filters: Vec<Filter>,
     /// Output fields (`None` = full records).
     pub select: Option<Vec<String>>,
+    /// Maximum number of records (`None` = no limit).
     pub limit: Option<usize>,
 }
 
@@ -532,8 +563,6 @@ impl Query {
         out
     }
 
-    /// Stream matching records in id order to `sink` (return `false` to
-    /// stop). Records are built in parallel batches of `batch` objects.
     /// Number of matches; answered from the index alone when there are no
     /// filters.
     pub fn count(&self, m: &Model) -> Result<usize> {
@@ -546,6 +575,9 @@ impl Query {
         q.run(m, |_| true)
     }
 
+    /// Stream matching records in id order to `sink` (return `false` to
+    /// stop). Records are built in parallel batches. Returns the number of
+    /// records passed to `sink`.
     pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
         let ix = Index::new(m, self.need());
         let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
@@ -575,11 +607,10 @@ impl Query {
     }
 }
 
-/// Group matching records by `keys`, counting and summing `sum` fields.
-/// Rows are sorted by descending count.
 /// A group: key values, record count, sums.
 pub type GroupRow = (Vec<String>, usize, Vec<f64>);
 
+/// Group matching records by `keys`, counting them and summing the `sums` fields. Rows are sorted by descending count.
 pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
     if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() {
         // straight from the index

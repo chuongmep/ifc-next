@@ -65,8 +65,8 @@ try {
         echo "{$rec['id']} {$rec['name']} {$rec['storey']}\n";
     }
 
-    // any operation by name: group by storey and count
-    foreach ($m-&gt;call('group', ['types' =&gt; ['IfcWall', 'IfcSlab'], 'by' =&gt; ['storey']])['rows'] as $row) {
+    // group by storey and count (any other operation by name: $m-&gt;call('op', [...]))
+    foreach ($m-&gt;group(by: ['storey'], types: ['IfcWall', 'IfcSlab'])['rows'] as $row) {
         echo "{$row['keys'][0]}: {$row['count']} elements\n";
     }
 

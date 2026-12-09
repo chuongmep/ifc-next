@@ -29,6 +29,8 @@ for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) co
 m.close();
 ```
 
+TypeScript types: `ifcnext-wasm.d.ts` (the reply types are shared with `bindings/node/ifcnext.d.ts`).
+
 ## ABI requests this binding depends on
 
 1. **An exported allocator.** On native targets the host passes pointers to its own

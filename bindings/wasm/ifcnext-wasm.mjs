@@ -142,5 +142,8 @@ class Model {
   count(q = {}) { return this.call("count", q).count; }
   get(ids) { return this.call("get", { ids }); }
   elements(q = {}) { return this.stream("elements", q); }
+  entities(type) { return this.stream("entities", { type }); }
+  getEntity(id) { return this.get([id])[0]; }
+  group(q) { return this.call("group", q); }
   close() { if (this.h) { this.rt.x.ifcnext_close(this.h); this.h = 0; } }
 }

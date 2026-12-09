@@ -1,0 +1,420 @@
+# Type signatures for the ifcnext Ruby binding (RBS). Replies are plain Hashes with String
+# keys (from JSON.parse); the record types below describe them. Options are keyword
+# arguments; unknown request fields are still accepted (**untyped). See docs/ABI.md.
+module Ifcnext
+  ABI_VERSION: Integer
+  OK: Integer
+  END_: Integer
+  PANIC: Integer
+
+  # A colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b] (0..1).
+  type color = String | Array[Numeric]
+  # A placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+  type placement = Hash[untyped, untyped] | Array[Numeric]
+  # Set name => property (or quantity) name => value.
+  type sets = Hash[String | Symbol, Hash[String | Symbol, untyped]]
+  # An element id or GlobalId.
+  type element_id = Integer | String
+
+  # Reply of Model#info.
+  type model_info = {
+    "schema" => String,                   # "IFC2X3", "IFC4", "IFC4X3", ...
+    "entities" => Integer,                # number of entities (STEP instances)
+    "bytes" => Integer,                   # file size in bytes
+    "duplicates" => Integer,              # duplicate entity ids (0 for a valid file)
+    "types" => Hash[String, Integer]      # entity count per upper-case IFC type, e.g. "IFCWALL"
+  }
+
+  # A raw STEP entity (Model#get_entity, Model#entities).
+  type entity_record = {
+    "id" => Integer,                      # STEP id (#12 is 12)
+    "type" => String,                     # IFC type, upper-case (e.g. "IFCWALL")
+    "args" => Array[untyped]              # attribute values in schema order; references are "#12" strings
+  }
+
+  # One element from Model#elements: only the selected fields are present (nil when the element
+  # has no value): "id" (Integer), "guid", "type", "name", "storey", "container" (String?),
+  # "props" (set name => property name => value), or a selected "Pset.Name" property.
+  type element_record = Hash[String, untyped]
+
+  # One group of Model#group.
+  type group_row = {
+    "keys" => Array[String],              # the group's values of the "by" fields ("" when an element has none)
+    "count" => Integer,                   # number of elements in the group
+    "sums" => Array[Float]                # sums of the "sum" properties (empty when none was asked)
+  }
+
+  # Reply of Model#group.
+  type group_result = {
+    "by" => Array[String],                # the grouping fields
+    "sum" => Array[String],               # the summed properties, in the order of each row's "sums"
+    "rows" => Array[group_row]            # one row per group
+  }
+
+  # An element that was written: its id and GlobalId.
+  type element_ref = {
+    "id" => Integer,                      # STEP id
+    "guid" => String                      # IFC GlobalId
+  }
+
+  # An opening (Building#opening, and each entry of a wall's "openings"); it has no guid in the reply.
+  type opening_ref = {
+    "id" => Integer,                      # the IfcOpeningElement
+    "fill" => element_ref?                # the door or window placed in the opening (key absent when none)
+  }
+
+  # Reply of the element operations (element, wall, slab, space, column, beam, box).
+  type element_result = {
+    "id" => Integer,                      # STEP id
+    "guid" => String,                     # IFC GlobalId
+    "openings" => Array[opening_ref]?     # a wall's openings, in request order (key absent otherwise)
+  }
+
+  # Counts of what a writer wrote, and its warnings (Writer#finish).
+  type write_summary = {
+    "entities" => Integer,                # all entities written
+    "elements" => Integer,                # building elements (walls, doors, slabs, ...)
+    "spaces" => Integer,
+    "storeys" => Integer,
+    "types" => Integer,                   # element types
+    "materials" => Integer,
+    "items" => Integer,                   # geometry items (meshes, extrusions)
+    "triangles" => Integer,               # triangles in meshes
+    "psets" => Integer,                   # property and quantity sets
+    "openings" => Integer,
+    "warnings" => Array[String]           # things written differently from the request
+  }
+
+  # Reply of Editor#set_attribute(s).
+  type attribute_result = {
+    "id" => Integer,                      # the entity changed
+    "set" => Hash[String, Integer]        # attribute name => its 0-based index in the entity
+  }
+
+  # Reply of Editor#set_property / #set_properties.
+  type property_set_result = {
+    "element" => Integer,                 # the element
+    "pset" => Integer?,                   # the property set that holds the value
+    "created" => bool                     # true when the set was created by this call
+  }
+
+  # Reply of Editor#set_quantity / #set_quantities.
+  type quantity_set_result = {
+    "element" => Integer,                 # the element
+    "qto" => Integer?,                    # the element quantity that holds the value
+    "created" => bool                     # true when the set was created by this call
+  }
+
+  # Reply of Editor#delete.
+  type delete_result = {
+    "deleted" => Array[Integer],          # elements deleted, including openings, fillings and parts
+    "relationships" => Integer,           # relationships removed because they became empty
+    "property_sets" => Integer,           # property sets removed with the elements
+    "updated" => Integer                  # relationships updated to drop the deleted elements
+  }
+
+  # Reply of Editor#status.
+  type editor_status = {
+    "path" => String,                     # the opened file
+    "schema" => String,                   # "IFC2X3", "IFC4", ...
+    "entities" => Integer,                # entities in the edited model
+    "added" => Integer,
+    "changed" => Integer,
+    "deleted" => Integer,
+    "next_id" => Integer,                 # the id the next new entity gets
+    "warnings" => Array[String]
+  }
+
+  # Reply of Editor#save.
+  type save_result = {
+    "path" => String,                     # the file written
+    "bytes" => Integer,                   # size of the file written
+    "entities" => Integer,
+    "added" => Integer,
+    "changed" => Integer,
+    "deleted" => Integer
+  }
+
+  # "saved" of Ifcnext.edit.
+  type edit_saved = {
+    "bytes" => Integer,
+    "entities" => Integer,
+    "added" => Integer,
+    "changed" => Integer,
+    "deleted" => Integer,
+    "warnings" => Array[String]
+  }
+
+  # Reply of Ifcnext.create.
+  type create_result = {
+    "path" => String,                     # the file written
+    "summary" => write_summary,           # what was written
+    "results" => Array[untyped]           # the reply of each operation, in order
+  }
+
+  # Reply of Ifcnext.edit.
+  type edit_result = {
+    "path" => String,                     # the file written
+    "saved" => edit_saved,                # what was saved
+    "results" => Array[untyped]           # the reply of each operation, in order
+  }
+
+  # Reply of Ifcnext.version.
+  type version_info = {
+    "abi" => Integer,                     # C ABI version (1)
+    "version" => String,                  # library version, e.g. "0.1.0"
+    "objects" => Array[String],           # open, writer.new, editor.open
+    "model_ops" => Array[String],
+    "writer_ops" => Array[String],
+    "editor_ops" => Array[String],
+    "static_ops" => Array[String]
+  }
+
+  # An operation failed; code is the ABI error code (bad_request, not_found, exists, io, ifc, ...).
+  class Error < StandardError
+    attr_reader code: String
+    attr_reader detail: String
+    def initialize: (String code, String detail) -> void
+  end
+
+  # Any ABI object (model, writer, editor): generic call / stream.
+  class Handle
+    # The reply of the open operation (kind, path, schema, operations).
+    attr_reader description: Hash[String, untyped]
+    def initialize: (String op, **untyped args) -> void
+    # One operation: [reply, binary side buffer].
+    def call_raw: (String op, ?String? input, **untyped args) -> [untyped, String]
+    # Any operation by name; returns the decoded reply.
+    def call: (String op, ?String? input, **untyped args) -> untyped
+    # A streaming operation; request errors are raised here, eagerly.
+    def stream: (String op, ?String? input, **untyped args) -> Records[untyped]
+    # Closes the object (a writer completes its file; an editor discards unsaved edits).
+    def close: () -> nil
+
+    private
+
+    def live: () -> Integer
+  end
+
+  # A lazy stream of JSON records; closes itself when exhausted or on error.
+  class Records[T]
+    include Enumerable[T]
+    def initialize: (Integer s) -> void
+    def each: () { (T rec) -> void } -> void
+            | () -> Enumerator[T, void]
+    # Stops the stream early and releases it.
+    def close: () -> nil
+  end
+
+  # A read-only IFC model.
+  class Model < Handle
+    def initialize: (_ToS path) -> void
+    # Schema, entity count, file size and the number of entities of each IFC type.
+    def info: () -> model_info
+    # Counts elements; answered from the index when there are no filters.
+    def count: (?types: Array[String]?, ?where: Array[String]?) -> Integer
+    # Raw entity records by STEP id; a missing id gives nil.
+    def get: (*(Integer | Array[Integer]) ids) -> Array[entity_record?]
+    # One entity by STEP id, or nil when there is none.
+    def get_entity: (Integer id) -> entity_record?
+    # Elements (products with a GlobalId) as a lazy Enumerable.
+    def elements: (?types: Array[String]?, ?where: Array[String]?, ?select: Array[String]?, ?limit: Integer?) -> Records[element_record]
+    # Every entity of one IFC type (or all), as raw records.
+    def entities: (?type: String?) -> Records[entity_record]
+    # Counts (and sums) elements grouped by fields, like SQL GROUP BY.
+    def group: (by: Array[String], ?types: Array[String]?, ?where: Array[String]?, ?sum: Array[String]?) -> group_result
+  end
+
+  # Request fields from a Hash: string keys, ifc_class sent as "class".
+  def self.fields: (Hash[untyped, untyped] hash) -> Hash[String, untyped]
+  def self.call_raw: (Integer? h, String op, String? input, Hash[untyped, untyped] args) -> [untyped, String]
+
+  # The building operations shared by Writer and Editor.
+  module Building : Handle
+    # Any writer or editor operation by name; returns the decoded reply.
+    def call: (String op, ?Hash[untyped, untyped] fields, **untyped) -> untyped
+    # A storey; the same name returns the existing one.
+    def storey: (String name, ?Numeric elevation, ?long_name: String, ?guid: String, ?key: String, ?psets: sets, **untyped) -> Integer
+    # A material; the same name returns the existing one.
+    def material: (String name, ?color? color, ?category: String, **untyped) -> Integer
+    # An element type (IfcWallType, ...) that elements can reference by id or name.
+    def type: (String ifc_class, ?String? name, ?predefined_type: String, ?element_type: String, ?tag: String,
+               ?material: String | Integer, ?psets: sets, ?guid: String, ?key: String, **untyped) -> Integer
+    # A triangle mesh (flat x,y,z positions, 0-based triangle indices); returns the geometry item.
+    def mesh: (Array[Numeric] positions, Array[Integer] indices, ?color: color?) -> Integer
+    # An extruded profile; returns the geometry item.
+    def extrusion: (Hash[untyped, untyped] profile, Numeric depth, ?position: Hash[untyped, untyped]?, ?direction: Array[Numeric]?, ?color: color?) -> Integer
+    # Any element in world coordinates.
+    def element: (
+        String ifc_class,
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # Cut an opening into host; fill is an element id or an element request.
+    def opening: (
+        Integer host,
+        ?fill: Integer | Hash[untyped, untyped], ?name: String, ?guid: String, ?key: String,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        **untyped
+      ) -> opening_ref
+    # A property set or element quantity; nil when it was empty.
+    def pset: (Integer | String element, String name, ?properties: Hash[untyped, untyped]?, ?quantities: Hash[untyped, untyped]?) -> Integer?
+    # A straight wall with doors and windows (openings), base quantities and Pset_WallCommon.
+    def wall: (
+        Array[Numeric] from, Array[Numeric] to, thickness: Numeric, height: Numeric,
+        ?base: Numeric, ?external: bool, ?load_bearing: bool, ?extend_start: Numeric, ?extend_end: Numeric,
+        ?openings: Array[wall_opening],
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # A slab (or ifc_class: "IfcRoof", ...) from rect or outline; its top is at elevation.
+    def slab: (
+        thickness: Numeric, ?rect: Array[Numeric]?, ?outline: Array[Array[Numeric]]?,
+        ?elevation: Numeric, ?holes: Array[Array[Array[Numeric]]], ?class: String,
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # A space (room) from rect or outline; name is the room number, long_name the room name.
+    def space: (
+        height: Numeric, ?rect: Array[Numeric]?, ?outline: Array[Array[Numeric]]?,
+        ?base: Numeric,
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # A column: width and depth (rectangle) or diameter; rotation in degrees.
+    def column: (
+        Array[Numeric] at, height: Numeric,
+        ?width: Numeric, ?depth: Numeric, ?diameter: Numeric, ?rotation: Numeric, ?base: Numeric,
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # A beam between two 3D points (z relative to the storey).
+    def beam: (
+        Array[Numeric] from, Array[Numeric] to, width: Numeric, height: Numeric,
+        ?justify: "center" | "top" | "bottom",
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+    # A box-shaped element from its min and max corners.
+    def box: (
+        String ifc_class, Array[Numeric] min, Array[Numeric] max,
+        ?name: String, ?description: String, ?object_type: String, ?tag: String,
+        ?predefined_type: String, ?long_name: String, ?guid: String, ?key: String,
+        ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
+        ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
+        ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?ifc_class: String,
+        **untyped
+      ) -> element_result
+  end
+
+  # A door, window or bare opening in a wall (the openings: option of Building#wall).
+  type wall_opening = {
+    offset: Numeric,                      # distance along the wall from its start to the near edge
+    width: Numeric,
+    height: Numeric,
+    sill: Numeric?,                       # 0 (default) makes a door, more makes a window
+    kind: ("door" | "window" | "opening")?,  # overrides the choice from sill
+    name: String?,                        # name of the door or window
+    fill: (false | Hash[untyped, untyped])?  # false for a bare hole, or element fields for the door / window
+  } | Hash[untyped, untyped]
+
+  # Creates an IFC file.
+  class Writer < Handle
+    include Building
+    # The summary once the file is finished.
+    attr_reader summary: write_summary?
+    def initialize: (
+        _ToS path, ?schema: "IFC4" | "IFC2X3" | String, ?units: String,
+        ?project: String, ?site: String, ?building: String, ?author: String, ?organization: String,
+        ?application: String, ?application_version: String, ?timestamp: Integer, ?seed: Integer,
+        ?project_key: String, **untyped
+      ) -> void
+    # With a block: yields the writer, then finishes and closes it; returns the summary.
+    def self.open: (_ToS path, **untyped options) -> Writer
+                 | (_ToS path, **untyped options) { (Writer w) -> void } -> write_summary
+    # Complete the file; returns the summary (counts and warnings). Cached.
+    def finish: () -> write_summary
+    # Finishes the file if needed, then releases the handle.
+    def close: () -> nil
+  end
+
+  # Edits an existing IFC file. Nothing is written until #save.
+  class Editor < Handle
+    include Building
+    def initialize: (_ToS path) -> void
+    # With a block: yields the editor, then closes it; returns the block's value.
+    def self.open: (_ToS path) -> Editor
+                 | [R] (_ToS path) { (Editor e) -> R } -> R
+    # One attribute (Name, Description, ... or a 0-based index); nil clears it.
+    def set_attribute: (element_id id, String | Symbol | Integer attribute, untyped value) -> attribute_result
+    # Several attributes at once.
+    def set_attributes: (element_id id, Hash[untyped, untyped] attributes) -> attribute_result
+    # One property (the set is created when missing); nil removes it.
+    def set_property: (element_id element, String pset, String | Symbol name, untyped value) -> property_set_result
+    # Several properties of one set.
+    def set_properties: (element_id element, String pset, Hash[untyped, untyped] properties) -> property_set_result
+    # One quantity; kind (length, area, volume, count, weight, time) nil infers it from the name.
+    def set_quantity: (element_id element, String qto, String name, Numeric value, ?kind: String?) -> quantity_set_result
+    # Several quantities: name => number or { "type" => .., "value" => .. }.
+    def set_quantities: (element_id element, String qto, Hash[untyped, untyped] quantities) -> quantity_set_result
+    # Delete elements with their openings, fillings and parts.
+    def delete: (*(element_id | Array[element_id]) ids) -> delete_result
+    # The current (edited) records; deleted ids are nil.
+    def get: (*(Integer | Array[Integer]) ids) -> Array[entity_record?]
+    # One entity as edited, or nil when it does not exist or was deleted.
+    def get_entity: (Integer id) -> entity_record?
+    # What has changed so far.
+    def status: () -> editor_status
+    # Write the edits to path (nil: the opened file, atomically).
+    def save: (?_ToS? path, ?overwrite: bool) -> save_result
+  end
+
+  # Write a whole IFC file in one call.
+  def self.create: (
+      _ToS path, Array[Hash[untyped, untyped]] ops,
+      ?schema: String, ?units: String, ?overwrite: bool,
+      ?project: String, ?site: String, ?building: String, ?author: String, ?organization: String,
+      ?application: String, ?application_version: String, ?timestamp: Integer, ?seed: Integer,
+      ?project_key: String, **untyped
+    ) -> create_result
+  # Edit an IFC file in one call.
+  def self.edit: (_ToS path, Array[Hash[untyped, untyped]] ops, ?output: _ToS?, ?overwrite: bool) -> edit_result
+  # Open a model; with a block, closes it afterwards and returns the block's value.
+  def self.open: (_ToS path) -> Model
+               | [R] (_ToS path) { (Model m) -> R } -> R
+  # A stateless operation, e.g. Ifcnext.call("version").
+  def self.call: (String op, **untyped args) -> untyped
+  # ABI and library version, and every operation this library offers.
+  def self.version: () -> version_info
+end

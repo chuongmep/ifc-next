@@ -57,6 +57,7 @@ pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
     Ok(out)
 }
 
+/// `s` without leading and trailing ASCII whitespace.
 pub fn trim(s: &[u8]) -> &[u8] {
     let a = s.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(s.len());
     let b = s.iter().rposition(|c| !c.is_ascii_whitespace()).map(|p| p + 1).unwrap_or(a);

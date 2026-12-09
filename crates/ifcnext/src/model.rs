@@ -135,6 +135,7 @@ impl Positions {
 /// their arguments decoded on demand.
 pub struct Model {
     buf: Buf,
+    /// Parsed HEADER section.
     pub header: Header,
     table: Table,
     count: usize,
@@ -156,6 +157,7 @@ pub struct Entity<'a> {
 }
 
 impl<'a> Entity<'a> {
+    /// STEP id (`#id`).
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -163,6 +165,7 @@ impl<'a> Entity<'a> {
     pub fn type_name(&self) -> &'a str {
         &self.m.type_names[unpack(self.packed).1 as usize]
     }
+    /// Whether the type name equals `upper` (an upper-case name such as `IFCWALL`).
     pub fn is(&self, upper: &str) -> bool {
         self.type_name() == upper
     }
@@ -326,6 +329,7 @@ impl Model {
         Model::open_with(path, &OpenOptions { use_index: true, ..OpenOptions::default() })
     }
 
+    /// Map and index a file from disk with explicit [`OpenOptions`].
     pub fn open_with(path: impl AsRef<Path>, o: &OpenOptions) -> Result<Model> {
         let p = path.as_ref();
         let io = |e: std::io::Error| crate::Error(format!("{}: {e}", p.display()));
@@ -436,12 +440,15 @@ impl Model {
     pub fn schema(&self) -> String {
         self.header.schemas.first().map(|s| s.to_ascii_uppercase()).unwrap_or_default()
     }
+    /// Number of entity instances.
     pub fn len(&self) -> usize {
         self.count
     }
+    /// Whether the file has no entity instances.
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
+    /// File size in bytes.
     pub fn file_size(&self) -> usize {
         self.buf.len()
     }
@@ -475,6 +482,7 @@ impl Model {
     pub fn get(&self, id: u64) -> Option<Entity<'_>> {
         self.table.find(id).map(|packed| Entity { m: self, id, packed })
     }
+    /// Whether `#id` exists.
     pub fn contains(&self, id: u64) -> bool {
         self.table.find(id).is_some()
     }

@@ -9,17 +9,26 @@ let file = CommandLine.arguments[1]
 do {
     let v = try Ifcnext.call("version") as? [String: Any]
     check((v?["abi"] as? NSNumber)?.intValue == 1, "version")
+    let typedVersion = try Ifcnext.version()
+    check(typedVersion.abi == 1 && typedVersion.objects.contains("open"), "typed version \(typedVersion)")
     let m = try Model(path: file)
     let info = try m.info()
     check(info["schema"] as? String == "IFC4" && (info["entities"] as? NSNumber)?.intValue == 69, "info")
+    check(info.schema == "IFC4" && info.entities == 69 && info.types["IFCWALL"] == 1, "typed info \(info)")
     check(try m.count(types: ["IfcWall"]) == 1, "count")
     let wall = try m.get([100]).first as? [String: Any]
     check(wall?["type"] as? String == "IFCWALL" && (wall?["args"] as? [Any])?[2] as? String == "Wall 'A'", "get")
+    let entity = try m.getEntity(100)
+    check(entity?.id == 100 && entity?.type == "IFCWALL" && entity?.args[2] as? String == "Wall 'A'", "getEntity")
     var ids: [Int] = []
     for r in try m.elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name"]) {
-        ids.append(((try r.get() as? [String: Any])?["id"] as? NSNumber)?.intValue ?? -1)
+        let rec = try r.get()
+        check(rec.name != nil && rec["id"] != nil, "element record \(rec)")
+        ids.append(Int(rec.id ?? -1))
     }
     check(ids.sorted() == [100, 300], "elements \(ids)")
+    let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
+    check(g.by == ["storey"] && g.rows.count == 1 && g.rows[0].count == 2 && g.rows[0].keys == ["Level 1"], "group \(g)")
     do { _ = try m.elements(where: ["bad"]); check(false, "bad filter accepted") }
     catch let e as IfcError { check(e.code == "bad_request", "error code \(e.code)") }
     m.close()
@@ -31,17 +40,19 @@ do {
     let out = tmp.appendingPathComponent("ifcnext_smoke_writer_swift.ifc").path
     let w = try Writer(path: out, units: "mm")
     _ = try w.storey("Level 1", elevation: 0)
-    let openings: [[String: Any]] = [
-        ["offset": 1000, "width": 900, "height": 2100],
-        ["offset": 3000, "width": 1500, "height": 1200, "sill": 900],
+    let openings = [
+        WallOpening(offset: 1000, width: 900, height: 2100),
+        WallOpening(offset: 3000, width: 1500, height: 1200, sill: 900),
     ]
-    _ = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
-                   fields: ["external": true, "openings": openings])
-    _ = try w.slab(thickness: 200, fields: ["rect": [0, 0, 6000, 4000]])
+    let typedWall = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
+                               options: WallOptions(external: true, openings: openings))
+    check(typedWall.id > 0 && typedWall.guid != nil && typedWall.openings.count == 2
+          && typedWall.openings[0].fill != nil, "typed wall \(typedWall)")
+    try w.slab(thickness: 200, options: SlabOptions(rect: [0, 0, 6000, 4000]))
     let summary = try w.finish()
     let nOpenings = (summary["openings"] as? NSNumber)?.intValue ?? -1
-    let nElements = (summary["elements"] as? NSNumber)?.intValue ?? -1
-    check(nOpenings == 2 && nElements == 4, "writer summary \(summary)")
+    let nElements = summary.elements
+    check(nOpenings == 2 && nElements == 4 && summary.openings == 2, "writer summary \(summary)")
     w.close()
     let written = try Model(path: out)
     check(try written.count(types: ["IfcDoor", "IfcWindow"]) == 2, "writer doors+windows")
@@ -51,6 +62,7 @@ do {
                                      ops: [["op": "storey", "name": "L1"],
                                            ["op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2]])
     check(((created["summary"] as? [String: Any])?["elements"] as? NSNumber)?.intValue == 1, "create \(created)")
+    check(created.summary.elements == 1 && created.results.count == 2, "typed create \(created)")
     do {
         _ = try Ifcnext.create(path: tmp.appendingPathComponent("ifcnext_smoke_create_swift.ifc").path,
                                ops: [["op": "wall", "start": [0, 0]]])
@@ -77,8 +89,11 @@ do {
     check((e.description as? [String: Any])?["kind"] as? String == "editor", "editor kind")
     try e.setProperty(slabID, pset: "Pset_SlabCommon", "IsExternal", true)
     try e.setAttribute(slabID, "Name", "Floor")
+    check(try e.getEntity(slabID)?.type == "IFCSLAB", "editor getEntity")
     let del = try e.delete([wallID])
-    check((del["deleted"] as? [Any])?.count == 3, "delete \(del)")
+    check((del["deleted"] as? [Any])?.count == 3 && del.deleted.count == 3, "delete \(del)")
+    check(try e.getEntity(wallID) == nil, "editor getEntity deleted")
+    check(try e.status().deleted > 0, "editor status")
     _ = try e.wall(start: [0, 4], end: [5, 4], thickness: 0.2, height: 3, fields: ["storey": "L1", "name": "W2"])
     try e.save(dst)
     do {
@@ -94,7 +109,7 @@ do {
     check(try edited.count(types: ["IfcWall"], where: ["name=W2"]) == 1, "edited: new wall")
     edited.close()
     let r = try Ifcnext.edit(path: dst, ops: [["op": "set_attribute", "id": slabID, "attribute": "Name", "value": "Deck"]])
-    check(r["saved"] != nil, "edit \(r)")
+    check(r["saved"] != nil && r.saved != nil, "edit \(r)")
     try? FileManager.default.removeItem(atPath: src)
     try? FileManager.default.removeItem(atPath: dst)
     print("PASS swift editor: edit round trip ok")

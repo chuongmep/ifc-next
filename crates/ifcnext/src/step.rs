@@ -11,7 +11,9 @@ pub enum Value<'a> {
     Null,
     /// `*`
     Derived,
+    /// Integer.
     Int(i64),
+    /// Real number.
     Real(f64),
     /// Raw string contents (still STEP-encoded; see [`Value::as_str`]).
     Str(&'a [u8]),
@@ -19,7 +21,9 @@ pub enum Value<'a> {
     Enum(&'a [u8]),
     /// `"0ABC"` binary without the quotes.
     Binary(&'a [u8]),
+    /// Entity reference `#id`.
     Ref(u64),
+    /// Aggregate `( ... )`.
     List(Vec<Value<'a>>),
     /// `IFCLABEL('x')` style typed parameter.
     Typed(&'a [u8], Box<Value<'a>>),
@@ -33,6 +37,7 @@ impl<'a> Value<'a> {
             v => v,
         }
     }
+    /// Numeric value (integers converted; typed values unwrapped).
     pub fn as_f64(&self) -> Option<f64> {
         match self.inner() {
             Value::Int(i) => Some(*i as f64),
@@ -40,6 +45,7 @@ impl<'a> Value<'a> {
             _ => None,
         }
     }
+    /// Integer value (reals without a fraction are accepted).
     pub fn as_int(&self) -> Option<i64> {
         match self.inner() {
             Value::Int(i) => Some(*i),
@@ -47,18 +53,21 @@ impl<'a> Value<'a> {
             _ => None,
         }
     }
+    /// Referenced id of `#id`.
     pub fn as_ref(&self) -> Option<u64> {
         match self.inner() {
             Value::Ref(r) => Some(*r),
             _ => None,
         }
     }
+    /// Items of a list.
     pub fn as_list(&self) -> Option<&[Value<'a>]> {
         match self.inner() {
             Value::List(l) => Some(l),
             _ => None,
         }
     }
+    /// Enumeration value without the dots, e.g. `NOTDEFINED`.
     pub fn as_enum(&self) -> Option<&'a str> {
         match self.inner() {
             Value::Enum(e) => std::str::from_utf8(e).ok(),
@@ -80,12 +89,14 @@ impl<'a> Value<'a> {
             _ => None,
         }
     }
+    /// Type name of a typed parameter, e.g. `IFCLABEL`.
     pub fn type_name(&self) -> Option<&'a str> {
         match self {
             Value::Typed(t, _) => std::str::from_utf8(t).ok(),
             _ => None,
         }
     }
+    /// Whether this is `$` or `*`.
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null | Value::Derived)
     }
@@ -541,15 +552,25 @@ pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
 /// Parsed HEADER section.
 #[derive(Debug, Default, Clone)]
 pub struct Header {
+    /// FILE_DESCRIPTION description.
     pub description: Vec<String>,
+    /// FILE_DESCRIPTION implementation level, e.g. `2;1`.
     pub implementation_level: String,
+    /// FILE_NAME name.
     pub name: String,
+    /// FILE_NAME time stamp (as written).
     pub time_stamp: String,
+    /// FILE_NAME authors.
     pub author: Vec<String>,
+    /// FILE_NAME organizations.
     pub organization: Vec<String>,
+    /// FILE_NAME preprocessor version.
     pub preprocessor_version: String,
+    /// FILE_NAME originating system.
     pub originating_system: String,
+    /// FILE_NAME authorization.
     pub authorization: String,
+    /// FILE_SCHEMA identifiers, e.g. `IFC4`.
     pub schemas: Vec<String>,
 }
 
