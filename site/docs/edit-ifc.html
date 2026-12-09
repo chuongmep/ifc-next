@@ -61,13 +61,13 @@ $ ifcnext validate flat2.ifc
 397 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
+IFCDOOR	Entrance
 IFCWALL	East
 IFCWALL	North
 IFCWALL	West
 IFCSLAB	Ground floor
 IFCCOLUMN	Corner post
-IFCCOLUMN	New column
-IFCDOOR	Entrance	</code></pre>
+IFCCOLUMN	New column</code></pre>
 <p>Leave out <code>-o</code> to change the file in place. An existing output file is replaced only with
 <code>--overwrite</code>, and <code>-</code> reads the operations from stdin.</p>
 

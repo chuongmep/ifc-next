@@ -115,6 +115,9 @@ def t_nuget(dist: Path, tmp: Path):
     if not shutil.which("dotnet"):
         return None, "no dotnet"
     ver = nupkg.name[len("Ifcnext."):-len(".nupkg")]
+    with zipfile.ZipFile(nupkg) as z:   # API docs for IntelliSense
+        if "lib/net8.0/Ifcnext.xml" not in z.namelist():
+            raise RuntimeError("lib/net8.0/Ifcnext.xml (XML docs for IntelliSense) missing from the package")
     (tmp / "nuget.config").write_text(f"""<?xml version="1.0" encoding="utf-8"?>
 <configuration><packageSources><clear /><add key="local" value="{dist}" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>
 """)
