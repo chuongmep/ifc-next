@@ -186,6 +186,8 @@ def build_nuget(natives: Path, out: Path, ver: str) -> list[Path]:
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Ifcnext.xml in lib/net8.0/: IntelliSense shows the API docs -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>Ifcnext</PackageId>
     <Version>{ver}</Version>
     <Authors>ifcnext contributors</Authors>

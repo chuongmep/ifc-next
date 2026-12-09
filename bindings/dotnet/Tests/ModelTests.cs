@@ -220,3 +220,175 @@ public class WriterTests
         Assert.True(m.Info().GetProperty("entities").GetInt64() > 0);
     }
 }
+
+/// The typed API: replies with properties, options classes (what IntelliSense shows).
+public class TypedApiTests
+{
+    static string Tmp(string name)
+    {
+        var d = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ifcnext_dotnet_typed_" + Environment.ProcessId);
+        Directory.CreateDirectory(d);
+        return System.IO.Path.Combine(d, name);
+    }
+
+    [Fact]
+    public void VersionIsTyped()
+    {
+        var v = Ifc.Version();
+        Assert.Equal(1, v.Abi);
+        Assert.Matches(@"^\d+\.\d+\.\d+", v.Version);
+        Assert.Contains("wall", v.WriterOps);
+        Assert.Contains("save", v.EditorOps);
+        Assert.Contains("editor.open", v.Objects);
+    }
+
+    [Fact]
+    public void WriteWithOptionsThenReadTyped()
+    {
+        var file = Tmp("typed.ifc");
+        ElementResult south;
+        using (var w = Writer.Create(file, new WriterOptions { Project = "Typed", Seed = 7 }, units: "mm"))
+        {
+            w.Storey("Level 1");
+            south = w.Wall([0, 0], [6000, 0], 200, 3000, new WallOptions
+            {
+                Name = "South",
+                External = true,
+                LoadBearing = true,
+                Openings =
+                [
+                    new() { Offset = 1000, Width = 900, Height = 2100, Name = "D1" },
+                    new() { Offset = 3000, Width = 1500, Height = 1200, Sill = 900 },
+                    new() { Offset = 5000, Width = 400, Height = 400, Sill = 2000, Kind = "opening" },
+                ],
+                Psets = new() { ["Pset_WallCommon"] = new() { ["FireRating"] = "REI60" } },
+            });
+            Assert.Equal(22, south.Guid!.Length);
+            Assert.Equal(3, south.Openings.Count);
+            Assert.NotNull(south.Openings[0].Fill);
+            Assert.Null(south.Openings[2].Fill);
+            var slab = w.Slab(200, new SlabOptions { Name = "Floor", Rect = [0, 0, 6000, 4000], Holes = [[[100, 100], [600, 100], [600, 600], [100, 600]]] });
+            var roof = w.Slab(150, new SlabOptions { Class = "IfcRoof", Rect = [0, 0, 6000, 4000], Elevation = 3150 });
+            w.Space(3000, new SpaceOptions { Name = "101", LongName = "Living", Rect = [0, 0, 6000, 4000] });
+            w.Column([5800, 3800], 3000, new ColumnOptions { Diameter = 300 });
+            w.Beam([0, 4000, 3000], [6000, 4000, 3000], 200, 400, new BeamOptions { Justify = "top", Name = "B1" });
+            w.Box("IfcFurniture", [1000, 2000, 0], [3000, 3000, 800], new ElementFields { Name = "Sofa", Color = "#884422" });
+            w.Element("IfcNoSuchClass", new ElementFields { Name = "Odd", Extrusions = [new { profile = new { type = "rectangle", x = 100, y = 100 }, depth = 100 }] });
+            var s = w.Finish();
+            Assert.Same(s, w.Summary);
+            Assert.Equal(1, s.Storeys);
+            Assert.Equal(3, s.Openings);
+            Assert.Equal(9, s.Elements);   // wall, door, window, slab, roof, column, beam, sofa, proxy
+            Assert.Equal(1, s.Spaces);
+            Assert.Contains(s.Warnings, x => x.Contains("IfcNoSuchClass"));
+        }
+
+        using var m = Model.Open(file);
+        var info = m.Info();
+        Assert.Equal("IFC4", info.Schema);
+        Assert.True(info.Entities > 0);
+        Assert.Equal(1, info.Types["IFCROOF"]);
+        Assert.Equal(info.Entities, info.Types.Values.Sum());
+
+        var wall = m.Elements(["IfcWall"], select: ["id", "guid", "type", "name", "storey", "props", "Pset_WallCommon.FireRating"]).Single();
+        Assert.Equal(south.Id, wall.Id);
+        Assert.Equal(south.Guid, wall.Guid);
+        Assert.Equal("IFCWALL", wall.Type);
+        Assert.Equal("South", wall.Name);
+        Assert.Equal("Level 1", wall.Storey);
+        Assert.True(wall.Property("Pset_WallCommon", "IsExternal")!.Value.GetBoolean());
+        Assert.True(wall.Props["Pset_WallCommon"]["LoadBearing"].GetBoolean());
+        Assert.Equal("REI60", wall.Value("Pset_WallCommon.FireRating")!.Value.GetString());
+        Assert.Null(wall.Property("Pset_WallCommon", "Missing"));
+        Assert.Null(wall.Value("not selected"));
+        Assert.Null(wall.Container);                      // not selected
+        Assert.Equal("D1", m.Elements(["IfcDoor"], select: ["name"]).Single().Name);
+
+        var entity = m.GetEntity(south.Id)!;
+        Assert.Equal("IFCWALL", entity.Type);
+        Assert.Equal(south.Guid, entity.Args[0].GetString());
+        Assert.Null(m.GetEntity(99999999));
+        Assert.All(m.Entities("IfcBuildingStorey"), e => Assert.Equal("IFCBUILDINGSTOREY", e.Type));
+
+        var g = m.Group(["type"], types: ["IfcWall", "IfcSlab", "IfcRoof"], sum: ["Qto_WallBaseQuantities.Length"]);
+        Assert.Equal(["type"], g.By);
+        var walls = g.Rows.Single(r => r.Keys[0] == "IFCWALL");
+        Assert.Equal(1, walls.Count);
+        Assert.Equal(6000, walls.Sums[0], 6);
+    }
+
+    [Fact]
+    public void EditorRepliesAreTyped()
+    {
+        string src = Tmp("edit_src.ifc"), output = Tmp("edit_out.ifc");
+        if (File.Exists(output)) File.Delete(output);
+        var created = Ifc.Create(src, new object[] {
+            new { op = "storey", name = "L1" },
+            new { op = "wall", name = "W1", start = new[] { 0, 0 }, end = new[] { 5, 0 }, thickness = 0.2, height = 3, openings = new[] { new { offset = 1, width = 0.9, height = 2.1 } } },
+            new { op = "slab", name = "S1", rect = new[] { 0, 0, 5, 4 }, thickness = 0.2 } }, new { overwrite = true });
+        Assert.Equal(src, created.Path);
+        Assert.Equal(3, created.Summary.Elements);        // wall, door, slab
+        long wall = created.Results[1].GetProperty("id").GetInt64(), slab = created.Results[2].GetProperty("id").GetInt64();
+
+        using (var e = Editor.Open(src))
+        {
+            var a = e.SetAttribute(slab, "Name", "Floor");
+            Assert.Equal(slab, a.Id);
+            Assert.True(a.Set.ContainsKey("Name"));
+            var p = e.SetProperty(slab, "Pset_SlabCommon", "IsExternal", true);
+            Assert.Equal(slab, p.Element);
+            Assert.True(p.SetId > 0);
+            var q = e.SetQuantity(slab, "Qto_Custom", "Things", 7, "count");
+            Assert.True(q.Created);
+            Assert.True(q.SetId > 0);
+            var d = e.Delete(wall);
+            Assert.Equal(3, d.Deleted.Count);      // wall, opening, door
+            Assert.Contains(wall, d.Deleted);
+            Assert.Null(e.GetEntity(wall));
+            Assert.Equal("IFCSLAB", e.GetEntity(slab)!.Type);
+            var added = e.Wall([0, 4], [5, 4], 0.2, 3, new WallOptions { Storey = "L1", Name = "W2" });
+            var st = e.Status();
+            Assert.Equal(src, st.Path);
+            Assert.Equal("IFC4", st.Schema);
+            Assert.True(st.Added > 0 && st.Changed > 0 && st.Deleted > 0);
+            Assert.True(st.NextId > added.Id);
+            var saved = e.Save(output);
+            Assert.Equal(output, saved.Path);
+            Assert.True(saved.Bytes > 0);
+            Assert.Equal(new FileInfo(output).Length, saved.Bytes);
+        }
+
+        var one = Ifc.Edit(output, new object[] { new { op = "set_attribute", id = slab, attribute = "Description", value = "x" } });
+        Assert.Equal(1, one.Saved.Changed);
+        Assert.Single(one.Results);
+        using var m = Model.Open(output);
+        Assert.Equal("Floor", m.Elements(["IfcSlab"], select: ["name"]).Single().Name);
+    }
+
+    [Fact]
+    public void RepliesStillConvertToJson()
+    {
+        using var m = Model.Open(Fixture.Path);
+        JsonElement raw = m.Info();                       // implicit conversion
+        Assert.Equal(m.Info().Schema, raw.GetProperty("schema").GetString());
+        Assert.Equal(m.Info()["entities"].GetInt64(), m.Info().Entities);
+        foreach (JsonElement rec in m.Elements(limit: 1)) Assert.Equal(JsonValueKind.Object, rec.ValueKind);
+        Assert.StartsWith("{", m.Info().ToString());
+    }
+
+    [Fact]
+    public void ExtraFieldsPassThrough()
+    {
+        var file = Tmp("extra.ifc");
+        using (var w = Writer.Create(file, units: "mm"))
+        {
+            w.Storey("L1");
+            // a field without a property: sent by its JSON name
+            w.Wall([0, 0], [3000, 0], 200, 3000, new WallOptions { Name = "X", Extra = new() { ["object_type"] = "Partition" } });
+        }
+        using var m = Model.Open(file);
+        Assert.Equal(1, m.Count(["IfcWall"], ["name=X"]));
+        var id = m.Elements(["IfcWall"], select: ["id"]).Single().Id!.Value;
+        Assert.Equal("Partition", m.GetEntity(id)!.Args[4].GetString());
+    }
+}

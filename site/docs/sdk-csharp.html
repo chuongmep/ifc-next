@@ -54,22 +54,21 @@ using Ifcnext;
 
 using var m = Model.Open(args[0]);                 // disposed (closed) at the end
 
-var info = m.Info();                               // System.Text.Json.JsonElement
-Console.WriteLine($"schema {info.GetProperty("schema").GetString()}, {info.GetProperty("entities").GetInt32()} entities");
+var info = m.Info();                               // ModelInfo: Schema, Entities, Types, ... (.Json for the raw reply)
+Console.WriteLine($"schema {info.Schema}, {info.Entities} entities");
 
-Console.WriteLine($"walls: {m.Count(types: new[] { "IfcWall" })}");   // answered from the index
+Console.WriteLine($"walls: {m.Count(types: ["IfcWall"])}");   // answered from the index
 
-// elements: a lazy sequence of JSON records
-foreach (var rec in m.Elements(types: new[] { "IfcWall", "IfcSlab" }, select: new[] { "id", "name", "storey" }))
-    Console.WriteLine($"{rec.GetProperty("id").GetInt64()} {rec.GetProperty("name").GetString()} {rec.GetProperty("storey").GetString()}");
+// elements: a lazy sequence of ElementRecord (Id, Guid, Type, Name, Storey, Props, ...)
+foreach (var rec in m.Elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"]))
+    Console.WriteLine($"{rec.Id} {rec.Name} {rec.Storey}");
 
-// any operation by name: group by storey and count
-var groups = m.Call("group", new { types = new[] { "IfcWall", "IfcSlab" }, by = new[] { "storey" } });
-foreach (var row in groups.GetProperty("rows").EnumerateArray())
-    Console.WriteLine($"{row.GetProperty("keys")[0].GetString()}: {row.GetProperty("count").GetInt32()} elements");
+// group by storey and count
+foreach (var row in m.Group(by: ["storey"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{row.Keys[0]}: {row.Count} elements");
 
 // errors are IfcException with a machine-readable code
-try { m.Elements(where: new[] { "bad filter" }); }
+try { m.Elements(where: ["bad filter"]); }
 catch (IfcException e) { Console.WriteLine($"error: {e.Code}"); }</code></pre>
 
 <h3>Run it</h3>
