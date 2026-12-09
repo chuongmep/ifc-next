@@ -20,6 +20,7 @@ use crate::{bail, FxMap, Model, Result, Value};
 use rayon::prelude::*;
 use std::sync::{Arc, RwLock};
 
+/// RGBA colour, components in 0..1.
 pub type Rgba = [f32; 4];
 
 /// Conversion options.
@@ -52,17 +53,22 @@ impl Default for Settings {
 /// A piece of a shape with a single colour.
 #[derive(Clone, Debug, Default)]
 pub struct Part {
+    /// Triangles of this part, in object coordinates (model units).
     pub mesh: Mesh,
+    /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
 }
 
 /// Tessellated product.
 #[derive(Clone, Debug)]
 pub struct Shape {
+    /// STEP id (`#id`) of the product.
     pub id: u64,
+    /// GlobalId of the product (empty when it has none).
     pub guid: String,
     /// Upper-case entity type, e.g. `IFCWALL`.
     pub ty: String,
+    /// Name attribute of the product (empty when unset).
     pub name: String,
     /// Object placement (model units).
     pub placement: Tf,
@@ -73,6 +79,7 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Total number of triangles over all parts.
     pub fn triangle_count(&self) -> usize {
         self.parts.iter().map(|p| p.mesh.tri.len()).sum()
     }
@@ -130,8 +137,11 @@ fn si_prefix(p: Option<&str>) -> f64 {
     }
 }
 
+/// Geometry kernel over a model: units, placements, styles and openings are read once in [`Kernel::new`], shapes are built on demand.
 pub struct Kernel<'m> {
+    /// The model being converted.
     pub model: &'m Model,
+    /// Conversion options.
     pub settings: Settings,
     /// Metres per model length unit.
     pub length_unit: f64,
@@ -180,6 +190,7 @@ impl<'a> ArgsExt<'a> for [Value<'a>] {
 }
 
 impl<'m> Kernel<'m> {
+    /// Prepare a kernel: reads units, object placements, styles and opening relationships.
     pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
         let mut k = Kernel {
             model,

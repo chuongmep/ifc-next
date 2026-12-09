@@ -55,12 +55,12 @@ fun main(args: Array&lt;String&gt;) {
     IfcModel.open(args[0]).use { m -&gt;                    // closed at the end
         println("walls: ${m.count(types = listOf("IfcWall"))}")
 
-        // a lazy Sequence of JSON records (decode with kotlinx.serialization, Moshi, ...)
+        // a lazy Sequence of typed records (it.id, it.name, it.storey; printed as JSON)
         m.elements(types = listOf("IfcWall", "IfcSlab"), select = listOf("id", "name", "storey"))
             .forEach(::println)
 
-        // any operation by JSON request
-        println(m.call("""{"op":"group","types":["IfcWall","IfcSlab"],"by":["storey"]}"""))
+        // group by storey: rows of keys, count, sums; any other operation by JSON request with m.call(...)
+        println(m.group(by = listOf("storey"), types = listOf("IfcWall", "IfcSlab")))
 
         // errors are IfcException with a machine-readable code
         try {

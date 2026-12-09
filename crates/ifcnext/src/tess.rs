@@ -4,6 +4,7 @@
 use crate::math::{v3, V3};
 use crate::mesh::Mesh;
 
+/// 2D point `[x, y]`.
 pub type P2 = [f64; 2];
 
 /// Twice the signed area (positive = counter-clockwise).

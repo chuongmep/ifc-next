@@ -16,6 +16,11 @@ Ifcnext.open(file) do |m|
   check wall["type"] == "IFCWALL" && wall["args"][2] == "Wall 'A'", "get #{wall}"
   ids = m.elements(types: %w[IfcWall IfcSlab], select: %w[id name]).map { |r| r["id"] }.sort
   check ids == [100, 300], "elements #{ids}"
+  ent = m.get_entity(100)
+  check ent && ent["type"] == "IFCWALL" && ent["id"] == 100, "get_entity #{ent}"
+  check m.get_entity(99_999_999).nil?, "get_entity missing"
+  g = m.group(by: ["storey"], types: %w[IfcWall IfcSlab])
+  check g["by"] == ["storey"] && g["rows"].size == 1 && g["rows"][0]["count"] == 2, "group #{g}"
   begin
     m.elements(where: ["bad"])
     check false, "bad filter accepted"
@@ -80,6 +85,8 @@ Ifcnext::Editor.open(src) do |e|
   check del["deleted"].size == 3, "delete #{del}"
   e.wall([0, 4], [5, 4], thickness: 0.2, height: 3, storey: "L1", name: "W2")
   check e.get(wall_id) == [nil], "deleted get"
+  check e.get_entity(wall_id).nil?, "deleted get_entity"
+  check e.get_entity(slab_id)&.fetch("type") == "IFCSLAB", "editor get_entity"
   e.save(dst)
   begin
     e.save(dst)

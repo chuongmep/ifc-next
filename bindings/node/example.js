@@ -15,8 +15,8 @@ try {
     console.log(rec.id, rec.name, rec.storey);
   }
 
-  // any operation by name: group by storey and count
-  for (const row of m.call("group", { types: ["IfcWall", "IfcSlab"], by: ["storey"] }).rows) {
+  // group by storey and count, like SQL GROUP BY
+  for (const row of m.group({ types: ["IfcWall", "IfcSlab"], by: ["storey"] }).rows) {
     console.log(`${row.keys[0]}: ${row.count} elements`);
   }
 

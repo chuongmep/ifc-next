@@ -8,20 +8,21 @@ do {
     defer { m.close() }
 
     let info = try m.info()
-    print("schema \(info["schema"] ?? ""), \(info["entities"] ?? 0) entities")
+    print("schema \(info.schema ?? ""), \(info.entities) entities")
 
     print("walls: \(try m.count(types: ["IfcWall"]))")   // answered from the index
 
-    // elements: a lazy sequence; each item is a Result, so a mid-stream error surfaces per record
+    // elements: a lazy sequence of typed records; each item is a Result, so a mid-stream error surfaces per record
     for item in try m.elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"]) {
-        let r = try item.get() as? [String: Any] ?? [:]
-        print("\(r["id"] ?? "") \(r["name"] ?? "") \(r["storey"] ?? "")")
+        let r = try item.get()
+        print("\(r.id ?? 0) \(r.name ?? "") \(r.storey ?? "")")
     }
 
-    // any operation by name: group by storey and count
-    let g = try m.call("group", ["types": ["IfcWall", "IfcSlab"], "by": ["storey"]]) as? [String: Any]
-    for row in g?["rows"] as? [[String: Any]] ?? [] {
-        print("\((row["keys"] as? [Any])?.first ?? ""): \(row["count"] ?? 0) elements")
+    // group by storey and count
+    let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
+    for row in g.rows {
+        let key: String? = row.keys.first ?? nil
+        print("\(key ?? ""): \(row.count) elements")
     }
 
     // errors are IfcError with a machine-readable code

@@ -62,16 +62,17 @@ import java.util.List;
 public class Example {
     public static void main(String[] args) {
         try (Ifcnext.Model m = Ifcnext.open(args[0])) {         // closed at the end
-            // typed helpers; results are JSON text for Jackson / Gson / org.json
+            // typed helpers; every reply also keeps its JSON text (json(), toString())
             System.out.println("walls: " + m.count(List.of("IfcWall"), null));
 
-            // a lazy stream of JSON records (closing it frees the native stream early)
+            // a lazy stream of typed records: rec.id(), rec.name(), rec.storey(); printed as JSON
+            // (closing it frees the native stream early)
             try (var recs = m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name", "storey"))) {
-                for (String rec : recs) System.out.println(rec);
+                for (Ifcnext.ElementRecord rec : recs) System.out.println(rec);
             }
 
-            // any operation by JSON request
-            System.out.println(m.call("{\"op\":\"group\",\"types\":[\"IfcWall\",\"IfcSlab\"],\"by\":[\"storey\"]}"));
+            // group by storey: rows() of keys(), count(), sums(); any other operation by JSON request with m.call(...)
+            System.out.println(m.group(List.of("storey"), List.of("IfcWall", "IfcSlab")));
 
             // errors are IfcException with a machine-readable code
             try {

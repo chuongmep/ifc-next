@@ -2,14 +2,14 @@
 //
 //   IfcModel.open("model.ifc").use { m ->
 //       println(m.count(types = listOf("IfcWall")))
-//       m.elements(types = listOf("IfcWall")).forEach(::println)   // Sequence<String> of JSON
+//       m.elements(types = listOf("IfcWall")).forEach { println("${it.id} ${it.name}") }  // Sequence<ElementRecord>
 //   }
 //
 //   val summary = writer("flat.ifc", units = "mm") {                     // IfcWriter, closed at the end
 //       storey("Level 1")
-//       wall(listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000, fields = mapOf("external" to true))
+//       wall(listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000, options = WallOptions(external = true))
 //       slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
-//   }                                       // or IfcWriter.create(path, listOf(mapOf("op" to "storey", ...)))
+//   }                                       // summary.elements, ...; or IfcWriter.create(path, listOf(mapOf("op" to "storey", ...)))
 //
 //   editor("flat.ifc") {                                                  // IfcEditor, closed at the end
 //       setProperty(slabId, "Pset_SlabCommon", "IsExternal", true)
@@ -17,64 +17,609 @@
 //       save("flat-edited.ifc")                 // no path: in place; or IfcEditor.edit(path, ops)
 //   }
 //
-// Needs JDK 22+ at runtime and --enable-native-access=ALL-UNNAMED. JSON stays text;
-// decode with kotlinx.serialization / Moshi / Jackson as you prefer.
+// Needs JDK 22+ at runtime and --enable-native-access=ALL-UNNAMED. Replies are typed (the Java
+// reply classes, with Kotlin properties below); each keeps its JSON text: json() / toString(),
+// and reply["field"] for any field.
 package dev.ifcnext.kotlin
 
 import dev.ifcnext.Ifcnext
 
+/** An operation failed; [IfcException.code] is the ABI error code (bad_request, io, ifc, ...). */
 typealias IfcException = Ifcnext.IfcException
 
+/** A typed reply; the JSON stays available: `json()`, `toString()`, `reply["field"]`, `asMap()`. */
+typealias JsonView = Ifcnext.JsonView
+
+/** Reply of [IfcModel.info]. */
+typealias ModelInfo = Ifcnext.ModelInfo
+
+/** A raw STEP entity: id, type and attribute values (references are strings like "#12"). */
+typealias EntityRecord = Ifcnext.EntityRecord
+
+/** One element from [IfcModel.elements]. Fields that were not selected (or have no value) are null. */
+typealias ElementRecord = Ifcnext.ElementRecord
+
+/** Reply of [IfcModel.group]. */
+typealias GroupResult = Ifcnext.GroupResult
+
+/** One group of [GroupResult]. */
+typealias GroupRow = Ifcnext.GroupRow
+
+/** An element (door, window, ...) that was written: its id and GlobalId. */
+typealias ElementRef = Ifcnext.ElementRef
+
+/** An opening that was written: its id and its door or window ([fill]). */
+typealias OpeningRef = Ifcnext.OpeningRef
+
+/** Reply of the element operations (element, wall, slab, space, column, beam, box). */
+typealias ElementResult = Ifcnext.ElementResult
+
+/** Counts of what a writer wrote, and its warnings. */
+typealias WriteSummary = Ifcnext.WriteSummary
+
+/** Reply of [IfcWriter.create]. */
+typealias CreateResult = Ifcnext.CreateResult
+
+/** Reply of [IfcEditor.setAttribute]. */
+typealias AttributeResult = Ifcnext.AttributeResult
+
+/** Reply of [IfcEditor.setProperty] and [IfcEditor.setQuantity]. */
+typealias PropertySetResult = Ifcnext.PropertySetResult
+
+/** Reply of [IfcEditor.delete]. */
+typealias DeleteResult = Ifcnext.DeleteResult
+
+/** Reply of [IfcEditor.status]. */
+typealias EditorStatus = Ifcnext.EditorStatus
+
+/** Reply of [IfcEditor.save]. */
+typealias SaveResult = Ifcnext.SaveResult
+
+/** Reply of [IfcEditor.edit]. */
+typealias EditResult = Ifcnext.EditResult
+
+/** Reply of [IfcModel.version]. */
+typealias VersionInfo = Ifcnext.VersionInfo
+
+// ------------------------------------------------------------------ typed reply properties
+
+/** "IFC2X3", "IFC4", "IFC4X3", ... */
+val ModelInfo.schema: String? get() = schema()
+/** Number of entities (STEP instances). */
+val ModelInfo.entities: Long get() = entities()
+/** File size in bytes. */
+val ModelInfo.bytes: Long get() = bytes()
+/** Duplicate entity ids found in the file (0 for a valid file). */
+val ModelInfo.duplicates: Long get() = duplicates()
+/** Entity count per IFC type, upper-case (e.g. "IFCWALL"). */
+val ModelInfo.types: Map<String, Long> get() = types()
+
+/** STEP id (`#12` is 12). */
+val EntityRecord.id: Long get() = id()
+/** IFC type, upper-case (e.g. "IFCWALL"). */
+val EntityRecord.type: String? get() = type()
+/** Attribute values in schema order; references are strings like "#12". */
+val EntityRecord.args: List<Any?> get() = args()
+
+/** STEP id, or null when not selected. */
+val ElementRecord.id: Long? get() = id()
+/** IFC GlobalId (22 characters), or null. */
+val ElementRecord.guid: String? get() = guid()
+/** IFC type, upper-case (e.g. "IFCWALL"), or null. */
+val ElementRecord.type: String? get() = type()
+/** The element's Name, or null. */
+val ElementRecord.name: String? get() = name()
+/** The storey the element is on, or null. */
+val ElementRecord.storey: String? get() = storey()
+/** The spatial element that directly contains it (storey, space, ...), or null. */
+val ElementRecord.container: String? get() = container()
+/** Property sets and quantity sets: set name → property name → value (empty when `props` was not selected). */
+val ElementRecord.props: Map<String, Map<String, Any?>> get() = props()
+
+/** The grouping fields. */
+val GroupResult.by: List<String> get() = by()
+/** The summed properties, in the order of [GroupRow.sums] (empty when none). */
+val GroupResult.sum: List<String> get() = sum()
+/** One row per group. */
+val GroupResult.rows: List<GroupRow> get() = rows()
+
+/** The group's values of the [GroupResult.by] fields ("" when an element has none). */
+val GroupRow.keys: List<String?> get() = keys()
+/** Number of elements in the group. */
+val GroupRow.count: Long get() = count()
+/** Sums of the [GroupResult.sum] properties (empty when none). */
+val GroupRow.sums: List<Double> get() = sums()
+
+/** STEP id. */
+val ElementRef.id: Long get() = id()
+/** IFC GlobalId, or null when the reply has none. */
+val ElementRef.guid: String? get() = guid()
+
+/** STEP id of the IfcOpeningElement. */
+val OpeningRef.id: Long get() = id()
+/** The door or window placed in the opening, or null for a bare hole. */
+val OpeningRef.fill: ElementRef? get() = fill()
+
+/** The wall's openings, in request order, each with its door or window in [OpeningRef.fill]. */
+val ElementResult.openings: List<OpeningRef> get() = openings()
+
+/** All entities written. */
+val WriteSummary.entities: Long get() = entities()
+/** Building elements (walls, doors, slabs, ...). */
+val WriteSummary.elements: Long get() = elements()
+/** Spaces. */
+val WriteSummary.spaces: Long get() = spaces()
+/** Storeys. */
+val WriteSummary.storeys: Long get() = storeys()
+/** Element types. */
+val WriteSummary.types: Long get() = types()
+/** Materials. */
+val WriteSummary.materials: Long get() = materials()
+/** Geometry items (meshes, extrusions). */
+val WriteSummary.items: Long get() = items()
+/** Triangles in meshes. */
+val WriteSummary.triangles: Long get() = triangles()
+/** Property and quantity sets. */
+val WriteSummary.psets: Long get() = psets()
+/** Openings. */
+val WriteSummary.openings: Long get() = openings()
+/** Things that were written differently from the request (e.g. an unknown class). */
+val WriteSummary.warnings: List<String> get() = warnings()
+
+/** The file written. */
+val CreateResult.path: String? get() = path()
+/** What was written. */
+val CreateResult.summary: WriteSummary get() = summary()
+/** The reply of each operation, in order. */
+val CreateResult.results: List<Any?> get() = results()
+
+/** The entity changed. */
+val AttributeResult.id: Long get() = id()
+/** Attribute name → its 0-based index in the entity. */
+val AttributeResult.set: Map<String, Long> get() = this.set()
+
+/** The element. */
+val PropertySetResult.element: Long get() = element()
+/** The property set (or element quantity) that holds the value (JSON "pset" or "qto"). */
+val PropertySetResult.setId: Long get() = setId()
+/** True when the set was created by this call. */
+val PropertySetResult.created: Boolean get() = created()
+
+/** Elements deleted, including openings, fillings and parts. */
+val DeleteResult.deleted: List<Long> get() = deleted()
+/** Relationships removed because they became empty. */
+val DeleteResult.relationships: Long get() = relationships()
+/** Property sets removed with the elements. */
+val DeleteResult.propertySets: Long get() = propertySets()
+/** Relationships updated to drop the deleted elements. */
+val DeleteResult.updated: Long get() = updated()
+
+/** The opened file. */
+val EditorStatus.path: String? get() = path()
+/** "IFC2X3", "IFC4", ... */
+val EditorStatus.schema: String? get() = schema()
+/** Entities in the edited model. */
+val EditorStatus.entities: Long get() = entities()
+/** Entities added. */
+val EditorStatus.added: Long get() = added()
+/** Entities changed. */
+val EditorStatus.changed: Long get() = changed()
+/** Entities deleted. */
+val EditorStatus.deleted: Long get() = deleted()
+/** The id the next new entity gets. */
+val EditorStatus.nextId: Long get() = nextId()
+/** Warnings so far. */
+val EditorStatus.warnings: List<String> get() = warnings()
+
+/** The file written (null in [EditResult.saved]: see [EditResult.path]). */
+val SaveResult.path: String? get() = path()
+/** Size of the file written. */
+val SaveResult.bytes: Long get() = bytes()
+/** Entities in the file. */
+val SaveResult.entities: Long get() = entities()
+/** Entities added. */
+val SaveResult.added: Long get() = added()
+/** Entities changed. */
+val SaveResult.changed: Long get() = changed()
+/** Entities deleted. */
+val SaveResult.deleted: Long get() = deleted()
+/** Warnings (empty when the reply has none). */
+val SaveResult.warnings: List<String> get() = warnings()
+
+/** The file written. */
+val EditResult.path: String? get() = path()
+/** The reply of each operation, in order. */
+val EditResult.results: List<Any?> get() = results()
+/** What was saved. */
+val EditResult.saved: SaveResult get() = saved()
+
+/** C ABI version (1). */
+val VersionInfo.abi: Int get() = abi()
+/** Library version, e.g. "0.1.0". */
+val VersionInfo.version: String? get() = version()
+/** Objects that can be opened: open, writer.new, editor.open. */
+val VersionInfo.objects: List<String> get() = objects()
+/** Operations on a model ([IfcModel]). */
+val VersionInfo.modelOps: List<String> get() = modelOps()
+/** Operations on a writer ([IfcWriter]). */
+val VersionInfo.writerOps: List<String> get() = writerOps()
+/** Operations on an editor ([IfcEditor]). */
+val VersionInfo.editorOps: List<String> get() = editorOps()
+/** Stateless operations. */
+val VersionInfo.staticOps: List<String> get() = staticOps()
+
+// ------------------------------------------------------------------ model
+
+/** A read-only IFC model (the Java [Ifcnext.Model]); open it with [IfcModel.open] and close it (`use`). */
 class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable by m {
+    /** The JSON reply of the open request. */
     val description: String get() = m.description
 
-    fun info(): String = m.info()
+    /** Schema, entity count, file size and the number of entities of each IFC type. */
+    fun info(): ModelInfo = m.info()
+
+    /**
+     * Counts elements; answered from the index when there are no filters.
+     * @param types IFC classes, e.g. `listOf("IfcWall", "IfcDoor")` (case-insensitive, subtypes not included).
+     * @param where filters, all must match: `"Pset_WallCommon.IsExternal=true"`,
+     *   `"Qto_WallBaseQuantities.NetVolume>2.5"`, `"storey=Level 1"`, `"Pset_DoorCommon.FireRating?"` (exists).
+     */
     fun count(types: List<String>? = null, where: List<String>? = null): Long = m.count(types, where)
+
+    /** Raw entity records by STEP id (`#12` is 12) as a JSON array; a missing id gives a JSON null. See [getEntity]. */
     fun get(vararg ids: Long): String = m.get(*ids)
 
-    /** Lazy records; the native stream is closed when the sequence is exhausted. */
+    /** One entity by STEP id (`#12` is 12), or null when there is none. */
+    fun getEntity(id: Long): EntityRecord? = m.getEntity(id)
+
+    /**
+     * Elements (products with a GlobalId) as a lazy sequence; the native stream is closed when it is exhausted.
+     * Errors in the request are thrown here, eagerly.
+     * @param types IFC classes, e.g. `listOf("IfcWall")`; all elements when null.
+     * @param where filters, as for [count].
+     * @param select fields to return: id, guid, type, name, storey, container, props, or one property as
+     *   `"Pset.Name"` (read it with [ElementRecord.value]).
+     * @param limit stop after this many records.
+     */
     fun elements(
         types: List<String>? = null,
         where: List<String>? = null,
         select: List<String>? = null,
         limit: Int? = null,
-    ): Sequence<String> {
+    ): Sequence<ElementRecord> {
         val r = if (limit == null) m.elements(types, where, select) else m.elements(types, where, select, limit)
-        return (r as Iterable<String>).asSequence()
+        return (r as Iterable<ElementRecord>).asSequence()
     }
 
-    /** Generic escape hatch: any operation by JSON request. */
+    /**
+     * Every entity of one IFC type (or all), as a lazy sequence of raw records.
+     * @param type an IFC type such as "IfcCartesianPoint"; every entity when null.
+     */
+    fun entities(type: String? = null): Sequence<EntityRecord> = (m.entities(type) as Iterable<EntityRecord>).asSequence()
+
+    /**
+     * Counts (and sums) elements grouped by fields, like SQL `GROUP BY`.
+     * @param by grouping fields: storey, type, name, or a property "Pset.Name".
+     * @param types IFC classes to include.
+     * @param where filters, as for [count].
+     * @param sum numeric properties to add up per group, e.g. "Qto_WallBaseQuantities.NetVolume".
+     */
+    fun group(
+        by: List<String>,
+        types: List<String>? = null,
+        where: List<String>? = null,
+        sum: List<String>? = null,
+    ): GroupResult = m.group(by, types, where, sum)
+
+    /** Generic escape hatch: any operation by JSON request; returns the JSON reply text. */
     fun call(request: String): String = m.call(request)
+
+    /** Any streaming operation by JSON request; a lazy sequence of JSON records (text). */
     fun stream(request: String): Sequence<String> = (m.stream(request) as Iterable<String>).asSequence()
 
     companion object {
+        /** Opens an IFC file (STEP, .ifc); throws [IfcException] when it cannot be read. */
         fun open(path: String) = IfcModel(Ifcnext.open(path))
-        fun version(): String = Ifcnext.version()
+
+        /** The ABI and library versions and every operation. */
+        fun version(): VersionInfo = Ifcnext.version()
     }
 }
+
+// ------------------------------------------------------------------ typed request options
 
 private fun List<Number>.doubles(): DoubleArray = DoubleArray(size) { this[it].toDouble() }
 private fun List<Number>?.doublesOrNull(): DoubleArray? = this?.doubles()
 
+private fun MutableMap<String, Any?>.opt(key: String, value: Any?) {
+    if (value != null) put(key, plain(value))
+}
+
+/** Options (and lists of them) as plain maps, for the Java JSON encoder. */
+private fun plain(value: Any?): Any? = when (value) {
+    is RequestFields -> value.toMap()
+    is List<*> -> value.map { plain(it) }
+    else -> value
+}
+
+/**
+ * Base of the typed request options. Properties are sent in snake_case and null ones are left
+ * out; [extra] adds any other request field by its JSON name (it wins over the properties).
+ */
+abstract class RequestFields {
+    /** More request fields by JSON name (for options without a property here). */
+    val extra: MutableMap<String, Any?> = linkedMapOf()
+
+    /** The request fields as a map: the properties in snake_case (null ones left out), then [extra]. */
+    fun toMap(): Map<String, Any?> {
+        val m = linkedMapOf<String, Any?>()
+        putFields(m)
+        for ((k, v) in extra) m[k] = plain(v)
+        return m
+    }
+
+    /** Adds this object's non-null properties to [m]. */
+    protected abstract fun putFields(m: MutableMap<String, Any?>)
+}
+
+/** Options of [IfcWriter] and [IfcWriter.create]. */
+class WriterOptions(
+    /** IfcProject name. */
+    var project: String? = null,
+    /** IfcSite name. */
+    var site: String? = null,
+    /** IfcBuilding name. */
+    var building: String? = null,
+    /** Author in the file header and owner history. */
+    var author: String? = null,
+    /** Organization in the file header and owner history. */
+    var organization: String? = null,
+    /** Application name in the owner history. */
+    var application: String? = null,
+    /** Application version. */
+    var applicationVersion: String? = null,
+    /** File timestamp (Unix seconds); now when null. */
+    var timestamp: Long? = null,
+    /** Seed for reproducible GlobalIds. */
+    var seed: Long? = null,
+    /** Stable key that gives the project the same GlobalId on every export. */
+    var projectKey: String? = null,
+) : RequestFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        m.opt("project", project)
+        m.opt("site", site)
+        m.opt("building", building)
+        m.opt("author", author)
+        m.opt("organization", organization)
+        m.opt("application", application)
+        m.opt("application_version", applicationVersion)
+        m.opt("timestamp", timestamp)
+        m.opt("seed", seed)
+        m.opt("project_key", projectKey)
+    }
+}
+
+/**
+ * Fields every element accepts ([IfcBuilding.element], [IfcBuilding.box] and, through the
+ * subclasses, the other building operations). Subclasses take their own fields as constructor
+ * arguments; set these with `apply`, e.g. `WallOptions(external = true).apply { name = "W1" }`.
+ */
+open class ElementFields(
+    /** Name (for a space: its number). */
+    var name: String? = null,
+    /** Description. */
+    var description: String? = null,
+    /** ObjectType. */
+    var objectType: String? = null,
+    /** Tag (e.g. a host id or mark). */
+    var tag: String? = null,
+    /** PredefinedType, e.g. "FLOOR", "SOLIDWALL". */
+    var predefinedType: String? = null,
+    /** LongName (spaces: the room name). */
+    var longName: String? = null,
+    /** GlobalId to use (22-char IFC form or a UUID). */
+    var guid: String? = null,
+    /** Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export. */
+    var key: String? = null,
+    /** Storey name (String) or id (Long); the last storey added when null. */
+    var storey: Any? = null,
+    /** Material name (String) or id (Long). */
+    var material: Any? = null,
+    /** Element type name (String) or id (Long, from [IfcBuilding.type]). */
+    var type: Any? = null,
+    /** Colour: "#RRGGBB" or "#RRGGBBAA". */
+    var color: Any? = null,
+    /** Placement: `mapOf("origin" to listOf(x, y, z), "x_axis" to ..., "z_axis" to ...)` or a 16-number matrix. */
+    var placement: Any? = null,
+    /** Geometry items from [IfcBuilding.mesh] / [IfcBuilding.extrusion]. */
+    var items: List<Long>? = null,
+    /** Inline extrusions: maps of profile, depth, position?, direction?, color?. */
+    var extrusions: List<Map<String, Any?>>? = null,
+    /** OverallHeight (doors, windows). */
+    var overallHeight: Number? = null,
+    /** OverallWidth (doors, windows). */
+    var overallWidth: Number? = null,
+    /** Property sets: set name → property name → value, e.g. `mapOf("Pset_WallCommon" to mapOf("FireRating" to "REI60"))`. */
+    var psets: Map<String, Map<String, Any?>>? = null,
+    /** Quantity sets: set name → quantity name → value (type from the name, or `mapOf("type" to "volume", "value" to 2.4)`). */
+    var quantities: Map<String, Map<String, Any?>>? = null,
+) : RequestFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        m.opt("name", name)
+        m.opt("description", description)
+        m.opt("object_type", objectType)
+        m.opt("tag", tag)
+        m.opt("predefined_type", predefinedType)
+        m.opt("long_name", longName)
+        m.opt("guid", guid)
+        m.opt("key", key)
+        m.opt("storey", storey)
+        m.opt("material", material)
+        m.opt("type", type)
+        m.opt("color", color)
+        m.opt("placement", placement)
+        m.opt("items", items)
+        m.opt("extrusions", extrusions)
+        m.opt("overall_height", overallHeight)
+        m.opt("overall_width", overallWidth)
+        m.opt("psets", psets)
+        m.opt("quantities", quantities)
+    }
+}
+
+/** A door, window or bare opening in a wall ([WallOptions.openings]). */
+class WallOpening(
+    /** Distance along the wall from its start to the near edge of the opening. */
+    var offset: Number,
+    /** Opening width. */
+    var width: Number,
+    /** Opening height. */
+    var height: Number,
+    /** Sill height above the wall base: 0 (default) makes a door, more makes a window. */
+    var sill: Number? = null,
+    /** "door", "window" or "opening" (a bare hole); overrides the choice from [sill]. */
+    var kind: String? = null,
+    /** Name of the opening's door or window. */
+    var name: String? = null,
+    /** `false` for a bare hole, or element fields ([ElementFields] or a map) for the door / window. */
+    var fill: Any? = null,
+) : RequestFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        m.opt("offset", offset)
+        m.opt("width", width)
+        m.opt("height", height)
+        m.opt("sill", sill)
+        m.opt("kind", kind)
+        m.opt("name", name)
+        m.opt("fill", fill)
+    }
+}
+
+/** Options of [IfcBuilding.wall]; the common element fields are inherited from [ElementFields]. */
+class WallOptions(
+    /** Base height above the storey. */
+    var base: Number? = null,
+    /** Pset_WallCommon.IsExternal. */
+    var external: Boolean? = null,
+    /** Pset_WallCommon.LoadBearing. */
+    var loadBearing: Boolean? = null,
+    /** Extend the wall beyond its start point (e.g. half a thickness to close a corner). */
+    var extendStart: Number? = null,
+    /** Extend the wall beyond its end point. */
+    var extendEnd: Number? = null,
+    /** Doors and windows: `listOf(WallOpening(offset = 1000, width = 900, height = 2100))`. */
+    var openings: List<WallOpening>? = null,
+) : ElementFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        super.putFields(m)
+        m.opt("base", base)
+        m.opt("external", external)
+        m.opt("load_bearing", loadBearing)
+        m.opt("extend_start", extendStart)
+        m.opt("extend_end", extendEnd)
+        m.opt("openings", openings)
+    }
+}
+
+/** Options of [IfcBuilding.slab]; the common element fields are inherited from [ElementFields]. */
+class SlabOptions(
+    /** Rectangle [x0, y0, x1, y1]. */
+    var rect: List<Number>? = null,
+    /** Outline [[x, y], ...] (instead of [rect]). */
+    var outline: List<List<Number>>? = null,
+    /** Height of the top face above the storey (default 0). */
+    var elevation: Number? = null,
+    /** Holes, each an outline [[x, y], ...]. */
+    var holes: List<List<List<Number>>>? = null,
+    /** IFC class: "IfcSlab" (default), "IfcRoof", "IfcCovering", ... (JSON "class"). */
+    var ifcClass: String? = null,
+) : ElementFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        super.putFields(m)
+        m.opt("rect", rect)
+        m.opt("outline", outline)
+        m.opt("elevation", elevation)
+        m.opt("holes", holes)
+        m.opt("class", ifcClass)
+    }
+}
+
+/** Options of [IfcBuilding.space]: [ElementFields.name] is the room number, [ElementFields.longName] the room name. */
+class SpaceOptions(
+    /** Rectangle [x0, y0, x1, y1]. */
+    var rect: List<Number>? = null,
+    /** Outline [[x, y], ...] (instead of [rect]). */
+    var outline: List<List<Number>>? = null,
+    /** Base height above the storey. */
+    var base: Number? = null,
+) : ElementFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        super.putFields(m)
+        m.opt("rect", rect)
+        m.opt("outline", outline)
+        m.opt("base", base)
+    }
+}
+
+/** Options of [IfcBuilding.column]: [width] and [depth], or [diameter]. */
+class ColumnOptions(
+    /** Section width (rectangular column). */
+    var width: Number? = null,
+    /** Section depth (rectangular column). */
+    var depth: Number? = null,
+    /** Diameter (round column). */
+    var diameter: Number? = null,
+    /** Rotation in degrees. */
+    var rotation: Number? = null,
+    /** Base height above the storey. */
+    var base: Number? = null,
+) : ElementFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        super.putFields(m)
+        m.opt("width", width)
+        m.opt("depth", depth)
+        m.opt("diameter", diameter)
+        m.opt("rotation", rotation)
+        m.opt("base", base)
+    }
+}
+
+/** Options of [IfcBuilding.beam]. */
+class BeamOptions(
+    /** Where the axis runs in the section: "center" (default), "top" or "bottom". */
+    var justify: String? = null,
+) : ElementFields() {
+    override fun putFields(m: MutableMap<String, Any?>) {
+        super.putFields(m)
+        m.opt("justify", justify)
+    }
+}
+
+// ------------------------------------------------------------------ building
+
 /**
  * The building operations shared by [IfcWriter] and [IfcEditor] (the Java [Ifcnext.Building]).
- * Lengths are in the file's units; `fields` are extra request fields (name, material, type,
- * color, psets, storey, ...; see docs/ABI.md "Writer"), null values dropped. Element-like
- * operations return the JSON reply.
+ * Lengths are in the file's units; heights (base, elevation, sill, z of beam/box) are relative to
+ * the storey; an operation goes to the last storey added unless its fields name another. `fields`
+ * are extra request fields (name, material, type, color, psets, storey, ...; see docs/ABI.md
+ * "Writer"), null values dropped; the `options` overloads take the typed [ElementFields] classes.
  */
 abstract class IfcBuilding(protected val b: Ifcnext.Building) : AutoCloseable {
+    /** The JSON reply of the open request. */
     val description: String get() = b.description
 
     /** Any writer operation by name; returns the JSON reply. */
     fun call(op: String, fields: Map<String, Any?> = emptyMap()): String = b.call(op, fields)
 
+    /** A building storey at [elevation]; later operations go to it. Returns its id. */
     fun storey(name: String, elevation: Number = 0, fields: Map<String, Any?> = emptyMap()): Long =
         b.storey(name, elevation.toDouble(), fields)
 
-    /** [color]: listOf(r, g, b[, a]) in 0..1. */
+    /** A material; [color]: listOf(r, g, b[, a]) in 0..1. Returns its id. */
     fun material(name: String, color: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): Long =
         b.material(name, color, fields)
 
+    /** An element type, e.g. `type("IfcWallType", "WT-200")`. Returns its id. */
     fun type(ifcClass: String, name: String? = null, fields: Map<String, Any?> = emptyMap()): Long =
         b.type(ifcClass, name, fields)
 
@@ -86,10 +631,16 @@ abstract class IfcBuilding(protected val b: Ifcnext.Building) : AutoCloseable {
     fun extrusion(profile: Map<String, Any?>, depth: Number, fields: Map<String, Any?> = emptyMap()): Long =
         b.extrusion(profile, depth.toDouble(), fields)
 
-    fun element(ifcClass: String, fields: Map<String, Any?> = emptyMap()): String = b.element(ifcClass, fields)
+    /** Any element in world coordinates (items, extrusions, meshes, placement, openings, ...). */
+    fun element(ifcClass: String, fields: Map<String, Any?> = emptyMap()): ElementResult = b.element(ifcClass, fields)
 
-    fun opening(host: Long, fields: Map<String, Any?> = emptyMap()): String = b.opening(host, fields)
+    /** Any element in world coordinates, with typed fields. */
+    fun element(ifcClass: String, options: ElementFields): ElementResult = element(ifcClass, options.toMap())
 
+    /** Cuts an opening into [host] (geometry as for [element]); field "fill": an element id or request. */
+    fun opening(host: Long, fields: Map<String, Any?> = emptyMap()): OpeningRef = b.opening(host, fields)
+
+    /** A property set ([properties]) or quantity set ([quantities]) on [element]; returns its id. */
     fun pset(
         element: Long,
         name: String,
@@ -97,36 +648,61 @@ abstract class IfcBuilding(protected val b: Ifcnext.Building) : AutoCloseable {
         quantities: Map<String, Any?>? = null,
     ): Long = b.pset(element, name, properties, quantities)
 
-    /** A straight wall; fields "openings" = listOf(mapOf("offset" to .., "width" to .., "height" to .., "sill" to ..)). */
+    /** A straight wall; field "openings" = listOf(mapOf("offset" to .., "width" to .., "height" to .., "sill" to ..)). */
     fun wall(
         start: List<Number>,
         end: List<Number>,
         thickness: Number,
         height: Number,
         fields: Map<String, Any?> = emptyMap(),
-    ): String = b.wall(start.doubles(), end.doubles(), thickness.toDouble(), height.toDouble(), fields)
+    ): ElementResult = b.wall(start.doubles(), end.doubles(), thickness.toDouble(), height.toDouble(), fields)
+
+    /** A straight wall with typed options (openings, external, ...). */
+    fun wall(start: List<Number>, end: List<Number>, thickness: Number, height: Number, options: WallOptions): ElementResult =
+        wall(start, end, thickness, height, options.toMap())
 
     /** A slab from [rect] = [x0, y0, x1, y1] (or field "outline"); field "class" for IfcRoof, ... */
-    fun slab(thickness: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): String =
+    fun slab(thickness: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): ElementResult =
         b.slab(thickness.toDouble(), rect.doublesOrNull(), fields)
 
-    fun space(height: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): String =
+    /** A slab with typed options (rect or outline, elevation, holes, class, ...). */
+    fun slab(thickness: Number, options: SlabOptions): ElementResult = slab(thickness, null, options.toMap())
+
+    /** A space from [rect] = [x0, y0, x1, y1] (or field "outline"). */
+    fun space(height: Number, rect: List<Number>? = null, fields: Map<String, Any?> = emptyMap()): ElementResult =
         b.space(height.toDouble(), rect.doublesOrNull(), fields)
 
-    /** Fields "width"/"depth" (rectangle) or "diameter"; "rotation" in degrees. */
-    fun column(at: List<Number>, height: Number, fields: Map<String, Any?> = emptyMap()): String =
+    /** A space with typed options (rect or outline, base, name = number, longName = room name). */
+    fun space(height: Number, options: SpaceOptions): ElementResult = space(height, null, options.toMap())
+
+    /** A column at [at] = [x, y]; fields "width"/"depth" (rectangle) or "diameter"; "rotation" in degrees. */
+    fun column(at: List<Number>, height: Number, fields: Map<String, Any?> = emptyMap()): ElementResult =
         b.column(at.doubles(), height.toDouble(), fields)
 
+    /** A column with typed options. */
+    fun column(at: List<Number>, height: Number, options: ColumnOptions): ElementResult =
+        column(at, height, options.toMap())
+
+    /** A beam between two [x, y, z] points; field "justify". */
     fun beam(
         start: List<Number>,
         end: List<Number>,
         width: Number,
         height: Number,
         fields: Map<String, Any?> = emptyMap(),
-    ): String = b.beam(start.doubles(), end.doubles(), width.toDouble(), height.toDouble(), fields)
+    ): ElementResult = b.beam(start.doubles(), end.doubles(), width.toDouble(), height.toDouble(), fields)
 
-    fun box(ifcClass: String, min: List<Number>, max: List<Number>, fields: Map<String, Any?> = emptyMap()): String =
+    /** A beam with typed options. */
+    fun beam(start: List<Number>, end: List<Number>, width: Number, height: Number, options: BeamOptions): ElementResult =
+        beam(start, end, width, height, options.toMap())
+
+    /** A box-shaped element (furniture, equipment, ...) from its [min] and [max] corners. */
+    fun box(ifcClass: String, min: List<Number>, max: List<Number>, fields: Map<String, Any?> = emptyMap()): ElementResult =
         b.box(ifcClass, min.doubles(), max.doubles(), fields)
+
+    /** A box-shaped element with typed fields. */
+    fun box(ifcClass: String, min: List<Number>, max: List<Number>, options: ElementFields): ElementResult =
+        box(ifcClass, min, max, options.toMap())
 
     /** Frees the handle (a writer finishes its file first). Idempotent. */
     override fun close() = b.close()
@@ -142,68 +718,93 @@ class IfcWriter(
     units: String = "m",
     options: Map<String, Any?> = emptyMap(),
 ) : IfcBuilding(Ifcnext.Writer(path, schema, units, options)) {
+    /** Creates the file with typed [options] (project, site, author, ...). */
+    constructor(path: String, options: WriterOptions, schema: String = "IFC4", units: String = "m") :
+        this(path, schema, units, options.toMap())
+
+    /** The Java writer. */
     val w: Ifcnext.Writer get() = b as Ifcnext.Writer
 
-    /** Complete the file; the summary JSON (entities, elements, openings, warnings, ...). Cached. */
-    fun finish(): String = w.finish()
+    /** Completes the file; returns what was written. Cached. */
+    fun finish(): WriteSummary = w.finish()
 
     companion object {
         /**
          * Write a whole file in one call: [ops] like mapOf("op" to "wall", ...), [options] the
-         * writer options. Returns {"summary", "results", "path"}; the file appears only if every
-         * operation succeeded, else throws [IfcException] ("bad_request", "ops[i] (op): ...").
+         * writer options. The file appears only if every operation succeeded, else throws
+         * [IfcException] ("bad_request", "ops[i] (op): ...").
          */
-        fun create(path: String, ops: List<Map<String, Any?>>, options: Map<String, Any?> = emptyMap()): String =
+        fun create(path: String, ops: List<Map<String, Any?>>, options: Map<String, Any?> = emptyMap()): CreateResult =
             Ifcnext.create(path, ops, options)
+
+        /** Write a whole file in one call, with typed writer [options]. */
+        fun create(path: String, ops: List<Map<String, Any?>>, options: WriterOptions): CreateResult =
+            Ifcnext.create(path, ops, options.toMap())
     }
 }
 
-/** Write an IFC file: `writer("flat.ifc", units = "mm") { storey("Level 1"); wall(...) }`; returns the summary JSON. */
+/** Write an IFC file: `writer("flat.ifc", units = "mm") { storey("Level 1"); wall(...) }`; returns the summary. */
 fun writer(
     path: String,
     schema: String = "IFC4",
     units: String = "m",
     options: Map<String, Any?> = emptyMap(),
     block: IfcWriter.() -> Unit,
-): String = IfcWriter(path, schema, units, options).use { it.block(); it.finish() }
+): WriteSummary = IfcWriter(path, schema, units, options).use { it.block(); it.finish() }
 
 /**
  * Edits an existing IFC file (the Java [Ifcnext.Editor]): change attributes, properties and
  * quantities, delete elements, add new ones with the building operations (storey-local
  * coordinates, in the file's units). Nothing is written until [save]. Elements are ids (Long) or
- * GlobalIds (String); a null value clears an attribute or removes a property. Replies are JSON.
+ * GlobalIds (String); a null value clears an attribute or removes a property.
  */
 class IfcEditor(path: String) : IfcBuilding(Ifcnext.Editor(path)) {
+    /** The Java editor. */
     val e: Ifcnext.Editor get() = b as Ifcnext.Editor
 
-    fun setAttribute(id: Long, attribute: String, value: Any?): String = e.setAttribute(id, attribute, value)
-    fun setAttributes(id: Long, attributes: Map<String, Any?>): String = e.setAttributes(id, attributes)
+    /** One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index); null clears it. */
+    fun setAttribute(id: Long, attribute: String, value: Any?): AttributeResult = e.setAttribute(id, attribute, value)
 
-    fun setProperty(element: Any, pset: String, name: String, value: Any?): String = e.setProperty(element, pset, name, value)
-    fun setProperties(element: Any, pset: String, properties: Map<String, Any?>): String =
+    /** Several attributes at once. */
+    fun setAttributes(id: Long, attributes: Map<String, Any?>): AttributeResult = e.setAttributes(id, attributes)
+
+    /** One property of [element] in [pset] (the set is created when missing); null removes it. */
+    fun setProperty(element: Any, pset: String, name: String, value: Any?): PropertySetResult =
+        e.setProperty(element, pset, name, value)
+
+    /** Several properties of one set. */
+    fun setProperties(element: Any, pset: String, properties: Map<String, Any?>): PropertySetResult =
         e.setProperties(element, pset, properties)
 
-    /** [kind]: length, area, volume, count, weight, time; null infers it from the name. */
-    fun setQuantity(element: Any, qto: String, name: String, value: Number, kind: String? = null): String =
+    /** One quantity; [kind]: length, area, volume, count, weight, time; null infers it from the name. */
+    fun setQuantity(element: Any, qto: String, name: String, value: Number, kind: String? = null): PropertySetResult =
         e.setQuantity(element, qto, name, value.toDouble(), kind)
-    fun setQuantities(element: Any, qto: String, quantities: Map<String, Any?>): String =
+
+    /** Several quantities: name → number or mapOf("type" to .., "value" to ..). */
+    fun setQuantities(element: Any, qto: String, quantities: Map<String, Any?>): PropertySetResult =
         e.setQuantities(element, qto, quantities)
 
-    /** Deletes elements with what only they use: {"deleted":[ids], ...}. */
-    fun delete(vararg ids: Any): String = e.delete(*ids)
+    /** Deletes elements (ids or GlobalIds) with what only they use (openings, fillings, placements, ...). */
+    fun delete(vararg ids: Any): DeleteResult = e.delete(*ids)
+
+    /** The current (edited) records as a JSON array; deleted ids are null. See [getEntity]. */
     fun get(vararg ids: Long): String = e.get(*ids)
-    fun status(): String = e.status()
+
+    /** One entity as currently edited, or null when it does not exist (or was deleted). */
+    fun getEntity(id: Long): EntityRecord? = e.getEntity(id)
+
+    /** The editor's state: the file, entity counts, what changed, the next id. */
+    fun status(): EditorStatus = e.status()
 
     /** Writes the edits to [path] (null: in place, atomically); an existing path needs [overwrite]. */
-    fun save(path: String? = null, overwrite: Boolean = false): String = e.save(path, overwrite)
+    fun save(path: String? = null, overwrite: Boolean = false): SaveResult = e.save(path, overwrite)
 
     companion object {
         /**
          * Edit a file in one call: [ops] run in order and are saved to [output] (null: in place)
-         * only if all succeed, else throws [IfcException] ("ops[i] (op): ..."). Returns
-         * {"path", "saved", "results"}.
+         * only if all succeed, else throws [IfcException] ("ops[i] (op): ...").
          */
-        fun edit(path: String, ops: List<Map<String, Any?>>, output: String? = null, overwrite: Boolean = false): String =
+        fun edit(path: String, ops: List<Map<String, Any?>>, output: String? = null, overwrite: Boolean = false): EditResult =
             Ifcnext.edit(path, ops, output, overwrite)
     }
 }
@@ -211,5 +812,5 @@ class IfcEditor(path: String) : IfcBuilding(Ifcnext.Editor(path)) {
 /** Edit an IFC file: `editor("flat.ifc") { setProperty(...); save() }`; returns the block's result. */
 fun <T> editor(path: String, block: IfcEditor.() -> T): T = IfcEditor(path).use { it.block() }
 
-/** The first integer field [key] of a JSON text, e.g. jsonLong(summary, "elements"). */
+/** The first integer field [key] of a JSON text, e.g. jsonLong(summary.json(), "elements"). */
 fun jsonLong(json: String, key: String): Long = Ifcnext.jsonLong(json, key)

@@ -26,6 +26,8 @@
 //! property) build small indexes on first use, from the relationship
 //! entities only.
 
+#![warn(missing_docs)]
+
 mod edits;
 pub mod json;
 pub mod raw;
@@ -63,6 +65,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// Result with the editor's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 macro_rules! bail {
@@ -83,11 +86,17 @@ const MEMBER_LISTS: &[(&str, usize)] = &[("IFCPROPERTYSET", 4), ("IFCELEMENTQUAN
 /// What [`Editor::save`] reports.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Saved {
+    /// File written.
     pub path: PathBuf,
+    /// Size of the written file in bytes.
     pub bytes: u64,
+    /// Number of entities in the written file.
     pub entities: u64,
+    /// Entities of the original file that were changed.
     pub changed: u64,
+    /// Entities added.
     pub added: u64,
+    /// Entities of the original file that were deleted.
     pub deleted: u64,
 }
 
@@ -134,6 +143,7 @@ impl Editor {
     pub fn model(&self) -> &Model {
         &self.model
     }
+    /// Where [`Editor::save`] writes by default.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -149,6 +159,7 @@ impl Editor {
         let added = self.over.keys().filter(|&&k| k >= self.first_new).count() as u64;
         self.model.len() as u64 - self.deleted.len() as u64 + added
     }
+    /// Whether no entities remain after the edits.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

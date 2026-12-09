@@ -10,13 +10,16 @@ use std::f64::consts::TAU;
 /// A planar profile: outer boundary (CCW) with holes (CW), or an open curve.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Profile {
+    /// Outer boundary (counter-clockwise), or the curve points of an open profile.
     pub outer: Vec<P2>,
+    /// Inner boundaries (clockwise).
     pub holes: Vec<Vec<P2>>,
     /// Open profile (a curve, extruded to a surface).
     pub open: bool,
 }
 
 impl Profile {
+    /// A closed profile with this outer boundary and no holes.
     pub fn new(outer: Vec<P2>) -> Profile {
         Profile { outer, holes: vec![], open: false }
     }
@@ -27,6 +30,7 @@ impl Profile {
         }
         (area2(&self.outer).abs() - self.holes.iter().map(|h| area2(h).abs()).sum::<f64>()) / 2.0
     }
+    /// Apply `tf` to every point (as points in the XY plane; Z is dropped).
     pub fn transform(&mut self, tf: &Tf) {
         let f = |p: &mut P2| {
             let q = tf.point(v3(p[0], p[1], 0.0));

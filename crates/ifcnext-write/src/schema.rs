@@ -8,12 +8,15 @@
 /// Output schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Schema {
+    /// IFC4 (the default).
     #[default]
     Ifc4,
+    /// IFC2X3.
     Ifc2x3,
 }
 
 impl Schema {
+    /// FILE_SCHEMA name: `IFC4` or `IFC2X3`.
     pub fn name(self) -> &'static str {
         match self {
             Schema::Ifc4 => "IFC4",
@@ -57,6 +60,7 @@ use Slot::*;
 pub struct Def {
     /// Entity written (may differ from the requested class, e.g. IfcFurniture in 2X3).
     pub entity: &'static str,
+    /// Attributes after the 8 common element attributes (GlobalId .. Tag).
     pub slots: &'static [Slot],
     /// Type entity and its slots after the 8 common type attributes
     /// (GlobalId, OwnerHistory, Name, Description, ApplicableOccurrence,

@@ -106,6 +106,7 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
     lib = shared_lib(natives, rid)
     files: dict[str, bytes] = {
         "ifcnext/__init__.py": (B / "python" / "ifcnext.py").read_bytes(),
+        "ifcnext/py.typed": b"",  # PEP 561: the package ships its own type hints
         f"ifcnext/native/{rid}/{lib.name}": lib.read_bytes(),
     }
     usage = 'import ifcnext\n\nwith ifcnext.open("model.ifc") as m:\n    print(m.count(types=["IfcWall"]))\n    for rec in m.elements(types=["IfcDoor"], select=["id", "name", "storey"]):\n        print(rec)'
@@ -307,6 +308,7 @@ def build_gem(natives: Path, out: Path, ver: str) -> list[Path]:
         st = Path(t)
         (st / "lib").mkdir()
         shutil.copy(B / "ruby" / "ifcnext.rb", st / "lib" / "ifcnext.rb")
+        shutil.copytree(B / "ruby" / "sig", st / "sig")  # RBS signatures (sig/ifcnext.rbs)
         for r in rids(natives):
             d = st / "lib" / "native" / r
             d.mkdir(parents=True)
@@ -322,7 +324,7 @@ def build_gem(natives: Path, out: Path, ver: str) -> list[Path]:
   s.homepage = "{REPO_URL}"
   s.license = "{LICENSE}"
   s.required_ruby_version = ">= 3.1"
-  s.files = Dir["lib/**/*", "README.md"]
+  s.files = Dir["lib/**/*", "sig/**/*.rbs", "README.md"]
   s.require_paths = ["lib"]
 end
 """)

@@ -62,8 +62,8 @@ Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of t
     puts "#{rec["id"]} #{rec["name"]} #{rec["storey"]}"
   end
 
-  # any operation by name: group by storey and count
-  m.call("group", types: %w[IfcWall IfcSlab], by: ["storey"])["rows"].each do |row|
+  # group by storey and count (any other operation by name: m.call("op", ...))
+  m.group(by: ["storey"], types: %w[IfcWall IfcSlab])["rows"].each do |row|
     puts "#{row["keys"][0]}: #{row["count"]} elements"
   end
 

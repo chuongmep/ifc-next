@@ -16,17 +16,26 @@ public class Smoke {
 
     public static void main(String[] args) throws Exception {
         String file = args[0];
-        check(Ifcnext.version().contains("\"abi\":1"), "version");
-        List<String> recs = new ArrayList<>();
+        Ifcnext.VersionInfo version = Ifcnext.version();
+        check(version.abi() == 1 && version.json().contains("\"abi\":1") && version.modelOps().contains("group"), "version " + version);
+        List<Ifcnext.ElementRecord> recs = new ArrayList<>();
         try (Ifcnext.Model m = Ifcnext.open(file)) {
-            String info = m.info();
-            check(info.contains("\"schema\":\"IFC4\"") && info.contains("\"entities\":69"), "info " + info);
+            Ifcnext.ModelInfo info = m.info();
+            check("IFC4".equals(info.schema()) && info.entities() == 69 && info.json().contains("\"entities\":69")
+                    && info.types().getOrDefault("IFCWALL", 0L) == 1, "info " + info);
             check(m.count(List.of("IfcWall"), null) == 1, "count");
             String wall = m.get(100);
             check(wall.contains("\"type\":\"IFCWALL\"") && wall.contains("Wall 'A'"), "get " + wall);
-            for (String r : m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name"))) recs.add(r);
-            check(recs.size() == 2 && recs.stream().anyMatch(r -> r.startsWith("{\"id\":100,"))
-                    && recs.stream().anyMatch(r -> r.startsWith("{\"id\":300,")), "elements " + recs);
+            Ifcnext.EntityRecord entity = m.getEntity(100);
+            check(entity != null && entity.id() == 100 && "IFCWALL".equals(entity.type()) && !entity.args().isEmpty(), "getEntity " + entity);
+            check(m.getEntity(999999) == null, "getEntity missing");
+            for (Ifcnext.ElementRecord r : m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name"))) recs.add(r);
+            check(recs.size() == 2 && recs.stream().anyMatch(r -> r.json().startsWith("{\"id\":100,") && Long.valueOf(100).equals(r.id())
+                            && "Wall 'A'".equals(r.name()))
+                    && recs.stream().anyMatch(r -> r.json().startsWith("{\"id\":300,")), "elements " + recs);
+            Ifcnext.GroupResult g = m.group(List.of("storey"), List.of("IfcWall", "IfcSlab"));
+            check(g.by().equals(List.of("storey")) && g.rows().size() == 1 && g.rows().get(0).count() == 2
+                    && g.rows().get(0).keys().equals(List.of("Level 1")), "group " + g);
             try {
                 m.elements(null, List.of("bad"), null);
                 check(false, "bad filter accepted");
@@ -48,30 +57,31 @@ public class Smoke {
     static void writer() throws Exception {
         String tmp = System.getProperty("java.io.tmpdir");
         String out = Path.of(tmp, "ifcnext_smoke_writer_java.ifc").toString();
-        String summary;
+        Ifcnext.WriteSummary summary;
+        Ifcnext.ElementResult wall;
         try (Ifcnext.Writer w = new Ifcnext.Writer(out, "mm")) {
             w.storey("Level 1", 0);
-            w.wall(new double[]{0, 0}, new double[]{6000, 0}, 200, 3000, Map.of(
-                    "external", true,
-                    "openings", List.of(
-                            Map.of("offset", 1000, "width", 900, "height", 2100),
-                            Map.of("offset", 3000, "width", 1500, "height", 1200, "sill", 900))));
-            w.slab(200, new double[]{0, 0, 6000, 4000});
+            wall = w.wall(new double[]{0, 0}, new double[]{6000, 0}, 200, 3000, new Ifcnext.WallOptions()
+                    .external(true)
+                    .opening(new Ifcnext.WallOpening(1000, 900, 2100))
+                    .opening(new Ifcnext.WallOpening(3000, 1500, 1200).sill(900)));
+            w.slab(200, new double[]{0, 0, 6000, 4000}, Map.of("name", "Floor"));
             summary = w.finish();
         }
-        long openings = Ifcnext.jsonLong(summary, "openings"), elements = Ifcnext.jsonLong(summary, "elements");
-        check(openings == 2 && elements == 4, "writer summary " + summary);
+        check(wall.id() > 0 && wall.guid() != null && wall.openings().size() == 2
+                && wall.openings().get(0).id() > 0 && wall.openings().get(0).fill() != null, "wall " + wall);
+        long openings = summary.openings(), elements = summary.elements();
+        check(openings == 2 && elements == 4 && Ifcnext.jsonLong(summary.json(), "openings") == 2, "writer summary " + summary);
         try (Ifcnext.Model m = Ifcnext.open(out)) {
             check(m.count(List.of("IfcDoor", "IfcWindow"), null) == 2, "writer reopen " + m.info());
         }
 
         String created = Path.of(tmp, "ifcnext_smoke_create_java.ifc").toString();
         Files.deleteIfExists(Path.of(created));
-        String r = Ifcnext.create(created, List.of(
+        Ifcnext.CreateResult r = Ifcnext.create(created, List.of(
                 Map.of("op", "storey", "name", "L1"),
                 Map.of("op", "slab", "rect", List.of(0, 0, 4, 3), "thickness", 0.2)));
-        int at = r.indexOf("\"summary\":");
-        check(at >= 0 && Ifcnext.jsonLong(r.substring(at), "elements") == 1, "create " + r);
+        check(r.summary().elements() == 1 && r.results().size() == 2, "create " + r);
         check(Files.exists(Path.of(created)), "create wrote no file");
         try {
             Ifcnext.create(created, List.of(Map.of("op", "wall", "start", List.of(0, 0))));
@@ -90,18 +100,26 @@ public class Smoke {
         long wallId, slabId;
         try (Ifcnext.Writer w = new Ifcnext.Writer(src)) {
             w.storey("L1", 0);
-            wallId = Ifcnext.jsonLong(w.wall(new double[]{0, 0}, new double[]{5, 0}, 0.2, 3, Map.of(
-                    "name", "W1", "openings", List.of(Map.of("offset", 1, "width", 0.9, "height", 2.1)))), "id");
-            slabId = Ifcnext.jsonLong(w.slab(0.2, new double[]{0, 0, 5, 4}, Map.of("name", "S1")), "id");
+            wallId = w.wall(new double[]{0, 0}, new double[]{5, 0}, 0.2, 3, Map.of(
+                    "name", "W1", "openings", List.of(Map.of("offset", 1, "width", 0.9, "height", 2.1)))).id();
+            slabId = w.slab(0.2, new double[]{0, 0, 5, 4}, new Ifcnext.SlabOptions().name("S1")).id();
         }
         try (Ifcnext.Editor e = new Ifcnext.Editor(src)) {
             check(e.description.contains("\"kind\":\"editor\""), "editor kind " + e.description);
-            e.setProperty(slabId, "Pset_SlabCommon", "IsExternal", true);
-            e.setAttribute(slabId, "Name", "Floor");
-            String del = e.delete(wallId);
-            check(del.contains("\"deleted\""), "delete " + del);
-            e.wall(new double[]{0, 4}, new double[]{5, 4}, 0.2, 3, Map.of("storey", "L1", "name", "W2"));
-            e.save(dst);
+            Ifcnext.PropertySetResult p = e.setProperty(slabId, "Pset_SlabCommon", "IsExternal", true);
+            check(p.element() == slabId && p.setId() > 0, "set_property " + p);
+            Ifcnext.AttributeResult a = e.setAttribute(slabId, "Name", "Floor");
+            check(a.id() == slabId && a.set().containsKey("Name"), "set_attribute " + a);
+            Ifcnext.EntityRecord slab = e.getEntity(slabId);
+            check(slab != null && slab.json().contains("Floor"), "editor getEntity " + slab);
+            Ifcnext.DeleteResult del = e.delete(wallId);
+            check(!del.deleted().isEmpty() && del.json().contains("\"deleted\""), "delete " + del);
+            check(e.getEntity(wallId) == null, "deleted wall still there");
+            e.wall(new double[]{0, 4}, new double[]{5, 4}, 0.2, 3, new Ifcnext.WallOptions().storey("L1").name("W2"));
+            Ifcnext.EditorStatus st = e.status();
+            check(st.added() > 0 && st.deleted() > 0 && st.changed() > 0, "status " + st);
+            Ifcnext.SaveResult saved = e.save(dst);
+            check(saved.bytes() > 0 && saved.entities() > 0, "save " + saved);
             try {
                 e.save(dst);
                 check(false, "save over an existing file accepted");
@@ -114,8 +132,8 @@ public class Smoke {
             check(m.count(List.of("IfcSlab"), List.of("name=Floor", "Pset_SlabCommon.IsExternal=true")) == 1, "edited: slab");
             check(m.count(List.of("IfcWall"), List.of("name=W2")) == 1, "edited: new wall");
         }
-        String r = Ifcnext.edit(dst, List.of(Map.of("op", "set_attribute", "id", slabId, "attribute", "Name", "value", "Deck")));
-        check(r.contains("\"saved\""), "edit " + r);
+        Ifcnext.EditResult r = Ifcnext.edit(dst, List.of(Map.of("op", "set_attribute", "id", slabId, "attribute", "Name", "value", "Deck")));
+        check(r.has("saved") && r.saved().entities() > 0 && r.results().size() == 1, "edit " + r);
         Files.deleteIfExists(Path.of(src));
         Files.deleteIfExists(Path.of(dst));
         System.out.println("PASS java editor: edit round trip ok");

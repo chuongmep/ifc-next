@@ -89,7 +89,7 @@ func TestWriter(t *testing.T) {
 		t.Fatalf("slab: %v", err)
 	}
 	summary, err := w.Finish()
-	if err != nil || summary["openings"] != float64(2) || summary["elements"] != float64(4) {
+	if err != nil || summary.Openings != 2 || summary.Elements != 4 || summary.Get("openings") != float64(2) {
 		t.Fatalf("finish: %v %v", summary, err)
 	}
 	if err := w.Close(); err != nil {
@@ -112,7 +112,7 @@ func TestWriter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if s, _ := r["summary"].(map[string]any); s == nil || s["elements"] != float64(1) {
+	if r.Summary.Elements != 1 || r.Path == "" || len(r.Results) != 2 {
 		t.Fatalf("create summary: %v", r)
 	}
 	var e *Error
@@ -122,7 +122,7 @@ func TestWriter(t *testing.T) {
 	if !errors.As(err, &e) || e.Code != "bad_request" || !strings.Contains(e.Message, "ops[0] (wall)") {
 		t.Fatalf("create bad: %v", err)
 	}
-	t.Logf("PASS go writer: %v elements, %v openings", summary["elements"], summary["openings"])
+	t.Logf("PASS go writer: %d elements, %d openings", summary.Elements, summary.Openings)
 }
 
 func TestEditor(t *testing.T) {
@@ -141,29 +141,58 @@ func TestEditor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	results := made["results"].([]any)
-	wallID := int64(results[1].(map[string]any)["id"].(float64))
-	slabID := int64(results[2].(map[string]any)["id"].(float64))
+	var wall, slab ElementResult
+	if err := json.Unmarshal(made.Results[1], &wall); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(made.Results[2], &slab); err != nil {
+		t.Fatal(err)
+	}
+	wallID, slabID := wall.ID, slab.ID
+	if len(wall.Openings) != 1 || wall.Openings[0].Fill == nil {
+		t.Fatalf("create wall reply: %s", made.Results[1])
+	}
 
 	e, err := OpenEditor(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.SetProperty(slabID, "Pset_SlabCommon", "IsExternal", true); err != nil {
-		t.Fatal(err)
+	ps, err := e.SetProperty(slabID, "Pset_SlabCommon", "IsExternal", true)
+	if err != nil || ps.Element != slabID || ps.SetID == 0 {
+		t.Fatalf("set_property: %+v %v", ps, err)
 	}
-	if _, err := e.SetAttribute(slabID, "Name", "Floor"); err != nil {
-		t.Fatal(err)
+	qs, err := e.SetQuantity(slabID, "Qto_SlabBaseQuantities", "Width", 0.2, "length")
+	if err != nil || qs.Element != slabID || qs.SetID == 0 {
+		t.Fatalf("set_quantity: %+v %v", qs, err)
+	}
+	at, err := e.SetAttribute(slabID, "Name", "Floor")
+	if err != nil || at.ID != slabID {
+		t.Fatalf("set_attribute: %+v %v", at, err)
+	}
+	if _, ok := at.Set["Name"]; !ok {
+		t.Fatalf("set_attribute set: %v", at.Set)
+	}
+	if ent, err := e.GetEntity(slabID); err != nil || ent == nil || ent.Type != "IFCSLAB" {
+		t.Fatalf("editor get_entity: %v %v", ent, err)
 	}
 	del, err := e.Delete(wallID)
-	if err != nil || len(del["deleted"].([]any)) != 3 {
-		t.Fatalf("delete: %v %v", del, err)
+	if err != nil || len(del.Deleted) != 3 {
+		t.Fatalf("delete: %+v %v", del, err)
 	}
-	if _, err := e.Wall([]float64{0, 4}, []float64{5, 4}, 0.2, 3, map[string]any{"storey": "L1", "name": "W2"}); err != nil {
-		t.Fatal(err)
+	if ent, err := e.GetEntity(wallID); err != nil || ent != nil {
+		t.Fatalf("editor get_entity deleted: %v %v", ent, err)
 	}
-	if _, err := e.Save(dst, false); err != nil {
-		t.Fatal(err)
+	w2, err := e.Wall([]float64{0, 4}, []float64{5, 4}, 0.2, 3, WallOptions{ElementFields: ElementFields{Storey: "L1", Name: "W2"}})
+	if err != nil || w2.ID == 0 || w2.GUID == "" {
+		t.Fatalf("editor wall: %+v %v", w2, err)
+	}
+	st, err := e.Status()
+	if err != nil || st.Schema != "IFC4" || st.Deleted == 0 || st.Added == 0 || st.NextID == 0 {
+		t.Fatalf("status: %+v %v", st, err)
+	}
+	saved, err := e.Save(dst, false)
+	if err != nil || saved.Bytes == 0 || saved.Path == "" {
+		t.Fatalf("save: %+v %v", saved, err)
 	}
 	var ee *Error
 	if _, err := e.Save(dst, false); !errors.As(err, &ee) || ee.Code != "exists" {
@@ -189,8 +218,9 @@ func TestEditor(t *testing.T) {
 	}
 	m.Close()
 
-	if _, err := Edit(dst, []map[string]any{{"op": "set_attribute", "id": slabID, "attribute": "Name", "value": "Deck"}}, "", false); err != nil {
-		t.Fatal(err)
+	ed, err := Edit(dst, []map[string]any{{"op": "set_attribute", "id": slabID, "attribute": "Name", "value": "Deck"}}, "", false)
+	if err != nil || ed.Path == "" || len(ed.Results) != 1 || ed.Saved.Bytes == 0 {
+		t.Fatalf("edit: %+v %v", ed, err)
 	}
 	if _, err := Edit(dst, []map[string]any{{"op": "delete_element", "id": 999999}}, "", false); !errors.As(err, &ee) || !strings.Contains(ee.Message, "ops[0] (delete_element)") {
 		t.Fatalf("edit bad: %v", err)
@@ -198,4 +228,185 @@ func TestEditor(t *testing.T) {
 	os.Remove(src)
 	os.Remove(dst)
 	t.Log("PASS go editor: edit round trip ok")
+}
+
+func TestTypedModel(t *testing.T) {
+	file := os.Getenv("IFCNEXT_FIXTURE")
+	if file == "" {
+		t.Skip("IFCNEXT_FIXTURE not set")
+	}
+	v, err := Version()
+	if err != nil || v.Abi != 1 || v.Version == "" || len(v.Objects) != 3 || len(v.ModelOps) == 0 {
+		t.Fatalf("version: %+v %v", v, err)
+	}
+	m, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	info, err := m.Info()
+	if err != nil || info.Types["IFCWALL"] != 1 {
+		t.Fatalf("info types: %+v %v", info, err)
+	}
+	ent, err := m.GetEntity(100)
+	if err != nil || ent == nil || ent.ID != 100 || ent.Type != "IFCWALL" {
+		t.Fatalf("get_entity: %v %v", ent, err)
+	}
+	if ent, err := m.GetEntity(999999); err != nil || ent != nil {
+		t.Fatalf("get_entity missing: %v %v", ent, err)
+	}
+
+	it, err := m.Elements(Query{Types: []string{"IfcWall"}, Select: []string{"id", "guid", "name", "storey", "props", "Pset_WallCommon.IsExternal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []ElementRecord
+	for it.Next() {
+		rec, err := it.Element()
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, rec)
+	}
+	if it.Err() != nil || len(recs) != 1 {
+		t.Fatalf("elements: %d %v", len(recs), it.Err())
+	}
+	w := recs[0]
+	if w.ID != 100 || w.Name != "Wall 'A'" || w.Storey != "Level 1" || len(w.GUID) != 22 || w.Type != "" {
+		t.Fatalf("element record: %+v", w)
+	}
+	if w.Property("Pset_WallCommon", "IsExternal") != true || w.Property("Pset_WallCommon", "Missing") != nil || w.Property("NoSet", "X") != nil {
+		t.Fatalf("element props: %v", w.Props)
+	}
+	if w.Value("Pset_WallCommon.IsExternal") != true || w.Value("name") != "Wall 'A'" || w.Value("nothing") != nil {
+		t.Fatalf("element value: %s", w.Raw)
+	}
+
+	es, err := m.Entities("IfcWall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ents []Entity
+	for es.Next() {
+		e, err := es.Entity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ents = append(ents, e)
+	}
+	if es.Err() != nil || len(ents) != 1 || ents[0].ID != 100 {
+		t.Fatalf("entities: %v %v", ents, es.Err())
+	}
+
+	g, err := m.Group([]string{"storey"}, []string{"IfcWall", "IfcSlab"}, nil, nil)
+	if err != nil || len(g.By) != 1 || g.By[0] != "storey" || len(g.Rows) != 1 {
+		t.Fatalf("group: %+v %v", g, err)
+	}
+	if row := g.Rows[0]; len(row.Keys) != 1 || row.Keys[0] != "Level 1" || row.Count != 2 || len(row.Sums) != 0 {
+		t.Fatalf("group row: %+v", row)
+	}
+}
+
+func TestOptionMap(t *testing.T) {
+	m, err := optionMap(WallOptions{
+		ElementFields: ElementFields{Name: "W1", Storey: "L1", Extra: map[string]any{"color": "#ff0000", "custom": 1}},
+		External:      Ptr(false),
+		Openings: []WallOpening{
+			{Offset: 1, Width: 0.9, Height: 2.1},
+			{Offset: 3, Width: 1.5, Height: 1.2, Sill: 0.9, Extra: map[string]any{"kind": "window"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"color":"#ff0000","custom":1,"external":false,"name":"W1",` +
+		`"openings":[{"height":2.1,"offset":1,"width":0.9},{"height":1.2,"kind":"window","offset":3,"sill":0.9,"width":1.5}],"storey":"L1"}`
+	if string(b) != want {
+		t.Fatalf("wall options:\n got %s\nwant %s", b, want)
+	}
+	for _, o := range []any{nil, (*SlabOptions)(nil), map[string]any(nil)} {
+		if m, err := optionMap(o); err != nil || len(m) != 0 {
+			t.Fatalf("nil options %T: %v %v", o, m, err)
+		}
+	}
+	if m, err := optionMap(&SlabOptions{Rect: []float64{0, 0, 4, 3}, Class: "IfcRoof"}); err != nil || m["class"] != "IfcRoof" || len(m) != 2 {
+		t.Fatalf("slab options: %v %v", m, err)
+	}
+	if m, err := optionMap(WriterOptions{Units: "mm", Seed: 9007199254740993}); err != nil || m["units"] != "mm" || m["seed"] != json.Number("9007199254740993") {
+		t.Fatalf("writer options: %v %v", m, err)
+	}
+	if _, err := optionMap([]int{1}); err == nil {
+		t.Fatal("array options accepted")
+	}
+	var ps PropertySetResult
+	if err := json.Unmarshal([]byte(`{"element":5,"qto":7,"created":true}`), &ps); err != nil || ps.Element != 5 || ps.SetID != 7 || !ps.Created {
+		t.Fatalf("qto reply: %+v %v", ps, err)
+	}
+	if err := json.Unmarshal([]byte(`{"element":5,"pset":null,"created":false}`), &ps); err != nil || ps.SetID != 0 || ps.Created {
+		t.Fatalf("pset null reply: %+v %v", ps, err)
+	}
+}
+
+func TestTypedWriter(t *testing.T) {
+	path := filepath.Join(os.TempDir(), "ifcnext_smoke_typed_go.ifc")
+	w, err := NewWriter(path, WriterOptions{Units: "mm", Project: "P", Seed: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Storey("Level 1", 0, nil); err != nil {
+		t.Fatalf("storey: %v", err)
+	}
+	wall, err := w.Wall([]float64{0, 0}, []float64{6000, 0}, 200, 3000, WallOptions{
+		ElementFields: ElementFields{Name: "W1", Psets: map[string]map[string]any{"Pset_Custom": {"Code": "X1"}}},
+		External:      Ptr(true),
+		Openings: []WallOpening{
+			{Offset: 1000, Width: 900, Height: 2100},
+			{Offset: 3000, Width: 1500, Height: 1200, Sill: 900},
+		},
+	})
+	if err != nil || wall.ID == 0 || wall.GUID == "" || len(wall.Openings) != 2 || len(wall.Raw) == 0 {
+		t.Fatalf("wall: %+v %v", wall, err)
+	}
+	for _, o := range wall.Openings {
+		if o.ID == 0 || o.Fill == nil || o.Fill.ID == 0 || o.Fill.GUID == "" {
+			t.Fatalf("wall opening: %s", wall.Raw)
+		}
+	}
+	slab, err := w.Slab(200, SlabOptions{Rect: []float64{0, 0, 6000, 4000}, ElementFields: ElementFields{Name: "S1"}})
+	if err != nil || slab.ID == 0 || slab.GUID == "" {
+		t.Fatalf("slab: %+v %v", slab, err)
+	}
+	if _, err := w.Column([]float64{0, 0}, 3000, ColumnOptions{Width: 300, Depth: 300}); err != nil {
+		t.Fatalf("column: %v", err)
+	}
+	if _, err := w.Beam([]float64{0, 0, 3000}, []float64{6000, 0, 3000}, 200, 400, BeamOptions{Justify: "top"}); err != nil {
+		t.Fatalf("beam: %v", err)
+	}
+	if _, err := w.Space(3000, SpaceOptions{Rect: []float64{0, 0, 6000, 4000}, ElementFields: ElementFields{Name: "101", LongName: "Office"}}); err != nil {
+		t.Fatalf("space: %v", err)
+	}
+	s, err := w.Finish()
+	if err != nil || s.Spaces != 1 || s.Storeys != 1 || s.Openings < 2 || s.Entities == 0 {
+		t.Fatalf("finish: %+v %v", s, err)
+	}
+	if again, err := w.Finish(); err != nil || again.Entities != s.Entities {
+		t.Fatalf("finish again: %+v %v", again, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	m, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if n, err := m.Count([]string{"IfcWall"}, []string{"Pset_WallCommon.IsExternal=true", "Pset_Custom.Code=X1"}); err != nil || n != 1 {
+		t.Fatalf("typed wall props: %d %v", n, err)
+	}
+	os.Remove(path)
 }

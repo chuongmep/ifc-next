@@ -21,6 +21,8 @@
 //! # Ok::<(), ifcnext_write::Error>(())
 //! ```
 
+#![warn(missing_docs)]
+
 pub mod guid;
 #[cfg(feature = "json")]
 pub mod json;
@@ -53,6 +55,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// Result with the writer's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 macro_rules! bail {
@@ -69,15 +72,21 @@ pub type Rgba = [f64; 4];
 /// this unit; areas and volumes are always m² and m³, masses kg.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum LengthUnit {
+    /// Metre (the default).
     #[default]
     Metre,
+    /// Centimetre.
     Centimetre,
+    /// Millimetre.
     Millimetre,
+    /// Foot (0.3048 m).
     Foot,
+    /// Inch (0.0254 m).
     Inch,
 }
 
 impl LengthUnit {
+    /// Parse a unit name or symbol (`m`, `mm`, `millimetre`, `ft`, `inch`, ...), case-insensitive.
     pub fn parse(s: &str) -> Option<LengthUnit> {
         Some(match s.trim().to_ascii_lowercase().as_str() {
             "m" | "metre" | "meter" | "metres" | "meters" => LengthUnit::Metre,
@@ -103,17 +112,25 @@ impl LengthUnit {
 /// File-level options.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Output schema (default IFC4).
     pub schema: Schema,
+    /// Project length unit (default metre).
     pub length_unit: LengthUnit,
+    /// `IfcProject` name.
     pub project: String,
+    /// `IfcSite` name.
     pub site: String,
+    /// `IfcBuilding` name.
     pub building: String,
     /// FILE_NAME name (defaults to the output file name).
     pub file_name: String,
+    /// Author, for FILE_NAME and the owner history (`Unknown` there when empty).
     pub author: String,
+    /// Organization, for FILE_NAME and the owner history (`Unknown` there when empty).
     pub organization: String,
     /// Originating system, e.g. `Revit 2025 (ifcnext exporter)`.
     pub application: String,
+    /// Version of the originating application.
     pub application_version: String,
     /// Creation time in seconds since the Unix epoch (default: now).
     pub timestamp: Option<i64>,
@@ -147,8 +164,11 @@ impl Default for Options {
 /// A rigid placement: origin plus X and Z axes (orthonormalised on write).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
+    /// Origin, in the project length unit.
     pub origin: [f64; 3],
+    /// X axis direction.
     pub x_axis: [f64; 3],
+    /// Z axis direction.
     pub z_axis: [f64; 3],
 }
 
@@ -170,6 +190,7 @@ fn norm(a: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 impl Placement {
+    /// A translation to `origin` (world axes).
     pub fn at(origin: [f64; 3]) -> Placement {
         Placement { origin, ..Placement::default() }
     }
@@ -234,22 +255,38 @@ impl Placement {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Profile {
     /// Centred on the origin.
-    Rectangle { x: f64, y: f64 },
+    Rectangle {
+        /// Size along X.
+        x: f64,
+        /// Size along Y.
+        y: f64,
+    },
     /// Centred on the origin.
-    Circle { radius: f64 },
+    Circle {
+        /// Radius.
+        radius: f64,
+    },
     /// Closed polygon (do not repeat the first point) with optional holes.
-    Polygon { outer: Vec<[f64; 2]>, holes: Vec<Vec<[f64; 2]>> },
+    Polygon {
+        /// Outer boundary points.
+        outer: Vec<[f64; 2]>,
+        /// Inner boundaries (voids), each a closed polygon.
+        holes: Vec<Vec<[f64; 2]>>,
+    },
 }
 
 /// `IfcExtrudedAreaSolid`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extrusion {
+    /// The profile to extrude.
     pub profile: Profile,
     /// Position of the profile plane in object coordinates.
     pub position: Placement,
     /// Extrusion direction in the position's coordinates (default +Z).
     pub direction: [f64; 3],
+    /// Extrusion length, in the project length unit (must be positive).
     pub depth: f64,
+    /// Item colour (takes precedence over the element and material colour).
     pub color: Option<Rgba>,
 }
 
@@ -273,16 +310,22 @@ pub struct Mesh<'a> {
     pub positions: &'a [f64],
     /// Three 0-based vertex indices per triangle.
     pub indices: &'a [u32],
+    /// Item colour (takes precedence over the element and material colour).
     pub color: Option<Rgba>,
 }
 
 /// A property value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PropValue {
+    /// `IfcLabel` (up to 255 characters).
     Label(String),
+    /// `IfcText` (longer text).
     Text(String),
+    /// `IfcBoolean`.
     Bool(bool),
+    /// `IfcInteger`.
     Integer(i64),
+    /// `IfcReal`.
     Real(f64),
     /// An explicit IFC measure / value type, e.g. (`IfcLengthMeasure`, Real(2.5)).
     Typed(String, Box<PropValue>),
@@ -339,7 +382,9 @@ impl PropValue {
 /// A named property set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PropertySet {
+    /// Property set name, e.g. `Pset_WallCommon`.
     pub name: String,
+    /// `(name, value)` pairs, written as `IfcPropertySingleValue`.
     pub properties: Vec<(String, PropValue)>,
 }
 
@@ -347,15 +392,22 @@ pub struct PropertySet {
 /// project length unit, areas m², volumes m³, weights kg, time s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuantityKind {
+    /// `IfcQuantityLength` (project length unit).
     Length,
+    /// `IfcQuantityArea` (m²).
     Area,
+    /// `IfcQuantityVolume` (m³).
     Volume,
+    /// `IfcQuantityCount`.
     Count,
+    /// `IfcQuantityWeight` (kg).
     Weight,
+    /// `IfcQuantityTime` (s).
     Time,
 }
 
 impl QuantityKind {
+    /// Parse `length`, `area`, `volume`, `count`, `weight` / `mass` or `time`, case-insensitive, with or without the `IfcQuantity` prefix.
     pub fn parse(s: &str) -> Option<QuantityKind> {
         Some(match s.trim().to_ascii_lowercase().trim_start_matches("ifcquantity") {
             "length" => QuantityKind::Length,
@@ -398,19 +450,26 @@ impl QuantityKind {
 /// A named quantity set (`IfcElementQuantity`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuantitySet {
+    /// Quantity set name, e.g. `Qto_WallBaseQuantities`.
     pub name: String,
+    /// `(name, kind, value)` triples.
     pub quantities: Vec<(String, QuantityKind, f64)>,
 }
 
 /// A building storey.
 #[derive(Clone, Debug, Default)]
 pub struct StoreyDef {
+    /// Storey name.
     pub name: String,
+    /// Elevation, in the project length unit.
     pub elevation: f64,
+    /// LongName.
     pub long_name: Option<String>,
+    /// GlobalId (22-character IFC form or UUID); generated when absent.
     pub guid: Option<String>,
     /// Stable key from which the GlobalId is derived when `guid` is absent.
     pub key: Option<String>,
+    /// Property sets attached to the storey.
     pub psets: Vec<PropertySet>,
 }
 
@@ -419,14 +478,23 @@ pub struct StoreyDef {
 pub struct TypeDef {
     /// Occurrence class (`IfcWall`) or type class (`IfcWallType`).
     pub class: String,
+    /// Type name.
     pub name: Option<String>,
+    /// Description.
     pub description: Option<String>,
+    /// ElementType label.
     pub element_type: Option<String>,
+    /// PredefinedType enumeration value (default `NOTDEFINED`).
     pub predefined_type: Option<String>,
+    /// Tag.
     pub tag: Option<String>,
+    /// GlobalId (22-character IFC form or UUID); generated when absent.
     pub guid: Option<String>,
+    /// Stable key from which the GlobalId is derived when `guid` is absent.
     pub key: Option<String>,
+    /// Material (from [`Writer::add_material`]) associated with the type.
     pub material: Option<Id>,
+    /// Property sets attached to the type and inherited by its occurrences.
     pub psets: Vec<PropertySet>,
 }
 
@@ -436,14 +504,21 @@ pub struct ElementDef {
     /// `IfcWall`, `IfcDoor`, ... (see [`schema::classes`]); unknown classes
     /// become `IfcBuildingElementProxy` with the class in ObjectType.
     pub class: String,
+    /// Name.
     pub name: Option<String>,
+    /// Description.
     pub description: Option<String>,
+    /// ObjectType.
     pub object_type: Option<String>,
+    /// Tag.
     pub tag: Option<String>,
+    /// PredefinedType enumeration value (default `NOTDEFINED`).
     pub predefined_type: Option<String>,
     /// Spaces: LongName.
     pub long_name: Option<String>,
+    /// GlobalId (22-character IFC form or UUID); generated when absent.
     pub guid: Option<String>,
+    /// Stable key from which the GlobalId is derived when `guid` is absent.
     pub key: Option<String>,
     /// Containing storey (default: the building).
     pub storey: Option<Id>,
@@ -451,13 +526,19 @@ pub struct ElementDef {
     pub placement: Placement,
     /// Geometry items from [`Writer::add_mesh`] / [`Writer::add_extrusion`].
     pub items: Vec<Id>,
+    /// Element type (from [`Writer::add_type`]).
     pub type_id: Option<Id>,
+    /// Material (from [`Writer::add_material`]).
     pub material: Option<Id>,
     /// Colour for items that have none (else the material colour).
     pub color: Option<Rgba>,
+    /// Door / window OverallHeight, in the project length unit.
     pub overall_height: Option<f64>,
+    /// Door / window OverallWidth, in the project length unit.
     pub overall_width: Option<f64>,
+    /// Property sets attached to the element.
     pub psets: Vec<PropertySet>,
+    /// Quantity sets attached to the element.
     pub quantities: Vec<QuantitySet>,
 }
 
@@ -466,8 +547,11 @@ pub struct ElementDef {
 /// [`Writer::add_fill`].
 #[derive(Clone, Debug, Default)]
 pub struct OpeningDef {
+    /// Name.
     pub name: Option<String>,
+    /// GlobalId (22-character IFC form or UUID); generated when absent.
     pub guid: Option<String>,
+    /// Stable key from which the GlobalId is derived when `guid` is absent.
     pub key: Option<String>,
     /// World placement, as for elements; the geometry items are in its coordinates.
     pub placement: Placement,
@@ -478,14 +562,23 @@ pub struct OpeningDef {
 /// What [`Writer::finish`] reports.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
+    /// Entities written.
     pub entities: u64,
+    /// Elements added (spaces excluded).
     pub elements: u64,
+    /// Spaces added.
     pub spaces: u64,
+    /// Storeys added.
     pub storeys: u64,
+    /// Element types added.
     pub types: u64,
+    /// Materials added.
     pub materials: u64,
+    /// Geometry items (meshes and extrusions) added.
     pub items: u64,
+    /// Mesh triangles written.
     pub triangles: u64,
+    /// Property and quantity sets written.
     pub psets: u64,
     /// `IfcOpeningElement`s (voids in walls, slabs, ...).
     pub openings: u64,
@@ -515,6 +608,7 @@ struct Storey {
 /// An existing storey of the file a writer appends to.
 #[derive(Clone, Debug)]
 pub struct BaseStorey {
+    /// The `IfcBuildingStorey`.
     pub id: Id,
     /// Its `IfcLocalPlacement`.
     pub placement: Id,
@@ -530,11 +624,15 @@ pub struct Base {
     pub owner_history: Option<Id>,
     /// Representation (sub)context for 'Body' shapes.
     pub body_context: Id,
+    /// The `IfcProject`.
     pub project: Id,
+    /// The `IfcSite`, if any.
     pub site: Option<Id>,
+    /// The `IfcBuilding`, if any.
     pub building: Option<Id>,
     /// The building's `IfcLocalPlacement`.
     pub building_placement: Option<Id>,
+    /// Existing storeys that new elements may be placed in.
     pub storeys: Vec<BaseStorey>,
 }
 
@@ -680,10 +778,12 @@ impl<W: Write> Writer<W> {
         self.first_id.is_some_and(|f| id < f && id > 0)
     }
 
+    /// Output schema.
     pub fn schema(&self) -> Schema {
         self.opts.schema
     }
 
+    /// The options this writer was created with.
     pub fn options(&self) -> &Options {
         &self.opts
     }

@@ -28,10 +28,16 @@ module Ifcnext
   END_ = 1
   PANIC = -2
 
-  # An operation failed; +code+ is the ABI error code (bad_request, io, ifc, ...).
+  # An operation failed; +code+ is the ABI error code (bad_request, unknown_op,
+  # not_implemented, not_found, exists, ifc, io, panic, or "closed" for a closed handle).
   class Error < StandardError
-    attr_reader :code, :detail
+    # @return [String] machine-readable error code, e.g. "not_found", "bad_request", "io".
+    attr_reader :code
+    # @return [String] the message without the code prefix.
+    attr_reader :detail
 
+    # @param code [String] machine-readable error code.
+    # @param detail [String] the message without the code prefix.
     def initialize(code, detail)
       super("#{code}: #{detail}")
       @code = code
@@ -39,6 +45,8 @@ module Ifcnext
     end
   end
 
+  # The C ABI through Fiddle (internal).
+  # @api private
   module Native
     P = Fiddle::TYPE_VOIDP
     I = Fiddle::TYPE_INT
@@ -111,10 +119,15 @@ module Ifcnext
     def self.request(op, args) = JSON.generate({ op: op }.merge(args.compact)) + "\0"
   end
 
-  # Any ABI object (model, writer, ...): generic call / stream.
+  # Any ABI object (model, writer, editor): generic call / stream.
   class Handle
+    # @return [Hash{String=>Object}] the reply of the open operation (kind, path, schema, operations).
     attr_reader :description
 
+    # Opens an ABI object with +op+ (open, writer.new, editor.open).
+    # @param op [String] the opening operation.
+    # @param args [Hash] request fields.
+    # @raise [Error] when the object cannot be opened.
     def initialize(op, **args)
       out, j = Native.ptr_slot, Native.slot
       st = Native::NEW.call(Native.request(op, args), out, j)
@@ -122,14 +135,30 @@ module Ifcnext
       @h = Native.read_ptr(out)
     end
 
-    # One operation: [json, binary side buffer].
+    # Runs an operation by name and returns the reply with its binary payload.
+    # @param op [String] operation name, see docs/ABI.md.
+    # @param input [String, nil] binary input (e.g. mesh buffers).
+    # @param args [Hash] request fields; nil values are left out.
+    # @return [Array(Object, String)] the decoded reply and the binary side buffer.
+    # @raise [Error] when the operation fails or the handle is closed.
     def call_raw(op, input = nil, **args)
       Ifcnext.call_raw(live, op, input, args)
     end
 
+    # Runs an operation by name, e.g. +call("group", by: ["storey"])+.
+    # @param op [String] operation name, see docs/ABI.md.
+    # @param input [String, nil] binary input.
+    # @param args [Hash] request fields; nil values are left out.
+    # @return [Object] the decoded reply (Hashes have String keys).
+    # @raise [Error] when the operation fails or the handle is closed.
     def call(op, input = nil, **args) = call_raw(op, input, **args)[0]
 
     # A streaming operation (Enumerable). Request errors are raised here, eagerly.
+    # @param op [String] streaming operation name (elements, entities).
+    # @param input [String, nil] binary input.
+    # @param args [Hash] request fields; nil values are left out.
+    # @return [Records] the lazy records.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def stream(op, input = nil, **args)
       out, j = Native.ptr_slot, Native.slot
       st = Native::STREAM.call(live, Native.request(op, args), input, input ? input.bytesize : 0, out, j)
@@ -137,6 +166,8 @@ module Ifcnext
       Records.new(Native.read_ptr(out))
     end
 
+    # Closes the object (a writer completes its file; an editor discards unsaved edits). Idempotent.
+    # @return [nil]
     def close
       Native::CLOSE.call(@h) if @h && !@h.zero?
       @h = nil
@@ -151,6 +182,10 @@ module Ifcnext
     end
   end
 
+  # Runs an operation on a native handle (nil: a stateless operation).
+  # @api private
+  # @return [Array(Object, String)] the decoded reply and the binary side buffer.
+  # @raise [Error] when the operation fails.
   def self.call_raw(h, op, input, args)
     j, b = Native.slot, Native.slot
     st = Native::CALL.call(h, Native.request(op, args), input, input ? input.bytesize : 0, j, b)
@@ -162,10 +197,15 @@ module Ifcnext
   class Records
     include Enumerable
 
+    # @param s [Integer] the native stream (from Handle#stream).
     def initialize(s)
       @s = s
     end
 
+    # Yields the records, one at a time.
+    # @yieldparam rec [Hash{String=>Object}] one record.
+    # @return [Enumerator, nil] an Enumerator without a block.
+    # @raise [Error] when reading a record fails (the stream is closed first).
     def each
       return enum_for(:each) unless block_given?
 
@@ -188,23 +228,94 @@ module Ifcnext
       end
     end
 
+    # Stops the stream early and releases it. Idempotent.
+    # @return [nil]
     def close
       Native::STREAM_CLOSE.call(@s) if @s
       @s = nil
     end
   end
 
-  # A read-only IFC model.
+  # A read-only IFC model (IFC2X3, IFC4, IFC4X3). The file is memory-mapped, not loaded, so
+  # opening is instant and files larger than RAM work.
+  #
+  #   Ifcnext.open("model.ifc") do |m|
+  #     puts "#{m.info["schema"]}: #{m.count(types: ["IfcWall"])} walls"
+  #     m.elements(types: ["IfcDoor"], select: %w[guid name storey]).each do |door|
+  #       puts "#{door["guid"]} #{door["name"]} on #{door["storey"]}"
+  #     end
+  #   end
+  #
+  # Replies are Hashes with String keys (see sig/ifcnext.rbs for their shapes).
   class Model < Handle
+    # Opens an IFC file (STEP, .ifc).
+    # @param path [String, #to_s] path of the .ifc file.
+    # @raise [Error] when the file cannot be read (io, ifc).
     def initialize(path) = super("open", path: path.to_s)
+
+    # Schema, entity count, file size and the number of entities of each IFC type.
+    # @return [Hash{String=>Object}] {"schema" => String ("IFC2X3", "IFC4", ...), "entities" => Integer,
+    #   "bytes" => Integer (file size), "duplicates" => Integer (duplicate ids, 0 for a valid file),
+    #   "types" => Hash{String=>Integer} (count per upper-case IFC type, e.g. "IFCWALL")}.
+    # @raise [Error] when the model is closed.
     def info = call("info")
+
+    # Counts elements; answered from the index when there are no filters.
+    # @param types [Array<String>, nil] IFC classes, e.g. ["IfcWall", "IfcDoor"] (case-insensitive, subtypes not included).
+    # @param where [Array<String>, nil] filters, all must match: "Pset_WallCommon.IsExternal=true",
+    #   "Qto_WallBaseQuantities.NetVolume>2.5", "storey=Level 1", "Pset_DoorCommon.FireRating?" (exists).
+    # @return [Integer] the number of matching elements.
+    # @raise [Error] when a filter is invalid (bad_request) or the model is closed.
     def count(types: nil, where: nil) = call("count", types: types, where: where)["count"]
+
+    # Raw entity records by STEP id (#12 is 12); a missing id gives nil. See #get_entity for one record.
+    # @param ids [Array<Integer>] STEP ids (arrays are flattened).
+    # @return [Array<Hash{String=>Object}, nil>] one {"id", "type", "args"} record (or nil) per id, in order.
+    # @raise [Error] when the model is closed.
     def get(*ids) = call("get", ids: ids.flatten)
+
+    # One entity by STEP id (#12 is 12), or nil when there is none.
+    # @param id [Integer] STEP id.
+    # @return [Hash{String=>Object}, nil] {"id" => Integer, "type" => String (upper-case IFC type),
+    #   "args" => Array (attribute values in schema order; references are strings like "#12")}.
+    # @raise [Error] when the model is closed.
+    def get_entity(id)
+      r = get(id).first
+      r.is_a?(Hash) ? r : nil
+    end
+
+    # Elements (products with a GlobalId) as a lazy Enumerable; nothing is held in memory.
+    # @param types [Array<String>, nil] IFC classes, e.g. ["IfcWall"]; all elements when nil.
+    # @param where [Array<String>, nil] filters, as for #count.
+    # @param select [Array<String>, nil] fields to return: id, guid, type, name, storey, container, props,
+    #   or one property as "Pset.Name" (returned under that key).
+    # @param limit [Integer, nil] stop after this many records.
+    # @return [Records] of Hash{String=>Object}: the selected fields of "id" (Integer), "guid",
+    #   "type", "name", "storey", "container" (String or nil), "props" (set name => property name => value).
+    # @raise [Error] when the request is invalid (bad_request), eagerly, or the model is closed.
     def elements(types: nil, where: nil, select: nil, limit: nil) = stream("elements", types: types, where: where, select: select, limit: limit)
+
+    # Every entity of one IFC type (or all), as a lazy Enumerable of raw records.
+    # @param type [String, nil] an IFC type such as "IfcCartesianPoint"; every entity when nil.
+    # @return [Records] of {"id", "type", "args"} records.
+    # @raise [Error] when the model is closed.
     def entities(type: nil) = stream("entities", type: type)
+
+    # Counts (and sums) elements grouped by fields, like SQL GROUP BY.
+    # @param by [Array<String>] grouping fields: storey, type, name, or a property "Pset.Name".
+    # @param types [Array<String>, nil] IFC classes to include.
+    # @param where [Array<String>, nil] filters, as for #count.
+    # @param sum [Array<String>, nil] numeric properties to add up per group, e.g. "Qto_WallBaseQuantities.NetVolume".
+    # @return [Hash{String=>Object}] {"by" => Array<String>, "sum" => Array<String>, "rows" => [{"keys" =>
+    #   Array<String> (the group's values of the by fields, "" when an element has none), "count" => Integer,
+    #   "sums" => Array<Float> (in the order of "sum")}, ...]}.
+    # @raise [Error] when a field or filter is invalid (bad_request) or the model is closed.
+    def group(by:, types: nil, where: nil, sum: nil) = call("group", by: by, types: types, where: where, sum: sum)
   end
 
   # Request fields from a Hash / keyword args: string keys, +ifc_class+ sent as "class".
+  # @param hash [Hash] request fields (String or Symbol keys).
+  # @return [Hash{String=>Object}] the fields as sent.
   def self.fields(hash)
     hash.each_with_object({}) do |(k, v), o|
       k = k.to_s
@@ -218,49 +329,327 @@ module Ifcnext
   # request fields (name, material, type, color, psets, quantities, key, ...), see
   # docs/ABI.md; +ifc_class:+ is sent as "class".
   module Building
-    # Any writer operation: fields as a Hash and/or keyword args; returns the decoded reply.
+    # Any writer or editor operation by name: fields as a Hash and/or keyword args.
+    # @param op [String] operation name, see docs/ABI.md.
+    # @param fields [Hash] request fields (+ifc_class+ is sent as "class"); nil values are left out.
+    # @param kw [Hash] more request fields.
+    # @return [Object] the decoded reply.
+    # @raise [Error] when the operation fails or the handle is closed.
     def call(op, fields = {}, **kw)
       Ifcnext.call_raw(live, op, nil, Ifcnext.fields(fields.merge(kw)))[0]
     end
 
+    # A storey (IfcBuildingStorey); the same name returns the existing one.
+    # @param name [String] storey name, e.g. "Level 1".
+    # @param elevation [Numeric] elevation of the storey.
+    # @param kw [Hash] extra fields.
+    # @option kw [String] :long_name LongName.
+    # @option kw [String] :guid GlobalId to use.
+    # @option kw [String] :key stable host id that gives the same GlobalId on every export.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets property sets: set name => property name => value.
+    # @return [Integer] the storey id.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def storey(name, elevation = 0.0, **kw) = call("storey", name: name, elevation: elevation, **kw)["id"]
+
+    # A material; the same name returns the existing one.
+    # @param name [String] material name, e.g. "Concrete".
+    # @param color [String, Array<Float>, nil] "#RRGGBB" / "#RRGGBBAA" or [r, g, b] (0..1).
+    # @param kw [Hash] extra fields.
+    # @option kw [String] :category material category.
+    # @return [Integer] the material id.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def material(name, color = nil, **kw) = call("material", name: name, color: color, **kw)["id"]
+
+    # An element type (IfcWallType, IfcDoorType, ...) that elements can reference by id or name.
+    # @param ifc_class [String] "IfcWall" or "IfcWallType", ...
+    # @param name [String, nil] type name.
+    # @param kw [Hash] extra fields.
+    # @option kw [String] :predefined_type PredefinedType.
+    # @option kw [String] :element_type ElementType.
+    # @option kw [String] :tag Tag.
+    # @option kw [String, Integer] :material material name or id.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets property sets: set name => property name => value.
+    # @option kw [String] :guid GlobalId to use.
+    # @option kw [String] :key stable host id that gives the same GlobalId on every export.
+    # @return [Integer] the type id.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def type(ifc_class, name = nil, **kw) = call("type", ifc_class: ifc_class, name: name, **kw)["id"]
 
     # A triangle mesh (flat x,y,z positions, 0-based triangle indices); returns the geometry item.
+    # @param positions [Array<Float>] flat x, y, z positions.
+    # @param indices [Array<Integer>] 0-based triangle indices, three per triangle.
+    # @param color [String, Array<Float>, nil] colour of the mesh.
+    # @return [Integer] the geometry item id (for +items:+).
+    # @raise [Error] when the request is invalid or the handle is closed.
     def mesh(positions, indices, color: nil) = call("mesh", positions: positions.to_a, indices: indices.to_a, color: color)["item"]
 
+    # An extruded profile that elements can use as geometry (+items:+).
+    # @param profile [Hash] { type: "rectangle", x:, y: } or { type: "circle", radius: }, ...
+    # @param depth [Numeric] extrusion depth.
+    # @param position [Hash, nil] placement of the profile ({ origin: [x, y, z], ... }).
+    # @param direction [Array<Float>, nil] extrusion direction [x, y, z] (default up).
+    # @param color [String, Array<Float>, nil] colour.
+    # @return [Integer] the geometry item id.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def extrusion(profile, depth, position: nil, direction: nil, color: nil)
       call("extrusion", profile: profile, depth: depth, position: position, direction: direction, color: color)["item"]
     end
 
-    # Any element in world coordinates (items, extrusions, meshes, placement, openings, ...): {"id", "guid"}.
+    # Any element in world coordinates (items, extrusions, meshes, placement, openings, ...).
+    # @param ifc_class [String] IFC class, e.g. "IfcWall", "IfcFurniture"; unknown classes become
+    #   IfcBuildingElementProxy with a warning.
+    # @param kw [Hash] element fields.
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def element(ifc_class, **kw) = call("element", ifc_class: ifc_class, **kw)
 
     # Cut an opening into +host+; +fill:+ is an element id or an element request.
+    # @param host [Integer] the element to cut.
+    # @param kw [Hash] geometry as for #element (world coordinates), and:
+    # @option kw [Integer, Hash] :fill an element id, or element fields for the door or window created in the opening.
+    # @option kw [String] :name Name.
+    # @option kw [String] :guid GlobalId to use.
+    # @option kw [String] :key stable host id that gives the same GlobalId on every export.
+    # @option kw [Hash, Array<Float>] :placement placement of the opening geometry.
+    # @option kw [Array<Integer>] :items geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions inline extrusions.
+    # @return [Hash{String=>Object}] {"id" => Integer}, plus "fill" => {"id", "guid"} when filled (no guid of its own).
+    # @raise [Error] when the request is invalid or the handle is closed.
     def opening(host, **kw) = call("opening", host: host, **kw)
 
+    # A property set or element quantity on an element, storey name, "project", "site" or "building".
+    # @param element [Integer, String] element id, or a name as above.
+    # @param name [String] set name, e.g. "Pset_WallCommon".
+    # @param properties [Hash, nil] name => value (String, true/false, Numeric, or { "type" => "IfcLengthMeasure", "value" => 2.5 }).
+    # @param quantities [Hash, nil] name => value for an element quantity (Qto_*).
+    # @return [Integer, nil] the set id, or nil when it was empty.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def pset(element, name, properties: nil, quantities: nil)
       call("pset", element: element, name: name, properties: properties, quantities: quantities)["id"]
     end
 
     # A straight wall from +from+ to +to+ ([x, y]); openings: [{offset, width, height, sill?, kind?, name?, fill?}].
+    # Adds base quantities and Pset_WallCommon.
+    # @param from [Array<Numeric>] plan point [x, y].
+    # @param to [Array<Numeric>] plan point [x, y].
+    # @param thickness [Numeric] wall thickness.
+    # @param height [Numeric] wall height.
+    # @param kw [Hash] wall options and element fields.
+    # @option kw [Float] :base Base height above the storey.
+    # @option kw [Boolean] :external Pset_WallCommon.IsExternal.
+    # @option kw [Boolean] :load_bearing Pset_WallCommon.LoadBearing.
+    # @option kw [Float] :extend_start Extend the wall beyond its start point (e.g. half a thickness to close a corner).
+    # @option kw [Float] :extend_end Extend the wall beyond its end point.
+    # @option kw [Array<Hash>] :openings Doors and windows: { offset:, width:, height:, sill: (0, the default, makes a door; more a window), kind: ("door", "window", "opening"), name:, fill: (false for a bare hole, or element fields) }.
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def wall(from, to, thickness:, height:, **kw)
       call("wall", start: from.to_a, end: to.to_a, thickness: thickness, height: height, **kw)
     end
 
     # A slab (or ifc_class: "IfcRoof", ...) from rect: [x0, y0, x1, y1] or outline: [[x, y], ...].
+    # Its top is at +elevation:+.
+    # @param thickness [Numeric] slab thickness.
+    # @param rect [Array<Numeric>, nil] rectangle [x0, y0, x1, y1].
+    # @param outline [Array<Array<Numeric>>, nil] outline [[x, y], ...] (instead of rect).
+    # @param kw [Hash] slab options and element fields.
+    # @option kw [Float] :elevation Height of the top face above the storey (default 0).
+    # @option kw [Array<Array<Array<Float>>>] :holes Holes, each an outline [[x, y], ...].
+    # @option kw [String] :class IFC class: "IfcSlab" (default), "IfcRoof", "IfcCovering", ... (or :ifc_class).
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def slab(thickness:, rect: nil, outline: nil, **kw) = call("slab", thickness: thickness, rect: rect, outline: outline, **kw)
+
+    # A space (room, IfcSpace) from a rectangle or outline; +name:+ is the room number, +long_name:+ the room name.
+    # @param height [Numeric] space height.
+    # @param rect [Array<Numeric>, nil] rectangle [x0, y0, x1, y1].
+    # @param outline [Array<Array<Numeric>>, nil] outline [[x, y], ...] (instead of rect).
+    # @param kw [Hash] space options and element fields.
+    # @option kw [Float] :base Base height above the storey.
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def space(height:, rect: nil, outline: nil, **kw) = call("space", height: height, rect: rect, outline: outline, **kw)
 
     # width:/depth: (rectangle) or diameter:; rotation: in degrees.
+    # @param at [Array<Numeric>] plan point [x, y].
+    # @param height [Numeric] column height.
+    # @param kw [Hash] column options and element fields.
+    # @option kw [Float] :width Section width (rectangular column).
+    # @option kw [Float] :depth Section depth (rectangular column).
+    # @option kw [Float] :diameter Diameter (round column).
+    # @option kw [Float] :rotation Rotation in degrees.
+    # @option kw [Float] :base Base height above the storey.
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def column(at, height:, **kw) = call("column", at: at.to_a, height: height, **kw)
 
+    # A beam between two 3D points (z relative to the storey).
+    # @param from [Array<Numeric>] [x, y, z].
+    # @param to [Array<Numeric>] [x, y, z].
+    # @param width [Numeric] section width.
+    # @param height [Numeric] section height.
+    # @param kw [Hash] beam options and element fields.
+    # @option kw [String] :justify Where the axis runs in the section: "center" (default), "top" or "bottom".
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def beam(from, to, width:, height:, **kw)
       call("beam", start: from.to_a, end: to.to_a, width: width, height: height, **kw)
     end
 
     # A box-shaped element (furniture, equipment, ...) from its min and max corners.
+    # @param ifc_class [String] IFC class, e.g. "IfcFurniture", "IfcSanitaryTerminal".
+    # @param min [Array<Numeric>] [x, y, z].
+    # @param max [Array<Numeric>] [x, y, z].
+    # @param kw [Hash] element fields.
+    # @option kw [String] :name Name (for a space: its number).
+    # @option kw [String] :description Description.
+    # @option kw [String] :object_type ObjectType.
+    # @option kw [String] :tag Tag (e.g. a host id or mark).
+    # @option kw [String] :predefined_type PredefinedType, e.g. "FLOOR", "SOLIDWALL".
+    # @option kw [String] :long_name LongName (spaces).
+    # @option kw [String] :guid GlobalId to use (22-char IFC form or a UUID).
+    # @option kw [String] :key Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export.
+    # @option kw [String, Integer] :storey Storey name or id; the last storey added when absent.
+    # @option kw [String, Integer] :material Material name or id.
+    # @option kw [String, Integer] :type Element type name or id (from #type).
+    # @option kw [String, Array<Float>] :color Colour: "#RRGGBB", "#RRGGBBAA" or [r, g, b].
+    # @option kw [Hash, Array<Float>] :placement Placement: { origin: [x, y, z], x_axis: [..], z_axis: [..] } or a 16-number matrix.
+    # @option kw [Array<Integer>] :items Geometry items from #mesh / #extrusion.
+    # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
+    # @option kw [Float] :overall_height OverallHeight (doors, windows).
+    # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
+    # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
+    # @option kw [String] :ifc_class IFC class, sent as "class".
+    # @return [Hash{String=>Object}] {"id" => Integer, "guid" => String}, and for a wall
+    #   "openings" => [{"id" => Integer, "fill" => {"id", "guid"}?}, ...] in request order.
+    # @raise [Error] when the request is invalid or the handle is closed.
     def box(ifc_class, min, max, **kw) = call("box", ifc_class: ifc_class, min: min.to_a, max: max.to_a, **kw)
   end
 
@@ -279,14 +668,36 @@ module Ifcnext
   class Writer < Handle
     include Building
 
+    # @return [Hash{String=>Object}, nil] the summary once the file is finished (see #finish).
     attr_reader :summary
 
+    # Starts a new IFC file.
+    # @param path [String, #to_s] output .ifc path.
+    # @param schema [String] "IFC4" (default) or "IFC2X3".
+    # @param units [String] length unit of every coordinate: m, cm, mm, ft, in.
+    # @param options [Hash] writer options.
+    # @option options [String] :project IfcProject name.
+    # @option options [String] :site IfcSite name.
+    # @option options [String] :building IfcBuilding name.
+    # @option options [String] :author author in the file header and owner history.
+    # @option options [String] :organization organization in the file header and owner history.
+    # @option options [String] :application application name in the owner history.
+    # @option options [String] :application_version application version.
+    # @option options [Integer] :timestamp file timestamp (Unix seconds); now when absent.
+    # @option options [Integer] :seed seed for reproducible GlobalIds.
+    # @option options [String] :project_key stable key that gives the project the same GlobalId on every export.
+    # @raise [Error] when the file cannot be created or an option is invalid.
     def initialize(path, schema: "IFC4", units: "m", **options)
       super("writer.new", path: path.to_s, schema: schema, units: units, **options)
       @summary = nil
     end
 
     # With a block: yields the writer, then finishes and closes it; returns the summary.
+    # @param path [String, #to_s] output .ifc path.
+    # @param options [Hash] schema:, units: and the writer options of #initialize.
+    # @yieldparam w [Writer] the writer.
+    # @return [Writer, Hash{String=>Object}] the writer without a block, else the summary.
+    # @raise [Error] when the file cannot be created or finishing fails.
     def self.open(path, **options)
       w = new(path, **options)
       return w unless block_given?
@@ -299,12 +710,17 @@ module Ifcnext
       end
     end
 
-    # Complete the file; returns the summary (counts and warnings). Cached.
+    # Complete the file; returns the summary (counts and warnings). Cached; later operations fail.
+    # @return [Hash{String=>Object}]
+    #   {"entities", "elements", "spaces", "storeys", "types", "materials", "items", "triangles",
+    #   "psets", "openings" => Integer, "warnings" => Array<String>}.
+    # @raise [Error] when finishing fails or the writer is closed.
     def finish
       @summary ||= call("finish")
     end
 
     # Finishes the file if needed, then releases the handle. Idempotent.
+    # @return [nil]
     def close
       if @h && @summary.nil?
         begin
@@ -333,9 +749,16 @@ module Ifcnext
   class Editor < Handle
     include Building
 
+    # Opens an IFC file for editing (nothing is loaded into memory).
+    # @param path [String, #to_s] the .ifc file.
+    # @raise [Error] when the file cannot be read (io, ifc).
     def initialize(path) = super("editor.open", path: path.to_s)
 
     # With a block: yields the editor, then closes it; returns the block's value.
+    # @param path [String, #to_s] the .ifc file.
+    # @yieldparam e [Editor] the editor.
+    # @return [Editor, Object] the editor without a block, else the block's value.
+    # @raise [Error] when the file cannot be read (io, ifc).
     def self.open(path)
       e = new(path)
       return e unless block_given?
@@ -348,37 +771,122 @@ module Ifcnext
     end
 
     # One attribute (Name, Description, ObjectType, Tag, PredefinedType, ... or an index).
+    # @param id [Integer, String] entity id or GlobalId.
+    # @param attribute [String, Symbol, Integer] Name, Description, ObjectType, Tag, LongName, PredefinedType, ... or a 0-based index.
+    # @param value [Object] new value; nil clears it.
+    # @return [Hash{String=>Object}] {"id" => Integer, "set" => Hash{String=>Integer} (attribute name => 0-based index)}.
+    # @raise [Error] when the entity or attribute does not exist or the value does not fit.
     def set_attribute(id, attribute, value) = call("set_attribute", id: id, attributes: { attribute.to_s => value })
+
+    # Several attributes of an entity at once.
+    # @param id [Integer, String] entity id or GlobalId.
+    # @param attributes [Hash{String=>Object}] attribute name (or index) => value; nil clears it.
+    # @return [Hash{String=>Object}] {"id" => Integer, "set" => Hash{String=>Integer} (attribute name => 0-based index)}.
+    # @raise [Error] when the entity or attribute does not exist or the value does not fit.
     def set_attributes(id, attributes) = call("set_attribute", id: id, attributes: attributes)
 
-    # One property of +element+ in +pset+ (the set is created when missing).
+    # One property of +element+ in +pset+ (the set is created when missing); nil removes it.
+    # @param element [Integer, String] element id or GlobalId.
+    # @param pset [String] property set name, e.g. "Pset_WallCommon".
+    # @param name [String, Symbol] property name, e.g. "FireRating".
+    # @param value [Object] String, true/false, Numeric, { "type" => "IfcLabel", "value" => "x" }, or nil.
+    # @return [Hash{String=>Object}] {"element" => Integer, "pset" => Integer or nil (the set that holds the value),
+    #   "created" => Boolean (true when the set was created by this call)}.
+    # @raise [Error] when the element does not exist (not_found) or the value is invalid.
     def set_property(element, pset, name, value) = call("set_property", element: element, pset: pset, properties: { name.to_s => value })
+
+    # Several properties of one set.
+    # @param element [Integer, String] element id or GlobalId.
+    # @param pset [String] property set name.
+    # @param properties [Hash{String=>Object}] name => value (nil removes it).
+    # @return [Hash{String=>Object}] {"element" => Integer, "pset" => Integer or nil (the set that holds the value),
+    #   "created" => Boolean (true when the set was created by this call)}.
+    # @raise [Error] when the element does not exist (not_found) or the value is invalid.
     def set_properties(element, pset, properties) = call("set_property", element: element, pset: pset, properties: properties)
 
     # One quantity; +kind:+ (length, area, volume, count, weight, time) nil infers it from the name.
+    # @param element [Integer, String] element id or GlobalId.
+    # @param qto [String] quantity set name, e.g. "Qto_WallBaseQuantities".
+    # @param name [String] quantity name, e.g. "NetVolume".
+    # @param value [Numeric] the value.
+    # @param kind [String, nil] length, area, volume, count, weight, time; nil infers it from the name.
+    # @return [Hash{String=>Object}] {"element" => Integer, "qto" => Integer or nil (the element quantity that holds
+    #   the value), "created" => Boolean}.
+    # @raise [Error] when the element does not exist (not_found) or the quantity is invalid.
     def set_quantity(element, qto, name, value, kind: nil)
       call("set_quantity", element: element, qto: qto, name: name, value: value, kind: kind)
     end
 
     # quantities: { name => number or { "type" => .., "value" => .. } }.
+    # @param element [Integer, String] element id or GlobalId.
+    # @param qto [String] quantity set name.
+    # @param quantities [Hash{String=>Object}] name => number or { "type" => .., "value" => .. }.
+    # @return [Hash{String=>Object}] {"element" => Integer, "qto" => Integer or nil (the element quantity that holds
+    #   the value), "created" => Boolean}.
+    # @raise [Error] when the element does not exist (not_found) or the quantity is invalid.
     def set_quantities(element, qto, quantities) = call("set_quantity", element: element, qto: qto, quantities: quantities)
 
-    # Delete elements with what only they use; returns {"deleted" => [ids], "relationships", ...}.
+    # Delete elements with what only they use (openings, fillings, parts), and clean up the
+    # relationships and property sets that pointed at them.
+    # @param ids [Array<Integer, String>] element ids or GlobalIds (arrays are flattened).
+    # @return [Hash{String=>Object}] {"deleted" => Array<Integer> (including openings, fillings and parts),
+    #   "relationships" => Integer (removed because they became empty), "property_sets" => Integer
+    #   (removed with the elements), "updated" => Integer (relationships updated)}.
+    # @raise [Error] when an element does not exist (not_found).
     def delete(*ids) = call("delete_element", ids: ids.flatten)
 
-    # The current (edited) records; deleted ids are nil.
+    # The current (edited) records; deleted ids are nil. See #get_entity for one record.
+    # @param ids [Array<Integer>] STEP ids (arrays are flattened).
+    # @return [Array<Hash{String=>Object}, nil>] one {"id", "type", "args"} record (or nil) per id, in order.
+    # @raise [Error] when the editor is closed.
     def get(*ids) = call("get", ids: ids.flatten)
 
-    # {"path", "schema", "entities", "changed", "added", "deleted", "next_id"}.
+    # One entity as edited, or nil when it does not exist or was deleted.
+    # @param id [Integer] STEP id.
+    # @return [Hash{String=>Object}, nil] {"id" => Integer, "type" => String, "args" => Array}.
+    # @raise [Error] when the editor is closed.
+    def get_entity(id)
+      r = get(id).first
+      r.is_a?(Hash) ? r : nil
+    end
+
+    # What has changed so far.
+    # @return [Hash{String=>Object}] {"path" => String, "schema" => String, "entities", "added", "changed",
+    #   "deleted", "next_id" (the id the next new entity gets) => Integer, "warnings" => Array<String>}.
+    # @raise [Error] when the editor is closed.
     def status = call("status")
 
     # Write the edits to +path+ (nil: the opened file, atomically); an existing path needs +overwrite:+.
+    # @param path [String, #to_s, nil] output path; nil replaces the opened file.
+    # @param overwrite [Boolean] allow replacing an existing +path+.
+    # @return [Hash{String=>Object}] {"path" => String, "bytes" => Integer (file size), "entities", "added",
+    #   "changed", "deleted" => Integer}.
+    # @raise [Error] when +path+ exists without +overwrite+ (exists) or writing fails (io).
     def save(path = nil, overwrite: false) = call("save", path: path&.to_s, overwrite: overwrite || nil)
   end
 
   # Write a whole IFC file in one call: writer options plus a list of operations
   # ({"op" => "wall", ...}). Returns {"summary", "results", "path"}; the file
   # appears only when every operation succeeded.
+  # @param path [String, #to_s] output .ifc path.
+  # @param ops [Array<Hash>] the operations, in order, each { "op" => name, ... } (see docs/ABI.md, Writer).
+  # @param options [Hash] writer options.
+  # @option options [String] :schema "IFC4" (default) or "IFC2X3".
+  # @option options [String] :units length unit: m (default), cm, mm, ft, in.
+  # @option options [Boolean] :overwrite replace an existing file.
+  # @option options [String] :project IfcProject name.
+  # @option options [String] :site IfcSite name.
+  # @option options [String] :building IfcBuilding name.
+  # @option options [String] :author author in the file header and owner history.
+  # @option options [String] :organization organization in the file header and owner history.
+  # @option options [String] :application application name in the owner history.
+  # @option options [String] :application_version application version.
+  # @option options [Integer] :timestamp file timestamp (Unix seconds); now when absent.
+  # @option options [Integer] :seed seed for reproducible GlobalIds.
+  # @option options [String] :project_key stable key that gives the project the same GlobalId on every export.
+  # @return [Hash{String=>Object}] {"path" => String, "summary" => Hash (as Writer#finish),
+  #   "results" => Array (the reply of each operation, in order)}.
+  # @raise [Error] when an operation fails (the message names it: "ops[2] (wall): ...").
   def self.create(path, ops, **options)
     call_raw(nil, "create", nil, { "path" => path.to_s, "ops" => ops.to_a }.merge(fields(options)))[0]
   end
@@ -386,11 +894,22 @@ module Ifcnext
   # Edit an IFC file in one call: the operations ({"op" => "set_property", ...} or any
   # building operation) run in order and are saved to +output:+ (nil: in place) only
   # when every one succeeded. Returns {"path", "saved", "results"}.
+  # @param path [String, #to_s] the .ifc file to edit.
+  # @param ops [Array<Hash>] the operations, in order, each { "op" => name, ... } (see docs/ABI.md, Editor).
+  # @param output [String, #to_s, nil] output path; nil replaces +path+ atomically.
+  # @param overwrite [Boolean] allow replacing an existing +output+.
+  # @return [Hash{String=>Object}] {"path" => String, "saved" => {"bytes", "entities", "added", "changed",
+  #   "deleted" => Integer, "warnings" => Array<String>}, "results" => Array}.
+  # @raise [Error] when an operation fails (the message names it) or the file cannot be written.
   def self.edit(path, ops, output: nil, overwrite: false)
     call_raw(nil, "edit", nil, { "path" => path.to_s, "ops" => ops.to_a, "output" => output&.to_s, "overwrite" => overwrite || nil })[0]
   end
 
   # Open a model; with a block, closes it afterwards.
+  # @param path [String, #to_s] path of the .ifc file.
+  # @yieldparam m [Model] the model.
+  # @return [Model, Object] the model without a block, else the block's value.
+  # @raise [Error] when the file cannot be read (io, ifc).
   def self.open(path)
     m = Model.new(path)
     return m unless block_given?
@@ -403,6 +922,14 @@ module Ifcnext
   end
 
   # A stateless operation, e.g. Ifcnext.call("version").
+  # @param op [String] operation name: version, create, edit.
+  # @param args [Hash] request fields; nil values are left out.
+  # @return [Object] the decoded reply.
+  # @raise [Error] when the operation fails.
   def self.call(op, **args) = call_raw(nil, op, nil, args)[0]
+
+  # ABI and library version, and every operation this library offers.
+  # @return [Hash{String=>Object}] {"abi" => Integer (1), "version" => String, "objects" => Array<String>
+  #   (open, writer.new, editor.open), "model_ops", "writer_ops", "editor_ops", "static_ops" => Array<String>}.
   def self.version = call("version")
 end

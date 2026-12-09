@@ -285,6 +285,7 @@ pub struct Session<W: Write> {
 }
 
 impl<W: Write> Session<W> {
+    /// Start a new file on `out` (see [`Writer::new`]).
     pub fn new(out: W, opts: Options) -> Result<Session<W>> {
         Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: false })
     }
@@ -323,10 +324,12 @@ impl<W: Write> Session<W> {
         self.w.take()
     }
 
+    /// The underlying writer; fails once the session is finished.
     pub fn writer(&mut self) -> Result<&mut Writer<W>> {
         self.w.as_mut().ok_or_else(|| Error("the writer is finished".into()))
     }
 
+    /// Whether the writer was finished or taken out of the session.
     pub fn is_finished(&self) -> bool {
         self.w.is_none()
     }
@@ -601,6 +604,7 @@ pub fn build<W: Write>(out: W, spec: &Json) -> Result<Json> {
     Ok(json!({"summary": summary_json(&summary), "results": results}))
 }
 
+/// A [`Summary`] as a JSON object with the same field names.
 pub fn summary_json(s: &Summary) -> Json {
     json!({
         "entities": s.entities, "elements": s.elements, "spaces": s.spaces, "storeys": s.storeys,

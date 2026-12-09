@@ -30,6 +30,11 @@ foreach ($m->elements(types: ['IfcWall', 'IfcSlab'], select: ['id', 'name']) as 
 }
 sort($ids);
 check($ids === [100, 300], 'elements ' . json_encode($ids));
+$ent = $m->getEntity(100);
+check($ent !== null && $ent['type'] === 'IFCWALL' && $ent['id'] === 100, 'getEntity ' . json_encode($ent));
+check($m->getEntity(99999999) === null, 'getEntity missing');
+$g = $m->group(['storey'], types: ['IfcWall', 'IfcSlab']);
+check($g['by'] === ['storey'] && count($g['rows']) === 1 && $g['rows'][0]['count'] === 2, 'group ' . json_encode($g));
 try {
     $m->elements(where: ['bad']);
     check(false, 'bad filter accepted');
@@ -96,6 +101,8 @@ $del = $e->delete($wallId);
 check(count($del['deleted']) === 3, 'delete ' . json_encode($del));
 $e->wall([0, 4], [5, 4], 0.2, 3, ['storey' => 'L1', 'name' => 'W2']);
 check($e->get($wallId) === [null], 'deleted get');
+check($e->getEntity($wallId) === null, 'deleted getEntity');
+check(($e->getEntity($slabId)['type'] ?? null) === 'IFCSLAB', 'editor getEntity');
 $e->save($dst);
 try {
     $e->save($dst);

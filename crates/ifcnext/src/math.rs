@@ -2,32 +2,44 @@
 
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
 
+/// 3D vector or point.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct V3 {
+    /// X component.
     pub x: f64,
+    /// Y component.
     pub y: f64,
+    /// Z component.
     pub z: f64,
 }
 
+/// Shorthand constructor for [`V3`].
 #[inline]
 pub const fn v3(x: f64, y: f64, z: f64) -> V3 {
     V3 { x, y, z }
 }
 
 impl V3 {
+    /// The zero vector.
     pub const ZERO: V3 = v3(0., 0., 0.);
+    /// Unit X axis.
     pub const X: V3 = v3(1., 0., 0.);
+    /// Unit Y axis.
     pub const Y: V3 = v3(0., 1., 0.);
+    /// Unit Z axis.
     pub const Z: V3 = v3(0., 0., 1.);
 
+    /// Dot product.
     #[inline]
     pub fn dot(self, o: V3) -> f64 {
         self.x * o.x + self.y * o.y + self.z * o.z
     }
+    /// Cross product.
     #[inline]
     pub fn cross(self, o: V3) -> V3 {
         v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
     }
+    /// Euclidean length.
     #[inline]
     pub fn len(self) -> f64 {
         self.dot(self).sqrt()
@@ -38,18 +50,22 @@ impl V3 {
         let l = self.len();
         (l > 1e-12 && l.is_finite()).then(|| self * (1.0 / l))
     }
+    /// Component-wise minimum.
     #[inline]
     pub fn min(self, o: V3) -> V3 {
         v3(self.x.min(o.x), self.y.min(o.y), self.z.min(o.z))
     }
+    /// Component-wise maximum.
     #[inline]
     pub fn max(self, o: V3) -> V3 {
         v3(self.x.max(o.x), self.y.max(o.y), self.z.max(o.z))
     }
+    /// Linear interpolation: `self` at `t = 0`, `o` at `t = 1`.
     #[inline]
     pub fn lerp(self, o: V3, t: f64) -> V3 {
         self + (o - self) * t
     }
+    /// Whether all components are finite.
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
@@ -58,6 +74,7 @@ impl V3 {
         let a = if self.x.abs() < 0.9 { V3::X } else { V3::Y };
         self.cross(a).norm().unwrap_or(V3::Y)
     }
+    /// Components as `f32`.
     pub fn to_f32(self) -> [f32; 3] {
         [self.x as f32, self.y as f32, self.z as f32]
     }
@@ -101,9 +118,13 @@ impl Neg for V3 {
 /// Affine transform stored as columns: `p' = x*p.x + y*p.y + z*p.z + t`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tf {
+    /// Image of the X axis (first column).
     pub x: V3,
+    /// Image of the Y axis (second column).
     pub y: V3,
+    /// Image of the Z axis (third column).
     pub z: V3,
+    /// Translation.
     pub t: V3,
 }
 
@@ -114,11 +135,14 @@ impl Default for Tf {
 }
 
 impl Tf {
+    /// The identity transform.
     pub const IDENTITY: Tf = Tf { x: V3::X, y: V3::Y, z: V3::Z, t: V3::ZERO };
 
+    /// Pure translation by `t`.
     pub fn translate(t: V3) -> Tf {
         Tf { t, ..Tf::IDENTITY }
     }
+    /// Uniform scale by `s` about the origin.
     pub fn scale(s: f64) -> Tf {
         Tf { x: V3::X * s, y: V3::Y * s, z: V3::Z * s, t: V3::ZERO }
     }
@@ -130,10 +154,12 @@ impl Tf {
         t.t = o - t.vec(o);
         t
     }
+    /// Transform a direction (no translation).
     #[inline]
     pub fn vec(&self, v: V3) -> V3 {
         self.x * v.x + self.y * v.y + self.z * v.z
     }
+    /// Transform a point.
     #[inline]
     pub fn point(&self, p: V3) -> V3 {
         self.vec(p) + self.t
@@ -142,9 +168,11 @@ impl Tf {
     pub fn mul(&self, o: &Tf) -> Tf {
         Tf { x: self.vec(o.x), y: self.vec(o.y), z: self.vec(o.z), t: self.point(o.t) }
     }
+    /// Determinant of the linear part (negative for mirroring transforms).
     pub fn det(&self) -> f64 {
         self.x.dot(self.y.cross(self.z))
     }
+    /// Inverse transform, or `None` when singular.
     pub fn inverse(&self) -> Option<Tf> {
         let d = self.det();
         if d.abs() < 1e-300 || !d.is_finite() {
@@ -164,6 +192,7 @@ impl Tf {
     pub fn scale_factor(&self) -> f64 {
         self.det().abs().cbrt()
     }
+    /// Whether this is exactly the identity.
     pub fn is_identity(&self) -> bool {
         *self == Tf::IDENTITY
     }

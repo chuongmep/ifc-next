@@ -60,6 +60,7 @@ class Wheel(Fixture):
         with zipfile.ZipFile(whl) as z:
             names = set(z.namelist())
             self.assertIn("ifcnext/__init__.py", names)
+            self.assertIn("ifcnext/py.typed", names)  # PEP 561 marker: IDEs and type checkers use the hints
             self.assertIn("ifcnext/native/linux-arm64/libifcnext.so", names)
             self.assertNotIn("ifcnext/native/linux-arm64/libifcnext.a", names, "static library must not be in the wheel")
             meta = z.read("ifcnext-1.2.3.dist-info/METADATA").decode()
