@@ -10,7 +10,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn check_sets(psets: &[PropertySet], quantities: &[QuantitySet]) -> Result<()> {
         for p in psets {
             for (name, v) in &p.properties {
-                v.step().map_err(|e| Error(format!("property {name:?} of {:?}: {}", p.name, e.0)))?;
+                v.to_step().map_err(|e| Error(format!("property {name:?} of {:?}: {}", p.name, e.0)))?;
             }
         }
         for q in quantities {
@@ -35,7 +35,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn pset_entity(&mut self, p: &PropertySet) -> Result<Option<Id>> {
         let mut props = Vec::with_capacity(p.properties.len());
         for (name, v) in &p.properties {
-            let v = v.step()?;
+            let v = v.to_step()?;
             props.push(self.e(&format!("IFCPROPERTYSINGLEVALUE{}", layout::property_single_value(name, &v)))?);
         }
         if props.is_empty() {

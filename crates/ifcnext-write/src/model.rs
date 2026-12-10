@@ -164,9 +164,6 @@ impl PropValue {
     }
     /// The value as a STEP parameter, e.g. `IFCLABEL('x')`.
     pub fn to_step(&self) -> Result<String> {
-        self.step()
-    }
-    pub(crate) fn step(&self) -> Result<String> {
         Ok(match self {
             PropValue::Label(s) => format!("IFCLABEL({})", step::string(s)),
             PropValue::Text(s) => format!("IFCTEXT({})", step::string(s)),
@@ -447,14 +444,14 @@ mod tests {
 
     #[test]
     fn props_encoding() {
-        assert_eq!(PropValue::text("a").step().unwrap(), "IFCLABEL('a')");
-        assert_eq!(PropValue::text("x".repeat(300)).step().unwrap().get(..8), Some("IFCTEXT("));
-        assert_eq!(PropValue::Integer(3).step().unwrap(), "IFCINTEGER(3)");
-        assert_eq!(PropValue::Real(0.5).step().unwrap(), "IFCREAL(0.5)");
-        assert_eq!(PropValue::Typed("IfcInteger".into(), Box::new(PropValue::Real(2.6))).step().unwrap(), "IFCINTEGER(3)");
-        assert_eq!(PropValue::Typed("AreaMeasure".into(), Box::new(PropValue::Integer(2))).step().unwrap(), "IFCAREAMEASURE(2.)");
-        assert_eq!(PropValue::Typed("IfcLogical".into(), Box::new(PropValue::Bool(false))).step().unwrap(), "IFCLOGICAL(.F.)");
-        assert!(PropValue::Typed("bad type".into(), Box::new(PropValue::Bool(false))).step().is_err());
+        assert_eq!(PropValue::text("a").to_step().unwrap(), "IFCLABEL('a')");
+        assert_eq!(PropValue::text("x".repeat(300)).to_step().unwrap().get(..8), Some("IFCTEXT("));
+        assert_eq!(PropValue::Integer(3).to_step().unwrap(), "IFCINTEGER(3)");
+        assert_eq!(PropValue::Real(0.5).to_step().unwrap(), "IFCREAL(0.5)");
+        assert_eq!(PropValue::Typed("IfcInteger".into(), Box::new(PropValue::Real(2.6))).to_step().unwrap(), "IFCINTEGER(3)");
+        assert_eq!(PropValue::Typed("AreaMeasure".into(), Box::new(PropValue::Integer(2))).to_step().unwrap(), "IFCAREAMEASURE(2.)");
+        assert_eq!(PropValue::Typed("IfcLogical".into(), Box::new(PropValue::Bool(false))).to_step().unwrap(), "IFCLOGICAL(.F.)");
+        assert!(PropValue::Typed("bad type".into(), Box::new(PropValue::Bool(false))).to_step().is_err());
         assert_eq!(QuantityKind::guess("GrossFootprintArea"), QuantityKind::Area);
         assert_eq!(QuantityKind::guess("Height"), QuantityKind::Length);
         assert_eq!(QuantityKind::parse("IfcQuantityVolume"), Some(QuantityKind::Volume));

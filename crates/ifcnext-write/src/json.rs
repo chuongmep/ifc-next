@@ -386,7 +386,7 @@ impl<W: Write> Session<W> {
         }
     }
 
-    fn target(&mut self, v: Option<&Json>) -> Result<Id> {
+    fn pset_target(&mut self, v: Option<&Json>) -> Result<Id> {
         let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
         match v.and_then(Json::as_str) {
             Some("project") => return Ok(w.project),
@@ -470,49 +470,48 @@ impl<W: Write> Session<W> {
 
     /// `element`, plus its `openings` (each cut into it and optionally filled).
     fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
-                self.check_guids(req, true)?;
-                let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
-                let type_id = self.lookup(req.get("type"), &self.types, "type")?;
-                let material = self.lookup(req.get("material"), &self.materials, "material")?;
-                // everything that can be refused is parsed before the geometry is written
-                let (placement_, color_) = (placement(req.get("placement").unwrap_or(&Json::Null))?, color(req.get("color").unwrap_or(&Json::Null))?);
-                let (height, width) = (num(req, "overall_height")?, num(req, "overall_width")?);
-                let (psets_, quantities_) = (psets(req.get("psets"))?, quantity_sets(req.get("quantities"))?);
-                let items = self.items(req, bin)?;
-                let d = ElementDef {
-                    class: string(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
-                    name: string(req, "name"),
-                    description: string(req, "description"),
-                    object_type: string(req, "object_type"),
-                    tag: string(req, "tag"),
-                    predefined_type: string(req, "predefined_type"),
-                    long_name: string(req, "long_name"),
-                    guid: string(req, "guid"),
-                    key: string(req, "key"),
-                    storey,
-                    placement: placement_,
-                    items,
-                    type_id,
-                    material,
-                    color: color_,
-                    overall_height: height,
-                    overall_width: width,
-                    psets: psets_,
-                    quantities: quantities_,
-                };
-                let w = self.writer()?;
-                let id = w.add_element(&d)?;
-                let mut out = json!({"id": id, "guid": w.last_guid()});
-                if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
-                    let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
-                    let mut res = vec![];
-                    for (i, o) in a.iter().enumerate() {
-                        res.push(self.opening(id, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?);
-                    }
-                    out["openings"] = Json::Array(res);
-                }
-                Ok(out)
-            
+        self.check_guids(req, true)?;
+        let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
+        let type_id = self.lookup(req.get("type"), &self.types, "type")?;
+        let material = self.lookup(req.get("material"), &self.materials, "material")?;
+        // everything that can be refused is parsed before the geometry is written
+        let (placement_, color_) = (placement(req.get("placement").unwrap_or(&Json::Null))?, color(req.get("color").unwrap_or(&Json::Null))?);
+        let (height, width) = (num(req, "overall_height")?, num(req, "overall_width")?);
+        let (psets_, quantities_) = (psets(req.get("psets"))?, quantity_sets(req.get("quantities"))?);
+        let items = self.items(req, bin)?;
+        let d = ElementDef {
+            class: string(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
+            name: string(req, "name"),
+            description: string(req, "description"),
+            object_type: string(req, "object_type"),
+            tag: string(req, "tag"),
+            predefined_type: string(req, "predefined_type"),
+            long_name: string(req, "long_name"),
+            guid: string(req, "guid"),
+            key: string(req, "key"),
+            storey,
+            placement: placement_,
+            items,
+            type_id,
+            material,
+            color: color_,
+            overall_height: height,
+            overall_width: width,
+            psets: psets_,
+            quantities: quantities_,
+        };
+        let w = self.writer()?;
+        let id = w.add_element(&d)?;
+        let mut out = json!({"id": id, "guid": w.last_guid()});
+        if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
+            let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+            let mut res = vec![];
+            for (i, o) in a.iter().enumerate() {
+                res.push(self.opening(id, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?);
+            }
+            out["openings"] = Json::Array(res);
+        }
+        Ok(out)
     }
 
     /// Cut an opening into `host`; `fill` is an element id or an element request.
@@ -643,7 +642,7 @@ impl<W: Write> Session<W> {
                 self.element(&el, &[])
             }
             "pset" => {
-                let t = self.target(req.get("element"))?;
+                let t = self.pset_target(req.get("element"))?;
                 let name = args::req_str(req, "name", "pset needs a name")?.to_string();
                 let id = if let Some(q) = req.get("quantities") {
                     let q = QuantitySet { name, quantities: quantities(q)? };
