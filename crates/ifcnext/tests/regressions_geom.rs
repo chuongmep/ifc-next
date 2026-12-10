@@ -1,0 +1,269 @@
+//! Regression tests for geometry-kernel bugs, on small inline IFC files.
+
+use ifcnext::export;
+use ifcnext::geom::{Kernel, Settings, Shape};
+use ifcnext::mesh::Mesh;
+use ifcnext::tess;
+use ifcnext::Model;
+use std::f64::consts::PI;
+use std::sync::mpsc;
+use std::time::Duration;
+
+const HEADER: &str = "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('t.ifc','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('1xS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,(#20),#10);
+#10=IFCUNITASSIGNMENT((#11,#12));
+#11=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#12=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);
+#21=IFCAXIS2PLACEMENT3D(#22,$,$);
+#22=IFCCARTESIANPOINT((0.,0.,0.));
+#23=IFCDIRECTION((0.,0.,1.));
+#24=IFCDIRECTION((1.,0.,0.));
+#25=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);
+#31=IFCLOCALPLACEMENT($,#21);
+";
+
+/// Model from the common header plus `data` (entity lines).
+fn model(data: &str) -> Model {
+    Model::from_bytes(format!("{HEADER}{data}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap()
+}
+
+/// Product proxy `#id` with a body made of the item `#item`.
+fn proxy(id: u64, item: u64) -> String {
+    format!(
+        "#{id}=IFCBUILDINGELEMENTPROXY('{:022}',$,'p{id}',$,$,#31,#{},$,$);\n#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));\n#{}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#{item}));\n",
+        id,
+        id + 1,
+        id + 1,
+        id + 2,
+        id + 2
+    )
+}
+
+fn shapes(m: &Model) -> (Kernel<'_>, Vec<Shape>) {
+    let k = Kernel::new(m, Settings::default());
+    let (s, errors) = k.shapes();
+    assert!(errors.is_empty(), "{errors:?}");
+    (k, s)
+}
+
+fn mesh(k: &Kernel, s: &[Shape], id: u64) -> Mesh {
+    let s = s.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no shape for #{id}"));
+    let mut m = s.world_mesh(k.length_unit);
+    m.weld(1e-6);
+    m
+}
+
+fn rect(id: u64, x0: f64, y0: f64, x1: f64, y1: f64) -> String {
+    let p = |k: u64, x: f64, y: f64| format!("#{}=IFCCARTESIANPOINT(({x:?},{y:?}));\n", id + k);
+    format!(
+        "#{id}=IFCPOLYLINE((#{a},#{b},#{c},#{d},#{a}));\n{}{}{}{}",
+        p(1, x0, y0),
+        p(2, x1, y0),
+        p(3, x1, y1),
+        p(4, x0, y1),
+        a = id + 1,
+        b = id + 2,
+        c = id + 3,
+        d = id + 4
+    )
+}
+
+/// Slab `outer` with rectangular voids extruded by 1.
+fn slab_with_voids(outer: [f64; 4], holes: &[[f64; 4]]) -> String {
+    let mut s = proxy(100, 110);
+    s += &rect(1000, outer[0], outer[1], outer[2], outer[3]);
+    let mut ids = vec![];
+    for (i, h) in holes.iter().enumerate() {
+        let id = 2000 + 10 * i as u64;
+        s += &rect(id, h[0], h[1], h[2], h[3]);
+        ids.push(format!("#{id}"));
+    }
+    s += &format!("#111=IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,#1000,({}));\n", ids.join(","));
+    s += "#110=IFCEXTRUDEDAREASOLID(#111,#21,#23,1.);\n";
+    s
+}
+
+fn check_slab(outer: [f64; 4], holes: &[[f64; 4]]) {
+    let m = model(&slab_with_voids(outer, holes));
+    let (k, s) = shapes(&m);
+    let mesh = mesh(&k, &s, 100);
+    let area = |r: &[f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+    let want = area(&outer) - holes.iter().map(area).sum::<f64>();
+    let got = mesh.volume();
+    assert!((got - want).abs() < 1e-9 * want, "volume {got}, want {want} for holes {holes:?}");
+    assert!(mesh.is_closed(), "open mesh for holes {holes:?}");
+}
+
+/// Hole bridges ran along another hole's edge / through its vertex and
+/// folded the outline (volume 99.667 and an open mesh).
+#[test]
+fn voids_bridged_past_other_holes() {
+    check_slab([0., 0., 10., 10.], &[[4., 2., 5., 3.], [4., 5., 5., 6.], [5., 7., 7., 8.], [1., 5., 3., 7.]]);
+}
+
+/// Randomised grid-aligned rectangular voids (fixed seed): many share lines
+/// and vertex coordinates, the hard case for hole bridging.
+#[test]
+fn random_grid_voids() {
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut rnd = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    for _ in 0..5000 {
+        let count = 2 + rnd(14) as usize;
+        let mut holes: Vec<[f64; 4]> = vec![];
+        for _ in 0..count * 8 {
+            if holes.len() == count {
+                break;
+            }
+            let (x0, y0) = (1 + rnd(9), 1 + rnd(9));
+            let (x1, y1) = (x0 + 1 + rnd(2), y0 + 1);
+            let h = [x0 as f64, y0 as f64, x1.min(10) as f64, y1.min(10) as f64];
+            if h[2] <= h[0] || h[3] <= h[1] {
+                continue;
+            }
+            // keep a gap of at least one unit between voids
+            let apart = |o: &[f64; 4]| h[0] > o[2] || o[0] > h[2] || h[1] > o[3] || o[1] > h[3];
+            if holes.iter().all(apart) {
+                holes.push(h);
+            }
+        }
+        check_slab([0., 0., 11., 11.], &holes);
+    }
+}
+
+/// NaN / infinite coordinates must not panic the triangulator.
+#[test]
+fn triangulate_non_finite_does_not_panic() {
+    let outer = [[0., 0.], [10., 0.], [10., 10.], [0., 10.]];
+    let holes = vec![vec![[2., 2.], [f64::NAN, 2.], [4., 4.], [2., 4.]], vec![[6., 6.], [8., 6.], [f64::INFINITY, 8.], [6., 8.]]];
+    let _ = tess::triangulate(&outer, &holes);
+    let _ = tess::triangulate(&[[0., 0.], [f64::NAN, 0.], [1., 1.], [0., f64::NAN]], &[vec![[0.2, 0.2], [0.4, 0.2], [0.3, f64::NAN]]]);
+}
+
+/// IfcAdvancedBrep cylinder (two circular edges, no seam): the side band
+/// folded at the seam (volume 4.14 instead of 6.21).
+#[test]
+fn advanced_brep_cylinder_band() {
+    let m = model(&(proxy(100, 110)
+        + "#110=IFCADVANCEDBREP(#111);
+#111=IFCCLOSEDSHELL((#120,#130,#140));
+#150=IFCCARTESIANPOINT((1.,0.,0.));
+#151=IFCCARTESIANPOINT((1.,0.,2.));
+#152=IFCVERTEXPOINT(#150);
+#153=IFCVERTEXPOINT(#151);
+#154=IFCCIRCLE(#21,1.);
+#155=IFCAXIS2PLACEMENT3D(#156,$,$);
+#156=IFCCARTESIANPOINT((0.,0.,2.));
+#157=IFCCIRCLE(#155,1.);
+#158=IFCEDGECURVE(#152,#152,#154,.T.);
+#159=IFCEDGECURVE(#153,#153,#157,.T.);
+#121=IFCEDGELOOP((#122));
+#122=IFCORIENTEDEDGE(*,*,#158,.F.);
+#123=IFCFACEOUTERBOUND(#121,.T.);
+#124=IFCPLANE(#21);
+#120=IFCADVANCEDFACE((#123),#124,.F.);
+#131=IFCEDGELOOP((#132));
+#132=IFCORIENTEDEDGE(*,*,#159,.T.);
+#133=IFCFACEOUTERBOUND(#131,.T.);
+#134=IFCPLANE(#155);
+#130=IFCADVANCEDFACE((#133),#134,.T.);
+#141=IFCEDGELOOP((#142));
+#142=IFCORIENTEDEDGE(*,*,#158,.T.);
+#143=IFCFACEOUTERBOUND(#141,.T.);
+#144=IFCEDGELOOP((#145));
+#145=IFCORIENTEDEDGE(*,*,#159,.F.);
+#146=IFCFACEBOUND(#144,.T.);
+#147=IFCCYLINDRICALSURFACE(#21,1.);
+#140=IFCADVANCEDFACE((#143,#146),#147,.T.);
+"));
+    let (k, s) = shapes(&m);
+    let mesh = mesh(&k, &s, 100);
+    let n = Settings::default().segments as f64;
+    let want = n / 2.0 * (2.0 * PI / n).sin() * 2.0; // polygon area * height
+    assert!((mesh.volume() - want).abs() < 0.01 * want, "volume {} want {want}", mesh.volume());
+    assert!(mesh.is_closed());
+}
+
+/// StartParam / EndParam of IfcSweptDiskSolid on a circle were ignored: a
+/// full torus came out instead of a quarter.
+#[test]
+fn swept_disk_start_end_params() {
+    let m = model(&(proxy(100, 110)
+        + &proxy(200, 210)
+        + "#109=IFCCIRCLE(#21,10.);
+#110=IFCSWEPTDISKSOLID(#109,0.5,$,0.,1.5707963);
+#208=IFCTRIMMEDCURVE(#109,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(1.5707963)),.T.,.PARAMETER.);
+#210=IFCSWEPTDISKSOLID(#208,0.5,$,$,$);
+"));
+    let (k, s) = shapes(&m);
+    let quarter = mesh(&k, &s, 100);
+    let reference = mesh(&k, &s, 200);
+    let torus = PI * 0.25 * 2.0 * PI * 10.0 / 4.0;
+    assert!((quarter.volume() - torus).abs() < 0.03 * torus, "volume {} want ~{torus}", quarter.volume());
+    assert!((quarter.volume() - reference.volume()).abs() < 1e-9 * torus, "{} vs trimmed curve {}", quarter.volume(), reference.volume());
+    assert!(quarter.is_closed());
+    let (lo, hi) = quarter.bbox().unwrap();
+    // a quarter in the first quadrant (end discs follow the first / last chord)
+    assert!(lo.x > -0.1 && lo.y > -0.1 && hi.x < 10.5 + 1e-6 && hi.y < 10.5 + 1e-6, "{lo:?} {hi:?}");
+}
+
+/// A trimmed circle with a huge parameter (-1e20) looped forever in
+/// Conic::arc stepping by 2π.
+#[test]
+fn huge_trim_parameter_terminates() {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let m = model(&(proxy(100, 110)
+            + "#111=IFCCIRCLE(#21,1.);
+#112=IFCTRIMMEDCURVE(#111,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(-1.E20)),.T.,.PARAMETER.);
+#110=IFCSWEPTDISKSOLID(#112,0.1,$,$,$);
+"));
+        let k = Kernel::new(&m, Settings::default());
+        let _ = k.shapes();
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(Duration::from_secs(60)).expect("geometry of a huge trim parameter did not finish");
+}
+
+/// export::center transformed only two bbox corners: wrong for rotated
+/// placements.
+#[test]
+fn export_center_uses_all_corners() {
+    let m = model(
+        "#100=IFCBUILDINGELEMENTPROXY('0000000000000000000100',$,'bar45',$,$,#120,#101,$,$);
+#101=IFCPRODUCTDEFINITIONSHAPE($,$,(#102));
+#102=IFCSHAPEREPRESENTATION(#25,'Body','CSG',(#110));
+#110=IFCBLOCK(#21,10.,1.,1.);
+#120=IFCLOCALPLACEMENT($,#121);
+#121=IFCAXIS2PLACEMENT3D(#22,#23,#122);
+#122=IFCDIRECTION((1.,1.,0.));
+#200=IFCBUILDINGELEMENTPROXY('0000000000000000000200',$,'cube',$,$,#220,#201,$,$);
+#201=IFCPRODUCTDEFINITIONSHAPE($,$,(#202));
+#202=IFCSHAPEREPRESENTATION(#25,'Body','CSG',(#210));
+#210=IFCBLOCK(#21,1.,1.,1.);
+#220=IFCLOCALPLACEMENT($,#221);
+#221=IFCAXIS2PLACEMENT3D(#222,$,$);
+#222=IFCCARTESIANPOINT((-5.,-5.,0.));
+",
+    );
+    let (k, s) = shapes(&m);
+    let c = export::center(&s, k.length_unit);
+    let mut all = Mesh::default();
+    for sh in &s {
+        all.append(&sh.world_mesh(k.length_unit));
+    }
+    let (lo, hi) = all.bbox().unwrap();
+    let want = (lo + hi) * 0.5;
+    assert!((c - want).len() < 1e-9, "center {c:?}, want {want:?}");
+}

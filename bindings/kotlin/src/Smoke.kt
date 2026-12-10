@@ -142,5 +142,17 @@ fun editorCheck() {
     check(r.has("saved") && r.saved.entities > 0L && r.results.size == 1, "edit $r")
     src.delete()
     dst.delete()
+    // a block that throws publishes no (partial) file
+    val partial = File(tmp, "ifcnext_smoke_partial_kotlin.ifc")
+    partial.delete()
+    try {
+        writer(partial.path) {
+            storey("L1")
+            throw IllegalStateException("caller failed mid-export")
+        }
+    } catch (e: IllegalStateException) {
+        // expected
+    }
+    check(!partial.exists(), "writer {} published a file after an exception")
     println("PASS kotlin editor: edit round trip ok")
 }

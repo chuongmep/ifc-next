@@ -548,6 +548,10 @@ fn raw_query(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
             }
         };
         for e in ents {
+            // an entity whose arguments do not parse is an error, not "args":[]
+            if fmt != Format::Text {
+                e.args()?;
+            }
             if fmt == Format::Text {
                 sink.out.line(&e.to_step())?;
                 sink.n += 1;
@@ -671,30 +675,40 @@ fn props(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> R {
         Some(p) => Box::new(BufWriter::new(File::create(p)?)),
         None => Box::new(BufWriter::new(std::io::stdout())),
     };
-    let nd = cx.fmt == Format::Ndjson;
-    if !nd {
-        writeln!(w, "[")?;
+    // text and json: one JSON array; ndjson: one object per line; csv: rows
+    // with the properties as a JSON cell
+    let array = matches!(cx.fmt, Format::Text | Format::Json);
+    match cx.fmt {
+        Format::Csv => writeln!(w, "id,type,guid,name,properties")?,
+        Format::Ndjson => {}
+        _ => write!(w, "[")?,
     }
-    for (i, id) in ids.iter().enumerate() {
-        let Some(e) = m.get(*id) else { continue };
-        let a = e.args().unwrap_or_default();
+    let mut n = 0usize;
+    for id in &ids {
+        let Some(e) = m.get(*id) else {
+            eprintln!("warning: no entity #{id}");
+            continue;
+        };
+        let a = e.args()?;
         let s = |k: usize| a.get(k).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        writeln!(
-            w,
-            r#"{{"id":{},"type":{},"guid":{},"name":{},"properties":{}}}{}"#,
-            id,
-            json_str(e.type_name()),
-            json_str(&s(0)),
-            json_str(&s(2)),
-            meta::properties_json(&m, &idx, *id),
-            if !nd && i + 1 < ids.len() { "," } else { "" }
-        )?;
+        let props = meta::properties_json(&m, &idx, *id);
+        if cx.fmt == Format::Csv {
+            let cells = [id.to_string(), e.type_name().to_string(), s(0), s(2), props];
+            writeln!(w, "{}", cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","))?;
+        } else {
+            let sep = if !array { "" } else if n > 0 { ",\n" } else { "\n" };
+            write!(w, r#"{sep}{{"id":{},"type":{},"guid":{},"name":{},"properties":{}}}"#, id, json_str(e.type_name()), json_str(&s(0)), json_str(&s(2)), props)?;
+            if !array {
+                writeln!(w)?;
+            }
+        }
+        n += 1;
     }
-    if !nd {
-        writeln!(w, "]")?;
+    if array {
+        writeln!(w, "{}]", if n > 0 { "\n" } else { "" })?;
     }
     w.flush()?;
-    Ok(found(ids.len()))
+    Ok(found(n))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1016,7 +1030,7 @@ fn describe() -> R {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool, allow_write: bool) -> R {
+fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool, allow_write: bool, no_index: bool) -> R {
     let token = token.filter(|t| !t.is_empty());
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind);
     let local = http::is_loopback(host);
@@ -1030,7 +1044,7 @@ fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<Str
     if let Some(bad) = cors.iter().find(|c| *c != "*" && !(c.starts_with("http://") || c.starts_with("https://"))) {
         return Err(Fail::input(format!("--cors {bad:?}: give origins as scheme://host[:port], comma separated")));
     }
-    let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(allow_write);
+    let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(allow_write).with_index(!no_index);
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)).max(2);
     let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp, local, port: 0 };
     http::run(std::sync::Arc::new(ws), cfg)?;
@@ -1057,12 +1071,12 @@ fn main() -> ExitCode {
         }
         Cmd::Write { input, output, meta, schema, units, input_units, up, class } => write::run(cx.fmt, &input, &output, meta.as_deref(), schema, units, input_units, up, class),
         Cmd::Serve { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write } => {
-            serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write)
+            serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write, cx.no_index)
         }
         Cmd::Create { spec, output, overwrite } => create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => edit(&cx, &file, &spec, output, overwrite),
         Cmd::Mcp { root, max_models, read_only } => {
-            let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(!read_only);
+            let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(!read_only).with_index(!cx.no_index);
             mcp::run_stdio(&ws)?;
             Ok(ExitCode::SUCCESS)
         }

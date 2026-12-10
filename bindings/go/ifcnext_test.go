@@ -173,6 +173,21 @@ func TestEditor(t *testing.T) {
 	if _, ok := at.Set["Name"]; !ok {
 		t.Fatalf("set_attribute set: %v", at.Set)
 	}
+	// nil removes a property and clears an attribute (it must reach the library as null)
+	for _, v := range []any{"A", nil} {
+		if _, err := e.SetProperty(slabID, "Custom", "Code", v); err != nil {
+			t.Fatalf("set_property %v: %v", v, err)
+		}
+		if _, err := e.SetAttribute(slabID, "Description", v); err != nil {
+			t.Fatalf("set_attribute %v: %v", v, err)
+		}
+	}
+	if _, err := e.SetProperty(slabID, "Custom", "Keep", "B"); err != nil {
+		t.Fatal(err)
+	}
+	if ent, err := e.GetEntity(slabID); err != nil || ent == nil || string(ent.Args[3]) != "null" {
+		t.Fatalf("set_attribute nil: %v %v", ent, err)
+	}
 	if ent, err := e.GetEntity(slabID); err != nil || ent == nil || ent.Type != "IFCSLAB" {
 		t.Fatalf("editor get_entity: %v %v", ent, err)
 	}
@@ -212,6 +227,8 @@ func TestEditor(t *testing.T) {
 		{[]string{"IfcDoor", "IfcOpeningElement"}, nil, 0},
 		{[]string{"IfcSlab"}, []string{"name=Floor", "Pset_SlabCommon.IsExternal=true"}, 1},
 		{[]string{"IfcWall"}, []string{"name=W2"}, 1},
+		{[]string{"IfcSlab"}, []string{"Custom.Code?"}, 0},
+		{[]string{"IfcSlab"}, []string{"Custom.Keep?"}, 1},
 	} {
 		if n, err := m.Count(c.types, c.where); err != nil || n != c.want {
 			t.Fatalf("edited %v %v: %d %v", c.types, c.where, n, err)

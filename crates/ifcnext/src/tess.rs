@@ -78,6 +78,29 @@ fn seg_intersect(p1: P2, p2: P2, q1: P2, q2: P2) -> bool {
     ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
 }
 
+/// `x` lies on segment `a`-`b` strictly between its end points.
+fn on_seg_interior(x: P2, a: P2, b: P2) -> bool {
+    let l2 = dist2(a, b);
+    if l2 <= 0.0 {
+        return false;
+    }
+    let t = ((x[0] - a[0]) * (b[0] - a[0]) + (x[1] - a[1]) * (b[1] - a[1])) / l2;
+    t > 1e-9 && t < 1.0 - 1e-9 && cross(a, b, x).abs() <= 1e-9 * l2
+}
+
+/// Segments `a`-`b` and `p`-`q` cross or touch anywhere other than at a
+/// shared end point: a proper crossing, an end point of one lying inside
+/// the other (passing through a vertex, collinear overlap) or both equal.
+fn seg_touch(a: P2, b: P2, p: P2, q: P2) -> bool {
+    seg_intersect(a, b, p, q)
+        || on_seg_interior(p, a, b)
+        || on_seg_interior(q, a, b)
+        || on_seg_interior(a, p, q)
+        || on_seg_interior(b, p, q)
+        || (a == p && b == q)
+        || (a == q && b == p)
+}
+
 /// Triangulate a polygon with holes. Points are indexed as `outer ++ holes`
 /// (concatenated in order). Orientation of the input rings is normalised
 /// internally; output triangles are counter-clockwise.
@@ -123,11 +146,14 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
         cand.sort_by(|&a, &b| {
             let pa = pts[ring[a] as usize];
             let pb = pts[ring[b] as usize];
-            // prefer vertices to the right of m, then by distance
-            ((pa[0] < m[0]) as u8, dist2(pa, m)).partial_cmp(&((pb[0] < m[0]) as u8, dist2(pb, m))).unwrap()
+            // prefer vertices to the right of m, then by distance (total
+            // order: NaN coordinates must not panic)
+            (pa[0] < m[0]).cmp(&(pb[0] < m[0])).then(dist2(pa, m).total_cmp(&dist2(pb, m)))
         });
+        // a bridge must not even touch another edge: one running along an
+        // edge or through a vertex makes the ring self-overlapping
         fn blocked(a: P2, b: P2, mut edges: impl Iterator<Item = (P2, P2)>) -> bool {
-            edges.any(|(p, q)| seg_intersect(a, b, p, q))
+            edges.any(|(p, q)| seg_touch(a, b, p, q))
         }
         let mut chosen = cand[0];
         for &c in &cand {

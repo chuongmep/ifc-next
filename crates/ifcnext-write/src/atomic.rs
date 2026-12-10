@@ -63,13 +63,82 @@ impl Drop for PathLock {
     }
 }
 
+impl PathLock {
+    /// Whether this lock is the lock of `target`.
+    pub fn covers(&self, target: &Path) -> bool {
+        self.key == key(target)
+    }
+}
+
+/// Lock several paths at once (in a fixed order, so that two callers locking
+/// the same paths cannot deadlock). A path given twice is locked once.
+pub fn lock_all(targets: &[&Path]) -> Vec<PathLock> {
+    let mut keys: Vec<(PathBuf, &Path)> = targets.iter().map(|t| (key(t), *t)).collect();
+    keys.sort_by(|a, b| a.0.cmp(&b.0));
+    keys.dedup_by(|a, b| a.0 == b.0);
+    keys.into_iter().map(|(_, t)| lock(t)).collect()
+}
+
+/// A temporary file (see [`temp_path`]) that is removed when dropped, also
+/// on errors and unwinding. Once committed it no longer exists, and dropping
+/// the guard does nothing.
+pub struct TempFile {
+    path: PathBuf,
+}
+
+impl TempFile {
+    /// A temporary name next to `target` (nothing is created yet).
+    pub fn new(target: &Path) -> TempFile {
+        TempFile { path: temp_path(target) }
+    }
+    /// Its path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// Sync `tmp` to disk and rename it over `target`, under `target`'s [`lock`].
 /// `tmp` is removed when this fails.
 pub fn commit(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    let _l = lock(target);
+    persist(tmp, target, true)
+}
+
+/// As [`commit`], but an existing `target` is an error (`AlreadyExists`)
+/// and is left alone: the file is created without replacing anything.
+pub fn commit_new(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    let _l = lock(target);
+    persist(tmp, target, false)
+}
+
+/// Sync `tmp` and move it to `target`; the caller holds `target`'s [`lock`].
+/// With `overwrite`, an existing target is replaced atomically. Without it,
+/// an existing target is an error (`AlreadyExists`): the file is hard-linked
+/// into place, which fails when the target exists, even if another process
+/// created it meanwhile (file systems without hard links fall back to a check
+/// under the lock). `tmp` is gone afterwards, also when this fails.
+pub fn persist(tmp: &Path, target: &Path, overwrite: bool) -> std::io::Result<()> {
     let res = (|| {
         std::fs::OpenOptions::new().write(true).open(tmp)?.sync_all()?;
-        let _l = lock(target);
-        std::fs::rename(tmp, target)?;
+        if overwrite {
+            std::fs::rename(tmp, target)?;
+        } else {
+            let exists = || std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} exists", target.display()));
+            match std::fs::hard_link(tmp, target) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(tmp);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(exists()),
+                Err(_) if target.exists() => return Err(exists()),
+                Err(_) => std::fs::rename(tmp, target)?,
+            }
+        }
         sync_dir(target);
         Ok(())
     })();

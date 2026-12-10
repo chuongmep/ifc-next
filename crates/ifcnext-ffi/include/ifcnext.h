@@ -186,7 +186,7 @@ int32_t ifcnext_next(struct ifcnext_stream *stream, ifcnext_bytes *out_json, ifc
 
 /** Release a stream (also before it is exhausted). NULL is ignored. */
 void ifcnext_stream_close(struct ifcnext_stream *stream);
-/** Release an object; a writer that was not finished is finished, an editor discards unsaved edits. */
+/** Release an object. Closing never finishes a writer: without a successful {"op":"finish"} no file is written (its temporary file is removed). An editor discards unsaved edits. */
 void ifcnext_close(ifcnext_handle *handle);
 /** Release a buffer returned by the library; an empty one is fine. */
 void ifcnext_free(ifcnext_bytes bytes);

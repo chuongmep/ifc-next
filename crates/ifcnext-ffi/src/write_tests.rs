@@ -87,7 +87,7 @@ fn write_through_the_c_abi() {
         let r = CString::new(format!(r#"{{"op":"writer.new","path":"{path2}"}}"#)).unwrap();
         assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK);
         take(&mut j);
-        let (st, _) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"placement":"bad"}"#, &[]);
+        let (st, _) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"openings":[{"placement":"bad"}]}"#, &[]);
         assert_eq!(st, ERROR);
         let (st, v) = call(h, r#"{"op":"finish"}"#, &[]);
         assert_eq!(st, ERROR, "{v}");

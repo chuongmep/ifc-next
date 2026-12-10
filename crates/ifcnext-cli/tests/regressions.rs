@@ -1,0 +1,423 @@
+//! Regression tests for bugs found in the CLI, the HTTP API and the MCP server.
+//! Every server binds 127.0.0.1 on an ephemeral port and is killed on drop.
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+fn data(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext/tests/data").join(name)
+}
+
+fn tmp_root(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ifcnext_reg_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Server {
+    child: Child,
+    addr: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start(root: &Path, extra: &[&str]) -> Server {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let addr = format!("127.0.0.1:{port}");
+    let mut args: Vec<&str> = Vec::new();
+    // global options (-j, --no-index) go before the subcommand
+    let (global, local): (Vec<&str>, Vec<&str>) = {
+        let mut g = vec![];
+        let mut l = vec![];
+        let mut it = extra.iter();
+        while let Some(a) = it.next() {
+            match *a {
+                "-j" => {
+                    g.push(*a);
+                    g.push(it.next().unwrap());
+                }
+                "--no-index" => g.push(*a),
+                _ => l.push(*a),
+            }
+        }
+        (g, l)
+    };
+    args.extend(global);
+    args.extend(["serve", "--bind", &addr]);
+    args.extend(local);
+    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").stderr(Stdio::null()).spawn().unwrap();
+    let t = Instant::now();
+    while TcpStream::connect(&addr).is_err() {
+        assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Server { child, addr }
+}
+
+/// Send `head` + `body` (no Content-Length added), optionally close the
+/// writing side, and read the reply: (status, body).
+fn raw(addr: &str, head: &str, body: &[u8], close: bool) -> (u16, String) {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    if close {
+        s.shutdown(Shutdown::Write).unwrap();
+    }
+    let mut out = Vec::new();
+    let _ = s.read_to_end(&mut out);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    let (h, b) = out.split_once("\r\n\r\n").unwrap_or_else(|| panic!("no reply: {out:?}"));
+    (h.split(' ').nth(1).unwrap().parse().unwrap(), b.to_string())
+}
+
+fn http(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String) {
+    let mut head = format!("{method} {path} HTTP/1.0\r\nHost: {addr}\r\nContent-Length: {}\r\n", body.len());
+    for (k, v) in headers {
+        head += &format!("{k}: {v}\r\n");
+    }
+    head += "\r\n";
+    raw(addr, &head, body, false)
+}
+
+fn put(addr: &str, path: &str, body: &[u8]) -> (u16, Value) {
+    let (st, b) = http(addr, "PUT", path, &[("Content-Type", "application/octet-stream")], body);
+    (st, serde_json::from_str(&b).unwrap_or(Value::Null))
+}
+
+fn get(addr: &str, path: &str) -> (u16, Value) {
+    let (st, b) = http(addr, "GET", path, &[], b"");
+    (st, serde_json::from_str(&b).unwrap_or_else(|e| panic!("{e}: {b}")))
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+// 1. a PUT whose body ends before its Content-Length must not replace the file
+#[test]
+fn truncated_upload_keeps_the_file() {
+    let dir = tmp_root("truncated");
+    let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
+    std::fs::write(dir.join("a.ifc"), &ifc).unwrap();
+    let s = start(&dir, &["--allow-upload"]);
+    let a = &s.addr;
+    for sent in [22usize, 3000] {
+        let head = format!("PUT /v1/files/a.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n");
+        let (st, body) = raw(a, &head, &ifc[..sent], true);
+        assert_eq!(st, 400, "{body}");
+        assert!(body.contains("incomplete"), "{body}");
+        assert_eq!(std::fs::read(dir.join("a.ifc")).unwrap(), ifc, "the original file is kept");
+    }
+    // chunked: cut inside a chunk, and a decoding error
+    for cut in ["400\r\nISO-10303-21;\r\nHEADER;", "zz\r\nabc\r\n0\r\n\r\n"] {
+        let head = format!("PUT /v1/files/a.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+        let (st, body) = raw(a, &head, cut.as_bytes(), true);
+        assert_eq!(st, 400, "{body}");
+        assert_eq!(std::fs::read(dir.join("a.ifc")).unwrap(), ifc);
+    }
+    // a complete chunked upload works
+    let mut chunked = format!("{:x}\r\n", ifc.len()).into_bytes();
+    chunked.extend_from_slice(&ifc);
+    chunked.extend_from_slice(b"\r\n0\r\n\r\n");
+    let head = format!("PUT /v1/files/b.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+    assert_eq!(raw(a, &head, &chunked, false).0, 201);
+    assert_eq!(std::fs::read(dir.join("b.ifc")).unwrap(), ifc);
+    // a declared length over the limit is refused before reading
+    let s2 = start(&dir, &["--allow-upload", "--max-upload-mb", "1"]);
+    let head = format!("PUT /v1/files/c.ifc HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 5000000\r\nConnection: close\r\n\r\n", s2.addr);
+    assert_eq!(raw(&s2.addr, &head, b"", true).0, 413);
+    drop((s, s2));
+    assert_eq!(names(&dir), ["a.ifc", "b.ifc"], "no temp files left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 2. stalled clients must not take every worker: /health and queries still answer
+#[test]
+fn stalled_clients_do_not_block_the_server() {
+    let dir = tmp_root("stalled");
+    std::fs::copy(data("wall_opening.ifc"), dir.join("a.ifc")).unwrap();
+    let s = start(&dir, &["-j", "2", "--allow-upload"]);
+    let a = &s.addr;
+    // four connections that promise a body and never send it
+    let stalled: Vec<TcpStream> = [("POST", "/v1/count", "application/json"), ("POST", "/mcp", "application/json"), ("PUT", "/v1/files/x.ifc", "application/octet-stream"), ("POST", "/v1/info", "application/json")]
+        .iter()
+        .map(|(m, p, ct)| {
+            let mut c = TcpStream::connect(a).unwrap();
+            write!(c, "{m} {p} HTTP/1.1\r\nHost: {a}\r\nContent-Type: {ct}\r\nContent-Length: 100000\r\n\r\n{{").unwrap();
+            c
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    assert_eq!(get(a, "/health").0, 200);
+    assert_eq!(get(a, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 1}));
+    assert!(t.elapsed() < Duration::from_secs(10), "answers took {:?}", t.elapsed());
+    drop(stalled);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 3. folders are not created outside the root through a link
+#[test]
+fn no_folders_created_outside_the_root() {
+    let base = tmp_root("junction");
+    let (root, outside) = (base.join("root"), base.join("outside"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    #[cfg(windows)]
+    let ok = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(root.join("j")).arg(&outside).stdout(Stdio::null()).status().unwrap().success();
+    #[cfg(unix)]
+    let ok = std::os::unix::fs::symlink(&outside, root.join("j")).is_ok();
+    if !ok {
+        eprintln!("cannot create a link; skipped");
+        return;
+    }
+    let s = start(&root, &["--allow-upload", "--allow-write"]);
+    let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
+    assert_eq!(put(&s.addr, "/v1/files/j/newdir/x.ifc", &ifc).0, 403);
+    let (st, _) = http(&s.addr, "POST", "/v1/create", &[("Content-Type", "application/json")], br#"{"path":"j/newdir2/x.ifc","ops":[]}"#);
+    assert_eq!(st, 403);
+    assert!(names(&outside).is_empty(), "created outside the root: {:?}", names(&outside));
+    // inside the root, folders are still created
+    assert_eq!(put(&s.addr, "/v1/files/sub/deeper/x.ifc", &ifc).0, 201);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// 4. '+' in a path is a plus; ADS, device names and trailing dots/spaces are refused
+#[test]
+fn upload_path_names() {
+    let dir = tmp_root("names");
+    let s = start(&dir, &["--allow-upload"]);
+    let a = &s.addr;
+    let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
+    let (st, v) = put(a, "/v1/files/a+b.ifc", &ifc);
+    assert_eq!((st, v["path"].as_str()), (201, Some("a+b.ifc")));
+    assert!(dir.join("a+b.ifc").is_file());
+    assert_eq!(get(a, "/v1/count?model=a%2Bb.ifc&types=IfcWall").1, json!({"count": 1}));
+    for bad in ["a.ifc:evil.ifc", "x.ifc%3Aevil.ifc", "CON.ifc", "nul.ifc", "aux.tar.ifc", "sub/COM1.ifc", "lpt9.IFC", "prn/x.ifc", "dir./x.ifc", "dir%20/x.ifc", "x.ifc.", "x.ifc%20", "a%3Fb.ifc"] {
+        let (st, v) = put(a, &format!("/v1/files/{bad}"), b"x");
+        assert_eq!(st, 400, "{bad}: {v}");
+    }
+    drop(s);
+    assert_eq!(names(&dir), ["a+b.ifc"], "no stray files");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().unwrap()
+}
+
+// 5. props --id: valid JSON when an id is missing, exit 1 when none found, -f honoured
+#[test]
+fn props_by_id() {
+    let f = data("wall_opening.ifc");
+    let f = f.to_str().unwrap();
+    for fmt in ["text", "json"] {
+        let o = run(&["-f", fmt, "props", f, "--id", "100,99999"]);
+        assert_eq!(o.status.code(), Some(0));
+        let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stdout)));
+        assert_eq!(v.as_array().unwrap().len(), 1);
+        assert_eq!(v[0]["id"], 100);
+        let o = run(&["-f", fmt, "props", f, "--id", "99999"]);
+        assert_eq!(o.status.code(), Some(1), "nothing found");
+        assert_eq!(serde_json::from_slice::<Value>(&o.stdout).unwrap(), json!([]));
+    }
+    let o = run(&["-f", "ndjson", "props", f, "--id", "99999,100"]);
+    assert_eq!(o.status.code(), Some(0));
+    let lines: Vec<Value> = String::from_utf8_lossy(&o.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 1);
+    let o = run(&["-f", "csv", "props", f, "--id", "100"]);
+    let csv = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(csv.starts_with("id,type,guid,name,properties\n100,IFCWALL,0aS3BCk291UvhgP2a6eflL,Wall 'A',"), "{csv}");
+    assert!(csv.contains("REI60"), "{csv}");
+}
+
+fn mcp_stdio(root: &Path, global: &[&str], msgs: &[&str]) -> Vec<Value> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(global).args(["mcp", "--root"]).arg(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for m in msgs {
+        writeln!(stdin, "{m}").unwrap();
+    }
+    drop(stdin);
+    let out: Vec<Value> = BufReader::new(child.stdout.take().unwrap()).lines().map(|l| serde_json::from_str(&l.unwrap()).unwrap()).collect();
+    assert!(child.wait().unwrap().success());
+    out
+}
+
+// 6. invalid JSON-RPC messages get -32600; client responses get nothing
+#[test]
+fn mcp_invalid_requests() {
+    let msgs = [
+        "5",
+        r#""x""#,
+        "[]",
+        "[1,2]",
+        r#"{"jsonrpc":"2.0","id":2,"result":{}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"error":{"code":1,"message":"m"}}"#,
+        r#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":[1],"method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":9,"method":5}"#,
+        r#"{"jsonrpc":"2.0","id":10,"method":"ping"}"#,
+    ];
+    let r = mcp_stdio(&data(""), &[], &msgs);
+    assert_eq!(r.len(), 8, "{r:?}");
+    for (i, x) in [0, 1, 2, 4, 5].iter().map(|&i| (i, &r[i])) {
+        assert_eq!(x["error"]["code"], -32600, "{i}: {x}");
+        assert_eq!(x["id"], Value::Null, "{i}: {x}");
+    }
+    let batch = r[3].as_array().unwrap_or_else(|| panic!("{}", r[3]));
+    assert_eq!(batch.len(), 2);
+    assert!(batch.iter().all(|x| x["error"]["code"] == -32600));
+    assert_eq!((r[6]["id"].clone(), r[6]["error"]["code"].clone()), (json!(9), json!(-32600)));
+    assert_eq!(r[7], json!({"jsonrpc": "2.0", "id": 10, "result": {}}));
+
+    // over HTTP: [] is an error (not 202), a client response gets 202 and no body
+    let dir = tmp_root("mcp_http");
+    let s = start(&dir, &[]);
+    let post = |b: &str| http(&s.addr, "POST", "/mcp", &[("Content-Type", "application/json")], b.as_bytes());
+    let (st, body) = post("[]");
+    assert_eq!(st, 200);
+    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["error"]["code"], -32600);
+    let (st, body) = post("[1,2]");
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap().as_array().map(Vec::len)), (200, Some(2)));
+    assert_eq!(post(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#), (202, String::new()));
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A large copy of wall_opening.ifc with a second IfcWall placed in a region
+/// the index fingerprint does not sample, a saved index, then that wall
+/// renamed in place (same size, same modification time) so the stale index
+/// still matches: the index says two IfcWall, the file now has one.
+fn stale_index_root(name: &str) -> PathBuf {
+    let dir = tmp_root(name);
+    let f = dir.join("a.ifc");
+    let src = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let end = src.rfind("ENDSEC;").unwrap();
+    let (head, tail) = src.split_at(end);
+    // ~4 MiB of padding: the fingerprint samples 64 blocks of 4 KiB at a
+    // stride of len/64, so the middle of a stride is never hashed.
+    let mut body = String::from(head);
+    let mut id = 100_000u64;
+    while body.len() < 4 << 20 {
+        body.push_str(&format!("#{id}=IFCCARTESIANPOINT((0.,0.,0.));\n"));
+        id += 1;
+    }
+    let total = body.len() + tail.len() + 100;
+    let stride = total / 64;
+    let at = 32 * stride + stride / 2;
+    let line_start = body[..at].rfind('\n').unwrap() + 1;
+    body.insert_str(line_start, "#99999=IFCWALL('3nSq$dqxH7EwZtpkYmQ6Mb',$,$,$,$,$,$,$,$);\n");
+    body.push_str(tail);
+    std::fs::write(&f, &body).unwrap();
+    let o = run(&["index", f.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let mtime = std::fs::metadata(&f).unwrap().modified().unwrap();
+    let text = body.replace("#99999=IFCWALL(", "#99999=IFCSLAB(");
+    std::fs::write(&f, text).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(mtime).unwrap();
+    dir
+}
+
+// 7. serve/mcp --no-index ignore saved indexes
+#[test]
+fn no_index_is_honoured() {
+    let dir = stale_index_root("noindex");
+    let with = start(&dir, &[]);
+    assert_eq!(get(&with.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 2}), "the stale index is used by default");
+    drop(with);
+    let without = start(&dir, &["--no-index"]);
+    assert_eq!(get(&without.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 1}));
+    drop(without);
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"a.ifc","types":["IfcWall"]}}}"#;
+    assert_eq!(mcp_stdio(&dir, &[], &[call])[0]["result"]["structuredContent"]["count"], 2);
+    assert_eq!(mcp_stdio(&dir, &["--no-index"], &[call])[0]["result"]["structuredContent"]["count"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 8. the Bearer scheme is case-insensitive
+#[test]
+fn bearer_scheme_is_case_insensitive() {
+    let dir = tmp_root("bearer");
+    let s = start(&dir, &["--token", "s3cret"]);
+    for (h, want) in [("Bearer s3cret", 200), ("bearer s3cret", 200), ("BEARER s3cret", 200), ("bearer s3cre", 401), ("bearer s3cret2", 401), ("Basic s3cret", 401), ("s3cret", 401)] {
+        assert_eq!(http(&s.addr, "GET", "/v1/models", &[("Authorization", h)], b"").0, want, "{h}");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 9. query: an entity whose arguments do not parse is an error, not "args":[]
+#[test]
+fn query_reports_unparsable_arguments() {
+    let dir = tmp_root("badargs");
+    let f = dir.join("bad.ifc");
+    let text = std::fs::read_to_string(data("wall_opening.ifc")).unwrap().replacen("DATA;", "DATA;\n#999=IFCX(.5E1);", 1);
+    std::fs::write(&f, text).unwrap();
+    let o = run(&["-f", "json", "query", f.to_str().unwrap(), "#999"]);
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stdout));
+    let err: Value = serde_json::from_slice(&o.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "ifc");
+    assert!(err["error"]["message"].as_str().unwrap().contains("#999"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// 10. replacing a model that a request is streaming: 201, or 409 conflict where
+// the system cannot replace an open file (Windows); never a bare 500
+#[test]
+fn replacing_a_streamed_model() {
+    let dir = tmp_root("busy");
+    // wall_opening.ifc plus many points, so that its stream outgrows the socket buffers
+    let mut points = String::from("DATA;\n");
+    for i in 1_000_000..1_200_000 {
+        points += &format!("#{i}=IFCCARTESIANPOINT((0.,0.,0.));\n");
+    }
+    let big = std::fs::read_to_string(data("wall_opening.ifc")).unwrap().replacen("DATA;\n", &points, 1);
+    std::fs::write(dir.join("big.ifc"), &big).unwrap();
+    let s = start(&dir, &["--allow-upload", "--allow-write"]);
+    let a = &s.addr;
+    // a client that starts a large stream and stops reading
+    let mut slow = TcpStream::connect(a).unwrap();
+    write!(slow, "GET /v1/entities?model=big.ifc HTTP/1.1\r\nHost: {a}\r\n\r\n").unwrap();
+    let mut first = [0u8; 64];
+    slow.read_exact(&mut first).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    // an in-place edit of the streamed model
+    let edit = br#"{"model":"big.ifc","ops":[{"op":"set_attribute","id":100,"attribute":"Name","value":"x"}]}"#;
+    let (st, body) = http(a, "POST", "/v1/edit", &[("Content-Type", "application/json")], edit);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert!(st == 200 || (st == 409 && v["error"]["code"] == "conflict"), "{st} {v}");
+    let small = std::fs::read(data("wall_opening.ifc")).unwrap();
+    let (st, v) = put(a, "/v1/files/big.ifc", &small);
+    assert!(st == 201 || (st == 409 && v["error"]["code"] == "conflict"), "{st} {v}");
+    if st == 409 {
+        assert!(v["error"]["message"].as_str().unwrap().contains("retry"), "{v}");
+    }
+    drop(slow);
+    // once the stream is gone, the upload goes through
+    let t = Instant::now();
+    loop {
+        let (st, v) = put(a, "/v1/files/big.ifc", &small);
+        if st == 201 {
+            break;
+        }
+        assert!(st == 409 && t.elapsed() < Duration::from_secs(20), "{st} {v}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    drop(s);
+    assert_eq!(std::fs::read(dir.join("big.ifc")).unwrap(), small);
+    let _ = std::fs::remove_dir_all(&dir);
+}

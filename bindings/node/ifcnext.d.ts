@@ -531,13 +531,13 @@ export declare class Handle implements Disposable {
   /** The object's description, as returned when it was opened. */
   readonly description: any;
   /** Any operation by name; returns the JSON reply and binary output. */
-  callRaw(op: string, args?: object, data?: Uint8Array): { json: any; bin: Buffer };
+  callRaw(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): { json: any; bin: Buffer };
   /** Any operation by name (see docs/ABI.md); returns the JSON reply. */
-  call(op: string, args?: object, data?: Uint8Array): any;
+  call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
   /** A streaming operation by name; returns a lazy iterator of JSON records. */
-  stream(op: string, args?: object, data?: Uint8Array): RecordIterator<any>;
+  stream(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): RecordIterator<any>;
   /** A streaming operation with binary output per record. */
-  streamRaw(op: string, args?: object, data?: Uint8Array): RecordIterator<{ json: any; bin: Buffer }>;
+  streamRaw(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): RecordIterator<{ json: any; bin: Buffer }>;
   /** Frees the native object; later calls throw `IfcError("closed")`. */
   close(): void;
   [Symbol.dispose](): void;
@@ -659,6 +659,6 @@ export declare function edit(path: string, ops: EditOp[], options?: { output?: s
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */
 export declare function create(path: string, ops: WriterOp[], options?: WriterOptions): CreateResult;
 /** A stateless operation by name, e.g. `call("version")`. */
-export declare function call(op: string, args?: object, data?: Uint8Array): any;
+export declare function call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
 /** Library version and the operations it supports. */
 export declare function version(): VersionInfo;

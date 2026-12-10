@@ -143,9 +143,58 @@ public final class Ifcnext {
     }
 
     /**
+     * Whether {@code dir} is a usable private directory: a real directory (not a link) owned by the
+     * current user and, where POSIX permissions exist, not accessible to group or others. Created
+     * owner-only when missing. On a shared /tmp another user could otherwise pre-create the
+     * predictable directory and swap the library between the hash check and the load.
+     */
+    static boolean privateDir(Path dir) {
+        var nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS;
+        try {
+            boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+            if (!java.nio.file.Files.exists(dir, nofollow)) {
+                try {
+                    if (posix)
+                        java.nio.file.Files.createDirectory(dir, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+                    else
+                        java.nio.file.Files.createDirectory(dir);
+                } catch (java.nio.file.FileAlreadyExistsException raced) {
+                    // made meanwhile (by us in another process, or by someone else): checked below
+                }
+            }
+            if (!java.nio.file.Files.isDirectory(dir, nofollow)) return false;
+            if (!java.nio.file.Files.getOwner(dir, nofollow).equals(currentUser())) return false;
+            if (posix) {
+                var perms = java.nio.file.Files.getPosixFilePermissions(dir, nofollow);
+                for (var bad : java.util.EnumSet.of(
+                        java.nio.file.attribute.PosixFilePermission.GROUP_READ, java.nio.file.attribute.PosixFilePermission.GROUP_WRITE,
+                        java.nio.file.attribute.PosixFilePermission.GROUP_EXECUTE, java.nio.file.attribute.PosixFilePermission.OTHERS_READ,
+                        java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE, java.nio.file.attribute.PosixFilePermission.OTHERS_EXECUTE))
+                    if (perms.contains(bad)) return false;
+            }
+            return true;
+        } catch (java.io.IOException | UnsupportedOperationException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /** The owner this process gives to new files (the current user). */
+    static java.nio.file.attribute.UserPrincipal currentUser() throws java.io.IOException {
+        Path probe = java.nio.file.Files.createTempFile("ifcnext-owner", ".tmp");
+        try {
+            return java.nio.file.Files.getOwner(probe);
+        } finally {
+            java.nio.file.Files.deleteIfExists(probe);
+        }
+    }
+
+    /**
      * The library packed in the jar at /native/&lt;rid&gt;/, copied once to a stable path keyed by
      * version and content hash ({@code <tmp>/ifcnext-<version>-<hash>/ifcnext.dll}); reused when it
      * already holds the same bytes, otherwise written to a temporary file and renamed into place.
+     * The stable directory is used only when it is private to the current user (see
+     * {@link #privateDir}); otherwise the library goes to a fresh {@code Files.createTempDirectory}.
      * Null when the jar has no library for this platform.
      */
     static Path extractBundled(String rid) {
@@ -162,6 +211,15 @@ public final class Ifcnext {
         String ver = pkg != null && pkg.getImplementationVersion() != null ? pkg.getImplementationVersion() : "dev";
         ver = ver.replaceAll("[^A-Za-z0-9._-]", "_");
         Path dir = Path.of(System.getProperty("java.io.tmpdir"), "ifcnext-" + ver + "-" + hash.substring(0, 16));
+        if (!privateDir(dir)) {
+            // not ours (or not private): never load from it; use a fresh owner-only directory
+            try {
+                dir = java.nio.file.Files.createTempDirectory("ifcnext-" + ver + "-");
+                dir.toFile().deleteOnExit();
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("ifcnext: cannot create a directory for the native library: " + e, e);
+            }
+        }
         Path p = dir.resolve(file);
         if (sameFile(p, data, hash)) return p;
         Path tmp = null;
@@ -239,22 +297,62 @@ public final class Ifcnext {
 
     /** Copy an ifcnext_bytes (at {@code slot}) into the heap and free it. */
     static byte[] take(MemorySegment slot) throws Throwable {
-        MemorySegment ptr = slot.get(ADDRESS, 0);
-        long len = slot.get(JAVA_LONG, 8);
-        byte[] out = len == 0 || ptr.equals(MemorySegment.NULL) ? new byte[0] : ptr.reinterpret(len).toArray(JAVA_BYTE);
-        FREE.invoke(slot);
-        return out;
+        try {
+            MemorySegment ptr = slot.get(ADDRESS, 0);
+            long len = slot.get(JAVA_LONG, 8);
+            if (len == 0 || ptr.equals(MemorySegment.NULL)) return new byte[0];
+            if (len < 0 || len > Integer.MAX_VALUE - 8)
+                throw new IfcException("too_large", "reply of " + Long.toUnsignedString(len) + " bytes does not fit in a Java array");
+            return ptr.reinterpret(len).toArray(JAVA_BYTE);
+        } finally {
+            FREE.invoke(slot); // always freed, also when the copy fails
+        }
     }
 
     static final Pattern CODE = Pattern.compile("\"code\":\"((?:[^\"\\\\]|\\\\.)*)\"");
     static final Pattern MESSAGE = Pattern.compile("\"message\":\"((?:[^\"\\\\]|\\\\.)*)\"");
 
+    /** Decodes the escapes of a JSON string body (\\n, \\", \\u00e9, surrogate pairs, ...). */
+    static String unescape(String s) {
+        if (s.indexOf('\\') < 0) return s;
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\\' || i + 1 >= s.length()) {
+                b.append(c);
+                continue;
+            }
+            char e = s.charAt(++i);
+            switch (e) {
+                case 'n' -> b.append('\n');
+                case 't' -> b.append('\t');
+                case 'r' -> b.append('\r');
+                case 'b' -> b.append('\b');
+                case 'f' -> b.append('\f');
+                case 'u' -> {
+                    if (i + 4 < s.length()) {
+                        try {
+                            b.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16)); // pairs combine in UTF-16
+                            i += 4;
+                        } catch (NumberFormatException bad) {
+                            b.append('u');
+                        }
+                    } else {
+                        b.append('u');
+                    }
+                }
+                default -> b.append(e); // \" \\ \/
+            }
+        }
+        return b.toString();
+    }
+
     static String check(int status, byte[] json) {
         String s = new String(json, StandardCharsets.UTF_8);
         if (status < 0) {
             Matcher c = CODE.matcher(s), m = MESSAGE.matcher(s);
-            throw new IfcException(c.find() ? c.group(1) : (status == PANIC ? "panic" : "error"),
-                    m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\") : "status " + status);
+            throw new IfcException(c.find() ? unescape(c.group(1)) : (status == PANIC ? "panic" : "error"),
+                    m.find() ? unescape(m.group(1)) : "status " + status);
         }
         return s;
     }
@@ -1404,6 +1502,16 @@ public final class Ifcnext {
             } finally {
                 super.close();
             }
+        }
+
+        /**
+         * Frees the handle without finishing the file: no file appears at the path (unless
+         * {@link #finish()} already succeeded). Idempotent; later operations throw "closed".
+         * try-with-resources cannot tell an exception from a normal exit, so to publish only on
+         * success call {@code abort()} in a {@code catch} block before rethrowing.
+         */
+        public void abort() {
+            if (!isClosed()) super.close();
         }
     }
 

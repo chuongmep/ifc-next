@@ -23,6 +23,8 @@ pub fn op_err(e: ifcnext_edit::Error) -> OpError {
         "not_found"
     } else if e.0.contains("exists (pass") {
         "exists"
+    } else if e.0.starts_with("conflict:") {
+        "conflict"
     } else {
         "bad_request"
     };
@@ -72,7 +74,8 @@ pub fn edit_at(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool
             return Err(OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", o.display())));
         }
     }
-    ifcnext_edit::json::edit(input, output, spec).map_err(op_err)
+    // checked again, atomically, when the output is created
+    ifcnext_edit::json::edit_with(input, output, spec, overwrite).map_err(op_err)
 }
 
 fn same(a: &Path, b: &Path) -> bool {

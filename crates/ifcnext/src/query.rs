@@ -72,15 +72,44 @@ impl Val {
             Val::Json(j) => j.clone(),
         }
     }
-    /// Numeric value: numbers, numeric strings, booleans as 1 / 0.
+    /// Numeric value: numbers, numeric strings, booleans as 1 / 0. Text
+    /// such as `NaN` or `inf` is not a number.
     pub fn as_num(&self) -> Option<f64> {
         match self {
             Val::Num(n) => Some(*n),
-            Val::Str(s) => s.trim().parse().ok(),
+            Val::Str(s) => parse_num(s),
             Val::Bool(b) => Some(*b as u8 as f64),
             _ => None,
         }
     }
+    /// Exact integer value: integral numbers, integer strings, booleans.
+    fn as_int(&self) -> Option<i128> {
+        match self {
+            Val::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e18 => Some(*n as i128),
+            Val::Str(s) => s.trim().parse().ok(),
+            Val::Bool(b) => Some(*b as i128),
+            _ => None,
+        }
+    }
+}
+
+/// A finite number written as text (`NaN`, `inf`, `infinity` are text).
+fn parse_num(s: &str) -> Option<f64> {
+    s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+/// Order of two field values compared as numbers: exactly when both are
+/// integers, otherwise as reals that are equal within a few ULPs (so that
+/// `0.1+0.2` written by an exporter still equals `0.3`).
+fn num_cmp(v: &Val, value: &str) -> Option<Option<std::cmp::Ordering>> {
+    if let (Some(a), Some(b)) = (v.as_int(), value.trim().parse::<i128>().ok()) {
+        return Some(Some(a.cmp(&b)));
+    }
+    let (a, b) = (v.as_num()?, parse_num(value)?);
+    if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) {
+        return Some(Some(std::cmp::Ordering::Equal));
+    }
+    Some(a.partial_cmp(&b))
 }
 
 /// One object as flat fields.
@@ -217,12 +246,6 @@ impl Filter {
     /// Parse `field OP value`, `field?` or `!field?`.
     pub fn parse(s: &str) -> Result<Filter> {
         let s = s.trim();
-        if let Some(f) = s.strip_suffix('?') {
-            return Ok(match f.strip_prefix('!') {
-                Some(f) => Filter { field: f.trim().into(), op: Op::Missing, value: String::new() },
-                None => Filter { field: f.trim().into(), op: Op::Exists, value: String::new() },
-            });
-        }
         // earliest operator position wins; longer operators first at a position
         const OPS: [(&str, Op); 7] = [("!=", Op::Ne), (">=", Op::Ge), ("<=", Op::Le), ("=", Op::Eq), ("~", Op::Contains), (">", Op::Gt), ("<", Op::Lt)];
         let mut best: Option<(usize, &str, Op)> = None;
@@ -231,6 +254,20 @@ impl Filter {
                 if best.is_none_or(|b| p < b.0) {
                     best = Some((p, t, op));
                 }
+            }
+        }
+        // `field?` / `!field?` only without an operator: in `name=W?` the
+        // `?` is a single-character wildcard
+        if best.is_none() {
+            if let Some(f) = s.strip_suffix('?') {
+                let (f, op) = match f.strip_prefix('!') {
+                    Some(f) => (f, Op::Missing),
+                    None => (f, Op::Exists),
+                };
+                if f.trim().is_empty() {
+                    bail!("filter {s:?}: missing field name");
+                }
+                return Ok(Filter { field: f.trim().into(), op, value: String::new() });
             }
         }
         let Some((p, t, op)) = best else { bail!("filter {s:?}: expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?") };
@@ -251,20 +288,20 @@ impl Filter {
             Op::Missing => v.is_none(),
             _ => {
                 let Some(v) = v else { return self.op == Op::Ne };
-                let num = v.as_num().zip(self.value.trim().parse::<f64>().ok());
+                let num = num_cmp(v, &self.value);
                 let text = v.to_text();
                 match self.op {
                     Op::Contains => text.to_lowercase().contains(&self.value.to_lowercase()),
                     Op::Eq | Op::Ne => {
                         let eq = match num {
-                            Some((a, b)) => (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0),
+                            Some(o) => o.is_some_and(|o| o.is_eq()),
                             None => wildcard(&text.to_lowercase(), &self.value.to_lowercase()),
                         };
                         eq == (self.op == Op::Eq)
                     }
                     _ => {
                         let ord = match num {
-                            Some((a, b)) => a.partial_cmp(&b),
+                            Some(o) => o,
                             None => Some(text.to_lowercase().cmp(&self.value.to_lowercase())),
                         };
                         let Some(o) = ord else { return false };
@@ -427,9 +464,16 @@ impl<'m> Index<'m> {
         fields.push(("name", st(2)));
         fields.push(("description", st(3)));
         fields.push(("object_type", st(4)));
-        // Tag (IfcElement attribute 7, after ObjectPlacement/Representation)
+        // Tag (IfcElement attribute 7, after ObjectPlacement/Representation);
+        // spatial elements have LongName there instead, IfcProxy has Tag at 8
         let is_product = a.len() >= 8 && matches!(a.get(5), Some(Value::Ref(_)) | Some(Value::Null));
-        fields.push(("tag", if is_product { st(7) } else { Val::Null }));
+        let tag = match e.type_name() {
+            _ if !is_product => Val::Null,
+            t if is_spatial(t) => Val::Null,
+            "IFCPROXY" => st(8),
+            _ => st(7),
+        };
+        fields.push(("tag", tag));
         if self.need.spatial {
             let (c, s) = self.spatial(id);
             fields.push(("storey", s.and_then(|s| self.name_of(s)).map(Val::Str).unwrap_or(Val::Null)));
@@ -450,6 +494,35 @@ impl<'m> Index<'m> {
         }
         Record { id, fields, props }
     }
+}
+
+/// Subtypes of IfcSpatialElement (IFC2X3 to IFC4X3): their attribute 7 is
+/// LongName, not Tag.
+fn is_spatial(upper: &str) -> bool {
+    matches!(
+        upper,
+        "IFCSITE"
+            | "IFCBUILDING"
+            | "IFCBUILDINGSTOREY"
+            | "IFCSPACE"
+            | "IFCSPATIALZONE"
+            | "IFCEXTERNALSPATIALELEMENT"
+            | "IFCSPATIALELEMENT"
+            | "IFCSPATIALSTRUCTUREELEMENT"
+            | "IFCFACILITY"
+            | "IFCFACILITYPART"
+            | "IFCFACILITYPARTCOMMON"
+            | "IFCBRIDGE"
+            | "IFCBRIDGEPART"
+            | "IFCROAD"
+            | "IFCROADPART"
+            | "IFCRAILWAY"
+            | "IFCRAILWAYPART"
+            | "IFCTUNNEL"
+            | "IFCTUNNELPART"
+            | "IFCMARINEFACILITY"
+            | "IFCMARINEPART"
+    )
 }
 
 /// Properties of one property set / quantity set; later sets override

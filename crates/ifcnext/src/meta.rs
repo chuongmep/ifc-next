@@ -166,9 +166,18 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
     let mut map: FxMap<u64, Vec<u64>> = FxMap::default();
     for e in m.by_type("IFCRELDEFINESBYPROPERTIES") {
         let Ok(a) = e.args() else { continue };
-        let Some(def) = a.get(5).and_then(|v| v.as_ref()) else { continue };
+        // RelatingPropertyDefinition: one set, or in IFC4 a set of sets
+        // (IfcPropertySetDefinitionSet)
+        let defs = match a.get(5) {
+            Some(v) if v.as_list().is_some() => v.as_refs(),
+            Some(v) => v.as_ref().into_iter().collect(),
+            None => continue,
+        };
+        if defs.is_empty() {
+            continue;
+        }
         for o in a.get(4).map(|v| v.as_refs()).unwrap_or_default() {
-            map.entry(o).or_default().push(def);
+            map.entry(o).or_default().extend_from_slice(&defs);
         }
     }
     for e in m.by_type("IFCRELDEFINESBYTYPE") {
