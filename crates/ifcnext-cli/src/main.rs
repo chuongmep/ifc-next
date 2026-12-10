@@ -49,10 +49,7 @@ fn main() -> ExitCode {
         Cmd::Mcp { root, max_models, read_only } => cmd::serve::mcp(&root, max_models, read_only, cx.no_index),
         Cmd::Describe => cmd::describe::run(),
     }));
-    let r = r.unwrap_or_else(|p| {
-        let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-        Err(Fail::internal(msg))
-    });
+    let r = r.unwrap_or_else(|p| Err(Fail::internal(ifcnext_ops::panic_message(p.as_ref()))));
     match r {
         Ok(c) => c,
         Err(f) if f.is_broken_pipe() => ExitCode::SUCCESS,

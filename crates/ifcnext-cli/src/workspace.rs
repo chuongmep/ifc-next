@@ -60,13 +60,19 @@ impl Workspace {
         self.writable
     }
 
+    /// `forbidden` unless writes are on; `doing` names the refused action.
+    fn require_writable(&self, doing: &str) -> OpResult<()> {
+        if self.writable {
+            return Ok(());
+        }
+        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)")))
+    }
+
     /// Write a new IFC file at `path` (relative to the root) from writer
     /// options plus `ops` (see `ifcnext_write::json::build`). Existing files
     /// are kept unless `"overwrite": true`. The file appears atomically.
     pub fn create(&self, args: &Json) -> OpResult<Json> {
-        if !self.writable {
-            return Err(OpError::new(ErrorCode::Forbidden, "creating files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
-        }
+        self.require_writable("creating")?;
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let dest = self.new_file(rel)?;
         self.forget(&dest);
@@ -78,7 +84,7 @@ impl Workspace {
             }
         }
         let mut out = ops::write::create_at(&dest, &spec, overwrite).map_err(|e| self.hide_root(e))?;
-        let rel = rel.replace('\\', "/");
+        let rel = client_path(rel);
         out["path"] = json!(rel);
         out["model"] = json!(rel);
         Ok(out)
@@ -88,9 +94,7 @@ impl Workspace {
     /// folders are created).
     fn new_file(&self, rel: &str) -> OpResult<PathBuf> {
         let relp = check_rel(rel)?;
-        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-            return Err(OpError::new(ErrorCode::BadRequest, "the path must end in .ifc"));
-        }
+        require_ifc_ext(&relp, "the path must end in .ifc")?;
         let dest = self.root.join(&relp);
         let real_parent = self.make_parent(rel, &dest)?;
         Ok(real_parent.join(dest.file_name().unwrap_or_default()))
@@ -132,9 +136,7 @@ impl Workspace {
     /// are kept unless `"overwrite": true`) or, without `output`, in place.
     /// The result appears atomically; a failing operation writes nothing.
     pub fn edit(&self, args: &Json) -> OpResult<Json> {
-        if !self.writable {
-            return Err(OpError::new(ErrorCode::Forbidden, "editing files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
-        }
+        self.require_writable("editing")?;
         let rel = model_arg(args)?;
         let input = self.resolve(rel)?;
         let out_rel = args.get("output").and_then(Json::as_str);
@@ -146,7 +148,7 @@ impl Workspace {
             self.forget(o);
         }
         let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite).map_err(|e| self.hide_root(e))?;
-        let model = out_rel.unwrap_or(rel).replace('\\', "/");
+        let model = client_path(out_rel.unwrap_or(rel));
         out["path"] = json!(model);
         out["model"] = json!(model);
         Ok(out)
@@ -227,8 +229,8 @@ impl Workspace {
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
                     dirs.push(p);
-                } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-                    let rel = p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                } else if ft.is_file() && is_ifc(&p) {
+                    let rel = client_path(&p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy());
                     let mut ix = p.clone().into_os_string();
                     ix.push(".ifcx");
                     let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -267,9 +269,7 @@ impl Workspace {
     /// body must end like an IFC file (`END-ISO-10303-21;`).
     pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>) -> OpResult<Json> {
         let relp = check_rel(rel)?;
-        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-            return Err(OpError::new(ErrorCode::BadRequest, "uploads must be .ifc files"));
-        }
+        require_ifc_ext(&relp, "uploads must be .ifc files")?;
         if let Some(len) = expected.filter(|&l| max_bytes > 0 && l > max_bytes) {
             return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max_bytes} bytes")));
         }
@@ -314,7 +314,7 @@ impl Workspace {
         // a cached (memory-mapped) copy must let go of the file it replaces
         self.forget(&dest);
         ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::io(e.to_string(), &e)))?;
-        Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
+        Ok(json!({"path": client_path(rel), "bytes": n}))
     }
 }
 
@@ -366,6 +366,25 @@ pub fn in_use(e: OpError) -> OpError {
     } else {
         e
     }
+}
+
+/// Whether `p` names an .ifc file (any case).
+fn is_ifc(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc"))
+}
+
+/// `bad_request` with `message` unless `p` names an .ifc file.
+fn require_ifc_ext(p: &Path, message: &str) -> OpResult<()> {
+    if is_ifc(p) {
+        Ok(())
+    } else {
+        Err(OpError::new(ErrorCode::BadRequest, message))
+    }
+}
+
+/// A path as clients see it: relative to the root, with `/` separators.
+fn client_path(rel: &str) -> String {
+    rel.replace('\\', "/")
 }
 
 fn model_arg(req: &Json) -> OpResult<&str> {

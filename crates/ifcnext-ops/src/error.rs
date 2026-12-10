@@ -136,6 +136,11 @@ impl From<ifcnext::Error> for OpError {
     }
 }
 
+/// A panic payload as text (`panic!` gives a `&str` or a `String`; anything else is empty).
+pub fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default()
+}
+
 /// Every `N` of `(os error N)` in `msg` (as `std::io::Error` prints it).
 fn os_errors_in(msg: &str) -> Vec<i32> {
     msg.match_indices("(os error ").filter_map(|(i, m)| {
@@ -154,6 +159,13 @@ mod tests {
         assert_eq!(ErrorCode::BadRequest, "bad_request");
         assert_eq!(OpError::new(ErrorCode::UnsupportedMediaType, "x").to_json()["error"]["code"], "unsupported_media_type");
         assert_eq!(ErrorCode::BadHandle.to_string(), "bad_handle");
+    }
+
+    #[test]
+    fn panic_payloads() {
+        assert_eq!(panic_message(&"boom"), "boom");
+        assert_eq!(panic_message(&String::from("bang")), "bang");
+        assert_eq!(panic_message(&5), "");
     }
 
     #[test]

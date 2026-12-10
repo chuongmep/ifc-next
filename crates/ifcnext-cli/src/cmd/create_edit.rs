@@ -8,16 +8,21 @@ use serde_json::Value as Json;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Machine-readable description generated from the clap definitions.
-pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
-    let text = if spec_path.as_os_str() == "-" {
+/// The JSON spec in file `path`, or on stdin when `path` is `-`.
+fn read_spec(path: &Path) -> Result<Json, Fail> {
+    let text = if path.as_os_str() == "-" {
         let mut s = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| Fail::input(format!("stdin: {e}")))?;
         s
     } else {
-        std::fs::read_to_string(spec_path).map_err(|e| Fail::input(format!("{}: {e}", spec_path.display())))?
+        std::fs::read_to_string(path).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?
     };
-    let spec: Json = serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", spec_path.display())))?;
+    serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", path.display())))
+}
+
+/// Machine-readable description generated from the clap definitions.
+pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
+    let spec = read_spec(spec_path)?;
     let spec = if spec.is_array() { serde_json::json!({ "ops": spec }) } else { spec };
     if !file.is_file() {
         return Err(Fail::input(format!("{}: no such file", file.display())));
@@ -46,14 +51,7 @@ pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, ov
 }
 
 pub fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
-    let text = if spec_path.as_os_str() == "-" {
-        let mut s = String::new();
-        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| Fail::input(format!("stdin: {e}")))?;
-        s
-    } else {
-        std::fs::read_to_string(spec_path).map_err(|e| Fail::input(format!("{}: {e}", spec_path.display())))?
-    };
-    let spec: Json = serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", spec_path.display())))?;
+    let spec = read_spec(spec_path)?;
     let out = match (output, spec.get("path").and_then(Json::as_str)) {
         (Some(o), _) => o,
         (None, Some(p)) => PathBuf::from(p),

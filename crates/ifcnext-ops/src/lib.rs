@@ -7,7 +7,7 @@ mod error;
 pub mod args;
 pub mod ops;
 
-pub use error::{ErrorCode, OpError};
+pub use error::{panic_message, ErrorCode, OpError};
 
 use serde_json::Value as Json;
 use std::sync::Arc;

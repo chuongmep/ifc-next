@@ -28,14 +28,16 @@ use crate::cli::{Format, WriteArgs};
 use crate::error::{Fail, R};
 use crate::output::Out;
 use ifcnext::query::wildcard;
+use ifcnext_write::atomic;
 use ifcnext_write::json::{self as wj, Session};
 use serde_json::{json, Map, Value as Json};
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 /// One mesh piece in the source, in source coordinates.
+#[derive(Clone)]
 struct Part {
     positions: Vec<f64>,
     indices: Vec<u32>,
@@ -200,7 +202,7 @@ fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
     let mut decoded: HashMap<usize, Vec<Part>> = HashMap::new();
     let mut decode = |mi: usize| -> Result<Vec<Part>, Fail> {
         if let Some(p) = decoded.get(&mi) {
-            return Ok(p.iter().map(|p| Part { positions: p.positions.clone(), indices: p.indices.clone(), color: p.color, material: p.material.clone(), share: p.share }).collect());
+            return Ok(p.clone());
         }
         let mesh = meshes.get(mi).ok_or_else(|| bad(format!("glTF mesh {mi} missing")))?;
         let mut parts = vec![];
@@ -224,8 +226,7 @@ fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
             let material = mat.and_then(|m| m.get("name")).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string);
             parts.push(Part { positions, indices, color, material, share: Some((mi, pi)) });
         }
-        let copy = parts.iter().map(|p| Part { positions: p.positions.clone(), indices: p.indices.clone(), color: p.color, material: p.material.clone(), share: p.share }).collect();
-        decoded.insert(mi, copy);
+        decoded.insert(mi, parts.clone());
         Ok(parts)
     };
     let local = |n: &Json| -> [f64; 16] {
@@ -414,27 +415,6 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
     }
 }
 
-/// A temporary output file, removed unless committed.
-struct TempFile(Option<PathBuf>);
-
-impl TempFile {
-    fn path(&self) -> &Path {
-        self.0.as_deref().expect("not committed")
-    }
-    fn commit(mut self, to: &Path) -> Result<(), Fail> {
-        let tmp = self.0.take().expect("not committed");
-        ifcnext_write::atomic::commit(&tmp, to).map_err(|e| Fail::io(format!("cannot write {}: {e}", to.display()), &e))
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        if let Some(p) = self.0.take() {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-}
-
 pub fn run(fmt: Format, a: WriteArgs) -> R {
     let WriteArgs { input, output, meta, schema, units, input_units, up, class } = a;
     let (input, output, meta) = (input.as_path(), output.as_path(), meta.as_deref());
@@ -480,7 +460,7 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
         *v *= k;
     }
     // written next to the output and moved into place only when complete
-    let tmp = TempFile(Some(ifcnext_write::atomic::temp_path(output)));
+    let tmp = atomic::TempFile::new(output);
     let file = std::fs::File::create(tmp.path()).map_err(|e| Fail::io(format!("cannot create {}: {e}", output.display()), &e))?;
     let mut s = Session::new(file, opts).map_err(|e| bad(e.0))?;
     let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| bad(format!("{op}: {}", e.0)));
@@ -620,7 +600,7 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
     }
     let sum = s.finish().map_err(|e| bad(e.0))?;
     drop(s);
-    tmp.commit(output)?;
+    atomic::commit(tmp.path(), output).map_err(|e| Fail::io(format!("cannot write {}: {e}", output.display()), &e))?;
     let mut out = Out::new(fmt);
     if out.machine() {
         let mut v = wj::summary_json(&sum);
