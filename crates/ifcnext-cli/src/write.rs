@@ -24,7 +24,9 @@
 //! extras become the `Extras` property set). Elements without a storey go to
 //! the highest storey at or below their lowest point.
 
-use super::{Fail, Format, Out, R};
+use crate::cli::{Format, WriteArgs};
+use crate::error::{Fail, R};
+use crate::output::Out;
 use ifcnext::query::wildcard;
 use ifcnext_write::json::{self as wj, Session};
 use serde_json::{json, Map, Value as Json};
@@ -433,8 +435,9 @@ impl Drop for TempFile {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn run(fmt: Format, input: &Path, output: &Path, meta: Option<&Path>, schema: Option<String>, units: Option<String>, input_units: Option<String>, up: Option<String>, class: Option<String>) -> R {
+pub fn run(fmt: Format, a: WriteArgs) -> R {
+    let WriteArgs { input, output, meta, schema, units, input_units, up, class } = a;
+    let (input, output, meta) = (input.as_path(), output.as_path(), meta.as_deref());
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let objects = match ext.as_str() {
         "glb" | "gltf" => read_gltf(input)?,
