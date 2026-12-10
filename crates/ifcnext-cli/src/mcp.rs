@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::Workspace;
+use crate::workspace::{in_use, Workspace};
 use ifcnext_ops::OpError;
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -133,12 +133,12 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_create" if ws.is_writable() => {
-            let r = ws.create(&Json::Object(args.clone()))?;
+            let r = ws.create(&Json::Object(args.clone())).map_err(in_use)?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
         }
         "ifc_edit" if ws.is_writable() => {
-            let r = ws.edit(&Json::Object(args.clone()))?;
+            let r = ws.edit(&Json::Object(args.clone())).map_err(in_use)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_elements" => {
@@ -166,12 +166,24 @@ fn rpc_error(id: &Json, code: i64, message: impl Into<String>) -> Json {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message.into()}})
 }
 
-/// One JSON-RPC message; None for notifications (no reply).
+/// One JSON-RPC message; None for notifications and client responses (no reply).
 pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
-    let id = msg.get("id").cloned();
-    let Some(method) = msg.get("method").and_then(Json::as_str) else {
-        // a response from the client (we send no requests), or garbage
-        return id.map(|id| rpc_error(&id, -32600, "invalid request: missing method"));
+    let Some(obj) = msg.as_object() else {
+        return Some(rpc_error(&Json::Null, -32600, "invalid request: a JSON-RPC message must be an object"));
+    };
+    let id = obj.get("id").cloned();
+    if id.as_ref().is_some_and(|i| !matches!(i, Json::String(_) | Json::Number(_) | Json::Null)) {
+        return Some(rpc_error(&Json::Null, -32600, "invalid request: id must be a string, a number or null"));
+    }
+    let Some(method) = obj.get("method") else {
+        // a response from the client (we send no requests): nothing to answer
+        if obj.contains_key("result") || obj.contains_key("error") {
+            return None;
+        }
+        return Some(rpc_error(&id.unwrap_or(Json::Null), -32600, "invalid request: missing method"));
+    };
+    let Some(method) = method.as_str() else {
+        return Some(rpc_error(&id.unwrap_or(Json::Null), -32600, "invalid request: method must be a string"));
     };
     let id = id?; // notifications (initialized, cancelled, ...) need no reply
     let params = msg.get("params").cloned().unwrap_or(json!({}));
@@ -213,6 +225,7 @@ pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
         Err(e) => return Some(rpc_error(&Json::Null, -32700, format!("parse error: {e}")).to_string()),
     };
     match msg {
+        Json::Array(batch) if batch.is_empty() => Some(rpc_error(&Json::Null, -32600, "invalid request: empty batch").to_string()),
         Json::Array(batch) => {
             let out: Vec<Json> = batch.iter().filter_map(|m| handle(ws, m)).collect();
             (!out.is_empty()).then(|| Json::Array(out).to_string())

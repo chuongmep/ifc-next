@@ -31,6 +31,8 @@ pub struct Workspace {
     cache: Mutex<HashMap<PathBuf, Cached>>,
     /// Whether `create` may write new IFC files into the root.
     writable: bool,
+    /// Whether a saved index (`<file>.ifcx`) may be used to open models.
+    use_index: bool,
 }
 
 impl Workspace {
@@ -39,7 +41,13 @@ impl Workspace {
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
         }
-        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false })
+        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true })
+    }
+
+    /// Use (or ignore, `--no-index`) saved indexes when opening models.
+    pub fn with_index(mut self, on: bool) -> Workspace {
+        self.use_index = on;
+        self
     }
 
     /// Allow (or forbid) `create` to write IFC files into the root.
@@ -84,13 +92,30 @@ impl Workspace {
             return Err(OpError::new("bad_request", "the path must end in .ifc"));
         }
         let dest = self.root.join(&relp);
+        let real_parent = self.make_parent(rel, &dest)?;
+        Ok(real_parent.join(dest.file_name().unwrap_or_default()))
+    }
+
+    /// Create the parent folders of `dest` (inside the root) and return the
+    /// real parent. Nothing is created unless the deepest existing ancestor is
+    /// inside the root: a link (junction, symlink) out of it is refused first.
+    fn make_parent(&self, rel: &str, dest: &Path) -> OpResult<PathBuf> {
+        let outside = || OpError::new("forbidden", format!("{rel:?} is outside the served folder"));
         let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
+        let mut existing = parent;
+        while fs::symlink_metadata(existing).is_err() {
+            existing = existing.parent().ok_or_else(outside)?;
+        }
+        let real = fs::canonicalize(existing).map_err(|_| outside())?;
+        if !real.starts_with(&self.root) {
+            return Err(outside());
+        }
         fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
         let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
         if !real_parent.starts_with(&self.root) {
-            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+            return Err(outside());
         }
-        Ok(real_parent.join(dest.file_name().unwrap_or_default()))
+        Ok(real_parent)
     }
 
     /// Drop a cached model, so that its file (mapped) can be replaced.
@@ -173,7 +198,12 @@ impl Workspace {
             }
         }
         drop(cache); // opening a large file without an index takes a while: don't block other requests
-        let obj = ops::new_object("open", &json!({"path": path.to_string_lossy()}))?;
+        let obj: Arc<dyn Object> = if self.use_index {
+            ops::new_object("open", &json!({"path": path.to_string_lossy()}))?
+        } else {
+            let model = ifcnext::Model::open_with(&path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
+            Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model })
+        };
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         while cache.len() >= self.max_models {
             let oldest = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone());
@@ -232,25 +262,27 @@ impl Workspace {
     }
 
     /// Store an uploaded IFC file at `rel` (atomically: temp file, then rename).
-    pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64) -> OpResult<Json> {
+    /// `expected` is the declared length (`Content-Length`): a body that ends
+    /// early is refused and the existing file kept. Without one (chunked), the
+    /// body must end like an IFC file (`END-ISO-10303-21;`).
+    pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>) -> OpResult<Json> {
         let relp = check_rel(rel)?;
         if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
             return Err(OpError::new("bad_request", "uploads must be .ifc files"));
         }
-        let dest = self.root.join(&relp);
-        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
-        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
-        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
-        if !real_parent.starts_with(&self.root) {
-            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+        if let Some(len) = expected.filter(|&l| max_bytes > 0 && l > max_bytes) {
+            return Err(OpError::new("too_large", format!("upload of {len} bytes is larger than {max_bytes} bytes")));
         }
+        let dest = self.root.join(&relp);
+        let dest = self.make_parent(rel, &dest)?.join(dest.file_name().unwrap_or_default());
         let tmp = ifcnext_write::atomic::temp_path(&dest);
         let res = (|| -> OpResult<u64> {
             let mut f = fs::File::create(&tmp).map_err(|e| OpError::new("io", e.to_string()))?;
             let mut buf = vec![0u8; 1 << 20];
             let mut n: u64 = 0;
+            let mut tail: Vec<u8> = Vec::new();
             loop {
-                let k = body.read(&mut buf).map_err(|e| OpError::new("io", e.to_string()))?;
+                let k = body.read(&mut buf).map_err(|e| OpError::new("bad_request", format!("upload interrupted ({e}); the file was not changed")))?;
                 if k == 0 {
                     break;
                 }
@@ -259,8 +291,18 @@ impl Workspace {
                     return Err(OpError::new("too_large", format!("upload larger than {max_bytes} bytes")));
                 }
                 f.write_all(&buf[..k]).map_err(|e| OpError::new("io", e.to_string()))?;
+                tail.extend_from_slice(&buf[..k]);
+                if tail.len() > 256 {
+                    tail.drain(..tail.len() - 256);
+                }
             }
-            Ok(n)
+            match expected {
+                Some(len) if n != len => Err(OpError::new("bad_request", format!("upload incomplete: received {n} of {len} bytes; the file was not changed"))),
+                None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
+                    Err(OpError::new("bad_request", "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; the file was not changed"))
+                }
+                _ => Ok(n),
+            }
         })();
         let n = match res {
             Ok(n) => n,
@@ -271,18 +313,46 @@ impl Workspace {
         };
         // a cached (memory-mapped) copy must let go of the file it replaces
         self.forget(&dest);
-        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| OpError::new("io", e.to_string()))?;
+        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::new("io", e.to_string())))?;
         Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
     }
 }
 
-/// A relative path with no `..`, root or drive parts.
+/// A relative path with no `..`, root or drive parts, and no names Windows
+/// treats specially: `:` (alternate data streams), device names (`CON`,
+/// `NUL`, `COM1`, ... with any extension) and names ending in `.` or a space.
 fn check_rel(rel: &str) -> OpResult<PathBuf> {
     let p = Path::new(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
         return Err(OpError::new("forbidden", format!("model paths are relative to the served folder, without '..': {rel:?}")));
     }
+    if let Some(c) = rel.chars().find(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*') || c.is_control()) {
+        return Err(OpError::new("bad_request", format!("{rel:?}: file names cannot contain {c:?}")));
+    }
+    for c in p.components() {
+        let Component::Normal(name) = c else { continue };
+        let name = name.to_string_lossy();
+        if name.ends_with(['.', ' ']) {
+            return Err(OpError::new("bad_request", format!("{rel:?}: file and folder names cannot end in '.' or a space")));
+        }
+        let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+        let numbered = |d: &str| stem.strip_prefix(d).is_some_and(|n| n.chars().count() == 1 &&matches!(n.chars().next(), Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')));
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT") {
+            return Err(OpError::new("bad_request", format!("{rel:?}: {name:?} is a reserved device name on Windows")));
+        }
+    }
     Ok(p.to_path_buf())
+}
+
+/// A write that failed because Windows does not replace a file that another
+/// request still has open (a model being streamed): a retryable conflict.
+pub fn in_use(e: OpError) -> OpError {
+    let busy = e.code == "io" && ["os error 5)", "os error 32)", "os error 33)"].iter().any(|m| e.message.contains(m));
+    if busy {
+        OpError::new("conflict", format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
+    } else {
+        e
+    }
 }
 
 fn model_arg(req: &Json) -> OpResult<&str> {
@@ -308,5 +378,18 @@ mod tests {
         assert_eq!(ws.resolve("sub/missing.ifc").unwrap_err().code, "not_found");
         assert_eq!(ws.list()["models"][0]["path"], "sub/a.ifc");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_special_names_are_refused() {
+        for ok in ["a.ifc", "a+b.ifc", "sub/x.ifc", "console.ifc", "com10.ifc", "COM.ifc", "nul_x.ifc", ".hidden.ifc", "a b.ifc"] {
+            assert!(check_rel(ok).is_ok(), "{ok}");
+        }
+        for bad in ["a.ifc:evil.ifc", "CON", "con.ifc", "NUL.tar.ifc", "sub/aux/x.ifc", "Com1.ifc", "lpt9.ifc", "COM\u{b9}.ifc", "conin$.ifc", "nul .ifc", "x.ifc.", "x.ifc ", "dir./x.ifc", "dir /x.ifc", "a?.ifc", "a*.ifc", "a|b.ifc", "a\u{1}.ifc"] {
+            assert_eq!(check_rel(bad).unwrap_err().code, "bad_request", "{bad}");
+        }
+        assert_eq!(in_use(OpError::new("io", "Access is denied. (os error 5)")).code, "conflict");
+        assert_eq!(in_use(OpError::new("io", "disk full (os error 112)")).code, "io");
+        assert_eq!(in_use(OpError::new("bad_request", "(os error 5)")).code, "bad_request");
     }
 }
