@@ -776,6 +776,9 @@ class IfcWriter(
     /** Completes the file; returns what was written. Cached. */
     fun finish(): WriteSummary = w.finish()
 
+    /** Frees the writer without finishing it: no file appears at the path (unless [finish] succeeded). */
+    fun abort() = w.abort()
+
     companion object {
         /**
          * Write a whole file in one call: [ops] like mapOf("op" to "wall", ...), [options] the
@@ -791,14 +794,27 @@ class IfcWriter(
     }
 }
 
-/** Write an IFC file: `writer("flat.ifc", units = "mm") { storey("Level 1"); wall(...) }`; returns the summary. */
+/**
+ * Write an IFC file: `writer("flat.ifc", units = "mm") { storey("Level 1"); wall(...) }`; returns the summary.
+ * When [block] throws, the writer is freed without finishing (no partial file appears) and the
+ * exception propagates.
+ */
 fun writer(
     path: String,
     schema: String = "IFC4",
     units: String = "m",
     options: Map<String, Any?> = emptyMap(),
     block: IfcWriter.() -> Unit,
-): WriteSummary = IfcWriter(path, schema, units, options).use { it.block(); it.finish() }
+): WriteSummary {
+    val w = IfcWriter(path, schema, units, options)
+    try {
+        w.block()
+    } catch (t: Throwable) {
+        w.abort()
+        throw t
+    }
+    return w.use { it.finish() }
+}
 
 /**
  * Edits an existing IFC file (the Java [Ifcnext.Editor]): change attributes, properties and

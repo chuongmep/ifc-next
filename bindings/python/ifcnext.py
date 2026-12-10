@@ -798,9 +798,14 @@ class Handle:
     def close(self) -> None:
         """Closes the object (a writer completes its file; an editor discards unsaved edits).
         Closing twice is fine."""
-        if self._h:
-            _lib.ifcnext_close(self._h)
+        self._release()
+
+    def _release(self) -> None:
+        """Releases the native object only (ifcnext_close): never finishes a writer."""
+        h = getattr(self, "_h", None)
+        if h:
             self._h = None
+            _lib.ifcnext_close(h)
 
     def _live(self):
         if not self._h:
@@ -814,8 +819,9 @@ class Handle:
         self.close()
 
     def __del__(self):
+        # only release: a garbage-collected writer must never publish a (partial) file
         try:
-            self.close()
+            self._release()
         except Exception:
             pass
 
@@ -1238,7 +1244,9 @@ class _Building:
 
 class Writer(_Building, Handle):
     """Create an IFC file (`{"op":"writer.new"}`). Every method writes at once;
-    `finish()` (or leaving the `with` block) completes the file.
+    `finish()` (or leaving the `with` block normally) completes the file. When the
+    ``with`` block raises, or the writer is garbage-collected without `close()`, it
+    is released without finishing: no file appears at `path` (see `abort()`).
 
         with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
             w.storey("Level 1", 0)
@@ -1299,14 +1307,16 @@ class Writer(_Building, Handle):
         else:
             super().close()
 
+    def abort(self) -> None:
+        """Releases the writer without finishing it: no file appears at `path` (unless
+        `finish()` already succeeded). Later operations raise Error("closed")."""
+        self._release()
+
     def __exit__(self, exc_type, *exc):
         if exc_type is None:
             self.close()  # a failure to finish the file raises
-            return
-        try:
-            self.close()
-        except Error:
-            pass  # keep the exception raised in the with block
+        else:
+            self.abort()  # never publish a partial file; the exception propagates
 
 
 class Editor(_Building, Handle):
@@ -1348,7 +1358,8 @@ class Editor(_Building, Handle):
         Returns:
             An `AttributeResult` dict: id, set (attribute name -> index).
         """
-        return self.call("set_attribute", id=id, attribute=attribute, value=value)
+        # the map form: a None value must reach the library as null (clear), not be dropped
+        return self.call("set_attribute", id=id, attributes={str(attribute): value})
 
     def set_attributes(self, id: Ref, attributes: dict[str, Any]) -> AttributeResult:  # noqa: A002
         """Sets several attributes of an entity at once.
@@ -1374,7 +1385,8 @@ class Editor(_Building, Handle):
         Returns:
             A `PsetResult` dict: element, pset (the set id), created.
         """
-        return self.call("set_property", element=element, pset=pset, name=name, value=value)
+        # the map form: a None value must reach the library as null (remove), not be dropped
+        return self.call("set_property", element=element, pset=pset, properties={name: value})
 
     def set_properties(self, element: Ref, pset: str, properties: dict[str, Any]) -> PsetResult:
         """Changes or adds several properties of one set.
@@ -1402,10 +1414,9 @@ class Editor(_Building, Handle):
         Returns:
             A `QtoResult` dict: element, qto (the set id), created.
         """
-        args = {"element": element, "qto": qto, "name": name, "value": value}
-        if kind is not None:
-            args["kind"] = kind
-        return self.call("set_quantity", **args)
+        # the map form: a None value must reach the library as null (remove), not be dropped
+        v = value if kind is None or value is None else {"type": kind, "value": value}
+        return self.call("set_quantity", element=element, qto=qto, quantities={name: v})
 
     def set_quantities(self, element: Ref, qto: str, quantities: dict[str, Any]) -> QtoResult:
         """Changes or adds several quantities of one set.

@@ -108,7 +108,16 @@ function request(op, args) {
   return JSON.stringify(r);
 }
 
-const input = (data) => (data && data.length ? [data, data.length] : [null, 0]);
+// Binary input: the bytes of a Buffer, any TypedArray, a DataView or an (Shared)ArrayBuffer.
+// byteLength, not length: a Float32Array of n floats is 4n bytes.
+function input(data) {
+  if (data === undefined || data === null) return [null, 0];
+  let u8;
+  if (ArrayBuffer.isView(data)) u8 = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  else if (data instanceof ArrayBuffer || (typeof SharedArrayBuffer !== "undefined" && data instanceof SharedArrayBuffer)) u8 = new Uint8Array(data);
+  else throw new TypeError("ifcnext: binary input must be a Buffer, TypedArray, DataView or ArrayBuffer");
+  return u8.byteLength ? [u8, u8.byteLength] : [null, 0];
+}
 
 // Safety nets for objects the caller forgot to close: when a Handle or stream iterator is
 // garbage-collected while still open, its native object is released here. close() / return()
@@ -141,7 +150,7 @@ class Handle {
     this._h = h[0];
     handleRegistry.register(this, this._h, this);
   }
-  /** One operation: { json, bin }. `data` is optional binary input (Buffer/Uint8Array). */
+  /** One operation: { json, bin }. `data` is optional binary input (Buffer, any TypedArray, DataView, ArrayBuffer). */
   callRaw(op, args, data) {
     const j = {}, b = {};
     const [p, n] = input(data);
@@ -302,12 +311,18 @@ class Writer extends Building {
 class Editor extends Building {
   constructor(file) { super(request("editor.open", { path: String(file) })); }
   /** `attribute`: Name, Description, ObjectType, Tag, LongName, PredefinedType, ... or an index. */
-  setAttribute(id, attribute, value) { return this.call("set_attribute", { id, attribute, value }); }
+  // single-value setters use the map form: request() drops null fields, but null (clear/remove)
+  // must reach the library
+  setAttribute(id, attribute, value) { return this.call("set_attribute", { id, attributes: { [String(attribute)]: value === undefined ? null : value } }); }
   setAttributes(id, attributes) { return this.call("set_attribute", { id, attributes }); }
   /** Change or add a property (the set is created when missing); null removes it. */
-  setProperty(element, pset, name, value) { return this.call("set_property", { element, pset, name, value }); }
+  setProperty(element, pset, name, value) { return this.call("set_property", { element, pset, properties: { [name]: value === undefined ? null : value } }); }
   setProperties(element, pset, properties) { return this.call("set_property", { element, pset, properties }); }
-  setQuantity(element, qto, name, value, kind) { return this.call("set_quantity", { element, qto, name, value, kind }); }
+  /** Change or add a quantity; null removes it. `kind`: length, area, volume, count, weight, time. */
+  setQuantity(element, qto, name, value, kind) {
+    const v = value === undefined || value === null ? null : kind ? { type: kind, value } : value;
+    return this.call("set_quantity", { element, qto, quantities: { [name]: v } });
+  }
   setQuantities(element, qto, quantities) { return this.call("set_quantity", { element, qto, quantities }); }
   /** Delete elements with their openings, fillings and parts. */
   delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }

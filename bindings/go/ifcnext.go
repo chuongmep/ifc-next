@@ -90,13 +90,30 @@ func init() {
 	}
 }
 
-func take(b C.ifcnext_bytes) []byte {
-	var out []byte
-	if b.ptr != nil && b.len > 0 {
-		out = C.GoBytes(unsafe.Pointer(b.ptr), C.int(b.len))
+// take copies a returned buffer into Go memory and frees it (always, even when it is too
+// large for a Go slice on this platform: that is an error, not a leak).
+func take(b C.ifcnext_bytes) ([]byte, error) {
+	defer C.ifcnext_free(b)
+	if b.ptr == nil || b.len == 0 {
+		return nil, nil
 	}
-	C.ifcnext_free(b)
-	return out
+	n := uint64(b.len)
+	if n > uint64(^uint(0)>>1) {
+		return nil, &Error{"too_large", fmt.Sprintf("reply of %d bytes does not fit in a Go slice on this platform", n)}
+	}
+	out := make([]byte, int(n))
+	copy(out, unsafe.Slice((*byte)(unsafe.Pointer(b.ptr)), int(n)))
+	return out, nil
+}
+
+// take2 takes a JSON and a binary buffer; both are always freed.
+func take2(j, b C.ifcnext_bytes) ([]byte, []byte, error) {
+	js, err1 := take(j)
+	bin, err2 := take(b)
+	if err1 != nil {
+		return nil, nil, err1
+	}
+	return js, bin, err2
 }
 
 func check(st C.int32_t, js []byte) error {
@@ -152,9 +169,15 @@ func newHandle(op string, args map[string]any) (*Handle, error) {
 	var h *C.ifcnext_handle
 	var j C.ifcnext_bytes
 	st := C.ifcnext_new(req, &h, &j)
-	js := take(j)
+	js, terr := take(j)
 	if err := check(st, js); err != nil {
 		return nil, err
+	}
+	if terr != nil {
+		if h != nil {
+			C.ifcnext_close(h)
+		}
+		return nil, terr
 	}
 	hd := &Handle{h: h, Description: js}
 	runtime.SetFinalizer(hd, (*Handle).Close)
@@ -179,8 +202,11 @@ func (h *Handle) CallRaw(op string, args map[string]any, data []byte) (json.RawM
 	defer free()
 	var j, b C.ifcnext_bytes
 	st := C.ifcnext_call(hp, req, p, n, &j, &b)
-	js, bin := take(j), take(b)
-	runtime.KeepAlive(h)
+	runtime.KeepAlive(h) // the finalizer must not close h.h while the call runs
+	js, bin, terr := take2(j, b)
+	if terr != nil {
+		return nil, nil, terr
+	}
 	return js, bin, check(st, js)
 }
 
@@ -208,8 +234,14 @@ func (h *Handle) Stream(op string, args map[string]any, data []byte) (*Records, 
 	var s *C.struct_ifcnext_stream
 	var j C.ifcnext_bytes
 	st := C.ifcnext_stream(h.h, req, p, n, &s, &j)
-	if err := check(st, take(j)); err != nil {
+	runtime.KeepAlive(h) // the finalizer must not close h.h while the call runs
+	js, terr := take(j)
+	if err := check(st, js); err != nil {
 		return nil, err
+	}
+	if terr != nil {
+		C.ifcnext_stream_close(s)
+		return nil, terr
 	}
 	r := &Records{s: s}
 	runtime.SetFinalizer(r, (*Records).Close)
@@ -239,7 +271,14 @@ func (r *Records) Next() bool {
 	}
 	var j, b C.ifcnext_bytes
 	st := C.ifcnext_next(r.s, &j, &b)
-	r.cur, r.bin = take(j), take(b)
+	runtime.KeepAlive(r) // the finalizer must not close r.s while the call runs
+	var terr error
+	r.cur, r.bin, terr = take2(j, b)
+	if terr != nil {
+		r.err = terr
+		r.Close()
+		return false
+	}
 	if st == statusEnd {
 		r.Close()
 		return false
@@ -1211,7 +1250,8 @@ func (e *Editor) propertySet(op string, req map[string]any) (PropertySetResult, 
 // SetAttribute sets one attribute (Name, Description, ObjectType, Tag,
 // PredefinedType, ... or a 0-based index) of the entity id.
 func (e *Editor) SetAttribute(id int64, attribute string, value any) (AttributeResult, error) {
-	return e.attribute(map[string]any{"id": id, "attribute": attribute, "value": value})
+	// the map form: a nil value must reach the library as null (clears it), not be dropped
+	return e.attribute(map[string]any{"id": id, "attributes": map[string]any{attribute: value}})
 }
 
 // SetAttributes sets several attributes of the entity id.
@@ -1221,7 +1261,8 @@ func (e *Editor) SetAttributes(id int64, attributes map[string]any) (AttributeRe
 
 // SetProperty sets one property of element in pset (created when missing).
 func (e *Editor) SetProperty(element any, pset, name string, value any) (PropertySetResult, error) {
-	return e.propertySet("set_property", map[string]any{"element": element, "pset": pset, "name": name, "value": value})
+	// the map form: a nil value must reach the library as null (removes it), not be dropped
+	return e.propertySet("set_property", map[string]any{"element": element, "pset": pset, "properties": map[string]any{name: value}})
 }
 
 // SetProperties sets several properties of element in pset.
@@ -1231,6 +1272,7 @@ func (e *Editor) SetProperties(element any, pset string, properties map[string]a
 
 // SetQuantity sets one quantity of element in qto; kind ("length", "area",
 // "volume", "count", "weight", "time") may be empty to infer it from the name.
+// To remove a quantity, use SetQuantities with a nil value.
 func (e *Editor) SetQuantity(element any, qto, name string, value float64, kind string) (PropertySetResult, error) {
 	req := map[string]any{"element": element, "qto": qto, "name": name, "value": value}
 	if kind != "" {

@@ -180,6 +180,58 @@ describe("editor", () => {
     assert.equal(ifcnext.edit(out, [{ op: "set_attribute", id: slab, attribute: "Description", value: "x" }]).saved.changed, 1);
     assert.throws(() => ifcnext.edit(out, [{ op: "delete_element", id: 999999 }]), (x) => x.message.includes("ops[0] (delete_element)"));
   });
+  test("null removes a property / quantity and clears an attribute", () => {
+    const src = path.join(dir, "nulls.ifc");
+    const r = ifcnext.create(src, [{ op: "storey", name: "L1" }, { op: "slab", name: "S1", rect: [0, 0, 5, 4], thickness: 0.2 }], { overwrite: true });
+    const slab = r.results[1].id;
+    let e = new ifcnext.Editor(src);
+    e.setProperty(slab, "Custom", "Code", "A");
+    e.setProperty(slab, "Custom", "Keep", "B");
+    e.setQuantity(slab, "Qto_Custom", "Things", 7, "count");
+    e.setAttribute(slab, "Description", "d");
+    e.save(src, { overwrite: true });
+    e.close();
+    e = new ifcnext.Editor(src);
+    e.setProperty(slab, "Custom", "Code", null);
+    e.setQuantity(slab, "Qto_Custom", "Things", null);
+    e.setAttribute(slab, "Description", null);
+    assert.equal(e.getEntity(slab).args[3], null);
+    e.save(src, { overwrite: true });
+    e.close();
+    const m = ifcnext.open(src);
+    try {
+      assert.equal(m.count({ types: ["IfcSlab"], where: ["Custom.Code?"] }), 0);
+      assert.equal(m.count({ types: ["IfcSlab"], where: ["Custom.Keep?"] }), 1);
+      assert.equal(m.count({ types: ["IfcSlab"], where: ["Qto_Custom.Things?"] }), 0);
+    } finally { m.close(); }
+  });
+});
+
+describe("binary input", () => {
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_node_bin_"));
+  // one triangle: 3 f64 vertices (72 bytes) then 3 u32 indices (12 bytes), written at `at`
+  const triangle = (buf, at) => {
+    const v = new DataView(buf, at, 84);
+    [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((x, i) => v.setFloat64(i * 8, x, true));
+    [0, 1, 2].forEach((x, i) => v.setUint32(72 + i * 4, x, true));
+    return v;
+  };
+  test("ArrayBuffer, DataView and offset views send their bytes", () => {
+    const w = new ifcnext.Writer(path.join(dir, "mesh.ifc"));
+    try {
+      w.storey("L1");
+      const ab = new ArrayBuffer(84);
+      triangle(ab, 0);
+      assert.equal(typeof w.call("mesh", { vertices: 3, triangles: 1 }, ab).item, "number");
+      const big = new ArrayBuffer(100);
+      const dv = triangle(big, 8); // a view that does not start at byte 0
+      assert.equal(typeof w.call("mesh", { vertices: 3, triangles: 1 }, dv).item, "number");
+      assert.equal(typeof w.call("mesh", { vertices: 3, triangles: 1 }, new Uint8Array(big, 8, 84)).item, "number");
+      assert.throws(() => w.call("mesh", { vertices: 3, triangles: 1 }, [1, 2, 3]), TypeError);
+    } finally { w.close(); }
+  });
 });
 
 describe("cleanup", () => {
