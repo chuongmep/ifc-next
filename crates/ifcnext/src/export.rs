@@ -23,7 +23,8 @@ impl Default for ExportOptions {
 }
 
 impl ExportOptions {
-    fn world(&self, s: &Shape) -> Tf {
+    /// Object-to-export transform of a shape: placement, unit scale, offset and axis swap.
+    pub fn world(&self, s: &Shape) -> Tf {
         let mut t = Tf::translate(-self.offset).mul(&Tf::scale(self.scale)).mul(&s.placement);
         if self.y_up {
             // (x, y, z) -> (x, z, -y)
@@ -61,7 +62,8 @@ pub fn center(shapes: &[Shape], scale: f64) -> V3 {
     (lo + hi) * 0.5
 }
 
-fn color_of(c: Option<Rgba>, ty: &str) -> Rgba {
+/// The colour a part is drawn with: its style colour, or the default for its type.
+pub fn color_of(c: Option<Rgba>, ty: &str) -> Rgba {
     c.unwrap_or_else(|| default_color(ty))
 }
 
