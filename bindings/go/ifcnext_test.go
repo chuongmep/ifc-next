@@ -105,6 +105,7 @@ func TestWriter(t *testing.T) {
 		t.Fatalf("reopen count: %d %v", n, err)
 	}
 
+	_ = os.Remove(filepath.Join(os.TempDir(), "ifcnext_smoke_create_go.ifc"))
 	r, err := Create(filepath.Join(os.TempDir(), "ifcnext_smoke_create_go.ifc"), []map[string]any{
 		{"op": "storey", "name": "L1"},
 		{"op": "slab", "rect": []float64{0, 0, 4, 3}, "thickness": 0.2},
@@ -116,7 +117,7 @@ func TestWriter(t *testing.T) {
 		t.Fatalf("create summary: %v", r)
 	}
 	var e *Error
-	_, err = Create(filepath.Join(os.TempDir(), "ifcnext_smoke_create_go.ifc"), []map[string]any{
+	_, err = Create(filepath.Join(os.TempDir(), "ifcnext_smoke_create_bad_go.ifc"), []map[string]any{
 		{"op": "wall", "start": []float64{0, 0}},
 	}, nil)
 	if !errors.As(err, &e) || e.Code != "bad_request" || !strings.Contains(e.Message, "ops[0] (wall)") {

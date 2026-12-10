@@ -89,7 +89,7 @@ fun writerCheck() {
     check(r.summary.elements == 1L && r.results.size == 2, "create $r")
     check(created.exists(), "create wrote no file")
     try {
-        IfcWriter.create(created.path, listOf(mapOf("op" to "wall", "start" to listOf(0, 0))))
+        IfcWriter.create(File(tmp, "ifcnext_smoke_create_bad_kotlin.ifc").path, listOf(mapOf("op" to "wall", "start" to listOf(0, 0))))
         check(false, "create accepted a wall without end")
     } catch (e: IfcException) {
         check(e.code == "bad_request" && "ops[0] (wall)" in (e.message ?: ""), "create error ${e.message}")

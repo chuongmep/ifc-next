@@ -68,6 +68,7 @@ $m = Model::open($out);
 $n = $m->count(types: ['IfcDoor', 'IfcWindow']);
 $m->close();
 check($n === 2, "writer doors+windows $n");
+@unlink($tmp . DIRECTORY_SEPARATOR . 'ifcnext_smoke_create_php.ifc');
 $res = Ifcnext\create($tmp . DIRECTORY_SEPARATOR . 'ifcnext_smoke_create_php.ifc', [
     ['op' => 'storey', 'name' => 'L1'],
     ['op' => 'slab', 'rect' => [0, 0, 4, 3], 'thickness' => 0.2],

@@ -29,6 +29,7 @@ runs:
           fi
           if command -v sha256sum > /dev/null; then got=$(sha256sum "$zip" | awk '{print $1}')
           else got=$(shasum -a 256 "$zip" | awk '{print $1}'); fi
+          got=${got#\\}  # Git Bash sha256sum escapes the name and prefixes the hash with a backslash
           want=$(echo "$WANT" | tr 'A-F' 'a-f')
           if [ "${#want}" -ne 64 ] || [ "$got" != "$want" ]; then
             echo "::error::kotlin-compiler-$VER.zip: sha256 $got, expected '$want'"; exit 1

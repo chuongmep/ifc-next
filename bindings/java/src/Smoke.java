@@ -84,7 +84,7 @@ public class Smoke {
         check(r.summary().elements() == 1 && r.results().size() == 2, "create " + r);
         check(Files.exists(Path.of(created)), "create wrote no file");
         try {
-            Ifcnext.create(created, List.of(Map.of("op", "wall", "start", List.of(0, 0))));
+            Ifcnext.create(Path.of(tmp, "ifcnext_smoke_create_bad_java.ifc").toString(), List.of(Map.of("op", "wall", "start", List.of(0, 0))));
             check(false, "create accepted a wall without end");
         } catch (IfcException e) {
             check(e.code.equals("bad_request") && e.getMessage().contains("ops[0] (wall)"), "create error " + e.getMessage());
