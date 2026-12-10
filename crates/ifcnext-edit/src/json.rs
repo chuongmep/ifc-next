@@ -20,7 +20,9 @@ use std::path::Path;
 
 /// Editing operations (besides the writer operations in [`WRITER_OPS`]).
 pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "delete_element", "get", "status", "save"];
-/// Writer operations an editor runs on the opened file.
+/// Writer operations an editor runs on the opened file: those of
+/// [`ifcnext_write::json::OPS`] but `status` and `finish` (a test keeps the
+/// two lists in step).
 pub const WRITER_OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "opening", "pset", "wall", "slab", "space", "column", "beam", "box"];
 
 impl Editor {
@@ -209,4 +211,17 @@ pub fn edit_with(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bo
         "saved": {"bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted, "warnings": ed.warnings()},
         "results": results,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_ops_are_the_writers_but_status_and_finish() {
+        let expected: Vec<&str> = ifcnext_write::json::OPS.iter().copied().filter(|op| !matches!(*op, "status" | "finish")).collect();
+        assert_eq!(WRITER_OPS, expected.as_slice());
+        // an editor operation of the same name would hide the writer's
+        assert!(OPS.iter().all(|op| !WRITER_OPS.contains(op)));
+    }
 }

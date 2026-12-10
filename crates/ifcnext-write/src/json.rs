@@ -611,7 +611,7 @@ impl<W: Write> Session<W> {
                 let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error("opening needs \"host\" (the element id)".into()))?;
                 self.opening(host, req)
             }
-            "wall" | "slab" | "space" | "column" | "beam" | "box" => {
+            _ if crate::shapes::OPS.contains(&op) => {
                 let mut r = req.clone();
                 let storey = match self.lookup(req.get("storey"), &self.storeys, "storey")? {
                     Some(id) => Some(id),
@@ -781,6 +781,19 @@ mod tests {
         assert!(s.finish().is_err());
         let st = s.call("status", &json!({}), &[]).unwrap();
         assert!(st["failed"].is_string(), "{st}");
+    }
+
+    #[test]
+    fn every_listed_op_is_handled() {
+        for op in crate::shapes::OPS {
+            assert!(OPS.contains(op), "{op} is a building operation but not in OPS");
+        }
+        let mut s = Session::new(Vec::new(), options(&json!({})).unwrap()).unwrap();
+        for op in OPS {
+            if let Err(e) = s.call(op, &json!({}), &[]) {
+                assert!(!e.0.contains("unknown"), "{op}: {e:?}");
+            }
+        }
     }
 
     #[test]
