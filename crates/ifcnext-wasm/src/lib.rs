@@ -23,6 +23,7 @@ use ifcnext::geom::{Kernel, Settings};
 use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
+use ifcnext_ops::args::str_list;
 use ifcnext_ops::ops::model::ModelObj;
 use ifcnext_ops::{ErrorCode, Object, OpError};
 use serde_json::{json, Value as Json};
@@ -30,14 +31,6 @@ use serde_json::{json, Value as Json};
 /// Open a model from the bytes of an `.ifc` file (STEP).
 pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
     Ok(Model::from_bytes(bytes)?)
-}
-
-fn strings(opts: &Json, key: &str) -> Option<Vec<String>> {
-    match opts.get(key)? {
-        Json::Array(a) => Some(a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
-        Json::String(s) => Some(s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()),
-        _ => None,
-    }
 }
 
 #[derive(Default)]
@@ -49,13 +42,14 @@ struct Batch {
 
 /// Tessellate every product into the geometry buffer described in the crate docs.
 ///
-/// `opts`: `{"types"?: [..], "exclude"?: [..], "center"?: bool}`. `types` keeps
+/// `opts`: `{"types"?: [..], "exclude"?: [..], "center"?: bool}` (a list may
+/// also be one comma-separated string; anything else is `bad_request`). `types` keeps
 /// only those entity types, `exclude` replaces the default exclusions (openings
 /// and spaces), `center` (default true) moves the model's centre to the origin,
 /// which keeps georeferenced models precise in float32.
-pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
-    let mut settings = Settings { include: strings(opts, "types").unwrap_or_default(), ..Settings::default() };
-    if let Some(ex) = strings(opts, "exclude") {
+pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
+    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
+    if let Some(ex) = str_list(opts, "exclude")? {
         settings.exclude = ex;
     }
     let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
@@ -146,7 +140,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
             out.extend_from_slice(&i.to_le_bytes());
         }
     }
-    out
+    Ok(out)
 }
 
 /// One product's attributes and property sets:
@@ -272,7 +266,7 @@ mod exports {
     pub unsafe extern "C" fn ifc_meshes(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
         let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, |d| Ok(meshes(d.model(), &opts)))
+        with_doc(h, |d| meshes(d.model(), &opts))
     }
     /// `{"entity","properties"}` JSON of one product (`id` is a STEP id).
     #[no_mangle]
@@ -309,7 +303,7 @@ mod tests {
     #[test]
     fn mesh_buffer_is_consistent() {
         let m = sample();
-        let buf = meshes(&m, &json!({}));
+        let buf = meshes(&m, &json!({})).unwrap();
         let (j, data) = head(&buf);
         assert_eq!(data % 4, 0);
         let products = j["products"].as_array().unwrap();
@@ -337,7 +331,7 @@ mod tests {
     #[test]
     fn types_filter_and_properties() {
         let m = sample();
-        let (j, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})));
+        let (j, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})).unwrap());
         let products = j["products"].as_array().unwrap();
         assert!(products.iter().all(|p| p["type"].as_str().unwrap().starts_with("IFCWALL")), "{j}");
         let id = products[0]["id"].as_u64().unwrap();
@@ -347,5 +341,19 @@ mod tests {
         let c: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": ["IfcWall"]})).unwrap()).unwrap();
         assert!(c["count"].as_u64().unwrap() >= 1);
         assert!(d.call(&json!({"op": "elements"})).is_err());
+    }
+
+    #[test]
+    fn lists_may_be_strings_and_nothing_else() {
+        let m = sample();
+        let (a, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})).unwrap());
+        let (s, _) = head(&meshes(&m, &json!({"types": "IfcWall"})).unwrap());
+        assert_eq!(a["products"], s["products"]);
+        assert_eq!(meshes(&m, &json!({"types": 5})).unwrap_err().code, "bad_request");
+        let d = Doc::new(m);
+        let all: Json = serde_json::from_str(&d.call(&json!({"op": "count"})).unwrap()).unwrap();
+        let walls: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": "IfcWall"})).unwrap()).unwrap();
+        assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");
+        assert_eq!(d.call(&json!({"op": "count", "types": {"x": 1}})).unwrap_err().code, "bad_request");
     }
 }

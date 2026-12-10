@@ -29,6 +29,10 @@ test("types filter, properties, queries", () => {
   const p = m.properties(g.products[0].id);
   assert.equal(p.entity.id, g.products[0].id);
   assert.ok(m.count({ types: ["IfcWall"] }).count >= 1);
+  // a list may be one comma-separated string; other types are refused
+  assert.deepEqual(m.meshes({ types: "IfcWall" }).products, g.products);
+  assert.ok(m.count({ types: "IfcWall" }).count < m.count().count);
+  assert.throws(() => m.meshes({ types: 5 }), (e) => e instanceof IfcError && e.code === "bad_request");
   assert.equal(m.info().schema, "IFC4");
   m.close();
 });

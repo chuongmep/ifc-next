@@ -89,6 +89,13 @@ fn http_api() {
     let (st, _, body) = http(a, "POST", "/v1/group", &[("Content-Type", "application/json")], br#"{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}"#);
     assert_eq!(st, 200);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["rows"], json!([{"count": 2, "keys": ["Level 1"], "sums": []}]));
+    // a list given as one (comma-separated) string is the same list, not ignored
+    let (st, _, body) = http(a, "POST", "/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall"}"#);
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({"count": 1})));
+    let (st, _, body) = http(a, "POST", "/v1/group", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall, IfcSlab","by":"storey"}"#);
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["rows"].clone()), (200, json!([{"count": 2, "keys": ["Level 1"], "sums": []}])));
+    let (st, _, body) = http(a, "POST", "/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":5}"#);
+    assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["error"]["code"].clone()), (400, json!("bad_request")));
 
     // streams are NDJSON
     let (st, head, body) = http(a, "GET", "/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey", &[], b"");

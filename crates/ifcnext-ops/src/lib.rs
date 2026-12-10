@@ -4,6 +4,7 @@
 //! so a feature added here is available everywhere at once.
 
 mod error;
+pub mod args;
 pub mod ops;
 
 pub use error::{ErrorCode, OpError};

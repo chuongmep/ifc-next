@@ -286,6 +286,13 @@ mod tests {
             let r = CString::new(r#"{"op":"count","types":["IfcW*"]}"#).unwrap();
             assert_eq!(ifcnext_call(h, r.as_ptr(), std::ptr::null(), 0, &mut j, &mut b), OK);
             assert_eq!(take(&mut j), r#"{"count":2}"#);
+            // a list as one string is honoured (it used to be ignored: every element counted)
+            let r = CString::new(r#"{"op":"count","types":"IfcWall"}"#).unwrap();
+            assert_eq!(ifcnext_call(h, r.as_ptr(), std::ptr::null(), 0, &mut j, &mut b), OK);
+            assert_eq!(take(&mut j), r#"{"count":2}"#);
+            let r = CString::new(r#"{"op":"count","types":[1]}"#).unwrap();
+            assert_eq!(ifcnext_call(h, r.as_ptr(), std::ptr::null(), 0, &mut j, &mut b), ERROR);
+            assert!(take(&mut j).contains("bad_request"));
             let r = CString::new(r#"{"op":"elements","where":["name=W2"],"select":["id","name"]}"#).unwrap();
             assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
             assert_eq!(ifcnext_next(s, &mut j, &mut b), OK);

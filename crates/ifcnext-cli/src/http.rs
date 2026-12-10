@@ -21,7 +21,7 @@
 
 use crate::mcp;
 use crate::workspace::{in_use, Workspace, STREAM_OPS};
-use ifcnext_ops::{ErrorCode, OpError, Records};
+use ifcnext_ops::{args, ErrorCode, OpError, Records};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -487,16 +487,16 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
     }
 }
 
-/// Query string to arguments. List arguments take comma-separated values and
-/// may repeat; `where` only repeats (filters may contain commas).
+/// Query string to arguments. List arguments ([`args::LIST_ARGS`]) take
+/// comma-separated values and may repeat; `where` only repeats (filters may
+/// contain commas).
 fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
-    const LISTS: &[&str] = &["types", "select", "by", "sum", "ids"];
     let mut m = Map::new();
     for pair in q.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         let (k, v) = (percent_decode(k, true), percent_decode(v, true));
-        if k == "where" || LISTS.contains(&k.as_str()) {
-            let parts: Vec<String> = if k == "where" { vec![v] } else { v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect() };
+        if k == args::FILTER_ARG || args::LIST_ARGS.contains(&k.as_str()) {
+            let parts = args::split_list(&k, &v);
             let arr = m.entry(k.clone()).or_insert_with(|| Json::Array(Vec::new()));
             for p in parts {
                 let item = if k == "ids" {
