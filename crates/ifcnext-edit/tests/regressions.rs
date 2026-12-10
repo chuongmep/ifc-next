@@ -400,3 +400,33 @@ fn a_refused_save_leaves_no_temporary_file() {
     let left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[test]
+fn a_property_set_without_its_list_is_an_error_not_a_panic() {
+    // #38 has no HasProperties list (argument 4): adding a property must fail cleanly
+    let ifc = BASE.replace("#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));", "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$);");
+    let mut ed = Editor::from_bytes(tmp("short_pset.ifc"), ifc.into_bytes()).unwrap();
+    let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
+    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert_eq!(ed.counts(), (0, 0, 0), "nothing changed");
+    // a shared set is copied: the copy needs the list too
+    let ifc = BASE
+        .replace("#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));", "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon');")
+        .replace("$,$,(#36),#38);", "$,$,(#36,#54),#38);");
+    let mut ed = Editor::from_bytes(tmp("short_shared_pset.ifc"), ifc.into_bytes()).unwrap();
+    let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
+    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert_eq!(ed.counts(), (0, 0, 0));
+}
+
+#[test]
+fn a_real_attribute_must_be_finite() {
+    let mut ed = base();
+    for bad in ["NaN", "inf", "-infinity", "x"] {
+        let e = set_attr(&mut ed, 28, "Elevation", json!(bad)).unwrap_err();
+        assert!(e.contains("is not a number"), "{bad}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    assert_eq!(set_attr(&mut ed, 28, "Elevation", json!("2.5")).unwrap()["set"]["Elevation"], 9);
+    assert!(line(&text(&mut ed), 28).ends_with(",2.5);"));
+}

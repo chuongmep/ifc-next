@@ -38,6 +38,32 @@ fn bad_value_types_are_refused_before_writing() {
 }
 
 #[test]
+fn a_non_ascii_colour_is_refused_not_a_panic() {
+    use ifcnext_write::json::color;
+    // 7 bytes, but 'é' is two of them: slicing by bytes would split it
+    for bad in ["#aébcd", "#ébcdef", "#12345é", "#+fffff", "#zzzzzz"] {
+        assert!(color(&json!(bad)).is_err(), "{bad}");
+    }
+    assert_eq!(color(&json!("#FF0000")).unwrap(), Some([1.0, 0.0, 0.0, 1.0]));
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    assert!(s.call("material", &json!({"name": "M", "color": "#aébcd"}), &[]).unwrap_err().0.contains("bad colour"));
+    assert_eq!(s.failed(), None);
+    s.call("finish", &json!({}), &[]).unwrap();
+}
+
+#[test]
+fn a_polygon_point_with_a_non_number_is_refused() {
+    use ifcnext_write::json::extrusion;
+    for pts in [json!([[0, 0], [1, "x", 2], [0, 1]]), json!([[0, 0], [1, null], [0, 1]]), json!([[0, 0], [1, 0, 0], [0, 1]])] {
+        let e = extrusion(&json!({"profile": {"type": "polygon", "points": pts}, "depth": 1})).unwrap_err();
+        assert!(e.0.contains("polygon points must be [[x,y],...]"), "{e:?}");
+    }
+    let hole = json!([[0.1, 0.1], [0.2, "y"], [0.1, 0.2]]);
+    assert!(extrusion(&json!({"profile": {"type": "polygon", "points": [[0, 0], [1, 0], [0, 1]], "holes": [hole]}, "depth": 1})).is_err());
+}
+
+#[test]
 fn a_refused_type_does_not_use_up_its_global_id() {
     let mut buf = Vec::new();
     let mut s = session(&mut buf);
