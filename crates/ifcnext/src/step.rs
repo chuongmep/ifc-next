@@ -284,19 +284,7 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     #[inline]
     fn ws(&mut self) {
-        loop {
-            while self.i < self.s.len() && is_ws(self.s[self.i]) {
-                self.i += 1;
-            }
-            if self.s[self.i..].starts_with(b"/*") {
-                match memmem::find(&self.s[self.i + 2..], b"*/") {
-                    Some(p) => self.i += p + 4,
-                    None => self.i = self.s.len(),
-                }
-            } else {
-                return;
-            }
-        }
+        self.i = skip_ws(self.s, self.i, self.s.len());
     }
 
     fn value(&mut self) -> std::result::Result<Value<'a>, usize> {
@@ -460,8 +448,10 @@ pub(crate) struct RawEnt {
     pub args: (usize, usize),
 }
 
+/// Skip whitespace and `/* */` comments in `buf[i..end]`: the offset of the
+/// next token, or `Err` with the offset of a comment still open at `end`.
 #[inline]
-fn skip_ws(buf: &[u8], mut i: usize, end: usize) -> usize {
+fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result::Result<usize, usize> {
     loop {
         while i < end && is_ws(buf[i]) {
             i += 1;
@@ -469,12 +459,19 @@ fn skip_ws(buf: &[u8], mut i: usize, end: usize) -> usize {
         if i + 1 < end && buf[i] == b'/' && buf[i + 1] == b'*' {
             match memmem::find(&buf[i + 2..end], b"*/") {
                 Some(p) => i += p + 4,
-                None => return end,
+                None => return Err(i),
             }
         } else {
-            return i;
+            return Ok(i);
         }
     }
+}
+
+/// Skip whitespace and comments in `buf[i..end]` (`end` if a comment is
+/// still open there).
+#[inline]
+fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+    skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
 }
 
 /// Position of the `;` closing the statement that starts at `i`, honouring
@@ -519,20 +516,11 @@ fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
 /// Like [`skip_ws`], but a comment still open at `end` is an error when
 /// `end` is not the end of the buffer (the range is a parallel chunk whose
 /// boundary then cannot be a real statement boundary).
-fn skip_ws_checked(buf: &[u8], mut i: usize, end: usize) -> Result<usize> {
-    loop {
-        while i < end && is_ws(buf[i]) {
-            i += 1;
-        }
-        if i + 1 < end && buf[i] == b'/' && buf[i + 1] == b'*' {
-            match memmem::find(&buf[i + 2..end], b"*/") {
-                Some(p) => i += p + 4,
-                None if end < buf.len() => return Err(err_at(buf, i, "comment crosses a chunk boundary")),
-                None => return Ok(end),
-            }
-        } else {
-            return Ok(i);
-        }
+fn skip_ws_checked(buf: &[u8], i: usize, end: usize) -> Result<usize> {
+    match skip_ws_or_open_comment(buf, i, end) {
+        Ok(i) => Ok(i),
+        Err(open) if end < buf.len() => Err(err_at(buf, open, "comment crosses a chunk boundary")),
+        Err(_) => Ok(end),
     }
 }
 
