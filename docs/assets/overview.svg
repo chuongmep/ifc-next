@@ -1,128 +1,168 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif">
-  <title>ifcnext overview: IFC files in, one Rust engine, CLI / HTTP / MCP / 12 language SDKs out</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 556" width="1200" height="556" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif">
+  <title>ifcnext overview: IFC files go into one Rust engine (parse, query, geometry, write and edit), exposed through a C ABI to AI agents over MCP, SDKs in 12 languages, an HTTP API and the CLI</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f8fafc"/>
-      <stop offset="1" stop-color="#eef2f7"/>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#dbe8e3"/>
+    </pattern>
+    <linearGradient id="engine" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#0f4a3f"/>
+      <stop offset="1" stop-color="#082c25"/>
     </linearGradient>
-    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1e3a5f"/>
-      <stop offset="1" stop-color="#14263f"/>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14967e"/>
+      <stop offset="1" stop-color="#0a5f4e"/>
     </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#0e7c66"/>
     </marker>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.12"/>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0b2e27" flood-opacity="0.10"/>
+    </filter>
+    <filter id="glow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0a5f4e" flood-opacity="0.28"/>
     </filter>
   </defs>
 
-  <rect width="1200" height="560" rx="18" fill="url(#bg)"/>
+  <!-- canvas -->
+  <rect width="1200" height="556" rx="22" fill="#fbfdfc"/>
+  <rect width="1200" height="556" rx="22" fill="url(#dots)"/>
+  <rect x="0.5" y="0.5" width="1199" height="555" rx="21.5" fill="none" stroke="#e1ebe7"/>
 
-  <!-- title -->
-  <text x="40" y="58" font-size="30" font-weight="700" fill="#0f172a">ifcnext</text>
-  <text x="160" y="58" font-size="19" fill="#475569">read, query, convert and write IFC (BIM) models, from any language or AI agent</text>
+  <!-- header -->
+  <svg x="40" y="30" width="44" height="44" viewBox="0 0 256 256">
+    <rect width="256" height="256" rx="56" fill="url(#mark)"/>
+    <g transform="translate(-7 0)">
+      <path d="M118 44 186 83 118 122 50 83Z" fill="#fff"/>
+      <path d="M50 83 118 122V206L50 167Z" fill="#cfeee6"/>
+      <path d="M186 83 118 122V206L186 167Z" fill="#8fd6c4"/>
+      <path d="M50 111 118 150 186 111M50 139 118 178 186 139" fill="none" stroke="#0e7c66" stroke-width="5" stroke-opacity=".55"/>
+    </g>
+    <path d="M181 140 215 168 181 196" fill="none" stroke="#0b6a57" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M181 140 215 168 181 196" fill="none" stroke="#f59e0b" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <text x="98" y="62" font-size="28" font-weight="700" fill="#0b2e27" letter-spacing="-0.3">ifcnext</text>
+  <text x="212" y="61" font-size="16.5" fill="#557069">Read, query, mesh, create and edit IFC models from any language or AI agent</text>
 
   <!-- column labels -->
-  <g font-size="13" font-weight="600" fill="#64748b" letter-spacing="1.5">
-    <text x="40" y="104">INPUT</text>
-    <text x="352" y="104">ONE ENGINE (RUST)</text>
-    <text x="808" y="104">USE IT FROM</text>
+  <g font-size="11.5" font-weight="700" fill="#7a918a" letter-spacing="1.8">
+    <text x="40" y="118">INPUT</text>
+    <text x="320" y="118">ONE ENGINE · RUST</text>
+    <text x="830" y="118">USE IT FROM</text>
   </g>
 
-  <!-- input: IFC files -->
+  <!-- input: a stack of IFC files -->
   <g filter="url(#shadow)">
-    <rect x="60" y="150" width="200" height="250" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-    <rect x="48" y="138" width="200" height="250" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-    <rect x="36" y="126" width="200" height="250" rx="12" fill="#ffffff" stroke="#94a3b8"/>
+    <rect x="52" y="152" width="196" height="290" rx="12" fill="#f1f7f5" stroke="#dbe7e3"/>
+    <rect x="46" y="146" width="196" height="290" rx="12" fill="#f7fbfa" stroke="#dbe7e3"/>
+    <path d="M52 140H216L236 160V418A12 12 0 0 1 224 430H52A12 12 0 0 1 40 418V152A12 12 0 0 1 52 140Z" fill="#fff" stroke="#c9dbd5"/>
   </g>
-  <path d="M196 126 h20 a20 20 0 0 1 20 20 v0 h-40 z" fill="#e2e8f0"/>
-  <text x="58" y="168" font-size="22" font-weight="700" fill="#0f172a">.ifc</text>
-  <text x="58" y="194" font-size="14" fill="#475569">BIM model</text>
-  <g font-size="14" fill="#334155">
-    <text x="58" y="236">IFC2X3 · IFC4 · IFC4X3</text>
-    <text x="58" y="262">from KB to 35 GB</text>
-    <text x="58" y="288">memory-mapped,</text>
-    <text x="58" y="306">never loaded whole</text>
-    <text x="58" y="340" fill="#0f766e" font-weight="600">Revit · ArchiCAD ·</text>
-    <text x="58" y="358" fill="#0f766e" font-weight="600">Tekla · any exporter</text>
+  <path d="M216 140 236 160H222A6 6 0 0 1 216 154Z" fill="#dcece6"/>
+  <text x="60" y="186" font-size="26" font-weight="700" fill="#0b2e27">.ifc</text>
+  <text x="60" y="207" font-size="12.5" fill="#6b817a">STEP · ISO 10303-21</text>
+  <line x1="60" y1="224" x2="216" y2="224" stroke="#e3ece9"/>
+  <g font-size="13.5" fill="#2d433d">
+    <circle cx="65" cy="246" r="3" fill="#34c3a2"/><text x="76" y="251">IFC2X3 · IFC4 · IFC4X3</text>
+    <circle cx="65" cy="272" r="3" fill="#34c3a2"/><text x="76" y="277">KB to 35 GB</text>
+    <circle cx="65" cy="298" r="3" fill="#34c3a2"/><text x="76" y="303">memory-mapped,</text>
+    <text x="76" y="321">never loaded whole</text>
   </g>
-
-  <!-- arrow input -> core -->
-  <line x1="262" y1="262" x2="338" y2="262" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
-
-  <!-- core engine -->
-  <g filter="url(#shadow)">
-    <rect x="344" y="118" width="400" height="404" rx="16" fill="url(#core)"/>
-  </g>
-  <text x="372" y="158" font-size="20" font-weight="700" fill="#ffffff">ifcnext engine</text>
-  <text x="372" y="180" font-size="13" fill="#93c5fd">pure Rust · parallel · no OpenCASCADE · stable C ABI</text>
-  <g font-size="15">
-    <g>
-      <rect x="372" y="200" width="344" height="68" rx="10" fill="#244b78"/>
-      <text x="390" y="228" font-weight="700" fill="#ffffff">Parse &amp; index</text>
-      <text x="390" y="252" font-size="13" fill="#cbd5e1">parallel zero-copy parser, saved index opens instantly</text>
-    </g>
-    <g>
-      <rect x="372" y="278" width="344" height="68" rx="10" fill="#244b78"/>
-      <text x="390" y="306" font-weight="700" fill="#ffffff">Query</text>
-      <text x="390" y="330" font-size="13" fill="#cbd5e1">filter · group · sum by type, storey, Pset.Property</text>
-    </g>
-    <g>
-      <rect x="372" y="356" width="344" height="68" rx="10" fill="#244b78"/>
-      <text x="390" y="384" font-weight="700" fill="#ffffff">Geometry</text>
-      <text x="390" y="408" font-size="13" fill="#cbd5e1">extrusions, sweeps, breps, booleans → GLB · OBJ · STL</text>
-    </g>
-    <g>
-      <rect x="372" y="434" width="344" height="68" rx="10" fill="#244b78"/>
-      <text x="390" y="462" font-weight="700" fill="#ffffff">Write</text>
-      <text x="390" y="486" font-size="13" fill="#cbd5e1">new IFC4 / IFC2X3: storeys, elements, psets, quantities</text>
-    </g>
+  <text x="60" y="354" font-size="10.5" font-weight="700" fill="#7a918a" letter-spacing="1.5">EXPORTED FROM</text>
+  <g font-size="11.5" font-weight="600" fill="#0a5f4e" text-anchor="middle">
+    <rect x="60" y="364" width="51" height="22" rx="11" fill="#e6f4f0"/><text x="85.5" y="379">Revit</text>
+    <rect x="117" y="364" width="72" height="22" rx="11" fill="#e6f4f0"/><text x="153" y="379">ArchiCAD</text>
+    <rect x="60" y="392" width="51" height="22" rx="11" fill="#e6f4f0"/><text x="85.5" y="407">Tekla</text>
+    <rect x="117" y="392" width="72" height="22" rx="11" fill="#e6f4f0"/><text x="153" y="407">any tool</text>
   </g>
 
-  <!-- arrows core -> outputs -->
-  <g stroke="#64748b" stroke-width="2.5" fill="none" marker-end="url(#arrow)">
-    <path d="M746 200 C 780 200, 780 160, 802 160"/>
-    <path d="M746 262 L 802 262"/>
-    <path d="M746 330 C 780 330, 780 372, 802 372"/>
-    <path d="M746 440 C 780 440, 780 470, 802 470"/>
-  </g>
+  <!-- input -> engine -->
+  <path d="M256 285H312" stroke="#0e7c66" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
 
-  <!-- outputs -->
-  <g filter="url(#shadow)">
-    <rect x="808" y="120" width="356" height="76" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-    <rect x="808" y="210" width="356" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-    <rect x="808" y="336" width="356" height="76" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-    <rect x="808" y="426" width="356" height="96" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
-  </g>
+  <!-- engine -->
+  <rect x="320" y="140" width="440" height="380" rx="18" fill="url(#engine)" filter="url(#glow)"/>
+  <rect x="320.5" y="140.5" width="439" height="379" rx="17.5" fill="none" stroke="#1f6e5f" stroke-opacity=".6"/>
+  <text x="346" y="180" font-size="20" font-weight="700" fill="#fff">ifcnext engine</text>
+  <text x="346" y="202" font-size="12.5" fill="#8fe0c9">pure Rust · multi-threaded · no OpenCASCADE</text>
+
   <g>
-    <rect x="808" y="120" width="6" height="76" rx="3" fill="#7c3aed"/>
-    <text x="830" y="150" font-size="17" font-weight="700" fill="#0f172a">AI agents · MCP server</text>
-    <text x="830" y="174" font-size="13" fill="#475569">Claude, ChatGPT, Copilot ask the model directly</text>
+    <rect x="346" y="222" width="362" height="62" rx="11" fill="#12493f" stroke="#1d6b5c"/>
+    <circle cx="374" cy="253" r="15" fill="#0e7c66"/><text x="374" y="258" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+    <text x="402" y="249" font-size="15" font-weight="700" fill="#fff">Parse &amp; index</text>
+    <text x="402" y="269" font-size="12.5" fill="#b4e3d6">zero-copy parallel parser · saved index</text>
 
-    <rect x="808" y="210" width="6" height="112" rx="3" fill="#2563eb"/>
-    <text x="830" y="240" font-size="17" font-weight="700" fill="#0f172a">SDKs for 12 languages</text>
-    <g font-size="12" font-weight="600" fill="#1e3a8a">
-      <rect x="830" y="252" width="60" height="22" rx="11" fill="#dbeafe"/><text x="860" y="267" text-anchor="middle">Python</text>
-      <rect x="896" y="252" width="64" height="22" rx="11" fill="#dbeafe"/><text x="928" y="267" text-anchor="middle">JS / TS</text>
-      <rect x="966" y="252" width="44" height="22" rx="11" fill="#dbeafe"/><text x="988" y="267" text-anchor="middle">C#</text>
-      <rect x="1016" y="252" width="48" height="22" rx="11" fill="#dbeafe"/><text x="1040" y="267" text-anchor="middle">Java</text>
-      <rect x="1070" y="252" width="56" height="22" rx="11" fill="#dbeafe"/><text x="1098" y="267" text-anchor="middle">Kotlin</text>
-      <rect x="830" y="282" width="38" height="22" rx="11" fill="#dbeafe"/><text x="849" y="297" text-anchor="middle">Go</text>
-      <rect x="874" y="282" width="48" height="22" rx="11" fill="#dbeafe"/><text x="898" y="297" text-anchor="middle">Rust</text>
-      <rect x="928" y="282" width="60" height="22" rx="11" fill="#dbeafe"/><text x="958" y="297" text-anchor="middle">C / C++</text>
-      <rect x="994" y="282" width="50" height="22" rx="11" fill="#dbeafe"/><text x="1019" y="297" text-anchor="middle">Swift</text>
-      <rect x="1050" y="282" width="46" height="22" rx="11" fill="#dbeafe"/><text x="1073" y="297" text-anchor="middle">Ruby</text>
-      <rect x="1102" y="282" width="44" height="22" rx="11" fill="#dbeafe"/><text x="1124" y="297" text-anchor="middle">PHP</text>
-    </g>
+    <rect x="346" y="294" width="362" height="62" rx="11" fill="#12493f" stroke="#1d6b5c"/>
+    <circle cx="374" cy="325" r="15" fill="#0e7c66"/><text x="374" y="330" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+    <text x="402" y="321" font-size="15" font-weight="700" fill="#fff">Query</text>
+    <text x="402" y="341" font-size="12.5" fill="#b4e3d6">filter · group · sum by type, storey, Pset</text>
 
-    <rect x="808" y="336" width="6" height="76" rx="3" fill="#0891b2"/>
-    <text x="830" y="366" font-size="17" font-weight="700" fill="#0f172a">HTTP API · self-hosted</text>
-    <text x="830" y="390" font-size="13" fill="#475569">Docker / systemd, token auth, NDJSON streaming</text>
+    <rect x="346" y="366" width="362" height="62" rx="11" fill="#12493f" stroke="#1d6b5c"/>
+    <circle cx="374" cy="397" r="15" fill="#0e7c66"/><text x="374" y="402" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+    <text x="402" y="393" font-size="15" font-weight="700" fill="#fff">Geometry</text>
+    <text x="402" y="413" font-size="12.5" fill="#b4e3d6">sweeps, breps, booleans → GLB · OBJ · STL</text>
 
-    <rect x="808" y="426" width="6" height="96" rx="3" fill="#16a34a"/>
-    <text x="830" y="456" font-size="17" font-weight="700" fill="#0f172a">CLI for people &amp; pipelines</text>
-    <text x="830" y="480" font-size="13" fill="#475569">info · validate · elements · props · convert</text>
-    <text x="830" y="502" font-size="13" fill="#475569">output: text, JSON, NDJSON, CSV, GLB, OBJ, STL</text>
+    <rect x="346" y="438" width="362" height="62" rx="11" fill="#12493f" stroke="#1d6b5c"/>
+    <circle cx="374" cy="469" r="15" fill="#0e7c66"/><text x="374" y="474" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+    <text x="402" y="465" font-size="15" font-weight="700" fill="#fff">Write &amp; edit</text>
+    <text x="402" y="485" font-size="12.5" fill="#b4e3d6">create IFC4 / 2X3 · edit in place, out-of-core</text>
   </g>
+
+  <!-- the C ABI every interface goes through -->
+  <rect x="722" y="222" width="24" height="278" rx="8" fill="#f59e0b"/>
+  <text transform="translate(738.5 361) rotate(-90)" font-size="11.5" font-weight="700" fill="#3d2a03" text-anchor="middle" letter-spacing="1.6">C ABI · 8 FUNCTIONS</text>
+
+  <!-- engine -> interfaces -->
+  <path d="M760 361H782" stroke="#0e7c66" stroke-width="2.5"/>
+  <circle cx="784" cy="361" r="6" fill="#fff" stroke="#0e7c66" stroke-width="2.5"/>
+  <g stroke="#0e7c66" stroke-width="2.2" fill="none" marker-end="url(#arrow)">
+    <path d="M790 361C808 361 802 180 824 180"/>
+    <path d="M790 361C808 361 802 295 824 295"/>
+    <path d="M790 361C808 361 802 402 824 402"/>
+    <path d="M790 361C808 361 802 483 824 483"/>
+  </g>
+
+  <!-- interfaces -->
+  <g filter="url(#shadow)" fill="#fff" stroke="#d6e4df">
+    <rect x="830" y="140" width="330" height="80" rx="14"/>
+    <rect x="830" y="232" width="330" height="126" rx="14"/>
+    <rect x="830" y="370" width="330" height="64" rx="14"/>
+    <rect x="830" y="446" width="330" height="74" rx="14"/>
+  </g>
+
+  <!-- AI agents -->
+  <rect x="850" y="162" width="36" height="36" rx="10" fill="#fef3c7"/>
+  <path d="M868 169 870.6 177.4 879 180 870.6 182.6 868 191 865.4 182.6 857 180 865.4 177.4Z" fill="#f59e0b"/>
+  <circle cx="878" cy="170" r="2.2" fill="#f59e0b"/>
+  <text x="900" y="176" font-size="16" font-weight="700" fill="#0b2e27">AI agents · MCP server</text>
+  <text x="900" y="198" font-size="12.5" fill="#5b7069">Claude, VS Code or any MCP client</text>
+
+  <!-- SDKs -->
+  <rect x="850" y="250" width="36" height="36" rx="10" fill="#e6f4f0"/>
+  <path d="M863 261 857 268 863 275M873 261 879 268 873 275M870.5 259 865.5 277" fill="none" stroke="#0e7c66" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="900" y="262" font-size="16" font-weight="700" fill="#0b2e27">SDKs for 12 languages</text>
+  <g font-size="11" font-weight="600" fill="#0a5f4e" text-anchor="middle">
+    <rect x="900" y="274" width="58" height="20" rx="10" fill="#e6f4f0"/><text x="929" y="288">Python</text>
+    <rect x="963" y="274" width="51" height="20" rx="10" fill="#e6f4f0"/><text x="988.5" y="288">JS / TS</text>
+    <rect x="1019" y="274" width="44" height="20" rx="10" fill="#e6f4f0"/><text x="1041" y="288">.NET</text>
+    <rect x="1068" y="274" width="44" height="20" rx="10" fill="#e6f4f0"/><text x="1090" y="288">Java</text>
+    <rect x="900" y="300" width="58" height="20" rx="10" fill="#e6f4f0"/><text x="929" y="314">Kotlin</text>
+    <rect x="963" y="300" width="30" height="20" rx="10" fill="#e6f4f0"/><text x="978" y="314">Go</text>
+    <rect x="998" y="300" width="44" height="20" rx="10" fill="#e6f4f0"/><text x="1020" y="314">Rust</text>
+    <rect x="1047" y="300" width="51" height="20" rx="10" fill="#e6f4f0"/><text x="1072.5" y="314">C / C++</text>
+    <rect x="900" y="326" width="51" height="20" rx="10" fill="#e6f4f0"/><text x="925.5" y="340">Swift</text>
+    <rect x="956" y="326" width="44" height="20" rx="10" fill="#e6f4f0"/><text x="978" y="340">Ruby</text>
+    <rect x="1005" y="326" width="37" height="20" rx="10" fill="#e6f4f0"/><text x="1023.5" y="340">PHP</text>
+  </g>
+
+  <!-- HTTP API -->
+  <rect x="850" y="384" width="36" height="36" rx="10" fill="#e6f4f0"/>
+  <g fill="none" stroke="#0e7c66" stroke-width="2">
+    <circle cx="868" cy="402" r="10"/><ellipse cx="868" cy="402" rx="4.5" ry="10"/><path d="M858 402H878"/>
+  </g>
+  <text x="900" y="398" font-size="16" font-weight="700" fill="#0b2e27">HTTP API · self-hosted</text>
+  <text x="900" y="420" font-size="12.5" fill="#5b7069">Docker, token auth, NDJSON streaming</text>
+
+  <!-- CLI -->
+  <rect x="850" y="465" width="36" height="36" rx="10" fill="#0b2e27"/>
+  <path d="M858 476 864 482 858 488M867 490H878" fill="none" stroke="#8fe0c9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="900" y="478" font-size="16" font-weight="700" fill="#0b2e27">CLI for people &amp; pipelines</text>
+  <text x="900" y="500" font-size="12.5" fill="#5b7069">info · elements · convert · create · edit</text>
 </svg>
