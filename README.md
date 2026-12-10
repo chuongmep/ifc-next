@@ -97,10 +97,16 @@ REI60 on every external wall"*. `ifcnext serve --root ./models` exposes the same
 
 | Rust | C / C++ | Python | Node / TS | .NET | Java | Kotlin | Go | Swift | Ruby | PHP | WASM |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🚧 |
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Every SDK wraps the same [8-function C ABI](docs/ABI.md), so every language has the same operations.
 ✅ means CI runs that language's tests. See [`bindings/`](bindings/README.md).
+
+### In the browser
+
+[`bindings/web`](bindings/web/README.md) runs the engine as WebAssembly: open an `.ifc` in the page and
+render it with three.js (or any WebGL engine), with no server and no conversion. Try
+[`examples/web-viewer`](examples/web-viewer/), a full viewer in one HTML file.
 
 ## Benchmark
 

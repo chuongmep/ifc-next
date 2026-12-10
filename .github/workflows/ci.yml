@@ -69,6 +69,27 @@ jobs:
       - name: crate is publishable
         run: cargo publish -p ifcnext --dry-run
 
+  web:
+    name: web (WebAssembly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: cargo clippy -p ifcnext-wasm --target wasm32-unknown-unknown -- -D warnings
+      - name: build ifcnext.wasm
+        run: sh bindings/web/build.sh
+      - name: the module needs no imports (runs in any browser)
+        run: node -e "const m=new WebAssembly.Module(require('fs').readFileSync('bindings/web/ifcnext.wasm'));const i=WebAssembly.Module.imports(m);if(i.length){console.error(i);process.exit(1)}"
+      - run: node --test bindings/web/test.mjs
+
   bindings:
     name: bindings (${{ matrix.os }})
     strategy:

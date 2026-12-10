@@ -207,6 +207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ifcnext-wasm"
+version = "0.1.0"
+dependencies = [
+ "ifcnext",
+ "ifcnext-ops",
+ "serde_json",
+]
+
+[[package]]
 name = "ifcnext-write"
 version = "0.1.0"
 dependencies = [

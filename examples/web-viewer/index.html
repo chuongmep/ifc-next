@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ifcnext web viewer</title>
+<style>
+  :root {
+    --bg: #f4f5f4; --panel: #ffffff; --line: #e3e6e4; --text: #1d2621; --muted: #66706a;
+    --brand: #14967e; --brand-dark: #0a5f4e; --accent: #f59e0b;
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  header {
+    position: fixed; inset: 0 0 auto 0; height: 48px; display: flex; align-items: center; gap: 14px;
+    padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 3;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: .2px; }
+  .brand svg { width: 22px; height: 22px; }
+  .brand small { font-weight: 450; color: var(--muted); }
+  button, .btn {
+    font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  }
+  button:hover, .btn:hover { border-color: var(--brand); }
+  .primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .primary:hover { background: var(--brand-dark); }
+  #file { display: none; }
+  #name { font-weight: 600; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #stats { display: flex; gap: 6px; margin-left: auto; color: var(--muted); }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+  .chip b { color: var(--text); font-weight: 600; }
+  aside {
+    position: fixed; top: 60px; bottom: 12px; width: 270px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; overflow: auto; z-index: 2; box-shadow: 0 1px 3px #0000000d;
+  }
+  #types { left: 12px; }
+  #props { right: 12px; width: 320px; }
+  aside h2 {
+    position: sticky; top: 0; margin: 0; padding: 10px 12px; font-size: 11px; text-transform: uppercase;
+    letter-spacing: .6px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .type { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer; }
+  .type:hover { background: #f2f7f5; }
+  .type .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; border: 1px solid #0002; }
+  .type span.n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .type input { margin: 0; accent-color: var(--brand); }
+  .empty { padding: 14px 12px; color: var(--muted); }
+  .head { padding: 12px; border-bottom: 1px solid var(--line); }
+  .head .t { font-size: 15px; font-weight: 650; word-break: break-word; }
+  .head .s { color: var(--muted); margin-top: 2px; }
+  details { border-bottom: 1px solid var(--line); }
+  summary { padding: 8px 12px; font-weight: 600; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 6px; }
+  td { padding: 3px 12px; vertical-align: top; border-top: 1px solid #f0f2f1; word-break: break-word; }
+  td:first-child { color: var(--muted); width: 45%; }
+  canvas { display: block; position: fixed; inset: 48px 0 0 0; }
+  #drop {
+    position: fixed; inset: 48px 0 0 0; display: grid; place-items: center; z-index: 1; pointer-events: none;
+  }
+  #drop .card {
+    pointer-events: auto; text-align: center; padding: 28px 34px; border: 2px dashed #c7d1cc; border-radius: 14px;
+    background: #ffffffd9; max-width: 420px;
+  }
+  #drop .card h1 { font-size: 18px; margin: 0 0 6px; }
+  #drop .card p { color: var(--muted); margin: 0 0 14px; }
+  body.dragging #drop .card { border-color: var(--brand); background: #effaf6; }
+  body.loaded #drop { display: none; }
+  body.dragging.loaded #drop { display: grid; }
+  #status {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 4; background: #1d2621e6;
+    color: #fff; padding: 7px 14px; border-radius: 8px; display: none;
+  }
+  #status.show { display: block; }
+  #status.error { background: #b42318; }
+  #tools { position: fixed; left: 294px; bottom: 18px; display: flex; gap: 6px; z-index: 2; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+  @media (max-width: 900px) { #types { display: none; } #tools { left: 12px; } #props { width: 260px; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="#14967e"/><path d="M10 9l3.5 3-3.5 3" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    ifcnext <small>web viewer</small>
+  </div>
+  <label class="btn primary" for="file">Open .ifc</label>
+  <input id="file" type="file" accept=".ifc,.IFC">
+  <span id="name"></span>
+  <div id="stats"></div>
+</header>
+
+<aside id="types"><h2>Types</h2><div class="empty">Open a model to list its element types.</div></aside>
+<aside id="props"><h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div></aside>
+
+<div id="drop"><div class="card">
+  <h1>Drop an .ifc file here</h1>
+  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.</p>
+  <button class="primary" id="sample">Open the sample apartment</button>
+</div></div>
+
+<div id="tools">
+  <button id="fit" title="Fit (F)">Fit</button>
+  <button id="top" title="Top view (T)">Top</button>
+  <button id="iso" title="3D view (I)">3D</button>
+  <button id="showall" title="Show all types">Show all</button>
+</div>
+<div id="status"></div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { load } from "../../bindings/web/ifcnext.js";
+import { IfcScene } from "../../bindings/web/ifcnext-three.js";
+
+// IFC colours are authored as plain RGB: show them as they are
+THREE.ColorManagement.enabled = false;
+
+const $ = (s) => document.querySelector(s);
+const HIGHLIGHT = [245, 158, 11, 255];
+
+// ---------------------------------------------------------------- 3D view
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(devicePixelRatio);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#f4f5f4");
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(-0.5, 1, 0.7);
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1e5);
+camera.position.set(10, 10, 10);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.screenSpacePanning = true;
+
+// the side panels float over the canvas: aim the camera at the gap between them
+function gap() {
+  const w = innerWidth;
+  const shown = (el) => getComputedStyle(el).display !== "none";
+  const left = shown($("#types")) ? $("#types").getBoundingClientRect().right : 0;
+  const right = shown($("#props")) ? w - $("#props").getBoundingClientRect().left : 0;
+  return { left, right, width: Math.max(w - left - right, w * 0.3) };
+}
+function resize() {
+  const w = innerWidth, h = innerHeight - 48, g = gap();
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.setViewOffset(w, h, (g.right - g.left) / 2, 0, w, h);
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
+  if (!view) return;
+  const box = view.box();
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const r = box.getSize(new THREE.Vector3()).length() / 2;
+  const v = (camera.fov * Math.PI) / 360; // half the vertical field of view
+  const hgap = Math.atan(Math.tan(v) * gap().width / (innerHeight - 48)); // half the visible horizontal one
+  const d = r / Math.sin(Math.min(v, hgap));
+  camera.position.copy(c).addScaledVector(dir.normalize(), d * 1.05);
+  camera.near = Math.max(d / 1000, 0.01);
+  camera.far = d * 100;
+  camera.updateProjectionMatrix();
+  controls.target.copy(c);
+  controls.update();
+}
+
+// ---------------------------------------------------------------- model
+const ifc = await load();
+let model = null, view = null, selected = null;
+
+function status(text, kind = "") {
+  const s = $("#status");
+  s.textContent = text;
+  s.className = text ? `show ${kind}` : "";
+}
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const fmt = (n) => n.toLocaleString("en-US");
+
+async function openBytes(bytes, name) {
+  try {
+    status(`Reading ${name} …`);
+    await nextFrame();
+    const t0 = performance.now();
+    const next = ifc.open(bytes);
+    const t1 = performance.now();
+    status(`Building geometry for ${name} …`);
+    await nextFrame();
+    const geo = next.meshes();
+    const t2 = performance.now();
+
+    view?.dispose();
+    model?.close();
+    model = next;
+    view = new IfcScene(THREE, geo);
+    scene.add(view.group);
+    selected = null;
+
+    const info = model.info();
+    const tris = geo.batches.reduce((a, b) => a + b.indices.length / 3, 0);
+    $("#name").textContent = name;
+    $("#name").title = name;
+    $("#stats").innerHTML = [
+      ["schema", info.schema],
+      ["elements", fmt(geo.products.length)],
+      ["triangles", fmt(tris)],
+      ["parse", `${Math.round(t1 - t0)} ms`],
+      ["geometry", `${Math.round(t2 - t1)} ms`],
+    ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
+    document.body.classList.add("loaded");
+    renderTypes(geo);
+    renderProps(null);
+    frame();
+    status(geo.errors.length ? `${geo.errors.length} element(s) had no usable geometry` : "");
+    if (geo.errors.length) setTimeout(() => status(""), 4000);
+  } catch (e) {
+    status(`Could not open ${name}: ${e.message}`, "error");
+    console.error(e);
+  }
+}
+
+// ---------------------------------------------------------------- types panel
+function renderTypes(geo) {
+  const groups = new Map();
+  for (const p of geo.products) groups.set(p.type, (groups.get(p.type) ?? 0) + 1);
+  const rows = [...groups].sort((a, b) => b[1] - a[1]);
+  const el = $("#types");
+  el.innerHTML = "<h2>Types</h2>";
+  for (const [type, n] of rows) {
+    const first = view.byType(type)[0];
+    const b = geo.batches[first.ranges[0][0]];
+    const c = b.colors.subarray(first.ranges[0][1] * 4, first.ranges[0][1] * 4 + 3);
+    const row = document.createElement("label");
+    row.className = "type";
+    row.innerHTML = `<input type="checkbox" checked><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
+    row.querySelector("input").addEventListener("change", (e) => view.setVisible(view.byType(type), e.target.checked));
+    el.appendChild(row);
+  }
+}
+const pretty = (t) => t.replace(/^IFC/, "Ifc").replace(/(?<=^Ifc)(.)(.*)$/, (_, a, b) => a + b.toLowerCase())
+  .replace(/standardcase$/, "StandardCase");
+
+// ---------------------------------------------------------------- properties panel
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function table(obj) {
+  return `<table>${Object.entries(obj).map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" && v !== null ? JSON.stringify(v) : v)}</td></tr>`).join("")}</table>`;
+}
+function renderProps(p) {
+  const el = $("#props");
+  if (!p) {
+    el.innerHTML = `<h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div>`;
+    return;
+  }
+  const { properties } = model.properties(p.id);
+  const sets = Object.entries(properties ?? {});
+  el.innerHTML = `<h2>Properties</h2>
+    <div class="head"><div class="t">${esc(p.name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
+    <details open><summary>Identity</summary>${table({ GlobalId: p.guid, "STEP id": `#${p.id}`, Type: p.type, Name: p.name })}</details>
+    ${sets.map(([name, props]) => `<details open><summary>${esc(name)}</summary>${table(props)}</details>`).join("")}
+    ${sets.length ? "" : `<div class="empty">No property sets.</div>`}`;
+}
+
+function select(p) {
+  if (selected) view.highlight(selected, null);
+  selected = p;
+  if (p) view.highlight(p, HIGHLIGHT);
+  renderProps(p);
+}
+
+// click (not drag) picks
+const ray = new THREE.Raycaster();
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!view || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  select(view.pick(ray.intersectObject(view.group, true)[0]));
+});
+
+// ---------------------------------------------------------------- inputs
+$("#file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (f) await openBytes(await f.arrayBuffer(), f.name);
+  e.target.value = "";
+});
+async function openUrl(url) {
+  status(`Downloading ${url} …`);
+  const res = await fetch(url);
+  if (!res.ok) return status(`Could not download ${url}: HTTP ${res.status}`, "error");
+  await openBytes(await res.arrayBuffer(), decodeURIComponent(url.split("/").pop()));
+}
+$("#sample").addEventListener("click", () => openUrl("samples/apartment.ifc"));
+addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+addEventListener("drop", async (e) => {
+  e.preventDefault();
+  document.body.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if (f) await openBytes(await f.arrayBuffer(), f.name);
+});
+$("#fit").onclick = () => frame();
+$("#top").onclick = () => frame(new THREE.Vector3(0, 1, 0.0001));
+$("#iso").onclick = () => frame();
+$("#showall").onclick = () => {
+  if (!view) return;
+  view.setVisible(view.products, true);
+  document.querySelectorAll("#types input").forEach((i) => (i.checked = true));
+};
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "f" || e.key === "F") frame();
+  if (e.key === "t" || e.key === "T") frame(new THREE.Vector3(0, 1, 0.0001));
+  if (e.key === "i" || e.key === "I") frame();
+  if (e.key === "Escape") select(null);
+});
+
+// ?file=<url> opens a model at start
+const q = new URLSearchParams(location.search).get("file");
+if (q) openUrl(q);
+window.ifcViewer = { get model() { return model; }, get view() { return view; }, openUrl };
+</script>
+</body>
+</html>

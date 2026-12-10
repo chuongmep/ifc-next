@@ -1,4 +1,8 @@
-# ifcnext for WebAssembly — UNTESTED
+# ifcnext for WebAssembly (WASI) — UNTESTED
+
+> **For browsers, use [`bindings/web`](../web/README.md)**: it is built, tested in CI, needs no
+> WASI shim and opens files from bytes. This folder is the C-ABI-over-WASI binding for
+> server-side runtimes and is still a draft.
 
 Status: written, **not run**. The `wasm32-*` Rust targets are not installed on the
 machine where the bindings were verified, and the ABI is missing one function the

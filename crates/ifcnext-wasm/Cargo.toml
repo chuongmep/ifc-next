@@ -1,0 +1,15 @@
+[package]
+name = "ifcnext-wasm"
+description = "ifcnext in the browser: open an .ifc from bytes and get render-ready meshes, properties and queries (WebAssembly)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ifcnext = { path = "../ifcnext" }
+ifcnext-ops = { path = "../ifcnext-ops" }
+serde_json = "1"
