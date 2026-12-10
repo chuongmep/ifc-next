@@ -298,17 +298,35 @@ fn mcp_invalid_requests() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A copy of wall_opening.ifc with a saved index, then rewritten (same size,
-/// same modification time) so that the stale index still matches: the index
-/// says one IfcWall, the file now has none.
+/// A large copy of wall_opening.ifc with a second IfcWall placed in a region
+/// the index fingerprint does not sample, a saved index, then that wall
+/// renamed in place (same size, same modification time) so the stale index
+/// still matches: the index says two IfcWall, the file now has one.
 fn stale_index_root(name: &str) -> PathBuf {
     let dir = tmp_root(name);
     let f = dir.join("a.ifc");
-    std::fs::copy(data("wall_opening.ifc"), &f).unwrap();
+    let src = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let end = src.rfind("ENDSEC;").unwrap();
+    let (head, tail) = src.split_at(end);
+    // ~4 MiB of padding: the fingerprint samples 64 blocks of 4 KiB at a
+    // stride of len/64, so the middle of a stride is never hashed.
+    let mut body = String::from(head);
+    let mut id = 100_000u64;
+    while body.len() < 4 << 20 {
+        body.push_str(&format!("#{id}=IFCCARTESIANPOINT((0.,0.,0.));\n"));
+        id += 1;
+    }
+    let total = body.len() + tail.len() + 100;
+    let stride = total / 64;
+    let at = 32 * stride + stride / 2;
+    let line_start = body[..at].rfind('\n').unwrap() + 1;
+    body.insert_str(line_start, "#99999=IFCWALL('3nSq$dqxH7EwZtpkYmQ6Mb',$,$,$,$,$,$,$,$);\n");
+    body.push_str(tail);
+    std::fs::write(&f, &body).unwrap();
     let o = run(&["index", f.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let mtime = std::fs::metadata(&f).unwrap().modified().unwrap();
-    let text = std::fs::read_to_string(&f).unwrap().replace("=IFCWALL(", "=IFCSLAB(");
+    let text = body.replace("#99999=IFCWALL(", "#99999=IFCSLAB(");
     std::fs::write(&f, text).unwrap();
     std::fs::File::options().write(true).open(&f).unwrap().set_modified(mtime).unwrap();
     dir
@@ -319,14 +337,14 @@ fn stale_index_root(name: &str) -> PathBuf {
 fn no_index_is_honoured() {
     let dir = stale_index_root("noindex");
     let with = start(&dir, &[]);
-    assert_eq!(get(&with.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 1}), "the stale index is used by default");
+    assert_eq!(get(&with.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 2}), "the stale index is used by default");
     drop(with);
     let without = start(&dir, &["--no-index"]);
-    assert_eq!(get(&without.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 0}));
+    assert_eq!(get(&without.addr, "/v1/count?model=a.ifc&types=IfcWall").1, json!({"count": 1}));
     drop(without);
     let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"a.ifc","types":["IfcWall"]}}}"#;
-    assert_eq!(mcp_stdio(&dir, &[], &[call])[0]["result"]["structuredContent"]["count"], 1);
-    assert_eq!(mcp_stdio(&dir, &["--no-index"], &[call])[0]["result"]["structuredContent"]["count"], 0);
+    assert_eq!(mcp_stdio(&dir, &[], &[call])[0]["result"]["structuredContent"]["count"], 2);
+    assert_eq!(mcp_stdio(&dir, &["--no-index"], &[call])[0]["result"]["structuredContent"]["count"], 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
