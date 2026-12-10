@@ -25,10 +25,10 @@ argument parser, so it is always in sync with the binary.
 | `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
 | `validate FILE` | syntax errors, duplicate ids, dangling references |
 | `index FILE` | build and save the index (`FILE.ifcx`) |
-| `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`) |
+| `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
 | `tree FILE` | spatial decomposition |
-| `props FILE` | property sets per object |
+| `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); ids that do not exist are reported on stderr, and nothing found exits 1 |
 | `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
@@ -113,8 +113,25 @@ has is refused (`duplicate GlobalId`).
 `ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
 `/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
 `POST /mcp`. Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
-sent as `Authorization: Bearer ...`) unless `--no-auth`. Writes need
+sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
+`--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
+
+Each request runs on its own thread; `-j N` limits how many work on models at
+once, so a client that stalls while sending a body or reading a reply never
+blocks `/health` or other requests (over 512 requests in progress get
+`503 busy`).
+
+Uploads are atomic: the file is replaced only by a complete body. A body
+shorter than its `Content-Length` (or a broken chunked body; without a length
+the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and the old
+file is kept; a `Content-Length` over `--max-upload-mb` gets `413` before any
+byte is read. Paths are percent-decoded (`+` stays a plus) and must not
+contain `:` `<` `>` `"` `|` `?` `*`, Windows device names (`CON`, `PRN`, `AUX`,
+`NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with any extension, in any folder) or names
+ending in `.` or a space (`400`); no folder is created unless its existing
+parent is inside the root (`403`). A write that the system refuses because
+another request still has the file open answers `409 conflict`: retry.
 
 A local server needs no token, so it refuses what a web page could send it:
 

@@ -20,11 +20,12 @@
 //! no HTML form can send; writes (`create`, `edit`) need POST.
 
 use crate::mcp;
-use crate::workspace::{Workspace, STREAM_OPS};
+use crate::workspace::{in_use, Workspace, STREAM_OPS};
 use ifcnext_ops::{OpError, Records};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, Read};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 pub struct Config {
@@ -66,21 +67,71 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
         if cfg.allow_upload { "on" } else { "off" },
     );
     let cfg = Arc::new(cfg);
-    let workers: Vec<_> = (0..cfg.workers.max(1))
-        .map(|_| {
-            let (server, ws, cfg) = (server.clone(), ws.clone(), cfg.clone());
-            std::thread::spawn(move || {
-                while let Ok(req) = server.recv() {
-                    // a panic in one request must not take the worker down
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&ws, &cfg, req)));
-                }
-            })
-        })
-        .collect();
-    for w in workers {
-        let _ = w.join();
+    // Every request gets its own thread, so a client that stalls while sending
+    // a body (or reading a reply) holds only that thread: /health and other
+    // requests keep being answered. The work on models (opening, queries,
+    // writes) is limited to `workers` requests at a time by `permits`.
+    let permits = Arc::new(Permits::new(cfg.workers.max(1)));
+    let open = Arc::new(AtomicUsize::new(0));
+    let max_open = MAX_REQUESTS.max(cfg.workers * 4);
+    while let Ok(req) = server.recv() {
+        if open.load(Ordering::Acquire) >= max_open {
+            send_err(req, &cfg, &OpError::new("busy", "too many requests in progress; retry later"));
+            continue;
+        }
+        open.fetch_add(1, Ordering::AcqRel);
+        let (ws, cfg, permits, guard) = (ws.clone(), cfg.clone(), permits.clone(), OpenGuard(open.clone()));
+        let spawned = std::thread::Builder::new().name("ifcnext-request".into()).spawn(move || {
+            let _guard = guard;
+            // a panic in one request must not take the server down
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&ws, &cfg, &permits, req)));
+        });
+        if spawned.is_err() {
+            eprintln!("ifcnext: cannot start a request thread");
+        }
     }
     Ok(())
+}
+
+/// Requests handled at once (each on its own thread); more get 503.
+const MAX_REQUESTS: usize = 512;
+
+/// Counts a request in progress until dropped.
+struct OpenGuard(Arc<AtomicUsize>);
+
+impl Drop for OpenGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// A counting semaphore: at most `n` requests work on models at once (`-j`).
+struct Permits {
+    free: Mutex<usize>,
+    cv: Condvar,
+}
+
+struct Permit<'a>(&'a Permits);
+
+impl Permits {
+    fn new(n: usize) -> Permits {
+        Permits { free: Mutex::new(n), cv: Condvar::new() }
+    }
+    fn acquire(&self) -> Permit<'_> {
+        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        while *free == 0 {
+            free = self.cv.wait(free).unwrap_or_else(|e| e.into_inner());
+        }
+        *free -= 1;
+        Permit(self)
+    }
+}
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.0.cv.notify_one();
+    }
 }
 
 fn header(k: &str, v: &str) -> Header {
@@ -94,10 +145,11 @@ fn status_of(code: &str) -> u16 {
         "forbidden" => 403,
         "not_found" | "unknown_op" => 404,
         "method_not_allowed" => 405,
-        "exists" => 409,
+        "exists" | "conflict" => 409,
         "too_large" => 413,
         "unsupported_media_type" => 415,
         "ifc" => 422,
+        "busy" => 503,
         _ => 500,
     }
 }
@@ -194,33 +246,49 @@ fn send_err(req: Request, cfg: &Config, e: &OpError) {
 }
 
 /// Records as NDJSON; an error after the first record becomes the last line.
-struct Ndjson {
+/// Records are made in batches, each under a permit: a client that reads
+/// slowly holds none while a batch is sent.
+struct Ndjson<'a> {
     recs: Records,
+    permits: &'a Permits,
     buf: Vec<u8>,
     pos: usize,
     done: bool,
 }
 
-impl Read for Ndjson {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        while self.pos == self.buf.len() {
-            if self.done {
-                return Ok(0);
-            }
-            self.pos = 0;
+impl Ndjson<'_> {
+    /// Replace `buf` with the next records (about 64 KiB).
+    fn refill(&mut self) {
+        let _p = self.permits.acquire();
+        self.buf.clear();
+        self.pos = 0;
+        while !self.done && self.buf.len() < 64 << 10 {
             match self.recs.next() {
-                Some(Ok(o)) => self.buf = o.json,
+                Some(Ok(o)) => self.buf.extend_from_slice(&o.json),
                 Some(Err(e)) => {
-                    self.buf = e.to_json().to_string().into_bytes();
+                    self.buf.extend_from_slice(e.to_json().to_string().as_bytes());
                     self.done = true;
                 }
                 None => {
-                    self.buf.clear();
                     self.done = true;
-                    return Ok(0);
+                    break;
                 }
             }
             self.buf.push(b'\n');
+        }
+    }
+}
+
+impl Read for Ndjson<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.pos == self.buf.len() {
+            if self.done {
+                return Ok(0);
+            }
+            self.refill();
+            if self.buf.is_empty() {
+                return Ok(0);
+            }
         }
         let n = out.len().min(self.buf.len() - self.pos);
         out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
@@ -231,13 +299,26 @@ impl Read for Ndjson {
 
 fn authorized(req: &Request, cfg: &Config) -> bool {
     let Some(token) = &cfg.token else { return true };
-    let want = format!("Bearer {token}");
-    req.headers().iter().any(|h| h.field.equiv("Authorization") && ct_eq(h.value.as_str().as_bytes(), want.as_bytes()))
+    req.headers().iter().filter(|h| h.field.equiv("Authorization")).any(|h| bearer_ok(h.value.as_str(), token))
 }
 
-/// Constant-time comparison (the token must not leak through timing).
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+/// `Authorization: Bearer <token>`; the scheme is case-insensitive (RFC 7235).
+fn bearer_ok(value: &str, token: &str) -> bool {
+    let Some((scheme, given)) = value.trim().split_once(' ') else { return false };
+    scheme.eq_ignore_ascii_case("bearer") & ct_eq(given.trim_start().as_bytes(), token.as_bytes())
+}
+
+/// Constant-time comparison: the time depends only on the length of `given`
+/// (sent by the client), never on the secret's bytes or length.
+fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
+    if secret.is_empty() {
+        return false;
+    }
+    let mut diff = u8::from(given.len() != secret.len());
+    for (i, g) in given.iter().enumerate() {
+        diff |= g ^ secret[i % secret.len()];
+    }
+    std::hint::black_box(diff) == 0
 }
 
 fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>, OpError> {
@@ -249,10 +330,10 @@ fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>, OpError> {
     Ok(body)
 }
 
-fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
+fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let path = percent_decode(path);
+    let path = percent_decode(path, false);
     let method = req.method().clone();
 
     // before anything else: a browser page from elsewhere (or a rebound DNS name) gets nothing
@@ -300,7 +381,11 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
             Ok(b) => b,
             Err(e) => return send_err(req, cfg, &e),
         };
-        return match mcp::handle_bytes(ws, &body) {
+        let reply = {
+            let _p = permits.acquire();
+            mcp::handle_bytes(ws, &body)
+        };
+        return match reply {
             Some(reply) => send(req, cfg, 200, reply.into_bytes(), "application/json"),
             None => send(req, cfg, 202, Vec::new(), "application/json"),
         };
@@ -321,7 +406,8 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
             return send_err(req, cfg, &e);
         }
         let file = file.to_string();
-        let r = ws.upload(&file, req.as_reader(), cfg.max_upload_bytes);
+        let expected = req.body_length().map(|n| n as u64);
+        let r = ws.upload(&file, req.as_reader(), cfg.max_upload_bytes, expected);
         return match r {
             Ok(v) => send_json(req, cfg, 201, &v),
             Err(e) => send_err(req, cfg, &e),
@@ -360,9 +446,13 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
     let args = Json::Object(args);
 
     if STREAM_OPS.contains(&op.as_str()) {
-        match ws.stream(&op, &args) {
+        let started = {
+            let _p = permits.acquire();
+            ws.stream(&op, &args)
+        };
+        match started {
             Ok(recs) => {
-                let body = Ndjson { recs, buf: Vec::new(), pos: 0, done: false };
+                let body = Ndjson { recs, permits, buf: Vec::new(), pos: 0, done: false };
                 let r = Response::new(StatusCode(200), vec![header("Content-Type", "application/x-ndjson")], body, None, None);
                 let r = with_cors(r, &req, cfg);
                 let _ = req.respond(r);
@@ -370,7 +460,11 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
             Err(e) => send_err(req, cfg, &e),
         }
     } else {
-        match ws.call(&op, &args) {
+        let r = {
+            let _p = permits.acquire();
+            ws.call(&op, &args).map_err(in_use)
+        };
+        match r {
             Ok(v) => send_json(req, cfg, 200, &v),
             Err(e) => send_err(req, cfg, &e),
         }
@@ -384,7 +478,7 @@ fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
     let mut m = Map::new();
     for pair in q.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        let (k, v) = (percent_decode(k), percent_decode(v));
+        let (k, v) = (percent_decode(k, true), percent_decode(v, true));
         if k == "where" || LISTS.contains(&k.as_str()) {
             let parts: Vec<String> = if k == "where" { vec![v] } else { v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect() };
             let arr = m.entry(k.clone()).or_insert_with(|| Json::Array(Vec::new()));
@@ -408,13 +502,14 @@ fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
     Ok(m)
 }
 
-fn percent_decode(s: &str) -> String {
+/// `%XX` escapes; `+` is a space only in query strings (form encoding), never in paths.
+fn percent_decode(s: &str, plus_as_space: bool) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'+' => out.push(b' '),
+            b'+' if plus_as_space => out.push(b' '),
             b'%' if i + 2 < b.len() => {
                 match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
                     Ok(x) => {
@@ -444,7 +539,9 @@ mod tests {
         assert_eq!(a["limit"], 5);
         assert_eq!(a["ids"], json!([1, 2]));
         assert!(query_args("limit=x").is_err());
-        assert_eq!(percent_decode("%41%zz%4"), "A%zz%4");
+        assert_eq!(percent_decode("%41%zz%4", true), "A%zz%4");
+        assert_eq!(percent_decode("/v1/files/a+b%20c.ifc", false), "/v1/files/a+b c.ifc");
+        assert_eq!(percent_decode("a+b", true), "a b");
     }
 
     #[test]
@@ -469,5 +566,9 @@ mod tests {
         assert!(ct_eq(b"Bearer abc", b"Bearer abc"));
         assert!(!ct_eq(b"Bearer abd", b"Bearer abc"));
         assert!(!ct_eq(b"Bearer ab", b"Bearer abc"));
+        assert!(!ct_eq(b"Bearer abcabc", b"Bearer abc"));
+        assert!(!ct_eq(b"", b"abc") && !ct_eq(b"x", b""));
+        assert!(bearer_ok("Bearer abc", "abc") && bearer_ok("bearer abc", "abc") && bearer_ok("BEARER  abc ", "abc"));
+        assert!(!bearer_ok("Basic abc", "abc") && !bearer_ok("Bearerabc", "abc") && !bearer_ok("bearer abd", "abc"));
     }
 }

@@ -117,6 +117,9 @@ ifcnext 0.1.0 MCP server on stdio, serving …
 for when it supports it, and otherwise with the newest.</li>
 <li>Methods: <code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>, plus empty
 <code>resources/list</code> and <code>prompts/list</code>. JSON-RPC batches are accepted.</li>
+<li>A message that is not a JSON-RPC request object (a number, a string, an empty batch <code>[]</code>, a non-string
+<code>method</code>, an <code>id</code> that is an object or an array) gets error <code>-32600</code> Invalid Request; a batch
+of such messages gets an array of errors. Responses sent by the client are ignored.</li>
 <li>HTTP: the server never pushes, so <code>GET /mcp</code> answers 405 and every reply is a single JSON response. When a
 token is set, <code>/mcp</code> requires it like <code>/v1</code>.</li>
 </ul>

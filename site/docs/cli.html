@@ -120,7 +120,8 @@ is ignored. See <a href="large-models.html">Large models</a>.</p>
 <pre data-lang="sh"><code>ifcnext query FILE SELECTOR...</code></pre>
 <p>Prints raw entities. A selector is <code>#id</code>, an entity type (<code>IfcWall</code>) or a glob
 (<code>Ifc*Type</code>). Text output is the STEP line as it appears in the file. JSON output decodes the arguments:
-strings, numbers, <code>null</code> for <code>$</code>, enums without dots, and references as <code>"#id"</code> strings.</p>
+strings, numbers, <code>null</code> for <code>$</code>, enums without dots, and references as <code>"#id"</code> strings.
+An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit code 2) naming its <code>#id</code>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson query crates/ifcnext/tests/data/wall_opening.ifc '#100' IfcSlab
 {"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
 {"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}</code></pre>
@@ -156,8 +157,11 @@ IFCPROJECT #1 "Demo École"
 
 <h2 id="props">props</h2>
 <pre data-lang="sh"><code>ifcnext props FILE [--id N]... [-o, --output PATH]</code></pre>
-<p>Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array. With <code>-o</code>,
-the result is written to a file.</p>
+<p>Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (<code>-f text</code>
+and <code>-f json</code>), one object per line (<code>-f ndjson</code>) or CSV rows
+<code>id,type,guid,name,properties</code> with the properties as a JSON cell (<code>-f csv</code>). An id that does not
+exist is reported on stderr and skipped; when nothing is found the exit code is 1. With <code>-o</code>, the result is
+written to a file.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext props crates/ifcnext/tests/data/wall_opening.ifc --id 100
 [
 {"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
