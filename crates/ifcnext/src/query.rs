@@ -9,6 +9,8 @@
 //! batches so memory stays bounded on huge files.
 
 use crate::meta::json_str;
+use crate::attr::{self, RelSpec};
+use crate::pset::PropValue;
 use crate::{bail, Entity, FxMap, Model, Result, Value};
 use rayon::prelude::*;
 
@@ -101,11 +103,11 @@ fn parse_num(s: &str) -> Option<f64> {
 /// Order of two field values compared as numbers: exactly when both are
 /// integers, otherwise as reals that are equal within a few ULPs (so that
 /// `0.1+0.2` written by an exporter still equals `0.3`).
-fn num_cmp(v: &Val, value: &str) -> Option<Option<std::cmp::Ordering>> {
-    if let (Some(a), Some(b)) = (v.as_int(), value.trim().parse::<i128>().ok()) {
+fn num_cmp(v: &Val, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
+    if let (Some(a), Some(b)) = (v.as_int(), rhs.int) {
         return Some(Some(a.cmp(&b)));
     }
-    let (a, b) = (v.as_num()?, parse_num(value)?);
+    let (a, b) = (v.as_num()?, rhs.num?);
     if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) {
         return Some(Some(std::cmp::Ordering::Equal));
     }
@@ -240,6 +242,27 @@ pub struct Filter {
     pub op: Op,
     /// Value to compare with (quotes stripped; empty for exists / missing).
     pub value: String,
+    /// `value` pre-parsed by [`Filter::parse`].
+    rhs: Rhs,
+}
+
+/// The right-hand side of a filter in the forms the comparisons need.
+#[derive(Clone, Debug)]
+struct Rhs {
+    /// The value these forms were made from.
+    src: String,
+    /// Lower case, for text comparisons.
+    lower: String,
+    /// As an exact integer.
+    int: Option<i128>,
+    /// As a finite number.
+    num: Option<f64>,
+}
+
+impl Rhs {
+    fn new(value: &str) -> Rhs {
+        Rhs { src: value.into(), lower: value.to_lowercase(), int: value.trim().parse().ok(), num: parse_num(value) }
+    }
 }
 
 impl Filter {
@@ -267,7 +290,7 @@ impl Filter {
                 if f.trim().is_empty() {
                     bail!("filter {s:?}: missing field name");
                 }
-                return Ok(Filter { field: f.trim().into(), op, value: String::new() });
+                return Ok(Filter { field: f.trim().into(), op, value: String::new(), rhs: Rhs::new("") });
             }
         }
         let Some((p, t, op)) = best else { bail!("filter {s:?}: expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?") };
@@ -277,43 +300,42 @@ impl Filter {
         }
         let v = s[p + t.len()..].trim();
         let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|x| x.strip_suffix('\''))).unwrap_or(v);
-        Ok(Filter { field: field.into(), op, value: v.into() })
+        Ok(Filter { field: field.into(), op, value: v.into(), rhs: Rhs::new(v) })
     }
 
     /// Whether a record passes this filter.
     pub fn matches(&self, r: &Record) -> bool {
-        let v = r.get(&self.field).filter(|v| **v != Val::Null);
+        // `value` is a public field: re-parse it if it was changed after `parse`
+        let fresh;
+        let rhs = if self.rhs.src == self.value {
+            &self.rhs
+        } else {
+            fresh = Rhs::new(&self.value);
+            &fresh
+        };
+        let Some(v) = r.get(&self.field).filter(|v| **v != Val::Null) else {
+            // null or absent: only "missing" and "not equal" hold
+            return matches!(self.op, Op::Missing | Op::Ne);
+        };
+        let text = || v.to_text().to_lowercase();
+        let eq = || match num_cmp(v, rhs) {
+            Some(o) => o.is_some_and(|o| o.is_eq()),
+            None => wildcard(&text(), &rhs.lower),
+        };
+        let ord = || match num_cmp(v, rhs) {
+            Some(o) => o,
+            None => Some(text().cmp(&rhs.lower)),
+        };
         match self.op {
-            Op::Exists => v.is_some(),
-            Op::Missing => v.is_none(),
-            _ => {
-                let Some(v) = v else { return self.op == Op::Ne };
-                let num = num_cmp(v, &self.value);
-                let text = v.to_text();
-                match self.op {
-                    Op::Contains => text.to_lowercase().contains(&self.value.to_lowercase()),
-                    Op::Eq | Op::Ne => {
-                        let eq = match num {
-                            Some(o) => o.is_some_and(|o| o.is_eq()),
-                            None => wildcard(&text.to_lowercase(), &self.value.to_lowercase()),
-                        };
-                        eq == (self.op == Op::Eq)
-                    }
-                    _ => {
-                        let ord = match num {
-                            Some(o) => o,
-                            None => Some(text.to_lowercase().cmp(&self.value.to_lowercase())),
-                        };
-                        let Some(o) = ord else { return false };
-                        match self.op {
-                            Op::Gt => o.is_gt(),
-                            Op::Ge => o.is_ge(),
-                            Op::Lt => o.is_lt(),
-                            _ => o.is_le(),
-                        }
-                    }
-                }
-            }
+            Op::Exists => true,
+            Op::Missing => false,
+            Op::Contains => text().contains(&rhs.lower),
+            Op::Eq => eq(),
+            Op::Ne => !eq(),
+            Op::Gt => ord().is_some_and(|o| o.is_gt()),
+            Op::Ge => ord().is_some_and(|o| o.is_ge()),
+            Op::Lt => ord().is_some_and(|o| o.is_lt()),
+            Op::Le => ord().is_some_and(|o| o.is_le()),
         }
     }
 }
@@ -393,18 +415,23 @@ pub struct Index<'m> {
     material: FxMap<u64, u64>,
 }
 
-fn rel_pairs(m: &Model, ty: &str, objs: usize, target: usize) -> Vec<(u64, u64)> {
-    m.by_type(ty)
+/// `(child, parent)` pairs of every relationship of type `rel.ty`.
+fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
+    m.by_type(rel.ty)
         .collect::<Vec<_>>()
         .par_iter()
         .flat_map_iter(|e| {
             let a = e.args().unwrap_or_default();
-            let t = a.get(target).and_then(|v| v.as_ref());
-            let o = a.get(objs).map(|v| v.as_refs()).unwrap_or_default();
+            let t = a.get(rel.parent).and_then(|v| v.as_ref());
+            let o = a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default();
             o.into_iter().filter_map(move |o| Some((o, t?)))
         })
         .collect()
 }
+
+/// Maximum number of containment / decomposition steps walked up from an
+/// object to find its storey.
+const MAX_SPATIAL_DEPTH: usize = 64;
 
 impl<'m> Index<'m> {
     /// Build the indices that `need` asks for.
@@ -414,30 +441,29 @@ impl<'m> Index<'m> {
             ix.psets = crate::meta::pset_index(m);
         }
         if need.spatial {
-            for t in ["IFCRELAGGREGATES", "IFCRELNESTS"] {
-                // parent at 4, children at 5
-                ix.parent.extend(rel_pairs(m, t, 5, 4));
+            for rel in attr::SPATIAL_RELS {
+                let map = if rel.ty == attr::CONTAINED.ty { &mut ix.contained } else { &mut ix.parent };
+                map.extend(rel_pairs(m, rel));
             }
-            ix.contained.extend(rel_pairs(m, "IFCRELCONTAINEDINSPATIALSTRUCTURE", 4, 5));
         }
         if need.types {
-            ix.types.extend(rel_pairs(m, "IFCRELDEFINESBYTYPE", 4, 5));
+            ix.types.extend(rel_pairs(m, attr::DEFINES_BY_TYPE));
         }
         if need.material {
-            ix.material.extend(rel_pairs(m, "IFCRELASSOCIATESMATERIAL", 4, 5));
+            ix.material.extend(rel_pairs(m, attr::ASSOCIATES_MATERIAL));
         }
         ix
     }
 
     fn name_of(&self, id: u64) -> Option<String> {
-        self.m.args(id).ok()?.get(2)?.as_str().map(|s| s.into_owned())
+        self.m.args(id).ok()?.get(attr::NAME)?.as_str().map(|s| s.into_owned())
     }
 
     /// Nearest spatial container and the storey above it.
     fn spatial(&self, id: u64) -> (Option<u64>, Option<u64>) {
         let mut cur = id;
         let mut container = None;
-        for _ in 0..64 {
+        for _ in 0..MAX_SPATIAL_DEPTH {
             let next = self.contained.get(&cur).or_else(|| self.parent.get(&cur)).copied();
             let Some(n) = next else { break };
             if container.is_none() && self.contained.contains_key(&cur) {
@@ -460,18 +486,18 @@ impl<'m> Index<'m> {
         let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
         fields.push(("id", Val::Num(id as f64)));
         fields.push(("type", Val::Str(e.type_name().to_string())));
-        fields.push(("guid", st(0)));
-        fields.push(("name", st(2)));
-        fields.push(("description", st(3)));
-        fields.push(("object_type", st(4)));
+        fields.push(("guid", st(attr::GLOBAL_ID)));
+        fields.push(("name", st(attr::NAME)));
+        fields.push(("description", st(attr::DESCRIPTION)));
+        fields.push(("object_type", st(attr::OBJECT_TYPE)));
         // Tag (IfcElement attribute 7, after ObjectPlacement/Representation);
         // spatial elements have LongName there instead, IfcProxy has Tag at 8
-        let is_product = a.len() >= 8 && matches!(a.get(5), Some(Value::Ref(_)) | Some(Value::Null));
+        let is_product = a.len() > attr::TAG && matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null));
         let tag = match e.type_name() {
             _ if !is_product => Val::Null,
             t if is_spatial(t) => Val::Null,
-            "IFCPROXY" => st(8),
-            _ => st(7),
+            "IFCPROXY" => st(attr::PROXY_TAG),
+            _ => st(attr::TAG),
         };
         fields.push(("tag", tag));
         if self.need.spatial {
@@ -488,8 +514,9 @@ impl<'m> Index<'m> {
         }
         let mut props = Vec::new();
         if self.need.props {
-            for &p in self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
-                collect_props(self.m, p, &mut props);
+            let sets = crate::pset::merged(self.m, self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), prop_val);
+            for (set, ps) in sets {
+                props.extend(ps.into_iter().map(|(k, v)| (set.clone(), k, v)));
             }
         }
         Record { id, fields, props }
@@ -525,45 +552,15 @@ fn is_spatial(upper: &str) -> bool {
     )
 }
 
-/// Properties of one property set / quantity set; later sets override
-/// earlier ones (occurrence over type), keeping set order stable.
-fn collect_props(m: &Model, id: u64, out: &mut Vec<(String, String, Val)>) {
-    let Some(e) = m.get(id) else { return };
-    let Ok(a) = e.args() else { return };
-    let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(4),
-        "IFCELEMENTQUANTITY" => a.get(5),
-        _ => None,
-    };
-    let Some(list) = list else { return };
-    let set = a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-    for p in list.as_refs() {
-        let Some(pe) = m.get(p) else { continue };
-        let Ok(pa) = pe.args() else { continue };
-        let name = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => pa.get(2).map(|v| match v.as_list() {
-                Some(l) if l.len() == 1 => Val::from_value(&l[0]),
-                _ => Val::from_value(v),
-            }),
-            "IFCPROPERTYLISTVALUE" => pa.get(2).map(Val::from_value),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(Val::Json(format!(
-                r#"{{"upper":{},"lower":{}}}"#,
-                pa.get(2).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into()),
-                pa.get(3).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into())
-            ))),
-            t if t.starts_with("IFCQUANTITY") => pa.get(3).map(Val::from_value),
-            _ => None,
-        };
-        let Some(v) = val else { continue };
-        match out.iter_mut().find(|x| x.0 == set && x.1 == name) {
-            Some(x) => x.2 = v,
-            None => {
-                // keep sets contiguous
-                let at = out.iter().rposition(|x| x.0 == set).map(|i| i + 1).unwrap_or(out.len());
-                out.insert(at, (set.clone(), name, v));
-            }
-        }
+/// A property value as a field value (see [`crate::pset`] for the rules).
+fn prop_val(v: PropValue<'_>) -> Val {
+    match v {
+        PropValue::One(v) => Val::from_value(&v),
+        PropValue::Bounded { upper, lower } => Val::Json(format!(
+            r#"{{"upper":{},"lower":{}}}"#,
+            upper.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into()),
+            lower.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into())
+        )),
     }
 }
 
@@ -577,7 +574,7 @@ pub fn object_types(m: &Model) -> Vec<String> {
         .into_iter()
         .filter(|(t, _)| !t.starts_with("IFCREL") && !NOT_OBJECTS.contains(t) && !t.starts_with("IFCPRE") && !t.ends_with("PROPERTIES"))
         .filter(|(t, _)| {
-            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.first().and_then(|v| v.as_str()).map(|s| s.len() == 22)).unwrap_or(false)
+            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.get(attr::GLOBAL_ID).and_then(|v| v.as_str()).map(|s| s.len() == attr::GLOBAL_ID_LEN)).unwrap_or(false)
         })
         .map(|(t, _)| t.to_string())
         .collect()
@@ -664,12 +661,17 @@ impl Query {
 /// A group: key values, record count, sums.
 pub type GroupRow = (Vec<String>, usize, Vec<f64>);
 
+/// Sort group rows by descending count, then by key.
+fn sort_groups(rows: &mut [GroupRow]) {
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+}
+
 /// Group matching records by `keys`, counting them and summing the `sums` fields. Rows are sorted by descending count.
 pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
     if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() {
         // straight from the index
         let mut rows: Vec<GroupRow> = q.resolve_types(m).into_iter().map(|t| (vec![t.clone(); keys.len()], m.count_of(&t), vec![])).filter(|r| r.1 > 0).collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        sort_groups(&mut rows);
         return Ok(rows);
     }
     let mut q = q.clone();
@@ -687,7 +689,7 @@ pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<V
         true
     })?;
     let mut rows: Vec<GroupRow> = g.into_iter().map(|(k, (c, s))| (k, c, s)).collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sort_groups(&mut rows);
     Ok(rows)
 }
 
@@ -809,6 +811,20 @@ mod tests {
         // id/type-only records skip attribute decoding
         let ix = Index::new(&m, Need::for_fields(Some(["id", "type"])));
         assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&Val::Null));
+    }
+
+    #[test]
+    fn filter_value_changed_after_parse_is_used() {
+        let m = model();
+        let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+        let mut f = Filter::parse("name=W2").unwrap();
+        assert!(!f.matches(&r));
+        f.value = "w1".into();
+        assert!(f.matches(&r));
+        f.op = Op::Le;
+        assert!(f.matches(&r));
+        f.op = Op::Lt;
+        assert!(!f.matches(&r));
     }
 
     #[test]
