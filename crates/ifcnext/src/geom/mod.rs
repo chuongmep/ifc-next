@@ -237,6 +237,9 @@ struct WorkPart {
     closed: Option<bool>,
 }
 
+/// Entities per parallel piece of the kernel's preparation.
+const PREP_CHUNK: usize = 4096;
+
 /// Parts per shared representation (instance keys keep the part index in 16 bits).
 const SHARED_PARTS_MAX: usize = 1 << 16;
 
@@ -489,13 +492,25 @@ impl<'m> Kernel<'m> {
     }
 
     fn read_placements(&mut self) {
-        let mut memo = Placements::default();
-        for ty in ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"] {
-            for e in self.model.by_type(ty) {
-                self.object_placement(e.id(), 0, &mut memo);
-            }
+        let ids: Vec<u64> = ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"].iter().flat_map(|ty| self.model.by_type(ty).map(|e| e.id())).collect();
+        // in parallel, each piece with its own memo (shared parents are read once per piece)
+        let pieces: Vec<Placements> = ids
+            .par_chunks(PREP_CHUNK)
+            .map(|c| {
+                let mut memo = Placements::default();
+                for &id in c {
+                    self.object_placement(id, 0, &mut memo);
+                }
+                memo
+            })
+            .collect();
+        let mut all = Placements::default();
+        all.tf.reserve(ids.len());
+        for p in pieces {
+            all.tf.extend(p.tf);
+            all.issues.extend(p.issues);
         }
-        self.placements = memo;
+        self.placements = all;
     }
 
     /// World transform of an `IfcObjectPlacement`.
@@ -573,12 +588,17 @@ impl<'m> Kernel<'m> {
     }
 
     fn read_openings(&mut self) {
-        for e in self.model.by_type("IFCRELVOIDSELEMENT") {
-            if let Ok(a) = e.args() {
-                if let (Some(host), Some(op)) = (a.ro(4), a.ro(5)) {
-                    self.openings.entry(host).or_default().push(op);
-                }
-            }
+        let rels: Vec<_> = self.model.by_type("IFCRELVOIDSELEMENT").collect();
+        let pairs: Vec<(u64, u64)> = rels
+            .par_iter()
+            .filter_map(|e| {
+                let a = e.args().ok()?;
+                Some((a.ro(4)?, a.ro(5)?))
+            })
+            .collect();
+        // in file order, as before
+        for (host, op) in pairs {
+            self.openings.entry(host).or_default().push(op);
         }
     }
 
@@ -588,12 +608,11 @@ impl<'m> Kernel<'m> {
         if min == 0 {
             return;
         }
+        let items: Vec<_> = self.model.by_type("IFCMAPPEDITEM").collect();
+        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.ro(0).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.ro(1))).collect();
         let mut uses: FxMap<u64, usize> = FxMap::default();
-        for e in self.model.by_type("IFCMAPPEDITEM") {
-            let rep = e.args().ok().and_then(|a| a.ro(0)).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.ro(1));
-            if let Some(rep) = rep {
-                *uses.entry(rep).or_default() += 1;
-            }
+        for rep in reps {
+            *uses.entry(rep).or_default() += 1;
         }
         self.shared_reps = uses.into_iter().filter(|&(_, n)| n >= min).map(|(r, _)| r).collect();
     }
@@ -609,21 +628,18 @@ impl<'m> Kernel<'m> {
             if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (exc.iter().any(|t| t == name) && !inc.iter().any(|t| t == name)) {
                 continue;
             }
-            let mut is_product = None;
-            for e in self.model.by_type(name) {
-                let Ok(a) = e.args() else { continue };
-                // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
-                let shaped = a.len() >= 7
-                    && matches!(a[0].as_str(), Some(ref g) if g.len() == 22)
-                    && (a[5].is_null() || a[5].as_ref().is_some())
-                    && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"));
-                if shaped {
-                    is_product = Some(true);
-                    out.push(e.id());
-                } else if is_product.is_none() && !(a.len() >= 7 && a[0].as_str().is_some_and(|g| g.len() == 22)) {
-                    break; // structurally not a product type: skip remaining instances
-                }
+            // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
+            let rooted = |a: &[Value]| a.len() >= 7 && a[0].as_str().is_some_and(|g| g.len() == 22);
+            let shaped = |a: &[Value]| {
+                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"))
+            };
+            let ents: Vec<_> = self.model.by_type(name).collect();
+            // the first readable instance tells whether the type is structurally a product
+            let Some((first, a)) = ents.iter().enumerate().find_map(|(i, e)| e.args().ok().map(|a| (i, a))) else { continue };
+            if !rooted(&a) {
+                continue;
             }
+            out.par_extend(ents[first..].par_iter().filter(|e| e.args().is_ok_and(|a| shaped(&a))).map(|e| e.id()));
         }
         out.sort_unstable();
         out
