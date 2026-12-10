@@ -9,6 +9,7 @@ mod csg;
 mod curve;
 mod profile;
 mod solid;
+pub(crate) mod tol;
 
 pub use csg::{boolean, repair, trim, Op};
 pub use profile::Profile;
@@ -225,7 +226,7 @@ impl<'m> Kernel<'m> {
             settings,
             length_unit: 1.0,
             angle_unit: 1.0,
-            eps: 1e-6,
+            eps: tol::EPS_M,
             placements: FxMap::default(),
             styles: FxMap::default(),
             product_colors: FxMap::default(),
@@ -233,7 +234,7 @@ impl<'m> Kernel<'m> {
             map_cache: RwLock::new(FxMap::default()),
         };
         k.read_units();
-        k.eps = 1e-6 / k.length_unit;
+        k.eps = tol::model_eps(k.length_unit);
         k.read_placements();
         k.read_styles();
         k.read_openings();
@@ -248,7 +249,7 @@ impl<'m> Kernel<'m> {
             settings: Settings::default(),
             length_unit: 1.0,
             angle_unit: 1.0,
-            eps: 1e-6,
+            eps: tol::EPS_M,
             placements: FxMap::default(),
             styles: FxMap::default(),
             product_colors: FxMap::default(),
@@ -634,7 +635,7 @@ impl<'m> Kernel<'m> {
         if parts.is_empty() {
             return Ok(None);
         }
-        let weld_eps = 1e-5 / self.length_unit;
+        let weld_eps = tol::part_weld_eps(self.length_unit);
         if self.settings.openings {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }

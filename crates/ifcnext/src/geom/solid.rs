@@ -1,7 +1,7 @@
 //! Solid construction: extrusions, revolutions, sweeps, CSG primitives,
 //! boundary representations, tessellated face sets and booleans.
 
-use super::{boolean, index1, repair, ArgsExt, Kernel, Op, Profile};
+use super::{boolean, index1, repair, tol, ArgsExt, Kernel, Op, Profile};
 use crate::math::{frame, v3, Tf, V3};
 use crate::mesh::Mesh;
 use crate::tess::{self, area2, triangulate, P2};
@@ -91,7 +91,7 @@ fn frames(path: &[V3], reference: Option<V3>) -> Vec<Tf> {
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
-        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > 1e-9) {
+        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > tol::PATH_POINT_EPS) {
             pts.push(*p);
         }
     }
@@ -99,7 +99,7 @@ pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
     if pts.len() < 2 {
         return m;
     }
-    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= 1e-9;
+    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= tol::PATH_POINT_EPS;
     // a closed path has one frame per segment, the closing one included
     let fr = frames(&pts, reference);
     if closed {
@@ -358,7 +358,7 @@ impl Kernel<'_> {
 
     /// Angle in radians, guarding against degree values in radian models.
     fn angle(&self, v: f64) -> f64 {
-        if (self.angle_unit - 1.0).abs() < 1e-9 && v.abs() > TAU + 1e-3 {
+        if (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS && v.abs() > tol::MAX_RADIANS {
             v.to_radians()
         } else {
             v * self.angle_unit
@@ -392,7 +392,7 @@ impl Kernel<'_> {
         // faces are wound consistently (exporters often get single faces
         // wrong) and closed solids are made outward-facing
         if post == PostProcess::Orient && !m.is_empty() {
-            m.weld(self.eps * 10.0);
+            m.weld(tol::item_weld_eps(self.eps));
             if !m.is_closed() {
                 m.orient_consistently();
             }
@@ -522,7 +522,7 @@ impl Kernel<'_> {
         if post == PostProcess::Repair {
             repair(&mut second);
         } else {
-            second.weld(self.eps * 10.0);
+            second.weld(tol::item_weld_eps(self.eps));
         }
         let m = if op == Op::Difference && !second.is_closed() {
             // an open cutter cannot be classified: keep the first operand
@@ -693,8 +693,8 @@ impl Kernel<'_> {
             _ => bail!("unsupported loop {ty}"),
         }
         // drop repeated points and an explicit closing point
-        out.dedup_by(|a, b| (*a - *b).len() <= 1e-12);
-        while out.len() > 1 && (out[0] - *out.last().unwrap()).len() <= 1e-12 {
+        out.dedup_by(|a, b| (*a - *b).len() <= tol::COINCIDENT);
+        while out.len() > 1 && (out[0] - *out.last().unwrap()).len() <= tol::COINCIDENT {
             out.pop();
         }
         Ok(out)

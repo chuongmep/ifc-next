@@ -48,7 +48,7 @@ impl V3 {
     #[inline]
     pub fn norm(self) -> Option<V3> {
         let l = self.len();
-        (l > 1e-12 && l.is_finite()).then(|| self * (1.0 / l))
+        (l > crate::geom::tol::MIN_NORM_LEN && l.is_finite()).then(|| self * (1.0 / l))
     }
     /// Component-wise minimum.
     #[inline]

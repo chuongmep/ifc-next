@@ -1,7 +1,7 @@
 //! Curve discretisation: polylines, indexed poly curves (with arcs),
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
-use super::{index1, ArgsExt, Kernel};
+use super::{index1, tol, ArgsExt, Kernel};
 use crate::math::{v3, Tf, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
@@ -50,7 +50,7 @@ impl Conic {
 
 fn push_dedup(out: &mut Vec<V3>, pts: impl IntoIterator<Item = V3>) {
     for p in pts {
-        if out.last().is_none_or(|l| (*l - p).len() > 1e-12) {
+        if out.last().is_none_or(|l| (*l - p).len() > tol::COINCIDENT) {
             out.push(p);
         }
     }
@@ -331,7 +331,7 @@ impl Kernel<'_> {
             bail!("non-finite trim parameter");
         }
         // Some exporters write degrees in radian models; detect it.
-        let f = if (self.angle_unit - 1.0).abs() < 1e-9 && params.iter().any(|t| t.abs() > TAU + 1e-3) { PI / 180.0 } else { self.angle_unit };
+        let f = if (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS && params.iter().any(|t| t.abs() > tol::MAX_RADIANS) { PI / 180.0 } else { self.angle_unit };
         let par = |s: &Trim| match s {
             Trim::Param(t) => t * f,
             Trim::Point(p) => c.param_of(*p),

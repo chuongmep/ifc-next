@@ -3,6 +3,7 @@
 //! operand's bounding box bypass clipping entirely, which makes the common
 //! "wall minus small opening" case cheap.
 
+use super::tol;
 use crate::math::V3;
 use crate::mesh::Mesh;
 
@@ -215,7 +216,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
         };
     };
     let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
-    let eps = 1e-7 * diag.max(1e-3);
+    let eps = tol::bsp_eps(diag);
     if !overlaps(ba, bb, eps) {
         return match op {
             Op::Union => {
@@ -269,7 +270,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     // sliver fragments. T-junctions are left for [`repair`], which should run
     // once after a chain of booleans (repairing in between multiplies slivers
     // that make the next BSP explode).
-    res.weld(eps * 1e-2);
+    res.weld(tol::bsp_weld_eps(eps));
     res
 }
 
@@ -279,7 +280,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
 pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
     let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return a.clone() };
     let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
-    let eps = 1e-7 * diag.max(1e-3);
+    let eps = tol::bsp_eps(diag);
     if !overlaps(ba, bb, eps) {
         return a.clone();
     }
@@ -288,7 +289,7 @@ pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
     tb.clip(polys(a), false, false, true, eps, &mut out);
     let mut res = Mesh::default();
     to_mesh(out, false, &mut res);
-    res.weld(eps * 1e-2);
+    res.weld(tol::bsp_weld_eps(eps));
     res
 }
 
@@ -296,7 +297,7 @@ pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
 /// split edges at T-junctions.
 pub fn repair(m: &mut Mesh) {
     let Some((lo, hi)) = m.bbox() else { return };
-    let tiny = 1e-9 * (hi - lo).len().max(1e-3);
+    let tiny = tol::repair_eps((hi - lo).len());
     m.weld(tiny);
     m.fix_t_junctions(tiny);
 }
