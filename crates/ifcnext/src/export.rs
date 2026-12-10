@@ -50,7 +50,7 @@ impl Bounds {
     pub fn add(&mut self, s: &Shape, scale: f64) {
         let t = Tf::scale(scale).mul(&s.placement);
         for p in &s.parts {
-            if let Some((a, b)) = p.mesh.bbox() {
+            if let Some((a, b)) = p.resolved().bbox() {
                 // all eight corners: a rotated placement moves the extremes
                 for k in 0..8 {
                     let c = v3(if k & 1 == 0 { a.x } else { b.x }, if k & 2 == 0 { a.y } else { b.y }, if k & 4 == 0 { a.z } else { b.z });
@@ -89,7 +89,7 @@ pub fn color_of(c: Option<Rgba>, ty: &str) -> Rgba {
 /// The parts of a shape in export coordinates, each with the colour it is drawn with.
 fn world_parts<'s>(o: &ExportOptions, s: &'s Shape) -> impl Iterator<Item = (Rgba, Mesh)> + 's {
     let tf = o.world(s);
-    s.parts.iter().map(move |p| (color_of(p.color, &s.ty), p.mesh.clone().transformed(&tf)))
+    s.parts.iter().map(move |p| (color_of(p.color, &s.ty), p.resolved().into_owned().transformed(&tf)))
 }
 
 /// Material key: the colour quantised to 8 bits per channel, which is all

@@ -1,9 +1,8 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
 use crate::pset::PropValue;
-use crate::{attr, FxHasher, FxMap, Model, Value};
+use crate::{attr, FxMap, FxSet, Model, Value};
 
-type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 use std::fmt::Write;
 
 /// JSON string literal.

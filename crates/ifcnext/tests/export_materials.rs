@@ -13,7 +13,7 @@ fn shape(colors: &[[f32; 4]]) -> Shape {
         ty: "IFCWALL".into(),
         name: String::new(),
         placement: Tf::IDENTITY,
-        parts: colors.iter().map(|c| Part { mesh: Mesh::cuboid(v3(0., 0., 0.), v3(1., 1., 1.)), color: Some(*c) }).collect(),
+        parts: colors.iter().map(|c| Part { mesh: Mesh::cuboid(v3(0., 0., 0.), v3(1., 1., 1.)), color: Some(*c), instance: None }).collect(),
         warnings: vec![],
     }
 }

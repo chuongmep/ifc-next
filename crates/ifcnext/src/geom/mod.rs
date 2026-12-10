@@ -20,7 +20,8 @@ use crate::mesh::Mesh;
 use crate::{bail, FxMap, Model, Result, Value};
 use rayon::prelude::*;
 use std::f64::consts::PI;
-use std::sync::{Arc, RwLock};
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// RGBA colour, components in 0..1.
 pub type Rgba = [f32; 4];
@@ -38,6 +39,10 @@ pub struct Settings {
     pub exclude: Vec<String>,
     /// Weld vertices and drop degenerate triangles.
     pub weld: bool,
+    /// Share the geometry of a mapped representation (IfcRepresentationMap)
+    /// that at least this many IfcMappedItems place: its parts come out as
+    /// [`Part::instance`] instead of a copied mesh. 0 (the default) never shares.
+    pub instancing: usize,
 }
 
 impl Default for Settings {
@@ -48,6 +53,7 @@ impl Default for Settings {
             include: vec![],
             exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
             weld: true,
+            instancing: 0,
         }
     }
 }
@@ -55,10 +61,50 @@ impl Default for Settings {
 /// A piece of a shape with a single colour.
 #[derive(Clone, Debug, Default)]
 pub struct Part {
-    /// Triangles of this part, in object coordinates (model units).
+    /// Triangles of this part, in object coordinates (model units). Empty
+    /// when the part is an [`instance`](Part::instance).
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
+    /// Geometry shared with other products (see [`Settings::instancing`]).
+    pub instance: Option<Instance>,
+}
+
+/// A part drawn from a shared mesh: the mesh of a mapped representation,
+/// built once, placed by `transform`.
+#[derive(Clone, Debug)]
+pub struct Instance {
+    /// Same key, same `mesh`: lets a renderer upload it once.
+    pub key: u64,
+    /// The shared triangles, in the mapped representation's coordinates.
+    pub mesh: Arc<Mesh>,
+    /// Shared coordinates to the product's object coordinates.
+    pub transform: Tf,
+}
+
+impl Part {
+    /// The part's triangles in object coordinates (an instance is placed here).
+    pub fn resolved(&self) -> Cow<'_, Mesh> {
+        match &self.instance {
+            Some(i) => Cow::Owned(i.mesh.as_ref().clone().transformed(&i.transform)),
+            None => Cow::Borrowed(&self.mesh),
+        }
+    }
+    /// Number of triangles, shared ones included.
+    pub fn triangle_count(&self) -> usize {
+        self.instance.as_ref().map_or(self.mesh.tri.len(), |i| i.mesh.tri.len())
+    }
+    /// Whether the part has no triangles.
+    pub fn is_empty(&self) -> bool {
+        self.triangle_count() == 0
+    }
+    /// The same part with its own copy of the triangles (no `instance`).
+    pub fn materialized(self) -> Part {
+        match self.instance {
+            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None },
+            None => self,
+        }
+    }
 }
 
 /// Tessellated product.
@@ -83,14 +129,14 @@ pub struct Shape {
 impl Shape {
     /// Total number of triangles over all parts.
     pub fn triangle_count(&self) -> usize {
-        self.parts.iter().map(|p| p.mesh.tri.len()).sum()
+        self.parts.iter().map(Part::triangle_count).sum()
     }
     /// Product geometry merged into one mesh in world coordinates.
     pub fn world_mesh(&self, scale: f64) -> Mesh {
         let tf = Tf::scale(scale).mul(&self.placement);
         let mut m = Mesh::default();
         for p in &self.parts {
-            m.append(&p.mesh);
+            m.append(&p.resolved());
         }
         m.transformed(&tf)
     }
@@ -156,6 +202,8 @@ pub struct Kernel<'m> {
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
+    /// Mapped representations shared as [`Instance`]s (see [`Settings::instancing`]).
+    shared_reps: crate::FxSet<u64>,
 }
 
 /// World transforms of all object placements, read once by [`Kernel::new`].
@@ -174,6 +222,8 @@ struct MappedRep {
     parts: Vec<Part>,
     /// Problems met while building it, repeated for every product using it.
     warnings: Vec<String>,
+    /// The parts' meshes cleaned up once, when the representation is shared.
+    shared: OnceLock<Vec<Arc<Mesh>>>,
 }
 
 /// A part while its product is being built.
@@ -185,6 +235,9 @@ struct WorkPart {
     /// reaches it (an open surface is trimmed instead of subtracted from).
     closed: Option<bool>,
 }
+
+/// Parts per shared representation (instance keys keep the part index in 16 bits).
+const SHARED_PARTS_MAX: usize = 1 << 16;
 
 /// Small accessor helpers over decoded argument lists.
 pub(crate) trait ArgsExt<'a> {
@@ -250,6 +303,7 @@ impl<'m> Kernel<'m> {
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             map_cache: RwLock::new(FxMap::default()),
+            shared_reps: crate::FxSet::default(),
         }
     }
 
@@ -261,6 +315,7 @@ impl<'m> Kernel<'m> {
         k.read_placements();
         k.read_styles();
         k.read_openings();
+        k.read_shared_reps();
         k
     }
 
@@ -526,6 +581,22 @@ impl<'m> Kernel<'m> {
         }
     }
 
+    /// Mapped representations placed at least `settings.instancing` times.
+    fn read_shared_reps(&mut self) {
+        let min = self.settings.instancing;
+        if min == 0 {
+            return;
+        }
+        let mut uses: FxMap<u64, usize> = FxMap::default();
+        for e in self.model.by_type("IFCMAPPEDITEM") {
+            let rep = e.args().ok().and_then(|a| a.ro(0)).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.ro(1));
+            if let Some(rep) = rep {
+                *uses.entry(rep).or_default() += 1;
+            }
+        }
+        self.shared_reps = uses.into_iter().filter(|&(_, n)| n >= min).map(|(r, _)| r).collect();
+    }
+
     // ------------------------------------------------------------ products
 
     /// Ids of all products with geometry that pass the include/exclude filter.
@@ -605,7 +676,7 @@ impl<'m> Kernel<'m> {
             Some(m) => m,
             None => {
                 let mut w = vec![];
-                let m = Arc::new(MappedRep { parts: self.rep_parts(rep, &mut w, depth)?, warnings: w });
+                let m = Arc::new(MappedRep { parts: self.rep_parts(rep, &mut w, depth)?, warnings: w, shared: OnceLock::new() });
                 self.map_cache.write().unwrap().insert(rep, m.clone());
                 m
             }
@@ -626,8 +697,21 @@ impl<'m> Kernel<'m> {
             let origin = self.placement(ma.at(0))?;
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);
-            for p in &self.mapped_parts(ma.r(1)?, warnings, depth + 1)?.parts {
-                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color) });
+            let rep = ma.r(1)?;
+            let m = self.mapped_parts(rep, warnings, depth + 1)?;
+            // only a product's own items are shared: nested maps are part of their parent's mesh
+            if depth == 0 && self.shared_reps.contains(&rep) && m.parts.len() <= SHARED_PARTS_MAX {
+                let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
+                for (i, (p, mesh)) in m.parts.iter().zip(meshes).enumerate() {
+                    if !mesh.tri.is_empty() {
+                        let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
+                        out.push(Part { mesh: Mesh::default(), color: p.color.or(color), instance: Some(instance) });
+                    }
+                }
+                return Ok(());
+            }
+            for p in &m.parts {
+                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None });
             }
             return Ok(());
         }
@@ -636,7 +720,7 @@ impl<'m> Kernel<'m> {
             return Ok(());
         }
         m.transform(tf);
-        out.push(Part { mesh: m, color });
+        out.push(Part { mesh: m, color, instance: None });
         Ok(())
     }
 
@@ -646,7 +730,7 @@ impl<'m> Kernel<'m> {
         let mut w = vec![];
         self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0)?;
         let mut m = Mesh::default();
-        parts.iter().for_each(|p| m.append(&p.mesh));
+        parts.iter().for_each(|p| m.append(&p.resolved()));
         Ok(m)
     }
 
@@ -669,7 +753,12 @@ impl<'m> Kernel<'m> {
         let a = e.args()?;
         let placement = a.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
         let mut warnings: Vec<String> = self.placement_issue(a.ro(5)).cloned().into_iter().collect();
-        let mut parts: Vec<WorkPart> = self.body_parts(&a, &mut warnings)?.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
+        let mut body = self.body_parts(&a, &mut warnings)?;
+        if self.settings.openings && self.openings.contains_key(&id) {
+            // an opening cuts this product's copy: it cannot share the mesh
+            body = body.into_iter().map(Part::materialized).collect();
+        }
+        let mut parts: Vec<WorkPart> = body.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -678,7 +767,7 @@ impl<'m> Kernel<'m> {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
         let fallback = self.product_colors.get(&id).copied();
-        let parts: Vec<Part> = parts.into_iter().map(|w| self.finalize_part(w, weld_eps, fallback)).filter(|p| !p.mesh.is_empty()).collect();
+        let parts: Vec<Part> = parts.into_iter().map(|w| self.finalize_part(w, weld_eps, fallback)).filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -743,6 +832,11 @@ impl<'m> Kernel<'m> {
     /// Final clean-up of a part and its fallback (material) colour.
     fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<Rgba>) -> Part {
         let mut p = w.part;
+        if p.instance.is_some() {
+            // the shared mesh was cleaned once, in `clean`
+            p.color = p.color.or(fallback);
+            return p;
+        }
         // boolean results are already cleaned at rounding tolerance;
         // re-welding them coarsely would collapse slivers and open them
         if w.cut {
@@ -757,6 +851,18 @@ impl<'m> Kernel<'m> {
         }
         p.color = p.color.or(fallback);
         p
+    }
+
+    /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.
+    fn clean(&self, mut m: Mesh) -> Mesh {
+        if self.settings.weld {
+            let eps = tol::part_weld_eps(self.length_unit);
+            m.weld(eps);
+            if !m.is_closed() {
+                m.fix_t_junctions(eps);
+            }
+        }
+        m
     }
 
     /// Tessellate all products in parallel. Returns shapes (sorted by id)
