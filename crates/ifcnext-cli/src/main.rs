@@ -760,27 +760,16 @@ fn convert(
     let mut opts = ExportOptions { scale: k.length_unit, y_up: if ext == "glb" { !z_up } else { y_up }, ..Default::default() };
     if center {
         // first pass: bounding box only
-        let (mut lo, mut hi) = (None::<ifcnext::math::V3>, None::<ifcnext::math::V3>);
+        let mut bounds = ifcnext::export::Bounds::default();
         for chunk in ids.chunks(BATCH) {
-            let shapes: Vec<Shape> = batch(chunk).into_iter().filter_map(|(_, r)| r.ok().flatten()).collect();
-            if shapes.is_empty() {
-                continue;
-            }
-            for s in &shapes {
-                let tf = ifcnext::math::Tf::scale(k.length_unit).mul(&s.placement);
-                for p in &s.parts {
-                    if let Some((a, b)) = p.mesh.bbox() {
-                        for q in [a, b] {
-                            let w = tf.point(q);
-                            lo = Some(lo.map_or(w, |l| l.min(w)));
-                            hi = Some(hi.map_or(w, |h| h.max(w)));
-                        }
-                    }
+            for (_, r) in batch(chunk) {
+                if let Ok(Some(s)) = r {
+                    bounds.add(&s, k.length_unit);
                 }
             }
         }
-        if let (Some(l), Some(h)) = (lo, hi) {
-            opts.offset = (l + h) * 0.5;
+        if let Some(c) = bounds.center() {
+            opts.offset = c;
         }
     }
     let t = Instant::now();

@@ -35,12 +35,18 @@ impl ExportOptions {
     }
 }
 
-/// Bounding-box centre of all shapes in metres (Z-up), for `offset`.
-pub fn center(shapes: &[Shape], scale: f64) -> V3 {
-    let mut lo = V3::ZERO;
-    let mut hi = V3::ZERO;
-    let mut first = true;
-    for s in shapes {
+/// Running bounding box of shapes in metres (Z-up), e.g. to centre an export
+/// that is written in batches.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bounds {
+    lo: V3,
+    hi: V3,
+    any: bool,
+}
+
+impl Bounds {
+    /// Grow the box by a shape placed in the world (`scale`: metres per model unit).
+    pub fn add(&mut self, s: &Shape, scale: f64) {
         let t = Tf::scale(scale).mul(&s.placement);
         for p in &s.parts {
             if let Some((a, b)) = p.mesh.bbox() {
@@ -48,18 +54,30 @@ pub fn center(shapes: &[Shape], scale: f64) -> V3 {
                 for k in 0..8 {
                     let c = v3(if k & 1 == 0 { a.x } else { b.x }, if k & 2 == 0 { a.y } else { b.y }, if k & 4 == 0 { a.z } else { b.z });
                     let w = t.point(c);
-                    if first {
-                        lo = w;
-                        hi = w;
-                        first = false;
+                    if self.any {
+                        self.lo = self.lo.min(w);
+                        self.hi = self.hi.max(w);
+                    } else {
+                        (self.lo, self.hi, self.any) = (w, w, true);
                     }
-                    lo = lo.min(w);
-                    hi = hi.max(w);
                 }
             }
         }
     }
-    (lo + hi) * 0.5
+
+    /// Centre of the box, or `None` when no shape had geometry.
+    pub fn center(&self) -> Option<V3> {
+        self.any.then(|| (self.lo + self.hi) * 0.5)
+    }
+}
+
+/// Bounding-box centre of all shapes in metres (Z-up), for `offset` (origin when empty).
+pub fn center(shapes: &[Shape], scale: f64) -> V3 {
+    let mut b = Bounds::default();
+    for s in shapes {
+        b.add(s, scale);
+    }
+    b.center().unwrap_or(V3::ZERO)
 }
 
 /// The colour a part is drawn with: its style colour, or the default for its type.

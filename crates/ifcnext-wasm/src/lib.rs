@@ -18,9 +18,9 @@
 //! contiguous in each batch, so a picked triangle maps back to its product
 //! and a product can be recoloured or hidden in place.
 
-use ifcnext::export::{color_of, ExportOptions};
+use ifcnext::export::{center as center_of, color_of, ExportOptions};
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::{Tf, V3};
+use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::ops::model::ModelObj;
@@ -71,22 +71,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
     }
     let mut o = ExportOptions { scale: k.length_unit, y_up: true, offset: V3::ZERO };
     if center {
-        let (mut lo, mut hi) = (None::<V3>, None::<V3>);
-        for s in &shapes {
-            let tf = Tf::scale(k.length_unit).mul(&s.placement);
-            for p in &s.parts {
-                if let Some((a, b)) = p.mesh.bbox() {
-                    for q in [a, b] {
-                        let w = tf.point(q);
-                        lo = Some(lo.map_or(w, |l| l.min(w)));
-                        hi = Some(hi.map_or(w, |h| h.max(w)));
-                    }
-                }
-            }
-        }
-        if let (Some(l), Some(h)) = (lo, hi) {
-            o.offset = (l + h) * 0.5;
-        }
+        o.offset = center_of(&shapes, k.length_unit);
     }
 
     let mut batches = [Batch::default(), Batch::default()];
