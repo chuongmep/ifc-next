@@ -29,8 +29,9 @@ fn main() -> std::io::Result<()> {
         let (p2, a2, prof, sol, rep, pds, wall) = (next(), next(), next(), next(), next(), next(), next());
         writeln!(w, "#{p2}=IFCCARTESIANPOINT((2500.,100.));\n#{a2}=IFCAXIS2PLACEMENT2D(#{p2},$);\n#{prof}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#{a2},5000.,200.);\n#{sol}=IFCEXTRUDEDAREASOLID(#{prof},#21,#23,3000.);\n#{rep}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{sol}));\n#{pds}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}));\n#{wall}=IFCWALL('{}',$,'Wall {c}',$,$,#{lp},#{pds},$,.STANDARD.);", guid(wall))?;
         for k in 0..2 {
-            let (op, oa, ol, oprof, osol, orep, opds, open, rel, oc) = (next(), next(), next(), next(), next(), next(), next(), next(), next(), next());
-            writeln!(w, "#{op}=IFCCARTESIANPOINT(({}.,-100.,{}.));\n#{oa}=IFCAXIS2PLACEMENT3D(#{op},$,$);\n#{ol}=IFCLOCALPLACEMENT(#{lp},#{oa});\n#{oc}=IFCCARTESIANPOINT((450.,200.));\n#{oprof}=IFCRECTANGLEPROFILEDEF(.AREA.,$,IFCAXIS2PLACEMENT2D(#{oc},$),900.,400.);", 800 + k * 2200, if k == 0 { 0 } else { 900 })?;
+            let (op, oa, ol, oprof, osol, orep, opds, open, rel, oc, oc2) = (next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next());
+            // the profile position must be its own entity: STEP has no inline instances
+            writeln!(w, "#{op}=IFCCARTESIANPOINT(({}.,-100.,{}.));\n#{oa}=IFCAXIS2PLACEMENT3D(#{op},$,$);\n#{ol}=IFCLOCALPLACEMENT(#{lp},#{oa});\n#{oc}=IFCCARTESIANPOINT((450.,200.));\n#{oc2}=IFCAXIS2PLACEMENT2D(#{oc},$);\n#{oprof}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#{oc2},900.,400.);", 800 + k * 2200, if k == 0 { 0 } else { 900 })?;
             writeln!(w, "#{osol}=IFCEXTRUDEDAREASOLID(#{oprof},#21,#23,{}.);\n#{orep}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{osol}));\n#{opds}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{orep}));\n#{open}=IFCOPENINGELEMENT('{}',$,$,$,$,#{ol},#{opds},$,.OPENING.);\n#{rel}=IFCRELVOIDSELEMENT('{}',$,$,$,#{wall},#{open});", if k == 0 { 2100 } else { 1200 }, guid(open), guid(rel))?;
         }
         // mapped column
