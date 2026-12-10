@@ -1,7 +1,8 @@
 //! Storeys, materials, types, elements, openings and their fillings.
 
 use super::{Role, Storey, Writer};
-use crate::{schema, step, ElementDef, Id, OpeningDef, Placement, Result, Rgba, StoreyDef, TypeDef};
+use crate::schema::{self, Slot};
+use crate::{step, ElementDef, Id, OpeningDef, Placement, Result, Rgba, StoreyDef, TypeDef};
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -75,11 +76,8 @@ impl<W: Write> Writer<W> {
         let (ent, slots) = def.ty.expect("proxy has a type");
         // checked before anything is written, and before the GlobalId is
         // taken: a refused request can be repeated with the same key
-        if let Some(m) = t.material {
-            if !self.materials.contains_key(&m) && !self.external(m, Role::Material)? {
-                bail!("#{m} is not a material added to this writer");
-            }
-        }
+        // (an external material is adopted by associate_material)
+        self.adopt_external(t.material, Role::Material)?;
         Self::check_sets(&t.psets, &[])?;
         let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut psets = vec![];
@@ -96,15 +94,11 @@ impl<W: Write> Writer<W> {
             if psets.is_empty() { "$".into() } else { step::refs(&psets) },
             step::opt_string(t.tag.as_deref())
         );
-        for slot in slots {
-            s.push(',');
-            s.push_str(&match slot {
-                schema::Slot::ElemType => step::opt_string(t.element_type.as_deref()),
-                schema::Slot::Pt => step::enumeration(t.predefined_type.as_deref().unwrap_or("NOTDEFINED")),
-                schema::Slot::Lit(l) => l.to_string(),
-                _ => "$".into(),
-            });
-        }
+        render_slots(&mut s, slots, |slot| match slot {
+            Slot::ElemType => Some(step::opt_string(t.element_type.as_deref())),
+            Slot::Pt => Some(step::enumeration(t.predefined_type.as_deref().unwrap_or("NOTDEFINED"))),
+            _ => None,
+        });
         s.push(')');
         let id = self.e(&s)?;
         self.types.insert(id, (ent, vec![]));
@@ -129,36 +123,45 @@ impl<W: Write> Writer<W> {
         }
     }
 
-    /// Add an element (or space). Returns its id, for [`Writer::add_pset`].
-    pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
-        let space = schema::is_space(&el.class);
-        // container placement
-        let (parent_pl, frame) = match el.storey {
+    /// Placement and world frame of the container of an element: `storey`,
+    /// or the building.
+    fn resolve_container(&self, storey: Option<Id>) -> Result<(Id, Placement)> {
+        match storey {
             Some(s) => match self.storeys.iter().find(|x| x.id == s) {
-                Some(st) => (st.placement, st.frame),
+                Some(st) => Ok((st.placement, st.frame)),
                 None => bail!("#{s} is not a storey added to this writer"),
             },
             None if self.building_pl == 0 => bail!("the file has no building: give the element a storey"),
-            None => (self.building_pl, self.building_frame),
+            None => Ok((self.building_pl, self.building_frame)),
+        }
+    }
+
+    /// A type or material (`role`) given by id: `Some(id)` when it is not
+    /// this writer's but one of the file appended to (to adopt once the
+    /// request is accepted), `None` when it is this writer's or not given,
+    /// an error when it is neither.
+    fn adopt_external(&self, id: Option<Id>, role: Role) -> Result<Option<Id>> {
+        let Some(id) = id else { return Ok(None) };
+        let (ours, what) = match role {
+            Role::Type => (self.types.contains_key(&id), "type"),
+            Role::Material => (self.materials.contains_key(&id), "material"),
+            Role::Target => (self.elements.contains(&id), "element"),
         };
-        let new_type = match el.type_id {
-            Some(t) if !self.types.contains_key(&t) => {
-                if !self.external(t, Role::Type)? {
-                    bail!("#{t} is not a type added to this writer");
-                }
-                Some(t)
-            }
-            _ => None,
-        };
-        let new_material = match el.material {
-            Some(m) if !self.materials.contains_key(&m) => {
-                if !self.external(m, Role::Material)? {
-                    bail!("#{m} is not a material added to this writer");
-                }
-                Some(m)
-            }
-            _ => None,
-        };
+        if ours {
+            return Ok(None);
+        }
+        if !self.external(id, role)? {
+            bail!("#{id} is not a {what} added to this writer");
+        }
+        Ok(Some(id))
+    }
+
+    /// Add an element (or space). Returns its id, for [`Writer::add_pset`].
+    pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
+        let space = schema::is_space(&el.class);
+        let (parent_pl, frame) = self.resolve_container(el.storey)?;
+        let new_type = self.adopt_external(el.type_id, Role::Type)?;
+        let new_material = self.adopt_external(el.material, Role::Material)?;
         self.item_kinds(&el.items)?;
         // placement relative to the container (appending: already local)
         let rel = if self.first_id.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
@@ -215,16 +218,12 @@ impl<W: Write> Writer<W> {
             let mut s = head(def.entity, ot.as_deref(), self.oh);
             s.push(',');
             s.push_str(&step::opt_string(el.tag.as_deref()));
-            for slot in def.slots {
-                s.push(',');
-                s.push_str(&match slot {
-                    schema::Slot::Pt => step::enumeration(if known { el.predefined_type.as_deref().unwrap_or("NOTDEFINED") } else { "NOTDEFINED" }),
-                    schema::Slot::Height => el.overall_height.map(step::real).unwrap_or_else(|| "$".into()),
-                    schema::Slot::Width => el.overall_width.map(step::real).unwrap_or_else(|| "$".into()),
-                    schema::Slot::Lit(l) => l.to_string(),
-                    _ => "$".into(),
-                });
-            }
+            render_slots(&mut s, def.slots, |slot| match slot {
+                Slot::Pt => Some(step::enumeration(if known { el.predefined_type.as_deref().unwrap_or("NOTDEFINED") } else { "NOTDEFINED" })),
+                Slot::Height => el.overall_height.map(step::real),
+                Slot::Width => el.overall_width.map(step::real),
+                _ => None,
+            });
             s.push(')');
             let id = self.e(&s)?;
             match el.storey.and_then(|st| self.storeys.iter_mut().find(|x| x.id == st)) {
@@ -283,6 +282,18 @@ impl<W: Write> Writer<W> {
             bail!("#{element} is not an element added to this writer");
         }
         self.rel("IFCRELFILLSELEMENT", format!("#{opening}"), format!("#{element}"))
+    }
+}
+
+/// Append `slots` to `s`, each after a comma: literal slots as they are,
+/// the others as `value` gives them (`None`: `$`).
+fn render_slots(s: &mut String, slots: &[Slot], value: impl Fn(&Slot) -> Option<String>) {
+    for slot in slots {
+        s.push(',');
+        s.push_str(&match slot {
+            Slot::Lit(l) => l.to_string(),
+            _ => value(slot).unwrap_or_else(|| "$".into()),
+        });
     }
 }
 
