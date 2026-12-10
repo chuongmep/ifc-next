@@ -797,7 +797,7 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
     if solid {
         match boxcut::subtract(mesh, cutters, weld_eps) {
             boxcut::Cut::Unchanged => return,
-            boxcut::Cut::Cut(res) => {
+            boxcut::Cut::Mesh(res) => {
                 // exact and watertight: the repair in finalize_part keeps it
                 *mesh = res;
                 w.cut = true;

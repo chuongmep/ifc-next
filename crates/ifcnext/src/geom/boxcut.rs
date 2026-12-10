@@ -21,7 +21,7 @@ pub(crate) enum Cut {
     /// No cutter reaches the host: it is unchanged.
     Unchanged,
     /// The host minus the cutters (empty when they cover it entirely).
-    Cut(Mesh),
+    Mesh(Mesh),
     /// Not a case this module handles exactly: use the BSP boolean.
     Fallback,
 }
@@ -105,7 +105,7 @@ pub(crate) fn subtract(host: &Mesh, cutters: &[Cutter], t: f64) -> Cut {
     let a = (0..3).filter(|&a| axes & 1 << a != 0).min_by(|&i, &j| (hhi[i] - hlo[i]).total_cmp(&(hhi[j] - hlo[j]))).unwrap();
     let (u, v) = ((a + 1) % 3, (a + 2) % 3);
     match difference([hlo[u], hlo[v]], [hhi[u], hhi[v]], rects.iter().map(|(lo, hi)| ([lo[u], lo[v]], [hi[u], hi[v]])), t) {
-        Some(pieces) => extrude(&pieces, a, hlo[a], hhi[a]).map_or(Cut::Fallback, Cut::Cut),
+        Some(pieces) => extrude(&pieces, a, hlo[a], hhi[a]).map_or(Cut::Fallback, Cut::Mesh),
         None => Cut::Fallback,
     }
 }
@@ -333,7 +333,7 @@ mod tests {
 
     /// Fast path result, checked closed, against the expected volume and the BSP.
     fn check(host: &Mesh, boxes: &[(V3, V3)], vol: f64) -> Mesh {
-        let Cut::Cut(m) = subtract(host, &cutters(boxes), T) else { panic!("expected the fast path") };
+        let Cut::Mesh(m) = subtract(host, &cutters(boxes), T) else { panic!("expected the fast path") };
         if vol == 0.0 {
             assert!(m.is_empty());
             return m;
@@ -431,7 +431,7 @@ mod tests {
     fn near_coincident_bounds_snap() {
         // opening bounds a hair off the wall faces and each other
         let o = [(v3(1., -1., -1e-7), v3(2., 1., 2.)), (v3(2. + 1e-7, -1., 1.), v3(3., 1., 2.))];
-        let Cut::Cut(m) = subtract(&wall(), &cutters(&o), T) else { panic!() };
+        let Cut::Mesh(m) = subtract(&wall(), &cutters(&o), T) else { panic!() };
         assert!(m.is_closed());
         assert!((m.volume() - (3.0 - 0.4 - 0.2)).abs() < 1e-6);
     }
