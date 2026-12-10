@@ -1,5 +1,6 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
+use crate::pset::PropValue;
 use crate::{FxHasher, FxMap, Model, Value};
 
 type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
@@ -128,39 +129,6 @@ impl Node {
     }
 }
 
-/// Properties of a property set / element quantity as `(name, json value)`.
-fn pset_props(m: &Model, id: u64) -> Option<(String, Vec<(String, String)>)> {
-    let e = m.get(id)?;
-    let a = e.args().ok()?;
-    let name = a.get(2)?.as_str()?.into_owned();
-    let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(4),
-        "IFCELEMENTQUANTITY" => a.get(5),
-        _ => return None,
-    }?;
-    let mut props = vec![];
-    for p in list.as_refs() {
-        let Some(pe) = m.get(p) else { continue };
-        let Ok(pa) = pe.args() else { continue };
-        let pname = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => pa.get(2).map(value_json),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => pa.get(2).map(value_json),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(format!(
-                r#"{{"upper":{},"lower":{}}}"#,
-                pa.get(2).map(value_json).unwrap_or("null".into()),
-                pa.get(3).map(value_json).unwrap_or("null".into())
-            )),
-            t if t.starts_with("IFCQUANTITY") => pa.get(3).map(value_json),
-            _ => None,
-        };
-        if let Some(v) = val {
-            props.push((pname, v));
-        }
-    }
-    Some((name, props))
-}
-
 /// Object id → property set ids (occurrence and type-inherited).
 pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
     let mut map: FxMap<u64, Vec<u64>> = FxMap::default();
@@ -197,22 +165,14 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
 
 /// JSON object `{"Pset": {"Prop": value}}` for one object.
 pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> String {
-    let mut sets: Vec<(String, Vec<(String, String)>)> = Vec::new();
-    for &p in index.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
-        if let Some((name, props)) = pset_props(m, p) {
-            match sets.iter_mut().find(|s| s.0 == name) {
-                Some(s) => {
-                    for (k, v) in props {
-                        match s.1.iter_mut().find(|x| x.0 == k) {
-                            Some(x) => x.1 = v,
-                            None => s.1.push((k, v)),
-                        }
-                    }
-                }
-                None => sets.push((name, props)),
-            }
-        }
-    }
+    let sets = crate::pset::merged(m, index.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), |v| match v {
+        PropValue::One(v) => value_json(&v),
+        PropValue::Bounded { upper, lower } => format!(
+            r#"{{"upper":{},"lower":{}}}"#,
+            upper.as_ref().map(value_json).unwrap_or("null".into()),
+            lower.as_ref().map(value_json).unwrap_or("null".into())
+        ),
+    });
     let body: Vec<String> = sets
         .iter()
         .map(|(n, p)| format!("{}:{{{}}}", json_str(n), p.iter().map(|(k, v)| format!("{}:{}", json_str(k), v)).collect::<Vec<_>>().join(",")))

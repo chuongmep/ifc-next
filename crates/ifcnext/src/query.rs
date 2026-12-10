@@ -9,6 +9,7 @@
 //! batches so memory stays bounded on huge files.
 
 use crate::meta::json_str;
+use crate::pset::PropValue;
 use crate::{bail, Entity, FxMap, Model, Result, Value};
 use rayon::prelude::*;
 
@@ -488,8 +489,9 @@ impl<'m> Index<'m> {
         }
         let mut props = Vec::new();
         if self.need.props {
-            for &p in self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
-                collect_props(self.m, p, &mut props);
+            let sets = crate::pset::merged(self.m, self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), prop_val);
+            for (set, ps) in sets {
+                props.extend(ps.into_iter().map(|(k, v)| (set.clone(), k, v)));
             }
         }
         Record { id, fields, props }
@@ -525,45 +527,15 @@ fn is_spatial(upper: &str) -> bool {
     )
 }
 
-/// Properties of one property set / quantity set; later sets override
-/// earlier ones (occurrence over type), keeping set order stable.
-fn collect_props(m: &Model, id: u64, out: &mut Vec<(String, String, Val)>) {
-    let Some(e) = m.get(id) else { return };
-    let Ok(a) = e.args() else { return };
-    let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(4),
-        "IFCELEMENTQUANTITY" => a.get(5),
-        _ => None,
-    };
-    let Some(list) = list else { return };
-    let set = a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-    for p in list.as_refs() {
-        let Some(pe) = m.get(p) else { continue };
-        let Ok(pa) = pe.args() else { continue };
-        let name = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => pa.get(2).map(|v| match v.as_list() {
-                Some(l) if l.len() == 1 => Val::from_value(&l[0]),
-                _ => Val::from_value(v),
-            }),
-            "IFCPROPERTYLISTVALUE" => pa.get(2).map(Val::from_value),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(Val::Json(format!(
-                r#"{{"upper":{},"lower":{}}}"#,
-                pa.get(2).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into()),
-                pa.get(3).map(|v| Val::from_value(v).to_json()).unwrap_or("null".into())
-            ))),
-            t if t.starts_with("IFCQUANTITY") => pa.get(3).map(Val::from_value),
-            _ => None,
-        };
-        let Some(v) = val else { continue };
-        match out.iter_mut().find(|x| x.0 == set && x.1 == name) {
-            Some(x) => x.2 = v,
-            None => {
-                // keep sets contiguous
-                let at = out.iter().rposition(|x| x.0 == set).map(|i| i + 1).unwrap_or(out.len());
-                out.insert(at, (set.clone(), name, v));
-            }
-        }
+/// A property value as a field value (see [`crate::pset`] for the rules).
+fn prop_val(v: PropValue<'_>) -> Val {
+    match v {
+        PropValue::One(v) => Val::from_value(&v),
+        PropValue::Bounded { upper, lower } => Val::Json(format!(
+            r#"{{"upper":{},"lower":{}}}"#,
+            upper.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into()),
+            lower.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into())
+        )),
     }
 }
 

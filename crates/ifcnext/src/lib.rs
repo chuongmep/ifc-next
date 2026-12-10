@@ -21,6 +21,7 @@ pub mod mesh;
 pub mod query;
 pub mod meta;
 mod model;
+mod pset;
 mod step;
 pub mod tess;
 
