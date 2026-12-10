@@ -30,7 +30,8 @@ pub fn entity_json(id: u64, type_name: &str, args: &[Value]) -> String {
 /// material list, a layer, profile or constituent), in file order.
 ///
 /// Every slot accepts a single reference or a list, the `*WithOffsets`
-/// subtypes are followed, and the walk stops 6 levels deep.
+/// subtypes are followed, and the walk follows chains of at most 6
+/// references from `id` (7 levels, `id` included).
 pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
     let mut out = Vec::new();
     walk(m, id, 0, &mut out);
@@ -45,8 +46,11 @@ pub fn material_names(m: &Model, id: u64) -> Vec<String> {
         .collect()
 }
 
+/// Deepest reference chain followed by [`material_ids`].
+const MAX_MATERIAL_DEPTH: usize = 6;
+
 fn walk(m: &Model, id: u64, depth: usize, out: &mut Vec<u64>) {
-    if depth > 6 {
+    if depth > MAX_MATERIAL_DEPTH {
         return;
     }
     let Some(e) = m.get(id) else { return };

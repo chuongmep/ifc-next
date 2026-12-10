@@ -444,8 +444,6 @@ pub(crate) struct RawEnt {
     /// Offset of the leading `#`.
     pub start: usize,
     pub ty: (usize, usize),
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub args: (usize, usize),
 }
 
 /// Skip whitespace and `/* */` comments in `buf[i..end]`: the offset of the
@@ -588,19 +586,20 @@ fn trim_args(buf: &[u8], a0: usize, semi: usize) -> usize {
     ae
 }
 
-/// Scan `#id=TYPE(...);` statements in `buf[i..end]`. Stops at the final
-/// `ENDSEC;` (further `DATA;` sections are followed). Returns the stop offset.
-///
-/// When `end < buf.len()` the range is one chunk of a parallel scan; a
-/// comment that is still open at `end` is then reported as an error so
-/// that the caller can fall back to a sequential scan (a statement or
-/// string still open at `end` is an error anyway).
+/// [`scan_with`] collecting the statements (tests).
 #[cfg(test)]
 pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
     scan_with(buf, i, end, |r| out.push(r))
 }
 
-/// Like [`scan`] but hands each statement to `f` (no intermediate vector).
+/// Scan `#id=TYPE(...);` statements in `buf[i..end]`, handing each to `f`.
+/// Stops at the final `ENDSEC;` (further `DATA;` sections are followed).
+/// Returns the stop offset.
+///
+/// When `end < buf.len()` the range is one chunk of a parallel scan; a
+/// comment that is still open at `end` is then reported as an error so
+/// that the caller can fall back to a sequential scan (a statement or
+/// string still open at `end` is an error anyway).
 pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(RawEnt)) -> Result<usize> {
     loop {
         i = skip_ws_checked(buf, i, end)?;
@@ -610,7 +609,7 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
         if buf[i] == b'#' {
             let h = stmt_head(buf, i, end).map_err(|(at, what)| err_at(buf, at, what))?;
             let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
-            f(RawEnt { id: h.id, start: i, ty: h.ty, args: (h.args, trim_args(buf, h.args, a1)) });
+            f(RawEnt { id: h.id, start: i, ty: h.ty });
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
@@ -840,7 +839,8 @@ mod tests {
         assert_eq!(out.len(), 3);
         assert_eq!(out[1].id, 20);
         assert_eq!(&src[out[1].ty.0..out[1].ty.1], b"IFCB");
-        assert_eq!(&src[out[1].args.0..out[1].args.1], b"( 'it''s;' )");
+        let (a0, a1) = args_at(src, out[1].start).unwrap();
+        assert_eq!(&src[a0..a1], b"( 'it''s;' )");
         assert_eq!(out[2].id, 3);
     }
 

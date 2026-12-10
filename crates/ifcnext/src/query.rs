@@ -661,12 +661,17 @@ impl Query {
 /// A group: key values, record count, sums.
 pub type GroupRow = (Vec<String>, usize, Vec<f64>);
 
+/// Sort group rows by descending count, then by key.
+fn sort_groups(rows: &mut [GroupRow]) {
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+}
+
 /// Group matching records by `keys`, counting them and summing the `sums` fields. Rows are sorted by descending count.
 pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
     if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() {
         // straight from the index
         let mut rows: Vec<GroupRow> = q.resolve_types(m).into_iter().map(|t| (vec![t.clone(); keys.len()], m.count_of(&t), vec![])).filter(|r| r.1 > 0).collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        sort_groups(&mut rows);
         return Ok(rows);
     }
     let mut q = q.clone();
@@ -684,7 +689,7 @@ pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<V
         true
     })?;
     let mut rows: Vec<GroupRow> = g.into_iter().map(|(k, (c, s))| (k, c, s)).collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sort_groups(&mut rows);
     Ok(rows)
 }
 
