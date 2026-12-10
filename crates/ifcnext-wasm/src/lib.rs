@@ -194,6 +194,74 @@ impl Doc {
 }
 
 #[cfg(target_arch = "wasm32")]
+mod grow {
+    //! The default allocator (dlmalloc) asks the host for memory a few pages at
+    //! a time, and each `memory.grow` gets slower as the memory gets bigger:
+    //! on a 1 GB model that made meshing ~15x slower than native. This wrapper
+    //! grows dlmalloc's pool geometrically instead: when live memory passes the
+    //! reserve, it allocates and frees one large block, which stays in the pool
+    //! (wasm memory never shrinks) and serves the next allocations.
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    /// First reserve, then each new reserve is live memory times 5/4.
+    const MIN_RESERVE: usize = 64 << 20;
+    /// No reserve past this: near wasm32's 4 GB a spare block could be what
+    /// makes a later allocation fail.
+    const MAX_RESERVE: usize = 3 << 30;
+
+    struct Grow;
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    static RESERVE: AtomicUsize = AtomicUsize::new(0);
+
+    impl Grow {
+        fn about_to_hold(&self, live: usize) {
+            if live <= RESERVE.load(Relaxed) {
+                return;
+            }
+            let want = (live + live / 4).clamp(MIN_RESERVE, MAX_RESERVE);
+            if want <= live {
+                return;
+            }
+            RESERVE.store(want, Relaxed);
+            // best effort: if the block does not fit, allocations grow page by page as before
+            if let Ok(l) = Layout::from_size_align(want - live, 16) {
+                let p = unsafe { System.alloc(l) };
+                if !p.is_null() {
+                    unsafe { System.dealloc(p, l) };
+                }
+            }
+        }
+    }
+
+    unsafe impl GlobalAlloc for Grow {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            self.about_to_hold(LIVE.fetch_add(l.size(), Relaxed) + l.size());
+            System.alloc(l)
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            self.about_to_hold(LIVE.fetch_add(l.size(), Relaxed) + l.size());
+            System.alloc_zeroed(l)
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            LIVE.fetch_sub(l.size(), Relaxed);
+            System.dealloc(p, l)
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            if new > l.size() {
+                self.about_to_hold(LIVE.fetch_add(new - l.size(), Relaxed) + new - l.size());
+            } else {
+                LIVE.fetch_sub(l.size() - new, Relaxed);
+            }
+            System.realloc(p, l, new)
+        }
+    }
+
+    #[global_allocator]
+    static GLOBAL: Grow = Grow;
+}
+
+#[cfg(target_arch = "wasm32")]
 mod exports {
     //! The module's exports. Every call that fails returns 0 and leaves a
     //! `{"error":{"code","message"}}` JSON in the result buffer.

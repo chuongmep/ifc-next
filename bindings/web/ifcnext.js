@@ -48,13 +48,14 @@ export class Ifcnext {
   }
   /** Copy bytes into module memory; the call that receives them frees them. */
   _put(bytes) {
-    const ptr = this.x.ifc_alloc(bytes.length);
+    // wasm returns usize as a signed i32: `>>> 0` keeps addresses above 2 GB positive
+    const ptr = this.x.ifc_alloc(bytes.length) >>> 0;
     new Uint8Array(this.x.memory.buffer, ptr, bytes.length).set(bytes);
     return [ptr, bytes.length];
   }
   /** The result of the last call, copied out of module memory. */
   _result() {
-    const ptr = this.x.ifc_result_ptr(), len = this.x.ifc_result_len();
+    const ptr = this.x.ifc_result_ptr() >>> 0, len = this.x.ifc_result_len() >>> 0;
     return new Uint8Array(this.x.memory.buffer, ptr, len).slice();
   }
   _check(ok) {
