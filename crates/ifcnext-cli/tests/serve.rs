@@ -121,8 +121,9 @@ fn token_auth() {
     assert_eq!(get(a, "/health").0, 200); // health stays open
     let (st, v) = get(a, "/v1/models");
     assert_eq!((st, v["error"]["code"].as_str()), (401, Some("unauthorized")));
-    let (st, _, _) = http(a, "GET", "/v1/models", &[("Authorization", "Bearer wrong")], b"");
+    let (st, hdrs, _) = http(a, "GET", "/v1/models", &[("Authorization", "Bearer wrong")], b"");
     assert_eq!(st, 401);
+    assert!(hdrs.to_ascii_lowercase().contains("www-authenticate: bearer realm=\"ifcnext\""), "{hdrs}");
     let (st, _, _) = http(a, "GET", "/v1/models", &[("Authorization", "Bearer s3cret")], b"");
     assert_eq!(st, 200);
     let (st, _, _) = http(a, "POST", "/mcp", &[], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
@@ -410,7 +411,7 @@ fn http_create_needs_allow_write() {
     drop(s);
     let s = serve(&["--allow-write"]);
     let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
-    assert_eq!(st, 200, "{b}");
+    assert_eq!(st, 201, "{b}");
     let v: Value = serde_json::from_str(&b).unwrap();
     assert_eq!(v["summary"]["elements"], 6, "{v}");
     assert_eq!(v["results"].as_array().unwrap().len(), 6);
@@ -493,7 +494,7 @@ fn browsers_cannot_drive_a_local_server() {
     // the server's own pages and the --cors app may call it; CORS names only that app
     let own = format!("http://localhost:{port}");
     let (st, head, b) = http(a, "POST", "/v1/create", &[("Origin", &own), JSON[0]], body.as_bytes());
-    assert_eq!(st, 200, "{b}");
+    assert_eq!(st, 201, "{b}");
     assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
     let (st, head, _) = http(a, "GET", "/v1/models", &[("Origin", "https://app.example.com")], b"");
     assert_eq!(st, 200);

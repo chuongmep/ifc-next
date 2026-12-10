@@ -65,7 +65,7 @@ impl Workspace {
     /// are kept unless `"overwrite": true`. The file appears atomically.
     pub fn create(&self, args: &Json) -> OpResult<Json> {
         if !self.writable {
-            return Err(OpError::new("forbidden", "creating files is disabled on this server (ifcnext serve --allow-write; ifcnext mcp without --read-only)"));
+            return Err(OpError::new("forbidden", "creating files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
         }
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let dest = self.new_file(rel)?;
@@ -133,7 +133,7 @@ impl Workspace {
     /// The result appears atomically; a failing operation writes nothing.
     pub fn edit(&self, args: &Json) -> OpResult<Json> {
         if !self.writable {
-            return Err(OpError::new("forbidden", "editing files is disabled on this server (ifcnext serve --allow-write; ifcnext mcp without --read-only)"));
+            return Err(OpError::new("forbidden", "editing files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
         }
         let rel = model_arg(args)?;
         let input = self.resolve(rel)?;
@@ -350,6 +350,12 @@ pub fn in_use(e: OpError) -> OpError {
     let busy = e.code == "io" && ["os error 5)", "os error 32)", "os error 33)"].iter().any(|m| e.message.contains(m));
     if busy {
         OpError::new("conflict", format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
+    } else if e.code == "io" && e.message.contains("os error 13)") {
+        // EACCES on Unix: the folder belongs to another user (typical with a Docker bind mount)
+        OpError::new(
+            "forbidden",
+            format!("the server has no permission to write in the served folder: make it writable by the server's user (Docker: set IFCNEXT_USER to the folder owner's uid:gid) ({})", e.message),
+        )
     } else {
         e
     }
@@ -390,6 +396,9 @@ mod tests {
         }
         assert_eq!(in_use(OpError::new("io", "Access is denied. (os error 5)")).code, "conflict");
         assert_eq!(in_use(OpError::new("io", "disk full (os error 112)")).code, "io");
+        let denied = in_use(OpError::new("io", "Permission denied (os error 13)"));
+        assert_eq!(denied.code, "forbidden");
+        assert!(denied.message.contains("IFCNEXT_USER"), "{}", denied.message);
         assert_eq!(in_use(OpError::new("bad_request", "(os error 5)")).code, "bad_request");
     }
 }

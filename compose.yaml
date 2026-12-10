@@ -1,14 +1,28 @@
-# docker compose up -d   (after creating .env with IFCNEXT_TOKEN=... and a models/ folder)
+# ifcnext server: HTTP API (/v1) and MCP (/mcp) on one port.
+#
+#   1. put your .ifc files in ./models
+#   2. echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" > .env
+#   3. docker compose up -d
+#   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/v1/models
+#
+# Every setting lives in .env (see .env.example); this file never needs editing.
 services:
   ifcnext:
-    build: .
-    image: ifcnext:latest
+    image: ghcr.io/chuongmep/ifc-next:${IFCNEXT_VERSION:-latest}
     ports:
-      - "8080:8080"
-    environment:
-      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env}
+      - "${IFCNEXT_PORT:-8080}:8080"
     volumes:
-      - ./models:/data
-    # add "--allow-upload" to accept PUT /v1/files/{path}
-    command: ["serve", "--root", "/data", "--bind", "0.0.0.0:8080"]
+      - ${IFCNEXT_MODELS:-./models}:/data
+    environment:
+      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env (openssl rand -hex 32)}
+      IFCNEXT_ALLOW_UPLOAD: ${IFCNEXT_ALLOW_UPLOAD:-false}
+      IFCNEXT_ALLOW_WRITE: ${IFCNEXT_ALLOW_WRITE:-false}
+      IFCNEXT_MAX_UPLOAD_MB: ${IFCNEXT_MAX_UPLOAD_MB:-0}
+      IFCNEXT_CORS: ${IFCNEXT_CORS:-}
+    # The models folder must be writable by this user when uploads or writes are on.
+    # On Linux set IFCNEXT_USER to the folder owner: IFCNEXT_USER=$(id -u):$(id -g)
+    user: ${IFCNEXT_USER:-10001:10001}
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

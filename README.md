@@ -91,7 +91,7 @@ claude mcp add ifcnext -- ifcnext mcp --root ./models
 
 Then ask the agent things like *"How many fire-rated doors are on level 2?"* or *"Set FireRating
 REI60 on every external wall"*. `ifcnext serve --root ./models` exposes the same tools over HTTP
-(`/v1/*`, with MCP at `/mcp`); for a team, run `docker compose up -d`.
+(`/v1/*`, with MCP at `/mcp`); for a team, run the prebuilt Docker image with `docker compose up -d` ([self-hosting](site/docs/self-hosting.html#docker)).
 
 ## SDKs
 

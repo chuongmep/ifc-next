@@ -238,22 +238,22 @@ enum Cmd {
         no_auth: bool,
         /// Origins of browser apps allowed to call the server, comma separated
         /// (e.g. https://app.example.com); `*` (any origin) needs --token
-        #[arg(long)]
+        #[arg(long, env = "IFCNEXT_CORS")]
         cors: Option<String>,
         /// Accept PUT /v1/files/{path} uploads into the folder
-        #[arg(long)]
+        #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
         allow_upload: bool,
         /// Largest upload in MB (0 = no limit)
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = 0)]
         max_upload_mb: u64,
         /// Models kept open in memory
-        #[arg(long, default_value_t = 16)]
+        #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
         max_models: usize,
         /// Do not serve MCP at /mcp
         #[arg(long)]
         no_mcp: bool,
         /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
-        #[arg(long)]
+        #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
         allow_write: bool,
     },
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
@@ -268,7 +268,7 @@ enum Cmd {
         #[arg(long, default_value = ".")]
         root: PathBuf,
         /// Models kept open in memory
-        #[arg(long, default_value_t = 16)]
+        #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
         max_models: usize,
         /// Do not offer ifc_create and ifc_edit (no writes to the folder)
         #[arg(long)]
@@ -1044,11 +1044,29 @@ fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<Str
     if let Some(bad) = cors.iter().find(|c| *c != "*" && !(c.starts_with("http://") || c.starts_with("https://"))) {
         return Err(Fail::input(format!("--cors {bad:?}: give origins as scheme://host[:port], comma separated")));
     }
+    if allow_upload || allow_write {
+        warn_if_read_only(&root);
+    }
     let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(allow_write).with_index(!no_index);
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)).max(2);
     let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp, local, port: 0 };
     http::run(std::sync::Arc::new(ws), cfg)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Writes are on but the folder is not writable (typically a Docker bind mount
+/// owned by another user): say so at start-up, not on the first upload.
+fn warn_if_read_only(root: &Path) {
+    let probe = root.join(format!(".ifcnext-write-test-{}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+        }
+        Err(e) => eprintln!(
+            "warning: uploads/edits are on, but {} is not writable ({e}); they will fail until the folder is writable by this user (Docker: set IFCNEXT_USER to the folder owner's uid:gid)",
+            root.display()
+        ),
+    }
 }
 
 fn main() -> ExitCode {

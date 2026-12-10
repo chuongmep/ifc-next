@@ -58,13 +58,14 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     let server = Arc::new(Server::http(&cfg.bind).map_err(|e| io::Error::new(io::ErrorKind::AddrInUse, format!("cannot listen on {}: {e}", cfg.bind)))?);
     cfg.port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     eprintln!(
-        "ifcnext {} serving {} on http://{} (auth: {}, mcp: {}, uploads: {})",
+        "ifcnext {} serving {} on http://{} (auth: {}, mcp: {}, uploads: {}, writes: {})",
         env!("CARGO_PKG_VERSION"),
         ws.root_display(),
         cfg.bind,
         if cfg.token.is_some() { "bearer token" } else { "none" },
         if cfg.mcp { "/mcp" } else { "off" },
         if cfg.allow_upload { "on" } else { "off" },
+        if ws.is_writable() { "on" } else { "off" },
     );
     let cfg = Arc::new(cfg);
     // Every request gets its own thread, so a client that stalls while sending
@@ -209,7 +210,7 @@ fn check_host_and_origin(req: &Request, cfg: &Config) -> Result<(), OpError> {
     if own(origin) || cfg.cors.iter().any(|c| c == "*" || c.eq_ignore_ascii_case(origin)) {
         Ok(())
     } else {
-        Err(OpError::new("forbidden", format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin} to allow a browser app)")))
+        Err(OpError::new("forbidden", format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin}, or IFCNEXT_CORS, to allow a browser app)")))
     }
 }
 
@@ -242,7 +243,16 @@ fn send_json(req: Request, cfg: &Config, status: u16, v: &Json) {
 }
 
 fn send_err(req: Request, cfg: &Config, e: &OpError) {
-    send_json(req, cfg, status_of(e.code), &e.to_json());
+    let status = status_of(e.code);
+    let mut r = Response::from_data(e.to_json().to_string().into_bytes())
+        .with_status_code(StatusCode(status))
+        .with_header(header("Content-Type", "application/json"));
+    if status == 401 {
+        // RFC 6750: tell the client which scheme to use
+        r = r.with_header(header("WWW-Authenticate", "Bearer realm=\"ifcnext\""));
+    }
+    let r = with_cors(r, &req, cfg);
+    let _ = req.respond(r);
 }
 
 /// Records as NDJSON; an error after the first record becomes the last line.
@@ -359,7 +369,7 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
-            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /mcp"],
+            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /mcp"],
         });
         return send_json(req, cfg, 200, &v);
     }
@@ -400,14 +410,14 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
             return send_err(req, cfg, &OpError::new("method_not_allowed", "upload with PUT /v1/files/{path}"));
         }
         if !cfg.allow_upload {
-            return send_err(req, cfg, &OpError::new("forbidden", "uploads are disabled (start the server with --allow-upload)"));
+            return send_err(req, cfg, &OpError::new("forbidden", "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"));
         }
         if let Err(e) = check_content_type(&req, &["application/octet-stream", "application/json"]) {
             return send_err(req, cfg, &e);
         }
         let file = file.to_string();
         let expected = req.body_length().map(|n| n as u64);
-        let r = ws.upload(&file, req.as_reader(), cfg.max_upload_bytes, expected);
+        let r = ws.upload(&file, req.as_reader(), cfg.max_upload_bytes, expected).map_err(in_use);
         return match r {
             Ok(v) => send_json(req, cfg, 201, &v),
             Err(e) => send_err(req, cfg, &e),
@@ -465,7 +475,8 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
             ws.call(&op, &args).map_err(in_use)
         };
         match r {
-            Ok(v) => send_json(req, cfg, 200, &v),
+            // a new file is a new resource, like an upload
+            Ok(v) => send_json(req, cfg, if op == "create" { 201 } else { 200 }, &v),
             Err(e) => send_err(req, cfg, &e),
         }
     }
