@@ -100,6 +100,13 @@ pub fn set_arg(args: &[u8], index: usize, value: &str) -> Result<String> {
     Ok(join(&v))
 }
 
+/// The GlobalId of an `IfcRoot` from its raw arguments: the 22 characters
+/// when the first argument is a 22-character string (`('2XiFkWF...',#5,...`),
+/// else `None` (the entity is not rooted).
+pub fn guid_of(args: &[u8]) -> Option<&[u8]> {
+    (args.len() > 25 && args[1] == b'\'' && args[24] == b'\'').then(|| &args[2..24])
+}
+
 /// The id of a bare reference `#12`.
 pub fn as_ref(item: &[u8]) -> Option<u64> {
     let t = trim(item);
@@ -196,6 +203,13 @@ mod tests {
         assert_eq!(r, [1, 22, 3]);
         assert_eq!(as_ref(b" #12 "), Some(12));
         assert_eq!(as_ref(b"$"), None);
+    }
+
+    #[test]
+    fn guid_of_rooted_arguments() {
+        assert_eq!(guid_of(b"('2XiFkWFuXTUBRCLPUq1M3r',#5,'P')"), Some(&b"2XiFkWFuXTUBRCLPUq1M3r"[..]));
+        assert_eq!(guid_of(b"('short',#5,'P',$,$,$,$,$,$,$,$)"), None);
+        assert_eq!(guid_of(b"($,'Model',3,1.E-5,#16,#19)"), None);
     }
 
     #[test]

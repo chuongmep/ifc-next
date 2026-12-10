@@ -33,10 +33,6 @@ pub struct Deleted {
 }
 
 impl Editor {
-    fn is_type_object(ty: &str) -> bool {
-        (ty.ends_with("TYPE") || ty.ends_with("STYLE")) && !ty.starts_with("IFCREL")
-    }
-
     fn writer_schema(&self) -> Schema {
         if self.ifc2x3() {
             Schema::Ifc2x3
@@ -47,7 +43,7 @@ impl Editor {
 
     /// Whether the first argument of `#id` is a GlobalId.
     pub(crate) fn rooted(&self, id: u64) -> bool {
-        self.raw(id).is_some_and(|(_, r)| r.len() > 25 && r[1] == b'\'' && r[24] == b'\'')
+        self.raw(id).is_some_and(|(_, r)| raw::guid_of(r).is_some())
     }
 
     /// Whether `#id` has the layout of an `IfcProduct`: eight attributes or
@@ -117,7 +113,7 @@ impl Editor {
     /// Setting the GlobalId (argument 0) of rooted `#id` to `text` (STEP):
     /// it must not be the GlobalId of another object.
     fn check_new_guid(&mut self, id: u64, text: &str) -> Result<()> {
-        let rooted = self.raw(id).is_some_and(|(_, r)| r.len() > 25 && r[1] == b'\'' && r[24] == b'\'');
+        let rooted = self.rooted(id);
         let Some(g) = text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')) else { return Ok(()) };
         if !rooted || g.len() != 22 {
             return Ok(());
@@ -519,7 +515,7 @@ impl Editor {
                     used.extend(rel_defs(a.get(5)));
                 }
             }
-            for t in self.type_names().into_iter().filter(|t| Self::is_type_object(t)) {
+            for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
                 for id in self.ids_of(&t) {
                     if let Some((_, a)) = self.raw(id) {
                         raw::refs(a, |x| {

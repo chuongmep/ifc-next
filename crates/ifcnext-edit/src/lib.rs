@@ -34,7 +34,7 @@ pub mod raw;
 
 use ifcnext::{FxMap, Model, Value};
 use ifcnext_write::json::Session;
-use ifcnext_write::{atomic, Base, BaseStorey, LengthUnit, Options, Role, Schema};
+use ifcnext_write::{atomic, schema, Base, BaseStorey, LengthUnit, Options, Role, Schema};
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -528,11 +528,7 @@ impl Editor {
             let pairs: Vec<(String, u64)> = self
                 .model
                 .par_iter()
-                .filter_map(|e| {
-                    let a = e.raw_args();
-                    // IfcRoot: the first argument is a 22-character string
-                    (a.len() > 25 && a[1] == b'\'' && a[24] == b'\'').then(|| (String::from_utf8_lossy(&a[2..24]).into_owned(), e.id()))
-                })
+                .filter_map(|e| raw::guid_of(e.raw_args()).map(|g| (String::from_utf8_lossy(g).into_owned(), e.id())))
                 .collect();
             self.guids = Some(Arc::new(pairs.into_iter().collect()));
         }
@@ -546,14 +542,7 @@ impl Editor {
         let index = self.guid_index();
         // original entities that were replaced or deleted: their GlobalIds are checked below
         let dead: HashSet<u64> = self.deleted.iter().chain(self.over.keys()).copied().collect();
-        let live: HashSet<String> = self
-            .over
-            .values()
-            .filter_map(|s| {
-                let a = s.args.as_bytes();
-                (a.len() > 25 && a[1] == b'\'' && a[24] == b'\'').then(|| String::from_utf8_lossy(&a[2..24]).into_owned())
-            })
-            .collect();
+        let live: HashSet<String> = self.over.values().filter_map(|s| raw::guid_of(s.args.as_bytes()).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
         Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
     }
 
@@ -578,8 +567,7 @@ impl Editor {
         let index = self.guid_index();
         let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.over.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
         for (&id, s) in &self.over {
-            let a = s.args.as_bytes();
-            if a.len() > 25 && a[1] == b'\'' && a[24] == b'\'' && target_ty(&s.ty) {
+            if raw::guid_of(s.args.as_bytes()).is_some() && target_ty(&s.ty) {
                 targets.insert(id);
             }
         }
@@ -690,17 +678,11 @@ impl Editor {
                     s.name("material", &n, m);
                 }
             }
-            for t in self.type_names() {
-                if !(t.ends_with("TYPE") || t.ends_with("STYLE")) || t.starts_with("IFCREL") {
-                    continue;
-                }
-                for id in self.ids_of(&t) {
-                    // type objects are rooted: GlobalId first, Name third
-                    let Some((_, raw)) = self.raw(id) else { continue };
-                    if raw.len() > 25 && raw[1] == b'\'' && raw[24] == b'\'' {
-                        if let Some(n) = self.str_arg(id, 2) {
-                            s.name("type", &n, id);
-                        }
+            for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
+                // type objects are rooted: GlobalId first, Name third
+                for id in self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)) {
+                    if let Some(n) = self.str_arg(id, 2) {
+                        s.name("type", &n, id);
                     }
                 }
             }

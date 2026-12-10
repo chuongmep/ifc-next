@@ -214,8 +214,9 @@ fn listed(list: &[&str], ty: &str) -> bool {
     })
 }
 
-/// Whether `ty` (upper case) is an `IfcTypeObject` when it is rooted.
-fn is_type_name(ty: &str) -> bool {
+/// Whether the upper-case entity name `ty` is that of an `IfcTypeObject`
+/// (`IFCWALLTYPE`, `IFCDOORSTYLE`, ...) when the entity is rooted.
+pub fn is_type_name(ty: &str) -> bool {
     (ty.ends_with("TYPE") || ty.ends_with("STYLE") || ty == "IFCTYPEOBJECT") && !ty.starts_with("IFCREL")
 }
 
