@@ -151,11 +151,21 @@ pub struct Kernel<'m> {
     pub angle_unit: f64,
     /// Geometric tolerance in model units.
     pub eps: f64,
-    placements: FxMap<u64, Tf>,
+    placements: Placements,
     styles: FxMap<u64, Rgba>,
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
+}
+
+/// World transforms of all object placements, read once by [`Kernel::new`].
+#[derive(Default)]
+struct Placements {
+    tf: FxMap<u64, Tf>,
+    /// Placements that fell back to identity (unsupported, like
+    /// IfcGridPlacement, or broken), or that sit on one that did; reported
+    /// as a warning of the products placed by them.
+    issues: FxMap<u64, String>,
 }
 
 /// A mapped representation (IfcRepresentationMap), tessellated once and
@@ -235,7 +245,7 @@ impl<'m> Kernel<'m> {
             length_unit: 1.0,
             angle_unit: 1.0,
             eps: tol::EPS_M,
-            placements: FxMap::default(),
+            placements: Placements::default(),
             styles: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
@@ -381,32 +391,49 @@ impl<'m> Kernel<'m> {
         Ok(Tf { x: x * s, y: y * s2, z: z * s3, t: o })
     }
 
-    fn object_placement(&self, id: u64, depth: usize, memo: &mut FxMap<u64, Tf>) -> Tf {
-        if let Some(t) = memo.get(&id) {
+    fn object_placement(&self, id: u64, depth: usize, memo: &mut Placements) -> Tf {
+        if let Some(t) = memo.tf.get(&id) {
             return *t;
         }
-        let tf = self.object_placement_uncached(id, depth, memo).unwrap_or(Tf::IDENTITY);
-        memo.insert(id, tf);
+        let tf = match self.object_placement_uncached(id, depth, memo) {
+            Ok(tf) => tf,
+            Err(e) => {
+                memo.issues.insert(id, format!("placement #{id}: {e}; identity used"));
+                Tf::IDENTITY
+            }
+        };
+        memo.tf.insert(id, tf);
         tf
     }
 
     /// World transform of object placement `id`: its parent's (`PlacementRelTo`) times its own.
-    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut FxMap<u64, Tf>) -> Result<Tf> {
+    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut Placements) -> Result<Tf> {
         let (ty, a) = self.ent(id)?;
         let local = match ty {
             "IFCLOCALPLACEMENT" => 1, // RelativePlacement
             "IFCLINEARPLACEMENT" => 2, // IFC4X3: the derived CartesianPosition is stored explicitly
-            _ => return Ok(Tf::IDENTITY),
+            _ => bail!("{ty} is not supported"),
         };
         let parent = match a.ro(0) {
-            Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
-            _ => Tf::IDENTITY,
+            Some(p) if depth < 64 => {
+                let tf = self.object_placement(p, depth + 1, memo);
+                // a placement on a broken parent is misplaced as well
+                if let Some(issue) = memo.issues.get(&p).cloned() {
+                    memo.issues.insert(id, issue);
+                }
+                tf
+            }
+            Some(p) => {
+                memo.issues.insert(id, format!("placement #{id}: chain too deep, parent #{p} ignored"));
+                Tf::IDENTITY
+            }
+            None => Tf::IDENTITY,
         };
         Ok(parent.mul(&self.placement(a.at(local))?))
     }
 
     fn read_placements(&mut self) {
-        let mut memo = FxMap::default();
+        let mut memo = Placements::default();
         for ty in ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"] {
             for e in self.model.by_type(ty) {
                 self.object_placement(e.id(), 0, &mut memo);
@@ -417,7 +444,12 @@ impl<'m> Kernel<'m> {
 
     /// World transform of an `IfcObjectPlacement`.
     pub fn object_transform(&self, id: u64) -> Tf {
-        self.placements.get(&id).copied().unwrap_or(Tf::IDENTITY)
+        self.placements.tf.get(&id).copied().unwrap_or(Tf::IDENTITY)
+    }
+
+    /// Why object placement `id` (or one it is relative to) fell back to identity.
+    fn placement_issue(&self, id: Option<u64>) -> Option<&String> {
+        self.placements.issues.get(&id?)
     }
 
     // ------------------------------------------------------------ styles
@@ -636,7 +668,7 @@ impl<'m> Kernel<'m> {
         };
         let a = e.args()?;
         let placement = a.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
-        let mut warnings = vec![];
+        let mut warnings: Vec<String> = self.placement_issue(a.ro(5)).cloned().into_iter().collect();
         let mut parts: Vec<WorkPart> = self.body_parts(&a, &mut warnings)?.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
         if parts.is_empty() {
             return Ok(None);
@@ -676,7 +708,10 @@ impl<'m> Kernel<'m> {
     /// world coordinates to the host's object coordinates.
     fn subtract_opening(&self, op: u64, inv: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) -> Result<()> {
         let oa = self.ent(op)?.1;
-        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        if let Some(issue) = self.placement_issue(oa.ro(5)) {
+            warnings.push(format!("opening #{op}: {issue}"));
+        }
+        let rel =inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
         for p in self.body_parts(&oa, warnings)? {
             let mut cutter = p.mesh.transformed(&rel);
             cutter.weld(weld_eps);
