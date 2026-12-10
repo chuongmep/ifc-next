@@ -19,6 +19,8 @@
 use crate::args::{self, num, string};
 use crate::*;
 use serde_json::{json, Map, Value as Json};
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
 
 /// Operations understood by [`Session::call`].
 pub const OPS: &[&str] = &[
