@@ -18,6 +18,10 @@
 //! contiguous in each batch, so a picked triangle maps back to its product
 //! and a product can be recoloured or hidden in place.
 
+mod alloc;
+mod stream;
+pub use stream::MeshStream;
+
 use ifcnext::export::{center as center_of, color_of, ExportOptions};
 use ifcnext::geom::{Kernel, Settings};
 use ifcnext::math::V3;
@@ -166,13 +170,36 @@ pub fn properties(m: &Model, psets: &FxMap<u64, Vec<u64>>, id: u64) -> String {
 
 /// An open model and what the browser asks of it.
 pub struct Doc {
-    obj: ModelObj,
+    // `stream` borrows the model in `obj`: it is declared (so dropped) first,
+    // and `obj` is boxed so the model never moves while the stream exists
+    stream: Option<MeshStream<'static>>,
+    obj: Box<ModelObj>,
     psets: Option<FxMap<u64, Vec<u64>>>,
 }
 
 impl Doc {
     pub fn new(model: Model) -> Doc {
-        Doc { obj: ModelObj { path: String::new(), model }, psets: None }
+        Doc { stream: None, obj: Box::new(ModelObj { path: String::new(), model }), psets: None }
+    }
+    /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
+    pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
+        self.stream = None;
+        // SAFETY: the model is boxed, never replaced or mutated while the Doc
+        // lives, and `stream` is dropped before `obj` (field order) and here
+        // before any new stream: the reference never outlives the model
+        let model: &'static Model = unsafe { &*(&self.obj.model as *const Model) };
+        let (s, info) = MeshStream::begin(model, opts)?;
+        self.stream = Some(s);
+        Ok(info)
+    }
+    /// The next chunk of the running stream: `None` when it is finished (the stream is then dropped).
+    pub fn stream_next(&mut self, max_triangles: usize) -> Result<Option<Vec<u8>>, OpError> {
+        let s = self.stream.as_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "no geometry stream: call stream_begin first"))?;
+        let chunk = s.next(max_triangles);
+        if chunk.is_none() {
+            self.stream = None;
+        }
+        Ok(chunk)
     }
     pub fn model(&self) -> &Model {
         &self.obj.model
@@ -191,74 +218,6 @@ impl Doc {
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-mod grow {
-    //! The default allocator (dlmalloc) asks the host for memory a few pages at
-    //! a time, and each `memory.grow` gets slower as the memory gets bigger:
-    //! on a 1 GB model that made meshing ~15x slower than native. This wrapper
-    //! grows dlmalloc's pool geometrically instead: when live memory passes the
-    //! reserve, it allocates and frees one large block, which stays in the pool
-    //! (wasm memory never shrinks) and serves the next allocations.
-    use std::alloc::{GlobalAlloc, Layout, System};
-    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-
-    /// First reserve, then each new reserve is live memory times 5/4.
-    const MIN_RESERVE: usize = 64 << 20;
-    /// No reserve past this: near wasm32's 4 GB a spare block could be what
-    /// makes a later allocation fail.
-    const MAX_RESERVE: usize = 3 << 30;
-
-    struct Grow;
-    static LIVE: AtomicUsize = AtomicUsize::new(0);
-    static RESERVE: AtomicUsize = AtomicUsize::new(0);
-
-    impl Grow {
-        fn about_to_hold(&self, live: usize) {
-            if live <= RESERVE.load(Relaxed) {
-                return;
-            }
-            let want = (live + live / 4).clamp(MIN_RESERVE, MAX_RESERVE);
-            if want <= live {
-                return;
-            }
-            RESERVE.store(want, Relaxed);
-            // best effort: if the block does not fit, allocations grow page by page as before
-            if let Ok(l) = Layout::from_size_align(want - live, 16) {
-                let p = unsafe { System.alloc(l) };
-                if !p.is_null() {
-                    unsafe { System.dealloc(p, l) };
-                }
-            }
-        }
-    }
-
-    unsafe impl GlobalAlloc for Grow {
-        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            self.about_to_hold(LIVE.fetch_add(l.size(), Relaxed) + l.size());
-            System.alloc(l)
-        }
-        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-            self.about_to_hold(LIVE.fetch_add(l.size(), Relaxed) + l.size());
-            System.alloc_zeroed(l)
-        }
-        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            LIVE.fetch_sub(l.size(), Relaxed);
-            System.dealloc(p, l)
-        }
-        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-            if new > l.size() {
-                self.about_to_hold(LIVE.fetch_add(new - l.size(), Relaxed) + new - l.size());
-            } else {
-                LIVE.fetch_sub(l.size() - new, Relaxed);
-            }
-            System.realloc(p, l, new)
-        }
-    }
-
-    #[global_allocator]
-    static GLOBAL: Grow = Grow;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -301,6 +260,22 @@ mod exports {
         }
     }
 
+    /// Set up the main thread of the threaded build (`wasm32-wasip1-threads`):
+    /// its thread pointer and the constructors, which wasi-libc's reactor
+    /// entry would do. Call once, on the main instance only, before anything
+    /// else; worker threads start through `wasi_thread_start` instead.
+    #[cfg(target_os = "wasi")]
+    #[no_mangle]
+    pub extern "C" fn ifc_init() {
+        extern "C" {
+            fn __wasi_init_tp();
+            fn __wasm_call_ctors();
+        }
+        unsafe {
+            __wasi_init_tp();
+            __wasm_call_ctors();
+        }
+    }
     /// Memory for `len` bytes the host writes into, handed back by the next call.
     #[no_mangle]
     pub extern "C" fn ifc_alloc(len: usize) -> *mut u8 {
@@ -349,6 +324,29 @@ mod exports {
         let req = take(ptr, len);
         let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
         with_doc(h, |d| meshes(d.model(), &opts))
+    }
+    /// Start a geometry stream with the options JSON in `ptr[..len]`: `{"products","offset"}`, or 0.
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_stream_begin(h: u32, ptr: *mut u8, len: usize) -> u32 {
+        let req = take(ptr, len);
+        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
+        with_doc(h, |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
+    }
+    /// The next chunk buffer (see `stream`), empty when the stream is finished.
+    #[no_mangle]
+    pub extern "C" fn ifc_stream_next(h: u32, max_triangles: u32) -> u32 {
+        with_doc(h, |d| d.stream_next(max_triangles as usize).map(Option::unwrap_or_default))
+    }
+    /// Stack of each worker thread (the boolean code recurses).
+    const THREAD_STACK: usize = 4 << 20;
+    /// Size rayon's pool (threaded builds; a no-op otherwise). The number of threads, or 0.
+    #[no_mangle]
+    pub extern "C" fn ifc_threads(n: u32) -> u32 {
+        let n = n.max(1) as usize;
+        match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(THREAD_STACK).build_global() {
+            Ok(()) => n as u32,
+            Err(_) => rayon::current_num_threads() as u32,
+        }
     }
     /// `{"entity","properties"}` JSON of one product (`id` is a STEP id).
     #[no_mangle]

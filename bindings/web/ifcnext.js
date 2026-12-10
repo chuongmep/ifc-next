@@ -9,8 +9,18 @@
 //   model.count({ types: ["IfcWall"] });
 //   model.close();
 //
-// Build ifcnext.wasm with ./build.ps1 or ./build.sh. Works in browsers, Deno,
-// Bun and Node 18+ (pass the bytes: load(fs.readFileSync("ifcnext.wasm"))).
+// Big models: stream the geometry in chunks instead of one buffer, and use
+// every core with the threaded module (in a browser: inside a Worker of a
+// cross-origin isolated page, see ifcnext-worker.js):
+//
+//   const ifc = await load(undefined, { threads: navigator.hardwareConcurrency });
+//   const model = await ifc.openBlob(file);         // read straight into the module
+//   model.streamBegin();
+//   for (let c; (c = model.streamNext(1_000_000)); ) draw(decodeChunk(c));
+//
+// Build ifcnext.wasm and ifcnext-mt.wasm with ./build.ps1 or ./build.sh. Works
+// in browsers, Deno, Bun and Node 18+ (pass the bytes: load(fs.readFileSync("ifcnext.wasm"))).
+import { startThreads, threadImports } from "./wasi.js";
 
 const utf8 = new TextDecoder();
 const encode = (s) => new TextEncoder().encode(s);
@@ -23,28 +33,64 @@ export class IfcError extends Error {
   }
 }
 
-/** Load the module. `source`: URL, Response, ArrayBuffer/Uint8Array, or WebAssembly.Module. */
-export async function load(source = new URL("./ifcnext.wasm", import.meta.url)) {
-  let instance;
-  if (source instanceof WebAssembly.Module) {
-    instance = await WebAssembly.instantiate(source, {});
-  } else if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) {
-    ({ instance } = await WebAssembly.instantiate(source, {}));
-  } else {
-    const res = source instanceof Response ? source : await fetch(source);
-    if (!res.ok) throw new Error(`cannot load ifcnext.wasm: HTTP ${res.status} ${res.url}`);
-    if (WebAssembly.instantiateStreaming && res.headers.get("content-type")?.startsWith("application/wasm")) {
-      ({ instance } = await WebAssembly.instantiateStreaming(res, {}));
-    } else {
-      ({ instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {}));
+/** Whether this environment can run the threaded module. */
+export function canUseThreads() {
+  return typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated !== false;
+}
+
+/** Bytes per WebAssembly page; wasm32 memory tops out at 65536 pages (4 GB). */
+const PAGE = 65536, MAX_PAGES = 65536;
+
+async function compile(source) {
+  if (source instanceof WebAssembly.Module) return source;
+  if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) return WebAssembly.compile(source);
+  const res = source instanceof Response ? source : await fetch(source);
+  if (!res.ok) throw new Error(`cannot load ${res.url}: HTTP ${res.status}`);
+  if (WebAssembly.compileStreaming && res.headers.get("content-type")?.startsWith("application/wasm")) return WebAssembly.compileStreaming(res);
+  return WebAssembly.compile(await res.arrayBuffer());
+}
+
+/**
+ * Load the module. `source`: URL, Response, ArrayBuffer/Uint8Array, or
+ * WebAssembly.Module (default: ./ifcnext.wasm, or ./ifcnext-mt.wasm with
+ * threads). `threads`: worker threads for the threaded module (default 1:
+ * the plain one); ignored where shared memory is unavailable.
+ */
+export async function load(source, { threads = 1 } = {}) {
+  const mt = threads > 1 && canUseThreads();
+  source ??= new URL(mt ? "./ifcnext-mt.wasm" : "./ifcnext.wasm", import.meta.url);
+  const module = await compile(source);
+  const threaded = WebAssembly.Module.imports(module).some((i) => i.module === "wasi");
+  if (!threaded) return new Ifcnext((await WebAssembly.instantiate(module, {})).exports);
+  // the threaded module imports a shared memory: the smallest size it accepts is not
+  // exposed, so start small and grow the guess until it links
+  const n = Math.max(1, threads | 0);
+  for (let pages = 64; ; pages *= 2) {
+    const memory = new WebAssembly.Memory({ initial: pages, maximum: MAX_PAGES, shared: true });
+    // the main instance comes first: its start function lays out the shared
+    // memory (data and the main thread's storage) before any worker attaches
+    let spawn = () => -6;
+    let instance;
+    try {
+      instance = await WebAssembly.instantiate(module, threadImports(memory, (arg) => spawn(arg)));
+    } catch (e) {
+      if (e instanceof WebAssembly.LinkError && pages < 4096) continue;
+      throw e;
     }
+    // sets up the main thread; thread workers start through wasi_thread_start
+    instance.exports.ifc_init();
+    spawn = await startThreads(module, memory, n);
+    const lib = new Ifcnext({ ...instance.exports, memory });
+    lib.threads = lib.x.ifc_threads(n);
+    return lib;
   }
-  return new Ifcnext(instance.exports);
 }
 
 export class Ifcnext {
   constructor(exports) {
     this.x = exports;
+    /** Threads working on a call (1 with the plain module). */
+    this.threads = 1;
   }
   /** Copy bytes into module memory; the call that receives them frees them. */
   _put(bytes) {
@@ -69,7 +115,49 @@ export class Ifcnext {
   /** Open an .ifc from its bytes (ArrayBuffer or Uint8Array). */
   open(bytes) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    const h = this.x.ifc_open(...this._put(b));
+    return this._open(...this._put(b));
+  }
+  /**
+   * Open an .ifc Blob/File (or a ReadableStream of bytes with `size`), read in
+   * pieces straight into module memory: no second copy of the file in
+   * JavaScript. A gzip file (.ifc.gz) is decompressed on the way.
+   */
+  async openBlob(blob) {
+    const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+    if (head[0] === 0x1f && head[1] === 0x8b) {
+      // the size is only known at the end: gather, then copy once
+      const parts = [];
+      let size = 0;
+      const reader = blob.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+      for (let r; !(r = await reader.read()).done; ) {
+        parts.push(r.value);
+        size += r.value.length;
+      }
+      const ptr = this.x.ifc_alloc(size) >>> 0;
+      let at = 0;
+      for (const p of parts) {
+        new Uint8Array(this.x.memory.buffer, ptr + at, p.length).set(p);
+        at += p.length;
+      }
+      return this._open(ptr, size);
+    }
+    const ptr = this.x.ifc_alloc(blob.size) >>> 0;
+    let at = 0;
+    try {
+      const reader = blob.stream().getReader();
+      for (let r; !(r = await reader.read()).done; ) {
+        new Uint8Array(this.x.memory.buffer, ptr + at, r.value.length).set(r.value);
+        at += r.value.length;
+      }
+      if (at !== blob.size) throw new Error(`read ${at} of ${blob.size} bytes`);
+    } catch (e) {
+      this.x.ifc_free(ptr, blob.size);
+      throw e;
+    }
+    return this._open(ptr, blob.size);
+  }
+  _open(ptr, len) {
+    const h = this.x.ifc_open(ptr, len);
     this._check(h !== 0);
     return new IfcModel(this, h);
   }
@@ -119,9 +207,77 @@ export class IfcModel {
     }));
     return { offset: head.offset, products: head.products, errors: head.errors, batches };
   }
+  /**
+   * Start streaming the geometry in chunks. `opts`: `{types?, exclude?,
+   * center?: true, instancing?: 4, quantize?: true}`. Returns `{products, offset}`.
+   */
+  streamBegin(opts = {}) {
+    const lib = this.lib;
+    return this._json(lib.x.ifc_stream_begin(this.h, ...lib._put(encode(JSON.stringify(opts)))));
+  }
+  /** The next chunk (raw bytes, see decodeChunk) of about `maxTriangles` new triangles, or null at the end. */
+  streamNext(maxTriangles = 1_000_000) {
+    const buf = this.lib._check(this.lib.x.ifc_stream_next(this.h, maxTriangles));
+    return buf.length ? buf : null;
+  }
   /** Free the model (its file bytes and caches). */
   close() {
     if (this.h) this.lib.x.ifc_close(this.h);
     this.h = 0;
   }
+}
+
+/** u32 (low, high) pairs as numbers. */
+function pairs(buf, at, n) {
+  const u = new Uint32Array(buf, at, n * 2), out = new Float64Array(n);
+  for (let i = 0; i < n; i++) out[i] = u[2 * i] + u[2 * i + 1] * 4294967296;
+  return out;
+}
+
+/**
+ * Views over a chunk from `IfcModel.streamNext` (no copy but the ids).
+ * Positions are `Float32Array`, or `Int16Array` (normalised) when `quant` is
+ * set: `center + q / 32767 * half`. Products are a table of `count` rows:
+ * `ids[i]` (STEP id), `typeNames[type[i]]`, `ranges` (`u32 x8` per row:
+ * `v0, vn, t0, tn` in batch 0 then 1) and `instances` (`u32 x2` per row: first
+ * instance, count). Shared geometries are new in this chunk; each instance
+ * draws one: `keys[i]`, `products[i]` (a product row), `colors` (RGBA x4 per
+ * instance) and `matrices` (column-major 4x4 per instance).
+ */
+export function decodeChunk(raw) {
+  const buf = raw.buffer, base = raw.byteOffset;
+  const n = new DataView(buf, base, 4).getUint32(0, true);
+  const head = JSON.parse(utf8.decode(raw.subarray(4, 4 + n)));
+  const data = base + ((4 + n + 3) & ~3);
+  const positions = (g) => g.quant
+    ? new Int16Array(buf, data + g.position, g.vertices * 3)
+    : new Float32Array(buf, data + g.position, g.vertices * 3);
+  const it = head.instances, p = head.products;
+  return {
+    products: {
+      count: p.count, typeNames: p.types,
+      ids: pairs(buf, data + p.ids, p.count),
+      type: new Uint32Array(buf, data + p.type, p.count),
+      ranges: new Uint32Array(buf, data + p.ranges, p.count * 8),
+      instances: new Uint32Array(buf, data + p.instances, p.count * 2),
+    },
+    errors: head.errors,
+    progress: head.progress,
+    batches: head.batches.map((b) => ({
+      positions: positions(b), quant: b.quant,
+      colors: new Uint8Array(buf, data + b.color, b.vertices * 4),
+      indices: new Uint32Array(buf, data + b.index, b.triangles * 3),
+    })),
+    geometries: head.geometries.map((g) => ({
+      key: g.key, positions: positions(g), quant: g.quant,
+      indices: new Uint32Array(buf, data + g.index, g.triangles * 3),
+    })),
+    instances: {
+      count: it.count,
+      keys: pairs(buf, data + it.keys, it.count),
+      products: new Uint32Array(buf, data + it.products, it.count),
+      colors: new Uint8Array(buf, data + it.colors, it.count * 4),
+      matrices: new Float32Array(buf, data + it.matrices, it.count * 16),
+    },
+  };
 }

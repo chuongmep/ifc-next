@@ -1,13 +1,18 @@
-# Build ifcnext.wasm next to ifcnext.js (needs Rust: rustup target add wasm32-unknown-unknown)
+# Build ifcnext.wasm (one thread) and ifcnext-mt.wasm (threads) next to ifcnext.js.
+# Needs Rust with the wasm32-unknown-unknown and wasm32-wasip1-threads targets.
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
     # through cmd: Windows PowerShell 5.1 turns redirected native stderr into errors under Stop
-    cmd /c "rustup target add wasm32-unknown-unknown >nul 2>&1"
-    cargo build -p ifcnext-wasm --target wasm32-unknown-unknown --release
-    if ($LASTEXITCODE) { throw "cargo build failed" }
-    Copy-Item target\wasm32-unknown-unknown\release\ifcnext_wasm.wasm bindings\web\ifcnext.wasm
-    # optional: smaller and faster with binaryen's wasm-opt
-    if (Get-Command wasm-opt -ErrorAction SilentlyContinue) { wasm-opt -O3 bindings\web\ifcnext.wasm -o bindings\web\ifcnext.wasm }
-    Get-Item bindings\web\ifcnext.wasm | Select-Object Name, Length
+    cmd /c "rustup target add wasm32-unknown-unknown wasm32-wasip1-threads >nul 2>&1"
+    foreach ($b in @(@('wasm32-unknown-unknown', 'ifcnext.wasm'), @('wasm32-wasip1-threads', 'ifcnext-mt.wasm'))) {
+        cargo build -p ifcnext-wasm --target $b[0] --release
+        if ($LASTEXITCODE) { throw "cargo build failed ($($b[0]))" }
+        Copy-Item "target\$($b[0])\release\ifcnext_wasm.wasm" "bindings\web\$($b[1])"
+        # optional: smaller and faster with binaryen's wasm-opt
+        if (Get-Command wasm-opt -ErrorAction SilentlyContinue) {
+            wasm-opt -O3 --enable-threads --enable-bulk-memory "bindings\web\$($b[1])" -o "bindings\web\$($b[1])"
+        }
+        Get-Item "bindings\web\$($b[1])" | Select-Object Name, Length
+    }
 } finally { Pop-Location }
