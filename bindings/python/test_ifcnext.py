@@ -263,6 +263,63 @@ class Writing(unittest.TestCase):
         with ifcnext.open(self.path("e.ifc")) as m:
             self.assertGreater(m.info()["entities"], 0)
 
+    def test_none_removes_property_quantity_attribute(self):
+        p = self.path("nulls.ifc")
+        r = ifcnext.create(p, [{"op": "storey", "name": "L1"}, {"op": "slab", "name": "S1", "rect": [0, 0, 5, 4], "thickness": 0.2}])
+        slab = r["results"][1]["id"]
+        with ifcnext.Editor(p) as e:
+            e.set_property(slab, "Custom", "Code", "A")
+            e.set_property(slab, "Custom", "Keep", "B")
+            e.set_quantity(slab, "Qto_Custom", "Things", 7, kind="count")
+            e.set_attribute(slab, "Description", "d")
+            e.save(overwrite=True)
+        with ifcnext.open(p) as m:
+            self.assertEqual(next(m.elements(types=["IfcSlab"], select=["Custom.Code"]))["Custom.Code"], "A")
+        with ifcnext.Editor(p) as e:
+            e.set_property(slab, "Custom", "Code", None)  # None removes the property
+            e.set_quantity(slab, "Qto_Custom", "Things", None)
+            e.set_attribute(slab, "Description", None)  # None clears it
+            self.assertIsNone(e.get_entity(slab)["args"][3])
+            e.save(overwrite=True)
+        with ifcnext.open(p) as m:
+            self.assertEqual(m.count(types=["IfcSlab"], where=["Custom.Code?"]), 0)
+            self.assertEqual(m.count(types=["IfcSlab"], where=["Custom.Keep?"]), 1)
+            self.assertEqual(m.count(types=["IfcSlab"], where=["Qto_Custom.Things?"]), 0)
+
+    def test_exception_in_with_block_publishes_no_file(self):
+        p = self.path("partial.ifc")
+        with self.assertRaises(RuntimeError):
+            with ifcnext.Writer(p) as w:
+                w.storey("L1")
+                raise RuntimeError("caller failed mid-export")
+        self.assertFalse(os.path.exists(p))
+        self.assertIsNone(w._h)  # released
+
+    def test_garbage_collected_writer_publishes_no_file(self):
+        p = self.path("gc.ifc")
+
+        def build():
+            w = ifcnext.Writer(p)
+            w.storey("L1")
+            raise RuntimeError("caller failed mid-export")
+
+        with self.assertRaises(RuntimeError):
+            build()
+        gc.collect()
+        self.assertFalse(os.path.exists(p))
+
+    def test_abort(self):
+        p = self.path("aborted.ifc")
+        w = ifcnext.Writer(p)
+        w.storey("L1")
+        w.abort()
+        with self.assertRaises(ifcnext.Error) as cm:
+            w.storey("L2")
+        self.assertEqual(cm.exception.code, "closed")
+        w.close()  # no-op
+        self.assertFalse(os.path.exists(p))
+
+
 class WriterCloseErrors(unittest.TestCase):
     """close() (and leaving a with block) raises when the file cannot be finished."""
 

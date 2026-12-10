@@ -277,6 +277,51 @@ public class WriterTests
         using var m = Model.Open(file);
         Assert.True(m.Info().GetProperty("entities").GetInt64() > 0);
     }
+
+    [Fact]
+    public void AbortLeavesNoFile()
+    {
+        var file = Tmp("aborted.ifc");
+        if (File.Exists(file)) File.Delete(file);
+        var w = Writer.Create(file);
+        w.Storey("L1");
+        w.Abort();
+        Assert.Equal("closed", Assert.Throws<IfcException>(() => w.Storey("L2")).Code);
+        w.Dispose(); // no finish after Abort
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void GarbageCollectedWriterIsNotFinished()
+    {
+        var file = Tmp("gc.ifc");
+        if (File.Exists(file)) File.Delete(file);
+        Leak(file);
+        for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        Assert.False(File.Exists(file));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void Leak(string file) => Writer.Create(file).Storey("L1");
+
+    // Regression: the handle was finalized (ifcnext_close) while ifcnext_call still ran on it
+    // once the Model became unreachable mid-call -> AccessViolationException in Release builds.
+    [Fact]
+    public void UnreachableModelSurvivesGcDuringCall()
+    {
+        var file = Tmp("race.ifc");
+        if (!File.Exists(file))
+            using (var w = Writer.Create(file)) { w.Storey("L1"); for (int i = 0; i < 2000; i++) w.Wall([i, 0], [i, 1], 0.2, 3); }
+        long expected = CountOnce(file);
+        var stop = false;
+        var t = new System.Threading.Thread(() => { while (!System.Threading.Volatile.Read(ref stop)) { GC.Collect(); GC.WaitForPendingFinalizers(); } }) { IsBackground = true };
+        t.Start();
+        try { for (int i = 0; i < 100; i++) Assert.Equal(expected, CountOnce(file)); }
+        finally { System.Threading.Volatile.Write(ref stop, true); t.Join(); }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static long CountOnce(string file) => Model.Open(file).Count(null, new[] { "name!=zzz" });
 }
 
 /// The typed API: replies with properties, options classes (what IntelliSense shows).

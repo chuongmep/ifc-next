@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <map>
 #include <memory>
 #include <optional>
@@ -81,14 +82,74 @@ struct Buf {
     std::vector<uint8_t> vec() const { return b.len ? std::vector<uint8_t>(b.ptr, b.ptr + b.len) : std::vector<uint8_t>(); }
 };
 
-// Value of a top-level-ish JSON string field, enough for {"error":{"code":..,"message":..}}.
+// Appends code point `cp` as UTF-8.
+inline void utf8(std::string& out, uint32_t cp) {
+    if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += static_cast<char>(0xC0 | (cp >> 6));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (cp >> 18));
+        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+// 4 hex digits at js[i..i+4), or -1.
+inline long hex4(const std::string& js, size_t i) {
+    if (i + 4 > js.size()) return -1;
+    long v = 0;
+    for (size_t k = i; k < i + 4; k++) {
+        char c = js[k];
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return -1;
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+// Value of a top-level-ish JSON string field, enough for {"error":{"code":..,"message":..}};
+// JSON string escapes are decoded (backslash-n, backslash-quote, backslash-u with 4 hex digits
+// and surrogate pairs, ...).
 inline std::string field(const std::string& js, const std::string& key) {
     auto k = js.find("\"" + key + "\":\"");
     if (k == std::string::npos) return {};
     std::string out;
     for (size_t i = k + key.size() + 4; i < js.size() && js[i] != '"'; i++) {
-        if (js[i] == '\\' && i + 1 < js.size()) i++;
-        out += js[i];
+        if (js[i] != '\\' || i + 1 >= js.size()) {
+            out += js[i];
+            continue;
+        }
+        char e = js[++i];
+        switch (e) {
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'u': {
+                long cp = hex4(js, i + 1);
+                if (cp < 0) { out += 'u'; break; }
+                i += 4;
+                if (cp >= 0xD800 && cp < 0xDC00 && i + 2 < js.size() && js[i + 1] == '\\' && js[i + 2] == 'u') {
+                    long lo = hex4(js, i + 3);
+                    if (lo >= 0xDC00 && lo < 0xE000) {
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        i += 6;
+                    }
+                }
+                if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;  // lone surrogate
+                utf8(out, static_cast<uint32_t>(cp));
+                break;
+            }
+            default: out += e;  // \" \\ \/
+        }
     }
     return out;
 }
@@ -1328,6 +1389,8 @@ public:
 
     /// Runs one operation (a JSON request); returns the JSON reply plus the binary side buffer.
     Result call_raw(const std::string& request, const uint8_t* in = nullptr, size_t in_len = 0) const {
+        // a NULL handle would run the request as a stateless operation
+        if (!h_) throw Error("closed", "handle is closed");
         detail::Buf j, b;
         int32_t st = ifcnext_call(h_.get(), request.c_str(), in, in_len, &j.b, &b.b);
         detail::check(st, j.str());
@@ -1338,6 +1401,7 @@ public:
 
     /// Runs a streaming operation; the request is validated now (errors throw here).
     Stream stream(const std::string& request, const uint8_t* in = nullptr, size_t in_len = 0) const {
+        if (!h_) throw Error("closed", "handle is closed");
         struct ifcnext_stream* s = nullptr;
         detail::Buf j;
         int32_t st = ifcnext_stream(h_.get(), request.c_str(), in, in_len, &s, &j.b);
@@ -1593,6 +1657,8 @@ private:
 };
 
 /// Creates an IFC file. Every method writes at once; finish() (or the destructor) completes the file.
+/// A destructor that runs while an exception unwinds the stack does not finish it: the writer is
+/// released and no file appears at the path (as after abort()).
 class Writer : public Building {
 public:
     /// Starts a new IFC file.
@@ -1608,14 +1674,26 @@ public:
     Writer(const std::string& path, const WriterOptions& options, const std::string& schema = "", const std::string& units = "")
         : Writer(path, request_fields(options, schema, units)) {}
     /// Moves the writer (the moved-from one no longer finishes the file).
-    Writer(Writer&& o) noexcept : Building(std::move(o)), finished_(o.finished_), summary_(std::move(o.summary_)) { o.finished_ = true; }
+    Writer(Writer&& o) noexcept
+        : Building(std::move(o)), finished_(o.finished_), released_(o.released_), uncaught_(o.uncaught_), summary_(std::move(o.summary_)) {
+        o.finished_ = true;
+    }
     Writer& operator=(Writer&&) = delete;
-    /// Finishes the file if finish() or close() was not called. A destructor cannot throw, so a
-    /// failure here is lost: call finish() or close() to see it.
+    /// Finishes the file if finish(), close() or abort() was not called, unless the destructor
+    /// runs during stack unwinding (an exception is leaving the writer's scope): then the writer
+    /// is only released and no (partial) file appears. A destructor cannot throw, so a failure to
+    /// finish here is lost: call finish() or close() to see it.
     ~Writer() {
-        if (!finished_) {
-            try { finish(); } catch (...) {}  // the native close below still completes the file
+        if (!finished_ && !released_ && std::uncaught_exceptions() <= uncaught_) {
+            try { finish(); } catch (...) {}  // the native close below releases the writer either way
         }
+    }
+
+    /// Releases the writer without finishing it: no file appears at the path (unless finish()
+    /// already succeeded). Later operations throw Error("closed").
+    void abort() {
+        released_ = true;
+        Handle::close();
     }
 
     /// Completes the file; returns the summary (counts and warnings). Later operations fail.
@@ -1656,6 +1734,8 @@ private:
     }
 
     bool finished_ = false;
+    bool released_ = false;
+    int uncaught_ = std::uncaught_exceptions();  // exceptions in flight when the writer was made
     WriteSummary summary_;
 };
 

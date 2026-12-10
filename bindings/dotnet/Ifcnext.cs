@@ -89,20 +89,40 @@ internal static unsafe class Native
     }
 
     [DllImport(Lib)] public static extern uint ifcnext_abi_version();
-    [DllImport(Lib)] public static extern int ifcnext_new(byte[] request, out IntPtr handle, out Bytes json);
-    [DllImport(Lib)] public static extern int ifcnext_call(IntPtr handle, byte[] request, byte* input, nuint inLen, out Bytes json, out Bytes bin);
-    [DllImport(Lib)] public static extern int ifcnext_stream(IntPtr handle, byte[] request, byte* input, nuint inLen, out IntPtr stream, out Bytes json);
-    [DllImport(Lib)] public static extern int ifcnext_next(IntPtr stream, out Bytes json, out Bytes bin);
+    // Handles and streams are SafeHandles: the marshaller keeps them alive (and their release
+    // deferred) for the whole native call, so a finalizer or a Dispose on another thread can
+    // never close the native object while ifcnext_call / ifcnext_next is still using it.
+    [DllImport(Lib)] public static extern int ifcnext_new(byte[] request, out NativeHandle handle, out Bytes json);
+    [DllImport(Lib)] public static extern int ifcnext_call(NativeHandle handle, byte[] request, byte* input, nuint inLen, out Bytes json, out Bytes bin);
+    /// Stateless operations (handle NULL).
+    [DllImport(Lib, EntryPoint = "ifcnext_call")] public static extern int ifcnext_call_stateless(IntPtr handle, byte[] request, byte* input, nuint inLen, out Bytes json, out Bytes bin);
+    [DllImport(Lib)] public static extern int ifcnext_stream(NativeHandle handle, byte[] request, byte* input, nuint inLen, out NativeStream stream, out Bytes json);
+    [DllImport(Lib)] public static extern int ifcnext_next(NativeStream stream, out Bytes json, out Bytes bin);
     [DllImport(Lib)] public static extern void ifcnext_stream_close(IntPtr stream);
     [DllImport(Lib)] public static extern void ifcnext_close(IntPtr handle);
     [DllImport(Lib)] public static extern void ifcnext_free(Bytes bytes);
 
-    /// Copy a returned buffer into managed memory and free it.
+    /// Copy a returned buffer into managed memory and free it (always freed, even when it is
+    /// too large for a managed array).
     public static byte[] Take(Bytes b)
     {
-        var a = b.Len == 0 ? Array.Empty<byte>() : new ReadOnlySpan<byte>(b.Ptr, checked((int)b.Len)).ToArray();
-        ifcnext_free(b);
-        return a;
+        try
+        {
+            if (b.Len == 0) return Array.Empty<byte>();
+            if (b.Len > (nuint)Array.MaxLength)
+                throw new IfcException("too_large", $"reply of {b.Len} bytes does not fit in a .NET array (max {Array.MaxLength})");
+            return new ReadOnlySpan<byte>(b.Ptr, (int)b.Len).ToArray();
+        }
+        finally { ifcnext_free(b); }
+    }
+
+    /// Take a JSON and a binary buffer; both are freed even when one of them throws.
+    public static (byte[] Json, byte[] Bin) TakeBoth(Bytes json, Bytes bin)
+    {
+        byte[] j;
+        try { j = Take(json); }
+        catch { ifcnext_free(bin); throw; }
+        return (j, Take(bin));
     }
 
     public static JsonElement Check(int status, byte[] json)
@@ -155,6 +175,22 @@ internal static unsafe class Native
     }
 }
 
+/// An ABI object (model, writer, editor); releasing it calls ifcnext_close (never finishes a writer).
+internal sealed class NativeHandle : SafeHandle
+{
+    public NativeHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+    public override bool IsInvalid => handle == IntPtr.Zero;
+    protected override bool ReleaseHandle() { Native.ifcnext_close(handle); return true; }
+}
+
+/// A native stream; releasing it calls ifcnext_stream_close (a stream keeps its object alive).
+internal sealed class NativeStream : SafeHandle
+{
+    public NativeStream() : base(IntPtr.Zero, ownsHandle: true) { }
+    public override bool IsInvalid => handle == IntPtr.Zero;
+    protected override bool ReleaseHandle() { Native.ifcnext_stream_close(handle); return true; }
+}
+
 /// <summary>A reply with its binary payload (meshes, GLB, ...), from <see cref="Handle.CallRaw"/>.</summary>
 /// <param name="Json">The JSON reply.</param>
 /// <param name="Bin">Binary data described by the reply; empty when there is none.</param>
@@ -164,7 +200,10 @@ public readonly record struct Result(JsonElement Json, byte[] Bin);
 /// for every operation, including ones without a typed method. Dispose to close it.</summary>
 public class Handle : IDisposable
 {
-    IntPtr _h;
+    // A SafeHandle: its own (critical) finalizer only closes the native object, and it cannot
+    // run while a native call that received it is in progress.
+    readonly NativeHandle _h;
+    bool _disposed;
 
     /// <summary>The reply of the open operation (kind, path, schema, operations).</summary>
     public JsonElement Description { get; }
@@ -174,11 +213,12 @@ public class Handle : IDisposable
     {
         Native.Init();
         int st = Native.ifcnext_new(Native.Request(op, args), out var h, out var j);
-        Description = Native.Check(st, Native.Take(j));
+        try { Description = Native.Check(st, Native.Take(j)); }
+        catch { h.Dispose(); throw; }
         _h = h;
     }
 
-    IntPtr Live => _h != IntPtr.Zero ? _h : throw new IfcException("closed", "handle is closed");
+    NativeHandle Live => !_h.IsClosed && !_h.IsInvalid ? _h : throw new IfcException("closed", "handle is closed");
 
     /// <summary>Runs an operation by name and returns the JSON reply with its binary payload.</summary>
     /// <param name="op">Operation name, e.g. "info"; see docs/ABI.md.</param>
@@ -189,8 +229,7 @@ public class Handle : IDisposable
         fixed (byte* p = input)
         {
             int st = Native.ifcnext_call(Live, Native.Request(op, args), p, (nuint)input.Length, out var j, out var b);
-            var json = Native.Take(j);
-            var bin = Native.Take(b);
+            var (json, bin) = Native.TakeBoth(j, b);
             return new Result(Native.Check(st, json), bin);
         }
     }
@@ -214,12 +253,13 @@ public class Handle : IDisposable
         return new StreamSequence(this, req, data, Open(req, data));
     }
 
-    internal unsafe IntPtr Open(byte[] req, byte[] data)
+    internal unsafe NativeStream Open(byte[] req, byte[] data)
     {
         fixed (byte* p = data)
         {
             int st = Native.ifcnext_stream(Live, req, p, (nuint)data.Length, out var s, out var j);
-            Native.Check(st, Native.Take(j));
+            try { Native.Check(st, Native.Take(j)); }
+            catch { s.Dispose(); throw; }
             return s;
         }
     }
@@ -231,9 +271,10 @@ public class Handle : IDisposable
     {
         readonly Handle _owner;
         readonly byte[] _req, _data;
-        IntPtr _first; // opened eagerly by Stream(); taken by the first enumeration
+        NativeStream? _first; // opened eagerly by Stream(); taken by the first enumeration
+                              // (never enumerated: its SafeHandle finalizer closes it)
 
-        public StreamSequence(Handle owner, byte[] req, byte[] data, IntPtr first)
+        public StreamSequence(Handle owner, byte[] req, byte[] data, NativeStream first)
         {
             _owner = owner; _req = req; _data = data; _first = first;
         }
@@ -243,28 +284,18 @@ public class Handle : IDisposable
 
         IEnumerator<JsonElement> Records()
         {
-            IntPtr s = System.Threading.Interlocked.Exchange(ref _first, IntPtr.Zero);
-            if (s == IntPtr.Zero) s = _owner.Open(_req, _data);
-            else GC.SuppressFinalize(this);
+            NativeStream s = System.Threading.Interlocked.Exchange(ref _first, null) ?? _owner.Open(_req, _data);
             try
             {
                 while (true)
                 {
                     int st = Native.ifcnext_next(s, out var j, out var b);
-                    var json = Native.Take(j);
-                    Native.Take(b);
+                    var (json, _) = Native.TakeBoth(j, b);
                     if (st == Native.END) yield break;
                     yield return Native.Check(st, json);
                 }
             }
-            finally { Native.ifcnext_stream_close(s); }
-        }
-
-        // Frees the eagerly opened stream of a sequence that was never enumerated.
-        ~StreamSequence()
-        {
-            var s = System.Threading.Interlocked.Exchange(ref _first, IntPtr.Zero);
-            if (s != IntPtr.Zero) Native.ifcnext_stream_close(s);
+            finally { s.Dispose(); }
         }
     }
 
@@ -274,15 +305,20 @@ public class Handle : IDisposable
     /// <summary>Closes the object (a writer completes its file; an editor discards unsaved edits).</summary>
     public void Dispose()
     {
-        if (_h != IntPtr.Zero)
+        if (!_disposed)
         {
-            try { BeforeClose(); }
-            finally { Native.ifcnext_close(_h); _h = IntPtr.Zero; }
+            _disposed = true;
+            try { if (!_h.IsClosed) BeforeClose(); }
+            finally { _h.Dispose(); }
         }
         GC.SuppressFinalize(this);
     }
-    /// <summary>Releases the native object if Dispose was not called.</summary>
-    ~Handle() { if (_h != IntPtr.Zero) Native.ifcnext_close(_h); }
+
+    /// <summary>Closes the native object without running <see cref="BeforeClose"/> (a writer is
+    /// not finished: its temporary file is removed and no file appears).</summary>
+    protected void CloseWithoutFinishing() { _disposed = true; _h.Dispose(); }
+    // No finalizer here: if Dispose is never called, the SafeHandle's own finalizer releases
+    // the native object (ifcnext_close only; a writer is never finished by the GC).
 }
 
 /// <summary>
@@ -491,7 +527,11 @@ public abstract class Building : Handle
 
 /// <summary>
 /// Creates an IFC file. Every method writes at once; <see cref="Finish"/> (or
-/// Dispose) completes the file. Lengths are in <c>units</c>; heights (base,
+/// Dispose) completes the file. Dispose cannot see whether an exception is leaving the
+/// <c>using</c> block, so it finishes the (possibly partial) file then too: to publish a file
+/// only on success, call <see cref="Finish"/> at the end and <see cref="Abort"/> on error
+/// (<c>try { ...; w.Finish(); } catch { w.Abort(); throw; }</c>). A writer that is never
+/// disposed is released by the garbage collector without being finished (no file appears). Lengths are in <c>units</c>; heights (base,
 /// elevation, sill, z of beam/box) are relative to the storey; building
 /// operations use the last storey unless <c>Storey</c> names another.
 /// Options are typed classes (<see cref="WallOptions"/>, <see cref="SlabOptions"/>, ...) or
@@ -545,6 +585,11 @@ public sealed class Writer : Building
     {
         if (Summary is null) Finish();
     }
+
+    /// <summary>Releases the writer without finishing it: no file appears at the path (its
+    /// temporary file is removed) unless <see cref="Finish"/> already succeeded. Later
+    /// operations fail with code "closed".</summary>
+    public void Abort() => CloseWithoutFinishing();
 }
 
 /// <summary>
@@ -642,9 +687,8 @@ public static class Ifc
     public static unsafe JsonElement Call(string op, object? args = null)
     {
         Native.Init();
-        int st = Native.ifcnext_call(IntPtr.Zero, Native.Request(op, args), null, 0, out var j, out var b);
-        var json = Native.Take(j);
-        Native.Take(b);
+        int st = Native.ifcnext_call_stateless(IntPtr.Zero, Native.Request(op, args), null, 0, out var j, out var b);
+        var (json, _) = Native.TakeBoth(j, b);
         return Native.Check(st, json);
     }
 

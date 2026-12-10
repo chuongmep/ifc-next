@@ -1,7 +1,9 @@
 // Build (MSVC): cl /nologo /EHsc /std:c++17 /I ..\..\crates\ifcnext-ffi\include smoke.cpp ifcnext.dll.lib
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -173,6 +175,58 @@ int main(int argc, char** argv) {
         std::remove(src.c_str());
         std::remove(dst.c_str());
         std::printf("PASS cpp editor: edit round trip ok\n");
+
+        // a closed or moved-from handle throws "closed" (it must not send NULL: a stateless op)
+        {
+            ifcnext::Model m(argv[1]);
+            ifcnext::Model moved(std::move(m));
+            m.close();
+            try {
+                m.call(R"({"op":"info"})");
+                CHECK(false, "closed handle ran an operation");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "closed", "closed code " + e.code());
+            }
+            try {
+                m.stream(R"({"op":"elements"})");
+                CHECK(false, "closed handle streamed");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "closed", "closed stream code " + e.code());
+            }
+        }
+        // an exception unwinding a writer's scope publishes no file; abort() neither
+        const std::string partial = "ifcnext_smoke_partial_cpp.ifc";
+        std::remove(partial.c_str());
+        try {
+            ifcnext::Writer w(partial);
+            w.storey("L1");
+            throw std::runtime_error("caller failed mid-export");
+        } catch (const std::runtime_error&) {
+        }
+        CHECK(!std::ifstream(partial).good(), "unwinding writer published a file");
+        {
+            ifcnext::Writer w(partial);
+            w.storey("L1");
+            w.abort();
+            try {
+                w.storey("L2");
+                CHECK(false, "aborted writer accepted an operation");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "closed", "aborted code " + e.code());
+            }
+        }
+        CHECK(!std::ifstream(partial).good(), "aborted writer published a file");
+        {
+            ifcnext::Writer w(partial);  // normal scope exit still finishes the file
+            w.storey("L1");
+        }
+        CHECK(std::ifstream(partial).good(), "normal scope exit finishes the file");
+        std::remove(partial.c_str());
+        // error messages decode JSON escapes
+        CHECK(ifcnext::detail::field("{\"message\":\"a\\nb \\\"q\\\" \\\\ \\u00e9 \\ud83d\\ude00\"}", "message") ==
+                  "a\nb \"q\" \\ \xc3\xa9 \xf0\x9f\x98\x80",
+              "field unescape");
+        std::printf("PASS cpp lifetime: closed handles, unwinding writers, escapes\n");
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL exception: " << e.what() << "\n";
