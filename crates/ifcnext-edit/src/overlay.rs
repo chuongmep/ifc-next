@@ -3,6 +3,47 @@
 
 use crate::{bail, Editor, Error, Result, Stmt, Txn};
 use ifcnext::Value;
+use serde_json::{json, Number, Value as Json};
+
+/// A STEP value as JSON, as [`ifcnext::meta::value_json`] writes it once
+/// parsed: typed values unwrapped, references as `"#id"`, logicals as
+/// booleans, non-finite reals as null, and an integral real as the integer
+/// the JSON text of its shortest form reads as.
+fn value_json(v: &Value) -> Json {
+    match v {
+        Value::Null | Value::Derived => Json::Null,
+        Value::Int(i) => json!(i),
+        Value::Real(r) => real_json(*r),
+        Value::Str(_) => json!(v.as_str().unwrap_or_default()),
+        Value::Enum(_) => match v.as_bool() {
+            Some(b) => json!(b),
+            None => json!(v.as_enum().unwrap_or("")),
+        },
+        Value::Binary(b) => json!(String::from_utf8_lossy(b)),
+        Value::Ref(r) => json!(format!("#{r}")),
+        Value::List(l) => Json::Array(l.iter().map(value_json).collect()),
+        Value::Typed(_, inner) => value_json(inner),
+    }
+}
+
+/// `r` as JSON reads `format!("{r}")`: integral values in the u64 / i64
+/// range are integers (but -0, which reads as a float), others floats.
+fn real_json(r: f64) -> Json {
+    const U64_END: f64 = 18_446_744_073_709_551_616.0; // 2^64
+    const I64_MIN: f64 = -9_223_372_036_854_775_808.0; // -2^63
+    if !r.is_finite() {
+        return Json::Null;
+    }
+    if r.fract() == 0.0 && !(r == 0.0 && r.is_sign_negative()) {
+        if (0.0..U64_END).contains(&r) {
+            return json!(r as u64);
+        }
+        if (I64_MIN..0.0).contains(&r) {
+            return json!(r as i64);
+        }
+    }
+    Number::from_f64(r).map_or(Json::Null, Json::Number)
+}
 
 impl Editor {
     /// Run `f` as one operation: when it fails, every change it made is
@@ -121,7 +162,16 @@ impl Editor {
         let (ty, _) = self.raw(id)?;
         Some(match self.args(id) {
             Ok(a) => ifcnext::common::entity_json(id, ty, &a),
-            Err(e) => serde_json::json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}).to_string(),
+            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}).to_string(),
+        })
+    }
+
+    /// [`Editor::entity_json`] as a JSON value (built directly, not parsed back).
+    pub(crate) fn entity_value(&self, id: u64) -> Option<Json> {
+        let (ty, _) = self.raw(id)?;
+        Some(match self.args(id) {
+            Ok(a) => json!({"id": id, "type": ty, "args": a.iter().map(value_json).collect::<Vec<_>>()}),
+            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}),
         })
     }
 
@@ -162,5 +212,25 @@ impl Editor {
         if id < self.first_new && self.model.contains(id) {
             self.deleted.insert(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Editor;
+
+    #[test]
+    fn entity_value_reads_as_entity_json() {
+        let ifc = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n\
+#1=IFCDUMMY(200.,-0.,0.,0.1,1.E-7,-2.5,1.E21,1.E19,-9.E18,2.5E300,5,-3,0);\n\
+#2=IFCDUMMY('a''b','\\X2\\00E9\\X0\\','',.T.,.F.,.U.,.ELEMENT.,\"0FF\",#1,$,*);\n\
+#3=IFCDUMMY(((1.,2.),(3.5,#1)),IFCLABEL('x'),IFCLENGTHMEASURE(2.),(IFCREAL(1.5),IFCINTEGER(2)));\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+        let ed = Editor::from_bytes(std::env::temp_dir().join("entity_value.ifc"), ifc.as_bytes().to_vec()).unwrap();
+        for id in 1..=3 {
+            let parsed: serde_json::Value = serde_json::from_str(&ed.entity_json(id).unwrap()).unwrap();
+            assert_eq!(ed.entity_value(id).unwrap(), parsed, "#{id}");
+        }
+        assert!(ed.entity_value(4).is_none());
     }
 }

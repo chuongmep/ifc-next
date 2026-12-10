@@ -76,7 +76,7 @@ impl Editor {
                     .iter()
                     .map(|x| {
                         let id = x.as_u64().ok_or_else(|| Error("ids must be integers".into()))?;
-                        Ok(self.entity_json(id).map(|s| serde_json::from_str(&s).unwrap_or(Json::Null)).unwrap_or(Json::Null))
+                        Ok(self.entity_value(id).unwrap_or(Json::Null))
                     })
                     .collect::<Result<_>>()?;
                 Ok(Json::Array(recs))
