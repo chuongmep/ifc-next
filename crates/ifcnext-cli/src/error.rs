@@ -46,10 +46,11 @@ impl Fail {
     pub fn io(message: impl Into<String>, e: &std::io::Error) -> Fail {
         Fail { io_kind: Some(e.kind()), ..Fail::new(FailCode::Io, 2, message) }
     }
-    /// The output was closed (e.g. `| head`): not an error. Failures that
-    /// only came as text (`ifcnext::Error`) are recognised by their message.
+    /// The output was closed (e.g. `| head`): not an error. Output is
+    /// written through `io::Error`s, so the kind tells; an error that came as
+    /// text (`ifcnext::Error`, from reading the input) is never a closed output.
     pub fn is_broken_pipe(&self) -> bool {
-        self.io_kind == Some(std::io::ErrorKind::BrokenPipe) || (self.code == FailCode::Io && self.message.contains("pipe"))
+        self.io_kind == Some(std::io::ErrorKind::BrokenPipe)
     }
 }
 
