@@ -2,7 +2,8 @@
 #   checks       version consistency, packaging unit tests, generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
 #   bindings     each language's unit tests + smoke tests + documented examples, from source
-#   build        natives for 6 platforms -> packages -> clean installs on 3 OSes (build.yml)
+#   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
+#                arm64 / Intel-mac natives tested on native runners (build.yml)
 # Docs have their own workflow (docs.yml); publishing is release.yml.
 name: ci
 
@@ -73,10 +74,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        # require: languages whose toolchain this job installs (or the image ships), so a
+        # SKIP fails the job. Not listed: wasm (not testable yet, see bindings/wasm/README.md)
+        # and swift on Windows (no Swift toolchain on the image).
+        include:
+          - os: ubuntu-latest
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
+          - os: windows-latest
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php
+          - os: macos-15
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
     runs-on: ${{ matrix.os }}
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+      REQUIRE: ${{ matrix.require }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -91,7 +102,7 @@ jobs:
         with: { go-version: "1.22", cache: false }
       - name: smoke tests (builds the library)
         shell: pwsh
-        run: ./bindings/test_all.ps1
+        run: ./bindings/test_all.ps1 -Require $env:REQUIRE
       - name: point the unit tests at the library
         shell: bash
         run: |
@@ -116,7 +127,7 @@ jobs:
         run: CGO_LDFLAGS="-L$GITHUB_WORKSPACE/target/debug" LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" DYLD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" go test ./...
       - name: documented examples
         shell: pwsh
-        run: ./bindings/test_all.ps1 -NoBuild -Examples
+        run: ./bindings/test_all.ps1 -NoBuild -Examples -Require $env:REQUIRE
       - name: summary
         if: always()
         shell: bash

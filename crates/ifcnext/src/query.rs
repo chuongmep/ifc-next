@@ -414,25 +414,6 @@ impl<'m> Index<'m> {
         (container, None)
     }
 
-    fn material_name(&self, id: u64, depth: usize) -> Vec<String> {
-        let Some(e) = self.m.get(id) else { return vec![] };
-        let Ok(a) = e.args() else { return vec![] };
-        if depth > 6 {
-            return vec![];
-        }
-        let sub = |v: Option<&Value>| -> Vec<String> { v.map(|v| v.as_refs()).unwrap_or_default().into_iter().flat_map(|r| self.material_name(r, depth + 1)).collect() };
-        let one = |v: Option<&Value>| -> Vec<String> { v.and_then(|v| v.as_ref()).map(|r| self.material_name(r, depth + 1)).unwrap_or_default() };
-        match e.type_name() {
-            "IFCMATERIAL" => a.first().and_then(|v| v.as_str()).map(|s| vec![s.into_owned()]).unwrap_or_default(),
-            "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => one(a.first()),
-            "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" => sub(a.first()),
-            "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => one(a.first()),
-            "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" => sub(a.get(2)),
-            "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALCONSTITUENT" => one(a.get(2)),
-            _ => vec![],
-        }
-    }
-
     /// Record for one object (no check that it *is* an object).
     pub fn record(&self, e: &Entity) -> Record {
         // skip decoding when only id / type and relationships are needed
@@ -458,7 +439,7 @@ impl<'m> Index<'m> {
             fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(Val::Str).unwrap_or(Val::Null)));
         }
         if self.need.material {
-            let names = self.material.get(&id).map(|&mt| self.material_name(mt, 0)).unwrap_or_default();
+            let names = self.material.get(&id).map(|&mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
             fields.push(("material", if names.is_empty() { Val::Null } else { Val::Str(names.join(" / ")) }));
         }
         let mut props = Vec::new();

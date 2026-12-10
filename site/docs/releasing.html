@@ -24,8 +24,8 @@ the first release (tag <code>v0.1.0</code>) has not been made yet.
 <div class="table-wrap"><table>
 <tr><th>File</th><th>Runs on</th><th>What it does</th></tr>
 <tr><td><code>.github/workflows/ci.yml</code></td><td>every push to <code>main</code>, every pull request</td><td>Version check, packaging unit tests, generated docs up to date; Rust tests + clippy + <code>cargo publish --dry-run</code> on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then <code>build.yml</code></td></tr>
-<tr><td><code>.github/workflows/build.yml</code></td><td>called by ci and release</td><td>Native library for 6 platforms, every package, <code>twine check</code>, Maven bundle validation, clean-install test of every package on 3 OSes</td></tr>
-<tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>v*</code>, or by hand as a dry run</td><td>Tag must match the version; <code>build.yml</code>; GitHub Release with <code>SHA256SUMS.txt</code>; one job per registry</td></tr>
+<tr><td><code>.github/workflows/build.yml</code></td><td>called by ci and release</td><td>Native library for 6 platforms, every package, <code>twine check</code>, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture</td></tr>
+<tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code> (semver, e.g. <code>v0.2.0</code>, <code>v0.2.0-rc.1</code>), or by hand as a dry run</td><td>Tag must match the version; <code>build.yml</code>; GitHub Release with <code>SHA256SUMS.txt</code>; one job per registry</td></tr>
 <tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code></td><td>Builds the CLI, checks every link, anchor and example on the site, deploys <code>site/</code> to GitHub Pages from <code>main</code></td></tr>
 <tr><td><code>.github/dependabot.yml</code></td><td>weekly</td><td>Update pull requests for actions, Cargo, npm and NuGet. CI tests each one.</td></tr>
 </table></div>
@@ -38,7 +38,8 @@ the first release (tag <code>v0.1.0</code>) has not been made yet.
 <tr><td>Node.js / Bun binding</td><td><code>npm test</code> (node:test), <code>bun test ./test</code></td></tr>
 <tr><td>.NET binding</td><td><code>dotnet test bindings/dotnet/Tests</code> (xUnit)</td></tr>
 <tr><td>Go binding</td><td><code>go test ./...</code></td></tr>
-<tr><td>All 12 bindings</td><td><code>bindings/test_all.ps1</code> (smoke) and <code>-Examples</code> (output must match the docs)</td></tr>
+<tr><td>All 12 bindings</td><td><code>bindings/test_all.ps1</code> (smoke) and <code>-Examples</code> (output must match the docs). CI passes <code>-Require</code> with every language it installs, so a missing toolchain fails instead of being skipped (only wasm, and Swift on Windows, may be skipped)</td></tr>
+<tr><td>arm64 and Intel-mac natives</td><td>On <code>ubuntu-24.04-arm</code>, <code>windows-11-arm</code>, <code>macos-15-intel</code>: <code>cargo test --workspace</code>, the Python, Node.js and .NET smoke tests, and <code>test_packages.py --only python,node,nuget</code></td></tr>
 <tr><td>Packaging tools</td><td><code>python -m unittest discover -s packaging/tests</code>: wheel RECORD hashes, archive layouts, Maven bundle, version tool</td></tr>
 <tr><td>Packages</td><td><code>packaging/test_packages.py</code>: install each package in an empty project, run the example, compare the output</td></tr>
 <tr><td>Docs</td><td><code>node site/tools/check.mjs</code>: links, anchors, navigation, every example run</td></tr>
@@ -57,11 +58,26 @@ Nothing is uploaded.</li>
 <li><b>Tag</b> the merged commit:
 <pre data-lang="sh"><code>git tag v0.2.0
 git push origin v0.2.0</code></pre></li>
-<li><b>Approve</b> the <code>release</code> environment if you added reviewers to it. Each registry job then runs on its own.</li>
+<li><b>Approve</b> the <code>release</code> environment (see <a href="#release-approval-once">Release approval</a>). Each registry job then runs on its own.</li>
 </ol>
 <p>A tag that does not match the version in <code>Cargo.toml</code> and <code>package.json</code> stops the release
 before anything is built. If one registry fails (an expired token, an outage), fix the cause and re-run only that job.
 Versions that are already published are skipped, never pushed twice.</p>
+
+<h2>Release approval (once)</h2>
+<p>Every publishing job in <code>release.yml</code> (the GitHub Release and each registry) runs in the
+<code>release</code> environment. GitHub creates that environment on first use <b>without</b> protection, so until it is
+configured any pushed <code>vX.Y.Z</code> tag publishes everywhere. In Settings &gt; Environments &gt; <code>release</code>:</p>
+<ul>
+<li><b>Required reviewers</b>: one or more maintainers. Each release (and each manual dry run) then waits for approval
+after <code>build.yml</code> has passed.</li>
+<li><b>Deployment branches and tags</b>: selected only, tag rule <code>v*.*.*</code> and branch <code>main</code> (for dry
+runs).</li>
+<li><b>Environment secrets</b>: move the registry secrets below from repository secrets into this environment, so only
+approved jobs can read them.</li>
+</ul>
+<p>Required reviewers on a private repository need a paid plan (Team or Enterprise). Optionally add a tag ruleset
+(Settings &gt; Rules) so only maintainers can push <code>v*</code> tags.</p>
 
 <h2>Registry setup (once)</h2>
 <p>Add these in Settings &gt; Secrets and variables &gt; Actions. A registry without its secret is skipped with a notice,

@@ -107,7 +107,7 @@ room with one door" or "Set FireRating REI60 on every external wall of level 1".
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🚧 |
 
-Every SDK wraps the same 9-function C ABI ([docs/ABI.md](docs/ABI.md)), so every language gets the
+Every SDK wraps the same 8-function C ABI ([docs/ABI.md](docs/ABI.md)), so every language gets the
 same operations: open, info, count, group, elements, entities, and the Writer. ✅ means CI runs a
 smoke test in that language. See [`bindings/`](bindings/README.md).
 

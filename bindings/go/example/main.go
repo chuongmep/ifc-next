@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	ifcnext "github.com/ifc-open-next/ifcnext-go"
+	ifcnext "github.com/chuongmep/ifc-next/bindings/go"
 )
 
 func main() {

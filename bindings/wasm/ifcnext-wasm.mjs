@@ -1,4 +1,4 @@
-// ifcnext in WebAssembly: JS glue over the same 9-function ABI, compiled to wasm32-wasip1.
+// ifcnext in WebAssembly: JS glue over the same 8-function ABI, compiled to wasm32-wasip1.
 //
 // STATUS: UNTESTED. The wasm32 target is not installed on the machine these bindings
 // were written on, and the ABI has no exported allocator yet (see README.md: the host

@@ -1610,20 +1610,41 @@ public:
     /// Moves the writer (the moved-from one no longer finishes the file).
     Writer(Writer&& o) noexcept : Building(std::move(o)), finished_(o.finished_), summary_(std::move(o.summary_)) { o.finished_ = true; }
     Writer& operator=(Writer&&) = delete;
-    /// Finishes the file if finish() was not called.
+    /// Finishes the file if finish() or close() was not called. A destructor cannot throw, so a
+    /// failure here is lost: call finish() or close() to see it.
     ~Writer() {
         if (!finished_) {
-            try { finish(); } catch (...) {}  // closing still completes the file
+            try { finish(); } catch (...) {}  // the native close below still completes the file
         }
     }
 
     /// Completes the file; returns the summary (counts and warnings). Later operations fail.
+    /// Throws Error when the file cannot be completed (e.g. code "io").
     WriteSummary finish() {
         if (!finished_) {
-            summary_ = WriteSummary(call(R"({"op":"finish"})"));
+            WriteSummary s(call(R"({"op":"finish"})"));
+            if (s.json["error"].is_object())
+                throw Error(s.json["error"]["code"].is_string() ? s.json["error"]["code"].as_string() : "error",
+                            s.json["error"]["message"].as_string());
+            summary_ = std::move(s);
             finished_ = true;
         }
         return summary_;
+    }
+
+    /// Finishes the file (if not done yet) and releases the writer. Throws Error when the file
+    /// cannot be completed; the writer is released either way.
+    void close() {
+        if (!finished_) {
+            try {
+                finish();
+            } catch (...) {
+                finished_ = true;  // released: the destructor must not try again
+                Handle::close();
+                throw;
+            }
+        }
+        Handle::close();
     }
 
 private:

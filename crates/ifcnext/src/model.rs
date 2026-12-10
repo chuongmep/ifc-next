@@ -145,6 +145,10 @@ pub struct Model {
     type_off: Store<u64>,
     pos: Positions,
     /// Ids that were defined more than once (the first definition wins).
+    ///
+    /// Not part of the stable API (other workspace crates read it); use
+    /// [`Model::duplicate_ids`].
+    #[doc(hidden)]
     pub duplicates: Vec<u64>,
 }
 
@@ -208,11 +212,18 @@ impl std::fmt::Debug for Entity<'_> {
 
 const CHUNK: usize = 4 << 20;
 
-/// Split the DATA section into chunks that start on statement boundaries
-/// (`;` + newline + `#`) so that they can be scanned independently.
-fn chunk_bounds(buf: &[u8], start: usize) -> Vec<usize> {
+/// Split the DATA section into chunks of about `chunk` bytes that start on
+/// likely statement boundaries (`;` + newline + `#`) so that they can be
+/// scanned independently.
+///
+/// The search is purely lexical, so a boundary may fall inside a comment
+/// or string that happens to contain `;\n#`. [`Model::index`] detects that
+/// (the chunk before such a boundary ends inside an open statement, string
+/// or comment, which `scan_with` reports as an error) and the caller then
+/// falls back to one sequential pass.
+fn chunk_bounds(buf: &[u8], start: usize, chunk: usize) -> Vec<usize> {
     let len = buf.len() - start;
-    let n = (len / CHUNK).max(1);
+    let n = (len / chunk.max(1)).max(1);
     let mut b = vec![start];
     let finder = memmem::Finder::new(b"\n#");
     for k in 1..n {
@@ -239,8 +250,9 @@ fn chunk_bounds(buf: &[u8], start: usize) -> Vec<usize> {
     b
 }
 
-/// Local type names and `(id, packed)` records of one chunk.
-type ChunkIndex<'a> = (Vec<&'a [u8]>, Vec<(u64, u64)>);
+/// Local type names, `(id, packed)` records of one chunk, and whether the
+/// scan stopped at the final `ENDSEC` before the chunk end.
+type ChunkIndex<'a> = (Vec<&'a [u8]>, Vec<(u64, u64)>, bool);
 
 /// Incrementally built id table.
 #[derive(Default)]
@@ -351,7 +363,9 @@ impl Model {
         }
         let m = Model::build(buf)?;
         if o.write_index {
-            m.save_index(&idx_path, stamp).map_err(|e| crate::Error(format!("{}: {e}", idx_path.display())))?;
+            // Best effort: the model is valid whether or not the index can be
+            // cached (read-only directory, full disk, concurrent writer, ...).
+            let _ = m.save_index(&idx_path, stamp);
         }
         Ok(m)
     }
@@ -362,15 +376,21 @@ impl Model {
     }
 
     fn build(buf: Buf) -> Result<Model> {
+        Model::build_chunked(buf, CHUNK)
+    }
+
+    fn build_chunked(buf: Buf, chunk: usize) -> Result<Model> {
         if buf.len() as u64 >= MAX_OFFSET {
             bail!("file larger than 1 TiB");
         }
         let (header, data) = step::parse_header(&buf)?;
-        let bounds = chunk_bounds(&buf, data);
+        let bounds = chunk_bounds(&buf, data, chunk);
         match Model::index(&buf, &bounds) {
             Ok((b, names)) => Ok(Model::assemble(buf, header, b, names)),
-            // A chunk boundary inside a multi-line string confuses the
-            // parallel scan: fall back to one sequential pass.
+            // A chunk boundary inside a comment or a multi-line string makes
+            // the chunk before it end in an open comment / string /
+            // statement, which the scan reports: fall back to one
+            // sequential pass (which also reports genuine syntax errors).
             Err(_) if bounds.len() > 2 => {
                 let (b, names) = Model::index(&buf, &[data, buf.len()])?;
                 Ok(Model::assemble(buf, header, b, names))
@@ -381,6 +401,14 @@ impl Model {
 
     /// Scan chunks in parallel batches and merge them into the id table in
     /// file order (so the first definition of a duplicate id wins).
+    ///
+    /// Correctness of the split: chunk 0 starts at the top level of the
+    /// DATA section. A chunk that scans to its end without error ends at
+    /// the top level too (an open statement, string or comment at the end
+    /// is an error), so the next chunk starts at a real statement boundary
+    /// and scans exactly what a sequential pass would. Any error therefore
+    /// means "bad boundary or bad file", and the caller re-scans
+    /// sequentially.
     fn index(buf: &[u8], bounds: &[usize]) -> Result<(Builder, Vec<String>)> {
         let windows: Vec<(usize, usize)> = bounds.windows(2).map(|w| (w[0], w[1])).collect();
         let batch = (rayon::current_num_threads() * 4).max(4);
@@ -388,13 +416,14 @@ impl Model {
         let mut type_ids: FxMap<String, u32> = FxMap::default();
         let mut names: Vec<String> = Vec::new();
         for group in windows.chunks(batch) {
+            let mut finished = false;
             let parts: Vec<Result<ChunkIndex>> = group
                 .par_iter()
                 .map(|&(s, e)| {
                     let mut map: FxMap<&[u8], u32> = FxMap::default();
                     let mut local: Vec<&[u8]> = Vec::new();
                     let mut recs = Vec::with_capacity((e - s) / 80);
-                    step::scan_with(buf, s, e, |r| {
+                    let stop = step::scan_with(buf, s, e, |r| {
                         let name = &buf[r.ty.0..r.ty.1];
                         let ty = *map.entry(name).or_insert_with(|| {
                             local.push(name);
@@ -402,11 +431,11 @@ impl Model {
                         });
                         recs.push((r.id, pack(r.start, ty)));
                     })?;
-                    Ok((local, recs))
+                    Ok((local, recs, stop < e))
                 })
                 .collect();
             for part in parts {
-                let (local, recs) = part?;
+                let (local, recs, ended) = part?;
                 let remap: Vec<u32> = local
                     .iter()
                     .map(|n| {
@@ -424,6 +453,15 @@ impl Model {
                     let (off, t) = unpack(p);
                     b.insert(id, pack(off, remap[t as usize]));
                 }
+                if ended {
+                    // the final ENDSEC: a sequential scan stops here too, so
+                    // whatever later chunks found is not entity data
+                    finished = true;
+                    break;
+                }
+            }
+            if finished {
+                break;
             }
         }
         Ok((b, names))
@@ -455,6 +493,10 @@ impl Model {
     /// The file contents (memory-mapped: the OS pages it in on demand).
     pub fn bytes(&self) -> &[u8] {
         &self.buf
+    }
+    /// Ids that were defined more than once (the first definition wins).
+    pub fn duplicate_ids(&self) -> &[u64] {
+        &self.duplicates
     }
     /// Largest `#id` in the file (0 when empty).
     pub fn max_id(&self) -> u64 {
@@ -623,6 +665,18 @@ impl Stamp {
     }
 }
 
+/// A temporary file name next to `path` that no other writer uses: process
+/// id, a per-process counter and the current time in nanoseconds.
+fn unique_tmp_path(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut name = path.file_name().map(|s| s.to_owned()).unwrap_or_default();
+    name.push(format!(".{}.{n}.{nanos}.tmp", std::process::id()));
+    path.with_file_name(name)
+}
+
 fn pad8(w: &mut impl Write, n: usize) -> std::io::Result<usize> {
     let p = (8 - n % 8) % 8;
     w.write_all(&[0u8; 8][..p])?;
@@ -649,12 +703,28 @@ impl Model {
         self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| crate::Error(e.to_string()))
     }
 
+    /// Write the index to a uniquely named temporary file next to `path`,
+    /// then rename it over `path`, so that concurrent writers never mix
+    /// their bytes and readers only ever see a complete file.
     fn save_index(&self, path: &Path, stamp: Stamp) -> std::io::Result<()> {
         if !cfg!(target_endian = "little") {
             return Ok(());
         }
-        let tmp = path.with_extension("ifcx.tmp");
-        let mut w = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&tmp)?);
+        let tmp = unique_tmp_path(path);
+        let r = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .and_then(|f| self.write_index(f, stamp))
+            .and_then(|()| std::fs::rename(&tmp, path));
+        if r.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        r
+    }
+
+    fn write_index(&self, f: std::fs::File, stamp: Stamp) -> std::io::Result<()> {
+        let mut w = std::io::BufWriter::with_capacity(8 << 20, f);
         let (kind, base) = match &self.table {
             Table::Dense { base, .. } => (0u64, *base),
             Table::Sparse { .. } => (1, 0),
@@ -700,32 +770,45 @@ impl Model {
             Positions::U64(s) => write_words(&mut w, s)?,
         };
         write_words(&mut w, &self.duplicates)?;
-        w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-        std::fs::rename(&tmp, path)
+        w.into_inner().map_err(|e| e.into_error())?.sync_all()
     }
 
     /// Map a saved index; `None` if missing, stale or malformed.
+    ///
+    /// The index is untrusted input: every count, offset, id and type number
+    /// is checked against the file and the other arrays before it is used,
+    /// so a corrupt, truncated or tampered index is discarded (and the file
+    /// re-parsed) instead of causing a panic later.
     fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> Option<Model> {
         if !cfg!(target_endian = "little") {
             return None;
         }
         let f = std::fs::File::open(path).ok()?;
-        // SAFETY: index files are written atomically (rename) and never modified.
+        // SAFETY: index files are written atomically (rename) and never
+        // modified in place; their contents are validated below.
         let map = Arc::new(unsafe { Mmap::map(&f) }.ok()?);
         let word = |i: usize| -> Option<u64> { Some(u64::from_le_bytes(map.get(8 + i * 8..16 + i * 8)?.try_into().ok()?)) };
+        let size = |i: usize| -> Option<usize> { usize::try_from(word(i)?).ok() };
         if map.get(..8)? != MAGIC || word(0)? != INDEX_VERSION || word(1)? != stamp.len || word(2)? != stamp.mtime || stamp.len != buf.len() as u64 {
             return None;
         }
-        let (kind, base, tlen, count, ntypes, width, ndup, nlen) =
-            (word(3)?, word(4)?, word(5)? as usize, word(6)? as usize, word(7)? as usize, word(8)?, word(9)? as usize, word(10)? as usize);
+        let (kind, base, tlen, count, ntypes, width, ndup, nlen) = (word(3)?, word(4)?, size(5)?, size(6)?, size(7)?, word(8)?, size(9)?, size(10)?);
         let mut at: usize = 8 + 11 * 8;
         let names_bytes = map.get(at..at.checked_add(nlen)?)?;
+        // each name takes at least its 4-byte length
+        if ntypes > nlen / 4 || ntypes as u64 > TY_MASK + 1 {
+            return None;
+        }
         let mut type_names = Vec::with_capacity(ntypes);
-        let mut q = 0;
+        let mut q = 0usize;
         for _ in 0..ntypes {
-            let l = u32::from_le_bytes(names_bytes.get(q..q + 4)?.try_into().ok()?) as usize;
-            type_names.push(std::str::from_utf8(names_bytes.get(q + 4..q + 4 + l)?).ok()?.to_string());
-            q += 4 + l;
+            let l = u32::from_le_bytes(names_bytes.get(q..q.checked_add(4)?)?.try_into().ok()?) as usize;
+            let s = q.checked_add(4)?;
+            type_names.push(std::str::from_utf8(names_bytes.get(s..s.checked_add(l)?)?).ok()?.to_string());
+            q = s + l;
+        }
+        if q != nlen {
+            return None;
         }
         at += nlen.next_multiple_of(8);
         let mut take = |n: usize, w: usize| -> Option<(usize, usize)> {
@@ -746,8 +829,8 @@ impl Model {
             }
             _ => return None,
         };
-        let type_off = st64(take(ntypes + 1, 8)?);
-        let npos = *type_off.last()? as usize;
+        let type_off = st64(take(ntypes.checked_add(1)?, 8)?);
+        let npos = usize::try_from(*type_off.last()?).ok()?;
         let pos = match width {
             4 => {
                 let (a, n) = take(npos, 4)?;
@@ -757,9 +840,88 @@ impl Model {
             _ => return None,
         };
         let duplicates = st64(take(ndup, 8)?).to_vec();
-        let type_ids = type_names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32)).collect();
+        // the sections must fill the file exactly (catches truncation and
+        // trailing garbage)
+        if at != map.len() {
+            return None;
+        }
+        let type_ids: FxMap<String, u32> = type_names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32)).collect();
+        if type_ids.len() != ntypes {
+            return None;
+        }
+        if !index_is_consistent(buf, &table, count, ntypes, &type_off, &pos) {
+            return None;
+        }
         Some(Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates })
     }
+}
+
+/// Check the invariants that [`Model`]'s accessors rely on for an index
+/// read from disk: packed slots point inside the file and at known types,
+/// sparse ids are strictly increasing, `count` matches the occupied slots,
+/// and the per-type lists exactly partition the occupied slots by type.
+/// A sample of entries is also checked against the file itself (`#id` at
+/// the recorded offset) without paging in the whole file.
+fn index_is_consistent(buf: &[u8], table: &Table, count: usize, ntypes: usize, type_off: &[u64], pos: &Positions) -> bool {
+    let valid = |p: u64| {
+        let (off, t) = unpack(p);
+        p != EMPTY && off < buf.len() && (t as usize) < ntypes
+    };
+    let tlen = table.len();
+    let occupied = match table {
+        Table::Dense { base, slots } => {
+            if base.checked_add(tlen as u64).is_none() {
+                return false;
+            }
+            let mut n = 0usize;
+            for &p in slots.iter() {
+                if p != EMPTY {
+                    if !valid(p) {
+                        return false;
+                    }
+                    n += 1;
+                }
+            }
+            n
+        }
+        Table::Sparse { ids, slots } => {
+            if ids.windows(2).any(|w| w[0] >= w[1]) || !slots.iter().all(|&p| valid(p)) {
+                return false;
+            }
+            tlen
+        }
+    };
+    if occupied != count {
+        return false;
+    }
+    // CSR per-type lists: monotonic offsets covering every entity once, each
+    // position pointing at an occupied slot of that type
+    if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
+        return false;
+    }
+    let npos = match pos {
+        Positions::U32(s) => s.len(),
+        Positions::U64(s) => s.len(),
+    };
+    if npos != count {
+        return false;
+    }
+    for t in 0..ntypes {
+        for i in type_off[t] as usize..type_off[t + 1] as usize {
+            let p = pos.get(i);
+            match (p < tlen).then(|| table.at(p)).flatten() {
+                Some((_, packed)) if unpack(packed).1 as usize == t => {}
+                _ => return false,
+            }
+        }
+    }
+    // spot-check that offsets really point at the statements of those ids
+    const SAMPLES: usize = 64;
+    let stride = (tlen / SAMPLES).max(1);
+    (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
+        let off = unpack(p).0;
+        buf[off] == b'#' && step::entity_id(buf, off, buf.len()).is_some_and(|(n, j)| n == id && j > off + 1)
+    })
 }
 
 #[cfg(test)]
@@ -863,6 +1025,182 @@ mod tests {
             assert_eq!(fresh.type_of(1), Some("Z"));
             assert!(matches!(fresh.type_off, Store::Vec(_)));
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Everything observable about the entities of a model.
+    fn dump(m: &Model) -> (Vec<String>, Vec<u64>) {
+        (m.iter().map(|e| e.to_step()).collect(), m.duplicates.clone())
+    }
+
+    /// Exercise every accessor that indexes into the tables.
+    fn walk(m: &Model) {
+        for e in m.iter() {
+            let _ = (e.to_step(), e.span(), e.args());
+        }
+        assert_eq!(m.iter().count(), m.len());
+        assert_eq!(m.par_iter().count(), m.len());
+        for t in m.type_names().to_vec() {
+            assert!(m.by_type(&t).all(|e| e.type_name() == t));
+        }
+        let _ = (m.type_counts(), m.max_id(), m.index_bytes());
+    }
+
+    #[test]
+    fn chunk_split_ignores_comments_and_strings() {
+        // `;\n#` inside comments and strings, some of them straddling any
+        // split point a small chunk size produces; the comment bodies look
+        // like valid statements on their own.
+        let mut s = String::new();
+        for i in 1..400u64 {
+            match i % 5 {
+                0 => s.push_str(&format!("#{i}=IFCA('x');\n/* ;\n#{}=PHANTOM(' */\n#{}=IFCB('');\n", i + 1000, i + 2000)),
+                1 => s.push_str(&format!("#{i}=IFCC('a;\n#{}=PHANTOM();\n',#{});\n", i + 3000, i + 1)),
+                2 => s.push_str(&format!("/* x;\n#{}=PHANTOM(); */\n#{i}=IFCD(/* ;\n#{}=P(); */ 1);\n", i + 4000, i + 5000)),
+                3 => s.push_str(&format!("#{i}=IFCE('it''s;\n#{}=P(''');\n", i + 6000)),
+                _ => s.push_str(&format!("#{i}=IFCF((1.,2.));\n")),
+            }
+        }
+        let bytes = file(&s);
+        let seq = Model::build_chunked(Buf::Owned(bytes.clone()), usize::MAX).unwrap();
+        assert_eq!(seq.len(), 399 + 79);
+        assert!(seq.type_names().iter().all(|t| t.starts_with("IFC")), "{:?}", seq.type_names());
+        for chunk in [7, 16, 33, 64, 100, 257, 1000] {
+            let par = Model::build_chunked(Buf::Owned(bytes.clone()), chunk).unwrap();
+            assert_eq!(dump(&par), dump(&seq), "chunk size {chunk}");
+        }
+        // a split inside the comment: the chunk before it must not silently
+        // stop, and the scan must not report the phantom statement
+        let src = file("#1=IFCA();\n/* ;\n#2=PHANTOM(' */\n#3=IFCB('');\n#4=IFCC();");
+        let (_, data) = step::parse_header(&src).unwrap();
+        let at = data + memmem::find(&src[data..], b"#2=").unwrap();
+        assert!(Model::index(&src, &[data, at, src.len()]).is_err());
+        let m = Model::build_chunked(Buf::Owned(src), 1).unwrap();
+        assert_eq!(m.iter().map(|e| e.id()).collect::<Vec<_>>(), vec![1, 3, 4]);
+    }
+
+    #[test]
+    fn chunks_after_the_final_endsec_are_ignored() {
+        let mut src = file("#1=IFCA();\n#2=IFCB();");
+        src.extend_from_slice(b"garbage;\n#9=IFCZ();\n");
+        let seq = Model::build_chunked(Buf::Owned(src.clone()), usize::MAX).unwrap();
+        assert_eq!(seq.len(), 2);
+        for chunk in [1, 8, 20] {
+            assert_eq!(dump(&Model::build_chunked(Buf::Owned(src.clone()), chunk).unwrap()), dump(&seq));
+        }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ifcnext_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn corrupt_index_is_discarded() {
+        let dir = temp_dir("corrupt_idx");
+        for (k, body) in [("dense", "#1=A('x');#3=B(#1);#4=A(2);#3=C();#7=IFCD((1.,2.));"), ("sparse", "#1=A('x');#90000000000=B(#1);#4=A(2);")] {
+            let p = dir.join(format!("{k}.ifc"));
+            let idx = index_path_for(&p);
+            std::fs::write(&p, file(body)).unwrap();
+            let expected = dump(&Model::from_bytes(file(body)).unwrap());
+            let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+            drop(Model::open_with(&p, &o).unwrap());
+            let good = std::fs::read(&idx).unwrap();
+            let check = |bytes: &[u8], what: &str, exact: bool| {
+                std::fs::write(&idx, bytes).unwrap();
+                let m = Model::open(&p).unwrap_or_else(|e| panic!("{k} {what}: {e}"));
+                walk(&m);
+                if exact {
+                    assert_eq!(dump(&m), expected, "{k} {what}");
+                    assert!(matches!(m.type_off, Store::Vec(_)), "{k} {what}: index must be rejected");
+                }
+            };
+            check(&good, "intact", false);
+            check(b"", "empty", true);
+            check(b"IFCNXIDX garbage garbage garbage garbage", "garbage", true);
+            let mut noise = good.clone();
+            let mut x = 0x2545_f491_4f6c_dd1du64;
+            for b in noise.iter_mut().skip(8 + 3 * 8) {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                *b = x as u8;
+            }
+            check(&noise, "random body", true);
+            for n in (0..good.len()).step_by(5).chain([good.len() - 1]) {
+                check(&good[..n], &format!("truncated to {n}"), true);
+            }
+            let mut longer = good.clone();
+            longer.extend_from_slice(&[0; 8]);
+            check(&longer, "trailing bytes", true);
+            for i in 0..good.len() {
+                let mut b = good.clone();
+                b[i] ^= 1 << (i % 8);
+                // some flips (padding, duplicate list, name bytes) are
+                // undetectable but harmless: only require a usable model
+                check(&b, &format!("flip byte {i}"), false);
+            }
+            for i in (8 + 3 * 8..good.len()).step_by(8) {
+                // huge counts / offsets
+                let mut b = good.clone();
+                b[i..i + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+                check(&b, &format!("max word at {i}"), false);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn index_save_failure_does_not_fail_open() {
+        let dir = temp_dir("save_fail");
+        let p = dir.join("m.ifc");
+        std::fs::write(&p, file("#1=A('x');")).unwrap();
+        let o = OpenOptions { use_index: true, write_index: true, index_path: Some(dir.join("missing").join("m.ifcx")) };
+        let m = Model::open_with(&p, &o).unwrap();
+        assert_eq!(m.type_of(1), Some("A"));
+        // a directory where the index file should be cannot be replaced
+        let blocked = dir.join("blocked.ifcx");
+        std::fs::create_dir_all(blocked.join("x")).unwrap();
+        let o = OpenOptions { use_index: true, write_index: true, index_path: Some(blocked) };
+        assert_eq!(Model::open_with(&p, &o).unwrap().len(), 1);
+        // no temporary files are left behind
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_index_saves() {
+        let dir = temp_dir("concurrent_idx");
+        let p = dir.join("m.ifc");
+        let mut s = String::new();
+        for i in 1..2000u64 {
+            s.push_str(&format!("#{i}=IFCT{}((#{},'x'));\n", i % 5, i + 1));
+        }
+        std::fs::write(&p, file(&s)).unwrap();
+        let m = Model::open_with(&p, &OpenOptions::default()).unwrap();
+        let idx = index_path_for(&p);
+        assert_ne!(unique_tmp_path(&idx), unique_tmp_path(&idx));
+        std::thread::scope(|sc| {
+            for _ in 0..8 {
+                // Windows may refuse a rename while another one is in
+                // flight; that is fine as long as the result is never torn
+                sc.spawn(|| {
+                    for _ in 0..4 {
+                        let _ = m.save_index_to(&idx, &p);
+                    }
+                });
+            }
+        });
+        let expected = dump(&m);
+        drop(m);
+        let mapped = Model::open(&p).unwrap();
+        assert_eq!(dump(&mapped), expected);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        drop(mapped);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

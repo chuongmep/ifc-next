@@ -1,3 +1,3 @@
-module github.com/ifc-open-next/ifcnext-go
+module github.com/chuongmep/ifc-next/bindings/go
 
 go 1.21

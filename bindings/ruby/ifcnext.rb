@@ -16,8 +16,13 @@
 #     e.save("edited.ifc")                                  # no path: in place
 #   end
 #
-# Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
-# path. Every feature is a JSON op: handle.call(op, **args) / handle.stream(op, **args).
+# Close handles (the block forms above do it) and streams you stop early
+# (+m.elements.use { |r| r.first(5) }+); anything forgotten is freed by a finalizer at some
+# later GC. Writer#close raises when finishing the file fails.
+#
+# Library: IFCNEXT_LIB (a path), else the one packed in the gem (native/<rid>/; musl Linux
+# uses linux-musl-<arch> and fails clearly without it). Never searched by name. Every
+# feature is a JSON op: handle.call(op, **args) / handle.stream(op, **args).
 require "fiddle"
 require "rbconfig"
 require "json"
@@ -61,18 +66,50 @@ module Ifcnext
       end
     end
 
-    # IFCNEXT_LIB, else the library packed in the gem (native/<os>-<arch>/), else the loader path
-    def self.lib_path
-      return ENV["IFCNEXT_LIB"] unless ENV.fetch("IFCNEXT_LIB", "").empty?
+    # Whether this Linux uses musl libc (Alpine, ...): the glibc build must not be loaded there.
+    def self.musl?
+      return true if RbConfig::CONFIG["host_os"].to_s.include?("musl")
 
+      # The libc mapped into this process decides (a glibc system may also have musl installed).
+      maps = begin
+        File.read("/proc/self/maps")
+      rescue SystemCallError, IOError
+        nil
+      end
+      return maps.match?(%r{/ld-musl-|/libc\.musl-}) if maps
+
+      !Dir.glob("/lib/ld-musl-*").empty? && Dir.glob("/lib*/ld-linux*").empty?
+    end
+
+    # The gem's native folder for this platform: win-x64, linux-arm64, linux-musl-x64, osx-arm64, ...
+    def self.rid
       os = case RbConfig::CONFIG["host_os"]
            when /mswin|mingw|cygwin/ then "win"
            when /darwin/ then "osx"
-           else "linux"
+           else musl? ? "linux-musl" : "linux"
            end
       arch = RbConfig::CONFIG["host_cpu"] =~ /arm64|aarch64/ ? "arm64" : "x64"
-      [File.join(__dir__, "native", "#{os}-#{arch}", lib_name), File.join(__dir__, lib_name)].find { |p| File.file?(p) } || lib_name
+      "#{os}-#{arch}"
     end
+
+    # IFCNEXT_LIB (a path), else the library packed in the gem (native/<rid>/). Never searched
+    # by name: the loader path includes the current directory on Windows.
+    # @raise [LoadError] when neither exists (e.g. musl Linux without a musl build).
+    def self.lib_path
+      return ENV["IFCNEXT_LIB"] unless ENV.fetch("IFCNEXT_LIB", "").empty?
+
+      r = rid
+      bundled = File.join(__dir__, "native", r, lib_name)
+      return bundled if File.file?(bundled)
+
+      if r.start_with?("linux-musl")
+        raise LoadError, "ifcnext: musl libc detected, but there is no musl build at #{bundled} " \
+                         "(the glibc build cannot be used); set IFCNEXT_LIB to a musl build of #{lib_name}"
+      end
+      raise LoadError, "ifcnext: no native library for #{r} at #{bundled}; set IFCNEXT_LIB to the path of #{lib_name}"
+    end
+
+    raise LoadError, "ifcnext: 64-bit Ruby required" unless Fiddle::SIZEOF_VOIDP == 8
 
     LIB = Fiddle.dlopen(lib_path)
     WIN = RbConfig::CONFIG["host_os"] =~ /mswin|mingw|cygwin/
@@ -86,10 +123,17 @@ module Ifcnext
     NEXT = fn("ifcnext_next", [P, P, P], I)
     STREAM_CLOSE = fn("ifcnext_stream_close", [P], V)
     CLOSE = fn("ifcnext_close", [P], V)
-    # ifcnext_free takes a 16-byte struct by value, which Fiddle cannot express.
-    # Win64 passes such a struct as a pointer to a copy; the SysV x86-64 and AArch64
-    # C ABIs pass it in two integer registers, i.e. exactly like (ptr, len).
-    FREE = WIN ? fn("ifcnext_free", [P], V) : fn("ifcnext_free", [P, Z], V)
+    # void ifcnext_free(ifcnext_bytes bytes): one 16-byte struct {uint8_t *ptr; size_t len}
+    # passed BY VALUE. Fiddle cannot declare a struct parameter, so it is declared exactly as
+    # the platform's C calling convention passes that struct:
+    #  - Windows x64: an aggregate larger than 8 bytes is passed as a pointer to a
+    #    caller-owned copy, i.e. one pointer argument (we pass the 16-byte slot itself);
+    #  - AArch64 (Linux, macOS and Windows ARM64, whose ABI follows AAPCS64 here) and
+    #    SysV x86-64: a 16-byte aggregate of two integers goes in two integer registers,
+    #    i.e. exactly like the two arguments (ptr, len).
+    # Only Windows *x64* uses the pointer form; Windows ARM64 must use (ptr, len).
+    FREE_BY_REFERENCE = WIN && RbConfig::CONFIG["host_cpu"] =~ /\A(x86_64|x64|amd64)\z/i ? true : false
+    FREE = FREE_BY_REFERENCE ? fn("ifcnext_free", [P], V) : fn("ifcnext_free", [P, Z], V)
 
     raise "ifcnext ABI #{ABI.call} loaded, binding expects #{ABI_VERSION}" unless ABI.call == ABI_VERSION
 
@@ -103,7 +147,7 @@ module Ifcnext
       return "".b if addr.zero? || len.zero?
 
       data = Fiddle::Pointer.new(addr)[0, len]
-      WIN ? FREE.call(slot) : FREE.call(addr, len)
+      FREE_BY_REFERENCE ? FREE.call(slot) : FREE.call(addr, len)
       data
     end
 
@@ -117,9 +161,33 @@ module Ifcnext
     end
 
     def self.request(op, args) = JSON.generate({ op: op }.merge(args.compact)) + "\0"
+
+    # A finalizer that releases the pointer in +box+ (a one-element Array) with +fn+, at most
+    # once. Built here, outside any instance, so that the proc does not capture the owner
+    # (a finalizer that references its object keeps it alive forever).
+    def self.releaser(box, fn)
+      proc do
+        p = box[0]
+        box[0] = nil
+        fn.call(p) if p && !p.zero?
+      end
+    end
+
+    # Releases the pointer in +box+ now (idempotent) and drops +owner+'s finalizer.
+    def self.release(owner, box, fn)
+      p = box[0]
+      box[0] = nil
+      ObjectSpace.undefine_finalizer(owner)
+      fn.call(p) if p && !p.zero?
+      nil
+    end
   end
 
   # Any ABI object (model, writer, editor): generic call / stream.
+  #
+  # Close it, best with the block forms (Ifcnext.open, Writer.open, Editor.open) or
+  # begin/ensure. A handle that is garbage-collected without #close is still freed by a
+  # finalizer, but only at some later GC (and a writer's errors are then lost).
   class Handle
     # @return [Hash{String=>Object}] the reply of the open operation (kind, path, schema, operations).
     attr_reader :description
@@ -131,9 +199,16 @@ module Ifcnext
     def initialize(op, **args)
       out, j = Native.ptr_slot, Native.slot
       st = Native::NEW.call(Native.request(op, args), out, j)
-      @description = Native.check(st, Native.take(j))
-      @h = Native.read_ptr(out)
+      json = Native.take(j)
+      h = Native.read_ptr(out)
+      Native::CLOSE.call(h) if st.negative? && !h.zero?
+      @description = Native.check(st, json)
+      @h = [h]
+      ObjectSpace.define_finalizer(self, Native.releaser(@h, Native::CLOSE))
     end
+
+    # @return [Boolean] whether the handle was closed.
+    def closed? = @h[0].nil?
 
     # Runs an operation by name and returns the reply with its binary payload.
     # @param op [String] operation name, see docs/ABI.md.
@@ -157,28 +232,29 @@ module Ifcnext
     # @param op [String] streaming operation name (elements, entities).
     # @param input [String, nil] binary input.
     # @param args [Hash] request fields; nil values are left out.
-    # @return [Records] the lazy records.
+    # @return [Records] the lazy records (close them if you stop early; see Records).
     # @raise [Error] when the request is invalid or the handle is closed.
     def stream(op, input = nil, **args)
       out, j = Native.ptr_slot, Native.slot
       st = Native::STREAM.call(live, Native.request(op, args), input, input ? input.bytesize : 0, out, j)
-      Native.check(st, Native.take(j))
-      Records.new(Native.read_ptr(out))
+      json = Native.take(j)
+      s = Native.read_ptr(out)
+      Native::STREAM_CLOSE.call(s) if st.negative? && !s.zero?
+      Native.check(st, json)
+      Records.new(s, self)
     end
 
-    # Closes the object (a writer completes its file; an editor discards unsaved edits). Idempotent.
+    # Closes the object (a writer completes its file; an editor discards unsaved edits).
+    # Idempotent: later calls do nothing (no double free).
     # @return [nil]
     def close
-      Native::CLOSE.call(@h) if @h && !@h.zero?
-      @h = nil
+      Native.release(self, @h, Native::CLOSE)
     end
 
     private
 
     def live
-      raise Error.new("closed", "handle is closed") unless @h
-
-      @h
+      @h[0] || raise(Error.new("closed", "handle is closed"))
     end
   end
 
@@ -194,13 +270,34 @@ module Ifcnext
   end
 
   # A lazy stream of JSON records; closes itself when exhausted or on error.
+  #
+  # Stopping early (+first+, +take+, +break+, an exception) leaves the native stream open
+  # until #close, or until a finalizer frees it at some later GC. Close it with #use:
+  #
+  #   m.elements(types: ["IfcWall"]).use { |walls| walls.first(5) }
   class Records
     include Enumerable
 
     # @param s [Integer] the native stream (from Handle#stream).
-    def initialize(s)
-      @s = s
+    # @param owner [Handle, nil] the handle it reads, kept alive while the stream is.
+    def initialize(s, owner = nil)
+      @s = [s]
+      @owner = owner
+      ObjectSpace.define_finalizer(self, Native.releaser(@s, Native::STREAM_CLOSE))
     end
+
+    # Yields the records to the block and closes the stream afterwards, even if the block
+    # stops early or raises.
+    # @yieldparam records [Records] this stream.
+    # @return [Object] the block's value.
+    def use
+      yield self
+    ensure
+      close
+    end
+
+    # @return [Boolean] whether the native stream was released (closed, exhausted or failed).
+    def closed? = @s[0].nil?
 
     # Yields the records, one at a time.
     # @yieldparam rec [Hash{String=>Object}] one record.
@@ -209,9 +306,9 @@ module Ifcnext
     def each
       return enum_for(:each) unless block_given?
 
-      while @s
+      while (s = @s[0])
         j, b = Native.slot, Native.slot
-        st = Native::NEXT.call(@s, j, b)
+        st = Native::NEXT.call(s, j, b)
         json = Native.take(j)
         Native.take(b)
         if st == END_
@@ -228,11 +325,10 @@ module Ifcnext
       end
     end
 
-    # Stops the stream early and releases it. Idempotent.
+    # Stops the stream early and releases it. Idempotent: later calls do nothing (no double free).
     # @return [nil]
     def close
-      Native::STREAM_CLOSE.call(@s) if @s
-      @s = nil
+      Native.release(self, @s, Native::STREAM_CLOSE)
     end
   end
 
@@ -706,7 +802,15 @@ module Ifcnext
         yield w
         w.finish
       ensure
-        w.close
+        if $! # rubocop:disable Style/SpecialGlobalVars
+          begin
+            w.close # already failing: keep that error, not a second one from closing
+          rescue Error
+            nil
+          end
+        else
+          w.close
+        end
       end
     end
 
@@ -719,17 +823,18 @@ module Ifcnext
       @summary ||= call("finish")
     end
 
-    # Finishes the file if needed, then releases the handle. Idempotent.
+    # Finishes the file if needed, then releases the handle (always). Idempotent.
     # @return [nil]
+    # @raise [Error] when finishing the file fails (the handle is released anyway).
     def close
-      if @h && @summary.nil?
-        begin
-          finish
-        rescue Error
-          nil
-        end
+      return nil if closed?
+
+      begin
+        finish if @summary.nil?
+      ensure
+        super
       end
-      super
+      nil
     end
   end
 

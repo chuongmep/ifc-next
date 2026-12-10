@@ -521,10 +521,12 @@ export type QuantityKind = "length" | "area" | "volume" | "count" | "weight" | "
 
 // ---------------------------------------------------------------- objects
 
-/** An iterator over a native stream; breaking out of a loop (or `return()`) frees it. */
-export interface RecordIterator<T> extends IterableIterator<T> { return(): IteratorResult<T> }
+/** An iterator over a native stream; it is freed at the end, when breaking out of a loop (or `return()`),
+ *  on dispose (`using`), or when it is garbage-collected. */
+export interface RecordIterator<T> extends IterableIterator<T>, Disposable { return(): IteratorResult<T> }
 
-/** A native object (model, writer or editor). Close it, or use `using` (it is Disposable). */
+/** A native object (model, writer or editor). Close it, or use `using` (it is Disposable); an object
+ *  that is never closed is freed when it is garbage-collected (on Node; not under Bun). */
 export declare class Handle implements Disposable {
   /** The object's description, as returned when it was opened. */
   readonly description: any;
@@ -614,6 +616,9 @@ export declare class Writer extends Building {
   summary: WriteSummary | null;
   /** Completes the file; returns counts and warnings. Calling it again returns the same summary. */
   finish(): WriteSummary;
+  /** Finishes the file if needed and frees the writer; throws `IfcError` when finishing fails
+   *  (the writer is freed either way). */
+  close(): void;
 }
 
 /**

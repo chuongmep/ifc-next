@@ -38,6 +38,7 @@ use ifcnext_write::{Base, BaseStorey, LengthUnit, Options, Schema};
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Editor error.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,8 +114,8 @@ pub struct Editor {
     defined_by: Option<FxMap<u64, Vec<u64>>>,
     /// property / quantity → number of sets listing it (built on first use).
     members: Option<FxMap<u64, u32>>,
-    /// GlobalId → id (built on first use).
-    guids: Option<FxMap<String, u64>>,
+    /// GlobalId → id of the original file (built on first use).
+    guids: Option<Arc<FxMap<String, u64>>>,
     /// Writer appending new elements (between two other edits).
     session: Option<Session<Vec<u8>>>,
     /// Notes for the caller (e.g. relationships merged), from the writer.
@@ -232,16 +233,7 @@ impl Editor {
     /// `{"id","type","args"}` of `#id` (as the model `get` operation).
     pub fn entity_json(&self, id: u64) -> Option<String> {
         let (ty, _) = self.raw(id)?;
-        let args = self.args(id).unwrap_or_default();
-        let mut s = format!("{{\"id\":{id},\"type\":{},\"args\":[", ifcnext::meta::json_str(ty));
-        for (i, a) in args.iter().enumerate() {
-            if i > 0 {
-                s.push(',');
-            }
-            s.push_str(&ifcnext::meta::value_json(a));
-        }
-        s.push_str("]}");
-        Some(s)
+        Some(ifcnext::common::entity_json(id, ty, &self.args(id).unwrap_or_default()))
     }
 
     /// Decoded string argument.
@@ -364,6 +356,12 @@ impl Editor {
         if let Some(id) = self.over.keys().copied().filter(|&id| current(self, id)).min() {
             return Some(id);
         }
+        let id = *self.guid_index().get(guid)?;
+        current(self, id).then_some(id)
+    }
+
+    /// GlobalId → id of the original file (built on first use).
+    fn guid_index(&mut self) -> Arc<FxMap<String, u64>> {
         if self.guids.is_none() {
             use rayon::prelude::*;
             let pairs: Vec<(String, u64)> = self
@@ -375,10 +373,27 @@ impl Editor {
                     (a.len() > 25 && a[1] == b'\'' && a[24] == b'\'').then(|| (String::from_utf8_lossy(&a[2..24]).into_owned(), e.id()))
                 })
                 .collect();
-            self.guids = Some(pairs.into_iter().collect());
+            self.guids = Some(Arc::new(pairs.into_iter().collect()));
         }
-        let id = *self.guids.as_ref()?.get(guid)?;
-        current(self, id).then_some(id)
+        self.guids.clone().expect("built")
+    }
+
+    /// Tells the writer which GlobalIds the file uses now, so that new
+    /// objects cannot repeat one (edits between writer operations end the
+    /// writer session, so this snapshot stays current while it lives).
+    fn guid_check(&mut self) -> ifcnext_write::GuidCheck {
+        let index = self.guid_index();
+        // original entities that were replaced or deleted: their GlobalIds are checked below
+        let dead: HashSet<u64> = self.deleted.iter().chain(self.over.keys()).copied().collect();
+        let live: HashSet<String> = self
+            .over
+            .values()
+            .filter_map(|s| {
+                let a = s.args.as_bytes();
+                (a.len() > 25 && a[1] == b'\'' && a[24] == b'\'').then(|| String::from_utf8_lossy(&a[2..24]).into_owned())
+            })
+            .collect();
+        Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
     }
 
     // ------------------------------------------------------------ new elements
@@ -460,6 +475,8 @@ impl Editor {
         if self.session.is_none() {
             let (opts, base) = self.base()?;
             let mut s = Session::append(Vec::new(), opts, &base)?;
+            let check = self.guid_check();
+            s.writer()?.set_guid_check(check);
             for st in &base.storeys {
                 if let Some(n) = self.str_arg(st.id, 2) {
                     s.name("storey", &n, st.id);
@@ -510,6 +527,11 @@ impl Editor {
         let bytes = w.drain()?;
         for (id, ty, args) in raw::statements(&bytes)? {
             self.put(id, &ty, args);
+        }
+        if res.is_err() && self.session.as_ref().is_some_and(|s| s.failed().is_some()) {
+            // the session refuses further work after a partial write: end it
+            // (what it wrote stays, as above) so that the next operation starts afresh
+            self.flush()?;
         }
         Ok(res?)
     }
@@ -590,14 +612,15 @@ impl Editor {
     // ------------------------------------------------------------ saving
 
     /// Write the edited file to `path` (default: the opened file, replaced
-    /// atomically). The output is written next to the target and renamed into
-    /// place; after an in-place save the editor continues on the new file.
+    /// atomically). The output is written to a temporary file next to the
+    /// target (unique per process, call and time), synced, and renamed into
+    /// place while the target is locked, so concurrent saves in one process
+    /// never mix; after an in-place save the editor continues on the new file.
     pub fn save(&mut self, path: Option<&Path>) -> Result<Saved> {
         self.flush()?;
         let target = path.map(Path::to_path_buf).unwrap_or_else(|| self.path.clone());
         let in_place = same_file(&target, &self.path);
-        let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "out.ifc".into());
-        let tmp = target.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+        let tmp = ifcnext_write::atomic::temp_path(&target);
         let res = self.write_to(&tmp);
         let bytes = match res {
             Ok(b) => b,
@@ -608,6 +631,7 @@ impl Editor {
         };
         let (changed, added, deleted) = self.counts();
         let entities = self.len();
+        let _lock = ifcnext_write::atomic::lock(&target);
         if in_place {
             // release the mapping first: a mapped file cannot be replaced on Windows
             self.model = Model::from_bytes(EMPTY_IFC.to_vec())?;

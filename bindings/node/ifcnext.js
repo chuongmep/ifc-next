@@ -7,8 +7,10 @@
 //   for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) console.log(rec);
 //   m.close();
 //
-// Library: IFCNEXT_LIB, else native/<platform>-<arch>/ in this package, else next to this
-// file, else the loader path. Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
+// Library: IFCNEXT_LIB, else native/<rid>/ in this package (rid: win-x64, linux-arm64,
+// linux-musl-x64, osx-arm64, ...), else next to this file; never the current directory.
+// Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
+// Forgotten close() calls are cleaned up when objects are garbage-collected (Node only; under Bun, close() what you open).
 "use strict";
 
 const fs = require("fs");
@@ -27,14 +29,44 @@ class IfcError extends Error {
   }
 }
 
+// True on a musl-based Linux (Alpine, ...), where a glibc build cannot be loaded.
+function isMusl() {
+  if (process.platform !== "linux") return false;
+  try {
+    // a glibc process reports its glibc version (musl may also be installed next to glibc)
+    if (process.report) {
+      const prev = process.report.excludeNetwork;
+      process.report.excludeNetwork = true; // skip slow network lookups (Node >= 20)
+      let header;
+      try { header = process.report.getReport().header; } finally { process.report.excludeNetwork = prev; }
+      if (header && header.glibcVersionRuntime) return false;
+    }
+  } catch { /* fall through to the loader check */ }
+  try {
+    // musl's dynamic loader is /lib/ld-musl-<arch>.so.1
+    return fs.readdirSync("/lib").some((f) => f.startsWith("ld-musl-"));
+  } catch {
+    return false;
+  }
+}
+
+// IFCNEXT_LIB, else the packaged native/<rid>/ or a library next to this file. Never a bare
+// name: the loader would search the current directory and PATH (DLL planting).
 function libPath() {
   if (process.env.IFCNEXT_LIB) return process.env.IFCNEXT_LIB;
   const name = process.platform === "win32" ? "ifcnext.dll" : process.platform === "darwin" ? "libifcnext.dylib" : "libifcnext.so";
-  const rid = `${process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
-  for (const p of [path.join(__dirname, "native", rid, name), path.join(__dirname, name)]) {
-    if (fs.existsSync(p)) return p;
+  const musl = isMusl();
+  const os = process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : musl ? "linux-musl" : "linux";
+  const rid = `${os}-${process.arch === "arm64" ? "arm64" : "x64"}`;
+  const packaged = path.join(__dirname, "native", rid, name);
+  if (fs.existsSync(packaged)) return packaged;
+  if (musl) {
+    // never fall back to a glibc build on musl: it fails with obscure symbol errors
+    throw new Error(`ifcnext: no native library for ${rid} (musl Linux, e.g. Alpine) is packaged; build libifcnext.so for musl and set IFCNEXT_LIB to its path`);
   }
-  return name;
+  const local = path.join(__dirname, name);
+  if (fs.existsSync(local)) return local;
+  throw new Error(`ifcnext: native library not found (looked for ${packaged} and ${local}); set IFCNEXT_LIB to its path`);
 }
 
 const lib = koffi.load(libPath());
@@ -78,6 +110,28 @@ function request(op, args) {
 
 const input = (data) => (data && data.length ? [data, data.length] : [null, 0]);
 
+// Safety nets for objects the caller forgot to close: when a Handle or stream iterator is
+// garbage-collected while still open, its native object is released here. close() / return()
+// unregister first, so a native pointer is never freed twice.
+// The native release is deferred to a later macrotask: some runtimes (Bun) run these callbacks
+// inside the garbage collector, where calling into native code is not allowed.
+const pending = [];
+const flush = () => {
+  while (pending.length) {
+    const [fn, p] = pending.pop();
+    try { fn(p); } catch { /* a safety net must never throw */ }
+  }
+};
+const later = (fn) => (p) => {
+  if (pending.push([fn, p]) === 1) setTimeout(flush, 0).unref?.();
+};
+// Bun aborts when koffi pointers are tracked by a FinalizationRegistry ("non-GC-safe function
+// inside a NAPI finalizer"), so under Bun there is no safety net: close() what you open.
+const registry = (fn) =>
+  typeof Bun === "undefined" ? new FinalizationRegistry(later(fn)) : { register() {}, unregister() {} };
+const handleRegistry = registry((h) => f.close(h));
+const streamRegistry = registry((s) => f.streamClose(s));
+
 /** Any ABI object (model, writer, ...): generic call / stream. */
 class Handle {
   constructor(req) {
@@ -85,6 +139,7 @@ class Handle {
     const st = f.new_(req, h, j);
     this.description = check(st, take(j));
     this._h = h[0];
+    handleRegistry.register(this, this._h, this);
   }
   /** One operation: { json, bin }. `data` is optional binary input (Buffer/Uint8Array). */
   callRaw(op, args, data) {
@@ -109,7 +164,12 @@ class Handle {
     return records(s[0]);
   }
   close() {
-    if (this._h) { f.close(this._h); this._h = null; }
+    if (this._h) {
+      const h = this._h;
+      this._h = null;
+      handleRegistry.unregister(this);
+      f.close(h);
+    }
   }
   [Symbol.dispose]() { this.close(); }
   _live() {
@@ -118,9 +178,14 @@ class Handle {
   }
 }
 
-// Iterator over a stream; frees it when exhausted, on error, on break/return().
+// Iterator over a stream; frees it when exhausted, on error, on break/return() (for...of
+// calls return() on break, return and throw), on dispose, or when garbage-collected.
 class Records {
-  constructor(s) { this._s = s; this._map = (r) => r; }
+  constructor(s) {
+    this._s = s;
+    this._map = (r) => r;
+    streamRegistry.register(this, s, this);
+  }
   [Symbol.iterator]() { return this; }
   next() {
     if (!this._s) return { done: true, value: undefined };
@@ -133,9 +198,15 @@ class Records {
     } catch (e) { this.return(); throw e; }
   }
   return() {
-    if (this._s) { f.streamClose(this._s); this._s = null; }
+    if (this._s) {
+      const s = this._s;
+      this._s = null;
+      streamRegistry.unregister(this);
+      f.streamClose(s);
+    }
     return { done: true, value: undefined };
   }
+  [Symbol.dispose]() { this.return(); }
 }
 const records = (s) => new Records(s);
 
@@ -196,12 +267,23 @@ class Writer extends Building {
   }
   /** Complete the file; returns the summary (counts and warnings). */
   finish() {
-    if (this.summary === null) this.summary = this.call("finish");
+    if (this.summary === null) {
+      const r = this.call("finish");
+      if (r && typeof r === "object" && r.error && typeof r.error === "object") {
+        throw new IfcError(r.error.code || "error", r.error.message || "finish failed");
+      }
+      this.summary = r;
+    }
     return this.summary;
   }
+  /** Finishes the file (if not done yet) and frees the writer; a failure to finish throws
+   *  (the native writer is freed either way). */
   close() {
-    if (this._h && this.summary === null) { try { this.finish(); } catch { /* closing still completes the file */ } }
-    super.close();
+    if (this._h && this.summary === null) {
+      try { this.finish(); } finally { super.close(); }
+    } else {
+      super.close();
+    }
   }
 }
 

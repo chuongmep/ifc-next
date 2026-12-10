@@ -4,7 +4,9 @@
 //   Console.WriteLine(m.Info().Schema);
 //   foreach (var wall in m.Elements(types: ["IfcWall"])) Console.WriteLine($"{wall.Guid} {wall.Name}");
 //
-// Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader path.
+// Library: IFCNEXT_LIB, else runtimes/<rid>/native/ or ifcnext.dll / libifcnext.so / libifcnext.dylib
+// next to this assembly (never the current directory). On musl Linux (Alpine) the rid is
+// linux-musl-<arch>; a glibc build is never loaded there.
 // Replies are typed (ModelInfo, ElementRecord, ElementResult, ...) and keep their JSON
 // (.Json, GetProperty); options are typed (WallOptions, SlabOptions, ...) or anonymous objects.
 // Every feature is also a JSON op: handle.Call(op, args) / handle.Stream(op, args).
@@ -51,16 +53,40 @@ internal static unsafe class Native
             // (Revit, Navisworks, a plug-in loader) does not read the add-in's deps.json
             var dir = Path.GetDirectoryName(asm.Location) ?? "";
             var file = OperatingSystem.IsWindows() ? "ifcnext.dll" : OperatingSystem.IsMacOS() ? "libifcnext.dylib" : "libifcnext.so";
-            var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
-            var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-            foreach (var p in new[] { Path.Combine(dir, "runtimes", $"{os}-{arch}", "native", file), Path.Combine(dir, file) })
-                if (File.Exists(p)) return NativeLibrary.Load(p);
-            return IntPtr.Zero; // default probing (deps.json, loader path)
+            var rid = Rid();
+            var packaged = Path.Combine(dir, "runtimes", rid, "native", file);
+            if (File.Exists(packaged)) return NativeLibrary.Load(packaged);
+            if (IsMusl())
+                // never fall back to a glibc build on musl: it would fail with obscure symbol errors
+                throw new DllNotFoundException($"ifcnext: no native library for {rid} (musl Linux, e.g. Alpine) is packaged; " +
+                                               "build libifcnext.so for musl and set IFCNEXT_LIB to its path");
+            var local = Path.Combine(dir, file);
+            if (dir.Length > 0 && File.Exists(local)) return NativeLibrary.Load(local);
+            // deps.json probing and the assembly's directory only: never the current directory
+            // or the OS search path (DLL planting)
+            if (NativeLibrary.TryLoad(name, asm, DllImportSearchPath.AssemblyDirectory, out var h)) return h;
+            throw new DllNotFoundException($"ifcnext: native library not found (looked for runtimes/{rid}/native/{file} " +
+                                           $"and {file} next to {asm.GetName().Name}); set IFCNEXT_LIB to its path");
         });
         if (ifcnext_abi_version() != 1) throw new InvalidOperationException("ifcnext ABI mismatch");
     }
 
     public static void Init() { } // runs the static constructor
+
+    /// win-x64, linux-arm64, linux-musl-x64, osx-arm64, ...: the runtimes/&lt;rid&gt;/native/ folder name.
+    internal static string Rid()
+    {
+        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : IsMusl() ? "linux-musl" : "linux";
+        var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+        return $"{os}-{arch}";
+    }
+
+    /// True on a musl-based Linux (Alpine, ...), where a glibc build cannot be loaded.
+    internal static bool IsMusl()
+    {
+        // the .NET runtime itself is a musl build there (rid linux-musl-x64 / linux-musl-arm64)
+        return OperatingSystem.IsLinux() && RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.OrdinalIgnoreCase);
+    }
 
     [DllImport(Lib)] public static extern uint ifcnext_abi_version();
     [DllImport(Lib)] public static extern int ifcnext_new(byte[] request, out IntPtr handle, out Bytes json);
@@ -179,31 +205,67 @@ public class Handle : IDisposable
     /// <param name="op">Operation name, e.g. "elements".</param>
     /// <param name="args">Request fields.</param>
     /// <param name="input">Binary input, if the operation takes one.</param>
-    public unsafe IEnumerable<JsonElement> Stream(string op, object? args = null, ReadOnlySpan<byte> input = default)
+    public IEnumerable<JsonElement> Stream(string op, object? args = null, ReadOnlySpan<byte> input = default)
     {
-        IntPtr s;
-        fixed (byte* p = input)
-        {
-            int st = Native.ifcnext_stream(Live, Native.Request(op, args), p, (nuint)input.Length, out s, out var j);
-            Native.Check(st, Native.Take(j));
-        }
-        return Records(s);
+        var req = Native.Request(op, args);
+        var data = input.ToArray(); // each enumeration opens its own native stream with this input
+        // Opened now, so request errors throw here and not while enumerating; the first
+        // enumeration uses this stream, later ones open their own.
+        return new StreamSequence(this, req, data, Open(req, data));
     }
 
-    static IEnumerable<JsonElement> Records(IntPtr s)
+    internal unsafe IntPtr Open(byte[] req, byte[] data)
     {
-        try
+        fixed (byte* p = data)
         {
-            while (true)
-            {
-                int st = Native.ifcnext_next(s, out var j, out var b);
-                var json = Native.Take(j);
-                Native.Take(b);
-                if (st == Native.END) yield break;
-                yield return Native.Check(st, json);
-            }
+            int st = Native.ifcnext_stream(Live, req, p, (nuint)data.Length, out var s, out var j);
+            Native.Check(st, Native.Take(j));
+            return s;
         }
-        finally { Native.ifcnext_stream_close(s); }
+    }
+
+    // A re-enumerable stream. Every enumeration owns one native stream: it is opened lazily
+    // on the first MoveNext() and closed by Dispose (end of foreach, break, LINQ early exit),
+    // so enumerating twice never touches a closed stream.
+    sealed class StreamSequence : IEnumerable<JsonElement>
+    {
+        readonly Handle _owner;
+        readonly byte[] _req, _data;
+        IntPtr _first; // opened eagerly by Stream(); taken by the first enumeration
+
+        public StreamSequence(Handle owner, byte[] req, byte[] data, IntPtr first)
+        {
+            _owner = owner; _req = req; _data = data; _first = first;
+        }
+
+        public IEnumerator<JsonElement> GetEnumerator() => Records();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        IEnumerator<JsonElement> Records()
+        {
+            IntPtr s = System.Threading.Interlocked.Exchange(ref _first, IntPtr.Zero);
+            if (s == IntPtr.Zero) s = _owner.Open(_req, _data);
+            else GC.SuppressFinalize(this);
+            try
+            {
+                while (true)
+                {
+                    int st = Native.ifcnext_next(s, out var j, out var b);
+                    var json = Native.Take(j);
+                    Native.Take(b);
+                    if (st == Native.END) yield break;
+                    yield return Native.Check(st, json);
+                }
+            }
+            finally { Native.ifcnext_stream_close(s); }
+        }
+
+        // Frees the eagerly opened stream of a sequence that was never enumerated.
+        ~StreamSequence()
+        {
+            var s = System.Threading.Interlocked.Exchange(ref _first, IntPtr.Zero);
+            if (s != IntPtr.Zero) Native.ifcnext_stream_close(s);
+        }
     }
 
     /// <summary>Runs once before the handle is closed (a writer finishes its file here).</summary>
@@ -463,12 +525,25 @@ public sealed class Writer : Building
     public WriteSummary? Summary { get; private set; }
 
     /// <summary>Completes the file; returns the summary (counts and warnings). Later operations fail.</summary>
-    public WriteSummary Finish() => Summary ??= new WriteSummary(Call("finish"));
+    /// <exception cref="IfcException">When the file cannot be completed (e.g. code "io").</exception>
+    public WriteSummary Finish()
+    {
+        if (Summary is null)
+        {
+            var r = Call("finish");
+            if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object)
+                throw new IfcException(e.TryGetProperty("code", out var c) ? c.GetString() ?? "error" : "error",
+                                       e.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "");
+            Summary = new WriteSummary(r);
+        }
+        return Summary;
+    }
 
-    /// <inheritdoc/>
+    /// <summary>Finishes the file if <see cref="Finish"/> was not called; a failure throws
+    /// <see cref="IfcException"/> from Dispose (the native writer is released either way).</summary>
     protected override void BeforeClose()
     {
-        if (Summary is null) { try { Finish(); } catch (IfcException) { /* closing still completes the file */ } }
+        if (Summary is null) Finish();
     }
 }
 

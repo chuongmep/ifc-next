@@ -86,6 +86,64 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void StreamsCanBeEnumeratedMoreThanOnce()
+    {
+        // each enumeration opens its own native stream (it used to reuse a freed one: a hang)
+        var all = m.Elements(select: new[] { "id" });
+        int n = all.Count();
+        Assert.True(n > 0);
+        Assert.Equal(n, all.Count());
+        var ids = new List<long>();
+        foreach (var x in all) ids.Add(x.Id!.Value);
+        Assert.Equal(n, ids.Count);
+        Assert.Equal(ids, all.Select(x => x.Id!.Value).ToList());
+
+        var raw = m.Stream("elements", new { select = new[] { "id" } });
+        Assert.Equal(n, raw.Count());
+        Assert.Equal(n, raw.Count());
+        var entities = m.Entities("IfcWall");
+        Assert.Single(entities);
+        Assert.Single(entities);
+    }
+
+    [Fact]
+    public void BreakThenEnumerateAgain()
+    {
+        var all = m.Elements();
+        for (int i = 0; i < 100; i++)
+        {
+            foreach (var _ in all) break;
+            Assert.NotNull(all.First());
+        }
+        // interleaved enumerations each have their own stream
+        using var a = all.GetEnumerator();
+        using var b = all.GetEnumerator();
+        Assert.True(a.MoveNext());
+        Assert.True(b.MoveNext());
+        Assert.Equal(a.Current.GetRawText(), b.Current.GetRawText());
+        Assert.Equal(all.Count(), m.Elements().Count());
+    }
+
+    [Fact]
+    public void UnenumeratedStreamsAreReleased()
+    {
+        for (int i = 0; i < 200; i++) m.Elements();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Assert.Equal(1, m.Count(types: new[] { "IfcWall" }));
+    }
+
+    [Fact]
+    public void EnumeratingAfterDisposeThrowsClosed()
+    {
+        using var m2 = Model.Open(Fixture.Path);
+        var all = m2.Elements();
+        Assert.True(all.Any()); // uses the stream opened by Elements()
+        m2.Dispose();
+        Assert.Equal("closed", Assert.Throws<IfcException>(() => all.Count()).Code);
+    }
+
+    [Fact]
     public void GenericGroup()
     {
         var rows = m.Call("group", new { by = new[] { "type" } }).GetProperty("rows").EnumerateArray()

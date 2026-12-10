@@ -10,6 +10,14 @@
 //! One-reply operations answer `application/json`; `elements` and `entities`
 //! stream `application/x-ndjson`, one record per line, so memory stays flat on
 //! any model size. Errors are `{"error":{"code","message"}}` with an HTTP status.
+//!
+//! Browser protection (a web page must not be able to drive a local server,
+//! which needs no token): on a loopback address the `Host` header must name
+//! the loopback (`localhost`, `127.0.0.1`, `[::1]`) with the server's port,
+//! which defeats DNS rebinding; a request with an `Origin` header must come
+//! from the server's own origin or one given with `--cors`; request bodies
+//! must be `application/json` (uploads: `application/octet-stream`), which
+//! no HTML form can send; writes (`create`, `edit`) need POST.
 
 use crate::mcp;
 use crate::workspace::{Workspace, STREAM_OPS};
@@ -22,15 +30,32 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 pub struct Config {
     pub bind: String,
     pub token: Option<String>,
-    pub cors: Option<String>,
+    /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
+    pub cors: Vec<String>,
     pub workers: usize,
     pub allow_upload: bool,
     pub max_upload_bytes: u64,
     pub mcp: bool,
+    /// Bound to a loopback address: the `Host` header is checked.
+    pub local: bool,
+    /// The port listened on (filled in by [`run`]).
+    pub port: u16,
 }
 
-pub fn run(ws: Arc<Workspace>, cfg: Config) -> io::Result<()> {
+/// Whether a `--bind` host is a loopback address.
+pub fn is_loopback(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']);
+    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// `--cors` values: a comma-separated list of origins, or `*`.
+pub fn parse_cors(v: Option<&str>) -> Vec<String> {
+    v.map(|s| s.split(',').map(|o| o.trim().trim_end_matches('/').to_string()).filter(|o| !o.is_empty()).collect()).unwrap_or_default()
+}
+
+pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     let server = Arc::new(Server::http(&cfg.bind).map_err(|e| io::Error::new(io::ErrorKind::AddrInUse, format!("cannot listen on {}: {e}", cfg.bind)))?);
+    cfg.port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     eprintln!(
         "ifcnext {} serving {} on http://{} (auth: {}, mcp: {}, uploads: {})",
         env!("CARGO_PKG_VERSION"),
@@ -69,18 +94,95 @@ fn status_of(code: &str) -> u16 {
         "forbidden" => 403,
         "not_found" | "unknown_op" => 404,
         "method_not_allowed" => 405,
+        "exists" => 409,
         "too_large" => 413,
+        "unsupported_media_type" => 415,
         "ifc" => 422,
         _ => 500,
     }
 }
 
-fn send(req: Request, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) {
-    let mut r = Response::from_data(body).with_status_code(StatusCode(status)).with_header(header("Content-Type", ctype));
-    if let Some(o) = &cfg.cors {
-        r = r.with_header(header("Access-Control-Allow-Origin", o));
+/// The value of header `name`, if present.
+fn header_value<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {
+    req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str())
+}
+
+/// CORS headers for a request from an origin given with `--cors` (none otherwise:
+/// the browser then keeps the reply from the page).
+fn cors_headers(req: &Request, cfg: &Config) -> Vec<Header> {
+    let Some(origin) = header_value(req, "Origin") else { return vec![] };
+    let allow = if cfg.cors.iter().any(|c| c == "*") {
+        "*".to_string()
+    } else if cfg.cors.iter().any(|c| c.eq_ignore_ascii_case(origin)) {
+        origin.to_string()
+    } else {
+        return vec![];
+    };
+    vec![header("Access-Control-Allow-Origin", &allow), header("Vary", "Origin")]
+}
+
+fn with_cors<R: Read>(mut r: Response<R>, req: &Request, cfg: &Config) -> Response<R> {
+    for h in cors_headers(req, cfg) {
+        r = r.with_header(h);
     }
+    r
+}
+
+fn send(req: Request, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) {
+    let r = Response::from_data(body).with_status_code(StatusCode(status)).with_header(header("Content-Type", ctype));
+    let r = with_cors(r, &req, cfg);
     let _ = req.respond(r);
+}
+
+/// `Host` and `Origin` checks (see the module documentation).
+fn check_host_and_origin(req: &Request, cfg: &Config) -> Result<(), OpError> {
+    let host = header_value(req, "Host").map(str::trim);
+    if cfg.local {
+        // clients without a Host header (HTTP/1.0 tools) are not browsers
+        if let Some(h) = host {
+            if !local_host_ok(h, cfg.port) {
+                return Err(OpError::new("forbidden", format!("Host {h:?} is not this server: use http://localhost:{0}, http://127.0.0.1:{0} or http://[::1]:{0}", cfg.port)));
+            }
+        }
+    }
+    let Some(origin) = header_value(req, "Origin") else { return Ok(()) };
+    let origin = origin.trim();
+    let own = |o: &str| -> bool {
+        if cfg.local {
+            ["localhost", "127.0.0.1", "[::1]"].iter().any(|n| o.eq_ignore_ascii_case(&format!("http://{n}:{}", cfg.port)) || (cfg.port == 80 && o.eq_ignore_ascii_case(&format!("http://{n}"))))
+        } else {
+            host.is_some_and(|h| o.eq_ignore_ascii_case(&format!("http://{h}")) || o.eq_ignore_ascii_case(&format!("https://{h}")))
+        }
+    };
+    if own(origin) || cfg.cors.iter().any(|c| c == "*" || c.eq_ignore_ascii_case(origin)) {
+        Ok(())
+    } else {
+        Err(OpError::new("forbidden", format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin} to allow a browser app)")))
+    }
+}
+
+/// `localhost:PORT`, `127.0.0.1:PORT` or `[::1]:PORT` (the port may be left out for 80).
+fn local_host_ok(h: &str, port: u16) -> bool {
+    let (name, p) = match h.rsplit_once(':') {
+        Some((n, p)) if !p.contains(']') => (n, Some(p)),
+        _ => (h, None),
+    };
+    let port_ok = match p {
+        Some(p) => p.parse::<u16>() == Ok(port),
+        None => port == 80,
+    };
+    port_ok && (name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "[::1]")
+}
+
+/// The media type of the body must be one of `allowed` (parameters such as `charset` are ignored).
+fn check_content_type(req: &Request, allowed: &[&str]) -> Result<(), OpError> {
+    let ct = header_value(req, "Content-Type").unwrap_or("");
+    let media = ct.split(';').next().unwrap_or("").trim();
+    if allowed.iter().any(|a| media.eq_ignore_ascii_case(a)) {
+        Ok(())
+    } else {
+        Err(OpError::new("unsupported_media_type", format!("Content-Type must be {} (got {:?})", allowed.join(" or "), ct)))
+    }
 }
 
 fn send_json(req: Request, cfg: &Config, status: u16, v: &Json) {
@@ -153,11 +255,18 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
     let path = percent_decode(path);
     let method = req.method().clone();
 
+    // before anything else: a browser page from elsewhere (or a rebound DNS name) gets nothing
+    if let Err(e) = check_host_and_origin(&req, cfg) {
+        return send_err(req, cfg, &e);
+    }
     if method == Method::Options {
         let mut r = Response::empty(StatusCode(204));
-        if let Some(o) = &cfg.cors {
+        let cors = cors_headers(&req, cfg);
+        if !cors.is_empty() {
+            for h in cors {
+                r = r.with_header(h);
+            }
             r = r
-                .with_header(header("Access-Control-Allow-Origin", o))
                 .with_header(header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS"))
                 .with_header(header("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version"));
         }
@@ -184,6 +293,9 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
         if method != Method::Post {
             return send_err(req, cfg, &OpError::new("method_not_allowed", "MCP over HTTP: POST JSON-RPC messages to /mcp"));
         }
+        if let Err(e) = check_content_type(&req, &["application/json"]) {
+            return send_err(req, cfg, &e);
+        }
         let body = match read_body(&mut req, 1 << 20) {
             Ok(b) => b,
             Err(e) => return send_err(req, cfg, &e),
@@ -205,6 +317,9 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
         if !cfg.allow_upload {
             return send_err(req, cfg, &OpError::new("forbidden", "uploads are disabled (start the server with --allow-upload)"));
         }
+        if let Err(e) = check_content_type(&req, &["application/octet-stream", "application/json"]) {
+            return send_err(req, cfg, &e);
+        }
         let file = file.to_string();
         let r = ws.upload(&file, req.as_reader(), cfg.max_upload_bytes);
         return match r {
@@ -219,8 +334,14 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
         Err(e) => return send_err(req, cfg, &e),
     };
     match method {
+        Method::Get if matches!(op.as_str(), "create" | "edit") => {
+            return send_err(req, cfg, &OpError::new("method_not_allowed", format!("{op} writes files: POST /v1/{op} with a JSON body")));
+        }
         Method::Get => {}
         Method::Post => {
+            if let Err(e) = check_content_type(&req, &["application/json"]) {
+                return send_err(req, cfg, &e);
+            }
             let body = match read_body(&mut req, 16 << 20) {
                 Ok(b) => b,
                 Err(e) => return send_err(req, cfg, &e),
@@ -242,10 +363,8 @@ fn handle(ws: &Workspace, cfg: &Config, mut req: Request) {
         match ws.stream(&op, &args) {
             Ok(recs) => {
                 let body = Ndjson { recs, buf: Vec::new(), pos: 0, done: false };
-                let mut r = Response::new(StatusCode(200), vec![header("Content-Type", "application/x-ndjson")], body, None, None);
-                if let Some(o) = &cfg.cors {
-                    r = r.with_header(header("Access-Control-Allow-Origin", o));
-                }
+                let r = Response::new(StatusCode(200), vec![header("Content-Type", "application/x-ndjson")], body, None, None);
+                let r = with_cors(r, &req, cfg);
                 let _ = req.respond(r);
             }
             Err(e) => send_err(req, cfg, &e),
@@ -326,6 +445,23 @@ mod tests {
         assert_eq!(a["ids"], json!([1, 2]));
         assert!(query_args("limit=x").is_err());
         assert_eq!(percent_decode("%41%zz%4"), "A%zz%4");
+    }
+
+    #[test]
+    fn host_and_bind_checks() {
+        assert!(local_host_ok("localhost:8080", 8080));
+        assert!(local_host_ok("127.0.0.1:8080", 8080));
+        assert!(local_host_ok("[::1]:8080", 8080));
+        assert!(local_host_ok("localhost", 80));
+        assert!(!local_host_ok("localhost", 8080));
+        assert!(!local_host_ok("localhost:8081", 8080));
+        assert!(!local_host_ok("evil.example:8080", 8080));
+        assert!(!local_host_ok("localhost.evil.example:8080", 8080));
+        assert!(!local_host_ok("[::1]", 8080));
+        assert!(is_loopback("127.0.0.1") && is_loopback("localhost") && is_loopback("[::1]") && is_loopback("127.0.0.2"));
+        assert!(!is_loopback("0.0.0.0") && !is_loopback("192.168.1.2") && !is_loopback("[::]"));
+        assert_eq!(parse_cors(Some("https://a.example/, http://b.example:3000")), ["https://a.example", "http://b.example:3000"]);
+        assert!(parse_cors(None).is_empty());
     }
 
     #[test]

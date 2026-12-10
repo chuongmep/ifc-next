@@ -30,7 +30,7 @@ use ifcnext_write::json::{self as wj, Session};
 use serde_json::{json, Map, Value as Json};
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// One mesh piece in the source, in source coordinates.
@@ -412,6 +412,27 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
     }
 }
 
+/// A temporary output file, removed unless committed.
+struct TempFile(Option<PathBuf>);
+
+impl TempFile {
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("not committed")
+    }
+    fn commit(mut self, to: &Path) -> Result<(), Fail> {
+        let tmp = self.0.take().expect("not committed");
+        ifcnext_write::atomic::commit(&tmp, to).map_err(|e| Fail { code: "io", exit: 2, message: format!("cannot write {}: {e}", to.display()) })
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(fmt: Format, input: &Path, output: &Path, meta: Option<&Path>, schema: Option<String>, units: Option<String>, input_units: Option<String>, up: Option<String>, class: Option<String>) -> R {
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -455,7 +476,9 @@ pub fn run(fmt: Format, input: &Path, output: &Path, meta: Option<&Path>, schema
     for v in conv.iter_mut().take(15) {
         *v *= k;
     }
-    let file = std::fs::File::create(output).map_err(|e| Fail { code: "io", exit: 2, message: format!("cannot create {}: {e}", output.display()) })?;
+    // written next to the output and moved into place only when complete
+    let tmp = TempFile(Some(ifcnext_write::atomic::temp_path(output)));
+    let file = std::fs::File::create(tmp.path()).map_err(|e| Fail { code: "io", exit: 2, message: format!("cannot create {}: {e}", output.display()) })?;
     let mut s = Session::new(file, opts).map_err(|e| bad(e.0))?;
     let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| bad(format!("{op}: {}", e.0)));
     // storeys, materials, types from the sidecar
@@ -593,6 +616,8 @@ pub fn run(fmt: Format, input: &Path, output: &Path, meta: Option<&Path>, schema
         n += 1;
     }
     let sum = s.finish().map_err(|e| bad(e.0))?;
+    drop(s);
+    tmp.commit(output)?;
     let mut out = Out::new(fmt);
     if out.machine() {
         let mut v = wj::summary_json(&sum);

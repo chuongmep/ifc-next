@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C ABI &amp; operations · ifcnext docs</title>
-<meta name="description" content="The frozen 9-function C ABI of ifcnext and the JSON operation protocol used by every language binding.">
+<meta name="description" content="The frozen 8-function C ABI of ifcnext and the JSON operation protocol used by every language binding.">
 <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body class="docs" data-root="../" data-page="c-abi" data-updated="2026-12-08">
 <main>
 <h1>C ABI &amp; operations</h1>
-<p class="lead">One native library exposes <b>9 frozen C functions</b>. Every feature is a JSON <em>operation</em> sent
+<p class="lead">One native library exposes <b>8 frozen C functions</b>. Every feature is a JSON <em>operation</em> sent
 through those functions. A language binding only marshals strings and buffers, so it is written once and gains each new
 feature automatically.</p>
 
 <pre><code> your code (Python, C#, Java, Go, JS, …)
         │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
         ▼
- ifcnext_call / ifcnext_stream / ifcnext_next        ← 9 C functions, never change
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, never change
         │
         ▼
  operation registry (Rust)  →  model · query · geometry · writer
@@ -195,7 +195,7 @@ ifcnext = { path = "path/to/ifc-open-next/crates/ifcnext" }</code></pre>
 
 <h2>Versioning policy</h2>
 <ul>
-  <li>The 9 functions and their signatures are frozen for ABI version 1. A breaking change would ship as version 2,
+  <li>The 8 functions and their signatures are frozen for ABI version 1. A breaking change would ship as version 2,
   side by side, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they do not understand.</li>
   <li>New features are new operations or new optional fields. Old bindings keep working and can discover new operations through <code>version</code>.</li>
   <li>Removing or renaming an operation or a result field counts as a breaking change.</li>

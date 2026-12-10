@@ -17,6 +17,11 @@
 //       save("flat-edited.ifc")                 // no path: in place; or IfcEditor.edit(path, ops)
 //   }
 //
+// Close models, writers, editors and sequences with `use` (as above). A sequence left early
+// (`take`, `first`, ...) keeps its native stream open until closed: `m.elements().use { it.take(5).toList() }`
+// or `m.useElements { ... }`. Anything you forget is freed by a java.lang.ref.Cleaner at some later
+// GC. IfcWriter.close() (and the end of `use` / [writer]) throws when finishing the file fails.
+//
 // Needs JDK 22+ at runtime and --enable-native-access=ALL-UNNAMED. Replies are typed (the Java
 // reply classes, with Kotlin properties below); each keeps its JSON text: json() / toString(),
 // and reply["field"] for any field.
@@ -250,7 +255,32 @@ val VersionInfo.staticOps: List<String> get() = staticOps()
 
 // ------------------------------------------------------------------ model
 
-/** A read-only IFC model (the Java [Ifcnext.Model]); open it with [IfcModel.open] and close it (`use`). */
+/**
+ * A lazy sequence over a native stream ([IfcModel.elements], [IfcModel.entities], [IfcModel.stream]).
+ * Iterate it once. The native stream is closed when the sequence is exhausted (or a record fails),
+ * when you [close] it, or, if you forget, when it is garbage-collected (a `java.lang.ref.Cleaner`
+ * frees it at some later GC). Operations that stop early (`take`, `first`, `find`, `any`, ...) do
+ * not exhaust it, so close it with `use`:
+ *
+ *     m.elements(types = listOf("IfcWall")).use { walls -> walls.take(5).toList() }
+ *     m.useElements(types = listOf("IfcWall")) { it.first() }       // the same
+ */
+class StreamSequence<T> internal constructor(private val source: Iterator<T>, private val closer: AutoCloseable) :
+    Sequence<T>, AutoCloseable {
+    internal constructor(cursor: Ifcnext.Cursor<T>) : this(cursor, cursor)
+
+    /** The records (the same one-shot iterator every time). */
+    override fun iterator(): Iterator<T> = source
+
+    /** Stops the stream early and frees it. Idempotent. */
+    override fun close() = closer.close()
+}
+
+/**
+ * A read-only IFC model (the Java [Ifcnext.Model]); open it with [IfcModel.open] and close it with
+ * `use`: `IfcModel.open(path).use { m -> ... }`. Closing twice is fine; a model that is never
+ * closed is freed by a Cleaner when garbage-collected.
+ */
 class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable by m {
     /** The JSON reply of the open request. */
     val description: String get() = m.description
@@ -286,16 +316,30 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
         where: List<String>? = null,
         select: List<String>? = null,
         limit: Int? = null,
-    ): Sequence<ElementRecord> {
-        val r = if (limit == null) m.elements(types, where, select) else m.elements(types, where, select, limit)
-        return (r as Iterable<ElementRecord>).asSequence()
-    }
+    ): StreamSequence<ElementRecord> =
+        StreamSequence(if (limit == null) m.elements(types, where, select) else m.elements(types, where, select, limit))
 
     /**
-     * Every entity of one IFC type (or all), as a lazy sequence of raw records.
+     * Every entity of one IFC type (or all), as a lazy sequence of raw records (see [StreamSequence]
+     * for closing it when you stop early).
      * @param type an IFC type such as "IfcCartesianPoint"; every entity when null.
      */
-    fun entities(type: String? = null): Sequence<EntityRecord> = (m.entities(type) as Iterable<EntityRecord>).asSequence()
+    fun entities(type: String? = null): StreamSequence<EntityRecord> = StreamSequence(m.entities(type))
+
+    /**
+     * [elements] for a [block] that may stop early (`take`, `first`, `find`, ...): the native stream
+     * is closed when the block returns or throws. `m.useElements(types = listOf("IfcWall")) { it.take(5).toList() }`
+     */
+    inline fun <R> useElements(
+        types: List<String>? = null,
+        where: List<String>? = null,
+        select: List<String>? = null,
+        limit: Int? = null,
+        block: (Sequence<ElementRecord>) -> R,
+    ): R = elements(types, where, select, limit).use(block)
+
+    /** [entities] for a [block] that may stop early: the native stream is closed when the block returns or throws. */
+    inline fun <R> useEntities(type: String? = null, block: (Sequence<EntityRecord>) -> R): R = entities(type).use(block)
 
     /**
      * Counts (and sums) elements grouped by fields, like SQL `GROUP BY`.
@@ -314,8 +358,8 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
     /** Generic escape hatch: any operation by JSON request; returns the JSON reply text. */
     fun call(request: String): String = m.call(request)
 
-    /** Any streaming operation by JSON request; a lazy sequence of JSON records (text). */
-    fun stream(request: String): Sequence<String> = (m.stream(request) as Iterable<String>).asSequence()
+    /** Any streaming operation by JSON request; a lazy sequence of JSON records (text). Close it (`use`) if you stop early. */
+    fun stream(request: String): StreamSequence<String> = m.stream(request).let { StreamSequence<String>(it, it) }
 
     companion object {
         /** Opens an IFC file (STEP, .ifc); throws [IfcException] when it cannot be read. */
@@ -704,7 +748,11 @@ abstract class IfcBuilding(protected val b: Ifcnext.Building) : AutoCloseable {
     fun box(ifcClass: String, min: List<Number>, max: List<Number>, options: ElementFields): ElementResult =
         box(ifcClass, min, max, options.toMap())
 
-    /** Frees the handle (a writer finishes its file first). Idempotent. */
+    /**
+     * Frees the handle (a writer finishes its file first and throws [IfcException] if that fails;
+     * the handle is freed anyway). Idempotent. Prefer `use { }`; a handle that is never closed is
+     * freed by a Cleaner when garbage-collected (a writer's errors are then lost).
+     */
     override fun close() = b.close()
 }
 

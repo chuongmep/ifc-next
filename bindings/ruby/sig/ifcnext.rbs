@@ -188,8 +188,10 @@ module Ifcnext
     def call: (String op, ?String? input, **untyped args) -> untyped
     # A streaming operation; request errors are raised here, eagerly.
     def stream: (String op, ?String? input, **untyped args) -> Records[untyped]
-    # Closes the object (a writer completes its file; an editor discards unsaved edits).
+    # Closes the object (a writer completes its file; an editor discards unsaved edits). Idempotent.
     def close: () -> nil
+    # Whether the handle was closed.
+    def closed?: () -> bool
 
     private
 
@@ -199,7 +201,11 @@ module Ifcnext
   # A lazy stream of JSON records; closes itself when exhausted or on error.
   class Records[T]
     include Enumerable[T]
-    def initialize: (Integer s) -> void
+    def initialize: (Integer s, ?Handle? owner) -> void
+    # Yields the stream and closes it afterwards, even when the block stops early or raises.
+    def use: [R] () { (Records[T] records) -> R } -> R
+    # Whether the native stream was released (closed, exhausted or failed).
+    def closed?: () -> bool
     def each: () { (T rec) -> void } -> void
             | () -> Enumerator[T, void]
     # Stops the stream early and releases it.
@@ -365,7 +371,7 @@ module Ifcnext
                  | (_ToS path, **untyped options) { (Writer w) -> void } -> write_summary
     # Complete the file; returns the summary (counts and warnings). Cached.
     def finish: () -> write_summary
-    # Finishes the file if needed, then releases the handle.
+    # Finishes the file if needed, then releases the handle (always); raises Error when finishing fails.
     def close: () -> nil
   end
 

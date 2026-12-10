@@ -1,0 +1,28 @@
+# LF in the repository and in every checkout, Windows included (overrides core.autocrlf):
+# the docs checker, generated pages and example outputs compare text byte for byte.
+* text=auto eol=lf
+
+# Windows command scripts need CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# binaries: never touch line ends, no text diffs
+*.dll binary
+*.so binary
+*.dylib binary
+*.lib binary
+*.a binary
+*.exe binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.nupkg binary
+*.whl binary
+*.jar binary
+*.gem binary
+*.glb binary

@@ -14,15 +14,23 @@
   site/docs/sdk-<lang>.html) instead of the smoke test, and compare its output with
   bindings/<lang>/example.out if present, else bindings/example_output.txt.
 
+.PARAMETER Require
+  Languages that must not be SKIPPED: a skip (missing toolchain) counts as FAIL for them.
+  Names as in the summary table; "bun" means "node (bun)"; "all" means every language
+  that runs. CI passes the languages it installs. Default: none, so a local run only
+  tests what is installed.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Examples
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Only python,node
+  powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Require python,node,dotnet
 #>
 param(
     [string[]]$Only = @(),
     [switch]$NoBuild,
-    [switch]$Examples
+    [switch]$Examples,
+    [string[]]$Require = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +43,7 @@ if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     $env:PATH = ((@($parts | Where-Object { $_ -notmatch $usrBin }) + $msys) -join ';')
 }
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
+$Require = @($Require | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # Paths below are written with '\'; on Linux/macOS pwsh, .NET calls and the native
 # commands we build would take '\' literally, so make every joined path native.
 function Join-Path([string]$Path, [string]$ChildPath) {
@@ -204,13 +213,22 @@ $tests = [ordered]@{
     }
 }
 
+# -Require: "bun" is the short name of "node (bun)"; unknown names are a usage error
+function Get-ShortName([string]$name) { if ($name -match '\((\w+)\)$') { $Matches[1] } else { $name } }
+$known = @($tests.Keys | ForEach-Object { Get-ShortName $_ }) + @($tests.Keys) + @('all')
+$bad = @($Require | Where-Object { $known -notcontains $_ })
+if ($bad.Count) { throw "-Require: unknown language(s) $($bad -join ', '); known: $((@($tests.Keys | ForEach-Object { Get-ShortName $_ }) + 'all') -join ', ')" }
+function Test-Required([string]$name) {
+    [bool]($Require | Where-Object { $_ -eq 'all' -or $_ -eq $name -or $_ -eq (Get-ShortName $name) })
+}
+
 $results = [ordered]@{}
 foreach ($name in $tests.Keys) {
     if ($Only.Count -and -not ($Only | Where-Object { $name -eq $_ -or $name -like "$_ *" })) { continue }
     Write-Host "== $name"
     $plan = & $tests[$name]
     if ($plan.Skip) {
-        $results[$name] = "SKIPPED ($($plan.Skip))"
+        $results[$name] = if (Test-Required $name) { "FAIL (required, but skipped: $($plan.Skip))" } else { "SKIPPED ($($plan.Skip))" }
     } else {
         $cwd = if ($plan.Cwd) { $plan.Cwd } else { $Root }
         $r = Invoke-Line $plan.Line $cwd

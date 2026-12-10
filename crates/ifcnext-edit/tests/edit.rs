@@ -263,3 +263,80 @@ fn errors_change_nothing_they_should_not() {
     let m = Model::open(&src).unwrap();
     assert_eq!(m.args(project).unwrap()[5].as_str().unwrap(), "Edited project");
 }
+
+/// GlobalIds of all rooted entities of a saved file.
+fn all_guids(m: &Model) -> Vec<String> {
+    m.iter()
+        .filter_map(|e| {
+            let a = e.raw_args();
+            (a.len() > 25 && a[1] == b'\'' && a[24] == b'\'').then(|| String::from_utf8_lossy(&a[2..24]).into_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn duplicate_global_ids_are_refused() {
+    let src = sample("guids.ifc", "IFC4");
+    let m = Model::open(&src).unwrap();
+    let w1 = by_name(&m, "IFCWALL", "W1");
+    let w2 = by_name(&m, "IFCWALL", "W2");
+    let g1 = m.args(w1).unwrap()[0].as_str().unwrap().into_owned();
+    drop(m);
+    let mut ed = Editor::open(&src).unwrap();
+    // a new element with the GlobalId of an existing one
+    let e = ed.call("wall", &json!({"storey": "Level 1", "start": [0, 0], "end": [1000, 0], "thickness": 200, "height": 3000, "guid": g1}), &[]).unwrap_err();
+    assert!(e.0.contains("duplicate GlobalId"), "{e}");
+    // a key used twice
+    let w = json!({"storey": "Level 1", "start": [0, 0], "end": [1000, 0], "thickness": 200, "height": 3000, "key": "k"});
+    ed.call("wall", &w, &[]).unwrap();
+    assert!(ed.call("column", &json!({"storey": "Level 1", "at": [0, 0], "width": 300, "height": 3000, "key": "k"}), &[]).unwrap_err().0.contains("duplicate GlobalId"));
+    // and the session goes on
+    ed.call("slab", &json!({"storey": "Level 1", "rect": [0, 0, 100, 100], "thickness": 200, "name": "S2"}), &[]).unwrap();
+    // setting a GlobalId that another object has
+    let e = ed.call("set_attribute", &json!({"id": w2, "attribute": "GlobalId", "value": g1}), &[]).unwrap_err();
+    assert!(e.0.contains("duplicate GlobalId") && e.0.contains(&format!("#{w1}")), "{e}");
+    assert!(ed.call("set_attribute", &json!({"id": w2, "attribute": 0, "value": {"step": format!("'{g1}'")}}), &[]).is_err());
+    // its own GlobalId is fine, and a GlobalId freed by a delete can be reused
+    ed.call("set_attribute", &json!({"id": w1, "attribute": "GlobalId", "value": g1}), &[]).unwrap();
+    ed.call("delete_element", &json!({"id": w1}), &[]).unwrap();
+    ed.call("set_attribute", &json!({"id": w2, "attribute": "GlobalId", "value": g1}), &[]).unwrap();
+    let out = tmp("guids_dir").join("out.ifc");
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    ed.save(Some(&out)).unwrap();
+    let all = all_guids(&Model::open(&out).unwrap());
+    let unique: std::collections::HashSet<&String> = all.iter().collect();
+    assert_eq!(unique.len(), all.len());
+    // the one-call edit names the op
+    let e = ifcnext_edit::json::edit(&out, None, &json!({"ops": [{"op": "wall", "storey": "Level 1", "start": [0, 0], "end": [1, 0], "thickness": 200, "height": 3000, "guid": g1}]})).unwrap_err();
+    assert!(e.0.starts_with("ops[0] (wall): duplicate GlobalId"), "{e}");
+}
+
+#[test]
+fn concurrent_saves_to_one_path() {
+    let src = sample("concurrent.ifc", "IFC4");
+    let out = tmp("concurrent_dir").join("out.ifc");
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let threads: Vec<_> = (0..6)
+        .map(|i| {
+            let (src, out) = (src.clone(), out.clone());
+            std::thread::spawn(move || {
+                for j in 0..5 {
+                    let mut ed = Editor::open(&src).unwrap();
+                    let n = format!("T{i}-{j}");
+                    ed.call("slab", &json!({"storey": "Level 1", "rect": [0, 0, 100, 100], "thickness": 200, "name": n}), &[]).unwrap();
+                    ed.save(Some(&out)).unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    // one whole file of one of the saves, and no temporary file left behind
+    let m = Model::open(&out).unwrap();
+    assert!(validate(&m).is_empty());
+    assert_eq!(m.count_of("IFCSLAB"), 2);
+    let dir = out.parent().unwrap();
+    let left: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

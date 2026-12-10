@@ -1,5 +1,8 @@
 // Package ifcnext is the Go binding of the ifcnext C ABI (cgo).
 //
+//	go get github.com/chuongmep/ifc-next/bindings/go
+//	import ifcnext "github.com/chuongmep/ifc-next/bindings/go"
+//
 //	m, err := ifcnext.Open("model.ifc")
 //	defer m.Close()
 //	n, _ := m.Count([]string{"IfcWall"}, nil)

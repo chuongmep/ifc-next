@@ -73,16 +73,30 @@ fn write_through_the_c_abi() {
             assert!((s.world_mesh(k.length_unit).volume() - 1.0).abs() < 1e-9);
         }
 
-        // closing without finish still writes a complete file
+        // closing without finish leaves no file (only `finish` completes it)
         let path2 = path.replace(".ifc", "_unfinished.ifc");
+        let _ = std::fs::remove_file(&path2);
         let r = CString::new(format!(r#"{{"op":"writer.new","path":"{path2}","schema":"IFC2X3"}}"#)).unwrap();
         assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK);
         take(&mut j);
-        call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}]}"#, &[]);
+        let (st, v) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}]}"#, &[]);
+        assert_eq!(st, OK, "{v}");
         ifcnext_close(h);
-        let text = std::fs::read_to_string(&path2).unwrap();
-        assert!(text.ends_with("END-ISO-10303-21;\n"));
-        assert_eq!(ifcnext::Model::open(&path2).unwrap().count_of("IFCWALL"), 1);
+        assert!(!std::path::Path::new(&path2).exists(), "an unfinished writer must not leave a file that looks complete");
+        // a failed operation that wrote part of its entities: finish reports it, no file
+        let r = CString::new(format!(r#"{{"op":"writer.new","path":"{path2}"}}"#)).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK);
+        take(&mut j);
+        let (st, _) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"placement":"bad"}"#, &[]);
+        assert_eq!(st, ERROR);
+        let (st, v) = call(h, r#"{"op":"finish"}"#, &[]);
+        assert_eq!(st, ERROR, "{v}");
+        assert!(v["error"]["message"].as_str().unwrap().contains("incomplete"), "{v}");
+        let (st, v) = call(h, r#"{"op":"status"}"#, &[]);
+        assert_eq!(st, OK);
+        assert!(v["failed"].is_string(), "{v}");
+        ifcnext_close(h);
+        assert!(!std::path::Path::new(&path2).exists());
         // bad options
         let r = CString::new(r#"{"op":"writer.new","path":"x.ifc","schema":"IFC9"}"#).unwrap();
         assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), ERROR);
@@ -116,20 +130,58 @@ fn building_ops_and_create_through_the_c_abi() {
         ifcnext_close(h);
 
         // create: no handle, the whole file from one request
+        let _ = std::fs::remove_file(&p2);
         let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}","units":"mm","ops":[{{"op":"storey","name":"L1"}},{{"op":"slab","rect":[0,0,4000,3000],"thickness":200}}]}}"#), &[]);
         assert_eq!(st, OK, "{v}");
         assert_eq!(v["summary"]["elements"], 1, "{v}");
         let (st, v) = call(std::ptr::null(), r#"{"op":"version"}"#, &[]);
         assert_eq!(st, OK);
         assert!(v["static_ops"].to_string().contains("create") && v["writer_ops"].to_string().contains("wall"), "{v}");
-        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}","ops":[{{"op":"wall"}}]}}"#), &[]);
+        let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}","overwrite":true,"ops":[{{"op":"wall"}}]}}"#), &[]);
         assert!(st < 0 && v.to_string().contains("ops[0] (wall)"), "{v}");
+        // an existing file is kept unless "overwrite": true (the default is false)
+        std::fs::write(&p2, "precious").unwrap();
+        for ow in ["", r#","overwrite":false"#] {
+            let (st, v) = call(std::ptr::null(), &format!(r#"{{"op":"create","path":"{p2}"{ow},"ops":[{{"op":"storey","name":"L1"}}]}}"#), &[]);
+            assert_eq!((st, v["error"]["code"].as_str()), (ERROR, Some("exists")), "{v}");
+            assert_eq!(std::fs::read_to_string(&p2).unwrap(), "precious");
+        }
     }
     let m = ifcnext::Model::open(&p1).unwrap();
     assert_eq!((m.count_of("IFCOPENINGELEMENT"), m.count_of("IFCRELFILLSELEMENT"), m.count_of("IFCWINDOW")), (2, 2, 1));
     assert!(std::path::Path::new(&p2).exists(), "a failed create keeps the previous file");
     let _ = std::fs::remove_file(&p1);
     let _ = std::fs::remove_file(&p2);
+}
+
+/// A panic while an object is released must not unwind into the host.
+#[test]
+fn close_catches_panics() {
+    struct Boom;
+    impl Object for Boom {
+        fn describe(&self) -> Json {
+            Json::Null
+        }
+        fn call(&self, op: &str, _: &Json, _: &[u8]) -> OpResult<Out> {
+            Err(ops::unknown(op))
+        }
+        fn stream(self: std::sync::Arc<Self>, op: &str, _: &Json, _: &[u8]) -> OpResult<Records> {
+            Err(ops::unknown(op))
+        }
+    }
+    impl Drop for Boom {
+        fn drop(&mut self) {
+            panic!("boom while closing");
+        }
+    }
+    let h = Box::into_raw(Box::new(Handle(std::sync::Arc::new(Boom))));
+    unsafe { ifcnext_close(h) }; // returns instead of unwinding
+    let b = Boom;
+    let s = Box::into_raw(Box::new(Stream(Box::new(std::iter::from_fn(move || -> Option<OpResult<Out>> {
+        let _ = &b;
+        None
+    })))));
+    unsafe { ifcnext_stream_close(s) };
 }
 
 /// Edit an existing file through the C ABI (`editor.open` + ops + `save`),

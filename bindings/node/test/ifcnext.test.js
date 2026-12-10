@@ -2,7 +2,7 @@
 //
 //   cd bindings/node && npm test          (node --test)      or: bun test
 //
-// The library is found as for users (IFCNEXT_LIB, bundled native/<rid>/, loader path).
+// The library is found as for users (IFCNEXT_LIB, bundled native/<rid>/, next to ifcnext.js).
 "use strict";
 const { test, describe, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -179,5 +179,92 @@ describe("editor", () => {
     } finally { m.close(); }
     assert.equal(ifcnext.edit(out, [{ op: "set_attribute", id: slab, attribute: "Description", value: "x" }]).saved.changed, 1);
     assert.throws(() => ifcnext.edit(out, [{ op: "delete_element", id: 999999 }]), (x) => x.message.includes("ops[0] (delete_element)"));
+  });
+});
+
+describe("cleanup", () => {
+  const os = require("node:os");
+  const fs = require("node:fs");
+  const v8 = require("node:v8");
+  const vm = require("node:vm");
+  // The GC safety net is off under Bun (see ifcnext.js), and forcing a collection there aborts
+  // inside koffi, so the two GC tests run on Node only.
+  const underBun = typeof Bun !== "undefined";
+  const gcTest = underBun ? test.skip : test;
+  // Node: expose V8's gc(); Bun (JavaScriptCore) has Bun.gc and no V8 flags
+  const gc = typeof Bun !== "undefined"
+    ? () => Bun.gc(true)
+    : (v8.setFlagsFromString("--expose-gc"), vm.runInNewContext("gc"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_node_gc_"));
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) { gc(); await new Promise((r) => setImmediate(r)); }
+  };
+
+  gcTest("forgotten models, writers, editors and streams are freed by the GC", async () => {
+    const file = path.join(dir, "gc.ifc");
+    for (let i = 0; i < 50; i++) {
+      const m = ifcnext.open(FIXTURE);
+      const it = m.elements();
+      it.next(); // a stream left open
+      m.entities(); // a stream never iterated
+    }
+    (() => {
+      const w = new ifcnext.Writer(file); // never closed: the GC frees it
+      w.storey("L1");
+      w.slab(0.2, { rect: [0, 0, 4, 3] });
+    })();
+    for (let i = 0; i < 20; i++) new ifcnext.Editor(FIXTURE);
+    await settle();
+    // a writer that was never finished leaves no file behind (only finish() completes one)
+    assert.equal(require("node:fs").existsSync(file), false);
+  });
+
+  gcTest("closed objects and finished streams are not freed twice", async () => {
+    for (let i = 0; i < 50; i++) {
+      const m = ifcnext.open(FIXTURE);
+      const it = m.elements();
+      [...it];
+      it.return();
+      m.close();
+      m.close();
+    }
+    await settle();
+    const m = ifcnext.open(FIXTURE);
+    try { assert.equal(m.count({ types: ["IfcWall"] }), 1); } finally { m.close(); }
+  });
+
+  test("break, return and throw close the stream", () => {
+    const m = ifcnext.open(FIXTURE);
+    try {
+      const a = m.elements();
+      for (const _ of a) break;
+      assert.equal(a._s, null);
+      const b = m.elements();
+      (() => { for (const _ of b) return; })();
+      assert.equal(b._s, null);
+      const c = m.elements();
+      assert.throws(() => { for (const _ of c) throw new Error("x"); }, /x/);
+      assert.equal(c._s, null);
+      const d = m.elements();
+      d.next();
+      d[Symbol.dispose]();
+      assert.equal(d._s, null);
+      assert.deepEqual(d.next(), { done: true, value: undefined });
+    } finally { m.close(); }
+  });
+
+  test("writer close() throws when finishing fails, and still frees the writer", () => {
+    for (const fail of [
+      () => { throw new ifcnext.IfcError("io", "disk full"); },
+      () => ({ error: { code: "io", message: "disk full" } }),
+    ]) {
+      const w = new ifcnext.Writer(path.join(dir, "fail.ifc"), { overwrite: true });
+      const call = w.call.bind(w);
+      w.call = (op, ...rest) => (op === "finish" ? fail() : call(op, ...rest));
+      assert.throws(() => w.close(), (e) => e instanceof ifcnext.IfcError && e.code === "io" && /disk full/.test(e.message));
+      assert.equal(w._h, null);
+      assert.equal(w.summary, null);
+      w.close(); // closing again is a no-op
+    }
   });
 });

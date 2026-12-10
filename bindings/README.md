@@ -1,6 +1,6 @@
 # ifcnext language bindings
 
-Every binding is a thin wrapper over the same frozen 9-function C ABI
+Every binding is a thin wrapper over the same frozen 8-function C ABI
 (`crates/ifcnext-ffi/include/ifcnext.h`, spec in [`docs/ABI.md`](../docs/ABI.md)).
 Each one has the same shape:
 
@@ -19,7 +19,10 @@ Each one has the same shape:
 
 The library is `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`, built by
 `cargo build -p ifcnext-ffi` (add `--release` for real use). Every binding looks
-for it in `IFCNEXT_LIB` first, then on the platform loader path.
+for it in `IFCNEXT_LIB` first. The Python, Node and .NET packages then load only the
+library packaged next to the module (`native/<rid>/`, NuGet `runtimes/<rid>/native/`, or the
+module's own folder), never the current directory; on musl Linux (Alpine) the rid is
+`linux-musl-<arch>` and a glibc build is never loaded. C, C++ and Go link it at build time.
 
 ## Documented examples
 
@@ -198,6 +201,8 @@ named/default arguments. It needs JDK 22+ at runtime. Build:
 `kotlinc -cp <java out> src/*.kt -include-runtime -d smoke.jar`.
 
 ### Go — [`go/`](go/) (not run here)
+Module `github.com/chuongmep/ifc-next/bindings/go`: `go get github.com/chuongmep/ifc-next/bindings/go`,
+then `import ifcnext "github.com/chuongmep/ifc-next/bindings/go"`.
 Uses cgo and includes the repository's `ifcnext.h` through `#cgo CFLAGS`. Build with
 `CGO_LDFLAGS="-L<libdir> -lifcnext"`. On Windows cgo needs MinGW gcc, which links
 `ifcnext.dll` directly. Call `Records.Next()/JSON()/Decode()/Err()`; errors are `*ifcnext.Error`.

@@ -53,18 +53,19 @@ do {
     let nOpenings = (summary["openings"] as? NSNumber)?.intValue ?? -1
     let nElements = summary.elements
     check(nOpenings == 2 && nElements == 4 && summary.openings == 2, "writer summary \(summary)")
-    w.close()
+    try w.close()
     let written = try Model(path: out)
     check(try written.count(types: ["IfcDoor", "IfcWindow"]) == 2, "writer doors+windows")
     written.close()
 
+    try? FileManager.default.removeItem(atPath: tmp.appendingPathComponent("ifcnext_smoke_create_swift.ifc").path)
     let created = try Ifcnext.create(path: tmp.appendingPathComponent("ifcnext_smoke_create_swift.ifc").path,
                                      ops: [["op": "storey", "name": "L1"],
                                            ["op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2]])
     check(((created["summary"] as? [String: Any])?["elements"] as? NSNumber)?.intValue == 1, "create \(created)")
     check(created.summary.elements == 1 && created.results.count == 2, "typed create \(created)")
     do {
-        _ = try Ifcnext.create(path: tmp.appendingPathComponent("ifcnext_smoke_create_swift.ifc").path,
+        _ = try Ifcnext.create(path: tmp.appendingPathComponent("ifcnext_smoke_create_bad_swift.ifc").path,
                                ops: [["op": "wall", "start": [0, 0]]])
         check(false, "bad create accepted")
     } catch let e as IfcError {

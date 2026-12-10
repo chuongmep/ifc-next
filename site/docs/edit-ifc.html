@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edit IFC files · ifcnext docs</title>
+<title>Edit IFC files Â· ifcnext docs</title>
 <meta name="description" content="Change attributes, properties and quantities, delete elements and add new ones to an existing IFC file, without loading it into memory, from any language, the CLI or an AI agent (MCP).">
 <link rel="stylesheet" href="../assets/style.css">
 </head>
@@ -21,7 +21,7 @@ loaded into memory: every entity you did not touch is copied byte for byte from 
   <li><strong>CLI</strong>: <code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>.</li>
   <li><strong>AI agents</strong>: the MCP tool <code>ifc_edit</code> (see <a href="mcp.html">MCP server</a>).</li>
   <li><strong>HTTP</strong>: <code>POST /v1/edit</code> on <code>ifcnext serve --allow-write</code>.</li>
-  <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>, then
+  <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":â€¦}")</code>, then
     <code>ifcnext_call</code> (see <a href="c-abi.html">C ABI</a>).</li>
 </ul>
 
@@ -29,11 +29,11 @@ loaded into memory: every entity you did not touch is copied byte for byte from 
 <p>Elements are named by their <code>#id</code> (a number or <code>"#51"</code>) or by their GlobalId.</p>
 <div class="table-wrap"><table>
 <tr><th>Operation</th><th>Fields</th><th>What it does</th></tr>
-<tr><td><code>set_attribute</code></td><td><code>id</code>, <code>attribute</code> (name or index) and <code>value</code>, or <code>attributes</code> {name: value}</td><td>Sets direct attributes (<code>Name</code>, <code>Description</code>, <code>Tag</code>, <code>PredefinedType</code>, …). Strings, numbers, enums (<code>".SOLID."</code>), references (<code>"#12"</code>) and <code>null</code> (<code>$</code>) are accepted.</td></tr>
+<tr><td><code>set_attribute</code></td><td><code>id</code>, <code>attribute</code> (name or index) and <code>value</code>, or <code>attributes</code> {name: value}</td><td>Sets direct attributes (<code>Name</code>, <code>Description</code>, <code>Tag</code>, <code>PredefinedType</code>, â€¦). Strings, numbers, enums (<code>".SOLID."</code>), references (<code>"#12"</code>) and <code>null</code> (<code>$</code>) are accepted.</td></tr>
 <tr><td><code>set_property</code></td><td><code>element</code>, <code>pset</code>, <code>name</code> and <code>value</code>, or <code>properties</code> {name: value}</td><td>Updates a single value, adds it to the element's set, or creates the set. A set shared with other elements is copied first, so they keep their values. <code>null</code> removes a property, and an empty set is removed.</td></tr>
-<tr><td><code>set_quantity</code></td><td><code>element</code>, <code>qto</code>, <code>name</code> and <code>value</code> (<code>kind</code>: length, area, volume, count, weight, time), or <code>quantities</code></td><td>The same for quantity sets (<code>IfcElementQuantity</code>). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (<code>…Area</code> → area).</td></tr>
+<tr><td><code>set_quantity</code></td><td><code>element</code>, <code>qto</code>, <code>name</code> and <code>value</code> (<code>kind</code>: length, area, volume, count, weight, time), or <code>quantities</code></td><td>The same for quantity sets (<code>IfcElementQuantity</code>). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (<code>â€¦Area</code> â†’ area).</td></tr>
 <tr><td><code>delete_element</code> (<code>delete</code>)</td><td><code>id</code> or <code>ids</code></td><td>Deletes elements and what belongs only to them: their openings and the doors and windows filling them, parts they aggregate, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty.</td></tr>
-<tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td>As in <a href="create-ifc.html">Create IFC files</a>, with <code>storey</code> naming an existing storey</td><td>Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused.</td></tr>
+<tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, â€¦</td><td>As in <a href="create-ifc.html">Create IFC files</a>, with <code>storey</code> naming an existing storey</td><td>Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused.</td></tr>
 <tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>Reads entities as they are now (with your changes), and counts what has changed.</td></tr>
 <tr><td><code>save</code></td><td><code>path</code>?</td><td>Writes the file. Without a path it replaces the original atomically (a temporary file is written, synced and renamed) and you can keep editing.</td></tr>
 </table></div>
@@ -53,7 +53,7 @@ column:</p>
     {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
   ]
 }</code></pre>
-<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
 wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes

@@ -54,6 +54,7 @@ Ifcnext.open(out) do |m|
   n = m.count(types: %w[IfcDoor IfcWindow])
   check n == 2, "writer doors+windows #{n}"
 end
+File.delete(File.join(Dir.tmpdir, "ifcnext_smoke_create_ruby.ifc")) if File.exist?(File.join(Dir.tmpdir, "ifcnext_smoke_create_ruby.ifc"))
 res = Ifcnext.create(File.join(Dir.tmpdir, "ifcnext_smoke_create_ruby.ifc"),
                      [{ "op" => "storey", "name" => "L1" }, { "op" => "slab", "rect" => [0, 0, 4, 3], "thickness" => 0.2 }])
 check res["summary"]["elements"] == 1, "create summary #{res}"

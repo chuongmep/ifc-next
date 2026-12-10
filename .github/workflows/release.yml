@@ -10,13 +10,19 @@
 # Dry run (Actions > release > Run workflow): builds, tests and validates everything,
 # runs each registry's own dry run, uploads nothing.
 #
-# All publish jobs use the "release" environment: add required reviewers to it
-# (Settings > Environments) to approve each release by hand.
+# All publish jobs (github-release and every registry) use the "release" environment.
+# Without protection rules it is created on first use and does not stop anything, so
+# configure it once (see site/docs/releasing.html, "Release approval"): Settings > Environments > release >
+# Required reviewers, plus Deployment branches and tags = tag v*.*.* and branch main
+# (main for manual dry runs, which also wait for approval), and
+# move the registry secrets into the environment so only approved jobs can read them.
+# build.yml must pass first, including the arm64 / osx-x64 tests on native runners.
 name: release
 
 on:
   push:
-    tags: ["v*"]
+    # semver tags only (v1.2.3, v1.2.3-rc.1); version.py check --tag still has the last word
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
     inputs:
       dry_run:

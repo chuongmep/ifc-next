@@ -409,25 +409,6 @@ impl<'m> Kernel<'m> {
         }
     }
 
-    fn material_ids(&self, id: u64, depth: usize, out: &mut Vec<u64>) {
-        if depth > 6 {
-            return;
-        }
-        let Ok((ty, a)) = self.ent(id) else { return };
-        let mut go = |v: &Value| {
-            for r in v.as_refs().into_iter().chain(v.as_ref()) {
-                self.material_ids(r, depth + 1, out)
-            }
-        };
-        match ty {
-            "IFCMATERIAL" => out.push(id),
-            "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => go(a.at(0)),
-            "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" | "IFCMATERIALLAYER" => go(a.at(0)),
-            "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" | "IFCMATERIALPROFILE" | "IFCMATERIALCONSTITUENT" => go(a.at(2)),
-            _ => {}
-        }
-    }
-
     fn read_styles(&mut self) {
         let m = self.model;
         let styled: Vec<(u64, Rgba)> = m
@@ -459,8 +440,7 @@ impl<'m> Kernel<'m> {
         for e in m.by_type("IFCRELASSOCIATESMATERIAL") {
             let Ok(a) = e.args() else { continue };
             let Some(rm) = a.ro(5) else { continue };
-            let mut ids = vec![];
-            self.material_ids(rm, 0, &mut ids);
+            let ids = crate::common::material_ids(m, rm);
             if let Some(c) = ids.iter().find_map(|i| mat.get(i)) {
                 for o in a.at(4).as_refs() {
                     self.product_colors.entry(o).or_insert(*c);
