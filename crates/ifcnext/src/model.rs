@@ -642,7 +642,31 @@ fn by_type_lists(table: &Table, ntypes: usize) -> (Vec<u64>, Positions) {
 // ------------------------------------------------------- persisted index
 
 const MAGIC: &[u8; 8] = b"IFCNXIDX";
-const INDEX_VERSION: u64 = 1;
+/// 2: header word 11 holds a [`fingerprint`] of the file contents.
+const INDEX_VERSION: u64 = 2;
+/// Words in the index file header after [`MAGIC`].
+const HEAD_WORDS: usize = 12;
+
+/// Cheap content fingerprint of an indexed file: its length, first and last
+/// 64 KiB and 64 evenly spaced 4 KiB blocks. Catches same-size edits that
+/// keep the modification time (copies with preserved timestamps, coarse
+/// file-system clocks) without reading the whole file.
+fn fingerprint(buf: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    const EDGE: usize = 64 << 10;
+    const BLOCK: usize = 4 << 10;
+    const BLOCKS: usize = 64;
+    let mut h = crate::FxHasher::default();
+    h.write_usize(buf.len());
+    h.write(&buf[..buf.len().min(EDGE)]);
+    h.write(&buf[buf.len().saturating_sub(EDGE)..]);
+    let stride = (buf.len() / BLOCKS).max(1);
+    for k in 0..BLOCKS {
+        let s = (k * stride).min(buf.len());
+        h.write(&buf[s..(s + BLOCK).min(buf.len())]);
+    }
+    h.finish()
+}
 
 /// Default index location: `<file>.ifcx`.
 pub fn index_path_for(p: &Path) -> PathBuf {
@@ -750,7 +774,9 @@ impl Model {
             width,
             self.duplicates.len() as u64,
             names.len() as u64,
+            fingerprint(&self.buf),
         ];
+        debug_assert_eq!(head.len(), HEAD_WORDS);
         w.write_all(MAGIC)?;
         write_words(&mut w, &head)?;
         w.write_all(&names)?;
@@ -793,7 +819,10 @@ impl Model {
             return None;
         }
         let (kind, base, tlen, count, ntypes, width, ndup, nlen) = (word(3)?, word(4)?, size(5)?, size(6)?, size(7)?, word(8)?, size(9)?, size(10)?);
-        let mut at: usize = 8 + 11 * 8;
+        if word(11)? != fingerprint(buf) {
+            return None;
+        }
+        let mut at: usize = 8 + HEAD_WORDS * 8;
         let names_bytes = map.get(at..at.checked_add(nlen)?)?;
         // each name takes at least its 4-byte length
         if ntypes > nlen / 4 || ntypes as u64 > TY_MASK + 1 {
@@ -849,7 +878,7 @@ impl Model {
         if type_ids.len() != ntypes {
             return None;
         }
-        if !index_is_consistent(buf, &table, count, ntypes, &type_off, &pos) {
+        if !index_is_consistent(buf, &table, count, &type_names, &type_off, &pos) {
             return None;
         }
         Some(Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates })
@@ -862,7 +891,8 @@ impl Model {
 /// and the per-type lists exactly partition the occupied slots by type.
 /// A sample of entries is also checked against the file itself (`#id` at
 /// the recorded offset) without paging in the whole file.
-fn index_is_consistent(buf: &[u8], table: &Table, count: usize, ntypes: usize, type_off: &[u64], pos: &Positions) -> bool {
+fn index_is_consistent(buf: &[u8], table: &Table, count: usize, type_names: &[String], type_off: &[u64], pos: &Positions) -> bool {
+    let ntypes = type_names.len();
     let valid = |p: u64| {
         let (off, t) = unpack(p);
         p != EMPTY && off < buf.len() && (t as usize) < ntypes
@@ -916,11 +946,14 @@ fn index_is_consistent(buf: &[u8], table: &Table, count: usize, ntypes: usize, t
         }
     }
     // spot-check that offsets really point at the statements of those ids
+    // and types (size + mtime alone do not prove the file is unchanged)
     const SAMPLES: usize = 64;
     let stride = (tlen / SAMPLES).max(1);
     (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
-        let off = unpack(p).0;
-        buf[off] == b'#' && step::entity_id(buf, off, buf.len()).is_some_and(|(n, j)| n == id && j > off + 1)
+        let (off, t) = unpack(p);
+        buf[off] == b'#'
+            && step::entity_id(buf, off, buf.len()).is_some_and(|(n, j)| n == id && j > off + 1)
+            && step::type_at(buf, off).is_some_and(|ty| ty.eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
     })
 }
 
