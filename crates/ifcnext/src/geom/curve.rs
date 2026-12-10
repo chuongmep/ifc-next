@@ -1,11 +1,11 @@
 //! Curve discretisation: polylines, indexed poly curves (with arcs),
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
-use super::{ArgsExt, Kernel};
+use super::{index1, tol, v3_from, ArgsExt, Kernel};
 use crate::math::{v3, Tf, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 /// Circle or ellipse in its placement frame.
 pub(crate) struct Conic {
@@ -50,15 +50,10 @@ impl Conic {
 
 fn push_dedup(out: &mut Vec<V3>, pts: impl IntoIterator<Item = V3>) {
     for p in pts {
-        if out.last().is_none_or(|l| (*l - p).len() > 1e-12) {
+        if out.last().is_none_or(|l| (*l - p).len() > tol::COINCIDENT) {
             out.push(p);
         }
     }
-}
-
-fn coords(v: &Value) -> V3 {
-    let c = v.as_f64s().unwrap_or_default();
-    v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0))
 }
 
 /// Points of the circular arc through three points (straight if collinear).
@@ -98,7 +93,7 @@ pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
 /// curve's domain; it may run backwards).
 pub fn bspline_range(deg: usize, ctrl: &[V3], weights: Option<&[f64]>, knots: &[f64], range: Option<(f64, f64)>, samples: usize) -> Vec<V3> {
     let n = ctrl.len();
-    if n == 0 || deg == 0 || knots.len() != n + deg + 1 {
+    if n == 0 || deg == 0 || n.checked_add(deg).and_then(|x| x.checked_add(1)) != Some(knots.len()) {
         return ctrl.to_vec();
     }
     let w = |i: usize| weights.and_then(|w| w.get(i).copied()).unwrap_or(1.0);
@@ -186,11 +181,11 @@ impl Kernel<'_> {
             }
             "IFCINDEXEDPOLYCURVE" => {
                 let (_, pl) = self.ent(a.r(0)?)?;
-                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(coords).collect();
+                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 let get = |i: i64| -> Result<V3> {
-                    match pts.get((i - 1) as usize) {
-                        Some(p) if i >= 1 => Ok(*p),
-                        _ => bail!("index {i} out of range in IfcIndexedPolyCurve"),
+                    match index1(i).and_then(|k| pts.get(k)) {
+                        Some(p) => Ok(*p),
+                        None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
                     }
                 };
                 let mut out = vec![];
@@ -198,8 +193,8 @@ impl Kernel<'_> {
                     Some(segments) if !segments.is_empty() => {
                         for s in segments {
                             let idx: Vec<i64> = s.as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
-                            if s.type_name() == Some("IFCARCINDEX") && idx.len() == 3 {
-                                push_dedup(&mut out, arc3(get(idx[0])?, get(idx[1])?, get(idx[2])?, segs));
+                            if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
+                                push_dedup(&mut out, arc3(get(i)?, get(j)?, get(k)?, segs));
                             } else {
                                 for i in idx {
                                     push_dedup(&mut out, [get(i)?]);
@@ -330,8 +325,7 @@ impl Kernel<'_> {
         if params.iter().any(|t| !t.is_finite()) {
             bail!("non-finite trim parameter");
         }
-        // Some exporters write degrees in radian models; detect it.
-        let f = if (self.angle_unit - 1.0).abs() < 1e-9 && params.iter().any(|t| t.abs() > TAU + 1e-3) { PI / 180.0 } else { self.angle_unit };
+        let f = self.angle_factor(params.iter().copied());
         let par = |s: &Trim| match s {
             Trim::Param(t) => t * f,
             Trim::Point(p) => c.param_of(*p),
@@ -378,7 +372,15 @@ impl Kernel<'_> {
         let ctrl: Vec<V3> = a.at(1).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
         let mults: Vec<i64> = a.at(5).as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
         let kv = a.at(6).as_f64s().unwrap_or_default();
-        let knots: Vec<f64> = kv.iter().zip(&mults).flat_map(|(k, &m)| std::iter::repeat_n(*k, m.max(0) as usize)).collect();
+        // a valid knot vector has ctrl + deg + 1 entries: capping absurd
+        // multiplicities keeps an invalid one invalid without allocating gigabytes
+        let cap = ctrl.len().saturating_add(deg).saturating_add(2);
+        let knots: Vec<f64> = kv
+            .iter()
+            .zip(&mults)
+            .flat_map(|(k, &m)| std::iter::repeat_n(*k, usize::try_from(m).unwrap_or(0).min(cap)))
+            .take(cap)
+            .collect();
         let weights = a.at(8).as_f64s();
         let n = ((ctrl.len().saturating_sub(deg)) * self.settings.segments / 4).clamp(8, 1024);
         Ok(bspline_range(deg, &ctrl, weights.as_deref(), &knots, range, n))
@@ -427,6 +429,7 @@ fn seg_dist(a: V3, b: V3, p: V3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     #[test]
     fn three_point_arc() {

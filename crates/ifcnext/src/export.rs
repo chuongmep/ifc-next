@@ -2,6 +2,7 @@
 
 use crate::geom::{default_color, Rgba, Shape};
 use crate::math::{v3, Tf, V3};
+use crate::mesh::Mesh;
 use crate::meta::json_str;
 use std::io::{self, Seek, SeekFrom, Write};
 
@@ -85,16 +86,57 @@ pub fn color_of(c: Option<Rgba>, ty: &str) -> Rgba {
     c.unwrap_or_else(|| default_color(ty))
 }
 
-fn mat_name(c: Rgba) -> String {
-    let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("m{:02x}{:02x}{:02x}{:02x}", b(c[0]), b(c[1]), b(c[2]), b(c[3]))
+/// The parts of a shape in export coordinates, each with the colour it is drawn with.
+fn world_parts<'s>(o: &ExportOptions, s: &'s Shape) -> impl Iterator<Item = (Rgba, Mesh)> + 's {
+    let tf = o.world(s);
+    s.parts.iter().map(move |p| (color_of(p.color, &s.ty), p.mesh.clone().transformed(&tf)))
 }
+
+/// Material key: the colour quantised to 8 bits per channel, which is all
+/// the precision an OBJ material name carries.
+type MatKey = [u8; 4];
+
+fn mat_key(c: Rgba) -> MatKey {
+    c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn mat_name(k: MatKey) -> String {
+    format!("m{:02x}{:02x}{:02x}{:02x}", k[0], k[1], k[2], k[3])
+}
+
+/// Materials in first-use order, one per [`MatKey`]: colours closer than
+/// 1/255 share a material (the first one seen gives its exact value).
+#[derive(Default)]
+struct MaterialTable {
+    colors: Vec<(MatKey, Rgba)>,
+    index: crate::FxMap<MatKey, usize>,
+}
+
+impl MaterialTable {
+    /// Index of the material for `c`, added if new.
+    fn index(&mut self, c: Rgba) -> usize {
+        let k = mat_key(c);
+        *self.index.entry(k).or_insert_with(|| {
+            self.colors.push((k, c));
+            self.colors.len() - 1
+        })
+    }
+    /// OBJ / MTL name of material `i`.
+    fn name(&self, i: usize) -> String {
+        mat_name(self.colors[i].0)
+    }
+    /// The colour of each material, in index order.
+    fn colors(&self) -> impl Iterator<Item = Rgba> + '_ {
+        self.colors.iter().map(|c| c.1)
+    }
+}
+
 /// Streaming Wavefront OBJ writer: shapes are written as they come.
 pub struct ObjWriter<W: Write, M: Write> {
     out: W,
     mtl: M,
     o: ExportOptions,
-    mats: Vec<Rgba>,
+    mats: MaterialTable,
     base: usize,
 }
 
@@ -102,20 +144,14 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
     /// Start an OBJ stream on `out` that references the material library `mtl_name`; materials are written to `mtl` by [`ObjWriter::finish`].
     pub fn new(mut out: W, mtl: M, mtl_name: &str, o: &ExportOptions) -> io::Result<Self> {
         writeln!(out, "# ifcnext\nmtllib {mtl_name}")?;
-        Ok(ObjWriter { out, mtl, o: o.clone(), mats: Vec::new(), base: 1 })
+        Ok(ObjWriter { out, mtl, o: o.clone(), mats: MaterialTable::default(), base: 1 })
     }
     /// Append a shape as an OBJ group (named by GlobalId, or `id<n>` without one), in world coordinates, with one material per part colour.
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         writeln!(self.out, "g {}", if s.guid.is_empty() { format!("id{}", s.id) } else { s.guid.clone() })?;
-        let tf = self.o.world(s);
-        for p in &s.parts {
-            let c = color_of(p.color, &s.ty);
-            if !self.mats.contains(&c) {
-                self.mats.push(c);
-            }
-            writeln!(self.out, "usemtl {}", mat_name(c))?;
-            let mut m = p.mesh.clone();
-            m.transform(&tf);
+        for (c, m) in world_parts(&self.o, s) {
+            let mi = self.mats.index(c);
+            writeln!(self.out, "usemtl {}", self.mats.name(mi))?;
             for v in &m.pos {
                 writeln!(self.out, "v {} {} {}", v.x as f32, v.y as f32, v.z as f32)?;
             }
@@ -128,8 +164,8 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
     }
     /// Write the collected materials to the MTL stream and return both streams.
     pub fn finish(mut self) -> io::Result<(W, M)> {
-        for c in &self.mats {
-            writeln!(self.mtl, "newmtl {}\nKd {} {} {}\nKa 0 0 0\nd {}\n", mat_name(*c), c[0], c[1], c[2], c[3])?;
+        for (i, c) in self.mats.colors().enumerate() {
+            writeln!(self.mtl, "newmtl {}\nKd {} {} {}\nKa 0 0 0\nd {}\n", self.mats.name(i), c[0], c[1], c[2], c[3])?;
         }
         Ok((self.out, self.mtl))
     }
@@ -145,11 +181,8 @@ pub fn write_obj(shapes: &[Shape], o: &ExportOptions, out: &mut impl Write, mtl:
 }
 
 fn stl_tris(s: &Shape, o: &ExportOptions, out: &mut impl Write) -> io::Result<u64> {
-    let tf = o.world(s);
     let mut n = 0;
-    for p in &s.parts {
-        let mut m = p.mesh.clone();
-        m.transform(&tf);
+    for (_, m) in world_parts(o, s) {
         for t in &m.tri {
             let nrm = m.tri_normal(t).norm().unwrap_or(V3::Z);
             let mut rec = [0u8; 50];
@@ -167,6 +200,11 @@ fn stl_tris(s: &Shape, o: &ExportOptions, out: &mut impl Write) -> io::Result<u6
     Ok(n)
 }
 
+/// Binary STL stores the triangle count as a `u32`.
+fn stl_count(n: u64) -> io::Result<u32> {
+    u32::try_from(n).map_err(|_| io::Error::other("binary STL is limited to 4G triangles"))
+}
+
 fn stl_header(out: &mut impl Write, n: u32) -> io::Result<()> {
     let mut header = [0u8; 80];
     header[..16].copy_from_slice(b"ifcnext STL file");
@@ -174,10 +212,10 @@ fn stl_header(out: &mut impl Write, n: u32) -> io::Result<()> {
     out.write_all(&n.to_le_bytes())
 }
 
-/// Write binary STL.
+/// Write binary STL; fails (before writing anything) above `u32::MAX` triangles.
 pub fn write_stl(shapes: &[Shape], o: &ExportOptions, out: &mut impl Write) -> io::Result<()> {
-    let n: usize = shapes.iter().map(|s| s.triangle_count()).sum();
-    stl_header(out, n as u32)?;
+    let n: u64 = shapes.iter().map(|s| s.triangle_count() as u64).sum();
+    stl_header(out, stl_count(n)?)?;
     for s in shapes {
         stl_tris(s, o, out)?;
     }
@@ -204,12 +242,26 @@ impl<W: Write + Seek> StlWriter<W> {
     }
     /// Patch the triangle count into the header and return the stream; fails above `u32::MAX` triangles.
     pub fn finish(mut self) -> io::Result<W> {
-        let n = u32::try_from(self.n).map_err(|_| io::Error::other("binary STL is limited to 4G triangles"))?;
+        let n = stl_count(self.n)?;
         self.out.seek(SeekFrom::Start(80))?;
         self.out.write_all(&n.to_le_bytes())?;
         self.out.seek(SeekFrom::End(0))?;
         Ok(self.out)
     }
+}
+
+/// Where one primitive landed in the GLB binary buffer.
+struct Packed {
+    /// Index into `GlbWriter::views`: its glTF buffer views are `2 * view`
+    /// (positions) and `2 * view + 1` (indices).
+    view: usize,
+    /// Number of vertices.
+    count: usize,
+    /// Number of indices.
+    indices: usize,
+    /// `f32` bounds of the positions (glTF requires them for POSITION).
+    lo: [f32; 3],
+    hi: [f32; 3],
 }
 
 /// Incremental glTF 2.0 binary builder: one node per product (named by
@@ -223,7 +275,8 @@ pub struct GlbWriter {
     accessors: String,
     meshes: String,
     nodes: String,
-    mats: Vec<Rgba>,
+    mats: MaterialTable,
+    /// (positions, indices) as (byte offset, byte length), one pair per primitive.
     views: Vec<((usize, usize), (usize, usize))>,
     acc: usize,
     node_count: usize,
@@ -244,70 +297,76 @@ impl GlbWriter {
     }
     /// Add a shape as one node, in world coordinates, with its parts merged by colour into primitives; shapes without triangles are skipped.
     pub fn add(&mut self, s: &Shape) {
-        let tf = self.o.world(s);
-        // merge parts with the same colour
-        let mut groups: Vec<(Rgba, crate::mesh::Mesh)> = Vec::new();
-        for p in &s.parts {
-            let c = color_of(p.color, &s.ty);
-            let mut m = p.mesh.clone();
-            m.transform(&tf);
-            match groups.iter_mut().find(|g| g.0 == c) {
+        // merge parts drawn with the same material
+        let mut groups: Vec<(usize, Mesh)> = Vec::new();
+        for (c, m) in world_parts(&self.o, s) {
+            let mi = self.mats.index(c);
+            match groups.iter_mut().find(|g| g.0 == mi) {
                 Some(g) => g.1.append(&m),
-                None => groups.push((c, m)),
+                None => groups.push((mi, m)),
             }
         }
         let mut prims = String::new();
-        for (c, m) in groups {
+        for (mi, m) in groups {
             if m.tri.is_empty() {
                 continue;
             }
-            let mi = match self.mats.iter().position(|x| *x == c) {
-                Some(i) => i,
-                None => {
-                    self.mats.push(c);
-                    self.mats.len() - 1
-                }
-            };
-            let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut l, mut h), p| {
-                let f = p.to_f32();
-                for k in 0..3 {
-                    l[k] = l[k].min(f[k]);
-                    h[k] = h[k].max(f[k]);
-                }
-                (l, h)
-            });
-            let bin = &mut self.bin;
-            let po = bin.len();
-            for p in &m.pos {
-                for f in p.to_f32() {
-                    bin.extend_from_slice(&f.to_le_bytes());
-                }
-            }
-            let pv = (po, bin.len() - po);
-            let io = bin.len();
-            for t in &m.tri {
-                for i in t {
-                    bin.extend_from_slice(&i.to_le_bytes());
-                }
-            }
-            self.views.push((pv, (io, bin.len() - io)));
-            let view = self.views.len() - 1;
-            if !self.accessors.is_empty() {
-                self.accessors.push(',');
-            }
-            self.accessors.push_str(&format!(
-                r#"{{"bufferView":{},"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":{},"componentType":5125,"count":{},"type":"SCALAR"}}"#,
-                2 * view, m.pos.len(), lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], 2 * view + 1, m.tri.len() * 3
-            ));
+            let p = self.pack(&m);
+            self.push_accessors(&p);
             if !prims.is_empty() {
                 prims.push(',');
             }
             prims.push_str(&format!(r#"{{"attributes":{{"POSITION":{}}},"indices":{},"material":{}}}"#, self.acc, self.acc + 1, mi));
             self.acc += 2;
         }
-        if prims.is_empty() {
-            return;
+        if !prims.is_empty() {
+            self.push_node(s, &prims);
         }
+    }
+
+    /// Append the positions (`f32` VEC3) and indices (`u32`) of `m` to the
+    /// binary buffer as two new buffer views.
+    fn pack(&mut self, m: &Mesh) -> Packed {
+        let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut l, mut h), p| {
+            let f = p.to_f32();
+            for k in 0..3 {
+                l[k] = l[k].min(f[k]);
+                h[k] = h[k].max(f[k]);
+            }
+            (l, h)
+        });
+        let bin = &mut self.bin;
+        let po = bin.len();
+        for p in &m.pos {
+            for f in p.to_f32() {
+                bin.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        let pv = (po, bin.len() - po);
+        let io = bin.len();
+        for t in &m.tri {
+            for i in t {
+                bin.extend_from_slice(&i.to_le_bytes());
+            }
+        }
+        self.views.push((pv, (io, bin.len() - io)));
+        Packed { view: self.views.len() - 1, count: m.pos.len(), indices: m.tri.len() * 3, lo, hi }
+    }
+
+    /// JSON accessors (positions, then indices) of a packed primitive.
+    fn push_accessors(&mut self, p: &Packed) {
+        if !self.accessors.is_empty() {
+            self.accessors.push(',');
+        }
+        let (lo, hi) = (p.lo, p.hi);
+        self.accessors.push_str(&format!(
+            r#"{{"bufferView":{},"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":{},"componentType":5125,"count":{},"type":"SCALAR"}}"#,
+            2 * p.view, p.count, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], 2 * p.view + 1, p.indices
+        ));
+    }
+
+    /// JSON mesh and node of a product whose primitives are `prims`.
+    fn push_node(&mut self, s: &Shape, prims: &str) {
         if self.node_count > 0 {
             self.meshes.push(',');
             self.nodes.push(',');
@@ -337,7 +396,7 @@ impl GlbWriter {
         }
         let materials: Vec<String> = me
             .mats
-            .iter()
+            .colors()
             .map(|c| {
                 format!(
                     r#"{{"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":1}},"doubleSided":true{}}}"#,

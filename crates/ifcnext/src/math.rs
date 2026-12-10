@@ -1,5 +1,6 @@
 //! Small f64 vector / affine transform library.
 
+use std::f64::consts::{PI, TAU};
 use std::ops::{Add, AddAssign, Mul, Neg, Sub};
 
 /// 3D vector or point.
@@ -48,7 +49,7 @@ impl V3 {
     #[inline]
     pub fn norm(self) -> Option<V3> {
         let l = self.len();
-        (l > 1e-12 && l.is_finite()).then(|| self * (1.0 / l))
+        (l > crate::geom::tol::MIN_NORM_LEN && l.is_finite()).then(|| self * (1.0 / l))
     }
     /// Component-wise minimum.
     #[inline]
@@ -203,6 +204,41 @@ impl Tf {
     }
 }
 
+/// Angle difference wrapped into `[-π, π)` (closed form: safe for any input).
+pub fn wrap_pi(d: f64) -> f64 {
+    (d + PI).rem_euclid(TAU) - PI
+}
+
+/// `t` shifted by whole turns to lie within π of `prev` (so a sequence of
+/// angles from `atan2` keeps increasing or decreasing smoothly). Steps one
+/// turn at a time, meant for nearby angles; `unwrap_angle(d, 0.0)` brings a
+/// difference into `[-π, π]`. Non-finite input is returned unchanged.
+pub fn unwrap_angle(mut t: f64, prev: f64) -> f64 {
+    if !(t - prev).is_finite() {
+        return t;
+    }
+    while t - prev > PI {
+        t -= TAU;
+    }
+    while prev - t > PI {
+        t += TAU;
+    }
+    t
+}
+
+/// A sequence of angles unwrapped one after the other with [`unwrap_angle`].
+pub fn unwrap_angles(angles: impl IntoIterator<Item = f64>) -> Vec<f64> {
+    let it = angles.into_iter();
+    let mut out: Vec<f64> = Vec::with_capacity(it.size_hint().0);
+    for t in it {
+        out.push(match out.last() {
+            Some(&pv) => unwrap_angle(t, pv),
+            None => t,
+        });
+    }
+    out
+}
+
 /// Build an orthonormal right-handed frame from an optional Z axis and an
 /// optional reference X direction. Degenerate / parallel inputs are repaired
 /// (Gram–Schmidt) instead of producing NaNs.
@@ -247,6 +283,16 @@ mod tests {
         assert!((Tf::scale(2.0).det() - 8.0).abs() < 1e-12);
         let ro = Tf::rotate(v3(1., 0., 0.), V3::Z, std::f64::consts::PI);
         assert!(close(ro.point(V3::ZERO), v3(2., 0., 0.)));
+    }
+
+    #[test]
+    fn angles() {
+        assert_eq!(unwrap_angles([3.0, -3.0, 3.0]), [3.0, -3.0 + TAU, 3.0]);
+        assert_eq!(unwrap_angle(7.0, 0.0), 7.0 - TAU);
+        assert_eq!(unwrap_angle(-7.0, 0.0), -7.0 + TAU);
+        assert_eq!(unwrap_angle(f64::INFINITY, 0.0), f64::INFINITY);
+        assert!((wrap_pi(3.0 * PI) + PI).abs() < 1e-12);
+        assert_eq!(wrap_pi(0.5), 0.5);
     }
 
     #[test]

@@ -58,7 +58,8 @@ impl Profile {
         self.holes.retain(|h| h.len() >= 3);
         self.outer.len() >= 3
     }
-    /// Total number of points (outer + holes), matching triangulation indices.
+    /// The outer ring followed by the holes: the order in which their points
+    /// are numbered by [`crate::tess::triangulate`] and lofted sections.
     pub fn rings(&self) -> impl Iterator<Item = &Vec<P2>> {
         std::iter::once(&self.outer).chain(self.holes.iter())
     }
