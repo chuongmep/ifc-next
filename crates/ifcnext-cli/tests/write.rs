@@ -20,8 +20,15 @@ fn ok(args: &[&str]) -> String {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ifcnext-cli-write-{}", std::process::id()));
-    std::fs::create_dir_all(&d).unwrap();
+    // Windows reuses process ids: wipe a folder left by an earlier run once, or
+    // `create` without --overwrite trips on its old outputs
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let d = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("ifcnext-cli-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    });
     d.join(name)
 }
 
