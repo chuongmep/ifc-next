@@ -148,10 +148,24 @@ fn hex(b: u8) -> Option<u32> {
     (b as char).to_digit(16)
 }
 
+/// ISO-8859-1 (Latin-1) bytes as a string: every byte is its own code point.
+fn latin1(raw: &[u8]) -> String {
+    raw.iter().map(|&b| b as char).collect()
+}
+
 /// Decode an ISO 10303-21 string body into UTF-8.
+///
+/// Raw non-ASCII bytes are not allowed by the standard, but old exporters
+/// write them anyway: they are taken as UTF-8 when the string is valid
+/// UTF-8, otherwise as ISO-8859-1 (the standard's default code page).
 pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
+    // escape sequences are pure ASCII, so the raw bytes decide the encoding
+    let utf8 = std::str::from_utf8(raw).is_ok();
     if memchr(b'\\', raw).is_none() && memchr(b'\'', raw).is_none() {
-        return String::from_utf8_lossy(raw);
+        return match std::str::from_utf8(raw) {
+            Ok(s) => Cow::Borrowed(s),
+            Err(_) => Cow::Owned(latin1(raw)),
+        };
     }
     let mut out: Vec<u8> = Vec::with_capacity(raw.len());
     let push = |out: &mut Vec<u8>, c: u32| {
@@ -172,9 +186,12 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
             if rest.starts_with(b"\\\\") {
                 out.push(b'\\');
                 i += 2;
-            } else if rest.len() >= 4 && rest.starts_with(b"\\S\\") {
+            } else if rest.len() >= 4 && rest.starts_with(b"\\S\\") && rest[3].is_ascii() {
+                // \S\ applies to the next character; an apostrophe or a
+                // backslash is itself written doubled (`''`, `\\`)
+                let doubled = matches!(rest[3], b'\'' | b'\\') && rest.get(4) == Some(&rest[3]);
                 push(&mut out, rest[3] as u32 + 128);
-                i += 4;
+                i += if doubled { 5 } else { 4 };
             } else if rest.len() >= 4 && rest[1] == b'P' && rest[3] == b'\\' {
                 i += 4; // code page switch: ISO 8859-1 assumed
             } else if rest.len() >= 5 && rest.starts_with(b"\\X\\") {
@@ -212,6 +229,9 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
                 out.push(b'\\');
                 i += 1;
             }
+        } else if !utf8 && c >= 0x80 {
+            push(&mut out, c as u32);
+            i += 1;
         } else {
             out.push(c);
             i += 1;
@@ -342,7 +362,13 @@ impl<'a> Parser<'a> {
             b'(' => {
                 self.i += 1;
                 let mut v = Vec::new();
+                self.ws();
+                if s.get(self.i) == Some(&b')') {
+                    self.i += 1;
+                    return Ok(Value::List(v));
+                }
                 loop {
+                    v.push(self.value()?);
                     self.ws();
                     match s.get(self.i) {
                         Some(b')') => {
@@ -350,8 +376,10 @@ impl<'a> Parser<'a> {
                             return Ok(Value::List(v));
                         }
                         Some(b',') => self.i += 1,
-                        None => return Err(self.i),
-                        _ => v.push(self.value()?),
+                        // complex entity instances list their partial
+                        // entities without separators: `(A(1)B(2))`
+                        Some(c) if (c.is_ascii_alphabetic() || *c == b'_') && matches!(v.last(), Some(Value::Typed(..))) => {}
+                        _ => return Err(self.i),
                     }
                 }
             }
@@ -402,8 +430,7 @@ impl<'a> Parser<'a> {
                                 items.push(self.value()?);
                             }
                             Some(b')') => break,
-                            Some(_) => items.push(self.value()?),
-                            None => return Err(self.i),
+                            _ => return Err(self.i),
                         }
                     }
                     if items.len() == 1 {
@@ -580,6 +607,25 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
     }
 }
 
+/// Type keyword (as written) of the statement starting at `start` (its `#`).
+pub(crate) fn type_at(buf: &[u8], start: usize) -> Option<&[u8]> {
+    let end = buf.len();
+    let mut j = start + 1;
+    while j < end && buf[j].is_ascii_digit() {
+        j += 1;
+    }
+    j = skip_ws(buf, j, end);
+    if j >= end || buf[j] != b'=' {
+        return None;
+    }
+    let ts = skip_ws(buf, j + 1, end);
+    let mut te = ts;
+    while te < end && is_kw(buf[te]) {
+        te += 1;
+    }
+    Some(&buf[ts..te])
+}
+
 /// Argument range `(a0, a1)` of the statement starting at `start` (its `#`),
 /// re-derived lazily so that the index needs to store only the start.
 pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
@@ -644,8 +690,12 @@ fn str1(v: Option<&Value>) -> String {
 }
 
 /// Parse the header; returns it with the offset where DATA content starts.
+///
+/// A leading UTF-8 byte order mark is skipped; offsets stay relative to the
+/// whole buffer.
 pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
-    let mut i = skip_ws(buf, 0, buf.len());
+    let bom = if buf.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let mut i = skip_ws(buf, bom, buf.len());
     if !buf[i..].starts_with(b"ISO-10303-21") {
         bail!("not a STEP file: missing ISO-10303-21 signature");
     }
