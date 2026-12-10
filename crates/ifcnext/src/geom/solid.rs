@@ -323,10 +323,34 @@ fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
 }
 
+/// Clean-up a representation item's mesh still needs, decided by the family
+/// of the item that built it. Which types get which (unchanged from the
+/// single-match version, checked by `tests::post_processing_by_type`):
+///
+/// * [`PostProcess::Repair`]: IfcBooleanResult, IfcBooleanClippingResult,
+///   IfcCsgSolid and (as a boolean operand) IfcPolygonalBoundedHalfSpace.
+/// * [`PostProcess::Orient`]: IfcFacetedBrep, IfcAdvancedBrep,
+///   IfcClosedShell, IfcTriangulatedFaceSet, IfcPolygonalFaceSet.
+/// * [`PostProcess::None`]: everything else, including the `...WithVoids`
+///   breps, open shells, connected face sets, surface models, single faces
+///   and IfcTriangulatedIrregularNetwork.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PostProcess {
+    /// Used as built.
+    None,
+    /// Boolean output: welded at rounding tolerance and T-junctions split
+    /// ([`repair`]) once, at the top of a boolean chain or when used as the
+    /// second operand of a boolean (repairing in between multiplies slivers).
+    Repair,
+    /// Faces as exporters write them: welded, wound consistently and, when
+    /// closed, made outward-facing. Applied as soon as the item is built.
+    Orient,
+}
+
 impl Kernel<'_> {
     pub(crate) fn solid(&self, id: u64) -> Result<Mesh> {
-        let mut m = self.solid_d(id, 0)?;
-        if matches!(self.model.type_of(id), Some("IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" | "IFCCSGSOLID")) {
+        let (mut m, post) = self.solid_d(id, 0)?;
+        if post == PostProcess::Repair {
             repair(&mut m);
         }
         Ok(m)
@@ -341,188 +365,33 @@ impl Kernel<'_> {
         }
     }
 
-    fn solid_d(&self, id: u64, depth: usize) -> Result<Mesh> {
+    /// Mesh of a solid / surface item and the clean-up still owed to it
+    /// ([`PostProcess::Orient`] is already applied).
+    fn solid_d(&self, id: u64, depth: usize) -> Result<(Mesh, PostProcess)> {
         if depth > 128 {
             bail!("solid nesting too deep");
         }
         let (ty, a) = self.ent(id)?;
-        let segs = self.settings.segments;
-        let mut m = match ty {
-            "IFCEXTRUDEDAREASOLID" | "IFCEXTRUDEDAREASOLIDTAPERED" => {
-                let profiles = self.profile(a.r(0)?)?;
-                let mut dir = self.direction(a.at(2)).unwrap_or(V3::Z);
-                let mut d = a.f(3)?;
-                if d < 0.0 {
-                    dir = -dir;
-                    d = -d;
-                }
-                if d < self.eps {
-                    bail!("zero extrusion depth");
-                }
-                let v = dir * d;
-                let mut m = Mesh::default();
-                let end = if ty.ends_with("TAPERED") { self.profile(a.r(4)?).ok() } else { None };
-                match end {
-                    Some(end) if end.len() == profiles.len() && end.iter().zip(&profiles).all(|(e, p)| e.rings().map(|r| r.len()).eq(p.rings().map(|r| r.len()))) => {
-                        for (p, e) in profiles.iter().zip(&end) {
-                            m.append(&loft(p, &[lift(p, |q| v3(q[0], q[1], 0.0)), lift(e, |q| v3(q[0], q[1], 0.0) + v)], false));
-                        }
-                    }
-                    _ => m = extrude(&profiles, v),
-                }
-                m.transformed(&self.placement(a.at(1))?)
+        let (mut m, post) = match ty {
+            "IFCEXTRUDEDAREASOLID" | "IFCEXTRUDEDAREASOLIDTAPERED" => self.extruded(ty, &a)?,
+            "IFCREVOLVEDAREASOLID" | "IFCREVOLVEDAREASOLIDTAPERED" => self.revolved(ty, &a)?,
+            "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => self.swept_disk(ty, &a)?,
+            "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCSURFACECURVESWEPTAREASOLID" | "IFCDIRECTRIXCURVESWEPTAREASOLID" => self.swept_area(ty, &a)?,
+            "IFCBLOCK" | "IFCRECTANGULARPYRAMID" | "IFCRIGHTCIRCULARCYLINDER" | "IFCRIGHTCIRCULARCONE" | "IFCSPHERE" => self.primitive(ty, &a)?,
+            "IFCCSGSOLID" => (self.solid_d(a.r(0)?, depth + 1)?.0, PostProcess::Repair),
+            "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => self.boolean_result(&a, depth)?,
+            "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCFACETEDBREPWITHVOIDS" | "IFCADVANCEDBREPWITHVOIDS" => self.brep(ty, &a)?,
+            "IFCCLOSEDSHELL" | "IFCOPENSHELL" | "IFCCONNECTEDFACESET" | "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL" | "IFCFACE" | "IFCFACESURFACE" | "IFCADVANCEDFACE" => {
+                self.face_model(id, ty, &a)?
             }
-            "IFCREVOLVEDAREASOLID" | "IFCREVOLVEDAREASOLIDTAPERED" => {
-                let profiles = self.profile(a.r(0)?)?;
-                let (_, ax) = self.ent(a.r(2)?)?;
-                let o = self.point(ax.at(0))?;
-                let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
-                let angle = self.angle(a.f(3)?).clamp(-TAU, TAU);
-                let end = if ty.ends_with("TAPERED") { self.profile(a.r(4)?).ok() } else { None };
-                revolve(&profiles, end.as_deref(), o, dir, angle, segs).transformed(&self.placement(a.at(1))?)
-            }
-            "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => {
-                let mut path = self.directrix(a.r(0)?, sweep_param(&a, 3), sweep_param(&a, 4))?;
-                if ty == "IFCSWEPTDISKSOLIDPOLYGONAL" {
-                    if let Some(fr) = a.fo(5).filter(|f| *f > 0.0) {
-                        path = fillet_path(&path, fr, segs);
-                    }
-                }
-                let r = a.f(1)?;
-                let mut p = Profile::new(circle(r, segs.max(8)));
-                if let Some(ri) = a.fo(2).filter(|ri| *ri > 0.0 && *ri < r) {
-                    p.holes.push(circle(ri, segs.max(8)).into_iter().rev().collect());
-                }
-                sweep(&[p], &path, None)
-            }
-            "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCSURFACECURVESWEPTAREASOLID" | "IFCDIRECTRIXCURVESWEPTAREASOLID" => {
-                let profiles = self.profile(a.r(0)?)?;
-                let path = self.directrix(a.r(2)?, sweep_param(&a, 3), sweep_param(&a, 4))?;
-                let reference = match ty {
-                    "IFCFIXEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
-                    "IFCSURFACECURVESWEPTAREASOLID" => a.ro(5).and_then(|s| {
-                        let (sty, sa) = self.ent(s).ok()?;
-                        (sty == "IFCPLANE").then(|| self.placement(sa.at(0)).ok().map(|t| t.z)).flatten()
-                    }),
-                    _ => None,
-                };
-                sweep(&profiles, &path, reference).transformed(&self.placement(a.at(1))?)
-            }
-            "IFCBLOCK" => Mesh::cuboid(V3::ZERO, v3(a.f(1)?, a.f(2)?, a.f(3)?)).transformed(&self.placement(a.at(0))?),
-            "IFCRECTANGULARPYRAMID" => {
-                let (x, y, h) = (a.f(1)?, a.f(2)?, a.f(3)?);
-                let p = Profile::new(vec![[0., 0.], [x, 0.], [x, y], [0., y]]);
-                let apex = v3(x / 2.0, y / 2.0, h);
-                loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![apex; 4]], false).transformed(&self.placement(a.at(0))?)
-            }
-            "IFCRIGHTCIRCULARCYLINDER" => extrude(&[Profile::new(circle(a.f(2)?, segs))], v3(0., 0., a.f(1)?)).transformed(&self.placement(a.at(0))?),
-            "IFCRIGHTCIRCULARCONE" => {
-                let p = Profile::new(circle(a.f(2)?, segs));
-                let n = p.outer.len();
-                loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![v3(0., 0., a.f(1)?); n]], false).transformed(&self.placement(a.at(0))?)
-            }
-            "IFCSPHERE" => sphere(a.f(1)?, segs).transformed(&self.placement(a.at(0))?),
-            "IFCCSGSOLID" => self.solid_d(a.r(0)?, depth + 1)?,
-            "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => {
-                let op = match a.at(0).as_enum() {
-                    Some("UNION") => Op::Union,
-                    Some("INTERSECTION") => Op::Intersection,
-                    _ => Op::Difference,
-                };
-                // the first operand may be a chain of earlier booleans: it is
-                // used as-is (T-junctions do not disturb the BSP) and the whole
-                // chain is repaired once in `solid`
-                let first = self.solid_d(a.r(1)?, depth + 1)?;
-                let second_id = a.r(2)?;
-                let sty = self.model.type_of(second_id).unwrap_or("");
-                let mut second = if sty.contains("HALFSPACE") {
-                    match first.bbox() {
-                        Some(bb) => self.half_space(second_id, bb)?,
-                        None => Mesh::default(),
-                    }
-                } else {
-                    self.solid_d(second_id, depth + 1)?
-                };
-                if sty.starts_with("IFCBOOLEAN") || sty == "IFCPOLYGONALBOUNDEDHALFSPACE" || sty == "IFCCSGSOLID" {
-                    repair(&mut second);
-                } else {
-                    second.weld(self.eps * 10.0);
-                }
-                if op == Op::Difference && !second.is_closed() {
-                    // an open cutter cannot be classified: keep the first operand
-                    first
-                } else {
-                    boolean(&first, &second, op)
-                }
-            }
-            "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCFACETEDBREPWITHVOIDS" | "IFCADVANCEDBREPWITHVOIDS" => {
-                let mut cache = FxMap::default();
-                let mut m = self.shell(a.r(0)?, &mut cache)?;
-                for v in a.at(1).as_refs() {
-                    let mut void = self.shell(v, &mut cache)?;
-                    void.orient_outward();
-                    void.flip();
-                    m.append(&void);
-                }
-                m
-            }
-            "IFCCLOSEDSHELL" | "IFCOPENSHELL" | "IFCCONNECTEDFACESET" => self.shell(id, &mut FxMap::default())?,
-            "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL" => {
-                let mut cache = FxMap::default();
-                let mut m = Mesh::default();
-                for s in a.at(0).as_refs() {
-                    m.append(&self.shell(s, &mut cache)?);
-                }
-                m
-            }
-            "IFCFACE" | "IFCFACESURFACE" | "IFCADVANCEDFACE" => {
-                let mut m = Mesh::default();
-                self.face(id, &mut m, &mut FxMap::default())?;
-                m
-            }
-            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => {
-                let (_, c) = self.ent(a.r(0)?)?;
-                let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
-                let pn = ints(a.at(4));
-                let map = |i: i64| -> Option<u32> {
-                    let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
-                    let k = index1(i)?;
-                    (k < pts.len()).then_some(k as u32)
-                };
-                let mut m = Mesh { pos: pts.clone(), tri: Vec::new() };
-                for t in a.at(3).as_list().unwrap_or(&[]) {
-                    // malformed entries (empty, wrong arity, non-integers) are skipped
-                    if let [i, j, k] = ints(t)[..] {
-                        if let (Some(x), Some(y), Some(z)) = (map(i), map(j), map(k)) {
-                            m.tri.push([x, y, z]);
-                        }
-                    }
-                }
-                m
-            }
-            "IFCPOLYGONALFACESET" => {
-                let (_, c) = self.ent(a.r(0)?)?;
-                let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
-                let pn = ints(a.at(3));
-                let get = |i: i64| -> Option<V3> {
-                    let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
-                    pts.get(index1(i)?).copied()
-                };
-                let ring = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(get).collect() };
-                let mut m = Mesh::default();
-                for f in a.at(2).as_refs() {
-                    let (_, fa) = self.ent(f)?;
-                    let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(ring).collect();
-                    tess::face(&ring(fa.at(0)), &holes, &mut m);
-                }
-                m
-            }
+            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => self.triangulated_face_set(ty, &a)?,
+            "IFCPOLYGONALFACESET" => self.polygonal_face_set(&a)?,
             "IFCHALFSPACESOLID" | "IFCPOLYGONALBOUNDEDHALFSPACE" | "IFCBOXEDHALFSPACE" => bail!("unbounded half space used outside a boolean"),
             _ => bail!("unsupported representation item {ty}"),
         };
-        // shared clean-up: faces are wound consistently (exporters often get
-        // single faces wrong) and closed solids are made outward-facing
-        if !m.is_empty() && matches!(ty, "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCCLOSEDSHELL" | "IFCTRIANGULATEDFACESET" | "IFCPOLYGONALFACESET") {
+        // faces are wound consistently (exporters often get single faces
+        // wrong) and closed solids are made outward-facing
+        if post == PostProcess::Orient && !m.is_empty() {
             m.weld(self.eps * 10.0);
             if !m.is_closed() {
                 m.orient_consistently();
@@ -531,11 +400,220 @@ impl Kernel<'_> {
                 m.orient_outward();
             }
         }
-        Ok(m)
+        Ok((m, post))
     }
 
-    /// Half space as a large solid covering `bb` (in the operand's coordinates).
-    fn half_space(&self, id: u64, bb: (V3, V3)) -> Result<Mesh> {
+    /// IfcExtrudedAreaSolid(Tapered).
+    fn extruded(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let profiles = self.profile(a.r(0)?)?;
+        let mut dir = self.direction(a.at(2)).unwrap_or(V3::Z);
+        let mut d = a.f(3)?;
+        if d < 0.0 {
+            dir = -dir;
+            d = -d;
+        }
+        if d < self.eps {
+            bail!("zero extrusion depth");
+        }
+        let v = dir * d;
+        let mut m = Mesh::default();
+        let end = if ty.ends_with("TAPERED") { self.profile(a.r(4)?).ok() } else { None };
+        match end {
+            Some(end) if end.len() == profiles.len() && end.iter().zip(&profiles).all(|(e, p)| e.rings().map(|r| r.len()).eq(p.rings().map(|r| r.len()))) => {
+                for (p, e) in profiles.iter().zip(&end) {
+                    m.append(&loft(p, &[lift(p, |q| v3(q[0], q[1], 0.0)), lift(e, |q| v3(q[0], q[1], 0.0) + v)], false));
+                }
+            }
+            _ => m = extrude(&profiles, v),
+        }
+        Ok((m.transformed(&self.placement(a.at(1))?), PostProcess::None))
+    }
+
+    /// IfcRevolvedAreaSolid(Tapered).
+    fn revolved(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let profiles = self.profile(a.r(0)?)?;
+        let (_, ax) = self.ent(a.r(2)?)?;
+        let o = self.point(ax.at(0))?;
+        let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
+        let angle = self.angle(a.f(3)?).clamp(-TAU, TAU);
+        let end = if ty.ends_with("TAPERED") { self.profile(a.r(4)?).ok() } else { None };
+        let m = revolve(&profiles, end.as_deref(), o, dir, angle, self.settings.segments).transformed(&self.placement(a.at(1))?);
+        Ok((m, PostProcess::None))
+    }
+
+    /// IfcSweptDiskSolid(Polygonal).
+    fn swept_disk(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let segs = self.settings.segments;
+        let mut path = self.directrix(a.r(0)?, sweep_param(a, 3), sweep_param(a, 4))?;
+        if ty == "IFCSWEPTDISKSOLIDPOLYGONAL" {
+            if let Some(fr) = a.fo(5).filter(|f| *f > 0.0) {
+                path = fillet_path(&path, fr, segs);
+            }
+        }
+        let r = a.f(1)?;
+        let mut p = Profile::new(circle(r, segs.max(8)));
+        if let Some(ri) = a.fo(2).filter(|ri| *ri > 0.0 && *ri < r) {
+            p.holes.push(circle(ri, segs.max(8)).into_iter().rev().collect());
+        }
+        Ok((sweep(&[p], &path, None), PostProcess::None))
+    }
+
+    /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
+    /// IfcSurfaceCurveSweptAreaSolid, IfcDirectrixCurveSweptAreaSolid.
+    fn swept_area(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let profiles = self.profile(a.r(0)?)?;
+        let path = self.directrix(a.r(2)?, sweep_param(a, 3), sweep_param(a, 4))?;
+        let reference = match ty {
+            "IFCFIXEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
+            "IFCSURFACECURVESWEPTAREASOLID" => a.ro(5).and_then(|s| {
+                let (sty, sa) = self.ent(s).ok()?;
+                (sty == "IFCPLANE").then(|| self.placement(sa.at(0)).ok().map(|t| t.z)).flatten()
+            }),
+            _ => None,
+        };
+        Ok((sweep(&profiles, &path, reference).transformed(&self.placement(a.at(1))?), PostProcess::None))
+    }
+
+    /// CSG primitives: IfcBlock, IfcRectangularPyramid,
+    /// IfcRightCircularCylinder, IfcRightCircularCone, IfcSphere.
+    fn primitive(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let segs = self.settings.segments;
+        let m = match ty {
+            "IFCBLOCK" => Mesh::cuboid(V3::ZERO, v3(a.f(1)?, a.f(2)?, a.f(3)?)),
+            "IFCRECTANGULARPYRAMID" => {
+                let (x, y, h) = (a.f(1)?, a.f(2)?, a.f(3)?);
+                let p = Profile::new(vec![[0., 0.], [x, 0.], [x, y], [0., y]]);
+                let apex = v3(x / 2.0, y / 2.0, h);
+                loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![apex; 4]], false)
+            }
+            "IFCRIGHTCIRCULARCYLINDER" => extrude(&[Profile::new(circle(a.f(2)?, segs))], v3(0., 0., a.f(1)?)),
+            "IFCRIGHTCIRCULARCONE" => {
+                let p = Profile::new(circle(a.f(2)?, segs));
+                let n = p.outer.len();
+                loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![v3(0., 0., a.f(1)?); n]], false)
+            }
+            "IFCSPHERE" => sphere(a.f(1)?, segs),
+            _ => bail!("{ty} is not a CSG primitive"),
+        };
+        Ok((m.transformed(&self.placement(a.at(0))?), PostProcess::None))
+    }
+
+    /// IfcBooleanResult / IfcBooleanClippingResult.
+    fn boolean_result(&self, a: &[Value], depth: usize) -> Result<(Mesh, PostProcess)> {
+        let op = match a.at(0).as_enum() {
+            Some("UNION") => Op::Union,
+            Some("INTERSECTION") => Op::Intersection,
+            _ => Op::Difference,
+        };
+        // the first operand may be a chain of earlier booleans: it is
+        // used as-is (T-junctions do not disturb the BSP) and the whole
+        // chain is repaired once in `solid`
+        let (first, _) = self.solid_d(a.r(1)?, depth + 1)?;
+        let second_id = a.r(2)?;
+        let sty = self.model.type_of(second_id).unwrap_or("");
+        let (mut second, post) = if sty.contains("HALFSPACE") {
+            match first.bbox() {
+                Some(bb) => self.half_space(second_id, bb)?,
+                None => (Mesh::default(), PostProcess::None),
+            }
+        } else {
+            self.solid_d(second_id, depth + 1)?
+        };
+        if post == PostProcess::Repair {
+            repair(&mut second);
+        } else {
+            second.weld(self.eps * 10.0);
+        }
+        let m = if op == Op::Difference && !second.is_closed() {
+            // an open cutter cannot be classified: keep the first operand
+            first
+        } else {
+            boolean(&first, &second, op)
+        };
+        Ok((m, PostProcess::Repair))
+    }
+
+    /// IfcFacetedBrep / IfcAdvancedBrep, with or without voids.
+    fn brep(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let mut cache = FxMap::default();
+        let mut m = self.shell(a.r(0)?, &mut cache)?;
+        for v in a.at(1).as_refs() {
+            let mut void = self.shell(v, &mut cache)?;
+            void.orient_outward();
+            void.flip();
+            m.append(&void);
+        }
+        let post = if ty.ends_with("WITHVOIDS") { PostProcess::None } else { PostProcess::Orient };
+        Ok((m, post))
+    }
+
+    /// Shells, surface models and single faces.
+    fn face_model(&self, id: u64, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        Ok(match ty {
+            "IFCCLOSEDSHELL" => (self.shell(id, &mut FxMap::default())?, PostProcess::Orient),
+            "IFCOPENSHELL" | "IFCCONNECTEDFACESET" => (self.shell(id, &mut FxMap::default())?, PostProcess::None),
+            "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL" => {
+                let mut cache = FxMap::default();
+                let mut m = Mesh::default();
+                for s in a.at(0).as_refs() {
+                    m.append(&self.shell(s, &mut cache)?);
+                }
+                (m, PostProcess::None)
+            }
+            _ => {
+                let mut m = Mesh::default();
+                self.face(id, &mut m, &mut FxMap::default())?;
+                (m, PostProcess::None)
+            }
+        })
+    }
+
+    /// IfcTriangulatedFaceSet / IfcTriangulatedIrregularNetwork.
+    fn triangulated_face_set(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let (_, c) = self.ent(a.r(0)?)?;
+        let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
+        let pn = ints(a.at(4));
+        let map = |i: i64| -> Option<u32> {
+            let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
+            let k = index1(i)?;
+            (k < pts.len()).then_some(k as u32)
+        };
+        let mut m = Mesh { pos: pts.clone(), tri: Vec::new() };
+        for t in a.at(3).as_list().unwrap_or(&[]) {
+            // malformed entries (empty, wrong arity, non-integers) are skipped
+            if let [i, j, k] = ints(t)[..] {
+                if let (Some(x), Some(y), Some(z)) = (map(i), map(j), map(k)) {
+                    m.tri.push([x, y, z]);
+                }
+            }
+        }
+        // a TIN is an open terrain surface: it is not re-oriented
+        let post = if ty == "IFCTRIANGULATEDFACESET" { PostProcess::Orient } else { PostProcess::None };
+        Ok((m, post))
+    }
+
+    /// IfcPolygonalFaceSet.
+    fn polygonal_face_set(&self, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+        let (_, c) = self.ent(a.r(0)?)?;
+        let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
+        let pn = ints(a.at(3));
+        let get = |i: i64| -> Option<V3> {
+            let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
+            pts.get(index1(i)?).copied()
+        };
+        let ring = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(get).collect() };
+        let mut m = Mesh::default();
+        for f in a.at(2).as_refs() {
+            let (_, fa) = self.ent(f)?;
+            let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(ring).collect();
+            tess::face(&ring(fa.at(0)), &holes, &mut m);
+        }
+        Ok((m, PostProcess::Orient))
+    }
+
+    /// Half space as a large solid covering `bb` (in the operand's
+    /// coordinates). A polygonal bounded one is a boolean result itself.
+    fn half_space(&self, id: u64, bb: (V3, V3)) -> Result<(Mesh, PostProcess)> {
         let (ty, a) = self.ent(id)?;
         let (pty, pa) = self.ent(a.r(0)?)?;
         if pty != "IFCPLANE" {
@@ -552,7 +630,7 @@ impl Kernel<'_> {
         let (z0, z1) = if agreement { (-l + c.z.min(0.0), 0.0) } else { (0.0, l + c.z.max(0.0)) };
         let hs = Mesh::cuboid(v3(c.x - l, c.y - l, z0), v3(c.x + l, c.y + l, z1)).transformed(&plane);
         if ty != "IFCPOLYGONALBOUNDEDHALFSPACE" {
-            return Ok(hs);
+            return Ok((hs, PostProcess::None));
         }
         let pos = self.placement(a.at(2))?;
         let pinv = pos.inverse().unwrap_or(Tf::IDENTITY);
@@ -563,7 +641,7 @@ impl Kernel<'_> {
             bail!("degenerate polygonal boundary");
         }
         let prism = extrude(&[prof], v3(0., 0., 2.0 * h)).transformed(&pos.mul(&Tf::translate(v3(0., 0., -h))));
-        Ok(boolean(&hs, &prism, Op::Intersection))
+        Ok((boolean(&hs, &prism, Op::Intersection), PostProcess::Repair))
     }
 
     fn shell(&self, id: u64, cache: &mut FxMap<u64, V3>) -> Result<Mesh> {
@@ -856,6 +934,100 @@ mod tests {
         let mut w = m.clone();
         w.weld(1e-9);
         assert!(w.is_closed());
+    }
+
+    /// Which item types get which clean-up: this list must not change by accident.
+    #[test]
+    fn post_processing_by_type() {
+        let data = "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('t.ifc','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#21=IFCAXIS2PLACEMENT3D(#22,$,$);
+#22=IFCCARTESIANPOINT((0.,0.,0.));
+#23=IFCAXIS2PLACEMENT3D(#24,$,$);
+#24=IFCCARTESIANPOINT((0.5,0.5,0.5));
+#25=IFCDIRECTION((0.,0.,1.));
+#40=IFCBLOCK(#21,1.,1.,1.);
+#41=IFCBOOLEANRESULT(.DIFFERENCE.,#40,#42);
+#42=IFCBLOCK(#23,1.,1.,1.);
+#43=IFCCSGSOLID(#41);
+#44=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#40,#45);
+#45=IFCHALFSPACESOLID(#46,.F.);
+#46=IFCPLANE(#23);
+#47=IFCPOLYGONALBOUNDEDHALFSPACE(#46,.F.,#21,#48);
+#48=IFCPOLYLINE((#22,#49,#50,#22));
+#49=IFCCARTESIANPOINT((1.,0.));
+#50=IFCCARTESIANPOINT((0.,1.));
+#51=IFCEXTRUDEDAREASOLID(#52,$,#25,1.);
+#52=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);
+#80=IFCCARTESIANPOINT((0.,0.,0.));
+#81=IFCCARTESIANPOINT((1.,0.,0.));
+#82=IFCCARTESIANPOINT((0.,1.,0.));
+#83=IFCCARTESIANPOINT((0.,0.,1.));
+#84=IFCFACE((#88));
+#85=IFCFACE((#89));
+#86=IFCFACE((#90));
+#87=IFCFACE((#91));
+#88=IFCFACEOUTERBOUND(#92,.T.);
+#89=IFCFACEOUTERBOUND(#93,.T.);
+#90=IFCFACEOUTERBOUND(#94,.T.);
+#91=IFCFACEOUTERBOUND(#95,.T.);
+#92=IFCPOLYLOOP((#80,#82,#81));
+#93=IFCPOLYLOOP((#80,#81,#83));
+#94=IFCPOLYLOOP((#80,#83,#82));
+#95=IFCPOLYLOOP((#81,#82,#83));
+#60=IFCCLOSEDSHELL((#84,#85,#86,#87));
+#61=IFCOPENSHELL((#84,#85,#86,#87));
+#62=IFCCONNECTEDFACESET((#84,#85,#86,#87));
+#63=IFCFACETEDBREP(#60);
+#64=IFCFACETEDBREPWITHVOIDS(#60,());
+#65=IFCSHELLBASEDSURFACEMODEL((#61));
+#66=IFCFACEBASEDSURFACEMODEL((#62));
+#67=IFCADVANCEDBREP(#60);
+#68=IFCADVANCEDBREPWITHVOIDS(#60,());
+#70=IFCTRIANGULATEDFACESET(#71,$,$,((1,3,2),(1,2,4),(1,4,3),(2,3,4)),$);
+#71=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.)),$);
+#72=IFCTRIANGULATEDIRREGULARNETWORK(#71,$,$,((1,2,3)),$,(1));
+#73=IFCPOLYGONALFACESET(#71,$,(#74),$);
+#74=IFCINDEXEDPOLYGONALFACE((1,2,3));
+ENDSEC;
+END-ISO-10303-21;
+";
+        let m = crate::Model::from_bytes(data.as_bytes().to_vec()).unwrap();
+        let k = Kernel::new(&m, super::super::Settings::default());
+        use PostProcess::*;
+        let expect = [
+            (40, None),
+            (41, Repair),
+            (43, Repair),
+            (44, Repair),
+            (51, None),
+            (60, Orient),
+            (61, None),
+            (62, None),
+            (63, Orient),
+            (64, None),
+            (65, None),
+            (66, None),
+            (67, Orient),
+            (68, None),
+            (84, None),
+            (70, Orient),
+            (72, None),
+            (73, Orient),
+        ];
+        for (id, post) in expect {
+            let (mesh, got) = k.solid_d(id, 0).unwrap_or_else(|e| panic!("#{id}: {e}"));
+            assert!(!mesh.is_empty(), "#{id}");
+            assert_eq!(got, post, "#{id} {:?}", m.type_of(id));
+        }
+        let bb = (v3(-1., -1., -1.), v3(2., 2., 2.));
+        assert_eq!(k.half_space(45, bb).unwrap().1, None);
+        assert_eq!(k.half_space(47, bb).unwrap().1, Repair);
     }
 
     #[test]
