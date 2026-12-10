@@ -951,9 +951,7 @@ fn index_is_consistent(buf: &[u8], table: &Table, count: usize, type_names: &[St
     let stride = (tlen / SAMPLES).max(1);
     (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
         let (off, t) = unpack(p);
-        buf[off] == b'#'
-            && step::entity_id(buf, off, buf.len()).is_some_and(|(n, j)| n == id && j > off + 1)
-            && step::type_at(buf, off).is_some_and(|ty| ty.eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
+        step::stmt_head(buf, off, buf.len()).is_ok_and(|h| h.id == id && buf[h.ty.0..h.ty.1].eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
     })
 }
 

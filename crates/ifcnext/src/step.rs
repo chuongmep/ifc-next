@@ -524,16 +524,68 @@ fn skip_ws_checked(buf: &[u8], i: usize, end: usize) -> Result<usize> {
     }
 }
 
-/// Decimal digits of the `#id` whose `#` is at `buf[i]`: the id and the
-/// offset after the digits, or `None` if the id does not fit in a `u64`.
-pub(crate) fn entity_id(buf: &[u8], i: usize, end: usize) -> Option<(u64, usize)> {
-    let mut j = i + 1;
+/// Head of a `#id = TYPE ( ... ) ;` statement.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StmtHead {
+    /// The `#id`.
+    pub id: u64,
+    /// Byte range of the type keyword (as written).
+    pub ty: (usize, usize),
+    /// Offset of the `(` opening the arguments.
+    pub args: usize,
+}
+
+/// Parse the head `#id = TYPE (` of the statement whose `#` is at
+/// `buf[start]`, looking no further than `end`. On failure: the offset and
+/// a description of the problem.
+#[inline]
+pub(crate) fn stmt_head(buf: &[u8], start: usize, end: usize) -> std::result::Result<StmtHead, (usize, &'static str)> {
+    head::<true>(buf, start, end)
+}
+
+/// [`stmt_head`]; with `ID = false` the id digits are only skipped (`id`
+/// is then 0), for callers that already know the id.
+#[inline(always)]
+fn head<const ID: bool>(buf: &[u8], start: usize, end: usize) -> std::result::Result<StmtHead, (usize, &'static str)> {
+    if start >= end || buf[start] != b'#' {
+        return Err((start, "expected '#'"));
+    }
+    let mut j = start + 1;
     let mut id: u64 = 0;
     while j < end && buf[j].is_ascii_digit() {
-        id = id.checked_mul(10)?.checked_add((buf[j] - b'0') as u64)?;
+        if ID {
+            id = id.checked_mul(10).and_then(|v| v.checked_add((buf[j] - b'0') as u64)).ok_or((start, "entity id too large"))?;
+        }
         j += 1;
     }
-    Some((id, j))
+    if j == start + 1 {
+        return Err((start, "invalid entity id"));
+    }
+    j = skip_ws(buf, j, end);
+    if j >= end || buf[j] != b'=' {
+        return Err((j, "expected '='"));
+    }
+    let ts = skip_ws(buf, j + 1, end);
+    let mut te = ts;
+    while te < end && is_kw(buf[te]) {
+        te += 1;
+    }
+    let a0 = skip_ws(buf, te, end);
+    if a0 >= end || buf[a0] != b'(' {
+        return Err((a0, "expected '('"));
+    }
+    Ok(StmtHead { id, ty: (ts, te), args: a0 })
+}
+
+/// End of the arguments `buf[a0..semi]` without the whitespace before the
+/// closing `;`, so that they end with `)`.
+#[inline]
+fn trim_args(buf: &[u8], a0: usize, semi: usize) -> usize {
+    let mut ae = semi;
+    while ae > a0 && is_ws(buf[ae - 1]) {
+        ae -= 1;
+    }
+    ae
 }
 
 /// Scan `#id=TYPE(...);` statements in `buf[i..end]`. Stops at the final
@@ -556,30 +608,9 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
             return Ok(end);
         }
         if buf[i] == b'#' {
-            let (id, mut j) = entity_id(buf, i, end).ok_or_else(|| err_at(buf, i, "entity id too large"))?;
-            if j == i + 1 {
-                return Err(err_at(buf, i, "invalid entity id"));
-            }
-            j = skip_ws(buf, j, end);
-            if j >= end || buf[j] != b'=' {
-                return Err(err_at(buf, j, "expected '='"));
-            }
-            let ts = skip_ws(buf, j + 1, end);
-            let mut te = ts;
-            while te < end && is_kw(buf[te]) {
-                te += 1;
-            }
-            let a0 = skip_ws(buf, te, end);
-            if a0 >= end || buf[a0] != b'(' {
-                return Err(err_at(buf, a0, "expected '('"));
-            }
-            let a1 = stmt_end(buf, a0, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
-            // trim the trailing whitespace before ';' so args end with ')'
-            let mut ae = a1;
-            while ae > a0 && is_ws(buf[ae - 1]) {
-                ae -= 1;
-            }
-            f(RawEnt { id, start: i, ty: (ts, te), args: (a0, ae) });
+            let h = stmt_head(buf, i, end).map_err(|(at, what)| err_at(buf, at, what))?;
+            let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
+            f(RawEnt { id: h.id, start: i, ty: h.ty, args: (h.args, trim_args(buf, h.args, a1)) });
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
@@ -595,50 +626,12 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
     }
 }
 
-/// Type keyword (as written) of the statement starting at `start` (its `#`).
-pub(crate) fn type_at(buf: &[u8], start: usize) -> Option<&[u8]> {
-    let end = buf.len();
-    let mut j = start + 1;
-    while j < end && buf[j].is_ascii_digit() {
-        j += 1;
-    }
-    j = skip_ws(buf, j, end);
-    if j >= end || buf[j] != b'=' {
-        return None;
-    }
-    let ts = skip_ws(buf, j + 1, end);
-    let mut te = ts;
-    while te < end && is_kw(buf[te]) {
-        te += 1;
-    }
-    Some(&buf[ts..te])
-}
-
 /// Argument range `(a0, a1)` of the statement starting at `start` (its `#`),
 /// re-derived lazily so that the index needs to store only the start.
 pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
-    let end = buf.len();
-    let mut j = start + 1;
-    while j < end && buf[j].is_ascii_digit() {
-        j += 1;
-    }
-    j = skip_ws(buf, j, end);
-    if j >= end || buf[j] != b'=' {
-        return None;
-    }
-    let mut te = skip_ws(buf, j + 1, end);
-    while te < end && is_kw(buf[te]) {
-        te += 1;
-    }
-    let a0 = skip_ws(buf, te, end);
-    if a0 >= end || buf[a0] != b'(' {
-        return None;
-    }
-    let mut ae = stmt_end(buf, a0, end)?;
-    while ae > a0 && is_ws(buf[ae - 1]) {
-        ae -= 1;
-    }
-    Some((a0, ae))
+    let a0 = head::<false>(buf, start, buf.len()).ok()?.args;
+    let semi = stmt_end(buf, a0, buf.len())?;
+    Some((a0, trim_args(buf, a0, semi)))
 }
 
 /// Parsed HEADER section.
