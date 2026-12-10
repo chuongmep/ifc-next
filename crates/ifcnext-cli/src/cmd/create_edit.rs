@@ -20,14 +20,13 @@ fn read_spec(path: &Path) -> Result<Json, Fail> {
     serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", path.display())))
 }
 
-/// Machine-readable description generated from the clap definitions.
 pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
     let spec = read_spec(spec_path)?;
     let spec = if spec.is_array() { serde_json::json!({ "ops": spec }) } else { spec };
     if !file.is_file() {
         return Err(Fail::input(format!("{}: no such file", file.display())));
     }
-    let r = ifcnext_ops::ops::edit::edit_at(file, output.as_deref(), &spec, overwrite).map_err(|e| Fail::input(e.message))?;
+    let r = ifcnext_ops::ops::edit::edit_at(file, output.as_deref(), &spec, overwrite).map_err(op_fail)?;
     if cx.fmt == Format::Text {
         let s = &r["saved"];
         println!(
@@ -63,7 +62,7 @@ pub fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>, overwrite: bo
     if let Some(m) = spec.as_object_mut() {
         m.remove("path");
     }
-    let r = ifcnext_ops::ops::write::create_at(&out, &spec, overwrite).map_err(|e| Fail::input(e.message))?;
+    let r = ifcnext_ops::ops::write::create_at(&out, &spec, overwrite).map_err(op_fail)?;
     let s = &r["summary"];
     if cx.fmt == Format::Text {
         println!(

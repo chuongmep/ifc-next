@@ -7,6 +7,7 @@ use ifcnext::query;
 use serde_json::{json, Value as Json};
 use std::process::ExitCode;
 
+/// Machine-readable description generated from the clap definitions.
 pub fn run() -> R {
     let cmd = Cli::command();
     let arg = |a: &clap::Arg| {
