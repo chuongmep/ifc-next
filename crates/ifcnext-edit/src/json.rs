@@ -48,8 +48,21 @@ impl Editor {
         }
     }
 
-    /// Run one operation (see the module documentation).
+    /// Run one operation (see the module documentation). An operation that
+    /// fails changes nothing: all its edits are undone (e.g. a `set_attribute`
+    /// with several `attributes`, or a `box` whose property set is refused).
     pub fn call(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+        match op {
+            "status" => self.call_op(op, req, bin),
+            "save" | "get" => {
+                self.usable()?;
+                self.call_op(op, req, bin)
+            }
+            _ => self.atomic(WRITER_OPS.contains(&op), |ed| ed.call_op(op, req, bin)),
+        }
+    }
+
+    fn call_op(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
             "status" => {
                 let (changed, added, deleted) = self.counts();
@@ -156,14 +169,12 @@ impl Editor {
             }
             "save" => {
                 let path = s(req, "path").or_else(|| s(req, "output"));
-                if let Some(p) = path {
-                    let p = Path::new(p);
-                    let overwrite = req.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
-                    if p.exists() && !overwrite && !crate::same_file(p, self.path()) {
-                        return Err(Error(format!("{} exists (pass \"overwrite\": true to replace it)", p.display())));
-                    }
-                }
-                let r = self.save(path.map(Path::new))?;
+                let overwrite = match req.get("overwrite") {
+                    None | Some(Json::Null) => false,
+                    Some(v) => v.as_bool().ok_or_else(|| Error("overwrite must be true or false".into()))?,
+                };
+                // the existing-file check is made when the file is created (atomically)
+                let r = self.save_with(path.map(Path::new), overwrite)?;
                 Ok(json!({"path": r.path.to_string_lossy(), "bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted}))
             }
             _ if WRITER_OPS.contains(&op) => self.writer_call(op, req, bin),
@@ -173,12 +184,21 @@ impl Editor {
 }
 
 /// Open `input`, run `spec["ops"]` (`[{"op":"set_property",...}, ...]`) in
-/// order and save to `output` (default: `input`, replaced atomically).
-/// Returns `{"path","saved","results"}`. An error names the operation
-/// (`ops[2] (delete_element): ...`) and nothing is written.
+/// order and save to `output` (default: `input`, replaced atomically; an
+/// existing `output` is replaced). Returns `{"path","saved","results"}`. An
+/// error names the operation (`ops[2] (delete_element): ...`) and nothing is
+/// written. See [`edit_with`].
 pub fn edit(input: &Path, output: Option<&Path>, spec: &Json) -> Result<Json> {
+    edit_with(input, output, spec, true)
+}
+
+/// As [`edit`]; without `overwrite`, an existing `output` (other than
+/// `input`) is an error, checked when the file is created. `input` (and
+/// `output`) stay locked from opening to saving, so concurrent edits of one
+/// file in this process run one after the other and none is lost.
+pub fn edit_with(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool) -> Result<Json> {
     let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error("the spec needs \"ops\": [{\"op\": \"set_property\", ...}, ...]".into()))?;
-    let mut ed = Editor::open(input)?;
+    let mut ed = Editor::open_locked(input, output)?;
     let mut results = Vec::with_capacity(ops.len());
     for (i, o) in ops.iter().enumerate() {
         let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error(format!("ops[{i}] has no \"op\"")))?;
@@ -187,7 +207,7 @@ pub fn edit(input: &Path, output: Option<&Path>, spec: &Json) -> Result<Json> {
         }
         results.push(ed.call(op, o, &[]).map_err(|e| Error(format!("ops[{i}] ({op}): {}", e.0)))?);
     }
-    let r = ed.save(output)?;
+    let r = ed.save_with(output, overwrite)?;
     Ok(json!({
         "path": r.path.to_string_lossy(),
         "saved": {"bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted, "warnings": ed.warnings()},

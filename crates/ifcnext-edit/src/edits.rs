@@ -2,25 +2,21 @@
 
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
-use ifcnext_write::{schema, step, PropValue, QuantityKind, Schema};
+use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
+use ifcnext_write::{step, PropValue, QuantityKind, Schema};
 use serde_json::Value as Json;
 use std::collections::HashSet;
 
-/// Spatial structure classes: their 8th attribute is LongName, and deleting
-/// one does not delete what it contains or aggregates.
-const SPATIAL: &[&str] = &[
-    "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCSPACE", "IFCEXTERNALSPATIALELEMENT", "IFCSPATIALZONE", "IFCFACILITY", "IFCFACILITYPART",
-    "IFCBRIDGE", "IFCBRIDGEPART", "IFCROAD", "IFCROADPART", "IFCRAILWAY", "IFCRAILWAYPART", "IFCMARINEFACILITY", "IFCMARINEPART",
-];
-
-/// How an attribute value is written.
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Text,
-    Real,
-    Enum,
-    Guid,
-    Any,
+/// The property definitions of an `IfcRelDefinesByProperties`
+/// (RelatingPropertyDefinition): one set, or in IFC4 a list of them, plain
+/// `(#1,#2)` or wrapped as `IFCPROPERTYSETDEFINITIONSET((#1,#2))`.
+pub(crate) fn rel_defs(v: Option<&Value>) -> Vec<u64> {
+    match v {
+        Some(Value::Ref(r)) => vec![*r],
+        Some(l @ Value::List(_)) => l.as_refs(),
+        Some(Value::Typed(_, inner)) => rel_defs(Some(inner)),
+        _ => vec![],
+    }
 }
 
 /// What [`Editor::delete`] removed.
@@ -49,63 +45,43 @@ impl Editor {
         }
     }
 
-    /// Argument index of a named attribute of `ty`.
-    fn attribute_index(&self, id: u64, ty: &str, name: &str) -> Result<(usize, Kind)> {
-        let n = name.to_ascii_lowercase().replace('_', "");
-        let rooted = self.raw(id).is_some_and(|(_, r)| r.len() > 25 && r[1] == b'\'' && r[24] == b'\'');
-        let found = if !rooted {
-            // a few unrooted resources: Name first
-            match (ty, n.as_str()) {
-                (_, "name") if ty.starts_with("IFCPROPERTY") || ty.starts_with("IFCQUANTITY") || ty == "IFCMATERIAL" || ty == "IFCCLASSIFICATION" => Some((0, Kind::Text)),
-                (_, "description") if ty.starts_with("IFCPROPERTY") || ty.starts_with("IFCQUANTITY") || ty == "IFCMATERIAL" => Some((1, Kind::Text)),
-                ("IFCMATERIAL", "category") => Some((2, Kind::Text)),
-                _ => None,
-            }
-        } else {
-            let spatial = SPATIAL.contains(&ty);
-            let typeobj = Self::is_type_object(ty);
-            match n.as_str() {
-                "globalid" => Some((0, Kind::Guid)),
-                "ownerhistory" => Some((1, Kind::Any)),
-                "name" => Some((2, Kind::Text)),
-                "description" => Some((3, Kind::Text)),
-                "objecttype" if !typeobj => Some((4, Kind::Text)),
-                "applicableoccurrence" if typeobj => Some((4, Kind::Text)),
-                "longname" if ty == "IFCPROJECT" => Some((5, Kind::Text)),
-                "phase" if ty == "IFCPROJECT" => Some((6, Kind::Text)),
-                "longname" if spatial => Some((7, Kind::Text)),
-                "tag" if !spatial && ty != "IFCPROJECT" && !ty.starts_with("IFCREL") => Some((7, Kind::Text)),
-                "elementtype" if typeobj => Some((8, Kind::Text)),
-                "elevation" if ty == "IFCBUILDINGSTOREY" => Some((9, Kind::Real)),
-                "compositiontype" if spatial => Some((8, Kind::Enum)),
-                "predefinedtype" if ty == "IFCSPACE" && !self.ifc2x3() => Some((9, Kind::Enum)),
-                "predefinedtype" | "overallheight" | "overallwidth" => self.slot_index(ty, &n),
-                _ => None,
-            }
-        };
-        found.ok_or_else(|| Error(format!("{ty} #{id} has no attribute {name:?} that can be set by name; give its index (0-based) instead")))
+    /// Whether the first argument of `#id` is a GlobalId.
+    pub(crate) fn rooted(&self, id: u64) -> bool {
+        self.raw(id).is_some_and(|(_, r)| r.len() > 25 && r[1] == b'\'' && r[24] == b'\'')
     }
 
-    /// PredefinedType / OverallHeight / OverallWidth from the writer's schema table.
-    fn slot_index(&self, ty: &str, n: &str) -> Option<(usize, Kind)> {
-        let want = |s: &schema::Slot| match n {
-            "predefinedtype" => matches!(s, schema::Slot::Pt),
-            "overallheight" => matches!(s, schema::Slot::Height),
-            _ => matches!(s, schema::Slot::Width),
-        };
-        let kind = if n == "predefinedtype" { Kind::Enum } else { Kind::Real };
-        for c in schema::classes() {
-            let (def, _) = schema::resolve(c, self.writer_schema());
-            if def.entity == ty {
-                return def.slots.iter().position(want).map(|p| (8 + p, kind));
-            }
-            if let Some((t, slots)) = def.ty {
-                if t == ty {
-                    return slots.iter().position(want).map(|p| (8 + p, kind));
-                }
-            }
+    /// Whether `#id` has the layout of an `IfcProduct`: eight attributes or
+    /// more, ObjectPlacement unset or a placement, Representation unset or a
+    /// product representation.
+    fn product_like(&self, id: u64) -> bool {
+        let Ok(a) = self.args(id) else { return false };
+        if a.len() < 8 {
+            return false;
         }
-        None
+        let ok = |v: &Value, want: fn(&str) -> bool| match v {
+            Value::Null => true,
+            Value::Ref(r) => self.type_of(*r).is_some_and(want),
+            _ => false,
+        };
+        ok(&a[5], |t| t.ends_with("PLACEMENT")) && ok(&a[6], |t| t.starts_with("IFCPRODUCT"))
+    }
+
+    /// The schema family of `#id` (of type `ty`), see [`schema::family`].
+    pub(crate) fn family(&self, id: u64, ty: &str) -> Family {
+        let rooted = self.rooted(id);
+        schema::family(ty, rooted, rooted && self.product_like(id))
+    }
+
+    /// Argument index of a named attribute of `#id` (of type `ty`), from the
+    /// schema: a name the entity does not have is refused.
+    fn attribute_index(&self, id: u64, ty: &str, name: &str) -> Result<(usize, Kind)> {
+        let fam = self.family(id, ty);
+        let schema = self.writer_schema();
+        schema::attribute(ty, fam, name, schema).ok_or_else(|| {
+            let known = schema::attribute_names(ty, fam, schema);
+            let known = if known.is_empty() { "none".to_string() } else { known.join(", ") };
+            Error(format!("{ty} #{id} has no attribute {name:?} that can be set by name (by name: {known}); give the 0-based index of another attribute instead"))
+        })
     }
 
     /// Set an attribute of `#id`, by name (`Name`, `Description`,
@@ -114,6 +90,10 @@ impl Editor {
     /// `{"type":"IfcLabel","value":..}` for a typed value or `{"step":"#12"}`
     /// for raw STEP. Returns the index written.
     pub fn set_attribute(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
+        self.atomic(false, |ed| ed.set_attribute_(id, attribute, value))
+    }
+
+    fn set_attribute_(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
         self.flush()?;
         let ty = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
         let (index, kind) = match attribute {
@@ -153,9 +133,10 @@ impl Editor {
     fn find_set(&mut self, obj: u64, set_ty: &str, name: &str) -> Option<(u64, u64)> {
         for r in self.rels_defining(obj) {
             let Ok(a) = self.args(r) else { continue };
-            let Some(def) = a.get(5).and_then(Value::as_ref) else { continue };
-            if self.type_of(def) == Some(set_ty) && self.str_arg(def, 2).as_deref() == Some(name) {
-                return Some((r, def));
+            for def in rel_defs(a.get(5)) {
+                if self.type_of(def) == Some(set_ty) && self.str_arg(def, 2).as_deref() == Some(name) {
+                    return Some((r, def));
+                }
             }
         }
         None
@@ -170,39 +151,50 @@ impl Editor {
         }
         let oh = self.owner_history();
         let found = self.find_set(obj, set_ty, name);
-        let (set, created) = match found {
+        let (set, created, defs) = match found {
             Some((rel, set)) => {
-                let a = self.args(rel)?;
-                let objs = a.get(4).map(Value::as_refs).unwrap_or_default();
-                if objs.len() <= 1 {
+                // given to `obj` alone (over all relationships): change it in place
+                if self.set_users(set) <= 1 {
                     return Ok((set, false));
                 }
-                // shared: take `obj` out of the relationship, copy the set
-                let (_, rargs) = self.raw(rel).expect("exists");
-                let items = raw::split(rargs)?;
-                let list = raw::split(items[4])?;
-                let kept: Vec<&[u8]> = list.into_iter().filter(|x| raw::as_ref(x) != Some(obj)).collect();
-                let mut items: Vec<Vec<u8>> = items.iter().map(|x| x.to_vec()).collect();
-                items[4] = raw::join(&kept).into_bytes();
-                let rargs = raw::join(&items);
-                self.put_args(rel, rargs)?;
+                // shared: copy the set for `obj`
                 let (_, sargs) = self.raw(set).expect("exists");
                 let mut items: Vec<Vec<u8>> = raw::split(sargs)?.iter().map(|x| x.to_vec()).collect();
                 items[0] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
                 items[1] = oh.clone().into_bytes();
                 let sargs = raw::join(&items);
-                (self.add(set_ty, sargs), false)
+                let copy = self.add(set_ty, sargs);
+                let objs = self.args(rel)?.get(4).map(Value::as_refs).unwrap_or_default();
+                let (_, rargs) = self.raw(rel).expect("exists");
+                let items = raw::split(rargs)?;
+                // the other sets the relationship gives (IFC4 lists) stay with `obj` too
+                let defs_text = items.get(5).map(|d| String::from_utf8_lossy(d).into_owned()).unwrap_or_default();
+                let mut items: Vec<Vec<u8>> = items.iter().map(|x| x.to_vec()).collect();
+                if objs.len() <= 1 {
+                    // `obj` alone in this relationship (the set is shared through another): use the copy here
+                    items[5] = replace_ref(&defs_text, set, copy).into_bytes();
+                    let rargs = raw::join(&items);
+                    self.put_args(rel, rargs)?;
+                    return Ok((copy, false));
+                }
+                // take `obj` out of the relationship; it gets its own below
+                let kept: Vec<Vec<u8>> = raw::split(&items[4])?.into_iter().filter(|x| raw::as_ref(x) != Some(obj)).map(<[u8]>::to_vec).collect();
+                items[4] = raw::join(&kept).into_bytes();
+                let rargs = raw::join(&items);
+                self.put_args(rel, rargs)?;
+                (copy, false, replace_ref(&defs_text, set, copy))
             }
             None => {
                 let g = ifcnext_write::guid::new();
                 let tail = if set_ty == "IFCELEMENTQUANTITY" { "$,$," } else { "$," };
                 debug_assert_eq!(list_at, if set_ty == "IFCELEMENTQUANTITY" { 5 } else { 4 });
                 // an empty set is invalid: it gets its first member right after
-                (self.add(set_ty, format!("('{g}',{oh},{},{tail}())", step::string(name))), true)
+                let set = self.add(set_ty, format!("('{g}',{oh},{},{tail}())", step::string(name)));
+                (set, true, format!("#{set}"))
             }
         };
         let g = ifcnext_write::guid::new();
-        self.add("IFCRELDEFINESBYPROPERTIES", format!("('{g}',{oh},$,$,(#{obj}),#{set})"));
+        self.add("IFCRELDEFINESBYPROPERTIES", format!("('{g}',{oh},$,$,(#{obj}),{defs})"));
         Ok((set, created))
     }
 
@@ -247,15 +239,37 @@ impl Editor {
     /// old one (e.g. `IfcLengthMeasure`) when it is of the same kind.
     /// Returns (property set id, whether it was created).
     pub fn set_properties(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
+        self.atomic(false, |ed| ed.set_properties_(obj, pset, props))
+    }
+
+    fn set_properties_(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
         self.flush()?;
         if pset.is_empty() {
             bail!("the property set needs a name");
         }
+        // every value is checked before anything changes
+        let values = props
+            .iter()
+            .map(|(name, v)| {
+                let pv = ifcnext_write::json::prop_value(v).map_err(|e| Error(format!("property {name:?}: {}", e.0)))?;
+                if let Some(p) = &pv {
+                    p.to_step().map_err(|e| Error(format!("property {name:?}: {}", e.0)))?;
+                }
+                Ok((name, pv))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if !self.contains(obj) {
+            bail!("#{obj} does not exist");
+        }
+        if values.iter().all(|(_, v)| v.is_none()) && self.find_set(obj, "IFCPROPERTYSET", pset).is_none() {
+            // only removals from a set that is not there: nothing to do
+            return Ok((0, false));
+        }
         let (set, created) = self.own_set(obj, "IFCPROPERTYSET", pset, 4)?;
-        for (name, v) in props {
+        for (name, pv) in values {
             let members = self.set_members(set, 4)?;
             let old = members.iter().find(|(_, n)| n == name).map(|m| m.0);
-            let Some(pv) = ifcnext_write::json::prop_value(v)? else {
+            let Some(pv) = pv else {
                 if let Some(o) = old {
                     self.swap_member(set, 4, Some(o), None)?;
                 }
@@ -288,6 +302,10 @@ impl Editor {
     /// `weight`, `time`) is taken from the existing quantity or guessed from
     /// the name when absent; `None` values remove the quantity.
     pub fn set_quantities(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
+        self.atomic(false, |ed| ed.set_quantities_(obj, qto, quantities))
+    }
+
+    fn set_quantities_(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
         self.flush()?;
         if qto.is_empty() {
             bail!("the quantity set needs a name");
@@ -334,8 +352,19 @@ impl Editor {
             return Ok(());
         }
         for r in self.rels_defining(obj) {
-            if self.args(r)?.get(5).and_then(Value::as_ref) == Some(set) {
+            let defs = rel_defs(self.args(r)?.get(5));
+            if !defs.contains(&set) {
+                continue;
+            }
+            if defs.len() == 1 {
                 self.remove(r);
+            } else {
+                // an IFC4 list of sets: drop this one from it
+                let (_, rargs) = self.raw(r).expect("exists");
+                let mut items: Vec<Vec<u8>> = raw::split(rargs)?.iter().map(|x| x.to_vec()).collect();
+                items[5] = remove_ref(&String::from_utf8_lossy(&items[5]), set).into_bytes();
+                let rargs = raw::join(&items);
+                self.put_args(r, rargs)?;
             }
         }
         self.remove(set);
@@ -350,16 +379,21 @@ impl Editor {
     /// relationship uses any more. Geometry entities stay in the file,
     /// unreferenced.
     pub fn delete(&mut self, ids: &[u64]) -> Result<Deleted> {
+        self.atomic(false, |ed| ed.delete_(ids))
+    }
+
+    fn delete_(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.flush()?;
         let mut gone: HashSet<u64> = HashSet::new();
         for &id in ids {
-            match self.type_of(id) {
-                None => bail!("#{id} does not exist"),
-                Some("IFCPROJECT") => bail!("#{id} is the project; it cannot be deleted"),
-                Some(t) if t.starts_with("IFCREL") => bail!("#{id} is a relationship ({t}); delete the elements it relates"),
-                _ => {
+            let t = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
+            match self.family(id, &t) {
+                Family::Context => bail!("#{id} is the project; it cannot be deleted"),
+                _ if t.starts_with("IFCREL") => bail!("#{id} is a relationship ({t}); delete the elements it relates"),
+                Family::Element | Family::Spatial | Family::TypeObject | Family::Object => {
                     gone.insert(id);
                 }
+                _ => bail!("#{id} is an {t}, not an element, spatial element, type or other object: only those can be deleted (other entities are part of them; change them with set_attribute)"),
             }
         }
         // openings, fillings and parts, until nothing new turns up
@@ -385,6 +419,15 @@ impl Editor {
                     }
                 }
             }
+        }
+        // only relationships may point at what goes (they are cleaned below):
+        // anything else would be left with a dangling reference
+        let still = self.referenced(&gone, &gone, false);
+        if !still.is_empty() {
+            let mut still: Vec<u64> = still.into_iter().collect();
+            still.sort_unstable();
+            let list = still.iter().take(10).map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ");
+            bail!("cannot delete: {list} {} still referenced by entities other than relationships", if still.len() == 1 { "is" } else { "are" });
         }
         // clean every relationship that names a deleted element
         let mut out = Deleted::default();
@@ -418,7 +461,7 @@ impl Editor {
                 }
                 if kill {
                     if t == "IFCRELDEFINESBYPROPERTIES" {
-                        orphan_sets.extend(items.get(5).and_then(|x| raw::as_ref(x)));
+                        orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(5))).unwrap_or_default());
                     }
                     self.remove(r);
                     out.relationships += 1;
@@ -473,8 +516,8 @@ impl Editor {
         if !orphan_sets.is_empty() {
             let mut used: HashSet<u64> = HashSet::new();
             for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
-                if let Some(s) = self.args(r).ok().and_then(|a| a.get(5).and_then(Value::as_ref)) {
-                    used.insert(s);
+                if let Ok(a) = self.args(r) {
+                    used.extend(rel_defs(a.get(5)));
                 }
             }
             for t in self.type_names().into_iter().filter(|t| Self::is_type_object(t)) {
@@ -573,14 +616,61 @@ fn keep_measure(old: Option<&Value>, new: PropValue) -> PropValue {
     }
 }
 
-/// JSON → STEP parameter text for an attribute.
+/// `text` (a reference or a list of references, maybe typed) with `#old` replaced by `#new`.
+fn replace_ref(text: &str, old: u64, new: u64) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#' {
+            let j = (i + 1..b.len()).find(|&k| !b[k].is_ascii_digit()).unwrap_or(b.len());
+            if text[i + 1..j].parse::<u64>().ok() == Some(old) {
+                out.push_str(&format!("#{new}"));
+            } else {
+                out.push_str(&text[i..j]);
+            }
+            i = j;
+        } else {
+            let j = text[i..].find('#').map_or(b.len(), |p| i + p);
+            out.push_str(&text[i..j]);
+            i = j;
+        }
+    }
+    out
+}
+
+/// A list of references (`(#1,#2)` or `TYPE((#1,#2))`) without `#old`.
+fn remove_ref(text: &str, old: u64) -> String {
+    let (Some(start), Some(end)) = (text.rfind('('), text.find(')')) else { return text.to_string() };
+    if end < start {
+        return text.to_string();
+    }
+    let me = format!("#{old}");
+    let kept: Vec<&str> = text[start + 1..end].split(',').map(str::trim).filter(|x| *x != me && !x.is_empty()).collect();
+    format!("{}{}{}", &text[..start + 1], kept.join(","), &text[end..])
+}
+
+fn expected(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "a string",
+        Kind::Real => "a number",
+        Kind::Enum => "an enumeration value such as \"NOTDEFINED\"",
+        Kind::Guid => "a GlobalId string",
+        Kind::Any => "a value",
+    }
+}
+
+/// JSON â†’ STEP parameter text for an attribute.
 fn step_value(v: &Json, kind: Kind) -> Result<String> {
     Ok(match v {
         Json::Null => "$".into(),
+        Json::Bool(_) if matches!(kind, Kind::Text | Kind::Real | Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
         Json::Bool(b) => if *b { ".T." } else { ".F." }.into(),
+        Json::Number(_) if matches!(kind, Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
+        // text: every number is written as the text it reads as
+        Json::Number(n) if kind == Kind::Text => step::string(&n.to_string()),
         Json::Number(n) => match (kind, n.as_i64()) {
             (Kind::Real, _) | (_, None) => step::real(n.as_f64().unwrap_or(0.0)),
-            (Kind::Text, Some(i)) => step::string(&i.to_string()),
             (_, Some(i)) => i.to_string(),
         },
         Json::String(s) => match kind {

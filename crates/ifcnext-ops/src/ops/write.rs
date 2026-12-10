@@ -32,6 +32,11 @@ struct State {
     target: PathBuf,
     /// The reply of the successful `finish` (the file is in place).
     done: Option<Json>,
+    /// `finish` completed the output but could not move it into place: every
+    /// later `finish` returns this error again.
+    commit_error: Option<(&'static str, String)>,
+    /// Whether `finish` may replace an existing file at `target`.
+    overwrite: bool,
 }
 
 fn op_err(e: ifcnext_write::Error) -> OpError {
@@ -39,9 +44,15 @@ fn op_err(e: ifcnext_write::Error) -> OpError {
     OpError::new(code, e.0)
 }
 
-/// `{"op":"writer.new","path":"out.ifc","schema":"IFC4","units":"mm",...}`
+/// `{"op":"writer.new","path":"out.ifc","schema":"IFC4","units":"mm",...}`.
+/// `finish` replaces an existing file at `path` unless `"overwrite": false`
+/// (then it fails with code `exists` and leaves the file alone).
 pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
+    let overwrite = match req.get("overwrite") {
+        None | Some(Json::Null) => true,
+        Some(v) => v.as_bool().ok_or_else(|| OpError::new("bad_request", "overwrite must be true or false"))?,
+    };
     let mut opts = json::options(req).map_err(op_err)?;
     if opts.file_name.is_empty() {
         opts.file_name = Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -57,7 +68,7 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
             return Err(op_err(e));
         }
     };
-    Ok(Arc::new(WriterObj { path, schema, state: Mutex::new(State { session, tmp, target, done: None }) }))
+    Ok(Arc::new(WriterObj { path, schema, state: Mutex::new(State { session, tmp, target, done: None, commit_error: None, overwrite }) }))
 }
 
 impl State {
@@ -67,8 +78,22 @@ impl State {
         if let Some(d) = &self.done {
             return Ok(d.clone());
         }
+        if let Some((code, msg)) = &self.commit_error {
+            return Err(OpError::new(code, msg.clone()));
+        }
         let summary = self.session.call("finish", &json!({}), &[]).map_err(op_err)?;
-        atomic::commit(&self.tmp, &self.target).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", self.target.display())))?;
+        let res = if self.overwrite { atomic::commit(&self.tmp, &self.target) } else { atomic::commit_new(&self.tmp, &self.target) };
+        if let Err(e) = res {
+            // the output was completed but is not in place (its temporary file is gone): the writer failed
+            let (code, msg) = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                ("exists", format!("{} exists (the writer was opened with \"overwrite\": false)", self.target.display()))
+            } else {
+                ("io", format!("cannot write {}: {e}", self.target.display()))
+            };
+            self.session.fail(format!("finish: {msg}"));
+            self.commit_error = Some((code, msg.clone()));
+            return Err(OpError::new(code, msg));
+        }
         self.done = Some(summary.clone());
         Ok(summary)
     }
@@ -137,23 +162,14 @@ pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
             m.insert("file_name".into(), json!(n.to_string_lossy()));
         }
     }
-    let tmp = atomic::temp_path(path);
-    let res = (|| -> OpResult<Json> {
-        let f = File::create(&tmp).map_err(|e| OpError::new("io", format!("cannot create {}: {e}", tmp.display())))?;
-        let out = json::build(f, &spec).map_err(op_err)?;
-        std::fs::OpenOptions::new().write(true).open(&tmp).and_then(|f| f.sync_all()).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", tmp.display())))?;
-        let _lock = atomic::lock(path);
-        // another request may have created it meanwhile
-        if !overwrite && path.exists() {
-            return Err(exists());
-        }
-        std::fs::rename(&tmp, path).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", path.display())))?;
-        Ok(out)
-    })();
-    if res.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    let mut out = res?;
+    // removed on every error (and when unwinding); gone once committed
+    let tmp = atomic::TempFile::new(path);
+    let f = File::create(tmp.path()).map_err(|e| OpError::new("io", format!("cannot create {}: {e}", tmp.path().display())))?;
+    let mut out = json::build(f, &spec).map_err(op_err)?;
+    // another request (or process) may have created it meanwhile: without
+    // overwrite the file is created without replacing anything
+    let res = if overwrite { atomic::commit(tmp.path(), path) } else { atomic::commit_new(tmp.path(), path) };
+    res.map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists() } else { OpError::new("io", format!("cannot write {}: {e}", path.display())) })?;
     out["path"] = json!(path.to_string_lossy());
     Ok(out)
 }
@@ -223,7 +239,7 @@ mod tests {
         std::fs::write(d.join("failed.ifc"), "precious").unwrap();
         let w = new("failed.ifc");
         let ext = json!([{"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1}]);
-        assert!(w.call("element", &json!({"class": "IfcWall", "extrusions": ext, "placement": "bad"}), &[]).is_err());
+        assert!(w.call("element", &json!({"class": "IfcWall", "extrusions": ext, "openings": [{"placement": "bad"}]}), &[]).is_err());
         assert!(w.call("storey", &json!({"name": "L2"}), &[]).unwrap_err().message.contains("failed earlier"));
         let e = w.call("finish", &json!({}), &[]).unwrap_err();
         assert_eq!(e.code, "bad_request");

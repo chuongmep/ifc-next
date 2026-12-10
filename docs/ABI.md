@@ -107,7 +107,16 @@ file atomically), so a file at `path` is always complete:
   file there is left alone).
 - `finish` errors are returned by `ifcnext_call` as usual (status `-1`, JSON
   error): code `bad_request` for a failed writer, `io` when the file cannot be
-  completed or renamed into place. `finish` is idempotent once it succeeded.
+  completed or renamed into place (e.g. `path` is a folder), `exists` when the
+  writer was opened with `"overwrite": false` and a file is at `path`. A
+  `finish` that completed the output but could not move it into place leaves
+  the writer *failed* (`status` reports why) and every later `finish` returns
+  the same error. `finish` is idempotent once it succeeded.
+- **Existing files.** `writer.new` does not check `path`: by default `finish`
+  replaces an existing file there (atomically). Pass `"overwrite": false` to
+  `writer.new` to make `finish` refuse (code `exists`, the file is left alone;
+  the check is atomic). The one-call `create` is the other way round: it
+  refuses an existing file unless `"overwrite": true`.
 - `ifcnext_close(h)` returns nothing and never completes a file: closing a
   writer without a successful `finish` removes its temporary file and leaves
   nothing at `path`. Panics during close are caught. **Bindings must call
@@ -116,7 +125,7 @@ file atomically), so a file at `path` is always complete:
 
 | Operation | Kind | Request | Reply |
 |---|---|---|---|
-| `writer.new` | new | `path`, `schema`? (`IFC4`, `IFC2X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
+| `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
 | `storey` | call | `name`, `elevation`?, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}`; the same name returns the existing storey |
 | `material` | call | `name`, `color`?, `category`? | `{"id"}`; the same name returns the existing material |
 | `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
@@ -202,7 +211,9 @@ The static `create` operation runs a whole list of operations and writes the
 file atomically: it goes to a temporary file that is renamed into place only
 when every operation succeeded, so a failed `create` never leaves a partial
 file. An existing file is an error (code `exists`) unless `overwrite` is true;
-the default is `false`. Errors name the operation that failed, e.g.
+the default is `false`. The check is atomic: the file is created without
+replacing anything, so of two concurrent `create`s of one path only one
+succeeds. Errors name the operation that failed, e.g.
 `ops[2] (wall): wall needs "height"`.
 
 ```
@@ -259,16 +270,41 @@ Values and conventions:
 
 - **Objects** are named by id (`123`, or `"#123"`) or by GlobalId (`"2O2Fr$t4X7Zf8NOew3FLOH"`).
   The GlobalId index is built on first use.
-- **Attributes by name**: `GlobalId`, `Name`, `Description`, `ObjectType`, `Tag`
-  (elements, types), `LongName` (project and spatial elements), `Phase` (project),
-  `ApplicableOccurrence`, `ElementType` (types), `Elevation` (storeys),
-  `CompositionType`, `PredefinedType`, `OverallHeight`, `OverallWidth` (doors,
-  windows), and `Name`/`Description` of properties, quantities and materials. Any other
-  attribute is set by its 0-based index. Values: string, number, boolean, `null` (`$`),
+- **Attributes by name** are resolved per entity type from the schema (IFC2X3,
+  IFC4, IFC4X3), and a name the entity does not have is refused (`bad_request`,
+  "has no attribute ..."; the message lists the names it knows):
+  `GlobalId`, `OwnerHistory`, `Name`, `Description` (every rooted entity:
+  objects, types, relationships, property sets); `ObjectType` (objects: elements,
+  spatial elements, the project, grids, ports, groups, ... — not relationships or
+  property sets); `Tag` (elements and element types only — not grids, ports,
+  annotations or spatial elements); `LongName` (project, spatial elements),
+  `Phase` (project); `CompositionType`, `Elevation` (storeys),
+  `ElevationOfRefHeight`, `ElevationOfTerrain` (buildings), `RefElevation`,
+  `LandTitleNumber` (sites), `ElevationWithFlooring`, `PredefinedType` (IFC4
+  spaces) / `InteriorOrExteriorSpace` (IFC2X3 spaces); `ApplicableOccurrence`,
+  `ElementType` (element types — not IFC2X3 `IfcDoorStyle` / `IfcWindowStyle`,
+  which have `OperationType`, `ConstructionType`); `PredefinedType`,
+  `OverallHeight`, `OverallWidth` for the element classes the writer knows;
+  `Name`, `Description` of properties (+ `NominalValue` of single values) and
+  quantities; `Name` (+ IFC4 `Description`, `Category`) of materials; `Source`,
+  `Edition`, `Name` of classifications. Any other attribute is set by its
+  0-based index. Values: string, number, boolean, `null` (`$`),
   `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP.
+  A number given for a text attribute is written as text (`2.5` → `'2.5'`); numbers
+  and booleans are refused for enumerations and GlobalIds, booleans for text.
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
   must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
   elements (writer operations) cannot repeat a GlobalId of the file either.
+- **Atomic operations.** An operation that fails changes nothing: `set_attribute`
+  with several `attributes`, `set_property` with several `properties` (values are
+  checked first, so a bad `{"type"}` creates no empty set), a `box` whose property
+  set is refused, ... are all or nothing. The editor goes on after an error.
+- **Ids of the file in writer operations** (`"type": 14`, `"material": 13`, a `pset`
+  `element`) must exist and be of the right kind: a type object, a material
+  (`IfcMaterial`, layer set, ...), an object (not a relationship or a property set).
+- **Property sets in IFC4 lists.** `IfcRelDefinesByProperties` whose
+  RelatingPropertyDefinition is a list (`(#1,#2)` or
+  `IFCPROPERTYSETDEFINITIONSET((#1,#2))`) are read and edited like single sets.
 - **Properties.** Values as for writers (strings → `IfcLabel`, booleans → `IfcBoolean`,
   integers → `IfcInteger`, numbers → `IfcReal`, `{"type","value"}` for measures). A new
   value keeps the measure type of the old one when it is of the same kind, so
@@ -290,7 +326,11 @@ Values and conventions:
   whose single reference was deleted, is deleted too, and so is a property set that
   nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`
   and `IfcLocalPlacement` go when nothing else uses them; other geometry entities stay,
-  unreferenced. The project and relationships cannot be deleted directly.
+  unreferenced. Only objects can be deleted: elements, spatial elements, types and
+  other `IfcObject`s (grids, groups, ...). The project, relationships and other
+  entities (owner histories, property sets, geometry, materials, ...) are refused
+  (`bad_request`), and so is a delete that would leave a reference from an entity
+  other than a relationship dangling.
 - **New elements.** The writer operations run on the opened file. `storey`, `material`
   and `type` accept the names (or ids) of existing ones. Lengths are in the file's
   length unit (m, cm, mm, ft or in). Coordinates and heights are **local to the storey**
@@ -304,9 +344,19 @@ Values and conventions:
   written next to it (a temporary name unique per process, call and time), synced,
   then renamed over it while the target path is locked in the process, so concurrent
   saves to one path (e.g. through `ifcnext serve`) never mix: the file is the whole
-  result of one of them. The editor then continues on the new file. With `path`, an
-  existing file needs `overwrite` (the opened file itself excepted). A failed save
-  leaves no file behind.
+  result of one of them. The editor then continues on the new file. If the file
+  changed since the editor opened it (another editor saved it), the in-place save is
+  refused with code `conflict` instead of silently discarding that change: open it
+  again and redo the edits. With `path`, an existing file needs `overwrite` (the
+  opened file itself excepted); the check is atomic (the file is created without
+  replacing anything). A failed save leaves no file behind. If an in-place save
+  wrote the file but it cannot be opened again, `save` still succeeds (the file is
+  complete) and every later operation fails ("open the file again").
+- **Concurrent edits.** The one-call `edit` locks the file (and `output`) in the
+  process from opening to saving, so concurrent `edit`s of one file (e.g. through
+  `ifcnext serve`) run one after the other and none is lost.
+- **Unreadable entities.** `get` returns `{"id","type","args":null,"error":{"code":"ifc","message"}}`
+  for an entity whose arguments do not parse (also the model `get` / `entities`).
 
 ### Editing in one call
 

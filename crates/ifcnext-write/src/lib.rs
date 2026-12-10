@@ -690,11 +690,28 @@ pub struct Writer<W: Write> {
     guids: HashSet<String>,
     /// GlobalIds already in the file appended to (see [`Writer::set_guid_check`]).
     guid_taken: Option<GuidCheck>,
+    /// What objects of the file appended to are (see [`Writer::set_external_check`]).
+    external_check: Option<ExternalCheck>,
     summary: Summary,
 }
 
 /// Tells whether a GlobalId is already used by the file a writer appends to.
 pub type GuidCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What an id of the file appended to is used as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The type object of an element (`IfcTypeObject`).
+    Type,
+    /// A material (`IfcMaterial`, a layer set, ...).
+    Material,
+    /// The object a property or quantity set is attached to.
+    Target,
+}
+
+/// Checks that an id of the file a writer appends to exists and can be used
+/// in a [`Role`]; `Err` says why not.
+pub type ExternalCheck = Box<dyn Fn(Id, Role) -> std::result::Result<(), String> + Send + Sync>;
 
 impl Writer<File> {
     /// Create `path` and write the header and project structure.
@@ -749,6 +766,7 @@ impl<W: Write> Writer<W> {
             last_guid: String::new(),
             guids: HashSet::new(),
             guid_taken: None,
+            external_check: None,
             summary: Summary::default(),
         }
     }
@@ -783,9 +801,42 @@ impl<W: Write> Writer<W> {
         Ok(w)
     }
 
-    /// Whether `id` belongs to the file this writer appends to.
-    fn external(&self, id: Id) -> bool {
-        self.first_id.is_some_and(|f| id < f && id > 0)
+    /// Whether `id` belongs to the file this writer appends to; an error when
+    /// it does but cannot be used as `role` (see [`Writer::set_external_check`]).
+    fn external(&self, id: Id, role: Role) -> Result<bool> {
+        if !self.first_id.is_some_and(|f| id < f && id > 0) {
+            return Ok(false);
+        }
+        if let Some(check) = &self.external_check {
+            check(id, role).map_err(Error)?;
+        }
+        Ok(true)
+    }
+
+    /// How to tell what the objects of the file appended to are: types,
+    /// materials and property set targets given by id are checked with it
+    /// before anything is written. Without it, any id below the first new
+    /// one is accepted.
+    pub fn set_external_check(&mut self, check: ExternalCheck) {
+        self.external_check = Some(check);
+    }
+
+    /// Property and quantity sets that cannot be written (bad value types,
+    /// non-finite quantities): refused before anything is written.
+    fn check_sets(psets: &[PropertySet], quantities: &[QuantitySet]) -> Result<()> {
+        for p in psets {
+            for (name, v) in &p.properties {
+                v.step().map_err(|e| Error(format!("property {name:?} of {:?}: {}", p.name, e.0)))?;
+            }
+        }
+        for q in quantities {
+            for (name, _, v) in &q.quantities {
+                if !v.is_finite() {
+                    bail!("quantity {name:?} is not finite");
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Output schema.
@@ -1023,9 +1074,10 @@ impl<W: Write> Writer<W> {
         if self.building_pl == 0 {
             bail!("the file has no building to add a storey to");
         }
-        let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         let local = Placement::at([0.0, 0.0, s.elevation]);
         let frame = self.building_frame.compose(&local)?;
+        Self::check_sets(&s.psets, &[])?;
+        let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         let ax = self.axis3(&local)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{},#{ax})", self.building_pl))?;
         let id = self.e(&format!(
@@ -1081,7 +1133,14 @@ impl<W: Write> Writer<W> {
             def = schema::resolve("IfcBuildingElementProxy", self.opts.schema).0;
         }
         let (ent, slots) = def.ty.expect("proxy has a type");
-        // checked before anything is written
+        // checked before anything is written, and before the GlobalId is
+        // taken: a refused request can be repeated with the same key
+        if let Some(m) = t.material {
+            if !self.materials.contains_key(&m) && !self.external(m, Role::Material)? {
+                bail!("#{m} is not a material added to this writer");
+            }
+        }
+        Self::check_sets(&t.psets, &[])?;
         let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut psets = vec![];
         for p in &t.psets {
@@ -1118,7 +1177,7 @@ impl<W: Write> Writer<W> {
     }
 
     fn associate_material(&mut self, m: Id, obj: Id) -> Result<()> {
-        if !self.materials.contains_key(&m) && self.external(m) {
+        if !self.materials.contains_key(&m) && self.external(m, Role::Material)? {
             self.materials.insert(m, (None, vec![]));
         }
         match self.materials.get_mut(&m) {
@@ -1294,25 +1353,36 @@ impl<W: Write> Writer<W> {
             None if self.building_pl == 0 => bail!("the file has no building: give the element a storey"),
             None => (self.building_pl, self.building_frame),
         };
-        if let Some(t) = el.type_id {
-            if !self.types.contains_key(&t) {
-                if !self.external(t) {
+        let new_type = match el.type_id {
+            Some(t) if !self.types.contains_key(&t) => {
+                if !self.external(t, Role::Type)? {
                     bail!("#{t} is not a type added to this writer");
                 }
-                self.types.insert(t, ("", vec![]));
+                Some(t)
             }
-        }
-        if let Some(m) = el.material {
-            if !self.materials.contains_key(&m) {
-                if !self.external(m) {
+            _ => None,
+        };
+        let new_material = match el.material {
+            Some(m) if !self.materials.contains_key(&m) => {
+                if !self.external(m, Role::Material)? {
                     bail!("#{m} is not a material added to this writer");
                 }
-                self.materials.insert(m, (None, vec![]));
+                Some(m)
             }
-        }
+            _ => None,
+        };
         self.item_kinds(&el.items)?;
-        // checked before anything is written
+        // placement relative to the container (appending: already local)
+        let rel = if self.first_id.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
+        Self::check_sets(&el.psets, &el.quantities)?;
+        // checked before anything is written (and the GlobalId taken last)
         let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
+        if let Some(t) = new_type {
+            self.types.insert(t, ("", vec![]));
+        }
+        if let Some(m) = new_material {
+            self.materials.insert(m, (None, vec![]));
+        }
         // colour items that have none
         let color = el.color.or_else(|| el.material.and_then(|m| self.materials.get(&m).and_then(|x| x.0)));
         if let Some(c) = color {
@@ -1320,8 +1390,6 @@ impl<W: Write> Writer<W> {
                 self.style_item(i, c)?;
             }
         }
-        // placement relative to the container (appending: already local)
-        let rel = if self.first_id.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let shape = self.body_shape(&el.items)?;
@@ -1431,9 +1499,9 @@ impl<W: Write> Writer<W> {
             bail!("an opening needs geometry (the solid to cut)");
         }
         self.item_kinds(&o.items)?;
+        let rel = if self.first_id.is_some() { o.placement } else { o.placement.relative_to(&frame)? };
         let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
         let shape = self.body_shape(&o.items)?;
-        let rel = if self.first_id.is_some() { o.placement } else { o.placement.relative_to(&frame)? };
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let tail = if self.ifc4() { ",$,.OPENING.)" } else { ",$)" };
@@ -1459,7 +1527,7 @@ impl<W: Write> Writer<W> {
     }
 
     fn check_target(&self, target: Id) -> Result<()> {
-        if self.elements.contains(&target) || self.storeys.iter().any(|s| s.id == target) || target == self.building || target == self.site || target == self.project || self.external(target) {
+        if target != 0 && (self.elements.contains(&target) || self.storeys.iter().any(|s| s.id == target) || target == self.building || target == self.site || target == self.project || self.external(target, Role::Target)?) {
             Ok(())
         } else {
             bail!("#{target} is not an element, storey, building, site or project of this writer")
@@ -1490,6 +1558,7 @@ impl<W: Write> Writer<W> {
     /// project). Empty sets are skipped (`Ok(None)`).
     pub fn add_pset(&mut self, target: Id, p: &PropertySet) -> Result<Option<Id>> {
         self.check_target(target)?;
+        Self::check_sets(std::slice::from_ref(p), &[])?;
         let Some(id) = self.pset_entity(p)? else { return Ok(None) };
         self.defines(target, id)?;
         self.summary.psets += 1;
@@ -1499,6 +1568,7 @@ impl<W: Write> Writer<W> {
     /// Attach a quantity set (`IfcElementQuantity`).
     pub fn add_quantities(&mut self, target: Id, q: &QuantitySet) -> Result<Option<Id>> {
         self.check_target(target)?;
+        Self::check_sets(&[], std::slice::from_ref(q))?;
         let mut qs = Vec::with_capacity(q.quantities.len());
         for (name, kind, v) in &q.quantities {
             if !v.is_finite() {

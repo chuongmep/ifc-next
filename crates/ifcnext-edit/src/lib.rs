@@ -34,11 +34,12 @@ pub mod raw;
 
 use ifcnext::{FxMap, Model, Value};
 use ifcnext_write::json::Session;
-use ifcnext_write::{Base, BaseStorey, LengthUnit, Options, Schema};
+use ifcnext_write::{atomic, Base, BaseStorey, LengthUnit, Options, Role, Schema};
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 /// Editor error.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,20 +115,70 @@ pub struct Editor {
     defined_by: Option<FxMap<u64, Vec<u64>>>,
     /// property / quantity → number of sets listing it (built on first use).
     members: Option<FxMap<u64, u32>>,
+    /// property / quantity set → number of objects relationships give it to (built on first use).
+    set_users: Option<FxMap<u64, u32>>,
     /// GlobalId → id of the original file (built on first use).
     guids: Option<Arc<FxMap<String, u64>>>,
     /// Writer appending new elements (between two other edits).
     session: Option<Session<Vec<u8>>>,
     /// Notes for the caller (e.g. relationships merged), from the writer.
     warnings: Vec<String>,
+    /// The operation running (see [`Editor::atomic`]): how to undo it.
+    txn: Option<Txn>,
+    /// Paths locked while the editor lives (see [`Editor::open_locked`]).
+    locks: Vec<atomic::PathLock>,
+    /// Modification time and size of the opened file, to detect a file that
+    /// changed under the editor before saving in place.
+    stamp: Option<(SystemTime, u64)>,
+    /// Set when the file was saved in place but could not be opened again:
+    /// the editor refuses further work.
+    broken: Option<String>,
+}
+
+/// How to undo the operation running: (id, its previous overlay statement,
+/// whether it was deleted), in order, plus the counters before it.
+struct Txn {
+    undo: Vec<(u64, Option<Stmt>, bool)>,
+    next: u64,
+    warnings: usize,
+}
+
+fn file_stamp(p: &Path) -> Option<(SystemTime, u64)> {
+    let md = std::fs::metadata(p).ok()?;
+    Some((md.modified().ok()?, md.len()))
 }
 
 impl Editor {
     /// Open (map and index) a file for editing.
+    ///
+    /// Saving in place later fails (`conflict`) when the file was changed
+    /// meanwhile (e.g. saved by another editor), instead of silently
+    /// discarding that change. Use [`Editor::open_locked`] to keep other
+    /// saves of the file out for the editor's whole life.
     pub fn open(path: impl AsRef<Path>) -> Result<Editor> {
         let path = path.as_ref().to_path_buf();
+        let stamp = file_stamp(&path);
         let model = Model::open(&path)?;
-        Ok(Editor::with_model(path, model))
+        let mut ed = Editor::with_model(path, model);
+        ed.stamp = stamp;
+        Ok(ed)
+    }
+
+    /// Open `path` holding the process-wide lock of `path` (and of `output`,
+    /// where the result will be saved) until the editor is dropped: saves of
+    /// those paths by others in this process (editors, writers, `create`)
+    /// wait, so open → edits → save is never interleaved with another update
+    /// of the file (no lost updates). Locks are taken in a fixed order, so
+    /// two such editors cannot deadlock. Do not open a second locked editor
+    /// of the same path on one thread while the first lives.
+    pub fn open_locked(path: impl AsRef<Path>, output: Option<&Path>) -> Result<Editor> {
+        let p = path.as_ref();
+        let mut paths = vec![p];
+        paths.extend(output);
+        let locks = atomic::lock_all(&paths);
+        let mut ed = Editor::open(p)?;
+        ed.locks = locks;
+        Ok(ed)
     }
 
     /// Edit an in-memory file (`path` is where [`Editor::save`] writes by default).
@@ -137,7 +188,92 @@ impl Editor {
 
     fn with_model(path: PathBuf, model: Model) -> Editor {
         let first_new = model.max_id() + 1;
-        Editor { path, model, first_new, next: first_new, over: FxMap::default(), deleted: HashSet::new(), defined_by: None, members: None, guids: None, session: None, warnings: vec![] }
+        Editor {
+            path,
+            model,
+            first_new,
+            next: first_new,
+            over: FxMap::default(),
+            deleted: HashSet::new(),
+            defined_by: None,
+            members: None,
+            set_users: None,
+            guids: None,
+            session: None,
+            warnings: vec![],
+            txn: None,
+            locks: vec![],
+            stamp: None,
+            broken: None,
+        }
+    }
+
+    /// An error once the editor cannot go on (see [`Editor::save`]).
+    fn usable(&self) -> Result<()> {
+        match &self.broken {
+            Some(b) => bail!("{b}; open the file again"),
+            None => Ok(()),
+        }
+    }
+
+    /// Run `f` as one operation: when it fails, every change it made is
+    /// undone (all or nothing). `writer`: `f` runs writer operations, whose
+    /// session ends after a failure. Nested calls join the outer operation.
+    pub(crate) fn atomic<T>(&mut self, writer: bool, f: impl FnOnce(&mut Editor) -> Result<T>) -> Result<T> {
+        self.usable()?;
+        if self.txn.is_some() {
+            return f(self);
+        }
+        if !writer {
+            // relationships of earlier writer operations are merged for good first
+            self.flush()?;
+        }
+        let start = self.next;
+        self.txn = Some(Txn { undo: vec![], next: start, warnings: self.warnings.len() });
+        let res = f(self);
+        let t = self.txn.take().expect("begun");
+        if res.is_err() {
+            self.rollback(t);
+            if writer {
+                // what the session recorded for this operation is gone; earlier
+                // operations keep their relationships
+                if let Err(e) = self.end_session(Some(start)) {
+                    self.warnings.push(format!("ending the writer session after an error: {}", e.0));
+                }
+            }
+        }
+        res
+    }
+
+    fn rollback(&mut self, t: Txn) {
+        for (id, prev, was_deleted) in t.undo.into_iter().rev() {
+            match prev {
+                Some(s) => {
+                    self.over.insert(id, s);
+                }
+                None => {
+                    self.over.remove(&id);
+                }
+            }
+            if was_deleted {
+                self.deleted.insert(id);
+            } else {
+                self.deleted.remove(&id);
+            }
+        }
+        self.next = t.next;
+        self.warnings.truncate(t.warnings);
+        // rebuilt on next use
+        self.defined_by = None;
+        self.members = None;
+        self.set_users = None;
+    }
+
+    /// Remember the state of `#id` before the running operation changes it.
+    fn record(&mut self, id: u64) {
+        if let Some(t) = self.txn.as_mut() {
+            t.undo.push((id, self.over.get(&id).cloned(), self.deleted.contains(&id)));
+        }
     }
 
     /// The original file (as opened or last saved in place).
@@ -230,10 +366,14 @@ impl Editor {
         names
     }
 
-    /// `{"id","type","args"}` of `#id` (as the model `get` operation).
+    /// `{"id","type","args"}` of `#id` (as the model `get` operation); for
+    /// arguments that do not parse, `{"id","type","args":null,"error":{"code":"ifc","message"}}`.
     pub fn entity_json(&self, id: u64) -> Option<String> {
         let (ty, _) = self.raw(id)?;
-        Some(ifcnext::common::entity_json(id, ty, &self.args(id).unwrap_or_default()))
+        Some(match self.args(id) {
+            Ok(a) => ifcnext::common::entity_json(id, ty, &a),
+            Err(e) => serde_json::json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}).to_string(),
+        })
     }
 
     /// Decoded string argument.
@@ -245,16 +385,18 @@ impl Editor {
 
     /// Index contributions of the current version of `#id` (`sign` +1 / -1).
     fn index(&mut self, id: u64, sign: i32) {
-        if self.defined_by.is_none() && self.members.is_none() {
+        if self.defined_by.is_none() && self.members.is_none() && self.set_users.is_none() {
             return;
         }
         let Some((ty, raw)) = self.raw(id) else { return };
-        if ty == "IFCRELDEFINESBYPROPERTIES" && self.defined_by.is_some() {
-            let objs: Vec<u64> = raw::split(raw).ok().and_then(|a| a.get(4).copied().map(<[u8]>::to_vec)).map(|l| {
-                let mut v = vec![];
-                raw::refs(&l, |r| v.push(r));
-                v
-            }).unwrap_or_default();
+        if ty == "IFCRELDEFINESBYPROPERTIES" {
+            let (objs, defs) = rel_objects_and_defs(raw);
+            if let Some(map) = self.set_users.as_mut() {
+                for &d in &defs {
+                    let c = map.entry(d).or_insert(0);
+                    *c = if sign > 0 { *c + objs.len() as u32 } else { c.saturating_sub(objs.len() as u32) };
+                }
+            }
             let Some(map) = self.defined_by.as_mut() else { return };
             for o in objs {
                 let e = map.entry(o).or_default();
@@ -284,6 +426,7 @@ impl Editor {
 
     /// Replace (or add) `#id`.
     fn put(&mut self, id: u64, ty: &str, args: String) {
+        self.record(id);
         self.index(id, -1);
         self.over.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args });
         self.deleted.remove(&id);
@@ -307,6 +450,7 @@ impl Editor {
 
     /// Delete `#id` (no clean-up).
     fn remove(&mut self, id: u64) {
+        self.record(id);
         self.index(id, -1);
         self.over.remove(&id);
         if id < self.first_new && self.model.contains(id) {
@@ -329,6 +473,23 @@ impl Editor {
             self.defined_by = Some(map);
         }
         self.defined_by.as_ref().and_then(|m| m.get(&obj).cloned()).unwrap_or_default()
+    }
+
+    /// Number of objects that `IfcRelDefinesByProperties` give the set `#id`
+    /// to (over all relationships naming it).
+    fn set_users(&mut self, id: u64) -> u32 {
+        if self.set_users.is_none() {
+            let mut map: FxMap<u64, u32> = FxMap::default();
+            for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
+                let Some((_, raw)) = self.raw(r) else { continue };
+                let (objs, defs) = rel_objects_and_defs(raw);
+                for d in defs {
+                    *map.entry(d).or_insert(0) += objs.len() as u32;
+                }
+            }
+            self.set_users = Some(map);
+        }
+        self.set_users.as_ref().and_then(|m| m.get(&id).copied()).unwrap_or(0)
     }
 
     /// Number of sets listing the property / quantity `#id`.
@@ -394,6 +555,46 @@ impl Editor {
             })
             .collect();
         Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
+    }
+
+    /// Tells the writer what the objects of the file are, so that a type,
+    /// material or property set target given by id must exist and be of the
+    /// right kind (a snapshot, like [`Editor::guid_check`]).
+    fn external_check(&mut self) -> ifcnext_write::ExternalCheck {
+        const MATERIALS: &[&str] = &[
+            "IFCMATERIAL", "IFCMATERIALLIST", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET", "IFCMATERIALLAYERSETUSAGE", "IFCMATERIALPROFILE",
+            "IFCMATERIALPROFILESET", "IFCMATERIALPROFILESETUSAGE", "IFCMATERIALPROFILESETUSAGETAPERING", "IFCMATERIALCONSTITUENT", "IFCMATERIALCONSTITUENTSET",
+        ];
+        let target_ty = |t: &str| !matches!(ifcnext_write::schema::family(t, true, true), ifcnext_write::schema::Family::Root | ifcnext_write::schema::Family::Other);
+        let mut types: HashSet<u64> = HashSet::new();
+        let mut materials: HashSet<u64> = HashSet::new();
+        for t in self.type_names() {
+            if MATERIALS.contains(&t.as_str()) {
+                materials.extend(self.ids_of(&t));
+            } else if ifcnext_write::schema::family(&t, true, false) == ifcnext_write::schema::Family::TypeObject {
+                types.extend(self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)));
+            }
+        }
+        let index = self.guid_index();
+        let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.over.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
+        for (&id, s) in &self.over {
+            let a = s.args.as_bytes();
+            if a.len() > 25 && a[1] == b'\'' && a[24] == b'\'' && target_ty(&s.ty) {
+                targets.insert(id);
+            }
+        }
+        Box::new(move |id, role| {
+            let (ok, what) = match role {
+                Role::Type => (types.contains(&id), "a type object (IfcTypeObject) of the file"),
+                Role::Material => (materials.contains(&id), "a material of the file"),
+                Role::Target => (targets.contains(&id), "an object of the file (element, space, storey, type, ...)"),
+            };
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("#{id} is not {what}"))
+            }
+        })
     }
 
     // ------------------------------------------------------------ new elements
@@ -477,6 +678,8 @@ impl Editor {
             let mut s = Session::append(Vec::new(), opts, &base)?;
             let check = self.guid_check();
             s.writer()?.set_guid_check(check);
+            let check = self.external_check();
+            s.writer()?.set_external_check(check);
             for st in &base.storeys {
                 if let Some(n) = self.str_arg(st.id, 2) {
                     s.name("storey", &n, st.id);
@@ -508,56 +711,68 @@ impl Editor {
 
     /// Run one writer operation (`wall`, `slab`, `element`, `storey`, ...)
     /// on the file. Its entities join the overlay at once; its relationships
-    /// are merged into the file's when another kind of edit follows.
+    /// are merged into the file's when another kind of edit follows. A
+    /// failing operation changes nothing (its entities are dropped).
     pub fn writer_call(&mut self, op: &str, req: &serde_json::Value, bin: &[u8]) -> Result<serde_json::Value> {
         if matches!(op, "finish" | "status") {
             bail!("{op:?} is a writer operation; editors use \"save\" and \"status\"");
         }
-        let fresh = self.session.is_none();
-        let res = self.session()?.call(op, req, bin);
-        if res.is_err() && fresh {
-            // nothing but the session's shared geometry was written: forget it all
-            self.session = None;
-            return Ok(res?);
-        }
-        // whatever was written (even before an error) belongs to the file now
-        let s = self.session.as_mut().expect("started");
-        let w = s.writer()?;
-        self.next = w.next_id();
-        let bytes = w.drain()?;
-        for (id, ty, args) in raw::statements(&bytes)? {
-            self.put(id, &ty, args);
-        }
-        if res.is_err() && self.session.as_ref().is_some_and(|s| s.failed().is_some()) {
-            // the session refuses further work after a partial write: end it
-            // (what it wrote stays, as above) so that the next operation starts afresh
-            self.flush()?;
-        }
-        Ok(res?)
+        self.atomic(true, |ed| {
+            let res = ed.session()?.call(op, req, bin);
+            // what was written joins the overlay (undone by `atomic` on an error)
+            let s = ed.session.as_mut().expect("started");
+            let w = s.writer()?;
+            ed.next = w.next_id();
+            let bytes = w.drain()?;
+            for (id, ty, args) in raw::statements(&bytes)? {
+                ed.put(id, &ty, args);
+            }
+            Ok(res?)
+        })
     }
 
     /// End the writer session: merge its relationships into the file's.
     fn flush(&mut self) -> Result<()> {
+        self.end_session(None)
+    }
+
+    /// End the writer session, merging its relationships into the file's.
+    /// With `keep_below`, what the session wrote from that id on was undone
+    /// (a failed operation): those entities and relationships are dropped.
+    fn end_session(&mut self, keep_below: Option<u64>) -> Result<()> {
         let Some(mut s) = self.session.take() else { return Ok(()) };
         let Some(mut w) = s.take_writer() else { return Ok(()) };
         let rels = w.take_relations();
         let oh = w.owner_history_id();
         self.warnings.extend(w.summary().warnings);
-        self.next = w.next_id();
-        for (id, ty, args) in raw::statements(&w.drain()?)? {
-            self.put(id, &ty, args);
+        let keep = |id: u64| keep_below.is_none_or(|k| id < k);
+        let bytes = w.drain()?;
+        match keep_below {
+            Some(k) => self.next = k,
+            None => {
+                self.next = w.next_id();
+                for (id, ty, args) in raw::statements(&bytes)? {
+                    self.put(id, &ty, args);
+                }
+            }
+        }
+        if !keep(oh) {
+            return Ok(());
         }
         let oh = format!("#{oh}");
-        for (relating, items) in rels.contained {
+        let kept = |list: Vec<(u64, Vec<u64>)>| -> Vec<(u64, Vec<u64>)> {
+            list.into_iter().filter(|(r, _)| keep(*r)).map(|(r, items)| (r, items.into_iter().filter(|&i| keep(i)).collect())).collect()
+        };
+        for (relating, items) in kept(rels.contained) {
             self.relate("IFCRELCONTAINEDINSPATIALSTRUCTURE", 5, 4, relating, &items, &oh);
         }
-        for (relating, items) in rels.aggregates {
+        for (relating, items) in kept(rels.aggregates) {
             self.relate("IFCRELAGGREGATES", 4, 5, relating, &items, &oh);
         }
-        for (relating, items) in rels.types {
+        for (relating, items) in kept(rels.types) {
             self.relate("IFCRELDEFINESBYTYPE", 5, 4, relating, &items, &oh);
         }
-        for (relating, items) in rels.materials {
+        for (relating, items) in kept(rels.materials) {
             self.relate("IFCRELASSOCIATESMATERIAL", 5, 4, relating, &items, &oh);
         }
         Ok(())
@@ -616,39 +831,75 @@ impl Editor {
     /// target (unique per process, call and time), synced, and renamed into
     /// place while the target is locked, so concurrent saves in one process
     /// never mix; after an in-place save the editor continues on the new file.
+    ///
+    /// An existing other file at `path` is replaced (see [`Editor::save_with`]).
+    /// Saving in place fails with a `conflict` error when the file changed
+    /// since it was opened. When the file was written in place but cannot be
+    /// opened again, the save still succeeds (the file is complete) but the
+    /// editor refuses further work.
     pub fn save(&mut self, path: Option<&Path>) -> Result<Saved> {
+        self.save_with(path, true)
+    }
+
+    /// As [`Editor::save`]; without `overwrite`, an existing file at `path`
+    /// (other than the opened file) is an error (`... exists (pass
+    /// "overwrite": true to replace it)`) checked atomically: the file is
+    /// created without replacing anything, even if another request created it
+    /// meanwhile.
+    pub fn save_with(&mut self, path: Option<&Path>, overwrite: bool) -> Result<Saved> {
+        self.usable()?;
         self.flush()?;
         let target = path.map(Path::to_path_buf).unwrap_or_else(|| self.path.clone());
         let in_place = same_file(&target, &self.path);
-        let tmp = ifcnext_write::atomic::temp_path(&target);
-        let res = self.write_to(&tmp);
-        let bytes = match res {
-            Ok(b) => b,
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(e);
-            }
-        };
+        // removed on every error (and when unwinding); gone once committed
+        let tmp = atomic::TempFile::new(&target);
+        let bytes = self.write_to(tmp.path())?;
         let (changed, added, deleted) = self.counts();
         let entities = self.len();
-        let _lock = ifcnext_write::atomic::lock(&target);
-        if in_place {
-            // release the mapping first: a mapped file cannot be replaced on Windows
-            self.model = Model::from_bytes(EMPTY_IFC.to_vec())?;
+        // an editor opened with `open_locked` holds the lock already
+        let _lock = if self.locks.iter().any(|l| l.covers(&target)) { None } else { Some(atomic::lock(&target)) };
+        let saved = Saved { path: target.clone(), bytes, entities, changed, added, deleted };
+        if !in_place {
+            atomic::persist(tmp.path(), &target, overwrite).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    Error(format!("{} exists (pass \"overwrite\": true to replace it)", target.display()))
+                } else {
+                    Error(format!("cannot write {}: {e}", target.display()))
+                }
+            })?;
+            return Ok(saved);
         }
-        if let Err(e) = std::fs::rename(&tmp, &target) {
-            let _ = std::fs::remove_file(&tmp);
-            if in_place {
-                self.model = Model::open(&self.path)?;
+        if self.stamp.is_some() && file_stamp(&target) != self.stamp {
+            bail!("conflict: {} changed since it was opened (saved by someone else?); open it again and redo the edits", target.display());
+        }
+        // release the mapping first: a mapped file cannot be replaced on Windows
+        self.model = Model::from_bytes(EMPTY_IFC.to_vec())?;
+        if let Err(e) = atomic::persist(tmp.path(), &target, true) {
+            // the file is unchanged: map it again
+            match Model::open(&self.path) {
+                Ok(m) => self.model = m,
+                Err(e2) => self.broken = Some(format!("{} could not be opened again after a failed save: {}", self.path.display(), e2.0)),
             }
             bail!("cannot write {}: {e}", target.display());
         }
-        if in_place {
-            let warnings = std::mem::take(&mut self.warnings);
-            *self = Editor::open(&target)?;
-            self.warnings = warnings;
+        let warnings = std::mem::take(&mut self.warnings);
+        let locks = std::mem::take(&mut self.locks);
+        match Editor::open(&target) {
+            Ok(ed) => *self = ed,
+            Err(e) => {
+                // the file is written and complete; the edits are in it, but this editor cannot go on
+                self.over.clear();
+                self.deleted.clear();
+                self.defined_by = None;
+                self.members = None;
+                self.set_users = None;
+                self.guids = None;
+                self.broken = Some(format!("{} was saved but could not be opened again: {}", target.display(), e.0));
+            }
         }
-        Ok(Saved { path: target, bytes, entities, changed, added, deleted })
+        self.warnings = warnings;
+        self.locks = locks;
+        Ok(saved)
     }
 
     /// The edited file as bytes (small files, tests).
@@ -723,6 +974,21 @@ impl Editor {
         out.flush()?;
         Ok(n)
     }
+}
+
+/// Objects (argument 4) and property definitions (argument 5: one, or an
+/// IFC4 list, maybe typed) of a raw `IfcRelDefinesByProperties`.
+fn rel_objects_and_defs(raw: &[u8]) -> (Vec<u64>, Vec<u64>) {
+    let (mut objs, mut defs) = (vec![], vec![]);
+    if let Ok(a) = raw::split(raw) {
+        if let Some(l) = a.get(4) {
+            raw::refs(l, |r| objs.push(r));
+        }
+        if let Some(d) = a.get(5) {
+            raw::refs(d, |r| defs.push(r));
+        }
+    }
+    (objs, defs)
 }
 
 const EMPTY_IFC: &[u8] = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
