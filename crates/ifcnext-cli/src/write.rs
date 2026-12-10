@@ -109,49 +109,91 @@ fn base64(s: &str) -> Result<Vec<u8>, Fail> {
     Ok(out)
 }
 
-fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
-    let data = std::fs::read(path)?;
-    let (doc, glb_bin): (Json, Option<Vec<u8>>) = if data.starts_with(b"glTF") {
-        if data.len() < 20 {
-            return Err(bad("truncated GLB"));
-        }
-        let u32_at = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()) as usize;
-        let (mut off, mut doc, mut bin) = (12, None, None);
-        while off + 8 <= data.len() {
-            let (len, kind) = (u32_at(off), u32_at(off + 4));
-            let body = data.get(off + 8..off + 8 + len).ok_or_else(|| bad("truncated GLB chunk"))?;
-            match kind {
-                0x4E4F534A => doc = Some(serde_json::from_slice(body).map_err(|e| bad(format!("GLB JSON: {e}")))?),
-                0x004E4942 => bin = Some(body.to_vec()),
-                _ => {}
-            }
-            off += 8 + len;
-        }
-        (doc.ok_or_else(|| bad("GLB has no JSON chunk"))?, bin)
-    } else {
-        (serde_json::from_slice(&data).map_err(|e| bad(format!("glTF JSON: {e}")))?, None)
-    };
-    if let Some(ext) = doc.get("extensionsRequired").and_then(Json::as_array).and_then(|a| a.first()) {
-        return Err(bad(format!("glTF extension {ext} is required but not supported (export without compression)")));
+/// glTF constants (glTF 2.0 specification).
+mod gl {
+    /// `accessor.componentType`
+    pub const BYTE: u64 = 5120;
+    pub const UNSIGNED_BYTE: u64 = 5121;
+    pub const SHORT: u64 = 5122;
+    pub const UNSIGNED_SHORT: u64 = 5123;
+    pub const UNSIGNED_INT: u64 = 5125;
+    pub const FLOAT: u64 = 5126;
+    /// `primitive.mode` (points and lines have no surface)
+    pub const TRIANGLES: u64 = 4;
+    pub const TRIANGLE_STRIP: u64 = 5;
+    pub const TRIANGLE_FAN: u64 = 6;
+    /// GLB container: magic, header length, chunk header length, chunk types
+    pub const GLB_MAGIC: &[u8] = b"glTF";
+    pub const GLB_HEADER: usize = 12;
+    pub const GLB_CHUNK_HEADER: usize = 8;
+    pub const GLB_CHUNK_JSON: usize = 0x4E4F_534A; // "JSON"
+    pub const GLB_CHUNK_BIN: usize = 0x004E_4942; // "BIN\0"
+}
+
+/// Deeper node hierarchies are taken for cycles.
+const MAX_NODE_DEPTH: usize = 64;
+
+/// The JSON and the binary chunk of a .glb file.
+fn read_glb(data: &[u8]) -> Result<(Json, Option<Vec<u8>>), Fail> {
+    if data.len() < gl::GLB_HEADER + gl::GLB_CHUNK_HEADER {
+        return Err(bad("truncated GLB"));
     }
-    let arr = |k: &str| doc.get(k).and_then(Json::as_array).cloned().unwrap_or_default();
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let mut buffers: Vec<Vec<u8>> = vec![];
-    for (i, b) in arr("buffers").iter().enumerate() {
-        buffers.push(match b.get("uri").and_then(Json::as_str) {
-            None if i == 0 => glb_bin.clone().ok_or_else(|| bad("glTF buffer 0 has no data"))?,
-            None => return Err(bad(format!("glTF buffer {i} has no uri"))),
-            Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
-            Some(u) => {
-                let u = u.replace("%20", " ");
-                std::fs::read(dir.join(&u)).map_err(|e| bad(format!("glTF buffer {u}: {e}")))?
-            }
-        });
+    let u32_at = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+    let (mut off, mut doc, mut bin) = (gl::GLB_HEADER, None, None);
+    while off + gl::GLB_CHUNK_HEADER <= data.len() {
+        let (len, kind) = (u32_at(off), u32_at(off + 4));
+        let body = data.get(off + gl::GLB_CHUNK_HEADER..off + gl::GLB_CHUNK_HEADER + len).ok_or_else(|| bad("truncated GLB chunk"))?;
+        match kind {
+            gl::GLB_CHUNK_JSON => doc = Some(serde_json::from_slice(body).map_err(|e| bad(format!("GLB JSON: {e}")))?),
+            gl::GLB_CHUNK_BIN => bin = Some(body.to_vec()),
+            _ => {}
+        }
+        off += gl::GLB_CHUNK_HEADER + len;
     }
-    let views = arr("bufferViews");
-    let accessors = arr("accessors");
-    let accessor = |i: usize, want_vec3: bool| -> Result<Vec<f64>, Fail> {
-        let a = accessors.get(i).ok_or_else(|| bad(format!("glTF accessor {i} missing")))?;
+    Ok((doc.ok_or_else(|| bad("GLB has no JSON chunk"))?, bin))
+}
+
+/// A parsed .gltf / .glb file with its buffers loaded.
+struct GltfDoc {
+    doc: Json,
+    buffers: Vec<Vec<u8>>,
+}
+
+impl GltfDoc {
+    fn load(path: &Path) -> Result<GltfDoc, Fail> {
+        let data = std::fs::read(path)?;
+        let (doc, mut glb_bin) = if data.starts_with(gl::GLB_MAGIC) {
+            read_glb(&data)?
+        } else {
+            (serde_json::from_slice(&data).map_err(|e| bad(format!("glTF JSON: {e}")))?, None)
+        };
+        if let Some(ext) = doc.get("extensionsRequired").and_then(Json::as_array).and_then(|a| a.first()) {
+            return Err(bad(format!("glTF extension {ext} is required but not supported (export without compression)")));
+        }
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let mut buffers: Vec<Vec<u8>> = vec![];
+        for (i, b) in doc.get("buffers").and_then(Json::as_array).into_iter().flatten().enumerate() {
+            buffers.push(match b.get("uri").and_then(Json::as_str) {
+                None if i == 0 => glb_bin.take().ok_or_else(|| bad("glTF buffer 0 has no data"))?,
+                None => return Err(bad(format!("glTF buffer {i} has no uri"))),
+                Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
+                Some(u) => {
+                    let u = u.replace("%20", " ");
+                    std::fs::read(dir.join(&u)).map_err(|e| bad(format!("glTF buffer {u}: {e}")))?
+                }
+            });
+        }
+        Ok(GltfDoc { doc, buffers })
+    }
+
+    /// Top-level array `k` (empty when absent).
+    fn arr(&self, k: &str) -> &[Json] {
+        self.doc.get(k).and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The values of accessor `i` as f64 (normalised integers scaled to 0..1 / -1..1).
+    fn accessor(&self, i: usize, want_vec3: bool) -> Result<Vec<f64>, Fail> {
+        let a = self.arr("accessors").get(i).ok_or_else(|| bad(format!("glTF accessor {i} missing")))?;
         if a.get("sparse").is_some() {
             return Err(bad("sparse glTF accessors are not supported"));
         }
@@ -166,115 +208,130 @@ fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
         }
         let ct = a.get("componentType").and_then(Json::as_u64).unwrap_or(0);
         let csize = match ct {
-            5120 | 5121 => 1,
-            5122 | 5123 => 2,
-            5125 | 5126 => 4,
+            gl::BYTE | gl::UNSIGNED_BYTE => 1,
+            gl::SHORT | gl::UNSIGNED_SHORT => 2,
+            gl::UNSIGNED_INT | gl::FLOAT => 4,
             _ => return Err(bad(format!("unsupported glTF component type {ct}"))),
         };
         let Some(vi) = a.get("bufferView").and_then(Json::as_u64) else { return Ok(vec![0.0; count * ncomp]) };
-        let v = views.get(vi as usize).ok_or_else(|| bad("glTF bufferView missing"))?;
-        let buf = buffers.get(v.get("buffer").and_then(Json::as_u64).unwrap_or(0) as usize).ok_or_else(|| bad("glTF buffer missing"))?;
+        let v = self.arr("bufferViews").get(vi as usize).ok_or_else(|| bad("glTF bufferView missing"))?;
+        let buf = self.buffers.get(v.get("buffer").and_then(Json::as_u64).unwrap_or(0) as usize).ok_or_else(|| bad("glTF buffer missing"))?;
         let start = v.get("byteOffset").and_then(Json::as_u64).unwrap_or(0) as usize + a.get("byteOffset").and_then(Json::as_u64).unwrap_or(0) as usize;
         let stride = v.get("byteStride").and_then(Json::as_u64).map(|s| s as usize).unwrap_or(csize * ncomp);
-        let norm = a.get("normalized").and_then(Json::as_bool).unwrap_or(false);
+        let normalized = a.get("normalized").and_then(Json::as_bool).unwrap_or(false);
+        let norm = |max: f64| if normalized { max } else { 1.0 };
         let mut out = Vec::with_capacity(count * ncomp);
         for k in 0..count {
             for c in 0..ncomp {
                 let o = start + k * stride + c * csize;
                 let b = buf.get(o..o + csize).ok_or_else(|| bad("glTF accessor reads past its buffer"))?;
                 let x = match ct {
-                    5120 => b[0] as i8 as f64 / if norm { 127.0 } else { 1.0 },
-                    5121 => b[0] as f64 / if norm { 255.0 } else { 1.0 },
-                    5122 => i16::from_le_bytes([b[0], b[1]]) as f64 / if norm { 32767.0 } else { 1.0 },
-                    5123 => u16::from_le_bytes([b[0], b[1]]) as f64 / if norm { 65535.0 } else { 1.0 },
-                    5125 => u32::from_le_bytes(b.try_into().unwrap()) as f64,
+                    gl::BYTE => b[0] as i8 as f64 / norm(127.0),
+                    gl::UNSIGNED_BYTE => b[0] as f64 / norm(255.0),
+                    gl::SHORT => i16::from_le_bytes([b[0], b[1]]) as f64 / norm(32767.0),
+                    gl::UNSIGNED_SHORT => u16::from_le_bytes([b[0], b[1]]) as f64 / norm(65535.0),
+                    gl::UNSIGNED_INT => u32::from_le_bytes(b.try_into().unwrap()) as f64,
                     _ => f32::from_le_bytes(b.try_into().unwrap()) as f64,
                 };
                 out.push(x);
             }
         }
         Ok(out)
-    };
-    let materials = arr("materials");
-    let meshes = arr("meshes");
-    let nodes = arr("nodes");
-    // mesh index → parts (decoded once, shared by every node using it)
-    let mut decoded: HashMap<usize, Vec<Part>> = HashMap::new();
-    let mut decode = |mi: usize| -> Result<Vec<Part>, Fail> {
-        if let Some(p) = decoded.get(&mi) {
+    }
+
+    /// The parts of mesh `mi`, decoded once into `cache` (shared by every node using it).
+    fn mesh_parts(&self, mi: usize, cache: &mut HashMap<usize, Vec<Part>>) -> Result<Vec<Part>, Fail> {
+        if let Some(p) = cache.get(&mi) {
             return Ok(p.clone());
         }
-        let mesh = meshes.get(mi).ok_or_else(|| bad(format!("glTF mesh {mi} missing")))?;
+        let mesh = self.arr("meshes").get(mi).ok_or_else(|| bad(format!("glTF mesh {mi} missing")))?;
         let mut parts = vec![];
         for (pi, prim) in mesh.get("primitives").and_then(Json::as_array).into_iter().flatten().enumerate() {
-            let mode = prim.get("mode").and_then(Json::as_u64).unwrap_or(4);
+            let mode = prim.get("mode").and_then(Json::as_u64).unwrap_or(gl::TRIANGLES);
             let Some(pos) = prim.pointer("/attributes/POSITION").and_then(Json::as_u64) else { continue };
-            let positions = accessor(pos as usize, true)?;
+            let positions = self.accessor(pos as usize, true)?;
             let n = positions.len() / 3;
             let seq: Vec<u32> = match prim.get("indices").and_then(Json::as_u64) {
-                Some(ii) => accessor(ii as usize, false)?.into_iter().map(|x| x as u32).collect(),
+                Some(ii) => self.accessor(ii as usize, false)?.into_iter().map(|x| x as u32).collect(),
                 None => (0..n as u32).collect(),
             };
             let indices: Vec<u32> = match mode {
-                4 => seq,
-                5 => (2..seq.len()).flat_map(|k| if k % 2 == 0 { [seq[k - 2], seq[k - 1], seq[k]] } else { [seq[k - 1], seq[k - 2], seq[k]] }).collect(),
-                6 => (2..seq.len()).flat_map(|k| [seq[0], seq[k - 1], seq[k]]).collect(),
+                gl::TRIANGLES => seq,
+                gl::TRIANGLE_STRIP => (2..seq.len()).flat_map(|k| if k % 2 == 0 { [seq[k - 2], seq[k - 1], seq[k]] } else { [seq[k - 1], seq[k - 2], seq[k]] }).collect(),
+                gl::TRIANGLE_FAN => (2..seq.len()).flat_map(|k| [seq[0], seq[k - 1], seq[k]]).collect(),
                 _ => continue, // points and lines have no surface
             };
-            let mat = prim.get("material").and_then(Json::as_u64).and_then(|m| materials.get(m as usize));
+            let mat = prim.get("material").and_then(Json::as_u64).and_then(|m| self.arr("materials").get(m as usize));
             let color = mat.and_then(|m| m.pointer("/pbrMetallicRoughness/baseColorFactor")).and_then(|c| wj::color(c).ok().flatten());
             let material = mat.and_then(|m| m.get("name")).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string);
             parts.push(Part { positions, indices, color, material, share: Some((mi, pi)) });
         }
-        decoded.insert(mi, parts.clone());
+        cache.insert(mi, parts.clone());
         Ok(parts)
-    };
-    let local = |n: &Json| -> [f64; 16] {
-        if let Some(m) = n.get("matrix").and_then(Json::as_array).filter(|a| a.len() == 16) {
-            let mut o = [0.0; 16];
-            for (i, x) in m.iter().enumerate() {
-                o[i] = x.as_f64().unwrap_or(0.0);
-            }
-            return o;
-        }
-        let v = |k: &str, d: &[f64]| -> Vec<f64> { n.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_f64).collect()).filter(|a: &Vec<f64>| a.len() == d.len()).unwrap_or_else(|| d.to_vec()) };
-        let (t, q, s) = (v("translation", &[0.0; 3]), v("rotation", &[0.0, 0.0, 0.0, 1.0]), v("scale", &[1.0; 3]));
-        let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
-        let r = [
-            1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w),
-            2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w),
-            2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y),
-        ];
-        [r[0] * s[0], r[1] * s[0], r[2] * s[0], 0.0, r[3] * s[1], r[4] * s[1], r[5] * s[1], 0.0, r[6] * s[2], r[7] * s[2], r[8] * s[2], 0.0, t[0], t[1], t[2], 1.0]
-    };
-    // roots: the default scene, else every node that is nobody's child
-    let roots: Vec<usize> = match doc.get("scenes").and_then(Json::as_array).and_then(|s| s.get(doc.get("scene").and_then(Json::as_u64).unwrap_or(0) as usize)) {
-        Some(sc) => sc.get("nodes").and_then(Json::as_array).into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect(),
-        None => {
-            let children: std::collections::HashSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Json::as_array).into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize))).collect();
-            (0..nodes.len()).filter(|i| !children.contains(i)).collect()
-        }
-    };
-    let mut out = vec![];
-    let mut stack: Vec<(usize, [f64; 16], usize)> = roots.into_iter().rev().map(|r| (r, IDENTITY, 0)).collect();
-    while let Some((ni, parent, depth)) = stack.pop() {
-        let n = nodes.get(ni).ok_or_else(|| bad(format!("glTF node {ni} missing")))?;
-        if depth > 64 {
-            return Err(bad("glTF node hierarchy is too deep (cycle?)"));
-        }
-        let m = mat_mul(&parent, &local(n));
-        if let Some(mi) = n.get("mesh").and_then(Json::as_u64) {
-            let mesh_name = meshes.get(mi as usize).and_then(|x| x.get("name")).and_then(Json::as_str);
-            let name = n.get("name").and_then(Json::as_str).or(mesh_name).map(str::to_string).unwrap_or_else(|| format!("Node {ni}"));
-            out.push(Object { name, matrix: m, parts: decode(mi as usize)?, extras: n.get("extras").cloned() });
-        }
-        for c in n.get("children").and_then(Json::as_array).into_iter().flatten().rev() {
-            if let Some(c) = c.as_u64() {
-                stack.push((c as usize, m, depth + 1));
+    }
+
+    /// The nodes to start from: the default scene's, else every node that is nobody's child.
+    fn roots(&self) -> Vec<usize> {
+        let index = |x: &Json| x.as_u64().map(|x| x as usize);
+        let scene = self.doc.get("scene").and_then(Json::as_u64).unwrap_or(0) as usize;
+        match self.arr("scenes").get(scene) {
+            Some(sc) => sc.get("nodes").and_then(Json::as_array).into_iter().flatten().filter_map(index).collect(),
+            None => {
+                let nodes = self.arr("nodes");
+                let children: std::collections::HashSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Json::as_array).into_iter().flatten().filter_map(index)).collect();
+                (0..nodes.len()).filter(|i| !children.contains(i)).collect()
             }
         }
     }
-    Ok(out)
+
+    /// Every node with a mesh, depth first from the roots, with its world matrix.
+    fn objects(&self) -> Result<Vec<Object>, Fail> {
+        let mut out = vec![];
+        let mut meshes = HashMap::new();
+        let mut stack: Vec<(usize, [f64; 16], usize)> = self.roots().into_iter().rev().map(|r| (r, IDENTITY, 0)).collect();
+        while let Some((ni, parent, depth)) = stack.pop() {
+            let n = self.arr("nodes").get(ni).ok_or_else(|| bad(format!("glTF node {ni} missing")))?;
+            if depth > MAX_NODE_DEPTH {
+                return Err(bad("glTF node hierarchy is too deep (cycle?)"));
+            }
+            let m = mat_mul(&parent, &node_matrix(n));
+            if let Some(mi) = n.get("mesh").and_then(Json::as_u64) {
+                let mesh_name = self.arr("meshes").get(mi as usize).and_then(|x| x.get("name")).and_then(Json::as_str);
+                let name = n.get("name").and_then(Json::as_str).or(mesh_name).map(str::to_string).unwrap_or_else(|| format!("Node {ni}"));
+                out.push(Object { name, matrix: m, parts: self.mesh_parts(mi as usize, &mut meshes)?, extras: n.get("extras").cloned() });
+            }
+            for c in n.get("children").and_then(Json::as_array).into_iter().flatten().rev() {
+                if let Some(c) = c.as_u64() {
+                    stack.push((c as usize, m, depth + 1));
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A node's local matrix: `matrix`, else translation × rotation × scale.
+fn node_matrix(n: &Json) -> [f64; 16] {
+    if let Some(m) = n.get("matrix").and_then(Json::as_array).filter(|a| a.len() == 16) {
+        let mut o = [0.0; 16];
+        for (i, x) in m.iter().enumerate() {
+            o[i] = x.as_f64().unwrap_or(0.0);
+        }
+        return o;
+    }
+    let v = |k: &str, d: &[f64]| -> Vec<f64> { n.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_f64).collect()).filter(|a: &Vec<f64>| a.len() == d.len()).unwrap_or_else(|| d.to_vec()) };
+    let (t, q, s) = (v("translation", &[0.0; 3]), v("rotation", &[0.0, 0.0, 0.0, 1.0]), v("scale", &[1.0; 3]));
+    let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
+    let r = [
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w),
+        2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w),
+        2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y),
+    ];
+    [r[0] * s[0], r[1] * s[0], r[2] * s[0], 0.0, r[3] * s[1], r[4] * s[1], r[5] * s[1], 0.0, r[6] * s[2], r[7] * s[2], r[8] * s[2], 0.0, t[0], t[1], t[2], 1.0]
+}
+
+fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
+    GltfDoc::load(path)?.objects()
 }
 
 // ------------------------------------------------------------------ OBJ

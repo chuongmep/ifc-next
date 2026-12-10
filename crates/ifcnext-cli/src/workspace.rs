@@ -18,6 +18,10 @@ use std::time::{Instant, SystemTime};
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
 pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "elements", "entities"];
+/// Bytes read from an upload at a time.
+const UPLOAD_BUFFER: usize = 1 << 20;
+/// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
+const UPLOAD_TAIL: usize = 256;
 
 struct Cached {
     stamp: (SystemTime, u64),
@@ -278,7 +282,7 @@ impl Workspace {
         let tmp = ifcnext_write::atomic::temp_path(&dest);
         let res = (|| -> OpResult<u64> {
             let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
-            let mut buf = vec![0u8; 1 << 20];
+            let mut buf = vec![0u8; UPLOAD_BUFFER];
             let mut n: u64 = 0;
             let mut tail: Vec<u8> = Vec::new();
             loop {
@@ -292,8 +296,8 @@ impl Workspace {
                 }
                 f.write_all(&buf[..k]).map_err(|e| OpError::io(e.to_string(), &e))?;
                 tail.extend_from_slice(&buf[..k]);
-                if tail.len() > 256 {
-                    tail.drain(..tail.len() - 256);
+                if tail.len() > UPLOAD_TAIL {
+                    tail.drain(..tail.len() - UPLOAD_TAIL);
                 }
             }
             match expected {

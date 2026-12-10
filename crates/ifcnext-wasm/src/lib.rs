@@ -33,6 +33,20 @@ pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
     Ok(Model::from_bytes(bytes)?)
 }
 
+/// Colours with a lower alpha go to the transparent batch (1), the others to the opaque one (0).
+const OPAQUE_ALPHA: f32 = 0.999;
+/// Bytes per vertex position (`f32 x3`), per vertex colour (`u8 x4`), per triangle (`u32 x3`).
+const POSITION_BYTES: usize = 12;
+const COLOR_BYTES: usize = 4;
+const TRIANGLE_BYTES: usize = 12;
+/// The `u32` length of the JSON at the start of the buffer.
+const HEAD_LEN_BYTES: usize = 4;
+
+/// `n` rounded up to a multiple of 4 (the data sections are 4-byte aligned).
+fn align4(n: usize) -> usize {
+    (n + 3) & !3
+}
+
 #[derive(Default)]
 struct Batch {
     pos: Vec<f32>,
@@ -78,7 +92,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
                 continue;
             }
             let c = color_of(p.color, &s.ty);
-            let b = &mut batches[usize::from(c[3] < 0.999)];
+            let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
             let v0 = (b.pos.len() / 3) as u32;
             let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
             for &q in &p.mesh.pos {
@@ -110,11 +124,11 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     for b in &batches {
         let (nv, nt) = (b.pos.len() / 3, b.idx.len() / 3);
         let position = data_len;
-        data_len += nv * 12;
+        data_len += nv * POSITION_BYTES;
         let color = data_len;
-        data_len += (nv * 4 + 3) & !3;
+        data_len += align4(nv * COLOR_BYTES);
         let index = data_len;
-        data_len += nt * 12;
+        data_len += nt * TRIANGLE_BYTES;
         info.push(json!({"vertices": nv, "triangles": nt, "position": position, "color": color, "index": index}));
     }
     let c = o.offset;
@@ -125,7 +139,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
         "errors": errors,
     })
     .to_string();
-    let data_start = (4 + head.len() + 3) & !3;
+    let data_start = align4(HEAD_LEN_BYTES + head.len());
     let mut out = Vec::with_capacity(data_start + data_len);
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(head.as_bytes());
@@ -135,7 +149,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
             out.extend_from_slice(&f.to_le_bytes());
         }
         out.extend_from_slice(&b.col);
-        out.resize((out.len() + 3) & !3, 0);
+        out.resize(align4(out.len()), 0);
         for i in &b.idx {
             out.extend_from_slice(&i.to_le_bytes());
         }
@@ -297,7 +311,7 @@ mod tests {
     fn head(buf: &[u8]) -> (Json, usize) {
         let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
         let j: Json = serde_json::from_slice(&buf[4..4 + n]).unwrap();
-        (j, (4 + n + 3) & !3)
+        (j, align4(HEAD_LEN_BYTES + n))
     }
 
     #[test]

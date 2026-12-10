@@ -10,6 +10,9 @@ use std::sync::Arc;
 
 pub const OPS: &[&str] = &["info", "get", "count", "group", "entities (stream)", "elements (stream)"];
 
+/// Element records queued ahead of a slow reader of an `elements` stream.
+const ELEMENTS_QUEUE: usize = 4096;
+
 pub struct ModelObj {
     pub path: String,
     pub model: Model,
@@ -111,7 +114,7 @@ impl Object for ModelObj {
             "elements" => {
                 // records are produced in bounded batches on a worker thread
                 let q = element_query(req)?;
-                let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(4096);
+                let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(ELEMENTS_QUEUE);
                 let me = self.clone();
                 std::thread::spawn(move || {
                     let sel = q.select.clone();

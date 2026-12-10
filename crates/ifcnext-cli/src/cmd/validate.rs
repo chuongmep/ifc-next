@@ -5,31 +5,31 @@ use crate::cli::Format;
 use crate::error::R;
 use crate::output::Out;
 use ifcnext::{Model, Value};
+use rayon::prelude::*;
 use serde_json::json;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// Dangling references in `v` (an argument of entity `id`), into `out`.
+fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
+    match v {
+        Value::Ref(r) if !m.contains(*r) => out.push((id, format!("#{id}: dangling reference #{r}"))),
+        Value::List(l) => l.iter().for_each(|x| dangling(x, m, id, out)),
+        Value::Typed(_, x) => dangling(x, m, id, out),
+        _ => {}
+    }
+}
+
 pub fn run(cx: &Ctx, file: &Path, max: usize) -> R {
     let (m, _) = cx.load(file)?;
-    use rayon::prelude::*;
     let mut problems: Vec<(u64, String)> = m
         .par_iter()
         .flat_map_iter(|e| {
             let mut out = vec![];
             match e.args() {
                 Err(er) => out.push((e.id(), er.0)),
-                Ok(a) => {
-                    fn walk(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
-                        match v {
-                            Value::Ref(r) if !m.contains(*r) => out.push((id, format!("#{id}: dangling reference #{r}"))),
-                            Value::List(l) => l.iter().for_each(|x| walk(x, m, id, out)),
-                            Value::Typed(_, x) => walk(x, m, id, out),
-                            _ => {}
-                        }
-                    }
-                    a.iter().for_each(|v| walk(v, &m, e.id(), &mut out));
-                }
+                Ok(a) => a.iter().for_each(|v| dangling(v, &m, e.id(), &mut out)),
             }
             out
         })
