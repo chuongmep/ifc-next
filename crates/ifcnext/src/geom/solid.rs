@@ -1,8 +1,8 @@
 //! Solid construction: extrusions, revolutions, sweeps, CSG primitives,
 //! boundary representations, tessellated face sets and booleans.
 
-use super::{boolean, index1, repair, tol, ArgsExt, Kernel, Op, Profile};
-use crate::math::{frame, v3, Tf, V3};
+use super::{boolean, index1, repair, tol, v3_from, ArgsExt, Kernel, Op, Profile};
+use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Tf, V3};
 use crate::mesh::Mesh;
 use crate::tess::{self, area2, triangulate, P2};
 use crate::{bail, FxMap, Result, Value};
@@ -297,11 +297,6 @@ fn circle(r: f64, segs: usize) -> Vec<P2> {
     c
 }
 
-/// Angle difference wrapped into `[-π, π)` (no loops: safe for any input).
-fn wrap_pi(d: f64) -> f64 {
-    (d + PI).rem_euclid(TAU) - PI
-}
-
 /// `StartParam` / `EndParam` of a directrix sweep: a curve parameter (IFC4
 /// IfcParameterValue, or an IFC4.3 IfcCurveMeasureSelect). Lengths along the
 /// curve (IfcLengthMeasure) are not supported and are ignored.
@@ -311,16 +306,48 @@ fn sweep_param(a: &[Value], i: usize) -> Option<f64> {
 }
 
 fn coord_list(v: &[Value]) -> Vec<V3> {
-    v.iter()
-        .map(|p| {
-            let c = p.as_f64s().unwrap_or_default();
-            v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0))
-        })
-        .collect()
+    v.iter().map(v3_from).collect()
 }
 
 fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
+}
+
+/// One bounding loop of a cylindrical band, going once round the axis
+/// counter-clockwise (see [`Kernel::cylinder_band`]).
+struct BandRing {
+    pts: Vec<V3>,
+    /// Unwrapped angle of each point about the cylinder axis.
+    ang: Vec<f64>,
+    /// Mean height along the axis.
+    z: f64,
+}
+
+impl BandRing {
+    /// `r` in the cylinder frame (`inv` maps world to it), reversed if it runs
+    /// clockwise; `None` unless it goes exactly once round the axis.
+    fn new(inv: &Tf, r: &[V3]) -> Option<BandRing> {
+        let mut pts = r.to_vec();
+        let angles = |pts: &[V3]| {
+            unwrap_angles(pts.iter().map(|p| {
+                let l = inv.point(*p);
+                l.y.atan2(l.x)
+            }))
+        };
+        let mut ang = angles(&pts);
+        let (f, l) = (*ang.first()?, *ang.last()?);
+        // closing segment from the last point back to the first
+        let turn = l - f + unwrap_angle(f - l, 0.0);
+        if (turn.abs() - TAU).abs() > 1e-3 {
+            return None; // not a full turn round the axis
+        }
+        if turn < 0.0 {
+            pts.reverse();
+            ang = angles(&pts);
+        }
+        let z = pts.iter().map(|p| inv.point(*p).z).sum::<f64>() / pts.len() as f64;
+        Some(BandRing { pts, ang, z })
+    }
 }
 
 /// Clean-up a representation item's mesh still needs, decided by the family
@@ -358,11 +385,7 @@ impl Kernel<'_> {
 
     /// Angle in radians, guarding against degree values in radian models.
     fn angle(&self, v: f64) -> f64 {
-        if (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS && v.abs() > tol::MAX_RADIANS {
-            v.to_radians()
-        } else {
-            v * self.angle_unit
-        }
+        v * self.angle_factor([v])
     }
 
     /// Mesh of a solid / surface item and the clean-up still owed to it
@@ -746,84 +769,30 @@ impl Kernel<'_> {
         let (_, sa) = self.ent(surf)?;
         let pos = self.placement(sa.at(0))?;
         let inv = pos.inverse().unwrap_or(Tf::IDENTITY);
-        // unwrapped angles; the loop is reversed if it runs clockwise
-        let ring = |r: &[V3]| -> Option<(Vec<V3>, Vec<f64>, f64)> {
-            let mut pts = r.to_vec();
-            let ang = |p: &V3| {
-                let l = inv.point(*p);
-                l.y.atan2(l.x)
-            };
-            let unwrap = |pts: &[V3]| {
-                let mut out: Vec<f64> = Vec::with_capacity(pts.len());
-                for p in pts {
-                    let mut t = ang(p);
-                    if let Some(&pv) = out.last() {
-                        while t - pv > PI {
-                            t -= TAU;
-                        }
-                        while pv - t > PI {
-                            t += TAU;
-                        }
-                    }
-                    out.push(t);
-                }
-                out
-            };
-            let mut a = unwrap(&pts);
-            let turn = a.last()? - a[0] + {
-                let (l, f) = (*a.last()?, a[0]);
-                let mut d = f - l;
-                while d > PI {
-                    d -= TAU;
-                }
-                while d < -PI {
-                    d += TAU;
-                }
-                d
-            };
-            if (turn.abs() - TAU).abs() > 1e-3 {
-                return None; // not a full turn round the axis
-            }
-            if turn < 0.0 {
-                pts.reverse();
-                a = unwrap(&pts);
-            }
-            let z = pts.iter().map(|p| inv.point(*p).z).sum::<f64>() / pts.len() as f64;
-            Some((pts, a, z))
-        };
-        let (Some(a), Some(b)) = (ring(r1), ring(r2)) else { bail!("cylinder band loops do not go round the axis") };
+        let (Some(a), Some(b)) = (BandRing::new(&inv, r1), BandRing::new(&inv, r2)) else { bail!("cylinder band loops do not go round the axis") };
         // lower ring first: then (a_i, a_i+1, b_j) faces away from the axis
-        let (lo, mut hi) = if a.2 <= b.2 { (a, b) } else { (b, a) };
+        let (lo, mut hi) = if a.z <= b.z { (a, b) } else { (b, a) };
         // start the upper ring at the vertex nearest in angle to the lower start
-        let a0 = lo.1[0];
-        let wrap = |t: f64| {
-            let mut d = t - a0;
-            while d > PI {
-                d -= TAU;
-            }
-            while d < -PI {
-                d += TAU;
-            }
-            d
-        };
-        let s = (0..hi.0.len()).min_by(|&i, &j| wrap(hi.1[i]).abs().total_cmp(&wrap(hi.1[j]).abs())).unwrap_or(0);
-        hi.0.rotate_left(s);
-        hi.1.rotate_left(s);
+        let a0 = lo.ang[0];
+        let wrap = |t: f64| unwrap_angle(t - a0, 0.0);
+        let s = (0..hi.pts.len()).min_by(|&i, &j| wrap(hi.ang[i]).abs().total_cmp(&wrap(hi.ang[j]).abs())).unwrap_or(0);
+        hi.pts.rotate_left(s);
+        hi.ang.rotate_left(s);
         // rotating moves the -2π jump of the old start into the sequence:
         // unwrap again so the angles keep increasing
-        for k in 1..hi.1.len() {
-            let pv = hi.1[k - 1];
-            hi.1[k] = pv + wrap_pi(hi.1[k] - pv);
+        for k in 1..hi.ang.len() {
+            let pv = hi.ang[k - 1];
+            hi.ang[k] = pv + wrap_pi(hi.ang[k] - pv);
         }
-        let base_hi = a0 + wrap(hi.1[0]);
-        let shift = base_hi - hi.1[0];
-        hi.1.iter_mut().for_each(|t| *t += shift);
-        let (nl, nh) = (lo.0.len(), hi.0.len());
+        let base_hi = a0 + wrap(hi.ang[0]);
+        let shift = base_hi - hi.ang[0];
+        hi.ang.iter_mut().for_each(|t| *t += shift);
+        let (nl, nh) = (lo.pts.len(), hi.pts.len());
         let b0 = out.pos.len() as u32;
-        out.pos.extend_from_slice(&lo.0);
-        out.pos.extend_from_slice(&hi.0);
-        let la = |i: usize| if i < nl { lo.1[i] } else { lo.1[0] + TAU };
-        let ha = |j: usize| if j < nh { hi.1[j] } else { hi.1[0] + TAU };
+        out.pos.extend_from_slice(&lo.pts);
+        out.pos.extend_from_slice(&hi.pts);
+        let la = |i: usize| if i < nl { lo.ang[i] } else { lo.ang[0] + TAU };
+        let ha = |j: usize| if j < nh { hi.ang[j] } else { hi.ang[0] + TAU };
         let li = |i: usize| b0 + (i % nl) as u32;
         let hj = |j: usize| b0 + nl as u32 + (j % nh) as u32;
         let (mut i, mut j) = (0, 0);
@@ -851,20 +820,13 @@ impl Kernel<'_> {
             let mut res = Vec::with_capacity(ring.len());
             for p in ring {
                 let l = inv.point(*p);
-                let mut th = l.y.atan2(l.x);
-                if let Some(pv) = prev {
-                    while th - pv > PI {
-                        th -= TAU;
-                    }
-                    while pv - th > PI {
-                        th += TAU;
-                    }
-                }
+                let th = l.y.atan2(l.x);
+                let th = prev.map_or(th, |pv| unwrap_angle(th, pv));
                 prev = Some(th);
                 res.push([th * r, l.z]);
             }
             // a ring that winds around the axis cannot be unrolled
-            let (f, e) = (res[0][0], res.last().unwrap()[0]);
+            let (f, e) = (res.first()?[0], res.last()?[0]);
             ((f - e).abs() < PI * r).then_some(res)
         };
         let o2 = uv(outer).ok_or_else(|| crate::Error("cylinder seam".into()))?;

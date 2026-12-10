@@ -1,11 +1,11 @@
 //! Curve discretisation: polylines, indexed poly curves (with arcs),
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
-use super::{index1, tol, ArgsExt, Kernel};
+use super::{index1, tol, v3_from, ArgsExt, Kernel};
 use crate::math::{v3, Tf, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 /// Circle or ellipse in its placement frame.
 pub(crate) struct Conic {
@@ -54,11 +54,6 @@ fn push_dedup(out: &mut Vec<V3>, pts: impl IntoIterator<Item = V3>) {
             out.push(p);
         }
     }
-}
-
-fn coords(v: &Value) -> V3 {
-    let c = v.as_f64s().unwrap_or_default();
-    v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0))
 }
 
 /// Points of the circular arc through three points (straight if collinear).
@@ -186,7 +181,7 @@ impl Kernel<'_> {
             }
             "IFCINDEXEDPOLYCURVE" => {
                 let (_, pl) = self.ent(a.r(0)?)?;
-                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(coords).collect();
+                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 let get = |i: i64| -> Result<V3> {
                     match index1(i).and_then(|k| pts.get(k)) {
                         Some(p) => Ok(*p),
@@ -330,8 +325,7 @@ impl Kernel<'_> {
         if params.iter().any(|t| !t.is_finite()) {
             bail!("non-finite trim parameter");
         }
-        // Some exporters write degrees in radian models; detect it.
-        let f = if (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS && params.iter().any(|t| t.abs() > tol::MAX_RADIANS) { PI / 180.0 } else { self.angle_unit };
+        let f = self.angle_factor(params.iter().copied());
         let par = |s: &Trim| match s {
             Trim::Param(t) => t * f,
             Trim::Point(p) => c.param_of(*p),
@@ -435,6 +429,7 @@ fn seg_dist(a: V3, b: V3, p: V3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     #[test]
     fn three_point_arc() {

@@ -19,6 +19,7 @@ use crate::math::{frame, v3, Tf, V3};
 use crate::mesh::Mesh;
 use crate::{bail, FxMap, Model, Result, Value};
 use rayon::prelude::*;
+use std::f64::consts::PI;
 use std::sync::{Arc, RwLock};
 
 /// RGBA colour, components in 0..1.
@@ -218,10 +219,17 @@ pub(crate) fn index1(i: i64) -> Option<usize> {
     }
 }
 
+/// The coordinates of an IfcCartesianPoint / IfcDirection list (or one
+/// entry of an IfcCartesianPointList): missing components are 0.
+pub(crate) fn v3_from(v: &Value) -> V3 {
+    let c = v.as_f64s().unwrap_or_default();
+    v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0))
+}
+
 impl<'m> Kernel<'m> {
-    /// Prepare a kernel: reads units, object placements, styles and opening relationships.
-    pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
-        let mut k = Kernel {
+    /// A kernel with default units and nothing read from the model yet.
+    fn bare(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        Kernel {
             model,
             settings,
             length_unit: 1.0,
@@ -232,7 +240,12 @@ impl<'m> Kernel<'m> {
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             map_cache: RwLock::new(FxMap::default()),
-        };
+        }
+    }
+
+    /// Prepare a kernel: reads units, object placements, styles and opening relationships.
+    pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        let mut k = Kernel::bare(model, settings);
         k.read_units();
         k.eps = tol::model_eps(k.length_unit);
         k.read_placements();
@@ -244,20 +257,21 @@ impl<'m> Kernel<'m> {
     /// `(length unit in metres, plane angle unit in radians)` without the
     /// whole-model preparation [`Kernel::new`] does (cheap on huge files).
     pub fn units(model: &'m Model) -> (f64, f64) {
-        let mut k = Kernel {
-            model,
-            settings: Settings::default(),
-            length_unit: 1.0,
-            angle_unit: 1.0,
-            eps: tol::EPS_M,
-            placements: FxMap::default(),
-            styles: FxMap::default(),
-            product_colors: FxMap::default(),
-            openings: FxMap::default(),
-            map_cache: RwLock::new(FxMap::default()),
-        };
+        let mut k = Kernel::bare(model, Settings::default());
         k.read_units();
         (k.length_unit, k.angle_unit)
+    }
+
+    /// Factor converting the plane angles `values` to radians. Some
+    /// exporters write degrees in radian models: a value beyond a full turn
+    /// there means the whole set is in degrees.
+    pub(crate) fn angle_factor(&self, values: impl IntoIterator<Item = f64>) -> f64 {
+        let radian_model = (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS;
+        if radian_model && values.into_iter().any(|v| v.abs() > tol::MAX_RADIANS) {
+            PI / 180.0
+        } else {
+            self.angle_unit
+        }
     }
 
     /// Decode `#id` into (type, args).
@@ -314,14 +328,12 @@ impl<'m> Kernel<'m> {
             None => bail!("expected point reference"),
         };
         let (_, a) = self.ent(id)?;
-        let c = a.at(0).as_f64s().unwrap_or_default();
-        Ok(v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)))
+        Ok(v3_from(a.at(0)))
     }
 
     pub(crate) fn direction(&self, v: &Value) -> Option<V3> {
         let (_, a) = self.ent(v.as_ref()?).ok()?;
-        let c = a.at(0).as_f64s()?;
-        v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)).norm()
+        v3_from(a.at(0)).norm()
     }
 
     /// IfcAxis2Placement2D/3D, IfcAxis1Placement (or `$` → identity).
@@ -373,30 +385,24 @@ impl<'m> Kernel<'m> {
         if let Some(t) = memo.get(&id) {
             return *t;
         }
-        let tf = (|| -> Result<Tf> {
-            let (ty, a) = self.ent(id)?;
-            Ok(match ty {
-                "IFCLOCALPLACEMENT" => {
-                    let parent = match a.ro(0) {
-                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
-                        _ => Tf::IDENTITY,
-                    };
-                    parent.mul(&self.placement(a.at(1))?)
-                }
-                // IFC4X3: the derived Cartesian position is stored explicitly
-                "IFCLINEARPLACEMENT" => {
-                    let parent = match a.ro(0) {
-                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
-                        _ => Tf::IDENTITY,
-                    };
-                    parent.mul(&self.placement(a.at(2))?)
-                }
-                _ => Tf::IDENTITY,
-            })
-        })()
-        .unwrap_or(Tf::IDENTITY);
+        let tf = self.object_placement_uncached(id, depth, memo).unwrap_or(Tf::IDENTITY);
         memo.insert(id, tf);
         tf
+    }
+
+    /// World transform of object placement `id`: its parent's (`PlacementRelTo`) times its own.
+    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut FxMap<u64, Tf>) -> Result<Tf> {
+        let (ty, a) = self.ent(id)?;
+        let local = match ty {
+            "IFCLOCALPLACEMENT" => 1, // RelativePlacement
+            "IFCLINEARPLACEMENT" => 2, // IFC4X3: the derived CartesianPosition is stored explicitly
+            _ => return Ok(Tf::IDENTITY),
+        };
+        let parent = match a.ro(0) {
+            Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
+            _ => Tf::IDENTITY,
+        };
+        Ok(parent.mul(&self.placement(a.at(local))?))
     }
 
     fn read_placements(&mut self) {
