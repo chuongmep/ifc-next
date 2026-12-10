@@ -1,7 +1,7 @@
 //! Model objects (`open`): read-only queries over an IFC file.
 
 use super::{arg_str, unknown};
-use crate::{Object, OpError, OpResult, Out, Records};
+use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::Model;
 use serde_json::{json, Value as Json};
@@ -26,7 +26,7 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 pub fn entity_json(e: &ifcnext::Entity) -> String {
     match e.args() {
         Ok(a) => ifcnext::common::entity_json(e.id(), e.type_name(), &a),
-        Err(err) => json!({"id": e.id(), "type": e.type_name(), "args": null, "error": {"code": "ifc", "message": format!("#{}: {}", e.id(), err.0)}}).to_string(),
+        Err(err) => json!({"id": e.id(), "type": e.type_name(), "args": null, "error": {"code": ErrorCode::Ifc.as_str(), "message": format!("#{}: {}", e.id(), err.0)}}).to_string(),
     }
 }
 
@@ -37,14 +37,14 @@ fn strs(req: &Json, k: &str) -> Vec<String> {
 /// Build an element query from `{"types":[..],"where":[..],"select":[..],"limit":n}`
 /// (shared with the CLI `elements` command).
 pub fn element_query(req: &Json) -> OpResult<Query> {
-    let filters = strs(req, "where").iter().map(|f| Filter::parse(f).map_err(|e| OpError::new("bad_request", e.0))).collect::<OpResult<Vec<_>>>()?;
+    let filters = strs(req, "where").iter().map(|f| Filter::parse(f).map_err(|e| OpError::new(ErrorCode::BadRequest, e.0))).collect::<OpResult<Vec<_>>>()?;
     let select = req.get("select").and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
     Ok(Query { types: strs(req, "types"), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
 }
 
 fn ids(req: &Json) -> OpResult<Vec<u64>> {
-    let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new("bad_request", "missing array argument \"ids\""))?;
-    v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new("bad_request", "ids must be integers"))).collect()
+    let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing array argument \"ids\""))?;
+    v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "ids must be integers"))).collect()
 }
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;

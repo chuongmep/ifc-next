@@ -190,6 +190,7 @@ mod exports {
     //! The module's exports. Every call that fails returns 0 and leaves a
     //! `{"error":{"code","message"}}` JSON in the result buffer.
     use super::*;
+    use ifcnext_ops::{ErrorCode, OpError};
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
@@ -202,8 +203,8 @@ mod exports {
     fn set_result(b: Vec<u8>) {
         RESULT.with(|r| *r.borrow_mut() = b);
     }
-    fn fail(code: &str, msg: &str) -> u32 {
-        set_result(json!({"error": {"code": code, "message": msg}}).to_string().into_bytes());
+    fn fail(code: ErrorCode, msg: &str) -> u32 {
+        set_result(OpError::new(code, msg).to_json().to_string().into_bytes());
         0
     }
     /// Take back a buffer the host filled after `ifc_alloc`.
@@ -216,7 +217,7 @@ mod exports {
     fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, String>) -> u32 {
         let r = DOCS.with(|d| d.borrow_mut().get_mut(&h).map(f));
         match r {
-            None => fail("bad_handle", "no open model with this handle"),
+            None => fail(ErrorCode::BadHandle, "no open model with this handle"),
             Some(Ok(b)) => {
                 set_result(b);
                 1
@@ -225,7 +226,7 @@ mod exports {
                 set_result(e.into_bytes());
                 0
             }
-            Some(Err(e)) => fail("bad_request", &e),
+            Some(Err(e)) => fail(ErrorCode::BadRequest, &e),
         }
     }
 
@@ -264,7 +265,7 @@ mod exports {
                 set_result(Vec::new());
                 h
             }
-            Err(e) => fail("ifc", &e),
+            Err(e) => fail(ErrorCode::Ifc, &e),
         }
     }
     #[no_mangle]
@@ -289,7 +290,7 @@ mod exports {
         let req = take(ptr, len);
         let req: Json = match serde_json::from_slice(&req) {
             Ok(v) => v,
-            Err(e) => return fail("bad_request", &format!("request is not JSON: {e}")),
+            Err(e) => return fail(ErrorCode::BadRequest, &format!("request is not JSON: {e}")),
         };
         with_doc(h, |d| d.call(&req).map(String::into_bytes))
     }

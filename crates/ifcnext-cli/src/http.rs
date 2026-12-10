@@ -21,7 +21,7 @@
 
 use crate::mcp;
 use crate::workspace::{in_use, Workspace, STREAM_OPS};
-use ifcnext_ops::{OpError, Records};
+use ifcnext_ops::{ErrorCode, OpError, Records};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -77,7 +77,7 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     let max_open = MAX_REQUESTS.max(cfg.workers * 4);
     while let Ok(req) = server.recv() {
         if open.load(Ordering::Acquire) >= max_open {
-            send_err(req, &cfg, &OpError::new("busy", "too many requests in progress; retry later"));
+            send_err(req, &cfg, &OpError::new(ErrorCode::Busy, "too many requests in progress; retry later"));
             continue;
         }
         open.fetch_add(1, Ordering::AcqRel);
@@ -139,19 +139,24 @@ fn header(k: &str, v: &str) -> Header {
     Header::from_bytes(k.as_bytes(), v.as_bytes()).expect("valid header")
 }
 
-fn status_of(code: &str) -> u16 {
+/// The HTTP status of an error code. Exhaustive: a new code must pick one.
+fn status_of(code: ErrorCode) -> u16 {
+    use ErrorCode::*;
     match code {
-        "bad_request" | "bad_input" => 400,
-        "unauthorized" => 401,
-        "forbidden" => 403,
-        "not_found" | "unknown_op" => 404,
-        "method_not_allowed" => 405,
-        "exists" | "conflict" => 409,
-        "too_large" => 413,
-        "unsupported_media_type" => 415,
-        "ifc" => 422,
-        "busy" => 503,
-        _ => 500,
+        BadRequest => 400,
+        Unauthorized => 401,
+        Forbidden => 403,
+        NotFound | UnknownOp => 404,
+        MethodNotAllowed => 405,
+        Exists | Conflict => 409,
+        TooLarge => 413,
+        UnsupportedMediaType => 415,
+        Ifc => 422,
+        Busy => 503,
+        // a panic or a broken invariant is the server's fault; `unknown_tool`
+        // is answered inside MCP (JSON-RPC -32602) and `bad_handle` exists
+        // only in the browser module, so neither reaches HTTP
+        Io | Panic | Internal | UnknownTool | BadHandle => 500,
     }
 }
 
@@ -194,7 +199,7 @@ fn check_host_and_origin(req: &Request, cfg: &Config) -> Result<(), OpError> {
         // clients without a Host header (HTTP/1.0 tools) are not browsers
         if let Some(h) = host {
             if !local_host_ok(h, cfg.port) {
-                return Err(OpError::new("forbidden", format!("Host {h:?} is not this server: use http://localhost:{0}, http://127.0.0.1:{0} or http://[::1]:{0}", cfg.port)));
+                return Err(OpError::new(ErrorCode::Forbidden, format!("Host {h:?} is not this server: use http://localhost:{0}, http://127.0.0.1:{0} or http://[::1]:{0}", cfg.port)));
             }
         }
     }
@@ -210,7 +215,7 @@ fn check_host_and_origin(req: &Request, cfg: &Config) -> Result<(), OpError> {
     if own(origin) || cfg.cors.iter().any(|c| c == "*" || c.eq_ignore_ascii_case(origin)) {
         Ok(())
     } else {
-        Err(OpError::new("forbidden", format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin}, or IFCNEXT_CORS, to allow a browser app)")))
+        Err(OpError::new(ErrorCode::Forbidden, format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin}, or IFCNEXT_CORS, to allow a browser app)")))
     }
 }
 
@@ -234,7 +239,7 @@ fn check_content_type(req: &Request, allowed: &[&str]) -> Result<(), OpError> {
     if allowed.iter().any(|a| media.eq_ignore_ascii_case(a)) {
         Ok(())
     } else {
-        Err(OpError::new("unsupported_media_type", format!("Content-Type must be {} (got {:?})", allowed.join(" or "), ct)))
+        Err(OpError::new(ErrorCode::UnsupportedMediaType, format!("Content-Type must be {} (got {:?})", allowed.join(" or "), ct)))
     }
 }
 
@@ -333,9 +338,9 @@ fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
 
 fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>, OpError> {
     let mut body = Vec::new();
-    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new("io", e.to_string()))?;
+    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
     if body.len() > limit {
-        return Err(OpError::new("too_large", format!("request body over {limit} bytes")));
+        return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {limit} bytes")));
     }
     Ok(body)
 }
@@ -374,15 +379,15 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
         return send_json(req, cfg, 200, &v);
     }
     if !authorized(&req, cfg) {
-        return send_err(req, cfg, &OpError::new("unauthorized", "missing or wrong bearer token (Authorization: Bearer <token>)"));
+        return send_err(req, cfg, &OpError::new(ErrorCode::Unauthorized, "missing or wrong bearer token (Authorization: Bearer <token>)"));
     }
 
     if path == "/mcp" {
         if !cfg.mcp {
-            return send_err(req, cfg, &OpError::new("not_found", "MCP is disabled (--no-mcp)"));
+            return send_err(req, cfg, &OpError::new(ErrorCode::NotFound, "MCP is disabled (--no-mcp)"));
         }
         if method != Method::Post {
-            return send_err(req, cfg, &OpError::new("method_not_allowed", "MCP over HTTP: POST JSON-RPC messages to /mcp"));
+            return send_err(req, cfg, &OpError::new(ErrorCode::MethodNotAllowed, "MCP over HTTP: POST JSON-RPC messages to /mcp"));
         }
         if let Err(e) = check_content_type(&req, &["application/json"]) {
             return send_err(req, cfg, &e);
@@ -402,15 +407,15 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
     }
 
     let Some(rest) = path.strip_prefix("/v1/") else {
-        return send_err(req, cfg, &OpError::new("not_found", format!("no route {path}; see GET /")));
+        return send_err(req, cfg, &OpError::new(ErrorCode::NotFound, format!("no route {path}; see GET /")));
     };
 
     if let Some(file) = rest.strip_prefix("files/") {
         if method != Method::Put {
-            return send_err(req, cfg, &OpError::new("method_not_allowed", "upload with PUT /v1/files/{path}"));
+            return send_err(req, cfg, &OpError::new(ErrorCode::MethodNotAllowed, "upload with PUT /v1/files/{path}"));
         }
         if !cfg.allow_upload {
-            return send_err(req, cfg, &OpError::new("forbidden", "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"));
+            return send_err(req, cfg, &OpError::new(ErrorCode::Forbidden, "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"));
         }
         if let Err(e) = check_content_type(&req, &["application/octet-stream", "application/json"]) {
             return send_err(req, cfg, &e);
@@ -431,7 +436,7 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
     };
     match method {
         Method::Get if matches!(op.as_str(), "create" | "edit") => {
-            return send_err(req, cfg, &OpError::new("method_not_allowed", format!("{op} writes files: POST /v1/{op} with a JSON body")));
+            return send_err(req, cfg, &OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /v1/{op} with a JSON body")));
         }
         Method::Get => {}
         Method::Post => {
@@ -445,12 +450,12 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
             if !body.iter().all(u8::is_ascii_whitespace) {
                 match serde_json::from_slice::<Json>(&body) {
                     Ok(Json::Object(m)) => args.extend(m),
-                    Ok(_) => return send_err(req, cfg, &OpError::new("bad_request", "the body must be a JSON object of arguments")),
-                    Err(e) => return send_err(req, cfg, &OpError::new("bad_request", format!("body is not JSON: {e}"))),
+                    Ok(_) => return send_err(req, cfg, &OpError::new(ErrorCode::BadRequest, "the body must be a JSON object of arguments")),
+                    Err(e) => return send_err(req, cfg, &OpError::new(ErrorCode::BadRequest, format!("body is not JSON: {e}"))),
                 }
             }
         }
-        _ => return send_err(req, cfg, &OpError::new("method_not_allowed", "use GET or POST")),
+        _ => return send_err(req, cfg, &OpError::new(ErrorCode::MethodNotAllowed, "use GET or POST")),
     }
     args.insert("op".into(), Json::String(op.clone()));
     let args = Json::Object(args);
@@ -495,7 +500,7 @@ fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
             let arr = m.entry(k.clone()).or_insert_with(|| Json::Array(Vec::new()));
             for p in parts {
                 let item = if k == "ids" {
-                    Json::from(p.parse::<u64>().map_err(|_| OpError::new("bad_request", format!("ids must be integers: {p:?}")))?)
+                    Json::from(p.parse::<u64>().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("ids must be integers: {p:?}")))?)
                 } else {
                     Json::String(p)
                 };
@@ -504,7 +509,7 @@ fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
                 }
             }
         } else if k == "limit" {
-            let n = v.parse::<u64>().map_err(|_| OpError::new("bad_request", format!("limit must be an integer: {v:?}")))?;
+            let n = v.parse::<u64>().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("limit must be an integer: {v:?}")))?;
             m.insert(k, Json::from(n));
         } else {
             m.insert(k, Json::String(v));

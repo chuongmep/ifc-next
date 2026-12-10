@@ -13,6 +13,7 @@ use ifcnext::meta::{self, json_str};
 use ifcnext::query::{self, Val};
 use ifcnext::{Model, OpenOptions, Value};
 use ifcnext_ops::ops::model as model_ops;
+use ifcnext_ops::ErrorCode;
 use serde_json::{json, Value as Json};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -280,27 +281,47 @@ enum Cmd {
 
 // ------------------------------------------------------------------ errors
 
+/// The error codes of the command line (`describe` lists them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailCode {
+    BadInput,
+    Io,
+    Ifc,
+    Internal,
+}
+
+impl FailCode {
+    fn as_str(self) -> &'static str {
+        match self {
+            FailCode::BadInput => "bad_input",
+            FailCode::Io => "io",
+            FailCode::Ifc => "ifc",
+            FailCode::Internal => "internal",
+        }
+    }
+}
+
 struct Fail {
-    code: &'static str,
+    code: FailCode,
     exit: u8,
     message: String,
 }
 
 impl Fail {
     fn input(m: impl Into<String>) -> Fail {
-        Fail { code: "bad_input", exit: 2, message: m.into() }
+        Fail { code: FailCode::BadInput, exit: 2, message: m.into() }
     }
 }
 
 impl From<ifcnext::Error> for Fail {
     fn from(e: ifcnext::Error) -> Self {
-        let code = if e.0.contains("os error") || e.0.contains("cannot find") { "io" } else { "ifc" };
+        let code = if e.0.contains("os error") || e.0.contains("cannot find") { FailCode::Io } else { FailCode::Ifc };
         Fail { code, exit: 2, message: e.0 }
     }
 }
 impl From<std::io::Error> for Fail {
     fn from(e: std::io::Error) -> Self {
-        Fail { code: "io", exit: 2, message: e.to_string() }
+        Fail { code: FailCode::Io, exit: 2, message: e.to_string() }
     }
 }
 
@@ -411,9 +432,9 @@ fn found(n: usize) -> ExitCode {
 /// A shared operation's error as a CLI failure (bad requests are bad input).
 fn op_fail(e: ifcnext_ops::OpError) -> Fail {
     let code = match e.code {
-        "bad_request" => "bad_input",
-        "io" | "ifc" => e.code,
-        _ => "bad_input",
+        ErrorCode::Io => FailCode::Io,
+        ErrorCode::Ifc => FailCode::Ifc,
+        _ => FailCode::BadInput,
     };
     Fail { code, exit: 2, message: e.message }
 }
@@ -841,7 +862,7 @@ fn convert(
             }
         }
         drop(tx);
-        writer.join().unwrap_or_else(|_| Err(Fail { code: "internal", exit: 3, message: "writer thread panicked".into() }))
+        writer.join().unwrap_or_else(|_| Err(Fail { code: FailCode::Internal, exit: 3, message: "writer thread panicked".into() }))
     });
     written?;
     match w {
@@ -1091,16 +1112,16 @@ fn main() -> ExitCode {
     }));
     let r = r.unwrap_or_else(|p| {
         let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-        Err(Fail { code: "internal", exit: 3, message: msg })
+        Err(Fail { code: FailCode::Internal, exit: 3, message: msg })
     });
     match r {
         Ok(c) => c,
-        Err(f) if f.code == "io" && f.message.contains("pipe") => ExitCode::SUCCESS,
+        Err(f) if f.code == FailCode::Io && f.message.contains("pipe") => ExitCode::SUCCESS,
         Err(f) => {
             if cx.fmt == Format::Text {
                 eprintln!("error: {}", f.message);
             } else {
-                eprintln!("{}", json!({"error": {"code": f.code, "message": f.message}}));
+                eprintln!("{}", json!({"error": {"code": f.code.as_str(), "message": f.message}}));
             }
             ExitCode::from(f.exit)
         }

@@ -19,7 +19,7 @@ pub const END: i32 = 1;
 pub const ERROR: i32 = -1;
 pub const PANIC: i32 = -2;
 
-pub use ifcnext_ops::{ops, parse_request, Object, OpError, OpResult, Out, Records, ABI_VERSION};
+pub use ifcnext_ops::{ops, parse_request, ErrorCode, Object, OpError, OpResult, Out, Records, ABI_VERSION};
 
 pub struct Handle(pub Arc<dyn Object>);
 pub struct Stream(Records);
@@ -44,9 +44,9 @@ impl Bytes {
 
 unsafe fn req_str<'a>(p: *const c_char) -> OpResult<&'a str> {
     if p.is_null() {
-        return Err(OpError::new("bad_request", "request is NULL"));
+        return Err(OpError::new(ErrorCode::BadRequest, "request is NULL"));
     }
-    CStr::from_ptr(p).to_str().map_err(|_| OpError::new("bad_request", "request is not UTF-8"))
+    CStr::from_ptr(p).to_str().map_err(|_| OpError::new(ErrorCode::BadRequest, "request is not UTF-8"))
 }
 
 unsafe fn input<'a>(p: *const u8, n: usize) -> &'a [u8] {
@@ -101,7 +101,7 @@ unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> O
         }
         Err(p) => {
             let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-            put(out_json, OpError::new("panic", msg).to_json().to_string().into_bytes());
+            put(out_json, OpError::new(ErrorCode::Panic, msg).to_json().to_string().into_bytes());
             PANIC
         }
     }
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
         let obj = ops::new_object(&op, &req)?;
         let desc = obj.describe();
         if out.is_null() {
-            return Err(OpError::new("bad_request", "out is NULL"));
+            return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
         }
         *out = Box::into_raw(Box::new(Handle(obj)));
         Ok(Out::json(desc))
@@ -154,9 +154,9 @@ pub unsafe extern "C" fn ifcnext_stream(handle: *const Handle, request: *const c
     }
     guard(out_json, std::ptr::null_mut(), || {
         let (op, req) = parse_request(req_str(request)?)?;
-        let h = handle.as_ref().ok_or_else(|| OpError::new("bad_request", "streams need a handle"))?;
+        let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
         if out.is_null() {
-            return Err(OpError::new("bad_request", "out is NULL"));
+            return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
         }
         let records = h.0.clone().stream(&op, &req, input(inp, in_len))?;
         *out = Box::into_raw(Box::new(Stream(records)));
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn ifcnext_stream(handle: *const Handle, request: *const c
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_next(stream: *mut Stream, out_json: *mut Bytes, out_bin: *mut Bytes) -> i32 {
     let Some(s) = stream.as_mut() else {
-        put(out_json, OpError::new("bad_request", "stream is NULL").to_json().to_string().into_bytes());
+        put(out_json, OpError::new(ErrorCode::BadRequest, "stream is NULL").to_json().to_string().into_bytes());
         return ERROR;
     };
     let mut end = false;

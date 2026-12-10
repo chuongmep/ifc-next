@@ -421,7 +421,7 @@ impl TempFile {
     }
     fn commit(mut self, to: &Path) -> Result<(), Fail> {
         let tmp = self.0.take().expect("not committed");
-        ifcnext_write::atomic::commit(&tmp, to).map_err(|e| Fail { code: "io", exit: 2, message: format!("cannot write {}: {e}", to.display()) })
+        ifcnext_write::atomic::commit(&tmp, to).map_err(|e| Fail { code: super::FailCode::Io, exit: 2, message: format!("cannot write {}: {e}", to.display()) })
     }
 }
 
@@ -478,7 +478,7 @@ pub fn run(fmt: Format, input: &Path, output: &Path, meta: Option<&Path>, schema
     }
     // written next to the output and moved into place only when complete
     let tmp = TempFile(Some(ifcnext_write::atomic::temp_path(output)));
-    let file = std::fs::File::create(tmp.path()).map_err(|e| Fail { code: "io", exit: 2, message: format!("cannot create {}: {e}", output.display()) })?;
+    let file = std::fs::File::create(tmp.path()).map_err(|e| Fail { code: super::FailCode::Io, exit: 2, message: format!("cannot create {}: {e}", output.display()) })?;
     let mut s = Session::new(file, opts).map_err(|e| bad(e.0))?;
     let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| bad(format!("{op}: {}", e.0)));
     // storeys, materials, types from the sidecar
