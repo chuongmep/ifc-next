@@ -7,36 +7,47 @@ browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 - Element types with counts and colours; untick a type to hide it
 - Click an element to see its GlobalId, attributes and property sets
 - **Fit** (`F`), **Top** (`T`), **3D** (`I`); `Esc` clears the selection
+- Large models stream in: the engine runs in a worker, on every core when the page
+  is cross-origin isolated, and a model opened before loads from the browser's cache.
+  A 1 GB model shows its first geometry in about 5 s, and in under 2 s from the cache.
 
 ## Run it
 
 From the repository root:
 
 ```powershell
-bindings/web/build.ps1                     # builds bindings/web/ifcnext.wasm (sh bindings/web/build.sh)
-py -m http.server 8000                      # any static server works (npx serve, caddy, nginx, ...)
+bindings/web/build.ps1                     # builds ifcnext.wasm and ifcnext-mt.wasm (sh bindings/web/build.sh)
+node examples/web-viewer/serve.mjs 8000    # serves the repository with the headers threads need
 ```
 
-Open <http://localhost:8000/examples/web-viewer/> and click **Open the sample
-apartment**, or drop your own file.
+Open <http://localhost:8000/> and click **Open the sample apartment**, or drop
+your own file (`.ifc` or `.ifc.gz`).
+
+Any static server works too (`py -m http.server`, caddy, nginx, ...). The engine
+then runs on one thread. Threads need these two response headers on the page:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
 
 The page loads three.js from a CDN (jsDelivr). To run offline, install `three` and
 change the import map at the top of `index.html`.
 
 ## In your own app
 
-You need three files: copy `bindings/web/ifcnext.js`, `ifcnext-three.js` and
-`ifcnext.wasm` next to your code, then:
+Copy the files of `bindings/web` (the `.js` files, `ifcnext.wasm` and
+`ifcnext-mt.wasm`) next to your code, then:
 
 ```js
 import * as THREE from "three";
-import { load } from "./ifcnext.js";
-import { IfcScene } from "./ifcnext-three.js";
+import { IfcEngine } from "./ifcnext-worker.js";
+import { IfcStreamScene } from "./ifcnext-three.js";
 
-const ifc = await load();
-const model = ifc.open(await file.arrayBuffer());
-const view = new IfcScene(THREE, model.meshes());
+const engine = await IfcEngine.create();
+const view = new IfcStreamScene(THREE);
 scene.add(view.group);
+await engine.open(file, { onChunk: (c) => view.add(c) });
 ```
 
 `index.html` shows the rest: framing the camera, picking with a raycaster, and

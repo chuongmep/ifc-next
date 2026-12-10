@@ -92,7 +92,7 @@
     ifcnext <small>web viewer</small>
   </div>
   <label class="btn primary" for="file">Open .ifc</label>
-  <input id="file" type="file" accept=".ifc,.IFC">
+  <input id="file" type="file" accept=".ifc,.IFC,.gz">
   <span id="name"></span>
   <div id="stats"></div>
 </header>
@@ -102,7 +102,7 @@
 
 <div id="drop"><div class="card">
   <h1>Drop an .ifc file here</h1>
-  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.</p>
+  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
   <button class="primary" id="sample">Open the sample apartment</button>
 </div></div>
 
@@ -117,8 +117,8 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { load } from "../../bindings/web/ifcnext.js";
-import { IfcScene } from "../../bindings/web/ifcnext-three.js";
+import { IfcEngine } from "../../bindings/web/ifcnext-worker.js";
+import { IfcStreamScene } from "../../bindings/web/ifcnext-three.js";
 
 // IFC colours are authored as plain RGB: show them as they are
 THREE.ColorManagement.enabled = false;
@@ -183,73 +183,109 @@ function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
 }
 
 // ---------------------------------------------------------------- model
-const ifc = await load();
-let model = null, view = null, selected = null;
+// the engine runs in a worker (with all cores when the page is cross-origin isolated)
+const engine = await IfcEngine.create();
+let view = null, selected = null, opening = 0, moved = false;
+// a model is framed on its first chunk and again when complete, unless the user took the camera
+controls.addEventListener("start", () => (moved = true));
 
 function status(text, kind = "") {
   const s = $("#status");
   s.textContent = text;
   s.className = text ? `show ${kind}` : "";
 }
-const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const fmt = (n) => n.toLocaleString("en-US");
+const ms = (t) => (t < 10000 ? `${Math.round(t)} ms` : `${(t / 1000).toFixed(1)} s`);
 
-async function openBytes(bytes, name) {
+function stats(rows) {
+  $("#stats").innerHTML = rows.filter(Boolean).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
+}
+
+/** Open a File/Blob or URL and show its geometry as it streams in. */
+async function open(source, name) {
+  const mine = ++opening, t0 = performance.now();
+  view?.dispose();
+  view = new IfcStreamScene(THREE);
+  scene.add(view.group);
+  selected = null;
+  renderProps(null);
+  $("#name").textContent = name;
+  $("#name").title = name;
+  let total = 0, first = 0, lastTypes = 0;
+  moved = false;
+  const live = (done) => stats([
+    ["elements", total ? `${fmt(done)} / ${fmt(total)}` : "…"],
+    ["triangles", fmt(view.triangles)],
+    view.instanceCount && ["instances", fmt(view.instanceCount)],
+    first && ["first view", ms(first)],
+    ["threads", engine.threads],
+  ]);
   try {
     status(`Reading ${name} …`);
-    await nextFrame();
-    const t0 = performance.now();
-    const next = ifc.open(bytes);
-    const t1 = performance.now();
-    status(`Building geometry for ${name} …`);
-    await nextFrame();
-    const geo = next.meshes();
-    const t2 = performance.now();
-
-    view?.dispose();
-    model?.close();
-    model = next;
-    view = new IfcScene(THREE, geo);
-    scene.add(view.group);
-    selected = null;
-
-    const info = model.info();
-    const tris = geo.batches.reduce((a, b) => a + b.indices.length / 3, 0);
-    $("#name").textContent = name;
-    $("#name").title = name;
-    $("#stats").innerHTML = [
-      ["schema", info.schema],
-      ["elements", fmt(geo.products.length)],
-      ["triangles", fmt(tris)],
-      ["parse", `${Math.round(t1 - t0)} ms`],
-      ["geometry", `${Math.round(t2 - t1)} ms`],
-    ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
+    const r = await engine.open(source, {
+      onProgress: ({ phase }) => mine === opening && status(phase === "read" ? `Reading ${name} …` : `Preparing ${name} …`),
+      onBegin: (b) => {
+        if (mine !== opening) return;
+        total = b.products;
+        status(b.cached ? `Loading ${name} from cache …` : `Building geometry for ${name} …`);
+      },
+      onChunk: (c) => {
+        if (mine !== opening) return;
+        view.add(c);
+        const [done] = c.progress;
+        if (!first) {
+          first = performance.now() - t0;
+          document.body.classList.add("loaded");
+          frame();
+        }
+        live(done);
+        // the types panel is rebuilt now and then, not per chunk
+        if (performance.now() - lastTypes > 1000) {
+          lastTypes = performance.now();
+          renderTypes();
+        }
+      },
+    });
+    if (mine !== opening) return;
+    const t = performance.now() - t0;
+    stats([
+      ["elements", fmt(r.products)],
+      ["triangles", fmt(view.triangles)],
+      view.instanceCount && ["instances", fmt(view.instanceCount)],
+      ["first view", ms(first || t)],
+      ["loaded", ms(t)],
+      r.cached && ["source", "cache"],
+      ["threads", engine.threads],
+    ]);
+    renderTypes();
     document.body.classList.add("loaded");
-    renderTypes(geo);
-    renderProps(null);
-    frame();
-    status(geo.errors.length ? `${geo.errors.length} element(s) had no usable geometry` : "");
-    if (geo.errors.length) setTimeout(() => status(""), 4000);
+    if (!moved) frame();
+    status("");
+    engine.info().then((info) => {
+      if (mine !== opening) return;
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.innerHTML = `schema <b>${esc(info.schema)}</b>`;
+      $("#stats").prepend(chip);
+    }).catch(() => {});
   } catch (e) {
+    if (mine !== opening) return;
     status(`Could not open ${name}: ${e.message}`, "error");
     console.error(e);
   }
 }
 
 // ---------------------------------------------------------------- types panel
-function renderTypes(geo) {
-  const groups = new Map();
-  for (const p of geo.products) groups.set(p.type, (groups.get(p.type) ?? 0) + 1);
-  const rows = [...groups].sort((a, b) => b[1] - a[1]);
+function renderTypes() {
+  const rows = [...view.types].sort((a, b) => b[1] - a[1]);
   const el = $("#types");
+  const off = new Set([...el.querySelectorAll("input")].filter((i) => !i.checked).map((i) => i.dataset.type));
   el.innerHTML = "<h2>Types</h2>";
   for (const [type, n] of rows) {
-    const first = view.byType(type)[0];
-    const b = geo.batches[first.ranges[0][0]];
-    const c = b.colors.subarray(first.ranges[0][1] * 4, first.ranges[0][1] * 4 + 3);
+    const c = view.colorOf(view.first(type));
     const row = document.createElement("label");
     row.className = "type";
-    row.innerHTML = `<input type="checkbox" checked><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
+    row.innerHTML = `<input type="checkbox" data-type="${type}" ${off.has(type) ? "" : "checked"}><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
     row.querySelector("input").addEventListener("change", (e) => view.setVisible(view.byType(type), e.target.checked));
     el.appendChild(row);
   }
@@ -263,17 +299,26 @@ function table(obj) {
   return `<table>${Object.entries(obj).map(([k, v]) =>
     `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" && v !== null ? JSON.stringify(v) : v)}</td></tr>`).join("")}</table>`;
 }
-function renderProps(p) {
+async function renderProps(p) {
   const el = $("#props");
   if (!p) {
     el.innerHTML = `<h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div>`;
     return;
   }
-  const { properties } = model.properties(p.id);
+  el.innerHTML = `<h2>Properties</h2><div class="empty">Reading #${p.id} …</div>`;
+  let entity, properties;
+  try {
+    ({ entity, properties } = await engine.properties(p.id));
+  } catch (e) {
+    el.innerHTML = `<h2>Properties</h2><div class="empty">${esc(e.message)}</div>`;
+    return;
+  }
+  if (selected !== p) return;
+  const [guid, , name] = entity?.args ?? [];
   const sets = Object.entries(properties ?? {});
   el.innerHTML = `<h2>Properties</h2>
-    <div class="head"><div class="t">${esc(p.name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
-    <details open><summary>Identity</summary>${table({ GlobalId: p.guid, "STEP id": `#${p.id}`, Type: p.type, Name: p.name })}</details>
+    <div class="head"><div class="t">${esc(name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
+    <details open><summary>Identity</summary>${table({ GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name })}</details>
     ${sets.map(([name, props]) => `<details open><summary>${esc(name)}</summary>${table(props)}</details>`).join("")}
     ${sets.length ? "" : `<div class="empty">No property sets.</div>`}`;
 }
@@ -299,14 +344,12 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 // ---------------------------------------------------------------- inputs
 $("#file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
-  if (f) await openBytes(await f.arrayBuffer(), f.name);
   e.target.value = "";
+  if (f) await open(f, f.name);
 });
 async function openUrl(url) {
   status(`Downloading ${url} …`);
-  const res = await fetch(url);
-  if (!res.ok) return status(`Could not download ${url}: HTTP ${res.status}`, "error");
-  await openBytes(await res.arrayBuffer(), decodeURIComponent(url.split("/").pop()));
+  await open(new URL(url, location.href), decodeURIComponent(url.split("/").pop()));
 }
 $("#sample").addEventListener("click", () => openUrl("samples/apartment.ifc"));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
@@ -315,14 +358,14 @@ addEventListener("drop", async (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
   const f = e.dataTransfer.files[0];
-  if (f) await openBytes(await f.arrayBuffer(), f.name);
+  if (f) await open(f, f.name);
 });
 $("#fit").onclick = () => frame();
 $("#top").onclick = () => frame(new THREE.Vector3(0, 1, 0.0001));
 $("#iso").onclick = () => frame();
 $("#showall").onclick = () => {
   if (!view) return;
-  view.setVisible(view.products, true);
+  view.setVisible(view.products(), true);
   document.querySelectorAll("#types input").forEach((i) => (i.checked = true));
 };
 addEventListener("keydown", (e) => {
@@ -336,7 +379,7 @@ addEventListener("keydown", (e) => {
 // ?file=<url> opens a model at start
 const q = new URLSearchParams(location.search).get("file");
 if (q) openUrl(q);
-window.ifcViewer = { get model() { return model; }, get view() { return view; }, openUrl };
+window.ifcViewer = { engine, get view() { return view; }, open, openUrl, three: { renderer, scene, camera } };
 </script>
 </body>
 </html>

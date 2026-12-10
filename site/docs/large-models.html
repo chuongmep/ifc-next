@@ -7,7 +7,7 @@
 <meta name="description" content="How ifcnext handles IFC files of tens or hundreds of gigabytes: memory mapping, the saved index, memory sizing and limits.">
 <link rel="stylesheet" href="../assets/style.css">
 </head>
-<body class="docs" data-root="../" data-page="large-models" data-updated="2026-12-08">
+<body class="docs" data-root="../" data-page="large-models" data-updated="2026-12-11">
 <main>
 <h1>Large models (100+ GB)</h1>
 <p class="lead">ifcnext is built so that file size stops mattering. The file is never loaded into RAM. Indexing runs
@@ -82,6 +82,19 @@ the same size and modification time.</p>
 the number of placements. That is fine for the 1–10 GB models we measured. For bigger models, convert subsets with
 <code>--include</code> (for example, one discipline at a time). This is on the <a href="roadmap.html">roadmap</a>.
 </div>
+
+<h2>In the browser</h2>
+<p>The WebAssembly build opens large models in the browser too, within WebAssembly's 4 GB of memory (about 1.5 GB of
+IFC with geometry). The viewer in <code>examples/web-viewer</code> runs the engine in a Web Worker, streams the geometry
+in chunks of about a million triangles (structure first, then by position), sends each repeated
+<code>IfcMappedItem</code> representation once with a matrix per use, tessellates on every core when the page is
+cross-origin isolated, and caches the chunks in the browser's private file system.</p>
+<div class="table-wrap"><table>
+<tr><th>1.08 GB model, Chrome, 20 cores</th><th>First geometry</th><th>Fully loaded</th></tr>
+<tr><td>First open, threads (includes the 1 GB download)</td><td>5.1 s</td><td>11.0 s</td></tr>
+<tr><td>Second open, from the cache</td><td>1.9 s</td><td>2.8 s</td></tr>
+</table></div>
+<p>Setup and API: <code>bindings/web/README.md</code>.</p>
 
 <h2>Best practices</h2>
 <ul>

@@ -173,13 +173,15 @@ pub struct Doc {
     // `stream` borrows the model in `obj`: it is declared (so dropped) first,
     // and `obj` is boxed so the model never moves while the stream exists
     stream: Option<MeshStream<'static>>,
+    /// A stream ran to its end (and was dropped, freeing the kernel's caches).
+    streamed: bool,
     obj: Box<ModelObj>,
     psets: Option<FxMap<u64, Vec<u64>>>,
 }
 
 impl Doc {
     pub fn new(model: Model) -> Doc {
-        Doc { stream: None, obj: Box::new(ModelObj { path: String::new(), model }), psets: None }
+        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None }
     }
     /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
     pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
@@ -190,14 +192,20 @@ impl Doc {
         let model: &'static Model = unsafe { &*(&self.obj.model as *const Model) };
         let (s, info) = MeshStream::begin(model, opts)?;
         self.stream = Some(s);
+        self.streamed = false;
         Ok(info)
     }
-    /// The next chunk of the running stream: `None` when it is finished (the stream is then dropped).
+    /// The next chunk of the running stream: `None` when it is finished (the
+    /// stream is then dropped; later calls keep returning `None`).
     pub fn stream_next(&mut self, max_triangles: usize) -> Result<Option<Vec<u8>>, OpError> {
+        if self.stream.is_none() && self.streamed {
+            return Ok(None);
+        }
         let s = self.stream.as_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "no geometry stream: call stream_begin first"))?;
         let chunk = s.next(max_triangles);
         if chunk.is_none() {
             self.stream = None;
+            self.streamed = true;
         }
         Ok(chunk)
     }
