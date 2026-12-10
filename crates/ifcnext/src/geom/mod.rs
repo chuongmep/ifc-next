@@ -5,6 +5,7 @@
 //! models far from the origin); [`Shape::placement`] positions it and
 //! [`Kernel::length_unit`] converts to metres at export time.
 
+mod boxcut;
 mod csg;
 mod curve;
 mod profile;
@@ -697,21 +698,29 @@ impl<'m> Kernel<'m> {
     fn subtract_openings(&self, id: u64, placement: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
         let Some(ops) = self.openings.get(&id) else { return };
         let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+        // all cutters first, so that each part can take the exact box path
+        let mut cutters = vec![];
         for &op in ops {
-            if let Err(er) = self.subtract_opening(op, &inv, parts, weld_eps, warnings) {
+            if let Err(er) = self.opening_cutters(op, &inv, weld_eps, &mut cutters, warnings) {
                 warnings.push(format!("opening #{op}: {er}"));
             }
         }
+        if cutters.is_empty() {
+            return;
+        }
+        for w in parts.iter_mut() {
+            subtract_cutters(w, &cutters, weld_eps);
+        }
     }
 
-    /// Subtract every body part of opening `op` from `parts`; `inv` maps
-    /// world coordinates to the host's object coordinates.
-    fn subtract_opening(&self, op: u64, inv: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) -> Result<()> {
+    /// Push the body parts of opening `op` to `cutters`, in the host's
+    /// object coordinates (`inv` maps world coordinates to them).
+    fn opening_cutters(&self, op: u64, inv: &Tf, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
         let oa = self.ent(op)?.1;
         if let Some(issue) = self.placement_issue(oa.ro(5)) {
             warnings.push(format!("opening #{op}: {issue}"));
         }
-        let rel =inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
         for p in self.body_parts(&oa, warnings)? {
             let mut cutter = p.mesh.transformed(&rel);
             cutter.weld(weld_eps);
@@ -720,22 +729,7 @@ impl<'m> Kernel<'m> {
                 continue;
             }
             cutter.orient_outward();
-            for w in parts.iter_mut() {
-                let mesh = &mut w.part.mesh;
-                if !w.cut {
-                    // weld once up front: welding boolean output again
-                    // would collapse slivers and reopen the mesh
-                    mesh.weld(weld_eps);
-                }
-                // an open surface (e.g. a TIN terrain) has no inside:
-                // it is trimmed, never closed with the cutter's faces
-                let solid = *w.closed.get_or_insert_with(|| mesh.is_closed());
-                let res = if solid { boolean(mesh, &cutter, Op::Difference) } else { trim(mesh, &cutter) };
-                if res != *mesh {
-                    *mesh = res;
-                    w.cut = true;
-                }
-            }
+            cutters.push(boxcut::Cutter::new(cutter, weld_eps));
         }
         Ok(())
     }
@@ -787,5 +781,36 @@ impl<'m> Kernel<'m> {
             }
         }
         (shapes, errors)
+    }
+}
+
+/// Subtract the (non-empty) `cutters` of a product from one of its parts:
+/// exactly with [`boxcut`] when it applies, else one BSP boolean each.
+fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
+    let mesh = &mut w.part.mesh;
+    // weld once up front: welding boolean output again would collapse
+    // slivers and reopen the mesh
+    mesh.weld(weld_eps);
+    // an open surface (e.g. a TIN terrain) has no inside: it is trimmed,
+    // never closed with the cutter's faces
+    let solid = *w.closed.get_or_insert_with(|| mesh.is_closed());
+    if solid {
+        match boxcut::subtract(mesh, cutters, weld_eps) {
+            boxcut::Cut::Unchanged => return,
+            boxcut::Cut::Cut(res) => {
+                // exact and watertight: the repair in finalize_part keeps it
+                *mesh = res;
+                w.cut = true;
+                return;
+            }
+            boxcut::Cut::Fallback => {}
+        }
+    }
+    for c in cutters {
+        let res = if solid { boolean(mesh, &c.mesh, Op::Difference) } else { trim(mesh, &c.mesh) };
+        if res != *mesh {
+            *mesh = res;
+            w.cut = true;
+        }
     }
 }
