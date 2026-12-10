@@ -159,17 +159,16 @@ impl Editor {
                 }
                 // shared: copy the set for `obj`
                 let (_, sargs) = self.raw(set).expect("exists");
-                let mut items: Vec<Vec<u8>> = raw::split(sargs)?.iter().map(|x| x.to_vec()).collect();
+                let mut items = split_n(set, sargs, list_at + 1)?;
                 items[0] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
                 items[1] = oh.clone().into_bytes();
                 let sargs = raw::join(&items);
                 let copy = self.add(set_ty, sargs);
                 let objs = self.args(rel)?.get(4).map(Value::as_refs).unwrap_or_default();
                 let (_, rargs) = self.raw(rel).expect("exists");
-                let items = raw::split(rargs)?;
+                let mut items = split_n(rel, rargs, 6)?;
                 // the other sets the relationship gives (IFC4 lists) stay with `obj` too
-                let defs_text = items.get(5).map(|d| String::from_utf8_lossy(d).into_owned()).unwrap_or_default();
-                let mut items: Vec<Vec<u8>> = items.iter().map(|x| x.to_vec()).collect();
+                let defs_text = String::from_utf8_lossy(&items[5]).into_owned();
                 if objs.len() <= 1 {
                     // `obj` alone in this relationship (the set is shared through another): use the copy here
                     items[5] = replace_ref(&defs_text, set, copy).into_bytes();
@@ -208,7 +207,7 @@ impl Editor {
     /// or append `new` when `old` is None). Members no set uses any more are deleted.
     fn swap_member(&mut self, set: u64, list_at: usize, old: Option<u64>, new: Option<u64>) -> Result<()> {
         let (_, sargs) = self.raw(set).ok_or_else(|| Error(format!("#{set} does not exist")))?;
-        let mut items: Vec<Vec<u8>> = raw::split(sargs)?.iter().map(|x| x.to_vec()).collect();
+        let mut items = split_n(set, sargs, list_at + 1)?;
         let mut list: Vec<Vec<u8>> = raw::split(&items[list_at])?.iter().map(|x| x.to_vec()).collect();
         match old {
             Some(o) => {
@@ -361,7 +360,7 @@ impl Editor {
             } else {
                 // an IFC4 list of sets: drop this one from it
                 let (_, rargs) = self.raw(r).expect("exists");
-                let mut items: Vec<Vec<u8>> = raw::split(rargs)?.iter().map(|x| x.to_vec()).collect();
+                let mut items = split_n(r, rargs, 6)?;
                 items[5] = remove_ref(&String::from_utf8_lossy(&items[5]), set).into_bytes();
                 let rargs = raw::join(&items);
                 self.put_args(r, rargs)?;
@@ -595,6 +594,12 @@ impl Editor {
     }
 }
 
+/// The raw arguments `args` of `#id`, to edit: at least `min_len` of them
+/// (an entity of the file with fewer is an error, not a panic).
+fn split_n(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
+    raw::split_owned_n(args, min_len).map_err(|e| Error(format!("#{id} is malformed: {}", e.0)))
+}
+
 /// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
 /// new value is of the same kind (number, text or boolean).
 fn keep_measure(old: Option<&Value>, new: PropValue) -> PropValue {
@@ -687,7 +692,8 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
                 }
                 format!("'{s}'")
             }
-            Kind::Real => step::real(s.trim().parse::<f64>().map_err(|_| Error(format!("{s:?} is not a number")))?),
+            // "NaN" and "inf" parse, but STEP has no such reals (they would be written as 0.)
+            Kind::Real => step::real(s.trim().parse::<f64>().ok().filter(|f| f.is_finite()).ok_or_else(|| Error(format!("{s:?} is not a number")))?),
             _ => step::string(s),
         },
         Json::Object(o) => {

@@ -57,6 +57,17 @@ pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
     Ok(out)
 }
 
+/// The items of an argument list (see [`split`]) as owned bytes, to be
+/// edited and joined again: an error, not a panic later, when the list has
+/// fewer than `min_len` items (a malformed entity of the file).
+pub fn split_owned_n(list: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
+    let items = split(list)?;
+    if items.len() < min_len {
+        return Err(Error(format!("expected at least {min_len} arguments, found {}", items.len())));
+    }
+    Ok(items.into_iter().map(<[u8]>::to_vec).collect())
+}
+
 /// `s` without leading and trailing ASCII whitespace.
 pub fn trim(s: &[u8]) -> &[u8] {
     let a = s.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(s.len());

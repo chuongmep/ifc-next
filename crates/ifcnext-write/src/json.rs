@@ -91,7 +91,11 @@ pub fn color(v: &Json) -> Result<Option<Rgba>> {
             Ok(Some(c))
         }
         Json::String(h) if h.starts_with('#') && (h.len() == 7 || h.len() == 9) => {
-            let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).map(|b| b as f64 / 255.0).map_err(|_| Error(format!("bad colour {h:?}")));
+            // only hex digits: a non-ASCII string must not be sliced inside a character
+            if !h[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+                return err(format!("bad colour {h:?}"));
+            }
+            let byte = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|b| b as f64 / 255.0).ok_or_else(|| Error(format!("bad colour {h:?}")));
             Ok(Some([byte(1)?, byte(3)?, byte(5)?, if h.len() == 9 { byte(7)? } else { 1.0 }]))
         }
         _ => err(format!("bad colour {v} (use [r,g,b,a] in 0..1 or \"#RRGGBB\")")),
@@ -212,8 +216,9 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
         x.as_array()
             .ok_or_else(|| Error("polygon points must be [[x,y],...]".into()))?
             .iter()
-            .map(|q| match q.as_array().map(|a| a.iter().filter_map(Json::as_f64).collect::<Vec<_>>()) {
-                Some(a) if a.len() == 2 => Ok([a[0], a[1]]),
+            // every coordinate must be a number: `[1,"x",2]` is refused, not read as `[1,2]`
+            .map(|q| match q.as_array().map(|a| a.iter().map(Json::as_f64).collect::<Option<Vec<_>>>()) {
+                Some(Some(a)) if a.len() == 2 => Ok([a[0], a[1]]),
                 _ => err("polygon points must be [[x,y],...]"),
             })
             .collect()
