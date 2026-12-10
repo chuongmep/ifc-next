@@ -78,9 +78,10 @@ fn indexed_poly_curve_with_extreme_indices() {
 ";
     let m = model(data);
     let k = Kernel::new(&m, Settings::default());
-    // the bad arc index is reported, not a panic
-    let r = k.shape(100);
-    assert!(r.as_ref().map_or(true, |s| s.as_ref().map_or(true, |s| !s.warnings.is_empty())), "{r:?}");
+    // the bad index is reported as an error, not a panic
+    let e = k.item_mesh(200).unwrap_err();
+    assert!(e.0.contains("out of range"), "{e}");
+    assert!(k.shape(100).unwrap().is_none());
 }
 
 #[test]
