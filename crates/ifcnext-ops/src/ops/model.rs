@@ -21,8 +21,13 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 }
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
+/// An entity whose arguments do not parse is
+/// `{"id","type","args":null,"error":{"code":"ifc","message"}}`, never `"args":[]`.
 pub fn entity_json(e: &ifcnext::Entity) -> String {
-    ifcnext::common::entity_json(e.id(), e.type_name(), &e.args().unwrap_or_default())
+    match e.args() {
+        Ok(a) => ifcnext::common::entity_json(e.id(), e.type_name(), &a),
+        Err(err) => json!({"id": e.id(), "type": e.type_name(), "args": null, "error": {"code": "ifc", "message": format!("#{}: {}", e.id(), err.0)}}).to_string(),
+    }
 }
 
 fn strs(req: &Json, k: &str) -> Vec<String> {

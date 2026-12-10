@@ -143,9 +143,15 @@ pub fn prop_value(v: &Json) -> Result<Option<PropValue>> {
         Json::Object(o) => {
             let inner = o.get("value").map(prop_value).transpose()?.flatten();
             let Some(inner) = inner else { return Ok(None) };
-            match o.get("type").and_then(Json::as_str) {
-                Some(t) => PropValue::Typed(t.to_string(), Box::new(inner)),
-                None => inner,
+            match o.get("type") {
+                Some(Json::String(t)) => {
+                    let p = PropValue::Typed(t.to_string(), Box::new(inner));
+                    // refuse a bad type name now, before anything is written
+                    p.to_step()?;
+                    p
+                }
+                None | Some(Json::Null) => inner,
+                Some(t) => return err(format!("a value type must be a name such as \"IfcLengthMeasure\", not {t}")),
             }
         }
     }))
@@ -362,6 +368,12 @@ impl<W: Write> Session<W> {
         self.failed.as_deref()
     }
 
+    /// Mark the output as unusable (e.g. a finished file that could not be
+    /// moved into place): `status` reports `why`, and every later operation fails.
+    pub fn fail(&mut self, why: String) {
+        self.failed.get_or_insert(why);
+    }
+
     fn check_failed(&self) -> Result<()> {
         match &self.failed {
             Some(f) => err(format!("the writer failed earlier ({f}) and its output is incomplete; start a new one")),
@@ -402,6 +414,9 @@ impl<W: Write> Session<W> {
         }
         if let Some(a) = req.get("meshes").and_then(Json::as_array) {
             meshes.extend(a.iter());
+        }
+        if let Some(m) = meshes.iter().find(|m| !m.is_object()) {
+            return err(format!("a mesh must be an object ({{\"vertices\",\"triangles\"}} or {{\"positions\",\"indices\"}}), not {m}"));
         }
         let mut cursor = 0usize;
         for m in meshes {
@@ -463,6 +478,10 @@ impl<W: Write> Session<W> {
                 let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
                 let type_id = self.lookup(req.get("type"), &self.types, "type")?;
                 let material = self.lookup(req.get("material"), &self.materials, "material")?;
+                // everything that can be refused is parsed before the geometry is written
+                let (placement_, color_) = (placement(req.get("placement").unwrap_or(&Json::Null))?, color(req.get("color").unwrap_or(&Json::Null))?);
+                let (height, width) = (f(req, "overall_height")?, f(req, "overall_width")?);
+                let (psets_, quantities_) = (psets(req.get("psets"))?, quantity_sets(req.get("quantities"))?);
                 let items = self.items(req, bin)?;
                 let d = ElementDef {
                     class: owned(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
@@ -475,15 +494,15 @@ impl<W: Write> Session<W> {
                     guid: owned(req, "guid"),
                     key: owned(req, "key"),
                     storey,
-                    placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
+                    placement: placement_,
                     items,
                     type_id,
                     material,
-                    color: color(req.get("color").unwrap_or(&Json::Null))?,
-                    overall_height: f(req, "overall_height")?,
-                    overall_width: f(req, "overall_width")?,
-                    psets: psets(req.get("psets"))?,
-                    quantities: quantity_sets(req.get("quantities"))?,
+                    color: color_,
+                    overall_height: height,
+                    overall_width: width,
+                    psets: psets_,
+                    quantities: quantities_,
                 };
                 let w = self.writer()?;
                 let id = w.add_element(&d)?;
@@ -503,14 +522,9 @@ impl<W: Write> Session<W> {
     /// Cut an opening into `host`; `fill` is an element id or an element request.
     fn opening(&mut self, host: Id, req: &Json) -> Result<Json> {
         self.check_guids(req, false)?;
+        let placement = placement(req.get("placement").unwrap_or(&Json::Null))?;
         let items = self.items(req, &[])?;
-        let d = OpeningDef {
-            name: owned(req, "name"),
-            guid: owned(req, "guid"),
-            key: owned(req, "key"),
-            placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
-            items,
-        };
+        let d = OpeningDef { name: owned(req, "name"), guid: owned(req, "guid"), key: owned(req, "key"), placement, items };
         let id = self.writer()?.add_opening(host, &d)?;
         let fill = match req.get("fill") {
             None | Some(Json::Null) => Json::Null,
@@ -779,8 +793,8 @@ mod tests {
         // a bad request that writes nothing is only refused
         assert!(s.call("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), &[]).is_err());
         assert_eq!(s.failed(), None);
-        // the extrusion is written before the placement is found to be bad
-        let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"placement":"bad"}), &[]).unwrap_err();
+        // the wall is written before its opening is found to be bad
+        let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"openings":[{"placement":"bad"}]}), &[]).unwrap_err();
         assert!(e.0.contains("placement"), "{e:?}");
         assert!(s.failed().unwrap().starts_with("element: "));
         assert!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap_err().0.contains("failed earlier"));

@@ -134,9 +134,303 @@ pub fn is_space(class: &str) -> bool {
     class.trim().eq_ignore_ascii_case("IfcSpace") || class.trim().eq_ignore_ascii_case("Space")
 }
 
+// ------------------------------------------------------------ attributes by name
+
+/// How an attribute value is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttrKind {
+    /// A label or text (`IfcLabel`, `IfcText`, `IfcIdentifier`).
+    Text,
+    /// A length or other real number.
+    Real,
+    /// An enumeration (`.NOTDEFINED.`).
+    Enum,
+    /// A GlobalId.
+    Guid,
+    /// Anything (a reference, a typed value, ...).
+    Any,
+}
+
+/// Entity families whose attribute layout the editor knows (IFC2X3, IFC4, IFC4X3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    /// `IfcRoot` only (GlobalId, OwnerHistory, Name, Description):
+    /// relationships, property set definitions, other rooted entities.
+    Root,
+    /// An `IfcObject` that is not an `IfcElement` or spatial element (grids,
+    /// ports, annotations, structural items, groups, systems, processes,
+    /// controls, resources, actors): `ObjectType` as well.
+    Object,
+    /// `IfcProject` / `IfcProjectLibrary` (`IfcContext`).
+    Context,
+    /// Spatial (structure) elements: sites, buildings, storeys, spaces, zones, facilities.
+    Spatial,
+    /// `IfcElement` (walls, doors, proxies, openings, ...).
+    Element,
+    /// `IfcTypeObject` (`IfcWallType`, `IfcDoorStyle`, ...).
+    TypeObject,
+    /// `IfcProperty` subtypes (`IfcPropertySingleValue`, ...).
+    Property,
+    /// `IfcPhysicalQuantity` subtypes.
+    Quantity,
+    /// `IfcMaterial`.
+    Material,
+    /// `IfcClassification`.
+    Classification,
+    /// Anything else: attributes by index only.
+    Other,
+}
+
+/// IfcObjects that are not IfcElements (nor spatial): products such as grids
+/// and ports, and non-products. Upper case; a trailing `*` is a prefix.
+const NOT_ELEMENTS: &[&str] = &[
+    "IFCGRID", "IFCANNOTATION", "IFCPORT", "IFCDISTRIBUTIONPORT", "IFCPROXY", "IFCSTRUCTURAL*", "IFCALIGNMENT*", "IFCREFERENT", "IFCLINEARPOSITIONINGELEMENT",
+    "IFCPOSITIONINGELEMENT", "IFCLINEARELEMENT", "IFCACTOR", "IFCOCCUPANT", "IFCGROUP", "IFCSYSTEM", "IFCZONE", "IFCBUILDINGSYSTEM", "IFCBUILTSYSTEM",
+    "IFCDISTRIBUTIONSYSTEM", "IFCDISTRIBUTIONCIRCUIT", "IFCELECTRICALCIRCUIT", "IFCINVENTORY", "IFCASSET", "IFCTASK", "IFCPROCEDURE", "IFCEVENT",
+    "IFCCOSTITEM", "IFCCOSTSCHEDULE", "IFCWORKPLAN", "IFCWORKSCHEDULE", "IFCWORKCALENDAR", "IFCPERMIT", "IFCACTIONREQUEST", "IFCPERFORMANCEHISTORY",
+    "IFCPROJECTORDER", "IFCPROJECTORDERRECORD", "IFCSCHEDULETIMECONTROL", "IFCTIMESERIESSCHEDULE", "IFCCONDITION", "IFCCONDITIONCRITERION",
+    "IFCEQUIPMENTSTANDARD", "IFCFURNITURESTANDARD", "IFCSERVICELIFE", "IFCMOVE", "IFCORDERACTION", "IFCPURCHASESTOCK*",
+];
+
+/// Spatial (structure) elements.
+pub const SPATIAL: &[&str] = &[
+    "IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCSPACE", "IFCEXTERNALSPATIALELEMENT", "IFCSPATIALZONE", "IFCFACILITY", "IFCFACILITYPART",
+    "IFCBRIDGE", "IFCBRIDGEPART", "IFCROAD", "IFCROADPART", "IFCRAILWAY", "IFCRAILWAYPART", "IFCMARINEFACILITY", "IFCMARINEPART",
+];
+
+const PROPERTIES: &[&str] = &[
+    "IFCPROPERTYSINGLEVALUE", "IFCPROPERTYENUMERATEDVALUE", "IFCPROPERTYBOUNDEDVALUE", "IFCPROPERTYLISTVALUE", "IFCPROPERTYREFERENCEVALUE",
+    "IFCPROPERTYTABLEVALUE", "IFCCOMPLEXPROPERTY",
+];
+const QUANTITIES: &[&str] = &[
+    "IFCQUANTITYLENGTH", "IFCQUANTITYAREA", "IFCQUANTITYVOLUME", "IFCQUANTITYCOUNT", "IFCQUANTITYWEIGHT", "IFCQUANTITYTIME", "IFCQUANTITYNUMBER",
+    "IFCPHYSICALCOMPLEXQUANTITY",
+];
+
+fn listed(list: &[&str], ty: &str) -> bool {
+    list.iter().any(|p| match p.strip_suffix('*') {
+        Some(prefix) => ty.starts_with(prefix),
+        None => *p == ty,
+    })
+}
+
+/// Whether `ty` (upper case) is an `IfcTypeObject` when it is rooted.
+fn is_type_name(ty: &str) -> bool {
+    (ty.ends_with("TYPE") || ty.ends_with("STYLE") || ty == "IFCTYPEOBJECT") && !ty.starts_with("IFCREL")
+}
+
+/// The family of the upper-case entity `ty`. The caller tells what the
+/// entity looks like: `rooted` (its first attribute is a GlobalId) and
+/// `product_like` (an `IfcProduct` layout: ObjectPlacement and Representation
+/// unset or pointing at a placement / a product representation).
+pub fn family(ty: &str, rooted: bool, product_like: bool) -> Family {
+    if PROPERTIES.contains(&ty) {
+        return Family::Property;
+    }
+    if QUANTITIES.contains(&ty) {
+        return Family::Quantity;
+    }
+    match ty {
+        "IFCMATERIAL" => return Family::Material,
+        "IFCCLASSIFICATION" => return Family::Classification,
+        _ => {}
+    }
+    if !rooted || ty.starts_with("IFCMATERIAL") || (ty.starts_with("IFCPROPERTY") && !ty.starts_with("IFCPROPERTYSET")) {
+        return Family::Other;
+    }
+    if ty.starts_with("IFCREL") || ty.starts_with("IFCPROPERTYSET") || ty == "IFCELEMENTQUANTITY" || ty.ends_with("TEMPLATE") || ty.ends_with("PROPERTIES") {
+        return Family::Root;
+    }
+    if ty == "IFCPROJECT" || ty == "IFCPROJECTLIBRARY" {
+        return Family::Context;
+    }
+    if SPATIAL.contains(&ty) {
+        return Family::Spatial;
+    }
+    if is_type_name(ty) {
+        return Family::TypeObject;
+    }
+    if listed(NOT_ELEMENTS, ty) || ty.ends_with("RESOURCE") {
+        return Family::Object;
+    }
+    if product_like {
+        Family::Element
+    } else {
+        Family::Root
+    }
+}
+
+/// PredefinedType / OverallHeight / OverallWidth of an element or element
+/// type of the writer's table: (index, kind).
+fn table_slot(ty: &str, n: &str, schema: Schema) -> Option<(usize, AttrKind)> {
+    let want = |s: &Slot| match n {
+        "predefinedtype" => matches!(s, Slot::Pt),
+        "overallheight" => matches!(s, Slot::Height),
+        "overallwidth" => matches!(s, Slot::Width),
+        _ => false,
+    };
+    let kind = if n == "predefinedtype" { AttrKind::Enum } else { AttrKind::Real };
+    for r in TABLE {
+        let def = if schema == Schema::Ifc4 { r.1 } else { r.2 };
+        if def.entity == ty {
+            return def.slots.iter().position(want).map(|p| (8 + p, kind));
+        }
+        if let Some((t, slots)) = def.ty {
+            if t == ty {
+                return slots.iter().position(want).map(|p| (8 + p, kind));
+            }
+        }
+    }
+    None
+}
+
+/// Index and kind of the attribute `name` (any case, `_` ignored) of the
+/// upper-case entity `ty` of `family` (see [`family`]), or `None` when the
+/// entity has no such attribute (or it is not known by name).
+pub fn attribute(ty: &str, family: Family, name: &str, schema: Schema) -> Option<(usize, AttrKind)> {
+    use AttrKind::*;
+    use Family as F;
+    let n = name.to_ascii_lowercase().replace('_', "");
+    let ifc4 = schema == Schema::Ifc4;
+    let rooted = matches!(family, F::Root | F::Object | F::Context | F::Spatial | F::Element | F::TypeObject);
+    if rooted {
+        match n.as_str() {
+            "globalid" => return Some((0, Guid)),
+            "ownerhistory" => return Some((1, Any)),
+            "name" => return Some((2, Text)),
+            "description" => return Some((3, Text)),
+            _ => {}
+        }
+    }
+    if matches!(family, F::Object | F::Context | F::Spatial | F::Element) && n == "objecttype" {
+        return Some((4, Text));
+    }
+    match family {
+        F::Context => match n.as_str() {
+            "longname" => Some((5, Text)),
+            "phase" => Some((6, Text)),
+            _ => None,
+        },
+        F::Spatial => {
+            let zone = ty == "IFCSPATIALZONE" || ty == "IFCEXTERNALSPATIALELEMENT";
+            match (ty, n.as_str()) {
+                (_, "longname") => Some((7, Text)),
+                (_, "predefinedtype") if zone => Some((8, Enum)),
+                (_, "compositiontype") if !zone => Some((8, Enum)),
+                ("IFCBUILDINGSTOREY", "elevation") => Some((9, Real)),
+                ("IFCBUILDING", "elevationofrefheight") => Some((9, Real)),
+                ("IFCBUILDING", "elevationofterrain") => Some((10, Real)),
+                ("IFCSITE", "refelevation") => Some((11, Real)),
+                ("IFCSITE", "landtitlenumber") => Some((12, Text)),
+                ("IFCSPACE", "predefinedtype") if ifc4 => Some((9, Enum)),
+                ("IFCSPACE", "interiororexteriorspace") if !ifc4 => Some((9, Enum)),
+                ("IFCSPACE", "elevationwithflooring") => Some((10, Real)),
+                ("IFCBRIDGE" | "IFCROAD" | "IFCRAILWAY" | "IFCMARINEFACILITY", "predefinedtype") if ifc4 => Some((9, Enum)),
+                _ => None,
+            }
+        }
+        F::Element => match n.as_str() {
+            "tag" => Some((7, Text)),
+            "predefinedtype" | "overallheight" | "overallwidth" => table_slot(ty, &n, schema),
+            _ => None,
+        },
+        F::TypeObject => {
+            let process = matches!(ty, "IFCTASKTYPE" | "IFCEVENTTYPE" | "IFCPROCEDURETYPE");
+            let resource = ty.ends_with("RESOURCETYPE");
+            match n.as_str() {
+                "applicableoccurrence" => Some((4, Text)),
+                _ if ty == "IFCTYPEOBJECT" => None,
+                "identification" if process || resource => Some((6, Text)),
+                "longdescription" if process || resource => Some((7, Text)),
+                "processtype" if process => Some((8, Text)),
+                "resourcetype" if resource => Some((8, Text)),
+                _ if process || resource => None,
+                "tag" => Some((7, Text)),
+                _ if ty == "IFCTYPEPRODUCT" => None,
+                "operationtype" if ty == "IFCDOORSTYLE" => Some((8, Enum)),
+                "constructiontype" if ty == "IFCDOORSTYLE" => Some((9, Enum)),
+                "constructiontype" if ty == "IFCWINDOWSTYLE" => Some((8, Enum)),
+                "operationtype" if ty == "IFCWINDOWSTYLE" => Some((9, Enum)),
+                _ if ty == "IFCDOORSTYLE" || ty == "IFCWINDOWSTYLE" => None,
+                "elementtype" => Some((8, Text)),
+                "predefinedtype" => table_slot(ty, &n, schema),
+                _ => None,
+            }
+        }
+        F::Property => match n.as_str() {
+            "name" => Some((0, Text)),
+            "description" | "specification" => Some((1, Text)),
+            "nominalvalue" if ty == "IFCPROPERTYSINGLEVALUE" => Some((2, Any)),
+            _ => None,
+        },
+        F::Quantity => match n.as_str() {
+            "name" => Some((0, Text)),
+            "description" => Some((1, Text)),
+            _ => None,
+        },
+        F::Material => match n.as_str() {
+            "name" => Some((0, Text)),
+            "description" if ifc4 => Some((1, Text)),
+            "category" if ifc4 => Some((2, Text)),
+            _ => None,
+        },
+        F::Classification => match n.as_str() {
+            "source" => Some((0, Text)),
+            "edition" => Some((1, Text)),
+            "name" => Some((3, Text)),
+            "description" if ifc4 => Some((4, Text)),
+            _ => None,
+        },
+        F::Root | F::Object | F::Other => None,
+    }
+}
+
+/// The attribute names [`attribute`] knows for this entity (for messages).
+pub fn attribute_names(ty: &str, family: Family, schema: Schema) -> Vec<&'static str> {
+    const ALL: &[&str] = &[
+        "GlobalId", "OwnerHistory", "Name", "Description", "ObjectType", "ApplicableOccurrence", "LongName", "Phase", "Tag", "ElementType",
+        "Identification", "LongDescription", "ProcessType", "ResourceType", "OperationType", "ConstructionType", "CompositionType", "PredefinedType",
+        "InteriorOrExteriorSpace", "Elevation", "ElevationOfRefHeight", "ElevationOfTerrain", "RefElevation", "LandTitleNumber", "ElevationWithFlooring",
+        "OverallHeight", "OverallWidth", "NominalValue", "Category", "Source", "Edition",
+    ];
+    ALL.iter().copied().filter(|n| attribute(ty, family, n, schema).is_some()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attributes_by_family() {
+        let f = |ty: &str| family(ty, true, true);
+        assert_eq!(f("IFCWALL"), Family::Element);
+        assert_eq!(f("IFCPROPERTYSET"), Family::Root);
+        assert_eq!(f("IFCRELAGGREGATES"), Family::Root);
+        assert_eq!(f("IFCGRID"), Family::Object);
+        assert_eq!(f("IFCDOORSTYLE"), Family::TypeObject);
+        assert_eq!(family("IFCPROPERTYSINGLEVALUE", true, false), Family::Property);
+        assert_eq!(family("IFCMATERIAL", true, false), Family::Material);
+        assert_eq!(family("IFCWALL", false, true), Family::Other);
+        assert_eq!(family("IFCCOSTITEM", true, true), Family::Object);
+        let a = |ty: &str, n: &str, s: Schema| attribute(ty, f(ty), n, s).map(|x| x.0);
+        assert_eq!(a("IFCPROPERTYSET", "ObjectType", Schema::Ifc4), None);
+        assert_eq!(a("IFCRELAGGREGATES", "ObjectType", Schema::Ifc4), None);
+        assert_eq!(a("IFCGRID", "Tag", Schema::Ifc4), None);
+        assert_eq!(a("IFCPORT", "Tag", Schema::Ifc4), None);
+        assert_eq!(a("IFCDOORSTYLE", "ElementType", Schema::Ifc2x3), None);
+        assert_eq!(a("IFCDOORSTYLE", "OperationType", Schema::Ifc2x3), Some(8));
+        assert_eq!(a("IFCWALLTYPE", "PredefinedType", Schema::Ifc4), Some(9));
+        assert_eq!(a("IFCWALL", "PredefinedType", Schema::Ifc4), Some(8));
+        assert_eq!(a("IFCWALL", "PredefinedType", Schema::Ifc2x3), None);
+        assert_eq!(a("IFCDOOR", "OverallWidth", Schema::Ifc4), Some(9));
+        assert_eq!(a("IFCBUILDINGSTOREY", "Elevation", Schema::Ifc4), Some(9));
+        assert_eq!(a("IFCSPACE", "PredefinedType", Schema::Ifc2x3), None);
+        assert_eq!(attribute("IFCPROPERTYSINGLEVALUE", Family::Property, "Name", Schema::Ifc4).map(|x| x.0), Some(0));
+        assert_eq!(attribute("IFCMATERIAL", Family::Material, "Category", Schema::Ifc4).map(|x| x.0), Some(2));
+        assert_eq!(attribute("IFCMATERIAL", Family::Material, "Category", Schema::Ifc2x3), None);
+        assert_eq!(attribute("IFCCLASSIFICATION", Family::Classification, "Name", Schema::Ifc4).map(|x| x.0), Some(3));
+        assert_eq!(attribute_names("IFCPROPERTYSET", Family::Root, Schema::Ifc4), ["GlobalId", "OwnerHistory", "Name", "Description"]);
+    }
 
     #[test]
     fn lookup() {
