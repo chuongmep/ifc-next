@@ -85,15 +85,21 @@ the number of placements. That is fine for the 1–10 GB models we measured. For
 
 <h2>In the browser</h2>
 <p>The WebAssembly build opens large models in the browser too, within WebAssembly's 4 GB of memory (about 1.5 GB of
-IFC with geometry). The viewer in <code>examples/web-viewer</code> runs the engine in a Web Worker, streams the geometry
-in chunks of about a million triangles (structure first, then by position), sends each repeated
-<code>IfcMappedItem</code> representation once with a matrix per use, tessellates on every core when the page is
-cross-origin isolated, and caches the chunks in the browser's private file system.</p>
+IFC with geometry). The viewer in <code>examples/web-viewer</code> converts a model once, in a worker that uses every
+core when the page is cross-origin isolated, into tiles of about 300,000 triangles (structure first, then by
+position, each repeated <code>IfcMappedItem</code> representation sent once with a matrix per use). The tiles and a
+manifest go to the browser's private file system: opening the model again reads only the tiles in view, does not
+download the IFC (the cache key comes from a <code>HEAD</code> request), and a conversion cut off resumes where it
+stopped. The page draws the tiles nearest first within a time budget per frame, stops drawing once the picture is
+complete, keeps GPU memory under a budget by dropping the tiles unused longest, and picks elements on the GPU.</p>
 <div class="table-wrap"><table>
-<tr><th>1.08 GB model, Chrome, 20 cores</th><th>First geometry</th><th>Fully loaded</th></tr>
-<tr><td>First open, threads (includes the 1 GB download)</td><td>5.1 s</td><td>11.0 s</td></tr>
-<tr><td>Second open, from the cache</td><td>1.9 s</td><td>2.8 s</td></tr>
+<tr><th>1.08 GB model, Chrome, 20 cores</th><th>First tile on screen</th><th>Fully loaded</th></tr>
+<tr><td>First open (includes reading 1 GB over HTTP)</td><td>4.6 s</td><td>9.3 s</td></tr>
+<tr><td>Opened again, from the cache</td><td>0.35 s</td><td>0.6-1.0 s</td></tr>
+<tr><td>Opened again after the first conversion was cut off at 60 of 88 tiles</td><td>0.04 s</td><td>6.3 s</td></tr>
 </table></div>
+<p>Picking an element takes 12-32 ms. Models over about 1.5 GB of IFC need their tiles made ahead of time, outside the
+browser; there are no simplified levels of detail yet.</p>
 <p>Setup and API: <code>bindings/web/README.md</code>.</p>
 
 <h2>Best practices</h2>

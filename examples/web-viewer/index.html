@@ -118,7 +118,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { IfcEngine } from "../../bindings/web/ifcnext-worker.js";
-import { IfcStreamScene } from "../../bindings/web/ifcnext-three.js";
+import { IfcTileScene } from "../../bindings/web/ifcnext-three.js";
 
 // IFC colours are authored as plain RGB: show them as they are
 THREE.ColorManagement.enabled = false;
@@ -160,10 +160,6 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
-renderer.setAnimationLoop(() => {
-  controls.update();
-  renderer.render(scene, camera);
-});
 
 function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
   if (!view) return;
@@ -183,11 +179,19 @@ function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
 }
 
 // ---------------------------------------------------------------- model
-// the engine runs in a worker (with all cores when the page is cross-origin isolated)
+// the engine runs in workers (conversions on all cores when the page is cross-origin isolated)
 const engine = await IfcEngine.create();
-let view = null, selected = null, opening = 0, moved = false;
-// a model is framed on its first chunk and again when complete, unless the user took the camera
+let view = null, selected = null, opening = 0, moved = false, shown = 0, openedAt = 0, lastTypes = 0;
+// a model is framed as soon as its tiles are known, unless the user took the camera
 controls.addEventListener("start", () => (moved = true));
+
+// the tiled view draws within a time budget, and nothing at all once the picture is complete
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (view) {
+    view.render(renderer, scene, camera);
+  } else renderer.render(scene, camera);
+});
 
 function status(text, kind = "") {
   const s = $("#status");
@@ -196,80 +200,96 @@ function status(text, kind = "") {
 }
 const fmt = (n) => n.toLocaleString("en-US");
 const ms = (t) => (t < 10000 ? `${Math.round(t)} ms` : `${(t / 1000).toFixed(1)} s`);
-
-function stats(rows) {
+let facts = {};
+function stats() {
+  if (!view) return;
+  const tris = view.triangles(), f = facts;
+  const rows = [
+    f.schema && ["schema", esc(f.schema)],
+    ["elements", f.done != null && f.done < f.products ? `${fmt(f.done)} / ${fmt(f.products)}` : fmt(f.products ?? 0)],
+    ["triangles", fmt(tris.all)],
+    ["tiles", `${view.tiles.filter((t) => t?.state === "ready").length} / ${view.tiles.length}`],
+    ["GPU", `${Math.round(view.bytes / 1e6)} MB`],
+    shown && ["first view", ms(shown)],
+    f.loaded && ["loaded", ms(f.loaded)],
+    f.cached && ["source", f.resumed ? "cache + resumed" : "cache"],
+    ["threads", engine.threads],
+  ];
   $("#stats").innerHTML = rows.filter(Boolean).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
 }
+setInterval(stats, 500);
 
-/** Open a File/Blob or URL and show its geometry as it streams in. */
+/** Open a File/Blob or URL: tiles from the cache, or converted as they come. */
 async function open(source, name) {
-  const mine = ++opening, t0 = performance.now();
+  const mine = ++opening;
+  openedAt = performance.now();
+  shown = 0;
+  facts = {};
+  const types = () => {
+    if (performance.now() - lastTypes < 1000) return;
+    lastTypes = performance.now();
+    renderTypes();
+  };
   view?.dispose();
-  view = new IfcStreamScene(THREE);
+  view = new IfcTileScene(THREE, {
+    reloadable: engine.cache,
+    onNeed: (i) => engine.tile(i).then((c) => {
+      if (mine !== opening) return;
+      view.addTile(i, c);
+      shown ||= performance.now() - openedAt;
+      types(); // swatch colours come with the first tiles
+    }),
+  });
   scene.add(view.group);
   selected = null;
   renderProps(null);
   $("#name").textContent = name;
   $("#name").title = name;
-  let total = 0, first = 0, lastTypes = 0;
   moved = false;
-  const live = (done) => stats([
-    ["elements", total ? `${fmt(done)} / ${fmt(total)}` : "…"],
-    ["triangles", fmt(view.triangles)],
-    view.instanceCount && ["instances", fmt(view.instanceCount)],
-    first && ["first view", ms(first)],
-    ["threads", engine.threads],
-  ]);
+  lastTypes = 0;
   try {
-    status(`Reading ${name} …`);
+    status(`Opening ${name} …`);
     const r = await engine.open(source, {
-      onProgress: ({ phase }) => mine === opening && status(phase === "read" ? `Reading ${name} …` : `Preparing ${name} …`),
-      onBegin: (b) => {
+      onProgress: ({ phase, done, total }) => {
         if (mine !== opening) return;
-        total = b.products;
-        status(b.cached ? `Loading ${name} from cache …` : `Building geometry for ${name} …`);
+        if (phase === "read") status(`Reading ${name} …`);
+        else if (phase === "prepare") status(`Preparing ${name} …`);
+        else {
+          facts.done = done;
+          status(`Building geometry: ${Math.round((100 * done) / total)} %`);
+        }
       },
-      onChunk: (c) => {
+      onManifest: (m) => {
         if (mine !== opening) return;
-        view.add(c);
-        const [done] = c.progress;
-        if (!first) {
-          first = performance.now() - t0;
-          document.body.classList.add("loaded");
-          frame();
-        }
-        live(done);
-        // the types panel is rebuilt now and then, not per chunk
-        if (performance.now() - lastTypes > 1000) {
-          lastTypes = performance.now();
-          renderTypes();
-        }
+        view.setManifest(m);
+        facts.products = m.info.products;
+        facts.done = m.complete ? undefined : m.done;
+        facts.cached = m.cached;
+        document.body.classList.add("loaded");
+        if (!moved) frame();
+        renderTypes();
+      },
+      onTile: (i, chunk, meta) => {
+        if (mine !== opening) return;
+        view.addTile(i, chunk, meta);
+        shown ||= performance.now() - openedAt;
+        if (i === 0 && !moved) frame();
+        types();
       },
     });
     if (mine !== opening) return;
-    const t = performance.now() - t0;
-    stats([
-      ["elements", fmt(r.products)],
-      ["triangles", fmt(view.triangles)],
-      view.instanceCount && ["instances", fmt(view.instanceCount)],
-      ["first view", ms(first || t)],
-      ["loaded", ms(t)],
-      r.cached && ["source", "cache"],
-      ["threads", engine.threads],
-    ]);
+    facts.loaded = performance.now() - openedAt;
+    facts.done = undefined;
+    facts.resumed = r.resumed;
+    if (!r.cached && !moved) frame();
     renderTypes();
-    document.body.classList.add("loaded");
-    if (!moved) frame();
     status("");
-    engine.info().then((info) => {
-      if (mine !== opening) return;
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.innerHTML = `schema <b>${esc(info.schema)}</b>`;
-      $("#stats").prepend(chip);
-    }).catch(() => {});
+    // open the IFC for properties while the user looks: the first click is then instant
+    (globalThis.requestIdleCallback ?? setTimeout)(() => mine === opening && engine.warm().then(() => engine.info()).then((info) => {
+      if (mine === opening) facts.schema = info.schema;
+    }).catch(() => {}));
   } catch (e) {
-    if (mine !== opening) return;
+    if (mine !== opening || e.message === "cancelled") return;
     status(`Could not open ${name}: ${e.message}`, "error");
     console.error(e);
   }
@@ -277,16 +297,15 @@ async function open(source, name) {
 
 // ---------------------------------------------------------------- types panel
 function renderTypes() {
-  const rows = [...view.types].sort((a, b) => b[1] - a[1]);
+  const rows = [...view.types()].sort((a, b) => b[1] - a[1]);
   const el = $("#types");
-  const off = new Set([...el.querySelectorAll("input")].filter((i) => !i.checked).map((i) => i.dataset.type));
   el.innerHTML = "<h2>Types</h2>";
   for (const [type, n] of rows) {
-    const c = view.colorOf(view.first(type));
+    const c = view.typeColor(type) ?? [200, 200, 200];
     const row = document.createElement("label");
     row.className = "type";
-    row.innerHTML = `<input type="checkbox" data-type="${type}" ${off.has(type) ? "" : "checked"}><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
-    row.querySelector("input").addEventListener("change", (e) => view.setVisible(view.byType(type), e.target.checked));
+    row.innerHTML = `<input type="checkbox" data-type="${type}" ${view.hiddenTypes.has(type) ? "" : "checked"}><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
+    row.querySelector("input").addEventListener("change", (e) => view.setTypeVisible(type, e.target.checked));
     el.appendChild(row);
   }
 }
@@ -330,15 +349,13 @@ function select(p) {
   renderProps(p);
 }
 
-// click (not drag) picks
-const ray = new THREE.Raycaster();
+// click (not drag) picks: one pixel of an id pass on the GPU
 let down = null;
 renderer.domElement.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
 renderer.domElement.addEventListener("pointerup", (e) => {
   if (!view || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   const r = renderer.domElement.getBoundingClientRect();
-  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  select(view.pick(ray.intersectObject(view.group, true)[0]));
+  select(view.pickAt(renderer, camera, e.clientX - r.left, e.clientY - r.top));
 });
 
 // ---------------------------------------------------------------- inputs
@@ -365,7 +382,7 @@ $("#top").onclick = () => frame(new THREE.Vector3(0, 1, 0.0001));
 $("#iso").onclick = () => frame();
 $("#showall").onclick = () => {
   if (!view) return;
-  view.setVisible(view.products(), true);
+  for (const t of [...view.hiddenTypes]) view.setTypeVisible(t, true);
   document.querySelectorAll("#types input").forEach((i) => (i.checked = true));
 };
 addEventListener("keydown", (e) => {
@@ -379,7 +396,7 @@ addEventListener("keydown", (e) => {
 // ?file=<url> opens a model at start
 const q = new URLSearchParams(location.search).get("file");
 if (q) openUrl(q);
-window.ifcViewer = { engine, get view() { return view; }, open, openUrl, three: { renderer, scene, camera } };
+window.ifcViewer = { engine, get view() { return view; }, open, openUrl, three: { renderer, scene, camera, controls } };
 </script>
 </body>
 </html>

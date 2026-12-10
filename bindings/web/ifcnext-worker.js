@@ -1,46 +1,154 @@
-// ifcnext in a Web Worker: the page stays responsive while a model is read,
-// geometry arrives chunk by chunk, and a model seen before loads from a cache
-// in the browser's private file system (OPFS).
+// ifcnext off the page: geometry is converted once into tiles kept in the
+// browser's private file system (OPFS), and read back tile by tile as the view
+// needs them. The page never parses, never blocks, and never holds what it
+// does not draw.
 //
 //   import { IfcEngine } from "./ifcnext-worker.js";
-//   const engine = await IfcEngine.create();               // threads: all cores when cross-origin isolated
-//   const info = await engine.open(file, {
-//     onBegin: ({ products, offset, cached }) => ...,      // before the first chunk
-//     onChunk: (chunk) => view.add(chunk),                 // decodeChunk() result
-//   });                                                    // {products, chunks, triangles, cached, ms}
+//   const engine = await IfcEngine.create();
+//   await engine.open(file, {                 // File, Blob, ArrayBuffer or URL (.ifc or .ifc.gz)
+//     onManifest: (m) => view.setManifest(m), // tiles known so far: bounds, size, types
+//     onTile: (i, chunk) => view.addTile(i, chunk), // tiles as they are converted
+//   });
+//   view.onNeed = (i) => engine.tile(i).then((c) => view.addTile(i, c)); // tiles read back on demand
 //   const { entity, properties } = await engine.properties(id);
 //
-// The same file is the worker script: `new Worker(this file, {type: "module"})`.
-// With threads the page must be cross-origin isolated (COOP: same-origin,
-// COEP: require-corp); otherwise the single-threaded module is used.
+// Two kinds of worker run this file:
+// * io: always there, light. Looks models up in the cache, reads tiles, and
+//   answers property queries (it opens the IFC lazily, on one thread).
+// * convert: started for a model that is not (fully) cached, with every core
+//   when the page is cross-origin isolated (COOP same-origin, COEP
+//   require-corp). It writes tiles as it goes, so an interrupted conversion
+//   resumes where it stopped. It is terminated when done, which gives all of
+//   its WebAssembly memory back at once (wasm memory never shrinks otherwise).
 import { load, decodeChunk } from "./ifcnext.js";
 
-/** Bump when the chunk format changes: older cache entries are ignored. */
-const CACHE_FORMAT = 1;
-const CACHE_DIR = "ifcnext-chunks";
-/** Triangles per chunk. */
-const CHUNK_TRIANGLES = 1_000_000;
+/** Bump when the chunk format or layout changes: older cache entries are ignored. */
+const CACHE_FORMAT = 2;
+const CACHE_DIR = "ifcnext-tiles";
+/** Triangles per tile: small enough to cull, upload and evict one at a time. */
+const TILE_TRIANGLES = 300_000;
 
 // ------------------------------------------------------------------ page side
 
 export class IfcEngine {
   /**
-   * Start the worker and load the module. `threads`: worker threads for
-   * tessellation (default: the machine's cores, 1 without cross-origin isolation).
-   * `cache`: keep chunks of opened files in OPFS (default true).
+   * `threads`: tessellation threads for conversions (default: every core; one
+   * without cross-origin isolation). `cache`: keep tiles in OPFS (default true).
    */
-  static async create({ threads = globalThis.navigator?.hardwareConcurrency ?? 4, cache = true, wasm } = {}) {
-    const worker = new Worker(new URL(import.meta.url), { type: "module" });
-    const engine = new IfcEngine(worker);
-    engine.threads = (await engine._call("init", { threads, cache, wasm: wasm && String(wasm) })).threads;
+  static async create({ threads = globalThis.navigator?.hardwareConcurrency ?? 4, cache = true } = {}) {
+    const engine = new IfcEngine();
+    engine.threadsWanted = threads;
+    engine.io = new Port();
+    const r = await engine.io.call("init", { role: "io", cache });
+    engine.cache = r.cache;
+    engine.threads = typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated !== false ? threads : 1;
+    engine._spare();
     return engine;
   }
 
-  constructor(worker) {
-    this.worker = worker;
+  /** A conversion worker started ahead of need: its threads take a moment to start. */
+  _spare() {
+    const port = new Port();
+    this.spare = port.call("init", { role: "convert", threads: this.threadsWanted, cache: this.cache }).then(() => port, () => null);
+    this.spare.port = port;
+  }
+
+  async _converter() {
+    const port = await this.spare;
+    if (port) return port;
+    const p = new Port();
+    await p.call("init", { role: "convert", threads: this.threadsWanted, cache: this.cache });
+    return p;
+  }
+
+  /**
+   * Open a model. Resolves once every tile exists (at once when cached).
+   * `onManifest(manifest)`: `{key, info: {products, offset}, tiles: [meta, ..],
+   * complete, cached}` with the tiles known so far (a resumed conversion has
+   * some). `onTile(i, chunk)`: a newly converted tile (decoded). `onProgress({phase, done, total})`.
+   * Other options are stream options (`types`, `exclude`, `instancing`, `quantize`).
+   */
+  async open(source, { onManifest, onTile, onProgress, ...stream } = {}) {
+    this.convert?.terminate();
+    this.convert = null;
+    const t0 = performance.now();
+    const src = source instanceof URL ? String(source) : source;
+    const look = await this.io.call("lookup", { source: src, stream });
+    const m = look.manifest;
+    if (m?.complete) {
+      onManifest?.({ ...m, key: look.key, cached: true });
+      return { cached: true, tiles: m.tiles.length, products: m.info.products, ms: performance.now() - t0 };
+    }
+    if (m) onManifest?.({ ...m, key: look.key, cached: true });
+    // convert (or resume) in a worker of its own; the next one starts warming up now
+    const convert = (this.convert = await this._converter());
+    this.spare = null;
+    let done;
+    const finished = new Promise((resolve) => (done = resolve));
+    const ch = new MessageChannel();
+    await this.io.call("sink", { port: ch.port1 }, null, [ch.port1]);
+    const args = { source: look.blob ?? src, key: look.key, stream, resume: m, sink: ch.port2 };
+    const call = convert.call("convert", args, (event, d) => {
+      if (event === "progress") onProgress?.(d);
+      else if (event === "manifest" && !m) onManifest?.({ ...d.manifest, key: look.key, cached: false });
+      else if (event === "tile") onTile?.(d.i, decodeChunk(new Uint8Array(d.chunk)), d.meta);
+      else if (event === "done") {
+        // the IFC the conversion read: properties use it instead of reading it again
+        if (d.blob) this.io.call("setSource", { blob: d.blob }).catch(() => {});
+        done(d);
+      }
+    }, [ch.port2]);
+    // the conversion's worker ends (and all of its memory with it) once it returns;
+    // the io worker goes on writing what it was sent
+    call.catch(() => {}).finally(() => {
+      convert.terminate();
+      if (this.convert === convert) this.convert = null;
+      if (!this.spare) this._spare();
+    });
+    const r = await Promise.race([finished, call]);
+    return { cached: false, resumed: !!m, tiles: r.tiles, products: r.products, ms: performance.now() - t0 };
+  }
+
+  /** Tile `i` of the open model, read back from the cache (decoded). */
+  async tile(i) {
+    const r = await this.io.call("tile", { i });
+    return decodeChunk(new Uint8Array(r.chunk));
+  }
+
+  /** `{entity, properties}` of a product (the first call opens the IFC, on the io worker). */
+  properties(id) {
+    return this.io.call("properties", { id });
+  }
+
+  /** Schema, header and entity counts of the open model. */
+  info() {
+    return this.io.call("info");
+  }
+
+  /** Open the IFC for properties now (call when idle, so the first click is instant). */
+  warm() {
+    return this.io.call("warm");
+  }
+
+  /** Delete every cached model. */
+  clearCache() {
+    return this.io.call("clearCache");
+  }
+
+  terminate() {
+    this.convert?.terminate();
+    this.spare?.port?.terminate();
+    this.io.terminate();
+  }
+}
+
+/** A worker and its requests. */
+class Port {
+  constructor() {
+    this.worker = new Worker(new URL(import.meta.url), { type: "module" });
     this.pending = new Map();
     this.next = 1;
-    worker.onmessage = (e) => {
+    this.worker.onmessage = (e) => {
       const { rid, event, error, ...rest } = e.data;
       const p = this.pending.get(rid);
       if (!p) return;
@@ -48,13 +156,9 @@ export class IfcEngine {
       this.pending.delete(rid);
       error ? p.reject(Object.assign(new Error(error.message), { code: error.code })) : p.resolve(rest.result);
     };
-    worker.onerror = (e) => {
-      for (const p of this.pending.values()) p.reject(new Error(e.message || "worker failed"));
-      this.pending.clear();
-    };
+    this.worker.onerror = (e) => this.fail(new Error(e.message || "worker failed"));
   }
-
-  _call(op, args = {}, on = null, transfer = []) {
+  call(op, args = {}, on = null, transfer = []) {
     // `rid`: the request; `id` is free for arguments (a product id)
     const rid = this.next++;
     return new Promise((resolve, reject) => {
@@ -62,41 +166,13 @@ export class IfcEngine {
       this.worker.postMessage({ ...args, rid, op }, transfer);
     });
   }
-
-  /**
-   * Open a model: a File/Blob (gzip is detected), ArrayBuffer or URL, and
-   * stream its geometry. `opts`: `onBegin({products, offset, cached})`,
-   * `onChunk(chunk)` (decoded, see decodeChunk), `onProgress({phase})`, and
-   * stream options (`types`, `exclude`, `instancing`, `quantize`). Resolves when
-   * every chunk was delivered; the model stays open for `properties`.
-   */
-  open(source, { onBegin, onChunk, onProgress, ...stream } = {}) {
-    const on = (event, data) => {
-      if (event === "begin") onBegin?.(data);
-      else if (event === "chunk") onChunk?.(decodeChunk(new Uint8Array(data.chunk)));
-      else if (event === "progress") onProgress?.(data);
-    };
-    const src = source instanceof URL ? String(source) : source;
-    return this._call("open", { source: src, stream }, on);
+  fail(err) {
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
   }
-
-  /** `{entity, properties}` of a product of the open model. */
-  properties(id) {
-    return this._call("properties", { id });
-  }
-
-  /** Schema, header and entity counts of the open model. */
-  info() {
-    return this._call("info");
-  }
-
-  /** Delete every cached model. */
-  clearCache() {
-    return this._call("clearCache");
-  }
-
   terminate() {
     this.worker.terminate();
+    this.fail(new Error("cancelled"));
   }
 }
 
@@ -104,68 +180,125 @@ export class IfcEngine {
 
 const inWorker = typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope;
 if (inWorker) {
-  let ifc = null, model = null, useCache = true, opened = 0;
-  // the model of a cached open is read after its chunks went out: calls wait for it
-  let modelReady = Promise.resolve();
+  let useCache = true, threads = 1;
+  let ifc = null; // the module, loaded when first needed
+  // io: the open model's cache key and where its IFC can be read from
+  let key = null, source = null, model = null, opening = null;
+
+  // writer: cache folders open for writing, and the writes still to do (in order)
+  const stores = {};
+  let queue = Promise.resolve();
+
+  const module = async (n) => (ifc ??= await load(undefined, { threads: n }));
+
+  /** The open model for property queries, read from the File, the cached copy or the URL. */
+  const openModel = () => (opening ??= (async () => {
+    let blob = source instanceof Blob ? source : null;
+    if (!blob && key) blob = await cacheFile(key, "source");
+    if (!blob && typeof source === "string") blob = await download(source);
+    if (!blob) throw new Error("no model is open");
+    await module(1);
+    model = await ifc.openBlob(blob);
+    return model;
+  })());
 
   const ops = {
-    async init({ threads, cache, wasm }) {
-      useCache = cache && !!navigator.storage?.getDirectory;
-      ifc = await load(wasm, { threads });
-      return { threads: ifc.threads };
+    async init({ role, cache, threads: n }) {
+      useCache = cache !== false && !!navigator.storage?.getDirectory;
+      if (role === "convert") {
+        threads = n;
+        await module(n);
+      }
+      return { cache: useCache };
     },
 
-    async open({ source, stream }, emit) {
-      const t0 = performance.now(), mine = ++opened;
-      await modelReady.catch(() => {});
+    /** The cache key of a source and what the cache holds for it (io). */
+    async lookup({ source: src, stream }) {
       model?.close();
       model = null;
-      const blob = await toBlob(source);
-      const key = useCache && (await cacheKey(blob, stream));
-      const hit = key && (await cacheRead(key));
-      if (hit) {
-        emit("begin", { ...hit.info, cached: true });
-        let triangles = 0;
-        for (const c of hit.chunks) {
-          const buf = await c.arrayBuffer();
-          triangles += chunkTriangles(buf);
-          emit("chunk", { chunk: buf }, [buf]);
-        }
-        const ms = performance.now() - t0;
-        // properties need the model: read it now, without holding up the view
-        modelReady = ifc.openBlob(blob).then((m) => {
-          if (mine === opened) model = m;
-          else m.close();
-        });
-        return { products: hit.info.products, chunks: hit.chunks.length, triangles, cached: true, ms };
-      }
-      emit("progress", { phase: "read" });
-      model = await ifc.openBlob(blob);
-      modelReady = Promise.resolve();
-      emit("progress", { phase: "prepare" });
-      const info = model.streamBegin(stream);
-      emit("begin", { ...info, cached: false });
-      const writer = key ? await cacheWriter(key) : null;
-      let chunks = 0, triangles = 0;
-      for (let c; (c = model.streamNext(CHUNK_TRIANGLES)); chunks++) {
-        triangles += chunkTriangles(c.buffer);
-        await writer?.add(c);
-        emit("chunk", { chunk: c.buffer }, [c.buffer]);
-      }
-      await writer?.finish(info);
-      return { products: info.products, chunks, triangles, cached: false, ms: performance.now() - t0 };
+      opening = null;
+      source = src;
+      const found = useCache ? await keyOf(src, stream) : { key: null };
+      key = found.key;
+      // a URL whose validators are unknown had to be downloaded: keep the bytes
+      if (found.blob) source = found.blob;
+      const manifest = key ? await readManifest(key) : null;
+      return { key, manifest, blob: found.blob };
+    },
+
+    async setSource({ blob }) {
+      if (!model && !(source instanceof Blob)) source = blob;
+      return true;
+    },
+
+    async tile({ i }, _emit, transfer) {
+      await queue; // a tile of a conversion still running may not be written yet
+      const f = key && (await cacheFile(key, `t${i}`));
+      if (!f) throw new Error(`tile ${i} is not cached`);
+      const chunk = await f.arrayBuffer();
+      transfer.push(chunk);
+      return { chunk };
     },
 
     async properties({ id }) {
-      await modelReady;
-      if (!model) throw new Error("no model is open");
-      return model.properties(id);
+      return (await openModel()).properties(id);
+    },
+    async info() {
+      return (await openModel()).info();
+    },
+    async warm() {
+      await openModel();
+      return true;
     },
 
-    async info() {
-      await modelReady;
-      if (!model) throw new Error("no model is open");
-      return model.info();
+    /** Convert (or resume) a model into tiles (convert worker). */
+    async convert({ source: src, key: k, stream, resume, sink: port }, emit) {
+      const sink = k && useCache ? port : null;
+      emit("progress", { phase: "read" });
+      const blob = src instanceof Blob ? src : await download(src);
+      const m = await ifc.openBlob(blob);
+      emit("progress", { phase: "prepare" });
+      const skip = resume?.done ?? 0;
+      const info = m.streamBegin({ ...stream, skip });
+      const manifest = resume ?? { format: CACHE_FORMAT, info, tiles: [], done: 0, complete: false };
+      emit("manifest", { manifest });
+      // disk writes go to the io worker, so they never hold up the next tile and
+      // what was sent is still written if this worker is stopped
+      const put = (name, data, transfer = []) => sink?.postMessage({ key: k, name, data }, transfer);
+      for (let c; (c = m.streamNext(TILE_TRIANGLES)); ) {
+        const i = manifest.tiles.length, meta = chunkMeta(c.buffer);
+        manifest.tiles.push(meta);
+        manifest.done = meta.progress[0];
+        const copy = sink ? c.slice() : c;
+        emit("tile", { i, meta, chunk: copy.buffer }, [copy.buffer]);
+        put(`t${i}`, c, [c.buffer]);
+        // after its tile: a manifest never names a tile that is not written
+        put("manifest.json", JSON.stringify(manifest));
+        emit("progress", { phase: "tiles", done: meta.progress[0], total: meta.progress[1] });
+      }
+      manifest.complete = true;
+      put("manifest.json", JSON.stringify(manifest));
+      m.close();
+      emit("done", { tiles: manifest.tiles.length, products: info.products, blob: src instanceof File ? undefined : blob });
+      // a copy of a downloaded IFC, for properties in later sessions without downloading it again
+      if (!(src instanceof File)) put("source", blob);
+      sink?.close();
+      return { tiles: manifest.tiles.length, products: info.products };
+    },
+
+    /** Take the cache writes of a conversion, written in order (io worker). */
+    async sink({ port }) {
+      port.onmessage = ({ data: { key: k, name, data } }) => {
+        stores[k] ??= tileStore(k);
+        queue = queue
+          .then(async () => {
+            const s = await stores[k];
+            if (!s || (name === "source" && (await s.has("source")))) return;
+            await s.write(name, data);
+          })
+          .catch(() => {});
+      };
+      return true;
     },
 
     async clearCache() {
@@ -178,127 +311,148 @@ if (inWorker) {
   self.onmessage = async (e) => {
     const { rid, op, ...args } = e.data;
     const emit = (event, data, transfer = []) => self.postMessage({ ...data, rid, event }, transfer);
+    const transfer = [];
     try {
       const fn = ops[op];
       if (!fn) throw new Error(`unknown op ${op}`);
-      self.postMessage({ rid, result: await fn(args, emit) });
+      self.postMessage({ rid, result: await fn(args, emit, transfer) }, transfer);
     } catch (err) {
       self.postMessage({ rid, error: { message: String(err?.message ?? err), code: err?.code } });
     }
   };
 }
 
-async function toBlob(source) {
-  if (source instanceof Blob) return source;
-  if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) return new Blob([source]);
-  const res = await fetch(source);
-  if (!res.ok) throw new Error(`cannot download ${source}: HTTP ${res.status}`);
+async function download(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`cannot download ${url}: HTTP ${res.status}`);
   return res.blob();
 }
 
-/** Triangles in a raw chunk (its batches; instances are not counted). */
-function chunkTriangles(buf) {
+/** What a renderer needs to know of a tile before (or without) loading it. */
+export function chunkMeta(buf) {
   const n = new DataView(buf, 0, 4).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
-  return head.batches.reduce((a, b) => a + b.triangles, 0);
+  const data = (4 + n + 3) & ~3, p = head.products;
+  const types = {};
+  const ty = new Uint32Array(buf, data + p.type, p.count);
+  for (let i = 0; i < p.count; i++) {
+    const t = p.types[ty[i]];
+    types[t] = (types[t] ?? 0) + 1;
+  }
+  const geomTris = head.geometries.reduce((a, g) => a + g.triangles, 0);
+  return {
+    bounds: head.bounds, rank: head.rank, bytes: buf.byteLength, products: p.count, types,
+    triangles: head.batches.reduce((a, b) => a + b.triangles, 0),
+    instances: head.instances.count, geometryTriangles: geomTris, progress: head.progress,
+    // shared geometries this tile defines (tiles that use them need it first)
+    defines: head.geometries.map((g) => g.key),
+  };
 }
 
 // ------------------------------------------------------------------ OPFS cache
 //
-// One folder per model: chunk files 0, 1, ... and `info.json`, written last,
-// which marks the entry complete. The key is the file's name, size and date
-// (a File) or a hash of its first and last MB (other blobs), plus the stream
-// options and the cache format.
+// One folder per model and options: tiles t0, t1, ..., `manifest.json` (rewritten
+// after every tile: an interrupted conversion resumes from it) and `source`, a
+// copy of a downloaded IFC. The key of a File is its name, size and date; of a
+// URL its ETag / Last-Modified and length (a HEAD request: nothing is
+// downloaded for a cached model); otherwise a hash of its first and last MB.
 
-async function cacheKey(blob, stream) {
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+
+async function keyOf(source, stream) {
   try {
-    let id;
-    if (typeof File !== "undefined" && blob instanceof File) id = `${blob.name}|${blob.size}|${blob.lastModified}`;
-    else {
+    let id, blob;
+    if (typeof File !== "undefined" && source instanceof File) id = `file|${source.name}|${source.size}|${source.lastModified}`;
+    else if (typeof source === "string") {
+      const head = await fetch(source, { method: "HEAD" }).catch(() => null);
+      const tag = head?.ok && (head.headers.get("etag") || head.headers.get("last-modified"));
+      if (tag) id = `url|${new URL(source, location.href).href}|${tag}|${head.headers.get("content-length")}`;
+      else blob = await download(source);
+    } else blob = source instanceof Blob ? source : new Blob([source]);
+    if (!id) {
       const MB = 1 << 20;
-      const parts = [blob.slice(0, MB), blob.slice(Math.max(0, blob.size - MB))];
-      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
-      id = `${blob.size}|${hex(await crypto.subtle.digest("SHA-256", bytes))}`;
+      const ends = new Uint8Array(await new Blob([blob.slice(0, MB), blob.slice(Math.max(0, blob.size - MB))]).arrayBuffer());
+      id = `bytes|${blob.size}|${hex(await crypto.subtle.digest("SHA-256", ends))}`;
     }
-    const text = `${CACHE_FORMAT}|${id}|${JSON.stringify(stream ?? {})}`;
-    return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).slice(0, 32);
+    return { key: (await sha(`${CACHE_FORMAT}|${id}|${JSON.stringify(stream ?? {})}`)).slice(0, 32), blob };
   } catch {
-    return null;
+    return { key: null, blob: source instanceof Blob ? source : undefined };
   }
 }
 
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-async function cacheFolder(key, create) {
+async function folder(key, create) {
   const root = await navigator.storage.getDirectory();
   const dir = await root.getDirectoryHandle(CACHE_DIR, { create });
   return dir.getDirectoryHandle(key, { create });
 }
 
-async function cacheRead(key) {
+async function cacheFile(key, name) {
   try {
-    const dir = await cacheFolder(key, false);
-    const info = JSON.parse(await (await (await dir.getFileHandle("info.json")).getFile()).text());
-    const chunks = [];
-    for (let i = 0; i < info.chunks; i++) chunks.push(await (await dir.getFileHandle(String(i))).getFile());
-    return { info: info.info, chunks };
+    return await (await (await folder(key, false)).getFileHandle(name)).getFile();
   } catch {
     return null;
   }
 }
 
-async function write(dir, name, bytes) {
-  const fh = await dir.getFileHandle(name, { create: true });
-  if (fh.createSyncAccessHandle) {
-    // workers: synchronous handles are the fast path (and Safari's only one)
-    const h = await fh.createSyncAccessHandle();
-    try {
-      h.truncate(0);
-      h.write(bytes, { at: 0 });
-      h.flush();
-    } finally {
-      h.close();
-    }
-  } else {
-    const w = await fh.createWritable();
-    await w.write(bytes);
-    await w.close();
+async function readManifest(key) {
+  try {
+    const m = JSON.parse(await (await cacheFile(key, "manifest.json")).text());
+    return m.format === CACHE_FORMAT ? m : null;
+  } catch {
+    return null;
   }
 }
 
-/** Writes chunks as they come; gives up quietly (and removes the entry) when storage runs out. */
-async function cacheWriter(key) {
+/** Writes into a model's folder; stops quietly when storage runs out (the entry is then dropped). */
+async function tileStore(key) {
   let dir;
   try {
+    // ask the browser not to evict the cache under storage pressure
+    await navigator.storage.persist?.().catch(() => {});
     const { quota = 0, usage = 0 } = (await navigator.storage.estimate?.()) ?? {};
-    if (quota && quota - usage < 64 << 20) return null;
-    dir = await cacheFolder(key, true);
+    if (quota && quota - usage < 256 << 20) return null;
+    dir = await folder(key, true);
   } catch {
     return null;
   }
-  let n = 0, failed = false;
-  const drop = async () => {
-    failed = true;
-    const root = await navigator.storage.getDirectory();
-    const parent = await root.getDirectoryHandle(CACHE_DIR).catch(() => null);
-    await parent?.removeEntry(key, { recursive: true }).catch(() => {});
-  };
+  let failed = false;
   return {
-    async add(bytes) {
-      if (failed) return;
-      try {
-        await write(dir, String(n++), bytes);
-      } catch {
-        await drop();
-      }
+    async has(name) {
+      return !!(await dir.getFileHandle(name).catch(() => null));
     },
-    async finish(info) {
+    async write(name, data) {
       if (failed) return;
       try {
-        await write(dir, "info.json", new TextEncoder().encode(JSON.stringify({ chunks: n, info })));
+        await writeFile(dir, name, data);
       } catch {
-        await drop();
+        failed = true;
+        const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle(CACHE_DIR).catch(() => null);
+        await parent?.removeEntry(key, { recursive: true }).catch(() => {});
       }
     },
   };
+}
+
+async function writeFile(dir, name, data) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  if (!fh.createSyncAccessHandle) {
+    const w = await fh.createWritable();
+    await w.write(data);
+    return w.close();
+  }
+  // workers: synchronous handles are the fast path (and Safari's only one)
+  const h = await fh.createSyncAccessHandle();
+  try {
+    h.truncate(0);
+    if (data instanceof Blob) {
+      // a big file goes through in pieces, never whole in memory
+      let at = 0;
+      const reader = data.stream().getReader();
+      for (let r; !(r = await reader.read()).done; at += r.value.length) h.write(r.value, { at });
+    } else h.write(typeof data === "string" ? new TextEncoder().encode(data) : data, { at: 0 });
+    h.flush();
+  } finally {
+    h.close();
+  }
 }

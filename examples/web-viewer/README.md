@@ -7,9 +7,11 @@ browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 - Element types with counts and colours; untick a type to hide it
 - Click an element to see its GlobalId, attributes and property sets
 - **Fit** (`F`), **Top** (`T`), **3D** (`I`); `Esc` clears the selection
-- Large models stream in: the engine runs in a worker, on every core when the page
-  is cross-origin isolated, and a model opened before loads from the browser's cache.
-  A 1 GB model shows its first geometry in about 5 s, and in under 2 s from the cache.
+- Large models come in as tiles: converted once in a worker (on every core when the
+  page is cross-origin isolated), kept in the browser's cache, then loaded, drawn
+  and dropped within time and memory budgets, so the page never stalls. A 1 GB model
+  shows its first tile in about 4.6 s; opened again it is framed at once and drawn
+  in 0.35 s, without downloading it. A conversion cut off resumes where it stopped.
 
 ## Run it
 
@@ -42,16 +44,20 @@ Copy the files of `bindings/web` (the `.js` files, `ifcnext.wasm` and
 ```js
 import * as THREE from "three";
 import { IfcEngine } from "./ifcnext-worker.js";
-import { IfcStreamScene } from "./ifcnext-three.js";
+import { IfcTileScene } from "./ifcnext-three.js";
 
 const engine = await IfcEngine.create();
-const view = new IfcStreamScene(THREE);
+const view = new IfcTileScene(THREE, { onNeed: (i) => engine.tile(i).then((c) => view.addTile(i, c)) });
 scene.add(view.group);
-await engine.open(file, { onChunk: (c) => view.add(c) });
+renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
+await engine.open(file, {
+  onManifest: (m) => view.setManifest(m),
+  onTile: (i, chunk, meta) => view.addTile(i, chunk, meta),
+});
 ```
 
-`index.html` shows the rest: framing the camera, picking with a raycaster, and
-the properties panel. The API is documented in
+`index.html` shows the rest: framing the camera, picking on the GPU with
+`view.pickAt`, the type list and the properties panel. The API is documented in
 [`bindings/web/README.md`](../../bindings/web/README.md).
 
 `samples/apartment.ifc` is a one-bedroom apartment built with the ifcnext Python SDK.

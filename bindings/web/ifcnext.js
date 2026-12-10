@@ -263,6 +263,8 @@ export function decodeChunk(raw) {
     },
     errors: head.errors,
     progress: head.progress,
+    bounds: head.bounds ?? null,
+    rank: head.rank,
     batches: head.batches.map((b) => ({
       positions: positions(b), quant: b.quant,
       colors: new Uint8Array(buf, data + b.color, b.vertices * 4),

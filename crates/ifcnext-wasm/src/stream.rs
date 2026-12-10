@@ -17,13 +17,17 @@
 //!  "geometries": [{key, vertices, triangles, position, index, quant}, ..],   // shared meshes new in this chunk
 //!  "instances": {count, keys, products, colors, matrices},                   // one per placed shared mesh
 //!  "products": {count, types: [name, ..], ids, type, ranges, instances},
-//!  "errors": [{id, error}], "progress": [done, total]}
+//!  "errors": [{id, error}], "progress": [done, total],
+//!  "bounds": [[x, y, z], [x, y, z]] | null, "rank": 0 | 1 | 2}
 //! ```
 //! Tables are binary, at the offsets the JSON gives. Products (`count` rows):
 //! `ids` STEP ids as `u32` pairs (low, high); `type` `u32`, an index into
 //! `types`; `ranges` `u32 x8`, `v0, vn, t0, tn` in batch 0 then batch 1
 //! (`vn = tn = 0` where it has nothing); `instances` `u32 x2`, its first
 //! instance and how many (a product's instances are consecutive).
+//! `bounds` is the chunk's world box (batches and instances); `rank` the
+//! earliest group of its products (0 structure, 1 other, 2 small items), so a
+//! renderer can draw, keep and drop whole chunks by position and importance.
 //! Batch positions are world coordinates (metres, Y up, minus the stream's
 //! `offset`): `f32 x3` per vertex, or with `quant: {center, half}` normalised
 //! `i16 x3` meaning `center + q / 32767 * half`. Colours `u8 x4`, indices
@@ -104,12 +108,17 @@ pub struct MeshStream<'m> {
     sent: FxSet<u64>,
     /// Running estimate of new triangles per product, to size the parallel steps.
     per_product: f64,
+    /// Box of each shared mesh (its own coordinates), for chunk bounds.
+    geom_box: FxMap<u64, (V3, V3)>,
 }
 
 impl<'m> MeshStream<'m> {
     /// Prepare a stream. `opts`: `{"types"?, "exclude"?, "center"?: true,
-    /// "instancing"?: 4 (0: never share), "quantize"?: true}`. Returns the
-    /// stream and `{"products": n, "offset": [x, y, z]}` (Y-up metres).
+    /// "instancing"?: 4 (0: never share), "quantize"?: true, "skip"?: 0}`.
+    /// `skip` resumes an interrupted stream: the first `skip` products (in
+    /// stream order, which is the same for the same model and options) are not
+    /// sent again. Returns the stream and `{"products": n, "offset": [x, y, z]}`
+    /// (Y-up metres).
     pub fn begin(m: &'m Model, opts: &Json) -> Result<(MeshStream<'m>, Json), OpError> {
         let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
         if let Some(ex) = str_list(opts, "exclude")? {
@@ -139,7 +148,8 @@ impl<'m> MeshStream<'m> {
         let ids: Vec<u64> = order.into_iter().map(|(_, _, id)| id).collect();
         let export = ExportOptions { scale: k.length_unit, y_up: true, offset };
         let info = json!({"products": ids.len(), "offset": [offset.x, offset.z, -offset.y]});
-        Ok((MeshStream { k, ids, done: 0, export, quantize, sent: FxSet::default(), per_product: 100.0 }, info))
+        let done = opts.get("skip").and_then(Json::as_u64).map_or(0, |n| (n as usize).min(ids.len()));
+        Ok((MeshStream { k, ids, done, export, quantize, sent: FxSet::default(), per_product: 100.0, geom_box: FxMap::default() }, info))
     }
 
     /// Products tessellated so far and in all.
@@ -182,6 +192,8 @@ impl<'m> MeshStream<'m> {
         let (mut keys, mut owners, mut colors, mut matrices) = (Vec::<u32>::new(), Vec::<u32>::new(), Vec::new(), Vec::<f32>::new());
         let (mut types, mut type_ix) = (Vec::<&str>::new(), FxMap::<&str, u32>::default());
         let mut t = Products::default();
+        let (mut lo, mut hi) = (v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN));
+        let mut chunk_rank = u8::MAX;
         for placed in shapes {
             let s = &placed.shape;
             let start = batches.each_ref().map(|b| (b.pos.len() / 3, b.idx.len() / 3));
@@ -193,11 +205,26 @@ impl<'m> MeshStream<'m> {
                     if self.sent.insert(inst.key) {
                         geoms.push((inst.key, inst.mesh.clone()));
                     }
+                    let (gl, gh) = *self.geom_box.entry(inst.key).or_insert_with(|| {
+                        inst.mesh.pos.iter().fold((v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN)), |(l, h), &q| (l.min(q), h.max(q)))
+                    });
+                    if gl.x <= gh.x {
+                        let m = placed.tf.mul(&inst.transform);
+                        for i in 0..8 {
+                            let c = v3(if i & 1 == 0 { gl.x } else { gh.x }, if i & 2 == 0 { gl.y } else { gh.y }, if i & 4 == 0 { gl.z } else { gh.z });
+                            let w = m.point(c);
+                            (lo, hi) = (lo.min(w), hi.max(w));
+                        }
+                    }
                     keys.extend_from_slice(&split(inst.key));
                     owners.push(t.count);
                     colors.extend_from_slice(&rgba);
                     matrices.extend_from_slice(&columns(&placed.tf.mul(&inst.transform)));
                     continue;
+                }
+                for w in world.chunks_exact(3) {
+                    let w = v3(w[0], w[1], w[2]);
+                    (lo, hi) = (lo.min(w), hi.max(w));
                 }
                 let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
                 let v0 = (b.pos.len() / 3) as u32;
@@ -220,6 +247,7 @@ impl<'m> MeshStream<'m> {
                 types.push(&s.ty);
                 types.len() as u32 - 1
             });
+            chunk_rank = chunk_rank.min(rank(&s.ty));
             t.ids.extend_from_slice(&split(s.id));
             t.ty.push(ty);
             t.ranges.extend(ranges.iter().flatten());
@@ -263,6 +291,8 @@ impl<'m> MeshStream<'m> {
             "products": products,
             "errors": errors,
             "progress": [done, total],
+            "bounds": (lo.x <= hi.x).then_some([[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]),
+            "rank": if t.count > 0 { chunk_rank } else { 1 },
         })
         .to_string();
         let start = align4(4 + head.len());
@@ -445,6 +475,44 @@ mod tests {
                 assert_eq!(sorted, expect, "{name} budget {budget}");
             }
         }
+    }
+
+    /// `skip` resumes after the products already sent; every chunk has bounds.
+    #[test]
+    fn skip_resumes_and_bounds_cover_positions() {
+        let m = model("geometry.ifc");
+        let all: Vec<u64> = {
+            let (mut s, _) = MeshStream::begin(&m, &json!({"instancing": 1})).unwrap();
+            let mut ids = Vec::new();
+            while let Some(c) = s.next(1) {
+                let h = head(&c);
+                let n = u32::from_le_bytes(c[..4].try_into().unwrap()) as usize;
+                let data = &c[align4(4 + n)..];
+                let (lo, hi) = (&h["bounds"][0], &h["bounds"][1]);
+                for b in h["batches"].as_array().unwrap() {
+                    let at = b["position"].as_u64().unwrap() as usize;
+                    if !b["quant"].is_null() {
+                        continue;
+                    }
+                    for v in 0..b["vertices"].as_u64().unwrap() as usize {
+                        for a in 0..3 {
+                            let x = f32::from_le_bytes(data[at + (v * 3 + a) * 4..at + (v * 3 + a) * 4 + 4].try_into().unwrap()) as f64;
+                            assert!(x >= lo[a].as_f64().unwrap() - 1e-3 && x <= hi[a].as_f64().unwrap() + 1e-3);
+                        }
+                    }
+                }
+                ids.extend(product_ids(&c));
+            }
+            ids
+        };
+        let (mut s, _) = MeshStream::begin(&m, &json!({"instancing": 1})).unwrap();
+        let first = product_ids(&s.next(1).unwrap());
+        let (mut r, _) = MeshStream::begin(&m, &json!({"instancing": 1, "skip": s.progress().0})).unwrap();
+        let mut rest = Vec::new();
+        while let Some(c) = r.next(1) {
+            rest.extend(product_ids(&c));
+        }
+        assert_eq!([first, rest].concat(), all);
     }
 
     #[test]

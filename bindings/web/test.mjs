@@ -97,6 +97,48 @@ test("stream: chunks cover the products of meshes(), once each", () => {
   m.close();
 });
 
+test("stream: skip resumes after the products already done; bounds hold every vertex", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  // the products in stream order; skip leaves out the first ones
+  const order = (opts) => {
+    m.streamBegin(opts);
+    const ids = [];
+    for (let raw; (raw = m.streamNext(1)); ) {
+      const p = decodeChunk(raw).products;
+      for (let r = 0; r < p.count; r++) ids.push(p.ids[r]);
+    }
+    return ids;
+  };
+  const all = order({ instancing: 1 });
+  assert.ok(all.length > 5);
+  assert.deepEqual(order({ instancing: 1, skip: 5 }), all.slice(5));
+  assert.deepEqual(order({ instancing: 1, skip: all.length + 3 }), []);
+  m.streamBegin({ instancing: 1 });
+  const shared = new Map();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const c = decodeChunk(raw), meta = chunkMeta(raw.slice().buffer);
+    assert.equal(typeof c.rank, "number");
+    assert.deepEqual(meta.bounds, c.bounds);
+    const [lo, hi] = c.bounds;
+    const inside = (x, y, z) => [x, y, z].every((v, k) => v >= lo[k] - 1e-3 && v <= hi[k] + 1e-3);
+    for (const b of c.batches) {
+      if (b.quant) continue;
+      for (let i = 0; i < b.positions.length; i += 3) assert.ok(inside(...b.positions.subarray(i, i + 3)), "a vertex inside the bounds");
+    }
+    for (const g of c.geometries) shared.set(g.key, g);
+    for (let i = 0; i < c.instances.count; i++) {
+      const g = shared.get(c.instances.keys[i]), mx = c.instances.matrices.subarray(i * 16, i * 16 + 16);
+      if (g.quant) continue;
+      for (let v = 0; v < g.positions.length; v += 3) {
+        const [x, y, z] = g.positions.subarray(v, v + 3);
+        assert.ok(inside(mx[0] * x + mx[4] * y + mx[8] * z + mx[12], mx[1] * x + mx[5] * y + mx[9] * z + mx[13], mx[2] * x + mx[6] * y + mx[10] * z + mx[14]), "an instance inside the bounds");
+      }
+    }
+  }
+  m.close();
+});
+
 const mt = new URL("ifcnext-mt.wasm", here);
 test("threaded module: same stream as the plain one", { skip: !existsSync(mt) && "ifcnext-mt.wasm not built" }, async () => {
   const ifc4 = await load(readFileSync(mt), { threads: 4 });

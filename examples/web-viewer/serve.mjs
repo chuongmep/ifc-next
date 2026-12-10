@@ -36,8 +36,13 @@ createServer((req, res) => {
   }
   try {
     if (statSync(file).isDirectory()) file = join(file, "index.html");
-    const { size } = statSync(file);
-    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Length": size, "Cache-Control": "no-cache", ...isolation });
+    const { size, mtime } = statSync(file);
+    res.writeHead(200, {
+      "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Length": size, "Cache-Control": "no-cache",
+      // what a cache needs to know the file has not changed, without downloading it
+      "Last-Modified": mtime.toUTCString(), ETag: `"${size.toString(16)}-${mtime.getTime().toString(16)}"`, ...isolation,
+    });
+    if (req.method === "HEAD") return res.end();
     createReadStream(file).pipe(res);
   } catch {
     res.writeHead(404, isolation);
