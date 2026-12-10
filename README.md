@@ -4,7 +4,7 @@
 
 # ifcnext
 
-**The fast, embeddable IFC engine: read, query, mesh, create and edit BIM models from any language or AI agent.**
+**Read, query, mesh, create and edit IFC models from any language, from the browser, or from an AI agent.**
 
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
@@ -21,15 +21,21 @@
 
 </div>
 
-ifcnext is a from-scratch Rust implementation of the core of
-[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell). It is one small native library with no
-OpenCASCADE and no generated code. You can use it as a CLI, an MCP server, an HTTP API or SDKs in 12
-languages.
+ifcnext rewrites the core of [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) in Rust. It
+began as a question: how fast can an IFC library be if it maps the file instead of loading it, and
+has its own small geometry kernel instead of OpenCASCADE? It turns out to be quite fast. You get a
+single native library and a CLI. Everything else (the SDKs, the HTTP server, the MCP server, the
+browser build) wraps that library.
 
-- ⚡ **Fast:** opens a 34 MB model in 25 ms and meshes it in 0.19 s, 50–130× faster than IfcOpenShell.
-- 🪶 **Out-of-core:** files are memory-mapped (about 12 bytes per entity); meshing 80,000 products takes 0.9 s and 330 MB.
-- ✏️ **Reads and writes:** query properties, quantities and spatial structure, export GLB/OBJ/STL, create new IFC, and edit huge files without loading them.
-- 🤖 **Agent-ready:** `ifcnext mcp` gives Claude, VS Code or any MCP client tools to query, create and edit models.
+What that gets you in practice:
+
+- A 34 MB Revit model opens in 25 ms and is fully meshed in 0.19 s. On our benchmark that is 50 to
+  130 times faster than IfcOpenShell.
+- Files are memory-mapped, so memory stays at about 12 bytes per entity. Meshing 80,000 products
+  takes 0.9 s and 330 MB.
+- It reads and writes. You can query properties, quantities and the spatial tree, export GLB, OBJ
+  or STL, create new IFC files, and edit very large files without loading them.
+- `ifcnext mcp` lets Claude, VS Code or any other MCP client query, create and edit models.
 
 ## Install
 
@@ -41,9 +47,9 @@ cargo add ifcnext              # Rust
 ```
 
 > [!NOTE]
-> **Pre-release.** CI builds every package and tests a clean install of each, but nothing is on the
-> public registries until the first tagged release. Until then, install from a CI artifact or
-> [build from source](#build-from-source).
+> **Not released yet.** CI builds every package and tests a clean install of each one, but nothing
+> is on the public registries until the first tagged release. Until then, take a package from a CI
+> run or [build from source](#build-from-source).
 
 ## Quick start
 
@@ -63,7 +69,7 @@ with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
            openings=[{"offset": 1000, "width": 900, "height": 2100, "kind": "door"}])
     w.slab(rect=[0, 0, 6000, 4000], thickness=200)
 
-# Edit any size of file: only the changes are kept in memory
+# Edit. Only your changes are held in memory, so file size doesn't matter.
 ed = ifcnext.Editor("flat.ifc")
 ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")
 ed.save("flat-v2.ifc")
@@ -71,7 +77,7 @@ ed.save("flat-v2.ifc")
 
 <img src="docs/assets/apartment-3d.jpg" alt="A one-bedroom apartment created with the ifcnext Writer" width="640">
 
-<sub>A one-bedroom apartment (25 products, valid IFC4) created entirely through the Writer API.</sub>
+<sub>This one-bedroom apartment (25 products, valid IFC4) was written entirely with the Writer API.</sub>
 
 ### Command line
 
@@ -89,9 +95,12 @@ ifcnext edit     house.ifc changes.json -o house-v2.ifc
 claude mcp add ifcnext -- ifcnext mcp --root ./models
 ```
 
-Then ask the agent things like *"How many fire-rated doors are on level 2?"* or *"Set FireRating
-REI60 on every external wall"*. `ifcnext serve --root ./models` exposes the same tools over HTTP
-(`/v1/*`, with MCP at `/mcp`); for a team, run the prebuilt Docker image with `docker compose up -d` ([self-hosting](site/docs/self-hosting.html#docker)).
+Now you can ask things like *"How many fire-rated doors are on level 2?"* or *"Set FireRating REI60
+on every external wall"*.
+
+To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
+a REST API under `/v1/*` and MCP at `/mcp`. There is also a prebuilt Docker image you can start
+with `docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
 
 ## SDKs
 
@@ -99,14 +108,16 @@ REI60 on every external wall"*. `ifcnext serve --root ./models` exposes the same
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Every SDK wraps the same [8-function C ABI](docs/ABI.md), so every language has the same operations.
-✅ means CI runs that language's tests. See [`bindings/`](bindings/README.md).
+All of them sit on the same [8-function C ABI](docs/ABI.md), so an operation that works in one
+language works in all of them. A ✅ means CI runs that language's tests. The details are in
+[`bindings/`](bindings/README.md).
 
 ### In the browser
 
-[`bindings/web`](bindings/web/README.md) runs the engine as WebAssembly: open an `.ifc` in the page and
-render it with three.js (or any WebGL engine), with no server and no conversion. Try
-[`examples/web-viewer`](examples/web-viewer/), a full viewer in one HTML file.
+[`bindings/web`](bindings/web/README.md) compiles the engine to WebAssembly. The page reads the
+`.ifc` itself and hands three.js (or any WebGL engine) ready-to-draw buffers, with no server and no
+conversion step. To see it working, open [`examples/web-viewer`](examples/web-viewer/), a complete
+viewer in one HTML file.
 
 ## Benchmark
 
@@ -120,9 +131,9 @@ render it with three.js (or any WebGL engine), with no server and no conversion.
 | Geometry (all threads) | 25.2 s | 3.26 s | **0.19 s** |
 | Write 20,000 walls | 10.5 s | 1.02 s | **0.52 s** |
 
-All three libraries answer the same question, and a time counts only when the answers match.
-Times are the median of 3 fresh processes on Windows 11 (20 threads). See the full report in
-[bench/COMPARISON.md](bench/COMPARISON.md), or reproduce it with `bench/compare/`.
+Each library answers the same question, and a time only counts if the answers match. The numbers
+are the median of 3 fresh processes on Windows 11 with 20 threads. The full report is in
+[bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it.
 
 ## How it compares
 
@@ -137,12 +148,13 @@ Times are the median of 3 fresh processes on Windows 11 (20 threads). See the fu
 | MCP server | ✅ | — | ✅ |
 | 2D drawings, IDS, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |
 
-ifcnext aims to be the fast, embeddable core, not a replacement for the whole IfcOpenShell
-ecosystem. [docs/DESIGN.md](docs/DESIGN.md) lists what it covers and what it does not.
+ifcnext is not trying to replace the IfcOpenShell ecosystem. It covers the part most programs need
+and does it quickly. If you need drawings, IDS checks or BCF, use IfcOpenShell.
+[docs/DESIGN.md](docs/DESIGN.md) lists exactly what is covered and what is not.
 
 ## Documentation
 
-- **Guide:** open [`site/index.html`](site/index.html), or run `node site/tools/serve.mjs`.
+- **Guide:** open [`site/index.html`](site/index.html) or run `node site/tools/serve.mjs`.
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
 ## Build from source
@@ -153,16 +165,16 @@ cargo test --workspace
 powershell -File bindings/test_all.ps1   # every SDK whose toolchain is installed
 ```
 
-To release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI then
-publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io
-([releasing guide](site/docs/releasing.html)).
+To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI
+publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io. The steps are in the
+[releasing guide](site/docs/releasing.html).
 
 ## Contributing
 
-Issues and pull requests are welcome. Real-world IFC files that fail to parse or mesh are the most
-valuable reports; see the [contributing guide](site/docs/contributing.html).
+Issues and pull requests are welcome. The most useful thing you can send is a real IFC file that
+fails to parse or mesh. See the [contributing guide](site/docs/contributing.html).
 
 ## License
 
 [LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html), the same license as IfcOpenShell.
-You can use ifcnext in both open- and closed-source software.
+You can use ifcnext in open-source and closed-source software.
