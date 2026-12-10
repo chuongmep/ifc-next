@@ -10,7 +10,7 @@
 // Library: IFCNEXT_LIB, else native/<rid>/ in this package (rid: win-x64, linux-arm64,
 // linux-musl-x64, osx-arm64, ...), else next to this file; never the current directory.
 // Every feature is a JSON op: m.call(op, args) / m.stream(op, args).
-// Forgotten close() calls are cleaned up when objects are garbage-collected.
+// Forgotten close() calls are cleaned up when objects are garbage-collected (Node only; under Bun, close() what you open).
 "use strict";
 
 const fs = require("fs");
@@ -113,8 +113,24 @@ const input = (data) => (data && data.length ? [data, data.length] : [null, 0]);
 // Safety nets for objects the caller forgot to close: when a Handle or stream iterator is
 // garbage-collected while still open, its native object is released here. close() / return()
 // unregister first, so a native pointer is never freed twice.
-const handleRegistry = new FinalizationRegistry((h) => f.close(h));
-const streamRegistry = new FinalizationRegistry((s) => f.streamClose(s));
+// The native release is deferred to a later macrotask: some runtimes (Bun) run these callbacks
+// inside the garbage collector, where calling into native code is not allowed.
+const pending = [];
+const flush = () => {
+  while (pending.length) {
+    const [fn, p] = pending.pop();
+    try { fn(p); } catch { /* a safety net must never throw */ }
+  }
+};
+const later = (fn) => (p) => {
+  if (pending.push([fn, p]) === 1) setTimeout(flush, 0).unref?.();
+};
+// Bun aborts when koffi pointers are tracked by a FinalizationRegistry ("non-GC-safe function
+// inside a NAPI finalizer"), so under Bun there is no safety net: close() what you open.
+const registry = (fn) =>
+  typeof Bun === "undefined" ? new FinalizationRegistry(later(fn)) : { register() {}, unregister() {} };
+const handleRegistry = registry((h) => f.close(h));
+const streamRegistry = registry((s) => f.streamClose(s));
 
 /** Any ABI object (model, writer, ...): generic call / stream. */
 class Handle {

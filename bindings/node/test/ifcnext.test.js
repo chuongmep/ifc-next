@@ -187,14 +187,20 @@ describe("cleanup", () => {
   const fs = require("node:fs");
   const v8 = require("node:v8");
   const vm = require("node:vm");
-  v8.setFlagsFromString("--expose-gc");
-  const gc = vm.runInNewContext("gc");
+  // The GC safety net is off under Bun (see ifcnext.js), and forcing a collection there aborts
+  // inside koffi, so the two GC tests run on Node only.
+  const underBun = typeof Bun !== "undefined";
+  const gcTest = underBun ? test.skip : test;
+  // Node: expose V8's gc(); Bun (JavaScriptCore) has Bun.gc and no V8 flags
+  const gc = typeof Bun !== "undefined"
+    ? () => Bun.gc(true)
+    : (v8.setFlagsFromString("--expose-gc"), vm.runInNewContext("gc"));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ifcnext_node_gc_"));
   const settle = async () => {
     for (let i = 0; i < 5; i++) { gc(); await new Promise((r) => setImmediate(r)); }
   };
 
-  test("forgotten models, writers, editors and streams are freed by the GC", async () => {
+  gcTest("forgotten models, writers, editors and streams are freed by the GC", async () => {
     const file = path.join(dir, "gc.ifc");
     for (let i = 0; i < 50; i++) {
       const m = ifcnext.open(FIXTURE);
@@ -213,7 +219,7 @@ describe("cleanup", () => {
     assert.equal(require("node:fs").existsSync(file), false);
   });
 
-  test("closed objects and finished streams are not freed twice", async () => {
+  gcTest("closed objects and finished streams are not freed twice", async () => {
     for (let i = 0; i < 50; i++) {
       const m = ifcnext.open(FIXTURE);
       const it = m.elements();

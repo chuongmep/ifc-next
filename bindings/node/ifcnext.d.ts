@@ -526,7 +526,7 @@ export type QuantityKind = "length" | "area" | "volume" | "count" | "weight" | "
 export interface RecordIterator<T> extends IterableIterator<T>, Disposable { return(): IteratorResult<T> }
 
 /** A native object (model, writer or editor). Close it, or use `using` (it is Disposable); an object
- *  that is never closed is freed when it is garbage-collected. */
+ *  that is never closed is freed when it is garbage-collected (on Node; not under Bun). */
 export declare class Handle implements Disposable {
   /** The object's description, as returned when it was opened. */
   readonly description: any;
