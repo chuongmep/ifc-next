@@ -9,6 +9,7 @@
 //! batches so memory stays bounded on huge files.
 
 use crate::meta::json_str;
+use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
 use crate::{bail, Entity, FxMap, Model, Result, Value};
 use rayon::prelude::*;
@@ -394,18 +395,23 @@ pub struct Index<'m> {
     material: FxMap<u64, u64>,
 }
 
-fn rel_pairs(m: &Model, ty: &str, objs: usize, target: usize) -> Vec<(u64, u64)> {
-    m.by_type(ty)
+/// `(child, parent)` pairs of every relationship of type `rel.ty`.
+fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
+    m.by_type(rel.ty)
         .collect::<Vec<_>>()
         .par_iter()
         .flat_map_iter(|e| {
             let a = e.args().unwrap_or_default();
-            let t = a.get(target).and_then(|v| v.as_ref());
-            let o = a.get(objs).map(|v| v.as_refs()).unwrap_or_default();
+            let t = a.get(rel.parent).and_then(|v| v.as_ref());
+            let o = a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default();
             o.into_iter().filter_map(move |o| Some((o, t?)))
         })
         .collect()
 }
+
+/// Maximum number of containment / decomposition steps walked up from an
+/// object to find its storey.
+const MAX_SPATIAL_DEPTH: usize = 64;
 
 impl<'m> Index<'m> {
     /// Build the indices that `need` asks for.
@@ -415,30 +421,29 @@ impl<'m> Index<'m> {
             ix.psets = crate::meta::pset_index(m);
         }
         if need.spatial {
-            for t in ["IFCRELAGGREGATES", "IFCRELNESTS"] {
-                // parent at 4, children at 5
-                ix.parent.extend(rel_pairs(m, t, 5, 4));
+            for rel in attr::SPATIAL_RELS {
+                let map = if rel.ty == attr::CONTAINED.ty { &mut ix.contained } else { &mut ix.parent };
+                map.extend(rel_pairs(m, rel));
             }
-            ix.contained.extend(rel_pairs(m, "IFCRELCONTAINEDINSPATIALSTRUCTURE", 4, 5));
         }
         if need.types {
-            ix.types.extend(rel_pairs(m, "IFCRELDEFINESBYTYPE", 4, 5));
+            ix.types.extend(rel_pairs(m, attr::DEFINES_BY_TYPE));
         }
         if need.material {
-            ix.material.extend(rel_pairs(m, "IFCRELASSOCIATESMATERIAL", 4, 5));
+            ix.material.extend(rel_pairs(m, attr::ASSOCIATES_MATERIAL));
         }
         ix
     }
 
     fn name_of(&self, id: u64) -> Option<String> {
-        self.m.args(id).ok()?.get(2)?.as_str().map(|s| s.into_owned())
+        self.m.args(id).ok()?.get(attr::NAME)?.as_str().map(|s| s.into_owned())
     }
 
     /// Nearest spatial container and the storey above it.
     fn spatial(&self, id: u64) -> (Option<u64>, Option<u64>) {
         let mut cur = id;
         let mut container = None;
-        for _ in 0..64 {
+        for _ in 0..MAX_SPATIAL_DEPTH {
             let next = self.contained.get(&cur).or_else(|| self.parent.get(&cur)).copied();
             let Some(n) = next else { break };
             if container.is_none() && self.contained.contains_key(&cur) {
@@ -461,18 +466,18 @@ impl<'m> Index<'m> {
         let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
         fields.push(("id", Val::Num(id as f64)));
         fields.push(("type", Val::Str(e.type_name().to_string())));
-        fields.push(("guid", st(0)));
-        fields.push(("name", st(2)));
-        fields.push(("description", st(3)));
-        fields.push(("object_type", st(4)));
+        fields.push(("guid", st(attr::GLOBAL_ID)));
+        fields.push(("name", st(attr::NAME)));
+        fields.push(("description", st(attr::DESCRIPTION)));
+        fields.push(("object_type", st(attr::OBJECT_TYPE)));
         // Tag (IfcElement attribute 7, after ObjectPlacement/Representation);
         // spatial elements have LongName there instead, IfcProxy has Tag at 8
-        let is_product = a.len() >= 8 && matches!(a.get(5), Some(Value::Ref(_)) | Some(Value::Null));
+        let is_product = a.len() > attr::TAG && matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null));
         let tag = match e.type_name() {
             _ if !is_product => Val::Null,
             t if is_spatial(t) => Val::Null,
-            "IFCPROXY" => st(8),
-            _ => st(7),
+            "IFCPROXY" => st(attr::PROXY_TAG),
+            _ => st(attr::TAG),
         };
         fields.push(("tag", tag));
         if self.need.spatial {
@@ -549,7 +554,7 @@ pub fn object_types(m: &Model) -> Vec<String> {
         .into_iter()
         .filter(|(t, _)| !t.starts_with("IFCREL") && !NOT_OBJECTS.contains(t) && !t.starts_with("IFCPRE") && !t.ends_with("PROPERTIES"))
         .filter(|(t, _)| {
-            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.first().and_then(|v| v.as_str()).map(|s| s.len() == 22)).unwrap_or(false)
+            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.get(attr::GLOBAL_ID).and_then(|v| v.as_str()).map(|s| s.len() == attr::GLOBAL_ID_LEN)).unwrap_or(false)
         })
         .map(|(t, _)| t.to_string())
         .collect()

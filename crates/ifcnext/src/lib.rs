@@ -13,6 +13,7 @@
 
 #![warn(missing_docs)]
 
+mod attr;
 pub mod common;
 pub mod export;
 pub mod geom;

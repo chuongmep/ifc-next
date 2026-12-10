@@ -15,7 +15,7 @@
 //! * Later sets override earlier ones property by property (occurrence over
 //!   type), keeping the order in which sets and properties first appear.
 
-use crate::{Model, Value};
+use crate::{attr, Model, Value};
 
 /// The value of one property.
 pub(crate) enum PropValue<'a> {
@@ -55,24 +55,24 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
     let e = m.get(id)?;
     let a = e.args().ok()?;
     let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(4),
-        "IFCELEMENTQUANTITY" => a.get(5),
+        "IFCPROPERTYSET" => a.get(attr::PSET_PROPS),
+        "IFCELEMENTQUANTITY" => a.get(attr::QTO_QUANTITIES),
         _ => None,
     }?;
-    let name = a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+    let name = a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
     let mut props = Vec::new();
     for p in list.as_refs() {
         let Some(pe) = m.get(p) else { continue };
         let Ok(mut pa) = pe.args() else { continue };
-        let pname = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+        let pname = pa.get(attr::PROP_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
         let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => take(&mut pa, 2).map(|v| match v.as_list() {
+            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => take(&mut pa, attr::PROP_VALUE).map(|v| match v.as_list() {
                 Some([one]) => PropValue::One(known(one.clone())),
                 _ => PropValue::One(v),
             }),
-            "IFCPROPERTYLISTVALUE" => take(&mut pa, 2).map(PropValue::One),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded { upper: take(&mut pa, 2), lower: take(&mut pa, 3) }),
-            t if t.starts_with("IFCQUANTITY") => take(&mut pa, 3).map(PropValue::One),
+            "IFCPROPERTYLISTVALUE" => take(&mut pa, attr::PROP_VALUE).map(PropValue::One),
+            "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded { upper: take(&mut pa, attr::BOUNDED_UPPER), lower: take(&mut pa, attr::BOUNDED_LOWER) }),
+            t if t.starts_with("IFCQUANTITY") => take(&mut pa, attr::QUANTITY_VALUE).map(PropValue::One),
             _ => None,
         };
         if let Some(v) = val {
