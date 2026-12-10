@@ -9,6 +9,7 @@
 //! `elevation`, `sill`, z of `beam` / `box`) are relative to the storey's
 //! elevation; areas are written in m² and volumes in m³.
 
+use crate::args::{num, point, positive};
 use crate::{Error, Result};
 use serde_json::{json, Map, Value as Json};
 
@@ -25,34 +26,6 @@ fn err<T>(m: impl Into<String>) -> Result<T> {
     Err(Error(m.into()))
 }
 
-fn num(v: &Json, k: &str) -> Result<Option<f64>> {
-    match v.get(k) {
-        None | Some(Json::Null) => Ok(None),
-        Some(x) => match x.as_f64() {
-            Some(f) if f.is_finite() => Ok(Some(f)),
-            _ => err(format!("{k:?} must be a number")),
-        },
-    }
-}
-fn need(v: &Json, k: &str, op: &str) -> Result<f64> {
-    num(v, k)?.ok_or_else(|| Error(format!("{op} needs {k:?}")))
-}
-fn positive(v: &Json, k: &str, op: &str) -> Result<f64> {
-    let x = need(v, k, op)?;
-    if x > 0.0 {
-        Ok(x)
-    } else {
-        err(format!("{op}: {k:?} must be positive"))
-    }
-}
-fn point<const N: usize>(v: &Json, what: &str) -> Result<[f64; N]> {
-    let a = v.as_array().filter(|a| a.len() == N).ok_or_else(|| Error(format!("{what} must be an array of {N} numbers")))?;
-    let mut o = [0.0; N];
-    for (i, x) in a.iter().enumerate() {
-        o[i] = x.as_f64().filter(|f| f.is_finite()).ok_or_else(|| Error(format!("{what} must contain numbers")))?;
-    }
-    Ok(o)
-}
 fn get_point<const N: usize>(v: &Json, k: &str, op: &str) -> Result<[f64; N]> {
     point(v.get(k).ok_or_else(|| Error(format!("{op} needs {k:?}")))?, &format!("{op}.{k}"))
 }

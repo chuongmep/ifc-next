@@ -16,6 +16,7 @@
 //! | `wall`, `slab`, `space`, `column`, `beam`, `box` | see [`crate::shapes`] | as `element` |
 //! | `finish` | | summary |
 
+use crate::args::{self, num, string};
 use crate::*;
 use serde_json::{json, Map, Value as Json};
 
@@ -28,38 +29,21 @@ fn err<T>(m: impl Into<String>) -> Result<T> {
     Err(Error(m.into()))
 }
 
-fn s<'a>(v: &'a Json, k: &str) -> Option<&'a str> {
-    v.get(k).and_then(Json::as_str)
-}
-fn owned(v: &Json, k: &str) -> Option<String> {
-    s(v, k).map(str::to_string)
-}
-fn f(v: &Json, k: &str) -> Result<Option<f64>> {
-    match v.get(k) {
-        None | Some(Json::Null) => Ok(None),
-        Some(x) => x.as_f64().map(Some).ok_or_else(|| Error(format!("{k:?} must be a number"))),
-    }
-}
 fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
-    let a = v.as_array().filter(|a| a.len() == 3).ok_or_else(|| Error(format!("{what} must be [x,y,z]")))?;
-    let mut o = [0.0; 3];
-    for (i, x) in a.iter().enumerate() {
-        o[i] = x.as_f64().ok_or_else(|| Error(format!("{what} must contain numbers")))?;
-    }
-    Ok(o)
+    args::numbers(v, || format!("{what} must be [x,y,z]"), || format!("{what} must contain numbers"))
 }
 
 /// Writer options from `writer.new` / sidecar JSON.
 pub fn options(v: &Json) -> Result<Options> {
     let mut o = Options::default();
-    if let Some(x) = s(v, "schema") {
+    if let Some(x) = args::str(v, "schema") {
         o.schema = Schema::parse(x).ok_or_else(|| Error(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
     }
-    if let Some(x) = s(v, "units").or_else(|| s(v, "length_unit")) {
+    if let Some(x) = args::str(v, "units").or_else(|| args::str(v, "length_unit")) {
         o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;
     }
     let set = |dst: &mut String, k: &str| {
-        if let Some(x) = s(v, k) {
+        if let Some(x) = args::str(v, k) {
             *dst = x.to_string();
         }
     };
@@ -74,8 +58,8 @@ pub fn options(v: &Json) -> Result<Options> {
     if let Some(t) = v.get("timestamp").and_then(Json::as_i64) {
         o.timestamp = Some(t);
     }
-    o.seed = owned(v, "seed");
-    o.project_key = owned(v, "project_key");
+    o.seed = string(v, "seed");
+    o.project_key = string(v, "project_key");
     Ok(o)
 }
 
@@ -112,11 +96,7 @@ pub fn placement(v: &Json) -> Result<Placement> {
         _ => return err("placement must be an object or a 16-number matrix"),
     };
     if let Some(m) = m {
-        let a = m.as_array().filter(|a| a.len() == 16).ok_or_else(|| Error("matrix must have 16 numbers (column-major)".into()))?;
-        let mut mm = [0.0; 16];
-        for (i, x) in a.iter().enumerate() {
-            mm[i] = x.as_f64().ok_or_else(|| Error("matrix must contain numbers".into()))?;
-        }
+        let mm: [f64; 16] = args::numbers(m, || "matrix must have 16 numbers (column-major)".into(), || "matrix must contain numbers".into())?;
         return Placement::from_matrix(&mm).ok_or_else(|| Error("placement matrix must be rigid (no scale, shear or mirror): bake it into the mesh".into()));
     }
     let mut p = Placement::default();
@@ -211,21 +191,15 @@ fn quantities(v: &Json) -> Result<Vec<(String, QuantityKind, f64)>> {
 /// Extrusion: `{"profile":{"type":"rectangle","x":4,"y":0.2}, "depth":3, "position"?, "direction"?, "color"?}`.
 /// Profiles: `rectangle` (x, y; centred), `circle` (radius), `polygon` (points, holes?).
 pub fn extrusion(v: &Json) -> Result<Extrusion> {
-    let p = v.get("profile").ok_or_else(|| Error("extrusion needs a profile".into()))?;
+    let p = args::req(v, "profile", "extrusion needs a profile")?;
     let pts = |x: &Json| -> Result<Vec<[f64; 2]>> {
-        x.as_array()
-            .ok_or_else(|| Error("polygon points must be [[x,y],...]".into()))?
-            .iter()
-            // every coordinate must be a number: `[1,"x",2]` is refused, not read as `[1,2]`
-            .map(|q| match q.as_array().map(|a| a.iter().map(Json::as_f64).collect::<Option<Vec<_>>>()) {
-                Some(Some(a)) if a.len() == 2 => Ok([a[0], a[1]]),
-                _ => err("polygon points must be [[x,y],...]"),
-            })
-            .collect()
+        let bad = || "polygon points must be [[x,y],...]".to_string();
+        // every coordinate must be a number: `[1,"x",2]` is refused, not read as `[1,2]`
+        x.as_array().ok_or_else(|| Error(bad()))?.iter().map(|q| args::numbers::<2>(q, bad, bad)).collect()
     };
-    let profile = match s(p, "type").unwrap_or("").to_ascii_lowercase().as_str() {
-        "rectangle" | "rect" => Profile::Rectangle { x: f(p, "x")?.unwrap_or(0.0), y: f(p, "y")?.unwrap_or(0.0) },
-        "circle" => Profile::Circle { radius: f(p, "radius")?.unwrap_or(0.0) },
+    let profile = match args::str(p, "type").unwrap_or("").to_ascii_lowercase().as_str() {
+        "rectangle" | "rect" => Profile::Rectangle { x: num(p, "x")?.unwrap_or(0.0), y: num(p, "y")?.unwrap_or(0.0) },
+        "circle" => Profile::Circle { radius: num(p, "radius")?.unwrap_or(0.0) },
         "polygon" | "polyline" => Profile::Polygon {
             outer: pts(p.get("points").unwrap_or(&Json::Null))?,
             holes: p.get("holes").and_then(Json::as_array).map(|h| h.iter().map(pts).collect::<Result<Vec<_>>>()).transpose()?.unwrap_or_default(),
@@ -236,7 +210,7 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
         profile,
         position: placement(v.get("position").unwrap_or(&Json::Null))?,
         direction: v.get("direction").map(|d| vec3(d, "direction")).transpose()?.unwrap_or([0.0, 0.0, 1.0]),
-        depth: f(v, "depth")?.ok_or_else(|| Error("extrusion needs a depth".into()))?,
+        depth: num(v, "depth")?.ok_or_else(|| Error("extrusion needs a depth".into()))?,
         color: color(v.get("color").unwrap_or(&Json::Null))?,
     })
 }
@@ -259,7 +233,7 @@ pub fn mesh_arrays(v: &Json, bin: &[u8]) -> Result<(Vec<f64>, Vec<u32>, usize)> 
     }
     let nv = v.get("vertices").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs \"vertices\" and \"triangles\" counts (binary) or \"positions\"/\"indices\" arrays".into()))? as usize;
     let nt = v.get("triangles").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs a \"triangles\" count".into()))? as usize;
-    let fsize = match s(v, "float").unwrap_or("f64") {
+    let fsize = match args::str(v, "float").unwrap_or("f64") {
         "f64" | "double" => 8,
         "f32" | "float" => 4,
         x => return err(format!("float must be f32 or f64, not {x:?}")),
@@ -468,7 +442,7 @@ impl<W: Write> Session<W> {
         let w = self.writer()?;
         let mut seen = HashSet::new();
         for r in reqs {
-            if let Some(g) = w.check_guid(s(r, "guid"), s(r, "key"))? {
+            if let Some(g) = w.check_guid(args::str(r, "guid"), args::str(r, "key"))? {
                 if !seen.insert(g.clone()) {
                     return err(format!("duplicate GlobalId {g:?}: the request gives it twice; GlobalIds must be unique"));
                 }
@@ -485,19 +459,19 @@ impl<W: Write> Session<W> {
                 let material = self.lookup(req.get("material"), &self.materials, "material")?;
                 // everything that can be refused is parsed before the geometry is written
                 let (placement_, color_) = (placement(req.get("placement").unwrap_or(&Json::Null))?, color(req.get("color").unwrap_or(&Json::Null))?);
-                let (height, width) = (f(req, "overall_height")?, f(req, "overall_width")?);
+                let (height, width) = (num(req, "overall_height")?, num(req, "overall_width")?);
                 let (psets_, quantities_) = (psets(req.get("psets"))?, quantity_sets(req.get("quantities"))?);
                 let items = self.items(req, bin)?;
                 let d = ElementDef {
-                    class: owned(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
-                    name: owned(req, "name"),
-                    description: owned(req, "description"),
-                    object_type: owned(req, "object_type"),
-                    tag: owned(req, "tag"),
-                    predefined_type: owned(req, "predefined_type"),
-                    long_name: owned(req, "long_name"),
-                    guid: owned(req, "guid"),
-                    key: owned(req, "key"),
+                    class: string(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
+                    name: string(req, "name"),
+                    description: string(req, "description"),
+                    object_type: string(req, "object_type"),
+                    tag: string(req, "tag"),
+                    predefined_type: string(req, "predefined_type"),
+                    long_name: string(req, "long_name"),
+                    guid: string(req, "guid"),
+                    key: string(req, "key"),
                     storey,
                     placement: placement_,
                     items,
@@ -529,7 +503,7 @@ impl<W: Write> Session<W> {
         self.check_guids(req, false)?;
         let placement = placement(req.get("placement").unwrap_or(&Json::Null))?;
         let items = self.items(req, &[])?;
-        let d = OpeningDef { name: owned(req, "name"), guid: owned(req, "guid"), key: owned(req, "key"), placement, items };
+        let d = OpeningDef { name: string(req, "name"), guid: string(req, "guid"), key: string(req, "key"), placement, items };
         let id = self.writer()?.add_opening(host, &d)?;
         let fill = match req.get("fill") {
             None | Some(Json::Null) => Json::Null,
@@ -571,16 +545,16 @@ impl<W: Write> Session<W> {
     fn run(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
             "storey" => {
-                let name = owned(req, "name").unwrap_or_else(|| format!("Level {}", self.storeys.len() + 1));
+                let name = string(req, "name").unwrap_or_else(|| format!("Level {}", self.storeys.len() + 1));
                 if let Some(&id) = self.storeys.get(&name) {
                     return Ok(json!({"id": id, "existing": true}));
                 }
                 let d = StoreyDef {
                     name: name.clone(),
-                    elevation: f(req, "elevation")?.unwrap_or(0.0),
-                    long_name: owned(req, "long_name"),
-                    guid: owned(req, "guid"),
-                    key: owned(req, "key"),
+                    elevation: num(req, "elevation")?.unwrap_or(0.0),
+                    long_name: string(req, "long_name"),
+                    guid: string(req, "guid"),
+                    key: string(req, "key"),
                     psets: psets(req.get("psets"))?,
                 };
                 let id = self.writer()?.add_storey(&d)?;
@@ -592,27 +566,27 @@ impl<W: Write> Session<W> {
                 Ok(json!({"id": id}))
             }
             "material" => {
-                let name = owned(req, "name").ok_or_else(|| Error("material needs a name".into()))?;
+                let name = args::req_str(req, "name", "material needs a name")?.to_string();
                 if let Some(&id) = self.materials.get(&name) {
                     return Ok(json!({"id": id, "existing": true}));
                 }
                 let c = color(req.get("color").unwrap_or(&Json::Null))?;
-                let id = self.writer()?.add_material(&name, c, s(req, "category"))?;
+                let id = self.writer()?.add_material(&name, c, args::str(req, "category"))?;
                 self.materials.insert(name, id);
                 Ok(json!({"id": id}))
             }
             "type" => {
-                let class = owned(req, "class").ok_or_else(|| Error("type needs a class".into()))?;
+                let class = args::req_str(req, "class", "type needs a class")?.to_string();
                 let material = self.lookup(req.get("material"), &self.materials, "material")?;
                 let d = TypeDef {
                     class,
-                    name: owned(req, "name"),
-                    description: owned(req, "description"),
-                    element_type: owned(req, "element_type"),
-                    predefined_type: owned(req, "predefined_type"),
-                    tag: owned(req, "tag"),
-                    guid: owned(req, "guid"),
-                    key: owned(req, "key"),
+                    name: string(req, "name"),
+                    description: string(req, "description"),
+                    element_type: string(req, "element_type"),
+                    predefined_type: string(req, "predefined_type"),
+                    tag: string(req, "tag"),
+                    guid: string(req, "guid"),
+                    key: string(req, "key"),
                     material,
                     psets: psets(req.get("psets"))?,
                 };
@@ -653,7 +627,7 @@ impl<W: Write> Session<W> {
             }
             "pset" => {
                 let t = self.target(req.get("element"))?;
-                let name = owned(req, "name").ok_or_else(|| Error("pset needs a name".into()))?;
+                let name = args::req_str(req, "name", "pset needs a name")?.to_string();
                 let id = if let Some(q) = req.get("quantities") {
                     let q = QuantitySet { name, quantities: quantities(q)? };
                     self.writer()?.add_quantities(t, &q)?

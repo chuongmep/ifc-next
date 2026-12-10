@@ -23,6 +23,8 @@
 
 #![warn(missing_docs)]
 
+#[cfg(feature = "json")]
+pub mod args;
 pub mod atomic;
 pub mod guid;
 #[cfg(feature = "json")]
