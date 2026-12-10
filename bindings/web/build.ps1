@@ -2,7 +2,8 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
-    rustup target add wasm32-unknown-unknown *> $null
+    # through cmd: Windows PowerShell 5.1 turns redirected native stderr into errors under Stop
+    cmd /c "rustup target add wasm32-unknown-unknown >nul 2>&1"
     cargo build -p ifcnext-wasm --target wasm32-unknown-unknown --release
     if ($LASTEXITCODE) { throw "cargo build failed" }
     Copy-Item target\wasm32-unknown-unknown\release\ifcnext_wasm.wasm bindings\web\ifcnext.wasm
