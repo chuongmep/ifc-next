@@ -297,6 +297,19 @@ fn circle(r: f64, segs: usize) -> Vec<P2> {
     c
 }
 
+/// Angle difference wrapped into `[-π, π)` (no loops: safe for any input).
+fn wrap_pi(d: f64) -> f64 {
+    (d + PI).rem_euclid(TAU) - PI
+}
+
+/// `StartParam` / `EndParam` of a directrix sweep: a curve parameter (IFC4
+/// IfcParameterValue, or an IFC4.3 IfcCurveMeasureSelect). Lengths along the
+/// curve (IfcLengthMeasure) are not supported and are ignored.
+fn sweep_param(a: &[Value], i: usize) -> Option<f64> {
+    a.get(i).filter(|v| v.type_name() != Some("IFCLENGTHMEASURE"))?;
+    a.fo(i)
+}
+
 fn coord_list(v: &[Value]) -> Vec<V3> {
     v.iter()
         .map(|p| {
@@ -369,11 +382,7 @@ impl Kernel<'_> {
                 revolve(&profiles, end.as_deref(), o, dir, angle, segs).transformed(&self.placement(a.at(1))?)
             }
             "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => {
-                let mut path = self.curve(a.r(0)?)?;
-                // full conics come back without the closing point
-                if matches!(self.model.type_of(a.r(0)?), Some("IFCCIRCLE" | "IFCELLIPSE")) && !path.is_empty() {
-                    path.push(path[0]);
-                }
+                let mut path = self.directrix(a.r(0)?, sweep_param(&a, 3), sweep_param(&a, 4))?;
                 if ty == "IFCSWEPTDISKSOLIDPOLYGONAL" {
                     if let Some(fr) = a.fo(5).filter(|f| *f > 0.0) {
                         path = fillet_path(&path, fr, segs);
@@ -388,7 +397,7 @@ impl Kernel<'_> {
             }
             "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCSURFACECURVESWEPTAREASOLID" | "IFCDIRECTRIXCURVESWEPTAREASOLID" => {
                 let profiles = self.profile(a.r(0)?)?;
-                let path = self.curve(a.r(2)?)?;
+                let path = self.directrix(a.r(2)?, sweep_param(&a, 3), sweep_param(&a, 4))?;
                 let reference = match ty {
                     "IFCFIXEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
                     "IFCSURFACECURVESWEPTAREASOLID" => a.ro(5).and_then(|s| {
@@ -719,6 +728,12 @@ impl Kernel<'_> {
         let s = (0..hi.0.len()).min_by(|&i, &j| wrap(hi.1[i]).abs().total_cmp(&wrap(hi.1[j]).abs())).unwrap_or(0);
         hi.0.rotate_left(s);
         hi.1.rotate_left(s);
+        // rotating moves the -2π jump of the old start into the sequence:
+        // unwrap again so the angles keep increasing
+        for k in 1..hi.1.len() {
+            let pv = hi.1[k - 1];
+            hi.1[k] = pv + wrap_pi(hi.1[k] - pv);
+        }
         let base_hi = a0 + wrap(hi.1[0]);
         let shift = base_hi - hi.1[0];
         hi.1.iter_mut().for_each(|t| *t += shift);

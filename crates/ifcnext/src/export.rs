@@ -1,7 +1,7 @@
 //! Writers for OBJ (+MTL), binary STL and glTF binary (GLB).
 
 use crate::geom::{default_color, Rgba, Shape};
-use crate::math::{Tf, V3};
+use crate::math::{v3, Tf, V3};
 use crate::meta::json_str;
 use std::io::{self, Seek, SeekFrom, Write};
 
@@ -43,7 +43,9 @@ pub fn center(shapes: &[Shape], scale: f64) -> V3 {
         let t = Tf::scale(scale).mul(&s.placement);
         for p in &s.parts {
             if let Some((a, b)) = p.mesh.bbox() {
-                for c in [a, b] {
+                // all eight corners: a rotated placement moves the extremes
+                for k in 0..8 {
+                    let c = v3(if k & 1 == 0 { a.x } else { b.x }, if k & 2 == 0 { a.y } else { b.y }, if k & 4 == 0 { a.z } else { b.z });
                     let w = t.point(c);
                     if first {
                         lo = w;
