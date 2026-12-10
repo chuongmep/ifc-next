@@ -89,15 +89,33 @@ impl PartialEq<str> for ErrorCode {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OpError {
     pub code: ErrorCode,
     pub message: String,
+    /// The OS error number, when the error came from an [`std::io::Error`]
+    /// (see [`OpError::io`]); front ends classify on it instead of the text.
+    pub os_error: Option<i32>,
 }
 
 impl OpError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> OpError {
-        OpError { code, message: message.into() }
+        OpError { code, message: message.into(), os_error: None }
+    }
+    /// An `io` error from `e`, keeping its OS error number. `message` is the
+    /// whole message (it usually ends with `e` itself).
+    pub fn io(message: impl Into<String>, e: &std::io::Error) -> OpError {
+        OpError { code: ErrorCode::Io, message: message.into(), os_error: e.raw_os_error() }
+    }
+    /// The OS error numbers of an `io` error: the one kept from the
+    /// `io::Error`, else every `(os error N)` in a message that only came as
+    /// text (the errors of `ifcnext`, `ifcnext-write` and `ifcnext-edit` are text).
+    pub fn os_errors(&self) -> Vec<i32> {
+        match self.os_error {
+            Some(n) => vec![n],
+            None if self.code == ErrorCode::Io => os_errors_in(&self.message),
+            None => vec![],
+        }
     }
     pub fn to_json(&self) -> Json {
         serde_json::json!({"error": {"code": self.code.as_str(), "message": self.message}})
@@ -118,6 +136,15 @@ impl From<ifcnext::Error> for OpError {
     }
 }
 
+/// Every `N` of `(os error N)` in `msg` (as `std::io::Error` prints it).
+fn os_errors_in(msg: &str) -> Vec<i32> {
+    msg.match_indices("(os error ").filter_map(|(i, m)| {
+        let (n, _) = msg[i + m.len()..].split_once(')')?;
+        n.parse().ok()
+    })
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +154,15 @@ mod tests {
         assert_eq!(ErrorCode::BadRequest, "bad_request");
         assert_eq!(OpError::new(ErrorCode::UnsupportedMediaType, "x").to_json()["error"]["code"], "unsupported_media_type");
         assert_eq!(ErrorCode::BadHandle.to_string(), "bad_handle");
+    }
+
+    #[test]
+    fn os_errors_from_io_errors_and_text() {
+        let e = std::io::Error::from_raw_os_error(32);
+        assert_eq!(OpError::io(format!("cannot write x: {e}"), &e).os_errors(), [32]);
+        assert_eq!(OpError::new(ErrorCode::Io, "io: Access is denied. (os error 5)").os_errors(), [5]);
+        assert_eq!(OpError::new(ErrorCode::Io, "disk full").os_errors(), [0; 0]);
+        assert_eq!(OpError::new(ErrorCode::BadRequest, "(os error 5)").os_errors(), [0; 0]);
+        assert_eq!(os_errors_in("a (os error x) b (os error 13) c (os error 32)"), [13, 32]);
     }
 }

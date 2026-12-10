@@ -16,6 +16,8 @@ pub struct EditorObj {
     editor: Mutex<Editor>,
 }
 
+/// The code of an editor error. `ifcnext_edit::Error` is text only (no
+/// `io::ErrorKind`), so the code is read from its message.
 pub fn op_err(e: ifcnext_edit::Error) -> OpError {
     let code = if e.0.starts_with("io:") || e.0.starts_with("cannot ") {
         ErrorCode::Io

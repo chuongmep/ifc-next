@@ -305,23 +305,40 @@ struct Fail {
     code: FailCode,
     exit: u8,
     message: String,
+    /// The kind of the `io::Error` this failure came from, if any.
+    io_kind: Option<std::io::ErrorKind>,
 }
 
 impl Fail {
+    fn new(code: FailCode, exit: u8, message: impl Into<String>) -> Fail {
+        Fail { code, exit, message: message.into(), io_kind: None }
+    }
     fn input(m: impl Into<String>) -> Fail {
-        Fail { code: FailCode::BadInput, exit: 2, message: m.into() }
+        Fail::new(FailCode::BadInput, 2, m)
+    }
+    fn internal(m: impl Into<String>) -> Fail {
+        Fail::new(FailCode::Internal, 3, m)
+    }
+    /// An `io` failure from `e` (`message` usually ends with `e`).
+    fn io(message: impl Into<String>, e: &std::io::Error) -> Fail {
+        Fail { io_kind: Some(e.kind()), ..Fail::new(FailCode::Io, 2, message) }
+    }
+    /// The output was closed (e.g. `| head`): not an error. Failures that
+    /// only came as text (`ifcnext::Error`) are recognised by their message.
+    fn is_broken_pipe(&self) -> bool {
+        self.io_kind == Some(std::io::ErrorKind::BrokenPipe) || (self.code == FailCode::Io && self.message.contains("pipe"))
     }
 }
 
 impl From<ifcnext::Error> for Fail {
     fn from(e: ifcnext::Error) -> Self {
         let code = if e.0.contains("os error") || e.0.contains("cannot find") { FailCode::Io } else { FailCode::Ifc };
-        Fail { code, exit: 2, message: e.0 }
+        Fail::new(code, 2, e.0)
     }
 }
 impl From<std::io::Error> for Fail {
     fn from(e: std::io::Error) -> Self {
-        Fail { code: FailCode::Io, exit: 2, message: e.to_string() }
+        Fail::io(e.to_string(), &e)
     }
 }
 
@@ -436,7 +453,7 @@ fn op_fail(e: ifcnext_ops::OpError) -> Fail {
         ErrorCode::Ifc => FailCode::Ifc,
         _ => FailCode::BadInput,
     };
-    Fail { code, exit: 2, message: e.message }
+    Fail::new(code, 2, e.message)
 }
 
 fn info(cx: &Ctx, file: &Path, top: usize) -> R {
@@ -862,7 +879,7 @@ fn convert(
             }
         }
         drop(tx);
-        writer.join().unwrap_or_else(|_| Err(Fail { code: FailCode::Internal, exit: 3, message: "writer thread panicked".into() }))
+        writer.join().unwrap_or_else(|_| Err(Fail::internal("writer thread panicked")))
     });
     written?;
     match w {
@@ -1112,11 +1129,11 @@ fn main() -> ExitCode {
     }));
     let r = r.unwrap_or_else(|p| {
         let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-        Err(Fail { code: FailCode::Internal, exit: 3, message: msg })
+        Err(Fail::internal(msg))
     });
     match r {
         Ok(c) => c,
-        Err(f) if f.code == FailCode::Io && f.message.contains("pipe") => ExitCode::SUCCESS,
+        Err(f) if f.is_broken_pipe() => ExitCode::SUCCESS,
         Err(f) => {
             if cx.fmt == Format::Text {
                 eprintln!("error: {}", f.message);

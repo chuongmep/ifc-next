@@ -338,7 +338,7 @@ fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
 
 fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>, OpError> {
     let mut body = Vec::new();
-    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::io(e.to_string(), &e))?;
     if body.len() > limit {
         return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {limit} bytes")));
     }

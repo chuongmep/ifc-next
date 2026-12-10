@@ -24,12 +24,12 @@ use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::ops::model::ModelObj;
-use ifcnext_ops::Object;
+use ifcnext_ops::{ErrorCode, Object, OpError};
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
-pub fn open(bytes: Vec<u8>) -> Result<Model, String> {
-    Model::from_bytes(bytes).map_err(|e| e.to_string())
+pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
+    Ok(Model::from_bytes(bytes)?)
 }
 
 fn strings(opts: &Json, key: &str) -> Option<Vec<String>> {
@@ -175,12 +175,12 @@ impl Doc {
         properties(m, psets, id)
     }
     /// The one-reply operations of the C ABI and HTTP API: `info`, `count`, `group`, `get`.
-    pub fn call(&self, req: &Json) -> Result<String, String> {
-        let op = req.get("op").and_then(Json::as_str).ok_or("missing \"op\"")?;
+    pub fn call(&self, req: &Json) -> Result<String, OpError> {
+        let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
         if !matches!(op, "info" | "count" | "group" | "get") {
-            return Err(format!("operation {op:?} is not available in the browser (use info, count, group or get)"));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group or get)")));
         }
-        let out = self.obj.call(op, req, &[]).map_err(|e| e.to_json().to_string())?;
+        let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
 }
@@ -190,7 +190,6 @@ mod exports {
     //! The module's exports. Every call that fails returns 0 and leaves a
     //! `{"error":{"code","message"}}` JSON in the result buffer.
     use super::*;
-    use ifcnext_ops::{ErrorCode, OpError};
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
@@ -203,8 +202,8 @@ mod exports {
     fn set_result(b: Vec<u8>) {
         RESULT.with(|r| *r.borrow_mut() = b);
     }
-    fn fail(code: ErrorCode, msg: &str) -> u32 {
-        set_result(OpError::new(code, msg).to_json().to_string().into_bytes());
+    fn fail(e: OpError) -> u32 {
+        set_result(e.to_json().to_string().into_bytes());
         0
     }
     /// Take back a buffer the host filled after `ifc_alloc`.
@@ -214,19 +213,15 @@ mod exports {
         }
         Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)).into_vec()
     }
-    fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, String>) -> u32 {
+    fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, OpError>) -> u32 {
         let r = DOCS.with(|d| d.borrow_mut().get_mut(&h).map(f));
         match r {
-            None => fail(ErrorCode::BadHandle, "no open model with this handle"),
+            None => fail(OpError::new(ErrorCode::BadHandle, "no open model with this handle")),
             Some(Ok(b)) => {
                 set_result(b);
                 1
             }
-            Some(Err(e)) if e.starts_with("{\"error\"") => {
-                set_result(e.into_bytes());
-                0
-            }
-            Some(Err(e)) => fail(ErrorCode::BadRequest, &e),
+            Some(Err(e)) => fail(e),
         }
     }
 
@@ -265,7 +260,7 @@ mod exports {
                 set_result(Vec::new());
                 h
             }
-            Err(e) => fail(ErrorCode::Ifc, &e),
+            Err(e) => fail(e),
         }
     }
     #[no_mangle]
@@ -290,7 +285,7 @@ mod exports {
         let req = take(ptr, len);
         let req: Json = match serde_json::from_slice(&req) {
             Ok(v) => v,
-            Err(e) => return fail(ErrorCode::BadRequest, &format!("request is not JSON: {e}")),
+            Err(e) => return fail(OpError::new(ErrorCode::BadRequest, format!("request is not JSON: {e}"))),
         };
         with_doc(h, |d| d.call(&req).map(String::into_bytes))
     }

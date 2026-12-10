@@ -110,8 +110,8 @@ impl Workspace {
         if !real.starts_with(&self.root) {
             return Err(outside());
         }
-        fs::create_dir_all(parent).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
-        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+        fs::create_dir_all(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
+        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
         if !real_parent.starts_with(&self.root) {
             return Err(outside());
         }
@@ -188,7 +188,7 @@ impl Workspace {
     /// The open model for a client path, from the cache when the file is unchanged.
     pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
         let path = self.resolve(rel)?;
-        let md = fs::metadata(&path).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
         let stamp = (md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = cache.get_mut(&path) {
@@ -277,7 +277,7 @@ impl Workspace {
         let dest = self.make_parent(rel, &dest)?.join(dest.file_name().unwrap_or_default());
         let tmp = ifcnext_write::atomic::temp_path(&dest);
         let res = (|| -> OpResult<u64> {
-            let mut f = fs::File::create(&tmp).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+            let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
             let mut buf = vec![0u8; 1 << 20];
             let mut n: u64 = 0;
             let mut tail: Vec<u8> = Vec::new();
@@ -290,7 +290,7 @@ impl Workspace {
                 if max_bytes > 0 && n > max_bytes {
                     return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max_bytes} bytes")));
                 }
-                f.write_all(&buf[..k]).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+                f.write_all(&buf[..k]).map_err(|e| OpError::io(e.to_string(), &e))?;
                 tail.extend_from_slice(&buf[..k]);
                 if tail.len() > 256 {
                     tail.drain(..tail.len() - 256);
@@ -313,7 +313,7 @@ impl Workspace {
         };
         // a cached (memory-mapped) copy must let go of the file it replaces
         self.forget(&dest);
-        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::new(ErrorCode::Io, e.to_string())))?;
+        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::io(e.to_string(), &e)))?;
         Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
     }
 }
@@ -344,13 +344,20 @@ fn check_rel(rel: &str) -> OpResult<PathBuf> {
     Ok(p.to_path_buf())
 }
 
+/// OS errors of a write refused because another request still has the file
+/// open (Windows does not replace it): `ERROR_ACCESS_DENIED`,
+/// `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`.
+const IN_USE_OS_ERRORS: [i32; 3] = [5, 32, 33];
+/// `EACCES` on Unix: the folder belongs to another user.
+const NO_PERMISSION_OS_ERROR: i32 = 13;
+
 /// A write that failed because Windows does not replace a file that another
 /// request still has open (a model being streamed): a retryable conflict.
 pub fn in_use(e: OpError) -> OpError {
-    let busy = e.code == ErrorCode::Io && ["os error 5)", "os error 32)", "os error 33)"].iter().any(|m| e.message.contains(m));
-    if busy {
+    let os = e.os_errors();
+    if os.iter().any(|n| IN_USE_OS_ERRORS.contains(n)) {
         OpError::new(ErrorCode::Conflict, format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
-    } else if e.code == ErrorCode::Io && e.message.contains("os error 13)") {
+    } else if os.contains(&NO_PERMISSION_OS_ERROR) {
         // EACCES on Unix: the folder belongs to another user (typical with a Docker bind mount)
         OpError::new(
             ErrorCode::Forbidden,
