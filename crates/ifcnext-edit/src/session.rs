@@ -1,6 +1,7 @@
 //! New elements: `ifcnext-write` operations appending to the file, and the
 //! merge of their relationships into the file's own.
 
+use crate::attr::{ASSIGNED_UNITS, CONTEXT_IDENTIFIER, CONTEXT_TYPE, CONVERSION_NAME, NAME, PRODUCT_PLACEMENT, PROJECT_UNITS, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_NAME, SI_PREFIX, UNIT_TYPE};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::json::{NameKind, Session};
@@ -71,18 +72,18 @@ impl Editor {
         // body context: a 'Body' sub-context, else the 3D 'Model' context
         let mut body = None;
         for c in self.ids_of("IFCGEOMETRICREPRESENTATIONSUBCONTEXT") {
-            if self.str_arg(c, 0).is_some_and(|s| s.eq_ignore_ascii_case("Body")) {
+            if self.str_arg(c, CONTEXT_IDENTIFIER).is_some_and(|s| s.eq_ignore_ascii_case("Body")) {
                 body = Some(c);
                 break;
             }
         }
         if body.is_none() {
             let ctx = self.ids_of("IFCGEOMETRICREPRESENTATIONCONTEXT");
-            body = ctx.iter().copied().find(|&c| self.str_arg(c, 1).is_some_and(|s| s.eq_ignore_ascii_case("Model"))).or_else(|| ctx.first().copied());
+            body = ctx.iter().copied().find(|&c| self.str_arg(c, CONTEXT_TYPE).is_some_and(|s| s.eq_ignore_ascii_case("Model"))).or_else(|| ctx.first().copied());
         }
         let body_context = body.ok_or_else(|| Error("the file has no geometric representation context".into()))?;
         let building = self.ids_of("IFCBUILDING").first().copied();
-        let placement_of = |id: u64| self.args(id).ok().and_then(|a| a.get(5).and_then(Value::as_ref));
+        let placement_of = |id: u64| self.args(id).ok().and_then(|a| a.get(PRODUCT_PLACEMENT).and_then(Value::as_ref));
         let storeys = self.ids_of("IFCBUILDINGSTOREY").into_iter().filter_map(|id| Some(BaseStorey { id, placement: placement_of(id)? })).collect();
         let opts = Options { schema, length_unit, application: "ifcnext-edit".into(), ..Options::default() };
         let base = Base {
@@ -100,21 +101,21 @@ impl Editor {
 
     /// The project's length unit, as the writer knows it.
     pub(crate) fn length_unit(&self, project: u64) -> Result<LengthUnit> {
-        let Some(ua) = self.args(project)?.get(8).and_then(Value::as_ref) else { return Ok(LengthUnit::Metre) };
-        for u in self.args(ua).map(|a| a.first().map(Value::as_refs).unwrap_or_default()).unwrap_or_default() {
+        let Some(ua) = self.args(project)?.get(PROJECT_UNITS).and_then(Value::as_ref) else { return Ok(LengthUnit::Metre) };
+        for u in self.args(ua).map(|a| a.get(ASSIGNED_UNITS).map(Value::as_refs).unwrap_or_default()).unwrap_or_default() {
             let Ok(a) = self.args(u) else { continue };
-            if a.get(1).and_then(Value::as_enum) != Some("LENGTHUNIT") {
+            if a.get(UNIT_TYPE).and_then(Value::as_enum) != Some("LENGTHUNIT") {
                 continue;
             }
             return match self.type_of(u) {
-                Some("IFCSIUNIT") => match a.get(2).and_then(Value::as_enum) {
+                Some("IFCSIUNIT") => match a.get(SI_PREFIX).and_then(Value::as_enum) {
                     None => Ok(LengthUnit::Metre),
                     Some("MILLI") => Ok(LengthUnit::Millimetre),
                     Some("CENTI") => Ok(LengthUnit::Centimetre),
                     Some(p) => bail!("unsupported length unit {p}METRE for new elements"),
                 },
                 _ => {
-                    let n = a.get(2).and_then(|v| v.as_str()).map(|s| s.to_ascii_uppercase()).unwrap_or_default();
+                    let n = a.get(CONVERSION_NAME).and_then(|v| v.as_str()).map(|s| s.to_ascii_uppercase()).unwrap_or_default();
                     if n.contains("FOOT") || n.contains("FEET") {
                         Ok(LengthUnit::Foot)
                     } else if n.contains("INCH") {
@@ -138,19 +139,19 @@ impl Editor {
             let check = self.external_check();
             s.writer()?.set_external_check(check);
             for st in &base.storeys {
-                if let Some(n) = self.str_arg(st.id, 2) {
+                if let Some(n) = self.str_arg(st.id, ROOT_NAME) {
                     s.name(NameKind::Storey, &n, st.id);
                 }
             }
             for m in self.ids_of("IFCMATERIAL") {
-                if let Some(n) = self.str_arg(m, 0) {
+                if let Some(n) = self.str_arg(m, NAME) {
                     s.name(NameKind::Material, &n, m);
                 }
             }
             for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
                 // type objects are rooted: GlobalId first, Name third
                 for id in self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)) {
-                    if let Some(n) = self.str_arg(id, 2) {
+                    if let Some(n) = self.str_arg(id, ROOT_NAME) {
                         s.name(NameKind::Type, &n, id);
                     }
                 }
@@ -215,16 +216,16 @@ impl Editor {
             list.into_iter().filter(|(r, _)| keep(*r)).map(|(r, items)| (r, items.into_iter().filter(|&i| keep(i)).collect())).collect()
         };
         for (relating, items) in kept(rels.contained) {
-            self.relate("IFCRELCONTAINEDINSPATIALSTRUCTURE", 5, 4, relating, &items, &oh);
+            self.relate("IFCRELCONTAINEDINSPATIALSTRUCTURE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.aggregates) {
-            self.relate("IFCRELAGGREGATES", 4, 5, relating, &items, &oh);
+            self.relate("IFCRELAGGREGATES", REL_RELATING, REL_RELATED, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.types) {
-            self.relate("IFCRELDEFINESBYTYPE", 5, 4, relating, &items, &oh);
+            self.relate("IFCRELDEFINESBYTYPE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.materials) {
-            self.relate("IFCRELASSOCIATESMATERIAL", 5, 4, relating, &items, &oh);
+            self.relate("IFCRELASSOCIATESMATERIAL", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         Ok(())
     }

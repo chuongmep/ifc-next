@@ -1,6 +1,6 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_RELATED, REL_RELATING};
+use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
@@ -93,7 +93,7 @@ impl Editor {
             Value::Ref(r) => self.type_of(*r).is_some_and(want),
             _ => false,
         };
-        ok(&a[5], |t| t.ends_with("PLACEMENT")) && ok(&a[6], |t| t.starts_with("IFCPRODUCT"))
+        ok(&a[PRODUCT_PLACEMENT], |t| t.ends_with("PLACEMENT")) && ok(&a[PRODUCT_SHAPE], |t| t.starts_with("IFCPRODUCT"))
     }
 
     /// The schema family of `#id` (of type `ty`), see [`schema::family`].
@@ -163,8 +163,8 @@ impl Editor {
     fn find_set(&mut self, obj: u64, kind: SetKind, name: &str) -> Option<(u64, u64)> {
         for r in self.rels_defining(obj) {
             let Ok(a) = self.args(r) else { continue };
-            for def in rel_defs(a.get(5)) {
-                if self.type_of(def) == Some(kind.entity()) && self.str_arg(def, 2).as_deref() == Some(name) {
+            for def in rel_defs(a.get(REL_DEFS)) {
+                if self.type_of(def) == Some(kind.entity()) && self.str_arg(def, ROOT_NAME).as_deref() == Some(name) {
                     return Some((r, def));
                 }
             }
@@ -190,25 +190,25 @@ impl Editor {
                 // shared: copy the set for `obj`
                 let (_, sargs) = self.raw(set).expect("exists");
                 let mut items = split_n(set, sargs, kind.list_at() + 1)?;
-                items[0] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
-                items[1] = oh.clone().into_bytes();
+                items[ROOT_GUID] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
+                items[ROOT_OWNER_HISTORY] = oh.clone().into_bytes();
                 let sargs = raw::join(&items);
                 let copy = self.add(kind.entity(), sargs);
-                let objs = self.args(rel)?.get(4).map(Value::as_refs).unwrap_or_default();
+                let objs = self.args(rel)?.get(REL_OBJECTS).map(Value::as_refs).unwrap_or_default();
                 let (_, rargs) = self.raw(rel).expect("exists");
                 let mut items = split_n(rel, rargs, 6)?;
                 // the other sets the relationship gives (IFC4 lists) stay with `obj` too
-                let defs_text = String::from_utf8_lossy(&items[5]).into_owned();
+                let defs_text = String::from_utf8_lossy(&items[REL_DEFS]).into_owned();
                 if objs.len() <= 1 {
                     // `obj` alone in this relationship (the set is shared through another): use the copy here
-                    items[5] = replace_ref(&defs_text, set, copy).into_bytes();
+                    items[REL_DEFS] = replace_ref(&defs_text, set, copy).into_bytes();
                     let rargs = raw::join(&items);
                     self.put_args(rel, rargs)?;
                     return Ok((copy, false));
                 }
                 // take `obj` out of the relationship; it gets its own below
-                let kept: Vec<Vec<u8>> = raw::split(&items[4])?.into_iter().filter(|x| raw::as_ref(x) != Some(obj)).map(<[u8]>::to_vec).collect();
-                items[4] = raw::join(&kept).into_bytes();
+                let kept: Vec<Vec<u8>> = raw::split(&items[REL_OBJECTS])?.into_iter().filter(|x| raw::as_ref(x) != Some(obj)).map(<[u8]>::to_vec).collect();
+                items[REL_OBJECTS] = raw::join(&kept).into_bytes();
                 let rargs = raw::join(&items);
                 self.put_args(rel, rargs)?;
                 (copy, false, replace_ref(&defs_text, set, copy))
@@ -228,7 +228,7 @@ impl Editor {
     /// Members of a set: (id, name).
     fn set_members(&self, set: u64, kind: SetKind) -> Result<Vec<(u64, String)>> {
         let a = self.args(set)?;
-        Ok(a.get(kind.list_at()).map(Value::as_refs).unwrap_or_default().into_iter().map(|m| (m, self.str_arg(m, 0).unwrap_or_default())).collect())
+        Ok(a.get(kind.list_at()).map(Value::as_refs).unwrap_or_default().into_iter().map(|m| (m, self.str_arg(m, NAME).unwrap_or_default())).collect())
     }
 
     /// Replace member `old` of `set` by `new` (or drop it when `new` is None,
@@ -304,7 +304,7 @@ impl Editor {
                 continue;
             };
             let pv = match old.filter(|&o| self.type_of(o) == Some("IFCPROPERTYSINGLEVALUE")) {
-                Some(o) => keep_measure(self.args(o)?.get(2), pv),
+                Some(o) => keep_measure(self.args(o)?.get(NOMINAL_VALUE), pv),
                 None => pv,
             };
             let val = pv.to_step()?;
@@ -380,7 +380,7 @@ impl Editor {
             return Ok(());
         }
         for r in self.rels_defining(obj) {
-            let defs = rel_defs(self.args(r)?.get(5));
+            let defs = rel_defs(self.args(r)?.get(REL_DEFS));
             if !defs.contains(&set) {
                 continue;
             }
@@ -390,7 +390,7 @@ impl Editor {
                 // an IFC4 list of sets: drop this one from it
                 let (_, rargs) = self.raw(r).expect("exists");
                 let mut items = split_n(r, rargs, 6)?;
-                items[5] = remove_ref(&String::from_utf8_lossy(&items[5]), set).into_bytes();
+                items[REL_DEFS] = remove_ref(&String::from_utf8_lossy(&items[REL_DEFS]), set).into_bytes();
                 let rargs = raw::join(&items);
                 self.put_args(r, rargs)?;
             }

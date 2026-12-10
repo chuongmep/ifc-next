@@ -2,6 +2,7 @@
 //! (property sets of an object, users of a set or property, GlobalIds), and
 //! kept current as the overlay changes.
 
+use crate::attr::{REL_DEFS, REL_OBJECTS};
 use crate::edits::SetKind;
 use crate::{raw, Editor};
 use ifcnext::FxMap;
@@ -63,7 +64,7 @@ impl Editor {
             let mut map: FxMap<u64, Vec<u64>> = FxMap::default();
             for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
                 let Some((_, raw)) = self.raw(r) else { continue };
-                if let Some(l) = raw::split(raw).ok().and_then(|a| a.get(4).copied()) {
+                if let Some(l) = raw::split(raw).ok().and_then(|a| a.get(REL_OBJECTS).copied()) {
                     raw::refs(l, |o| map.entry(o).or_default().push(r));
                 }
             }
@@ -133,15 +134,15 @@ impl Editor {
     }
 }
 
-/// Objects (argument 4) and property definitions (argument 5: one, or an
+/// Objects and property definitions (one, or an
 /// IFC4 list, maybe typed) of a raw `IfcRelDefinesByProperties`.
 fn rel_objects_and_defs(raw: &[u8]) -> (Vec<u64>, Vec<u64>) {
     let (mut objs, mut defs) = (vec![], vec![]);
     if let Ok(a) = raw::split(raw) {
-        if let Some(l) = a.get(4) {
+        if let Some(l) = a.get(REL_OBJECTS) {
             raw::refs(l, |r| objs.push(r));
         }
-        if let Some(d) = a.get(5) {
+        if let Some(d) = a.get(REL_DEFS) {
             raw::refs(d, |r| defs.push(r));
         }
     }
