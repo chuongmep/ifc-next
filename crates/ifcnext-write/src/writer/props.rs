@@ -1,7 +1,7 @@
 //! Property and quantity sets.
 
 use super::{Role, Writer};
-use crate::{step, Error, Id, PropertySet, QuantitySet, Result};
+use crate::{layout, step, Error, Id, PropertySet, QuantitySet, Result};
 use std::io::Write;
 
 impl<W: Write> Writer<W> {
@@ -36,19 +36,17 @@ impl<W: Write> Writer<W> {
         let mut props = Vec::with_capacity(p.properties.len());
         for (name, v) in &p.properties {
             let v = v.step()?;
-            props.push(self.e(&format!("IFCPROPERTYSINGLEVALUE({},$,{v},$)", step::string(name)))?);
+            props.push(self.e(&format!("IFCPROPERTYSINGLEVALUE{}", layout::property_single_value(name, &v)))?);
         }
         if props.is_empty() {
             return Ok(None);
         }
         let g = self.new_guid();
-        Ok(Some(self.e(&format!("IFCPROPERTYSET('{g}',#{},{},$,{})", self.oh, step::string(&p.name), step::refs(&props)))?))
+        Ok(Some(self.e(&format!("IFCPROPERTYSET{}", layout::property_set(&g, &format!("#{}", self.oh), &p.name, &step::refs(&props))))?))
     }
 
     pub(super) fn defines(&mut self, target: Id, def: Id) -> Result<()> {
-        let g = self.new_guid();
-        self.e(&format!("IFCRELDEFINESBYPROPERTIES('{g}',#{},$,$,(#{target}),#{def})", self.oh))?;
-        Ok(())
+        self.rel("IFCRELDEFINESBYPROPERTIES", format!("(#{target})"), format!("#{def}"))
     }
 
     /// Attach a property set to an element (or storey / building / site /
@@ -71,14 +69,13 @@ impl<W: Write> Writer<W> {
             if !v.is_finite() {
                 bail!("quantity {name:?} is not finite");
             }
-            let tail = if self.ifc4() { ",$" } else { "" };
-            qs.push(self.e(&format!("{}({},$,$,{}{tail})", kind.entity(), step::string(name), step::real(*v)))?);
+            qs.push(self.e(&format!("{}{}", kind.entity(), layout::quantity(name, *v, self.opts.schema)))?);
         }
         if qs.is_empty() {
             return Ok(None);
         }
         let g = self.new_guid();
-        let id = self.e(&format!("IFCELEMENTQUANTITY('{g}',#{},{},$,$,{})", self.oh, step::string(&q.name), step::refs(&qs)))?;
+        let id = self.e(&format!("IFCELEMENTQUANTITY{}", layout::element_quantity(&g, &format!("#{}", self.oh), &q.name, &step::refs(&qs))))?;
         self.defines(target, id)?;
         self.summary.psets += 1;
         Ok(Some(id))

@@ -268,8 +268,7 @@ impl<W: Write> Writer<W> {
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let tail = if self.ifc4() { ",$,.OPENING.)" } else { ",$)" };
         let id = self.e(&format!("IFCOPENINGELEMENT('{g}',#{},{},$,$,#{pl},{shape}{tail}", self.oh, step::opt_string(o.name.as_deref())))?;
-        let g2 = self.new_guid();
-        self.e(&format!("IFCRELVOIDSELEMENT('{g2}',#{},$,$,#{host},#{id})", self.oh))?;
+        self.rel("IFCRELVOIDSELEMENT", format!("#{host}"), format!("#{id}"))?;
         self.openings.insert(id);
         self.summary.openings += 1;
         Ok(id)
@@ -283,9 +282,7 @@ impl<W: Write> Writer<W> {
         if !self.elements.contains(&element) {
             bail!("#{element} is not an element added to this writer");
         }
-        let g = self.new_guid();
-        self.e(&format!("IFCRELFILLSELEMENT('{g}',#{},$,$,#{opening},#{element})", self.oh))?;
-        Ok(())
+        self.rel("IFCRELFILLSELEMENT", format!("#{opening}"), format!("#{element}"))
     }
 }
 

@@ -8,7 +8,7 @@ mod products;
 mod props;
 mod rels;
 
-use crate::{guid, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
+use crate::{guid, layout, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -365,18 +365,17 @@ impl<W: Write> Writer<W> {
     /// Owner history (mandatory in IFC2X3).
     fn owner_history(&mut self, ts: i64) -> Result<()> {
         let o = self.opts.clone();
-        let author = if o.author.is_empty() { "Unknown" } else { &o.author };
-        let org = if o.organization.is_empty() { "Unknown" } else { &o.organization };
-        let person = self.e(&format!("IFCPERSON($,{},$,$,$,$,$,$)", step::string(author)))?;
-        let orgn = self.e(&format!("IFCORGANIZATION($,{},$,$,$)", step::string(org)))?;
-        let pao = self.e(&format!("IFCPERSONANDORGANIZATION(#{person},#{orgn},$)"))?;
-        let app = self.e(&format!(
-            "IFCAPPLICATION(#{orgn},{},{},{})",
-            step::string(&o.application_version),
-            step::string(&o.application),
-            step::string(&o.application.replace(' ', ""))
-        ))?;
-        self.oh = self.e(&format!("IFCOWNERHISTORY(#{pao},#{app},$,.ADDED.,{ts},#{pao},#{app},{ts})"))?;
+        let identifier = o.application.replace(' ', "");
+        let owner = layout::Owner {
+            person: if o.author.is_empty() { "Unknown" } else { &o.author },
+            organization: if o.organization.is_empty() { "Unknown" } else { &o.organization },
+            version: &o.application_version,
+            application: &o.application,
+            identifier: &identifier,
+            change: "ADDED",
+            time: ts,
+        };
+        self.oh = layout::owner_history(&owner, |ent, args| self.e(&format!("{ent}{args}")))?;
         Ok(())
     }
 

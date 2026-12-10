@@ -2,7 +2,7 @@
 //! appending writers ([`Writer::take_relations`]).
 
 use super::Writer;
-use crate::{step, Id, Relations, Result};
+use crate::{layout, step, Id, Relations, Result};
 use std::io::Write;
 
 impl<W: Write> Writer<W> {
@@ -38,9 +38,10 @@ impl<W: Write> Writer<W> {
         r
     }
 
-    fn rel(&mut self, ent: &str, a: String, b: String) -> Result<()> {
+    /// A relationship `ent` between `a` and `b` (STEP text), with a new GlobalId.
+    pub(super) fn rel(&mut self, ent: &str, a: String, b: String) -> Result<()> {
         let g = self.new_guid();
-        self.e(&format!("{ent}('{g}',#{},$,$,{a},{b})", self.oh))?;
+        self.e(&format!("{ent}{}", layout::rel(&g, &format!("#{}", self.oh), &a, &b)))?;
         Ok(())
     }
 

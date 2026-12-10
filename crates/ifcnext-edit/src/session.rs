@@ -4,8 +4,9 @@
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::json::{NameKind, Session};
-use ifcnext_write::{schema, Base, BaseStorey, LengthUnit, Options, Role};
+use ifcnext_write::{layout, schema, Base, BaseStorey, LengthUnit, Options, Role};
 use std::collections::HashSet;
+use std::convert::Infallible;
 
 impl Editor {
     /// Tells the writer which GlobalIds the file uses now, so that new
@@ -253,7 +254,7 @@ impl Editor {
         let list = raw::join(&items.iter().map(|i| format!("#{i}")).collect::<Vec<_>>());
         let (a, b) = if one < many { (target, list) } else { (list, target) };
         let g = ifcnext_write::guid::new();
-        self.add(ty, format!("('{g}',{oh},$,$,{a},{b})"));
+        self.add(ty, layout::rel(&g, oh, &a, &b));
     }
 
     /// `#oh` for new rooted entities (`$` in IFC4 files that have none).
@@ -264,13 +265,17 @@ impl Editor {
         if !self.ifc2x3() {
             return "$".into();
         }
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let person = self.add("IFCPERSON", "($,'Unknown',$,$,$,$,$,$)".into());
-        let org = self.add("IFCORGANIZATION", "($,'Unknown',$,$,$)".into());
-        let pao = self.add("IFCPERSONANDORGANIZATION", format!("(#{person},#{org},$)"));
-        let v = env!("CARGO_PKG_VERSION");
-        let app = self.add("IFCAPPLICATION", format!("(#{org},'{v}','ifcnext-edit','ifcnext-edit')"));
-        let oh = self.add("IFCOWNERHISTORY", format!("(#{pao},#{app},$,.MODIFIED.,{ts},#{pao},#{app},{ts})"));
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let owner = layout::Owner {
+            person: "Unknown",
+            organization: "Unknown",
+            version: env!("CARGO_PKG_VERSION"),
+            application: "ifcnext-edit",
+            identifier: "ifcnext-edit",
+            change: "MODIFIED",
+            time: ts,
+        };
+        let Ok(oh) = layout::owner_history(&owner, |ent, args| Ok::<u64, Infallible>(self.add(ent, args)));
         format!("#{oh}")
     }
 }

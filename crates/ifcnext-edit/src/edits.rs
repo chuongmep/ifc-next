@@ -3,7 +3,7 @@
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
-use ifcnext_write::{step, PropValue, QuantityKind};
+use ifcnext_write::{layout, step, PropValue, QuantityKind};
 use serde_json::Value as Json;
 use std::collections::HashSet;
 
@@ -49,6 +49,13 @@ impl SetKind {
         match self {
             SetKind::Properties => 4,
             SetKind::Quantities => 5,
+        }
+    }
+    /// Arguments of a set of this kind (as the writer lays them out).
+    fn layout(self, guid: &str, owner_history: &str, name: &str, members: &str) -> String {
+        match self {
+            SetKind::Properties => layout::property_set(guid, owner_history, name, members),
+            SetKind::Quantities => layout::element_quantity(guid, owner_history, name, members),
         }
     }
 }
@@ -207,18 +214,13 @@ impl Editor {
             }
             None => {
                 let g = ifcnext_write::guid::new();
-                // Description (and MethodOfMeasurement) unset, then the member list
-                let tail = match kind {
-                    SetKind::Properties => "$,",
-                    SetKind::Quantities => "$,$,",
-                };
                 // an empty set is invalid: it gets its first member right after
-                let set = self.add(kind.entity(), format!("('{g}',{oh},{},{tail}())", step::string(name)));
+                let set = self.add(kind.entity(), kind.layout(&g, &oh, name, "()"));
                 (set, true, format!("#{set}"))
             }
         };
         let g = ifcnext_write::guid::new();
-        self.add("IFCRELDEFINESBYPROPERTIES", format!("('{g}',{oh},$,$,(#{obj}),{defs})"));
+        self.add("IFCRELDEFINESBYPROPERTIES", layout::rel(&g, &oh, &format!("(#{obj})"), &defs));
         Ok((set, created))
     }
 
@@ -313,7 +315,7 @@ impl Editor {
                     self.put_args(o, a)?;
                 }
                 _ => {
-                    let p = self.add("IFCPROPERTYSINGLEVALUE", format!("({},$,{val},$)", step::string(name)));
+                    let p = self.add("IFCPROPERTYSINGLEVALUE", layout::property_single_value(name, &val));
                     self.swap_member(set, SetKind::Properties, old, Some(p))?;
                 }
             }
@@ -336,7 +338,7 @@ impl Editor {
             bail!("the quantity set needs a name");
         }
         let (set, created) = self.own_set(obj, SetKind::Quantities, qto)?;
-        let formula = if self.ifc2x3() { "" } else { ",$" };
+        let schema = self.layouts();
         for (name, value, kind) in quantities {
             let members = self.set_members(set, SetKind::Quantities)?;
             let old = members.iter().find(|(_, n)| n == name).map(|m| m.0);
@@ -362,7 +364,7 @@ impl Editor {
                     self.put_args(o, a)?;
                 }
                 _ => {
-                    let q = self.add(&ty, format!("({},$,$,{}{formula})", step::string(name), step::real(*value)));
+                    let q = self.add(&ty, layout::quantity(name, *value, schema));
                     self.swap_member(set, SetKind::Quantities, old, Some(q))?;
                 }
             }
