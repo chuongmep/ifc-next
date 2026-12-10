@@ -254,6 +254,18 @@ pub fn mesh_arrays(v: &Json, bin: &[u8]) -> Result<(Vec<f64>, Vec<u32>, usize)> 
     Ok((positions, indices, need))
 }
 
+/// What a name given to [`Session::name`] stands for: requests name storeys,
+/// materials and types (e.g. `"storey": "Level 1"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    /// An `IfcBuildingStorey` (`storey` of element requests).
+    Storey,
+    /// A material (`material`).
+    Material,
+    /// A type object (`type`).
+    Type,
+}
+
 /// A writer driven by JSON operations, with name lookups for storeys,
 /// materials and types.
 pub struct Session<W: Write> {
@@ -287,23 +299,26 @@ impl<W: Write> Session<W> {
         Ok(Session { w: Some(w), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: true, failed: None })
     }
 
-    /// Make an object of the file known by name: `kind` is `storey`,
-    /// `material` or `type`. The first object with a name keeps it.
-    pub fn name(&mut self, kind: &str, name: &str, id: Id) {
-        let map = match kind {
-            "storey" => &mut self.storeys,
-            "material" => &mut self.materials,
-            _ => &mut self.types,
-        };
-        map.entry(name.to_string()).or_insert(id);
+    /// Make an object of the file known by name, so that requests can name
+    /// it. The first object with a name keeps it.
+    pub fn name(&mut self, kind: NameKind, name: &str, id: Id) {
+        self.names_mut(kind).entry(name.to_string()).or_insert(id);
     }
 
-    /// Ids by name of one kind (`storey`, `material`, `type`).
-    pub fn names(&self, kind: &str) -> &HashMap<String, Id> {
+    /// Ids by name of one kind.
+    pub fn names(&self, kind: NameKind) -> &HashMap<String, Id> {
         match kind {
-            "storey" => &self.storeys,
-            "material" => &self.materials,
-            _ => &self.types,
+            NameKind::Storey => &self.storeys,
+            NameKind::Material => &self.materials,
+            NameKind::Type => &self.types,
+        }
+    }
+
+    fn names_mut(&mut self, kind: NameKind) -> &mut HashMap<String, Id> {
+        match kind {
+            NameKind::Storey => &mut self.storeys,
+            NameKind::Material => &mut self.materials,
+            NameKind::Type => &mut self.types,
         }
     }
 

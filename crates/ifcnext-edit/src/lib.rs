@@ -32,8 +32,9 @@ mod edits;
 pub mod json;
 pub mod raw;
 
+use edits::SetKind;
 use ifcnext::{FxMap, Model, Value};
-use ifcnext_write::json::Session;
+use ifcnext_write::json::{NameKind, Session};
 use ifcnext_write::{atomic, schema, Base, BaseStorey, LengthUnit, Options, Role, Schema};
 use std::collections::HashSet;
 use std::io::Write;
@@ -83,7 +84,12 @@ struct Stmt {
 }
 
 /// Property-set-like entities and the argument that lists their members.
-const MEMBER_LISTS: &[(&str, usize)] = &[("IFCPROPERTYSET", 4), ("IFCELEMENTQUANTITY", 5), ("IFCCOMPLEXPROPERTY", 3), ("IFCPHYSICALCOMPLEXQUANTITY", 2)];
+const MEMBER_LISTS: &[(&str, usize)] = &[
+    (SetKind::Properties.entity(), SetKind::Properties.list_at()),
+    (SetKind::Quantities.entity(), SetKind::Quantities.list_at()),
+    ("IFCCOMPLEXPROPERTY", 3),
+    ("IFCPHYSICALCOMPLEXQUANTITY", 2),
+];
 
 /// What [`Editor::save`] reports.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -288,8 +294,17 @@ impl Editor {
     pub fn schema(&self) -> String {
         self.model.schema()
     }
+    /// The entity layouts of the file, as the writer knows them: IFC2X3
+    /// for `IFC2X*` files, IFC4 for the others (IFC4, IFC4X3, ...).
+    fn layouts(&self) -> Schema {
+        if self.schema().starts_with("IFC2X") {
+            Schema::Ifc2x3
+        } else {
+            Schema::Ifc4
+        }
+    }
     fn ifc2x3(&self) -> bool {
-        self.schema().starts_with("IFC2X")
+        self.layouts() == Schema::Ifc2x3
     }
     /// Number of entities after the edits.
     pub fn len(&self) -> u64 {
@@ -589,14 +604,11 @@ impl Editor {
 
     /// What the writer needs to append to this file.
     fn base(&self) -> Result<(Options, Base)> {
-        let schema = self.schema();
-        let schema = if schema.starts_with("IFC4") {
-            Schema::Ifc4
-        } else if schema.starts_with("IFC2X3") {
-            Schema::Ifc2x3
-        } else {
-            bail!("adding elements to {schema} files is not supported (IFC2X3, IFC4, IFC4X3)")
-        };
+        let name = self.schema();
+        if !(name.starts_with("IFC4") || name.starts_with("IFC2X3")) {
+            bail!("adding elements to {name} files is not supported (IFC2X3, IFC4, IFC4X3)")
+        }
+        let schema = self.layouts();
         let project = *self.ids_of("IFCPROJECT").first().ok_or_else(|| Error("the file has no IfcProject".into()))?;
         let length_unit = self.length_unit(project)?;
         // body context: a 'Body' sub-context, else the 3D 'Model' context
@@ -670,19 +682,19 @@ impl Editor {
             s.writer()?.set_external_check(check);
             for st in &base.storeys {
                 if let Some(n) = self.str_arg(st.id, 2) {
-                    s.name("storey", &n, st.id);
+                    s.name(NameKind::Storey, &n, st.id);
                 }
             }
             for m in self.ids_of("IFCMATERIAL") {
                 if let Some(n) = self.str_arg(m, 0) {
-                    s.name("material", &n, m);
+                    s.name(NameKind::Material, &n, m);
                 }
             }
             for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
                 // type objects are rooted: GlobalId first, Name third
                 for id in self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)) {
                     if let Some(n) = self.str_arg(id, 2) {
-                        s.name("type", &n, id);
+                        s.name(NameKind::Type, &n, id);
                     }
                 }
             }
