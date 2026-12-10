@@ -28,6 +28,7 @@
 
 #![warn(missing_docs)]
 
+mod attr;
 mod edits;
 mod indexes;
 pub mod json;

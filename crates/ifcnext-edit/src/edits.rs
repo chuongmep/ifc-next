@@ -1,5 +1,6 @@
 //! The edits: attributes, properties, quantities, deletes.
 
+use crate::attr::{PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_RELATED, REL_RELATING};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
@@ -411,6 +412,18 @@ impl Editor {
 
     fn delete_(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.flush()?;
+        let mut gone = self.deletable(ids)?;
+        self.add_dependents(&mut gone);
+        self.check_unreferenced(&gone)?;
+        let mut out = Deleted::default();
+        let orphan_sets = self.clean_relationships(&gone, &mut out)?;
+        out.elements = self.remove_with_geometry(&gone);
+        self.remove_orphan_sets(orphan_sets, &mut out)?;
+        Ok(out)
+    }
+
+    /// `ids`, checked to be objects that may be deleted.
+    fn deletable(&self, ids: &[u64]) -> Result<HashSet<u64>> {
         let mut gone: HashSet<u64> = HashSet::new();
         for &id in ids {
             let t = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
@@ -423,19 +436,24 @@ impl Editor {
                 _ => bail!("#{id} is an {t}, not an element, spatial element, type or other object: only those can be deleted (other entities are part of them; change them with set_attribute)"),
             }
         }
-        // openings, fillings and parts, until nothing new turns up
+        Ok(gone)
+    }
+
+    /// Add the openings, fillings and parts of what goes, until nothing new
+    /// turns up (the contents of spatial elements stay).
+    fn add_dependents(&self, gone: &mut HashSet<u64>) {
         let mut frontier: Vec<u64> = gone.iter().copied().collect();
         while !frontier.is_empty() {
             let f: HashSet<u64> = frontier.drain(..).collect();
             for (rel, cascade_spatial) in [("IFCRELVOIDSELEMENT", true), ("IFCRELFILLSELEMENT", true), ("IFCRELAGGREGATES", false), ("IFCRELNESTS", false)] {
                 for r in self.ids_of(rel) {
                     let Ok(a) = self.args(r) else { continue };
-                    let Some(whole) = a.get(4).and_then(Value::as_ref) else { continue };
+                    let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
                     if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| SPATIAL.contains(&t))) {
                         continue;
                     }
-                    let parts = match a.get(5) {
-                        Some(Value::List(_)) => a[5].as_refs(),
+                    let parts = match a.get(REL_RELATED) {
+                        Some(Value::List(_)) => a[REL_RELATED].as_refs(),
                         Some(v) => v.as_ref().into_iter().collect(),
                         None => vec![],
                     };
@@ -447,17 +465,26 @@ impl Editor {
                 }
             }
         }
-        // only relationships may point at what goes (they are cleaned below):
-        // anything else would be left with a dangling reference
-        let still = self.referenced(&gone, &gone, false);
+    }
+
+    /// Only relationships may point at what goes (they are cleaned after):
+    /// anything else would be left with a dangling reference.
+    fn check_unreferenced(&self, gone: &HashSet<u64>) -> Result<()> {
+        let still = self.referenced(gone, gone, false);
         if !still.is_empty() {
             let mut still: Vec<u64> = still.into_iter().collect();
             still.sort_unstable();
             let list = still.iter().take(10).map(|i| format!("#{i}")).collect::<Vec<_>>().join(", ");
             bail!("cannot delete: {list} {} still referenced by entities other than relationships", if still.len() == 1 { "is" } else { "are" });
         }
-        // clean every relationship that names a deleted element
-        let mut out = Deleted::default();
+        Ok(())
+    }
+
+    /// Clean every relationship that names something that goes: drop the
+    /// references, or the relationship when its list becomes empty or its
+    /// single reference goes. Returns the property sets of the
+    /// `IfcRelDefinesByProperties` removed (maybe orphans now).
+    fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<Vec<u64>> {
         let mut orphan_sets: Vec<u64> = vec![];
         let rel_types: Vec<String> = self.type_names().into_iter().filter(|t| t.starts_with("IFCREL")).collect();
         for t in rel_types {
@@ -488,7 +515,7 @@ impl Editor {
                 }
                 if kill {
                     if t == "IFCRELDEFINESBYPROPERTIES" {
-                        orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(5))).unwrap_or_default());
+                        orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
                     }
                     self.remove(r);
                     out.relationships += 1;
@@ -499,32 +526,24 @@ impl Editor {
                 }
             }
         }
+        Ok(orphan_sets)
+    }
+
+    /// Remove what goes, with the product shapes and object placements only
+    /// they use. Returns the ids removed (sorted), without shapes and placements.
+    fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Vec<u64> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
-        let mut shapes: HashSet<u64> = HashSet::new();
-        for &e in &gone {
-            if let Some(r) = self.args(e).ok().and_then(|a| a.get(6).and_then(Value::as_ref)) {
-                if self.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE") {
-                    shapes.insert(r);
-                }
-            }
-        }
-        let shapes_kept = self.referenced(&shapes, &gone, false);
+        let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
+        let shapes_kept = self.referenced(&shapes, gone, false);
         // object placements (IFC2X3: each places exactly one product), unless
         // a surviving placement is relative to them
-        let mut places: HashSet<u64> = HashSet::new();
-        for &e in &gone {
-            if let Some(r) = self.args(e).ok().and_then(|a| a.get(5).and_then(Value::as_ref)) {
-                if self.type_of(r) == Some("IFCLOCALPLACEMENT") {
-                    places.insert(r);
-                }
-            }
-        }
+        let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, "IFCLOCALPLACEMENT");
         let mut skip: HashSet<u64> = gone.clone();
         skip.extend(places.iter().copied());
         let mut places_kept = self.referenced(&places, &skip, true);
         let mut todo: Vec<u64> = places_kept.iter().copied().collect();
         while let Some(p) = todo.pop() {
-            if let Some(parent) = self.args(p).ok().and_then(|a| a.first().and_then(Value::as_ref)) {
+            if let Some(parent) = self.args(p).ok().and_then(|a| a.get(PLACEMENT_RELATIVE_TO).and_then(Value::as_ref)) {
                 if places.contains(&parent) && places_kept.insert(parent) {
                     todo.push(parent);
                 }
@@ -538,40 +557,58 @@ impl Editor {
         for s in shapes.into_iter().filter(|s| !shapes_kept.contains(s)).chain(places.into_iter().filter(|p| !places_kept.contains(p))) {
             self.remove(s);
         }
-        out.elements = elements;
-        // property sets no relationship or type uses any more
-        if !orphan_sets.is_empty() {
-            let mut used: HashSet<u64> = HashSet::new();
-            for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
-                if let Ok(a) = self.args(r) {
-                    used.extend(rel_defs(a.get(5)));
+        elements
+    }
+
+    /// The entities of type `ty` that argument `at` of `ids` refers to.
+    fn attribute_refs(&self, ids: &HashSet<u64>, at: usize, ty: &str) -> HashSet<u64> {
+        let mut found: HashSet<u64> = HashSet::new();
+        for &e in ids {
+            if let Some(r) = self.args(e).ok().and_then(|a| a.get(at).and_then(Value::as_ref)) {
+                if self.type_of(r) == Some(ty) {
+                    found.insert(r);
                 }
-            }
-            for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
-                for id in self.ids_of(&t) {
-                    if let Some((_, a)) = self.raw(id) {
-                        raw::refs(a, |x| {
-                            used.insert(x);
-                        });
-                    }
-                }
-            }
-            for s in orphan_sets {
-                if used.contains(&s) || !self.contains(s) {
-                    continue;
-                }
-                let Some(kind) = self.type_of(s).and_then(SetKind::of) else { continue };
-                let members = self.set_members(s, kind)?;
-                self.remove(s);
-                for (m, _) in members {
-                    if self.member_uses(m) == 0 {
-                        self.remove(m);
-                    }
-                }
-                out.property_sets += 1;
             }
         }
-        Ok(out)
+        found
+    }
+
+    /// Remove the property sets of `candidates` that no relationship or
+    /// type uses any more, with their members nothing else uses.
+    fn remove_orphan_sets(&mut self, candidates: Vec<u64>, out: &mut Deleted) -> Result<()> {
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        let mut used: HashSet<u64> = HashSet::new();
+        for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
+            if let Ok(a) = self.args(r) {
+                used.extend(rel_defs(a.get(REL_DEFS)));
+            }
+        }
+        for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
+            for id in self.ids_of(&t) {
+                if let Some((_, a)) = self.raw(id) {
+                    raw::refs(a, |x| {
+                        used.insert(x);
+                    });
+                }
+            }
+        }
+        for s in candidates {
+            if used.contains(&s) || !self.contains(s) {
+                continue;
+            }
+            let Some(kind) = self.type_of(s).and_then(SetKind::of) else { continue };
+            let members = self.set_members(s, kind)?;
+            self.remove(s);
+            for (m, _) in members {
+                if self.member_uses(m) == 0 {
+                    self.remove(m);
+                }
+            }
+            out.property_sets += 1;
+        }
+        Ok(())
     }
 }
 
