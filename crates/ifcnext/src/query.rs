@@ -103,11 +103,11 @@ fn parse_num(s: &str) -> Option<f64> {
 /// Order of two field values compared as numbers: exactly when both are
 /// integers, otherwise as reals that are equal within a few ULPs (so that
 /// `0.1+0.2` written by an exporter still equals `0.3`).
-fn num_cmp(v: &Val, value: &str) -> Option<Option<std::cmp::Ordering>> {
-    if let (Some(a), Some(b)) = (v.as_int(), value.trim().parse::<i128>().ok()) {
+fn num_cmp(v: &Val, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
+    if let (Some(a), Some(b)) = (v.as_int(), rhs.int) {
         return Some(Some(a.cmp(&b)));
     }
-    let (a, b) = (v.as_num()?, parse_num(value)?);
+    let (a, b) = (v.as_num()?, rhs.num?);
     if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) {
         return Some(Some(std::cmp::Ordering::Equal));
     }
@@ -242,6 +242,27 @@ pub struct Filter {
     pub op: Op,
     /// Value to compare with (quotes stripped; empty for exists / missing).
     pub value: String,
+    /// `value` pre-parsed by [`Filter::parse`].
+    rhs: Rhs,
+}
+
+/// The right-hand side of a filter in the forms the comparisons need.
+#[derive(Clone, Debug)]
+struct Rhs {
+    /// The value these forms were made from.
+    src: String,
+    /// Lower case, for text comparisons.
+    lower: String,
+    /// As an exact integer.
+    int: Option<i128>,
+    /// As a finite number.
+    num: Option<f64>,
+}
+
+impl Rhs {
+    fn new(value: &str) -> Rhs {
+        Rhs { src: value.into(), lower: value.to_lowercase(), int: value.trim().parse().ok(), num: parse_num(value) }
+    }
 }
 
 impl Filter {
@@ -269,7 +290,7 @@ impl Filter {
                 if f.trim().is_empty() {
                     bail!("filter {s:?}: missing field name");
                 }
-                return Ok(Filter { field: f.trim().into(), op, value: String::new() });
+                return Ok(Filter { field: f.trim().into(), op, value: String::new(), rhs: Rhs::new("") });
             }
         }
         let Some((p, t, op)) = best else { bail!("filter {s:?}: expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?") };
@@ -279,43 +300,42 @@ impl Filter {
         }
         let v = s[p + t.len()..].trim();
         let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|x| x.strip_suffix('\''))).unwrap_or(v);
-        Ok(Filter { field: field.into(), op, value: v.into() })
+        Ok(Filter { field: field.into(), op, value: v.into(), rhs: Rhs::new(v) })
     }
 
     /// Whether a record passes this filter.
     pub fn matches(&self, r: &Record) -> bool {
-        let v = r.get(&self.field).filter(|v| **v != Val::Null);
+        // `value` is a public field: re-parse it if it was changed after `parse`
+        let fresh;
+        let rhs = if self.rhs.src == self.value {
+            &self.rhs
+        } else {
+            fresh = Rhs::new(&self.value);
+            &fresh
+        };
+        let Some(v) = r.get(&self.field).filter(|v| **v != Val::Null) else {
+            // null or absent: only "missing" and "not equal" hold
+            return matches!(self.op, Op::Missing | Op::Ne);
+        };
+        let text = || v.to_text().to_lowercase();
+        let eq = || match num_cmp(v, rhs) {
+            Some(o) => o.is_some_and(|o| o.is_eq()),
+            None => wildcard(&text(), &rhs.lower),
+        };
+        let ord = || match num_cmp(v, rhs) {
+            Some(o) => o,
+            None => Some(text().cmp(&rhs.lower)),
+        };
         match self.op {
-            Op::Exists => v.is_some(),
-            Op::Missing => v.is_none(),
-            _ => {
-                let Some(v) = v else { return self.op == Op::Ne };
-                let num = num_cmp(v, &self.value);
-                let text = v.to_text();
-                match self.op {
-                    Op::Contains => text.to_lowercase().contains(&self.value.to_lowercase()),
-                    Op::Eq | Op::Ne => {
-                        let eq = match num {
-                            Some(o) => o.is_some_and(|o| o.is_eq()),
-                            None => wildcard(&text.to_lowercase(), &self.value.to_lowercase()),
-                        };
-                        eq == (self.op == Op::Eq)
-                    }
-                    _ => {
-                        let ord = match num {
-                            Some(o) => o,
-                            None => Some(text.to_lowercase().cmp(&self.value.to_lowercase())),
-                        };
-                        let Some(o) = ord else { return false };
-                        match self.op {
-                            Op::Gt => o.is_gt(),
-                            Op::Ge => o.is_ge(),
-                            Op::Lt => o.is_lt(),
-                            _ => o.is_le(),
-                        }
-                    }
-                }
-            }
+            Op::Exists => true,
+            Op::Missing => false,
+            Op::Contains => text().contains(&rhs.lower),
+            Op::Eq => eq(),
+            Op::Ne => !eq(),
+            Op::Gt => ord().is_some_and(|o| o.is_gt()),
+            Op::Ge => ord().is_some_and(|o| o.is_ge()),
+            Op::Lt => ord().is_some_and(|o| o.is_lt()),
+            Op::Le => ord().is_some_and(|o| o.is_le()),
         }
     }
 }
@@ -786,6 +806,20 @@ mod tests {
         // id/type-only records skip attribute decoding
         let ix = Index::new(&m, Need::for_fields(Some(["id", "type"])));
         assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&Val::Null));
+    }
+
+    #[test]
+    fn filter_value_changed_after_parse_is_used() {
+        let m = model();
+        let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+        let mut f = Filter::parse("name=W2").unwrap();
+        assert!(!f.matches(&r));
+        f.value = "w1".into();
+        assert!(f.matches(&r));
+        f.op = Op::Le;
+        assert!(f.matches(&r));
+        f.op = Op::Lt;
+        assert!(!f.matches(&r));
     }
 
     #[test]
