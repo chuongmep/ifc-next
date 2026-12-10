@@ -98,7 +98,7 @@ ifcnext 0.1.0 MCP server on stdio, serving …
 {"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.1.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>The first line is the start-up log on stderr; stdout carries only JSON-RPC. The same messages work over HTTP:</p>
-<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
 {"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}</code></pre>
 
 <h2>What agents can answer</h2>

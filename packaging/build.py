@@ -71,6 +71,15 @@ def rids(natives: Path) -> list[str]:
     return found
 
 
+# musl Linux builds (natives/linux-musl-<arch>/libifcnext.so), optional. The Java, Ruby and
+# PHP loaders look for native/linux-musl-<arch>/ on musl libc and never load the glibc build.
+MUSL_RIDS = ("linux-musl-x64", "linux-musl-arm64")
+
+
+def rids_with_musl(natives: Path) -> list[str]:
+    return rids(natives) + [r for r in MUSL_RIDS if shared_lib(natives, r).is_file()]
+
+
 def readme(lang: str, install: str, usage: str) -> str:
     return f"""# ifcnext for {lang}
 
@@ -225,7 +234,7 @@ def build_maven(natives: Path, out: Path, ver: str) -> list[Path]:
         t = Path(t)
         cls = t / "classes"
         run(["javac", "--release", "22", "-d", cls, java_src])
-        for r in rids(natives):
+        for r in rids_with_musl(natives):
             d = cls / "native" / r
             d.mkdir(parents=True)
             shutil.copy(shared_lib(natives, r), d)
@@ -309,7 +318,7 @@ def build_gem(natives: Path, out: Path, ver: str) -> list[Path]:
         (st / "lib").mkdir()
         shutil.copy(B / "ruby" / "ifcnext.rb", st / "lib" / "ifcnext.rb")
         shutil.copytree(B / "ruby" / "sig", st / "sig")  # RBS signatures (sig/ifcnext.rbs)
-        for r in rids(natives):
+        for r in rids_with_musl(natives):
             d = st / "lib" / "native" / r
             d.mkdir(parents=True)
             shutil.copy(shared_lib(natives, r), d)
@@ -353,7 +362,7 @@ def build_php(natives: Path, out: Path, ver: str) -> list[Path]:
         z.write(B / "php" / "Ifcnext.php", "Ifcnext.php")
         z.writestr("composer.json", json.dumps(composer, indent=2) + "\n")
         z.writestr("README.md", readme("PHP", "composer require ifcnext/ifcnext   (needs ffi.enable=1)", usage))
-        for r in rids(natives):
+        for r in rids_with_musl(natives):
             z.write(shared_lib(natives, r), f"native/{r}/{shared_lib(natives, r).name}")
     return [dest]
 

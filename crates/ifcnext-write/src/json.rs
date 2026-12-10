@@ -282,12 +282,15 @@ pub struct Session<W: Write> {
     /// Appending: coordinates are storey-local (every storey at elevation 0).
     local: bool,
     summary: Option<Summary>,
+    /// Set when an operation failed after writing part of its entities: the
+    /// output is incomplete, so every later operation (and `finish`) fails.
+    failed: Option<String>,
 }
 
 impl<W: Write> Session<W> {
     /// Start a new file on `out` (see [`Writer::new`]).
     pub fn new(out: W, opts: Options) -> Result<Session<W>> {
-        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: false })
+        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: false, failed: None })
     }
 
     /// A session that appends to an existing file (see [`Writer::append`]).
@@ -296,7 +299,7 @@ impl<W: Write> Session<W> {
     /// and types with [`Session::name`] so that requests can use names.
     pub fn append(out: W, opts: Options, base: &Base) -> Result<Session<W>> {
         let w = Writer::append(out, opts, base)?;
-        Ok(Session { w: Some(w), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: true })
+        Ok(Session { w: Some(w), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: true, failed: None })
     }
 
     /// Make an object of the file known by name: `kind` is `storey`,
@@ -334,12 +337,36 @@ impl<W: Write> Session<W> {
         self.w.is_none()
     }
 
-    /// Finish once; later calls return the same summary.
+    /// Finish once; later calls return the same summary. Fails when an
+    /// earlier operation left the output incomplete (see [`Session::failed`]).
     pub fn finish(&mut self) -> Result<Summary> {
+        self.check_failed()?;
         if let Some(w) = self.w.take() {
-            self.summary = Some(w.finish()?);
+            match w.finish() {
+                Ok(s) => self.summary = Some(s),
+                Err(e) => {
+                    self.failed = Some(format!("finish: {}", e.0));
+                    return Err(e);
+                }
+            }
         }
         Ok(self.summary.clone().unwrap_or_default())
+    }
+
+    /// Why the output is incomplete: an operation failed after it had
+    /// written some of its entities (or the output itself failed). `None`
+    /// while the output is consistent. A request refused before anything
+    /// was written (a bad argument, an unknown storey, a duplicate GlobalId)
+    /// does not count: the session goes on.
+    pub fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
+    fn check_failed(&self) -> Result<()> {
+        match &self.failed {
+            Some(f) => err(format!("the writer failed earlier ({f}) and its output is incomplete; start a new one")),
+            None => Ok(()),
+        }
     }
 
     fn lookup(&self, v: Option<&Json>, map: &HashMap<String, Id>, what: &str) -> Result<Option<Id>> {
@@ -402,8 +429,37 @@ impl<W: Write> Session<W> {
         Ok(items)
     }
 
+    /// Check the GlobalIds an `element` (with its `openings` and their
+    /// fills) or an `opening` request asks for before anything is written:
+    /// each must be valid, new to the file and not repeated in the request.
+    fn check_guids(&mut self, req: &Json, element: bool) -> Result<()> {
+        fn fill(o: &Json) -> Option<&Json> {
+            o.get("fill").filter(|f| f.is_object())
+        }
+        let mut reqs: Vec<&Json> = vec![req];
+        if element {
+            for o in req.get("openings").and_then(Json::as_array).into_iter().flatten() {
+                reqs.push(o);
+                reqs.extend(fill(o));
+            }
+        } else {
+            reqs.extend(fill(req));
+        }
+        let w = self.writer()?;
+        let mut seen = HashSet::new();
+        for r in reqs {
+            if let Some(g) = w.check_guid(s(r, "guid"), s(r, "key"))? {
+                if !seen.insert(g.clone()) {
+                    return err(format!("duplicate GlobalId {g:?}: the request gives it twice; GlobalIds must be unique"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// `element`, plus its `openings` (each cut into it and optionally filled).
     fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
+                self.check_guids(req, true)?;
                 let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
                 let type_id = self.lookup(req.get("type"), &self.types, "type")?;
                 let material = self.lookup(req.get("material"), &self.materials, "material")?;
@@ -446,6 +502,7 @@ impl<W: Write> Session<W> {
 
     /// Cut an opening into `host`; `fill` is an element id or an element request.
     fn opening(&mut self, host: Id, req: &Json) -> Result<Json> {
+        self.check_guids(req, false)?;
         let items = self.items(req, &[])?;
         let d = OpeningDef {
             name: owned(req, "name"),
@@ -473,14 +530,27 @@ impl<W: Write> Session<W> {
         Ok(if fill.is_null() { json!({"id": id}) } else { json!({"id": id, "fill": fill}) })
     }
 
-    /// Run one operation.
+    /// Run one operation. An operation that fails after writing part of its
+    /// entities marks the session as failed (see [`Session::failed`]).
     pub fn call(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
-            "status" => Ok(json!({"finished": self.is_finished(), "entities": self.w.as_ref().map(|w| w.entities())})),
-            "finish" => {
-                let s = self.finish()?;
-                Ok(summary_json(&s))
+            "status" => return Ok(json!({"finished": self.is_finished(), "entities": self.w.as_ref().map(|w| w.entities()), "failed": self.failed})),
+            "finish" => return self.finish().map(|s| summary_json(&s)),
+            _ => {}
+        }
+        self.check_failed()?;
+        let before = self.w.as_ref().map(|w| w.next_id());
+        let res = self.run(op, req, bin);
+        if let Err(e) = &res {
+            if self.w.as_ref().map(|w| w.next_id()) != before || e.0.starts_with("io:") {
+                self.failed = Some(format!("{op}: {}", e.0));
             }
+        }
+        res
+    }
+
+    fn run(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+        match op {
             "storey" => {
                 let name = owned(req, "name").unwrap_or_else(|| format!("Level {}", self.storeys.len() + 1));
                 if let Some(&id) = self.storeys.get(&name) {
@@ -667,6 +737,57 @@ mod tests {
         assert!(t.contains("IFCLENGTHMEASURE(2.)"));
         assert!(t.contains("IFCQUANTITYAREA('NetArea',$,$,2.,$)"));
         assert!(t.contains("'Body','Tessellation'") || t.contains("'Body','SolidModel'") || t.contains("'Body','Tessellation'"));
+    }
+
+    /// GlobalIds of every rooted entity (`#n=IFCX('22 chars',...`).
+    fn guids(text: &str) -> Vec<String> {
+        text.lines().filter_map(|l| l.split_once("('").map(|x| x.1)).filter(|r| r.len() > 23 && r.as_bytes()[22] == b'\'').map(|r| r[..22].to_string()).collect()
+    }
+
+    #[test]
+    fn global_ids_are_unique() {
+        let mut buf = Vec::new();
+        {
+            let mut s = Session::new(&mut buf, options(&json!({"seed":"s","timestamp":0})).unwrap()).unwrap();
+            s.call("storey", &json!({"name":"L1","key":"st"}), &[]).unwrap();
+            let ext = json!([{"profile":{"type":"rectangle","x":1,"y":1},"depth":1}]);
+            let a = s.call("element", &json!({"class":"IfcWall","key":"a","extrusions":ext}), &[]).unwrap();
+            let dup = |r: Result<Json>| r.unwrap_err().0.contains("duplicate GlobalId");
+            assert!(dup(s.call("element", &json!({"class":"IfcWall","key":"a","extrusions":ext}), &[])), "same key");
+            assert!(dup(s.call("element", &json!({"class":"IfcSlab","guid":a["guid"],"extrusions":ext}), &[])), "same guid");
+            assert!(dup(s.call("type", &json!({"class":"IfcWall","name":"T","key":"a"}), &[])));
+            assert!(dup(s.call("storey", &json!({"name":"L2","key":"st"}), &[])));
+            let o = json!({"offset":1,"width":0.9,"height":2,"fill":{"key":"f"}});
+            assert!(dup(s.call("wall", &json!({"start":[0,0],"end":[5,0],"thickness":0.2,"height":3,"openings":[o, o]}), &[])), "twice in one request");
+            assert!(dup(s.call("wall", &json!({"start":[0,0],"end":[5,0],"thickness":0.2,"height":3,"openings":[{"offset":1,"width":0.9,"height":2,"fill":{"key":"a"}}]}), &[])), "a fill");
+            // refused before anything was written: the session goes on
+            assert_eq!(s.failed(), None);
+            s.call("wall", &json!({"start":[0,0],"end":[5,0],"thickness":0.2,"height":3,"key":"w","openings":[o]}), &[]).unwrap();
+            s.call("finish", &json!({}), &[]).unwrap();
+        }
+        let all = guids(&String::from_utf8(buf).unwrap());
+        assert!(all.len() > 10);
+        let unique: HashSet<&String> = all.iter().collect();
+        assert_eq!(unique.len(), all.len(), "{all:?}");
+    }
+
+    #[test]
+    fn a_failure_after_writing_poisons_the_session() {
+        let mut buf = Vec::new();
+        let mut s = Session::new(&mut buf, options(&json!({})).unwrap()).unwrap();
+        let ext = json!([{"profile":{"type":"rectangle","x":1,"y":1},"depth":1}]);
+        // a bad request that writes nothing is only refused
+        assert!(s.call("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), &[]).is_err());
+        assert_eq!(s.failed(), None);
+        // the extrusion is written before the placement is found to be bad
+        let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"placement":"bad"}), &[]).unwrap_err();
+        assert!(e.0.contains("placement"), "{e:?}");
+        assert!(s.failed().unwrap().starts_with("element: "));
+        assert!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap_err().0.contains("failed earlier"));
+        assert!(s.call("finish", &json!({}), &[]).unwrap_err().0.contains("incomplete"));
+        assert!(s.finish().is_err());
+        let st = s.call("status", &json!({}), &[]).unwrap();
+        assert!(st["failed"].is_string(), "{st}");
     }
 
     #[test]

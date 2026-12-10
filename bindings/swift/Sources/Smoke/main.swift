@@ -53,7 +53,7 @@ do {
     let nOpenings = (summary["openings"] as? NSNumber)?.intValue ?? -1
     let nElements = summary.elements
     check(nOpenings == 2 && nElements == 4 && summary.openings == 2, "writer summary \(summary)")
-    w.close()
+    try w.close()
     let written = try Model(path: out)
     check(try written.count(types: ["IfcDoor", "IfcWindow"]) == 2, "writer doors+windows")
     written.close()

@@ -2,7 +2,6 @@
 
 use super::{arg_str, unknown};
 use crate::{Object, OpError, OpResult, Out, Records};
-use ifcnext::meta::{json_str, value_json};
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::Model;
 use serde_json::{json, Value as Json};
@@ -23,29 +22,60 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
 pub fn entity_json(e: &ifcnext::Entity) -> String {
-    let args = e.args().unwrap_or_default();
-    let mut s = format!("{{\"id\":{},\"type\":{},\"args\":[", e.id(), json_str(e.type_name()));
-    for (i, a) in args.iter().enumerate() {
-        if i > 0 {
-            s.push(',');
-        }
-        s.push_str(&value_json(a));
-    }
-    s.push_str("]}");
-    s
+    ifcnext::common::entity_json(e.id(), e.type_name(), &e.args().unwrap_or_default())
 }
 
-/// Build an element query from `{"types":[..],"where":[..],"select":[..],"limit":n}`.
-fn element_query(req: &Json) -> OpResult<Query> {
-    let strs = |k: &str| -> Vec<String> { req.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
-    let filters = strs("where").iter().map(|f| Filter::parse(f).map_err(|e| OpError::new("bad_request", e.0))).collect::<OpResult<Vec<_>>>()?;
+fn strs(req: &Json, k: &str) -> Vec<String> {
+    req.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// Build an element query from `{"types":[..],"where":[..],"select":[..],"limit":n}`
+/// (shared with the CLI `elements` command).
+pub fn element_query(req: &Json) -> OpResult<Query> {
+    let filters = strs(req, "where").iter().map(|f| Filter::parse(f).map_err(|e| OpError::new("bad_request", e.0))).collect::<OpResult<Vec<_>>>()?;
     let select = req.get("select").and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-    Ok(Query { types: strs("types"), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
+    Ok(Query { types: strs(req, "types"), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
 }
 
 fn ids(req: &Json) -> OpResult<Vec<u64>> {
     let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new("bad_request", "missing array argument \"ids\""))?;
     v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new("bad_request", "ids must be integers"))).collect()
+}
+
+/// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
+/// `{"top": n}` keeps the n most frequent types (0 or absent: all).
+pub fn info(m: &Model, req: &Json) -> Json {
+    let counts = m.type_counts();
+    let top = req.get("top").and_then(Json::as_u64).map(|t| t as usize).filter(|&t| t > 0).unwrap_or(counts.len());
+    let types: serde_json::Map<String, Json> = counts.iter().take(top).map(|(t, n)| (t.to_string(), json!(n))).collect();
+    json!({
+        "schema": m.schema(),
+        "entities": m.len(),
+        "bytes": m.file_size(),
+        "duplicates": m.duplicates.len(),
+        "type_count": counts.len(),
+        "types": types,
+    })
+}
+
+/// `get`: `{"ids":[..]}` → `[record or null, ...]` (pre-serialised).
+pub fn get(m: &Model, req: &Json) -> OpResult<String> {
+    let recs: Vec<String> = ids(req)?.into_iter().map(|id| m.get(id).map(|e| entity_json(&e)).unwrap_or_else(|| "null".into())).collect();
+    Ok(format!("[{}]", recs.join(",")))
+}
+
+/// `count`: `{"types"?,"where"?,"limit"?}` → `{"count": n}`.
+pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
+    Ok(json!({"count": element_query(req)?.count(m)?}))
+}
+
+/// `group`: `{"types"?,"where"?,"by":[..],"sum"?:[..]}` →
+/// `{"by":[..],"sum":[..],"rows":[{"keys":[..],"count":n,"sums":[..]}]}`.
+pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
+    let q = element_query(req)?;
+    let (keys, sums) = (strs(req, "by"), strs(req, "sum"));
+    let rows: Vec<Json> = query::group(m, &q, &keys, &sums)?.into_iter().map(|(k, n, s)| json!({"keys": k, "count": n, "sums": s})).collect();
+    Ok(json!({"by": keys, "sum": sums, "rows": rows}))
 }
 
 impl Object for ModelObj {
@@ -56,33 +86,10 @@ impl Object for ModelObj {
     fn call(&self, op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
         let m = &self.model;
         match op {
-            "info" => {
-                let types: serde_json::Map<String, Json> = m.type_counts().into_iter().map(|(t, n)| (t.to_string(), json!(n))).collect();
-                Ok(Out::json(json!({
-                    "schema": m.schema(),
-                    "entities": m.len(),
-                    "bytes": m.file_size(),
-                    "duplicates": m.duplicates.len(),
-                    "types": types,
-                })))
-            }
-            "get" => {
-                let recs: Vec<String> = ids(req)?.into_iter().map(|id| m.get(id).map(|e| entity_json(&e)).unwrap_or_else(|| "null".into())).collect();
-                Ok(Out::raw(format!("[{}]", recs.join(","))))
-            }
-            "count" => {
-                Ok(Out::json(json!({"count": element_query(req)?.count(m)?})))
-            }
-            "group" => {
-                let q = element_query(req)?;
-                let strs = |k: &str| -> Vec<String> { req.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
-                let (keys, sums) = (strs("by"), strs("sum"));
-                let rows: Vec<Json> = query::group(m, &q, &keys, &sums)?
-                    .into_iter()
-                    .map(|(k, n, s)| json!({"keys": k, "count": n, "sums": s}))
-                    .collect();
-                Ok(Out::json(json!({"by": keys, "sum": sums, "rows": rows})))
-            }
+            "info" => Ok(Out::json(info(m, req))),
+            "get" => Ok(Out::raw(get(m, req)?)),
+            "count" => Ok(Out::json(count(m, req)?)),
+            "group" => Ok(Out::json(group(m, req)?)),
             _ => Err(unknown(op)),
         }
     }

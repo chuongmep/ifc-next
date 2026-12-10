@@ -22,7 +22,7 @@ argument parser, so it is always in sync with the binary.
 
 | Command | What it does |
 |---|---|
-| `info FILE` | header, schema, units, entity and type counts, index status |
+| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
 | `validate FILE` | syntax errors, duplicate ids, dangling references |
 | `index FILE` | build and save the index (`FILE.ifcx`) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`) |
@@ -30,7 +30,7 @@ argument parser, so it is always in sync with the binary.
 | `tree FILE` | spatial decomposition |
 | `props FILE` | property sets per object |
 | `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
-| `create SPEC -o OUT.ifc` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer) |
+| `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `describe` | machine-readable description of everything above |
 
@@ -77,8 +77,15 @@ ifcnext index huge.ifc
 ifcnext -f json elements huge.ifc -t IfcWall --count
 ```
 
-The same operations are available in every language binding through the C ABI
-(`count`, `group`, `elements` stream; see `docs/ABI.md`).
+The read commands run the same operations as every language binding, the HTTP
+API and MCP (`info`, `count`, `group`, `get`, `elements` stream; see `docs/ABI.md`),
+so the machine formats have the same shapes:
+
+- `--count` with `-f json`: `{"count": n}`.
+- `-g KEYS [--sum FIELDS]`: the rows of the `group` operation, each printed as a
+  flat record `{"<key>": ..., "count": n, "sum(<field>)": ...}` (a JSON array with
+  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`).
+- `query FILE SEL... -f json|ndjson`: the entity records of the `get` operation.
 
 ## Editing
 
@@ -98,4 +105,29 @@ echo '[{"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRa
 
 Operations: `set_attribute`, `set_property`, `set_quantity`, `delete_element`, and the
 `create` operations (`wall`, `slab`, `column`, ...) with `storey` naming an existing
-storey; see docs/ABI.md, Editor.
+storey; see docs/ABI.md, Editor. A GlobalId that another object of the file already
+has is refused (`duplicate GlobalId`).
+
+## HTTP API (`ifcnext serve`)
+
+`ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
+`/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
+`POST /mcp`. Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
+sent as `Authorization: Bearer ...`) unless `--no-auth`. Writes need
+`--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
+
+A local server needs no token, so it refuses what a web page could send it:
+
+| Check | Refused with |
+|---|---|
+| on a loopback bind, the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
+| an `Origin` header must be the server's own origin (`http://localhost:PORT`, ...) or one given with `--cors` | `403 forbidden` |
+| POST bodies (`/v1/*`, `/mcp`) must be `Content-Type: application/json` (`; charset=...` allowed); uploads `application/octet-stream` or `application/json` — types no HTML form can send | `415 unsupported_media_type` |
+| `create` and `edit` only by POST | `405 method_not_allowed` |
+
+`--cors ORIGINS` (comma separated, e.g. `--cors https://app.example.com`) lets those
+browser apps call the server: their `Origin` is echoed in
+`Access-Control-Allow-Origin` (with `Vary: Origin`), and preflights from other
+origins get no CORS headers. `--cors '*'` is refused unless a token is set.
+Requests without `Origin` (scripts, `curl`, SDKs) are not affected beyond the
+`Content-Type` rule.

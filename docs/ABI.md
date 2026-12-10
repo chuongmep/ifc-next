@@ -1,7 +1,7 @@
 # ifcnext ABI and operation protocol
 
 One native library (`ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`, built from
-`crates/ifcnext-ffi`) exposes **9 frozen C functions** (`crates/ifcnext-ffi/include/ifcnext.h`).
+`crates/ifcnext-ffi`) exposes **8 frozen C functions** (`crates/ifcnext-ffi/include/ifcnext.h`).
 Every feature is a JSON *operation*. Language bindings are thin: they marshal
 strings and buffers and never need to change when operations are added.
 
@@ -40,7 +40,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 |---|---|---|---|
 | — | `version` | call | ABI version, crate version, operation lists |
 | model | `open` | new | `{"path"}` |
-| model | `info` | call | schema, entity count, bytes, per-type counts |
+| model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
@@ -88,8 +88,31 @@ ifcnext_call(h, {"op":"element","class":"IfcWall","name":"W1","storey":"Level 1"
                  "items":[40],"material":"Concrete","psets":{"Pset_WallCommon":{"IsExternal":true}}})
                                                                                    → {"id":45,"guid":"..."}
 ifcnext_call(h, {"op":"finish"})                                                   → summary
-ifcnext_close(h)   // also finishes the file if `finish` was not called
+ifcnext_close(h)   // releases the writer; without a successful `finish` there is no file
 ```
+
+**Finishing, failures and closing.** The writer streams into a temporary file
+next to `path` (`.<name>.<pid>.<n>.<nanos>.tmp`). Only a successful `finish`
+completes it, syncs it to disk and renames it to `path` (replacing an existing
+file atomically), so a file at `path` is always complete:
+
+- A request refused **before anything was written** (bad or missing arguments,
+  an unknown storey, material or type, a duplicate GlobalId, a zero-length wall)
+  returns an error and the writer goes on; the file is unaffected.
+- An operation that fails **after writing part of its entities** (or an I/O
+  error) leaves the output incomplete: the writer is *failed*. Every later
+  operation, `finish` included, returns `bad_request` ("the writer failed
+  earlier (...) and its output is incomplete; start a new one"), `status`
+  reports the reason in `failed`, and no file is written at `path` (an existing
+  file there is left alone).
+- `finish` errors are returned by `ifcnext_call` as usual (status `-1`, JSON
+  error): code `bad_request` for a failed writer, `io` when the file cannot be
+  completed or renamed into place. `finish` is idempotent once it succeeded.
+- `ifcnext_close(h)` returns nothing and never completes a file: closing a
+  writer without a successful `finish` removes its temporary file and leaves
+  nothing at `path`. Panics during close are caught. **Bindings must call
+  `finish` before `ifcnext_close` and report its error**; a close that swallows
+  the `finish` error would hide that the file was not written.
 
 | Operation | Kind | Request | Reply |
 |---|---|---|---|
@@ -108,9 +131,9 @@ ifcnext_close(h)   // also finishes the file if `finish` was not called
 | `beam` | call | `start` [x,y,z], `end` [x,y,z], `width`, `height`, `justify`? (`center`, `top`, `bottom`) | as `element` |
 | `box` | call | `class` (`IfcFurniture`, `IfcSanitaryTerminal`, ...), `min` [x,y,z], `max` [x,y,z] | as `element` |
 | `pset` | call | `element` (id, storey name, `"project"`, `"site"`, `"building"`), `name`, and `properties` or `quantities` | `{"id"}` (`null` when empty) |
-| `status` | call | | `{"finished","entities"}` |
-| `finish` | call | | `{"entities","elements","spaces","storeys","types","materials","items","triangles","psets","openings","warnings"}`; later operations fail |
-| `create` | static | `path`, `ops` (the operations above, in order), `overwrite`?, and any `writer.new` option | `{"summary","results","path"}` |
+| `status` | call | | `{"finished","entities","failed"}` (`failed`: `null`, or why the output is incomplete) |
+| `finish` | call | | `{"entities","elements","spaces","storeys","types","materials","items","triangles","psets","openings","warnings"}`; the file appears at `path` now; later operations fail; an error when the writer failed (see above) |
+| `create` | static | `path`, `ops` (the operations above, in order), `overwrite`? (default `false`), and any `writer.new` option | `{"summary","results","path"}` |
 
 Values and conventions:
 
@@ -134,6 +157,10 @@ Values and conventions:
   wins, then the element `color`, then the colour of its `material`.
 - **GlobalIds.** `guid` (22-char IFC form or a UUID) is used as is; `key` (any stable host
   id, e.g. a Revit UniqueId) gives the same GlobalId on every export; otherwise random.
+  GlobalIds are unique in a file: a `guid` or `key` that gives a GlobalId already used
+  (by an earlier object, by another object of the same request such as two fills, or,
+  when editing, by the file) is refused with `bad_request` ("duplicate GlobalId ...")
+  before anything is written.
 - **Classes.** Wall, curtain wall, slab, beam, column, member, plate, covering, railing,
   roof, stair, stair flight, ramp, ramp flight, footing, pile, building element proxy, door,
   window, furniture, furnishing element, flow / sanitary / air terminal, light fixture,
@@ -174,8 +201,9 @@ property set (`Pset_WallCommon.IsExternal`, `LoadBearing`). Every other
 The static `create` operation runs a whole list of operations and writes the
 file atomically: it goes to a temporary file that is renamed into place only
 when every operation succeeded, so a failed `create` never leaves a partial
-file. An existing file is an error unless `overwrite` is true. Errors name the
-operation that failed, e.g. `ops[2] (wall): wall needs "height"`.
+file. An existing file is an error (code `exists`) unless `overwrite` is true;
+the default is `false`. Errors name the operation that failed, e.g.
+`ops[2] (wall): wall needs "height"`.
 
 ```
 ifcnext_call(NULL, {"op":"create","path":"flat.ifc","units":"mm","ops":[
@@ -238,7 +266,9 @@ Values and conventions:
   windows), and `Name`/`Description` of properties, quantities and materials. Any other
   attribute is set by its 0-based index. Values: string, number, boolean, `null` (`$`),
   `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP.
-  Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid.
+  Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
+  must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
+  elements (writer operations) cannot repeat a GlobalId of the file either.
 - **Properties.** Values as for writers (strings → `IfcLabel`, booleans → `IfcBoolean`,
   integers → `IfcInteger`, numbers → `IfcReal`, `{"type","value"}` for measures). A new
   value keeps the measure type of the old one when it is of the same kind, so
@@ -271,9 +301,12 @@ Values and conventions:
   `storey` with an existing name returns that storey.
 - **Ids.** New entities get ids after the largest id of the file; `status` gives `next_id`.
 - **Saving.** `save` without `path` replaces the opened file atomically: the result is
-  written next to it, synced, then renamed over it. The editor then continues on the
-  new file. With `path`, an existing file needs `overwrite` (the opened file itself
-  excepted). A failed save leaves no file behind.
+  written next to it (a temporary name unique per process, call and time), synced,
+  then renamed over it while the target path is locked in the process, so concurrent
+  saves to one path (e.g. through `ifcnext serve`) never mix: the file is the whole
+  result of one of them. The editor then continues on the new file. With `path`, an
+  existing file needs `overwrite` (the opened file itself excepted). A failed save
+  leaves no file behind.
 
 ### Editing in one call
 

@@ -10,14 +10,14 @@
 //   $w = new Ifcnext\Writer("new.ifc", units: "mm");       // create IFC files
 //   $w->storey("Level 1", 0);
 //   $w->wall([0, 0], [5000, 0], 200, 3000);
-//   $w->close();                                          // finishes the file
+//   $w->close();                                          // finishes the file; throws if that fails
 //
 //   $e = new Ifcnext\Editor("new.ifc");                  // edit IFC files
 //   $e->setProperty($id, "Pset_WallCommon", "IsExternal", true);
 //   $e->save("edited.ifc");                               // no path: in place
 //
-// Library: IFCNEXT_LIB, or ifcnext.dll / libifcnext.so / libifcnext.dylib on the loader
-// path. Every feature is a JSON op: $h->call($op, $args) / $h->stream($op, $args).
+// Library: IFCNEXT_LIB (a path), else the one packed next to this file (native/<rid>/; musl
+// Linux uses linux-musl-<arch> and fails clearly without it). Never searched by name. Every feature is a JSON op: $h->call($op, $args) / $h->stream($op, $args).
 //
 // Replies are plain PHP arrays (decoded JSON); their shapes are documented as PHPDoc array
 // shapes (see Ifcnext\Types), which PhpStorm, Intelephense, PHPStan and Psalm use for
@@ -447,10 +447,26 @@ C;
     private static ?FFI $ffi = null;
 
     /**
-     * The loaded library (loaded on first use).
+     * Whether this Linux uses musl libc (Alpine, ...): the glibc build must not be loaded there.
+     * The libc mapped into this process decides (a glibc system may also have musl installed).
+     *
+     * @return bool
+     */
+    public static function isMusl(): bool
+    {
+        $maps = @file_get_contents('/proc/self/maps');
+        if (is_string($maps) && $maps !== '') {
+            return (bool) preg_match('#/ld-musl-|/libc\.musl-#', $maps);
+        }
+        return (glob('/lib/ld-musl-*') ?: []) !== [] && (glob('/lib*/ld-linux*') ?: []) === [];
+    }
+
+    /**
+     * The loaded library (loaded on first use): IFCNEXT_LIB, else native/<rid>/ next to this file.
      *
      * @return FFI The FFI instance bound to the ifcnext C ABI.
-     * @throws \RuntimeException When the library's ABI version is not 1.
+     * @throws \RuntimeException When no library is found (e.g. musl Linux without a musl build)
+     *   or the library's ABI version is not 1.
      */
     public static function ffi(): FFI
     {
@@ -460,11 +476,23 @@ C;
                 'Darwin' => 'libifcnext.dylib',
                 default => 'libifcnext.so',
             };
-            // IFCNEXT_LIB, else the library packed with this file (native/<os>-<arch>/), else the loader path
-            $rid = match (PHP_OS_FAMILY) { 'Windows' => 'win', 'Darwin' => 'osx', default => 'linux' }
-                . '-' . (preg_match('/arm64|aarch64/i', php_uname('m')) ? 'arm64' : 'x64');
-            $bundled = __DIR__ . "/native/$rid/$name";
-            $lib = getenv('IFCNEXT_LIB') ?: (is_file($bundled) ? $bundled : $name);
+            // IFCNEXT_LIB (a path), else the library packed with this file (native/<rid>/). Never
+            // searched by name: the loader path includes the current directory on Windows.
+            $rid = match (PHP_OS_FAMILY) {
+                'Windows' => 'win',
+                'Darwin' => 'osx',
+                default => self::isMusl() ? 'linux-musl' : 'linux',
+            } . '-' . (preg_match('/arm64|aarch64/i', php_uname('m')) ? 'arm64' : 'x64');
+            $lib = getenv('IFCNEXT_LIB') ?: '';
+            if ($lib === '') {
+                $bundled = __DIR__ . "/native/$rid/$name";
+                if (!is_file($bundled)) {
+                    throw new \RuntimeException(str_starts_with($rid, 'linux-musl')
+                        ? "ifcnext: musl libc detected, but there is no musl build at $bundled (the glibc build cannot be used); set IFCNEXT_LIB to a musl build of $name"
+                        : "ifcnext: no native library for $rid at $bundled; set IFCNEXT_LIB to the path of $name");
+                }
+                $lib = $bundled;
+            }
             self::$ffi = FFI::cdef(self::CDEF, $lib);
             $v = self::$ffi->ifcnext_abi_version();
             if ($v !== 1) {
@@ -594,6 +622,16 @@ class Handle
             throw new IfcException('closed', 'handle is closed');
         }
         return $this->h;
+    }
+
+    /**
+     * Whether close() was called.
+     *
+     * @return bool
+     */
+    public function isClosed(): bool
+    {
+        return $this->h === null;
     }
 
     /**
@@ -1177,19 +1215,31 @@ final class Writer extends Building
     }
 
     /**
-     * Finishes the file if needed, then releases the handle. Idempotent.
+     * Finishes the file if needed, then releases the handle (always). Idempotent.
      *
      * @return void
+     * @throws IfcException When finishing the file fails (the handle is released anyway).
      */
     public function close(): void
     {
-        if ($this->summary === null) {
-            try {
-                $this->finish();
-            } catch (IfcException) {
-                // already closed, or finishing failed: closing still completes the file
-            }
+        if ($this->isClosed()) {
+            return;
         }
+        try {
+            if ($this->summary === null) {
+                $this->finish();
+            }
+        } finally {
+            parent::close();
+        }
+    }
+
+    /**
+     * Releases a writer that was not closed. It is not finished, so no file is written:
+     * call close() (or finish()) yourself.
+     */
+    public function __destruct()
+    {
         parent::close();
     }
 }

@@ -46,8 +46,11 @@ fn start(extra: &[&str]) -> Server {
 /// test client trivial: the server closes the connection after the body.
 fn http(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String, String) {
     let mut s = TcpStream::connect(addr).unwrap();
-    let mut req = format!("{method} {path} HTTP/1.0\r\nHost: {addr}\r\nContent-Length: {}\r\n", body.len());
-    for (k, v) in headers {
+    let mut req = format!("{method} {path} HTTP/1.0\r\nContent-Length: {}\r\n", body.len());
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Host")) {
+        req += &format!("Host: {addr}\r\n");
+    }
+    for (k, v) in headers.iter().filter(|(_, v)| !v.is_empty()) {
         req += &format!("{k}: {v}\r\n");
     }
     req += "\r\n";
@@ -60,6 +63,8 @@ fn http(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[
     let status = head.split(' ').nth(1).unwrap().parse().unwrap();
     (status, head.to_string(), body.to_string())
 }
+
+const JSON: &[(&str, &str)] = &[("Content-Type", "application/json")];
 
 fn get(addr: &str, path: &str) -> (u16, Value) {
     let (st, _, body) = http(addr, "GET", path, &[], b"");
@@ -155,11 +160,11 @@ fn uploads() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
-    let (st, _, body) = http(&s.addr, "PUT", "/v1/files/projects/a.ifc", &[], &ifc);
+    let (st, _, body) = http(&s.addr, "PUT", "/v1/files/projects/a.ifc", &[("Content-Type", "application/octet-stream")], &ifc);
     assert_eq!(st, 201, "{body}");
     assert_eq!(get(&s.addr, "/v1/count?model=projects/a.ifc&types=IfcWall").1, json!({"count": 1}));
-    assert_eq!(http(&s.addr, "PUT", "/v1/files/../escape.ifc", &[], b"x").0, 403);
-    assert_eq!(http(&s.addr, "PUT", "/v1/files/notes.txt", &[], b"x").0, 400);
+    assert_eq!(http(&s.addr, "PUT", "/v1/files/../escape.ifc", &[("Content-Type", "application/octet-stream")], b"x").0, 403);
+    assert_eq!(http(&s.addr, "PUT", "/v1/files/notes.txt", &[("Content-Type", "application/octet-stream")], b"x").0, 400);
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -178,7 +183,7 @@ fn mcp_over_http() {
     assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
     assert_eq!(init["result"]["serverInfo"]["name"], "ifcnext");
     // notifications get 202 and no body
-    let (st, _, body) = http(a, "POST", "/mcp", &[], br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    let (st, _, body) = http(a, "POST", "/mcp", JSON, br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     assert_eq!((st, body.as_str()), (202, ""));
     let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -398,26 +403,111 @@ fn http_create_needs_allow_write() {
     };
     let body = json!({"path": "a.ifc", "units": "m", "ops": house_ops()}).to_string();
     let s = serve(&[]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/create", &[], body.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
     assert_eq!(st, 403, "{b}");
     let tools = rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
     assert!(!tools.to_string().contains("ifc_create"), "read-only server must not offer ifc_create");
     drop(s);
     let s = serve(&["--allow-write"]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/create", &[], body.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
     assert_eq!(st, 200, "{b}");
     let v: Value = serde_json::from_str(&b).unwrap();
     assert_eq!(v["summary"]["elements"], 6, "{v}");
     assert_eq!(v["results"].as_array().unwrap().len(), 6);
     assert_eq!(get(&s.addr, "/v1/count?model=a.ifc&types=IfcWindow").1, json!({"count": 1}));
+    // an existing file is kept, and the error names it without the server's absolute path
+    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
+    assert_eq!(st, 409, "{b}");
+    let e: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!(e["error"]["code"], "exists", "{b}");
+    let msg = e["error"]["message"].as_str().unwrap();
+    assert!(msg.starts_with("a.ifc exists"), "{msg}");
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let root = root.to_string_lossy();
+    assert!(!msg.contains(root.trim_start_matches(r"\\?\")), "{msg}");
     let edit = json!({"model": "a.ifc", "output": "b.ifc", "ops": [{"op": "set_attribute", "id": v["results"][1]["id"], "attribute": "Name", "value": "Edited"}]}).to_string();
-    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", &[], edit.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", JSON, edit.as_bytes());
     assert_eq!(st, 200, "{b}");
     assert_eq!(get(&s.addr, "/v1/count?model=b.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
     drop(s);
     let s = serve(&[]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", &[], edit.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", JSON, edit.as_bytes());
     assert_eq!(st, 403, "{b}");
     drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A web page must not be able to drive a local server (CSRF, DNS rebinding).
+#[test]
+fn browsers_cannot_drive_a_local_server() {
+    let dir = tmp_root("http_csrf");
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let addr = format!("127.0.0.1:{port}");
+    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        .args(["serve", "--allow-write", "--allow-upload", "--cors", "https://app.example.com", "--bind", &addr, "--root"])
+        .arg(&dir)
+        .env_remove("IFCNEXT_TOKEN")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let s = Server { child, addr: addr.clone() };
+    let t = Instant::now();
+    while TcpStream::connect(&s.addr).is_err() {
+        assert!(t.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let a = &s.addr;
+    let body = json!({"path": "evil.ifc", "ops": house_ops()}).to_string();
+    let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    // DNS rebinding: the page's host name resolves to 127.0.0.1, but the Host header gives it away
+    for host in [format!("evil.example:{port}"), "localhost:1".to_string(), format!("127.0.0.1.evil.example:{port}")] {
+        let (st, _, b) = http(a, "GET", "/v1/models", &[("Host", &host)], b"");
+        assert_eq!(st, 403, "{host}: {b}");
+        assert_eq!(http(a, "POST", "/v1/create", &[("Host", &host), JSON[0]], body.as_bytes()).0, 403, "{host}");
+    }
+    for host in [format!("localhost:{port}"), format!("127.0.0.1:{port}"), format!("[::1]:{port}"), format!("LOCALHOST:{port}"), String::new()] {
+        assert_eq!(http(a, "GET", "/v1/models", &[("Host", &host)], b"").0, 200, "{host:?}");
+    }
+    // another site's page (form or fetch): its Origin is refused, whatever the content type
+    for origin in ["https://evil.example", "null", "http://localhost:1"] {
+        for ct in ["application/x-www-form-urlencoded", "text/plain", "application/json"] {
+            let (st, head, _) = http(a, "POST", "/v1/create", &[("Origin", origin), ("Content-Type", ct)], body.as_bytes());
+            assert_eq!(st, 403, "{origin} {ct}");
+            assert!(!head.to_ascii_lowercase().contains("access-control-allow-origin"), "{head}");
+        }
+        assert_eq!(http(a, "GET", "/v1/models", &[("Origin", origin)], b"").0, 403, "{origin}");
+        assert_eq!(http(a, "POST", "/mcp", &[("Origin", origin), JSON[0]], ping).0, 403);
+        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Origin", origin), ("Content-Type", "application/octet-stream")], b"x").0, 403);
+    }
+    // a form without an Origin header still cannot send a body a form can make
+    for ct in ["application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "text/plain", ""] {
+        let (st, _, b) = http(a, "POST", "/v1/create", &[("Content-Type", ct)], body.as_bytes());
+        assert_eq!(st, 415, "{ct:?}: {b}");
+        assert_eq!(http(a, "POST", "/mcp", &[("Content-Type", ct)], ping).0, 415);
+        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Content-Type", ct)], b"x").0, 415);
+    }
+    // writes never go through GET (an <img src> or a link)
+    assert_eq!(http(a, "GET", "/v1/create?path=evil.ifc&ops=x", &[], b"").0, 405);
+    assert_eq!(http(a, "GET", "/v1/edit?model=evil.ifc&ops=x", &[], b"").0, 405);
+    assert!(!dir.join("evil.ifc").exists());
+    // the server's own pages and the --cors app may call it; CORS names only that app
+    let own = format!("http://localhost:{port}");
+    let (st, head, b) = http(a, "POST", "/v1/create", &[("Origin", &own), JSON[0]], body.as_bytes());
+    assert_eq!(st, 200, "{b}");
+    assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
+    let (st, head, _) = http(a, "GET", "/v1/models", &[("Origin", "https://app.example.com")], b"");
+    assert_eq!(st, 200);
+    assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com"), "{head}");
+    let (st, head, _) = http(a, "OPTIONS", "/v1/create", &[("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "POST")], b"");
+    assert_eq!(st, 204);
+    assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com") && head.contains("Access-Control-Allow-Methods"), "{head}");
+    let (st, head, _) = http(a, "OPTIONS", "/v1/create", &[("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST")], b"");
+    assert_eq!(st, 403);
+    assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
+    drop(s);
+    // `--cors *` without a token would open the server to every page
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--cors", "*", "--bind", &addr, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--cors"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -23,6 +23,7 @@
 
 #![warn(missing_docs)]
 
+pub mod atomic;
 pub mod guid;
 #[cfg(feature = "json")]
 pub mod json;
@@ -685,8 +686,15 @@ pub struct Writer<W: Write> {
     openings: HashSet<Id>,
     warned: HashSet<String>,
     last_guid: String,
+    /// GlobalIds written so far (each must be unique in the file).
+    guids: HashSet<String>,
+    /// GlobalIds already in the file appended to (see [`Writer::set_guid_check`]).
+    guid_taken: Option<GuidCheck>,
     summary: Summary,
 }
+
+/// Tells whether a GlobalId is already used by the file a writer appends to.
+pub type GuidCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
 impl Writer<File> {
     /// Create `path` and write the header and project structure.
@@ -739,6 +747,8 @@ impl<W: Write> Writer<W> {
             openings: HashSet::new(),
             warned: HashSet::new(),
             last_guid: String::new(),
+            guids: HashSet::new(),
+            guid_taken: None,
             summary: Summary::default(),
         }
     }
@@ -800,29 +810,64 @@ impl<W: Write> Writer<W> {
         Ok(id)
     }
 
+    /// A fresh GlobalId (seeded or random), never one used before in the file.
     fn new_guid(&mut self) -> String {
-        self.counter += 1;
-        match &self.opts.seed {
-            Some(s) => guid::from_key(&format!("{s}/{}", self.counter)),
-            None => guid::new(),
+        loop {
+            self.counter += 1;
+            let g = match &self.opts.seed {
+                Some(s) => guid::from_key(&format!("{s}/{}", self.counter)),
+                None => guid::new(),
+            };
+            if !self.guid_used(&g) {
+                self.guids.insert(g.clone());
+                return g;
+            }
         }
     }
 
+    fn guid_used(&self, g: &str) -> bool {
+        self.guids.contains(g) || self.guid_taken.as_ref().is_some_and(|f| f(g))
+    }
+
+    /// GlobalIds of the file this writer appends to: `taken(guid)` says
+    /// whether it is in use there, so that new objects cannot repeat one.
+    pub fn set_guid_check(&mut self, taken: GuidCheck) {
+        self.guid_taken = Some(taken);
+    }
+
     /// GlobalId from an explicit guid (22-char IFC form or UUID), a stable key, or a fresh one.
+    /// A GlobalId the file already uses is an error (GlobalIds are unique in a file).
+    /// Callers check before writing anything, so a refused request leaves no trace.
     fn guid_for(&mut self, guid: Option<&str>, key: Option<&str>) -> Result<String> {
-        if let Some(g) = guid {
-            if guid::is_valid(g) {
-                return Ok(g.to_string());
+        match self.check_guid(guid, key)? {
+            Some(g) => {
+                self.guids.insert(g.clone());
+                Ok(g)
             }
-            if let Some(u) = guid::parse_uuid(g) {
-                return Ok(guid::compress(u));
-            }
-            bail!("invalid GlobalId {g:?} (expected 22 IFC base-64 characters or a UUID)");
+            None => Ok(self.new_guid()),
         }
-        Ok(match key {
-            Some(k) => guid::from_key(k),
-            None => self.new_guid(),
-        })
+    }
+
+    /// Check an explicit `guid` / `key` without using it: the GlobalId it
+    /// gives (`None` when both are absent, i.e. a fresh one), or an error
+    /// when it is invalid or already used in the file.
+    pub fn check_guid(&self, guid: Option<&str>, key: Option<&str>) -> Result<Option<String>> {
+        let g = match (guid, key) {
+            (Some(g), _) if guid::is_valid(g) => g.to_string(),
+            (Some(g), _) => match guid::parse_uuid(g) {
+                Some(u) => guid::compress(u),
+                None => bail!("invalid GlobalId {g:?} (expected 22 IFC base-64 characters or a UUID)"),
+            },
+            (None, Some(k)) => guid::from_key(k),
+            (None, None) => return Ok(None),
+        };
+        if self.guid_used(&g) {
+            match guid {
+                Some(x) => bail!("duplicate GlobalId {g:?} (from guid {x:?}): it is already used in this file; GlobalIds must be unique"),
+                None => bail!("duplicate GlobalId {g:?} (from key {:?}): the key was already used in this file; keys and GlobalIds must be unique", key.unwrap_or_default()),
+            }
+        }
+        Ok(Some(g))
     }
 
     fn warn(&mut self, msg: String) {
@@ -975,10 +1020,10 @@ impl<W: Write> Writer<W> {
         if !s.elevation.is_finite() {
             bail!("storey elevation is not finite");
         }
-        let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         if self.building_pl == 0 {
             bail!("the file has no building to add a storey to");
         }
+        let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         let local = Placement::at([0.0, 0.0, s.elevation]);
         let frame = self.building_frame.compose(&local)?;
         let ax = self.axis3(&local)?;
@@ -1036,13 +1081,14 @@ impl<W: Write> Writer<W> {
             def = schema::resolve("IfcBuildingElementProxy", self.opts.schema).0;
         }
         let (ent, slots) = def.ty.expect("proxy has a type");
+        // checked before anything is written
+        let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut psets = vec![];
         for p in &t.psets {
             if let Some(id) = self.pset_entity(p)? {
                 psets.push(id);
             }
         }
-        let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut s = format!(
             "{ent}('{g}',#{},{},{},$,{},$,{}",
             self.oh,
@@ -1265,6 +1311,8 @@ impl<W: Write> Writer<W> {
             }
         }
         self.item_kinds(&el.items)?;
+        // checked before anything is written
+        let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
         // colour items that have none
         let color = el.color.or_else(|| el.material.and_then(|m| self.materials.get(&m).and_then(|x| x.0)));
         if let Some(c) = color {
@@ -1277,7 +1325,6 @@ impl<W: Write> Writer<W> {
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
         let shape = self.body_shape(&el.items)?;
-        let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
         self.last_guid.clone_from(&g);
         let head = |ent: &str, ot: Option<&str>, oh: Id| {
             format!(
@@ -1383,11 +1430,12 @@ impl<W: Write> Writer<W> {
         if o.items.is_empty() {
             bail!("an opening needs geometry (the solid to cut)");
         }
+        self.item_kinds(&o.items)?;
+        let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
         let shape = self.body_shape(&o.items)?;
         let rel = if self.first_id.is_some() { o.placement } else { o.placement.relative_to(&frame)? };
         let ax = self.axis3(&rel)?;
         let pl = self.e(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
-        let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
         let tail = if self.ifc4() { ",$,.OPENING.)" } else { ",$)" };
         let id = self.e(&format!("IFCOPENINGELEMENT('{g}',#{},{},$,$,#{pl},{shape}{tail}", self.oh, step::opt_string(o.name.as_deref())))?;
         let g2 = self.new_guid();

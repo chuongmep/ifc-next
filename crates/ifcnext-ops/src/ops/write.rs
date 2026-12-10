@@ -2,12 +2,19 @@
 //! host exporters (Revit, ArchiCAD, Blender, ...) feed with storeys,
 //! elements, meshes (binary input buffer), extrusions and property sets.
 //! See docs/ABI.md, "Writer".
+//!
+//! The file is written to a temporary file next to `path` and renamed into
+//! place only by a successful `finish`: a writer that is closed without
+//! `finish`, or whose output became incomplete (an operation failed after
+//! writing part of its entities), leaves nothing at `path`.
 
 use super::{arg_str, unknown};
 use crate::{Object, OpError, OpResult, Out, Records};
+use ifcnext_write::atomic;
 use ifcnext_write::json::{self, Session};
 use serde_json::{json, Value as Json};
 use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub use ifcnext_write::json::OPS;
@@ -15,7 +22,16 @@ pub use ifcnext_write::json::OPS;
 pub struct WriterObj {
     path: String,
     schema: &'static str,
-    session: Mutex<Session<File>>,
+    state: Mutex<State>,
+}
+
+struct State {
+    session: Session<File>,
+    /// Where the file is written until `finish` renames it to `target`.
+    tmp: PathBuf,
+    target: PathBuf,
+    /// The reply of the successful `finish` (the file is in place).
+    done: Option<Json>,
 }
 
 fn op_err(e: ifcnext_write::Error) -> OpError {
@@ -28,12 +44,34 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
     let mut opts = json::options(req).map_err(op_err)?;
     if opts.file_name.is_empty() {
-        opts.file_name = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        opts.file_name = Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     }
     let schema = opts.schema.name();
-    let f = File::create(&path).map_err(|e| OpError::new("io", format!("cannot create {path}: {e}")))?;
-    let session = Session::new(f, opts).map_err(op_err)?;
-    Ok(Arc::new(WriterObj { path, schema, session: Mutex::new(session) }))
+    let target = PathBuf::from(&path);
+    let tmp = atomic::temp_path(&target);
+    let f = File::create(&tmp).map_err(|e| OpError::new("io", format!("cannot create {path}: {e}")))?;
+    let session = match Session::new(f, opts) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(op_err(e));
+        }
+    };
+    Ok(Arc::new(WriterObj { path, schema, state: Mutex::new(State { session, tmp, target, done: None }) }))
+}
+
+impl State {
+    /// `finish`: complete the temporary file, then move it to the target.
+    /// Fails (and writes nothing at the target) when the output is incomplete.
+    fn finish(&mut self) -> OpResult<Json> {
+        if let Some(d) = &self.done {
+            return Ok(d.clone());
+        }
+        let summary = self.session.call("finish", &json!({}), &[]).map_err(op_err)?;
+        atomic::commit(&self.tmp, &self.target).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", self.target.display())))?;
+        self.done = Some(summary.clone());
+        Ok(summary)
+    }
 }
 
 impl Object for WriterObj {
@@ -46,8 +84,11 @@ impl Object for WriterObj {
             return Err(unknown(op));
         }
         // a panic inside the writer poisons the lock; the file is unusable then
-        let mut s = self.session.lock().map_err(|_| OpError::new("panic", "the writer failed earlier; start a new one"))?;
-        s.call(op, req, input).map(Out::json).map_err(op_err)
+        let mut st = self.state.lock().map_err(|_| OpError::new("panic", "the writer failed earlier; start a new one"))?;
+        if op == "finish" {
+            return st.finish().map(Out::json);
+        }
+        st.session.call(op, req, input).map(Out::json).map_err(op_err)
     }
 
     fn stream(self: Arc<Self>, op: &str, _req: &Json, _input: &[u8]) -> OpResult<Records> {
@@ -56,26 +97,39 @@ impl Object for WriterObj {
 }
 
 impl Drop for WriterObj {
-    /// Closing a writer that was not finished still produces a complete file.
+    /// Closing a writer never completes its file: only `finish` does. The
+    /// temporary file of an unfinished (or failed) writer is removed.
     fn drop(&mut self) {
-        if let Ok(s) = self.session.get_mut() {
-            let _ = s.finish();
+        let st = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        if st.done.is_none() {
+            drop(st.session.take_writer()); // close the file before removing it (Windows)
+            let _ = std::fs::remove_file(&st.tmp);
         }
     }
 }
 
-/// `{"op":"create","path":"out.ifc","schema"?,"units"?,"project"?,...,"ops":[...]}`:
+/// `{"op":"create","path":"out.ifc","schema"?,"units"?,"project"?,...,"overwrite"?:false,"ops":[...]}`:
 /// write a whole file in one call (see `ifcnext_write::json::build`). The file
-/// is written next to `path` and renamed into place only when every op succeeded.
+/// is written next to `path` and renamed into place only when every op
+/// succeeded. An existing file is an error unless `"overwrite": true`.
 pub fn create(req: &Json) -> OpResult<Json> {
-    let path = std::path::PathBuf::from(arg_str(req, "path")?);
-    create_at(&path, req, true)
+    let path = PathBuf::from(arg_str(req, "path")?);
+    create_at(&path, req, overwrite_arg(req)?)
+}
+
+/// The optional `overwrite` flag (default false).
+pub fn overwrite_arg(req: &Json) -> OpResult<bool> {
+    match req.get("overwrite") {
+        None | Some(Json::Null) => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| OpError::new("bad_request", "overwrite must be true or false")),
+    }
 }
 
 /// Shared by the ABI `create` op, the CLI and the served folder (MCP / HTTP).
-pub fn create_at(path: &std::path::Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
+pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
+    let exists = || OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", path.display()));
     if !overwrite && path.exists() {
-        return Err(OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", path.display())));
+        return Err(exists());
     }
     let mut spec = spec.clone();
     if spec.get("file_name").is_none() {
@@ -83,10 +137,16 @@ pub fn create_at(path: &std::path::Path, spec: &Json, overwrite: bool) -> OpResu
             m.insert("file_name".into(), json!(n.to_string_lossy()));
         }
     }
-    let tmp = path.with_extension(format!("ifc.{}.tmp", std::process::id()));
+    let tmp = atomic::temp_path(path);
     let res = (|| -> OpResult<Json> {
         let f = File::create(&tmp).map_err(|e| OpError::new("io", format!("cannot create {}: {e}", tmp.display())))?;
         let out = json::build(f, &spec).map_err(op_err)?;
+        std::fs::OpenOptions::new().write(true).open(&tmp).and_then(|f| f.sync_all()).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", tmp.display())))?;
+        let _lock = atomic::lock(path);
+        // another request may have created it meanwhile
+        if !overwrite && path.exists() {
+            return Err(exists());
+        }
         std::fs::rename(&tmp, path).map_err(|e| OpError::new("io", format!("cannot write {}: {e}", path.display())))?;
         Ok(out)
     })();
@@ -96,4 +156,81 @@ pub fn create_at(path: &std::path::Path, spec: &Json, overwrite: bool) -> OpResu
     let mut out = res?;
     out["path"] = json!(path.to_string_lossy());
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ifcnext_ops_write_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn leftovers(d: &Path) -> Vec<String> {
+        std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect()
+    }
+
+    const OPS: &str = r#"[{"op":"storey","name":"L1"},{"op":"slab","rect":[0,0,4,3],"thickness":0.2}]"#;
+
+    #[test]
+    fn create_honours_overwrite() {
+        let d = dir("create");
+        let p = d.join("precious.ifc");
+        std::fs::write(&p, "precious").unwrap();
+        let ops: Json = serde_json::from_str(OPS).unwrap();
+        let path = p.to_string_lossy();
+        for req in [json!({"path": path, "ops": ops, "overwrite": false}), json!({"path": path, "ops": ops})] {
+            let e = create(&req).unwrap_err();
+            assert_eq!(e.code, "exists", "{}", e.message);
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), "precious");
+        }
+        assert_eq!(create(&json!({"path": path, "ops": ops, "overwrite": "yes"})).unwrap_err().code, "bad_request");
+        let r = create(&json!({"path": path, "ops": ops, "overwrite": true})).unwrap();
+        assert_eq!(r["summary"]["elements"], 1);
+        assert!(std::fs::read_to_string(&p).unwrap().starts_with("ISO-10303-21;"));
+        assert!(leftovers(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn writer_files_appear_only_on_finish() {
+        let d = dir("writer");
+        let new = |name: &str| new(&json!({"path": d.join(name).to_string_lossy(), "seed": "x"})).unwrap();
+        // finished: the file is in place
+        let w = new("ok.ifc");
+        w.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+        assert!(!d.join("ok.ifc").exists(), "nothing at the path before finish");
+        let s = w.call("finish", &json!({}), &[]).unwrap();
+        assert!(d.join("ok.ifc").exists());
+        assert_eq!(w.call("finish", &json!({}), &[]).unwrap().json, s.json, "finish is idempotent");
+        drop(w);
+        assert!(d.join("ok.ifc").exists());
+        // a refused request does not spoil the file
+        let w = new("refused.ifc");
+        assert_eq!(w.call("wall", &json!({"start": [0, 0], "end": [0, 0], "thickness": 0.2, "height": 3}), &[]).unwrap_err().code, "bad_request");
+        w.call("finish", &json!({}), &[]).unwrap();
+        drop(w);
+        assert!(d.join("refused.ifc").exists());
+        // closed without finish: no file
+        let w = new("unfinished.ifc");
+        w.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+        drop(w);
+        assert!(!d.join("unfinished.ifc").exists());
+        // a failure after writing: later ops and finish fail, no file
+        std::fs::write(d.join("failed.ifc"), "precious").unwrap();
+        let w = new("failed.ifc");
+        let ext = json!([{"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1}]);
+        assert!(w.call("element", &json!({"class": "IfcWall", "extrusions": ext, "placement": "bad"}), &[]).is_err());
+        assert!(w.call("storey", &json!({"name": "L2"}), &[]).unwrap_err().message.contains("failed earlier"));
+        let e = w.call("finish", &json!({}), &[]).unwrap_err();
+        assert_eq!(e.code, "bad_request");
+        assert!(e.message.contains("incomplete"), "{}", e.message);
+        drop(w);
+        assert_eq!(std::fs::read_to_string(d.join("failed.ifc")).unwrap(), "precious", "a failed writer leaves the old file alone");
+        assert!(leftovers(&d).is_empty(), "{:?}", leftovers(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

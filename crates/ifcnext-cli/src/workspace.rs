@@ -69,7 +69,7 @@ impl Workspace {
                 m.remove(k);
             }
         }
-        let mut out = ops::write::create_at(&dest, &spec, overwrite)?;
+        let mut out = ops::write::create_at(&dest, &spec, overwrite).map_err(|e| self.hide_root(e))?;
         let rel = rel.replace('\\', "/");
         out["path"] = json!(rel);
         out["model"] = json!(rel);
@@ -120,11 +120,25 @@ impl Workspace {
         if let Some(o) = &output {
             self.forget(o);
         }
-        let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite)?;
+        let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite).map_err(|e| self.hide_root(e))?;
         let model = out_rel.unwrap_or(rel).replace('\\', "/");
         out["path"] = json!(model);
         out["model"] = json!(model);
         Ok(out)
+    }
+
+    /// Error messages name files relative to the served folder: clients never
+    /// see the server's absolute paths.
+    fn hide_root(&self, mut e: OpError) -> OpError {
+        let root = self.root.to_string_lossy().into_owned();
+        let plain = self.root_display();
+        for r in [root.as_str(), plain.as_str()] {
+            for sep in ["\\", "/"] {
+                e.message = e.message.replace(&format!("{r}{sep}"), "");
+            }
+            e.message = e.message.replace(r, ".");
+        }
+        e
     }
 
     /// The served folder, for messages (without the Windows `\\?\` prefix).
@@ -230,7 +244,7 @@ impl Workspace {
         if !real_parent.starts_with(&self.root) {
             return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
         }
-        let tmp = dest.with_extension(format!("upload-{}.tmp", std::process::id()));
+        let tmp = ifcnext_write::atomic::temp_path(&dest);
         let res = (|| -> OpResult<u64> {
             let mut f = fs::File::create(&tmp).map_err(|e| OpError::new("io", e.to_string()))?;
             let mut buf = vec![0u8; 1 << 20];
@@ -246,7 +260,6 @@ impl Workspace {
                 }
                 f.write_all(&buf[..k]).map_err(|e| OpError::new("io", e.to_string()))?;
             }
-            f.sync_all().map_err(|e| OpError::new("io", e.to_string()))?;
             Ok(n)
         })();
         let n = match res {
@@ -256,10 +269,9 @@ impl Workspace {
                 return Err(e);
             }
         };
-        fs::rename(&tmp, &dest).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            OpError::new("io", e.to_string())
-        })?;
+        // a cached (memory-mapped) copy must let go of the file it replaces
+        self.forget(&dest);
+        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| OpError::new("io", e.to_string()))?;
         Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
     }
 }

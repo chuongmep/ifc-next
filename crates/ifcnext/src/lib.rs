@@ -13,6 +13,7 @@
 
 #![warn(missing_docs)]
 
+pub mod common;
 pub mod export;
 pub mod geom;
 pub mod math;
@@ -24,7 +25,7 @@ mod step;
 pub mod tess;
 
 pub use model::{index_path_for, Entity, Model, OpenOptions};
-pub use step::{decode_string, parse_args, Header, Value};
+pub use step::{decode_string, parse_args, Header, Value, MAX_NESTING};
 
 /// Library error: a message with enough context to locate the problem.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,11 +46,11 @@ impl From<std::io::Error> for Error {
 /// Result with the crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
-#[macro_export]
-#[doc(hidden)]
+/// `return Err(Error(format!(...)))` — crate-internal.
 macro_rules! bail {
     ($($t:tt)*) => { return Err($crate::Error(format!($($t)*))) };
 }
+pub(crate) use bail;
 
 /// Minimal FxHash: much faster than SipHash for the small integer / short
 /// byte-string keys used throughout the crate.

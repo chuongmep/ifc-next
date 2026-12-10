@@ -125,10 +125,27 @@ impl Editor {
             _ => bail!("attribute must be a name (e.g. \"Name\") or an index"),
         };
         let text = step_value(value, kind)?;
+        if index == 0 {
+            self.check_new_guid(id, &text)?;
+        }
         let (_, args) = self.raw(id).expect("exists");
         let args = raw::set_arg(args, index, &text).map_err(|e| Error(format!("{ty} #{id}: {}", e.0)))?;
         self.put(id, &ty, args);
         Ok(index)
+    }
+
+    /// Setting the GlobalId (argument 0) of rooted `#id` to `text` (STEP):
+    /// it must not be the GlobalId of another object.
+    fn check_new_guid(&mut self, id: u64, text: &str) -> Result<()> {
+        let rooted = self.raw(id).is_some_and(|(_, r)| r.len() > 25 && r[1] == b'\'' && r[24] == b'\'');
+        let Some(g) = text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')) else { return Ok(()) };
+        if !rooted || g.len() != 22 {
+            return Ok(());
+        }
+        match self.find_guid(g) {
+            Some(other) if other != id => bail!("duplicate GlobalId {g:?}: #{other} already has it; GlobalIds must be unique"),
+            _ => Ok(()),
+        }
     }
 
     /// Find the set named `name` (an entity of `set_ty`) attached to `obj`:

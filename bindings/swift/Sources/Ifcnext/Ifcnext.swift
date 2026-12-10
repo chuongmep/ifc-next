@@ -16,7 +16,7 @@
 //              options: WallOptions(external: true,
 //                                   openings: [WallOpening(offset: 1000, width: 900, height: 2100)]))
 //   try w.slab(thickness: 200, options: SlabOptions(rect: [0, 0, 6000, 4000]))
-//   let summary = try w.finish()   // close() also finishes
+//   let summary = try w.finish()   // or try w.close(): finishes, throws if that fails
 //
 // or in one call: try Ifcnext.create(path: "flat.ifc", ops: [["op": "storey", "name": "L1"], ...]).
 //
@@ -90,13 +90,21 @@ public class Handle {
         h = out
     }
 
-    deinit { close() }
+    deinit { release() }
 
-    /// Releases the object; safe to call twice. Later operations throw "closed".
-    public func close() {
+    /// Frees the native object once; later calls do nothing (no double free).
+    final func release() {
         if let h = h { ifcnext_close(h) }
         h = nil
     }
+
+    /// Releases the object; safe to call twice. Later operations throw "closed".
+    /// `Model` and `Editor` override it as non-throwing; `Writer.close()` throws when
+    /// finishing the file fails. A handle that is never closed is released by `deinit`.
+    public func close() throws { release() }
+
+    /// Whether `close()` was called.
+    public var isClosed: Bool { h == nil }
 
     func live() throws -> OpaquePointer {
         guard let h = h else { throw IfcError(code: "closed", message: "handle is closed") }
@@ -185,6 +193,9 @@ public final class TypedRecords<Record>: Sequence, IteratorProtocol {
 public final class Model: Handle {
     /// Opens an IFC file (STEP, `.ifc`). Throws `IfcError` when it cannot be read.
     public init(path: String) throws { try super.init("open", ["path": path]) }
+
+    /// Releases the model; safe to call twice. Later operations throw "closed".
+    public override func close() { release() }
 
     /// Schema, entity count, file size and the number of entities of each IFC type.
     public func info() throws -> ModelInfo { try ModelInfo(raw: call("info") as? [String: Any] ?? [:]) }
@@ -549,10 +560,13 @@ public final class Writer: Building {
         return s
     }
 
-    /// Finishes the file if needed and releases the writer; safe to call twice.
-    public override func close() {
-        if h != nil && summary == nil { _ = try? finish() }
-        super.close()
+    /// Finishes the file if needed and releases the writer (always); safe to call twice.
+    /// Throws `IfcError` when finishing the file fails. A writer that is only released by
+    /// `deinit` is never finished and writes no file: call `finish()` or `close()`.
+    public override func close() throws {
+        guard h != nil else { return }
+        defer { release() }
+        if summary == nil { try finish() }
     }
 }
 
@@ -566,6 +580,9 @@ public final class Editor: Building {
     public init(path: String) throws {
         try super.init("editor.open", ["path": path])
     }
+
+    /// Releases the editor, discarding unsaved edits; safe to call twice.
+    public override func close() { release() }
 
     /// Sets one attribute of an entity.
     /// - Parameters:

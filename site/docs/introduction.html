@@ -36,7 +36,7 @@ flipped extrusions, open shells, rings with the wrong orientation, and units in 
   codes. <code>ifcnext describe</code> prints the whole interface as JSON. See <a href="agents.html">AI agents</a>.</li>
   <li><b>Geometry should just work.</b> Defects found in real exports are repaired automatically, and the output is
   watertight and outward-facing. See <a href="geometry-fixes.html">geometry fixes</a>.</li>
-  <li><b>Any language, written once.</b> One frozen C ABI of 9 functions carries every feature as a JSON operation.
+  <li><b>Any language, written once.</b> One frozen C ABI of 8 functions carries every feature as a JSON operation.
   See <a href="c-abi.html">C ABI</a> and <a href="bindings.html">bindings</a>.</li>
 </ul>
 
@@ -59,7 +59,7 @@ flipped extrusions, open shells, rings with the wrong orientation, and units in 
 <tr><td>Element queries: filter, select, group, sum</td><td><span class="badge ok">Stable</span></td><td><code>ifcnext elements</code>, ABI <code>elements</code> / <code>count</code> / <code>group</code></td></tr>
 <tr><td>Spatial tree, property sets</td><td><span class="badge ok">Stable</span></td><td><code>tree</code>, <code>props</code></td></tr>
 <tr><td>Geometry to GLB / OBJ / STL with booleans</td><td><span class="badge ok">Stable</span></td><td>Streaming; GLB split into parts below 4 GiB</td></tr>
-<tr><td>C ABI with JSON operations</td><td><span class="badge ok">Stable v1</span></td><td>9 functions, versioned</td></tr>
+<tr><td>C ABI with JSON operations</td><td><span class="badge ok">Stable v1</span></td><td>8 functions, versioned</td></tr>
 <tr><td>Bindings for 12 languages</td><td><span class="badge wip">Beta</span></td><td>See <a href="bindings.html">bindings</a> for each language's status</td></tr>
 <tr><td>Writing IFC, exporters for Revit, ArchiCAD and others</td><td><span class="badge wip">Beta</span></td><td>See <a href="ifc-export.html">export IFC</a></td></tr>
 <tr><td>IfcOpenShell editing API, BCF, IDS, EXPRESS rule checks</td><td><span class="badge no">Not planned yet</span></td><td>See <a href="roadmap.html">roadmap</a></td></tr>

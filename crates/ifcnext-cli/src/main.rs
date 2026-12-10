@@ -10,8 +10,9 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use ifcnext::export::{ExportOptions, GlbWriter, ObjWriter, StlWriter};
 use ifcnext::geom::{Kernel, Settings, Shape};
 use ifcnext::meta::{self, json_str};
-use ifcnext::query::{self, Filter, Query, Val};
+use ifcnext::query::{self, Val};
 use ifcnext::{Model, OpenOptions, Value};
+use ifcnext_ops::ops::model as model_ops;
 use serde_json::{json, Value as Json};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -193,6 +194,9 @@ enum Cmd {
         /// Output file (default: `path` in the spec, else SPEC with .ifc)
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Replace an existing output file (also `"overwrite": true` in the spec)
+        #[arg(long)]
+        overwrite: bool,
     },
     /// Edit an existing IFC file: attributes, properties, quantities, deletes, new elements.
     ///
@@ -232,7 +236,8 @@ enum Cmd {
         /// Allow a non-local --bind without a token (only behind your own auth proxy)
         #[arg(long)]
         no_auth: bool,
-        /// Send Access-Control-Allow-Origin with this value (for browser apps)
+        /// Origins of browser apps allowed to call the server, comma separated
+        /// (e.g. https://app.example.com); `*` (any origin) needs --token
         #[arg(long)]
         cors: Option<String>,
         /// Accept PUT /v1/files/{path} uploads into the folder
@@ -403,6 +408,16 @@ fn found(n: usize) -> ExitCode {
 
 // ------------------------------------------------------------------ commands
 
+/// A shared operation's error as a CLI failure (bad requests are bad input).
+fn op_fail(e: ifcnext_ops::OpError) -> Fail {
+    let code = match e.code {
+        "bad_request" => "bad_input",
+        "io" | "ifc" => e.code,
+        _ => "bad_input",
+    };
+    Fail { code, exit: 2, message: e.message }
+}
+
 fn info(cx: &Ctx, file: &Path, top: usize) -> R {
     let (m, secs) = cx.load(file)?;
     let h = &m.header;
@@ -412,11 +427,11 @@ fn info(cx: &Ctx, file: &Path, top: usize) -> R {
     let saved = ifcnext::index_path_for(file).exists() && !cx.no_index;
     let mut out = Out::new(cx.fmt);
     if out.machine() {
-        let types: serde_json::Map<String, Json> = counts[..n].iter().map(|(t, c)| (t.to_string(), json!(c))).collect();
-        out.doc(&json!({
+        // the `info` operation of the ABI / HTTP / MCP, plus what only the CLI knows
+        let mut v = model_ops::info(&m, &json!({"top": top}));
+        let extra = json!({
             "file": file.display().to_string(),
-            "bytes": m.file_size(),
-            "schema": h.schemas,
+            "schemas": h.schemas,
             "header": {
                 "description": h.description, "name": h.name, "time_stamp": h.time_stamp,
                 "author": h.author, "organization": h.organization,
@@ -424,13 +439,13 @@ fn info(cx: &Ctx, file: &Path, top: usize) -> R {
                 "authorization": h.authorization,
             },
             "units": {"length_m": lu, "angle_rad": au},
-            "entities": m.len(),
-            "type_count": counts.len(),
-            "types": types,
-            "duplicates": m.duplicates.len(),
             "index": {"saved": saved, "bytes": m.index_bytes()},
             "open_seconds": secs,
-        }))?;
+        });
+        if let (Some(o), Json::Object(e)) = (v.as_object_mut(), extra) {
+            o.extend(e);
+        }
+        out.doc(&v)?;
     } else {
         let w = &mut out;
         let s = format!(
@@ -517,11 +532,6 @@ fn index(cx: &Ctx, file: &Path, output: Option<PathBuf>) -> R {
     Ok(ExitCode::SUCCESS)
 }
 
-fn entity_json(e: &ifcnext::Entity) -> String {
-    let a = e.args().unwrap_or_default();
-    format!(r#"{{"id":{},"type":{},"args":[{}]}}"#, e.id(), json_str(e.type_name()), a.iter().map(meta::value_json).collect::<Vec<_>>().join(","))
-}
-
 fn raw_query(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
     let (m, _) = cx.load(file)?;
     let fmt = if json && cx.fmt == Format::Text { Format::Ndjson } else { cx.fmt };
@@ -542,7 +552,7 @@ fn raw_query(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
                 sink.out.line(&e.to_step())?;
                 sink.n += 1;
             } else {
-                sink.push(&entity_json(&e), || vec![e.id().to_string(), e.type_name().to_string(), e.to_step()])?;
+                sink.push(&model_ops::entity_json(&e),|| vec![e.id().to_string(), e.type_name().to_string(), e.to_step()])?;
             }
         }
     }
@@ -551,14 +561,16 @@ fn raw_query(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
 
 #[allow(clippy::too_many_arguments)]
 fn elements(cx: &Ctx, file: &Path, types: Vec<String>, filters: Vec<String>, select: Option<Vec<String>>, group_by: Vec<String>, sum: Vec<String>, limit: Option<usize>, count: bool) -> R {
-    let filters: Vec<Filter> = filters.iter().map(|f| Filter::parse(f)).collect::<Result<_, _>>().map_err(|e| Fail::input(e.0))?;
+    // the request of the `count` / `group` / `elements` operations (ABI, HTTP, MCP)
+    let req = json!({"types": types, "where": filters, "select": select, "limit": limit, "by": group_by, "sum": sum});
+    let mut q = model_ops::element_query(&req).map_err(op_fail)?;
     let (m, _) = cx.load(file)?;
-    let mut q = Query { types, filters, select, limit };
     let mut out = Out::new(cx.fmt);
     if count {
-        let n = q.count(&m)?;
+        let v = model_ops::count(&m, &req).map_err(op_fail)?;
+        let n = v["count"].as_u64().unwrap_or(0) as usize;
         if out.machine() {
-            out.doc(&json!({"count": n}))?;
+            out.doc(&v)?;
         } else {
             out.line(&n.to_string())?;
         }
@@ -566,25 +578,33 @@ fn elements(cx: &Ctx, file: &Path, types: Vec<String>, filters: Vec<String>, sel
         return Ok(found(n));
     }
     if !group_by.is_empty() {
-        let rows = query::group(&m, &q, &group_by, &sum)?;
+        let v = model_ops::group(&m, &req).map_err(op_fail)?;
+        let rows = v["rows"].as_array().cloned().unwrap_or_default();
         let mut cols = group_by.clone();
         cols.push("count".into());
         cols.extend(sum.iter().map(|s| format!("sum({s})")));
-        let mut sink = RecordSink::new(&mut out, cols.clone())?;
-        for (keys, n, sums) in &rows {
-            let mut obj = serde_json::Map::new();
-            for (k, v) in group_by.iter().zip(keys) {
-                obj.insert(k.clone(), json!(v));
+        let mut sink = RecordSink::new(&mut out, cols)?;
+        for row in &rows {
+            // The rows come from the `group` operation (one implementation);
+            // the CLI prints each as a flat record `{<by...>, count, sum(<f>)...}`.
+            let mut flat = serde_json::Map::new();
+            for (k, val) in group_by.iter().zip(row["keys"].as_array().into_iter().flatten()) {
+                flat.insert(k.clone(), val.clone());
             }
-            obj.insert("count".into(), json!(n));
-            for (k, v) in sum.iter().zip(sums) {
-                obj.insert(format!("sum({k})"), json!(v));
+            flat.insert("count".into(), row["count"].clone());
+            for (f, val) in sum.iter().zip(row["sums"].as_array().into_iter().flatten()) {
+                flat.insert(format!("sum({f})"), val.clone());
             }
-            let j = Json::Object(obj).to_string();
-            sink.push(&j, || {
-                let mut c = keys.clone();
-                c.push(n.to_string());
-                c.extend(sums.iter().map(|s| format!("{s}")));
+            sink.push(&Json::Object(flat).to_string(), || {
+                let text = |x: &Json| match x {
+                    Json::String(s) => s.clone(),
+                    Json::Null => String::new(),
+                    Json::Number(n) => n.as_f64().map(|f| f.to_string()).unwrap_or_else(|| n.to_string()),
+                    _ => x.to_string(),
+                };
+                let mut c: Vec<String> = row["keys"].as_array().into_iter().flatten().map(text).collect();
+                c.push(row["count"].to_string());
+                c.extend(row["sums"].as_array().into_iter().flatten().map(text));
                 c
             })?;
         }
@@ -904,7 +924,7 @@ fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwr
     Ok(ExitCode::SUCCESS)
 }
 
-fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>) -> R {
+fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
     let text = if spec_path.as_os_str() == "-" {
         let mut s = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| Fail::input(format!("stdin: {e}")))?;
@@ -919,11 +939,12 @@ fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>) -> R {
         (None, None) if spec_path.as_os_str() != "-" => spec_path.with_extension("ifc"),
         (None, None) => return Err(Fail::input("give -o out.ifc (or \"path\" in the spec) when the spec comes from stdin")),
     };
+    let overwrite = overwrite || ifcnext_ops::ops::write::overwrite_arg(&spec).map_err(op_fail)?;
     let mut spec = spec;
     if let Some(m) = spec.as_object_mut() {
         m.remove("path");
     }
-    let r = ifcnext_ops::ops::write::create_at(&out, &spec, true).map_err(|e| Fail::input(e.message))?;
+    let r = ifcnext_ops::ops::write::create_at(&out, &spec, overwrite).map_err(|e| Fail::input(e.message))?;
     let s = &r["summary"];
     if cx.fmt == Format::Text {
         println!(
@@ -997,14 +1018,21 @@ fn describe() -> R {
 #[allow(clippy::too_many_arguments)]
 fn serve(threads: &Option<usize>, root: PathBuf, bind: String, token: Option<String>, no_auth: bool, cors: Option<String>, allow_upload: bool, max_upload_mb: u64, max_models: usize, no_mcp: bool, allow_write: bool) -> R {
     let token = token.filter(|t| !t.is_empty());
-    let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind).trim_matches(['[', ']']);
-    let local = matches!(host, "127.0.0.1" | "localhost" | "::1");
+    let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind);
+    let local = http::is_loopback(host);
     if !local && token.is_none() && !no_auth {
         return Err(Fail::input(format!("refusing to serve {bind} without authentication: set --token or IFCNEXT_TOKEN (or pass --no-auth behind your own auth proxy)")));
     }
+    let cors = http::parse_cors(cors.as_deref());
+    if cors.iter().any(|c| c == "*") && token.is_none() {
+        return Err(Fail::input("--cors '*' would let any web page use this server: name the origins (--cors https://app.example.com) or set --token"));
+    }
+    if let Some(bad) = cors.iter().find(|c| *c != "*" && !(c.starts_with("http://") || c.starts_with("https://"))) {
+        return Err(Fail::input(format!("--cors {bad:?}: give origins as scheme://host[:port], comma separated")));
+    }
     let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(allow_write);
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)).max(2);
-    let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp };
+    let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(1 << 20), mcp: !no_mcp, local, port: 0 };
     http::run(std::sync::Arc::new(ws), cfg)?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1031,7 +1059,7 @@ fn main() -> ExitCode {
         Cmd::Serve { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write } => {
             serve(&cli_threads, root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_models, no_mcp, allow_write)
         }
-        Cmd::Create { spec, output } => create(&cx, &spec, output),
+        Cmd::Create { spec, output, overwrite } => create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => edit(&cx, &file, &spec, output, overwrite),
         Cmd::Mcp { root, max_models, read_only } => {
             let ws = workspace::Workspace::new(&root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))?.with_writes(!read_only);

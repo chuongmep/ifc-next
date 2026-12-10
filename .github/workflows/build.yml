@@ -1,5 +1,7 @@
 # Reusable: native library for six platforms -> every package -> each package installed
 # in a clean project on Windows, Linux and macOS, running the documented example.
+# The natives that are cross-compiled (win-arm64, linux-arm64, osx-x64) are also tested
+# on runners of their own architecture (test-arch): cargo test, smoke tests, packages.
 # Called by ci.yml (every push / pull request) and release.yml (before publishing), so a
 # release ships exactly what CI tested.
 name: build packages
@@ -14,6 +16,9 @@ env:
   CARGO_TERM_COLOR: always
   JAVA_VERSION: "22"
   KOTLIN_VERSION: "2.1.0"
+  # linux natives: pinned (last versions seen working in CI); bump deliberately
+  ZIG_VERSION: "0.17.1"            # PyPI ziglang
+  CARGO_ZIGBUILD_VERSION: "0.24.1" # PyPI cargo-zigbuild
 
 jobs:
   natives:
@@ -41,7 +46,7 @@ jobs:
       - name: build (glibc 2.17 via zig, so the wheels are manylinux2014)
         if: matrix.zig
         run: |
-          pip install ziglang cargo-zigbuild
+          pip install ziglang==${{ env.ZIG_VERSION }} cargo-zigbuild==${{ env.CARGO_ZIGBUILD_VERSION }}
           cargo zigbuild --release -p ifcnext-ffi --target ${{ matrix.target }}.2.17
       - name: build
         if: ${{ !matrix.zig }}
@@ -124,3 +129,56 @@ jobs:
           kotlin-version: ${{ env.KOTLIN_VERSION }}
       - name: install each package in a clean project and run the example
         run: python packaging/test_packages.py --dist dist --require python,node,bun,nuget,java,kotlin,ruby,php,c,cpp
+
+  # The jobs above run on x64 Windows/Linux and arm64 macOS only; these three natives are
+  # cross-compiled, so test them on their own architecture. Languages are limited to the
+  # toolchains that exist for every one of these runners (Python, Node.js, .NET).
+  test-arch:
+    name: test ${{ matrix.rid }} (${{ matrix.os }})
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, arch: arm64 }
+          - { rid: win-arm64, os: windows-11-arm, arch: arm64 }
+          - { rid: osx-x64, os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "20", architecture: "${{ matrix.arch }}" }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "8.0.x" }
+      - name: the runner and its toolchains are ${{ matrix.rid }}
+        shell: bash
+        run: |
+          got=$(python -c "import sys; sys.path.insert(0, 'packaging'); from test_packages import rid; print(rid())")
+          [ "$got" = "${{ matrix.rid }}" ] || { echo "::error::python reports $got, expected ${{ matrix.rid }}"; exit 1; }
+          rustc -vV | grep '^host:'
+          node -p "process.platform + '-' + process.arch"
+          dotnet --info | grep -iE '^ *(RID|Architecture):' || true
+      - run: cargo test --workspace
+      - name: smoke tests from source (Python, Node.js, .NET)
+        shell: bash
+        run: |
+          cargo build -p ifcnext-ffi
+          case "$RUNNER_OS" in
+            Windows) lib=ifcnext.dll ;; macOS) lib=libifcnext.dylib ;; *) lib=libifcnext.so ;;
+          esac
+          export IFCNEXT_LIB="$GITHUB_WORKSPACE/target/debug/$lib"
+          echo "== python"; python bindings/python/smoke_test.py "$IFCNEXT_FIXTURE"
+          echo "== node";   (cd bindings/node && npm ci --no-audit --no-fund && node smoke_test.js "$IFCNEXT_FIXTURE")
+          echo "== dotnet"; dotnet run --project bindings/dotnet/Smoke -- "$IFCNEXT_FIXTURE"
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - name: install the published packages (this platform's native) and run the example
+        run: python packaging/test_packages.py --dist dist --only python,node,nuget --require python,node,nuget

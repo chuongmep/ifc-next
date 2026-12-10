@@ -231,12 +231,23 @@ fn is_kw(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
 }
 
+/// Maximum nesting depth of aggregates and typed parameters accepted by
+/// [`parse_args`]. Real IFC files nest a handful of levels; the cap keeps
+/// hostile input (thousands of `(`) from overflowing the stack, both while
+/// parsing and in every recursive walk over the resulting [`Value`]s
+/// (`Display`, `Drop`, JSON conversion, ...).
+pub const MAX_NESTING: usize = 256;
+
 /// Parse a parenthesised argument list such as `('a',#1,(1.,2.),$)`.
+///
+/// Values nested deeper than [`MAX_NESTING`] levels are rejected with an
+/// error.
 pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
-    let mut p = Parser { s, i: 0 };
+    let mut p = Parser { s, i: 0, depth: 0, too_deep: false };
     match p.value() {
         Ok(Value::List(v)) => Ok(v),
         Ok(_) => bail!("argument list expected"),
+        Err(at) if p.too_deep => bail!("values nested deeper than {MAX_NESTING} levels at offset {at}"),
         Err(at) => bail!("syntax error at offset {at} in `{}`", String::from_utf8_lossy(&s[..s.len().min(120)])),
     }
 }
@@ -244,6 +255,10 @@ pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
+    /// Number of `value` calls currently on the stack.
+    depth: usize,
+    /// Set when parsing stopped because of [`MAX_NESTING`].
+    too_deep: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -265,6 +280,17 @@ impl<'a> Parser<'a> {
     }
 
     fn value(&mut self) -> std::result::Result<Value<'a>, usize> {
+        if self.depth >= MAX_NESTING {
+            self.too_deep = true;
+            return Err(self.i);
+        }
+        self.depth += 1;
+        let r = self.value_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn value_inner(&mut self) -> std::result::Result<Value<'a>, usize> {
         self.ws();
         let s = self.s;
         let start = self.i;
@@ -282,7 +308,7 @@ impl<'a> Parser<'a> {
                 let mut j = start + 1;
                 let mut v: u64 = 0;
                 while j < s.len() && s[j].is_ascii_digit() {
-                    v = v.wrapping_mul(10).wrapping_add((s[j] - b'0') as u64);
+                    v = v.checked_mul(10).and_then(|v| v.checked_add((s[j] - b'0') as u64)).ok_or(start)?;
                     j += 1;
                 }
                 if j == start + 1 {
@@ -463,8 +489,45 @@ fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
     Error(format!("{what} at line {} (byte {pos})", line_of(buf, pos)))
 }
 
+/// Like [`skip_ws`], but a comment still open at `end` is an error when
+/// `end` is not the end of the buffer (the range is a parallel chunk whose
+/// boundary then cannot be a real statement boundary).
+fn skip_ws_checked(buf: &[u8], mut i: usize, end: usize) -> Result<usize> {
+    loop {
+        while i < end && is_ws(buf[i]) {
+            i += 1;
+        }
+        if i + 1 < end && buf[i] == b'/' && buf[i + 1] == b'*' {
+            match memmem::find(&buf[i + 2..end], b"*/") {
+                Some(p) => i += p + 4,
+                None if end < buf.len() => return Err(err_at(buf, i, "comment crosses a chunk boundary")),
+                None => return Ok(end),
+            }
+        } else {
+            return Ok(i);
+        }
+    }
+}
+
+/// Decimal digits of the `#id` whose `#` is at `buf[i]`: the id and the
+/// offset after the digits, or `None` if the id does not fit in a `u64`.
+pub(crate) fn entity_id(buf: &[u8], i: usize, end: usize) -> Option<(u64, usize)> {
+    let mut j = i + 1;
+    let mut id: u64 = 0;
+    while j < end && buf[j].is_ascii_digit() {
+        id = id.checked_mul(10)?.checked_add((buf[j] - b'0') as u64)?;
+        j += 1;
+    }
+    Some((id, j))
+}
+
 /// Scan `#id=TYPE(...);` statements in `buf[i..end]`. Stops at the final
 /// `ENDSEC;` (further `DATA;` sections are followed). Returns the stop offset.
+///
+/// When `end < buf.len()` the range is one chunk of a parallel scan; a
+/// comment that is still open at `end` is then reported as an error so
+/// that the caller can fall back to a sequential scan (a statement or
+/// string still open at `end` is an error anyway).
 #[cfg(test)]
 pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
     scan_with(buf, i, end, |r| out.push(r))
@@ -473,17 +536,12 @@ pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> R
 /// Like [`scan`] but hands each statement to `f` (no intermediate vector).
 pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(RawEnt)) -> Result<usize> {
     loop {
-        i = skip_ws(buf, i, end);
+        i = skip_ws_checked(buf, i, end)?;
         if i >= end {
             return Ok(end);
         }
         if buf[i] == b'#' {
-            let mut j = i + 1;
-            let mut id: u64 = 0;
-            while j < end && buf[j].is_ascii_digit() {
-                id = id * 10 + (buf[j] - b'0') as u64;
-                j += 1;
-            }
+            let (id, mut j) = entity_id(buf, i, end).ok_or_else(|| err_at(buf, i, "entity id too large"))?;
             if j == i + 1 {
                 return Err(err_at(buf, i, "invalid entity id"));
             }
@@ -510,7 +568,7 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
-            let n = skip_ws(buf, e + 1, end);
+            let n = skip_ws_checked(buf, e + 1, end)?;
             if buf[n..end].starts_with(b"DATA") {
                 i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
             } else {
@@ -675,6 +733,52 @@ mod tests {
         assert!(parse_args(b"(1,").is_err());
         assert!(parse_args(b"('abc").is_err());
         assert!(parse_args(b"(#)").is_err());
+    }
+
+    #[test]
+    fn nesting_is_capped() {
+        // 5000 nested lists used to overflow the stack.
+        let deep = format!("{}{}", "(".repeat(5000), ")".repeat(5000));
+        let e = parse_args(deep.as_bytes()).unwrap_err();
+        assert!(e.0.contains("nested deeper"), "{}", e.0);
+        // unterminated, and nested typed parameters
+        assert!(parse_args("(".repeat(100_000).as_bytes()).is_err());
+        let typed = format!("({}1{})", "IFCX(".repeat(5000), ")".repeat(5000));
+        assert!(parse_args(typed.as_bytes()).is_err());
+        // exactly at the cap is fine, and the result can be walked
+        let ok = format!("{}{}", "(".repeat(MAX_NESTING), ")".repeat(MAX_NESTING));
+        let v = Value::List(parse_args(ok.as_bytes()).unwrap());
+        assert_eq!(v.to_string(), ok);
+        assert!(crate::meta::value_json(&v).starts_with("[[["));
+        let over = format!("{}{}", "(".repeat(MAX_NESTING + 1), ")".repeat(MAX_NESTING + 1));
+        assert!(parse_args(over.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn huge_ids_are_errors() {
+        assert_eq!(parse_args(b"(#18446744073709551615)").unwrap()[0].as_ref(), Some(u64::MAX));
+        assert!(parse_args(b"(#18446744073709551616)").is_err());
+        assert!(parse_args(b"(#99999999999999999999999999)").is_err());
+        let mut out = vec![];
+        let src = b"#18446744073709551615=A();";
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out[0].id, u64::MAX);
+        // 2^64 + 1 used to wrap around to #1
+        let src = b"#1=A();#18446744073709551617=B();";
+        let e = scan(src, 0, src.len(), &mut vec![]).unwrap_err();
+        assert!(e.0.contains("too large"), "{}", e.0);
+    }
+
+    #[test]
+    fn open_comment_at_chunk_end() {
+        let src = b"#1=A(); /* ;\n#2=B(); */ #3=C();";
+        let cut = src.iter().position(|&c| c == b'\n').unwrap() + 1;
+        // the first "chunk" ends inside the comment: an error, not a silent stop
+        assert!(scan(src, 0, cut, &mut vec![]).is_err());
+        // the whole buffer is fine
+        let mut out = vec![];
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out.iter().map(|r| r.id).collect::<Vec<_>>(), vec![1, 3]);
     }
 
     #[test]

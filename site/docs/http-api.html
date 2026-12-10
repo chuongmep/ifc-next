@@ -32,7 +32,7 @@ machines, see <a href="self-hosting.html">Self-hosting</a>: a non-local address 
 <tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Address and port to listen on. Use <code>0.0.0.0:8080</code> to accept other machines.</td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>none</td><td>Require <code>Authorization: Bearer T</code> on <code>/v1</code> and <code>/mcp</code>.</td></tr>
 <tr><td><code>--no-auth</code></td><td>off</td><td>Allow a non-local <code>--bind</code> without a token, only when your own proxy handles authentication.</td></tr>
-<tr><td><code>--cors ORIGIN</code></td><td>none</td><td>Send <code>Access-Control-Allow-Origin</code> so browser apps can call the API.</td></tr>
+<tr><td><code>--cors ORIGINS</code></td><td>none</td><td>Comma-separated origins allowed to call the API from a browser (for example <code>https://app.example.com</code>). Only a matching <code>Origin</code> is echoed back. <code>*</code> is refused unless <code>--token</code> is set.</td></tr>
 <tr><td><code>--allow-upload</code></td><td>off</td><td>Accept <code>PUT /v1/files/{path}</code>.</td></tr>
 <tr><td><code>--allow-write</code></td><td>off</td><td>Accept <code>POST /v1/create</code> and <code>POST /v1/edit</code>, and offer the MCP tools <code>ifc_create</code> and <code>ifc_edit</code>.</td></tr>
 <tr><td><code>--max-upload-mb N</code></td><td><code>0</code> (no limit)</td><td>Largest upload.</td></tr>
@@ -40,6 +40,13 @@ machines, see <a href="self-hosting.html">Self-hosting</a>: a non-local address 
 <tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <a href="mcp.html">MCP</a> at <code>/mcp</code>.</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads, i.e. requests served at the same time.</td></tr>
 </table></div>
+
+<p><b>Browser safety.</b> A server on <code>localhost</code> needs no token, so it guards against web pages that try to call it:</p>
+<ul>
+<li>On a loopback bind, the <code>Host</code> header must be <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code> with the server's port. Anything else gets 403, which blocks DNS rebinding.</li>
+<li>A request with an <code>Origin</code> header is refused with 403 unless that origin is the server's own or is listed in <code>--cors</code>.</li>
+<li><code>POST</code> bodies must be sent as <code>Content-Type: application/json</code>, and uploads as <code>application/octet-stream</code>. Anything else gets 415 <code>unsupported_media_type</code>, so a plain HTML form cannot reach the API.</li>
+</ul>
 
 <h2>Endpoints</h2>
 <div class="table-wrap"><table>
@@ -81,7 +88,7 @@ commas, so repeat it for several filters. Encode <code>=</code> inside a filter 
 {"count":1}</code></pre>
 
 <h3>Group (POST with a JSON body)</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
 {"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}</code></pre>
 
 <h3>Stream element records</h3>
@@ -111,10 +118,12 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.if
 <tr><th>Status</th><th>Codes</th></tr>
 <tr><td>400</td><td><code>bad_request</code>: a missing argument, a bad filter or a malformed body</td></tr>
 <tr><td>401</td><td><code>unauthorized</code>: the bearer token is missing or wrong</td></tr>
-<tr><td>403</td><td><code>forbidden</code>: a path outside the root, or uploads are off</td></tr>
+<tr><td>403</td><td><code>forbidden</code>: a path outside the root, uploads or writes are off, or a foreign <code>Host</code> / <code>Origin</code></td></tr>
 <tr><td>404</td><td><code>not_found</code> (no such model), <code>unknown_op</code></td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td></tr>
+<tr><td>409</td><td><code>exists</code>: <code>create</code> / <code>edit</code> would replace a file without <code>"overwrite": true</code></td></tr>
 <tr><td>413</td><td><code>too_large</code>: the upload or body is over the limit</td></tr>
+<tr><td>415</td><td><code>unsupported_media_type</code>: a body that is not <code>application/json</code> (uploads: <code>application/octet-stream</code>)</td></tr>
 <tr><td>422</td><td><code>ifc</code>: the file cannot be read as IFC</td></tr>
 <tr><td>500</td><td><code>io</code>, <code>internal</code>, <code>panic</code></td></tr>
 </table></div>
@@ -130,7 +139,7 @@ network.</p>
 
 <h2>Uploads</h2>
 <pre data-lang="sh"><code>ifcnext serve --root /srv/ifc --allow-upload --max-upload-mb 20000 --token change-me
-curl -H "Authorization: Bearer change-me" -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc</code></pre>
+curl -H "Authorization: Bearer change-me" -H "Content-Type: application/octet-stream" -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc</code></pre>
 <p>The upload streams to a temporary file next to its destination and is renamed when complete, so a half-written file
 is never served. Only <code>.ifc</code> paths inside the root are accepted. Folders are created as needed.</p>
 

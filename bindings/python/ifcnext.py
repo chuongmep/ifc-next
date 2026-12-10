@@ -1,8 +1,8 @@
 """ifcnext for Python: a ctypes wrapper over the frozen ifcnext C ABI.
 
-`pip install ifcnext` ships the native library inside the wheel. Otherwise it is
-looked up in IFCNEXT_LIB, then native/<os>-<arch>/ and this file's folder, then the
-loader path.
+`pip install ifcnext` ships the native library inside the wheel. It is loaded from
+IFCNEXT_LIB, else native/<rid>/ (win-x64, linux-arm64, linux-musl-x64, osx-arm64, ...)
+or this file's folder; never from the current directory or the loader path.
 
     import ifcnext
     with ifcnext.open("model.ifc") as m:
@@ -613,22 +613,50 @@ def _lib_names() -> list[str]:
     return ["libifcnext.so"]
 
 
-def _rid() -> str:
-    """<os>-<arch> of this process, e.g. win-x64, linux-arm64, osx-arm64."""
+def _is_musl() -> bool:
+    """True on a musl-based Linux (Alpine, ...), where a glibc build cannot be loaded."""
+    if not sys.platform.startswith("linux"):
+        return False
+    import glob
     import platform
 
-    osn = "win" if sys.platform == "win32" else "osx" if sys.platform == "darwin" else "linux"
+    if platform.libc_ver()[0] == "glibc":  # this interpreter runs on glibc (musl may be installed too)
+        return False
+    return bool(glob.glob("/lib/ld-musl-*"))
+
+
+def _rid() -> str:
+    """<os>-<arch> of this process, e.g. win-x64, linux-arm64, linux-musl-x64, osx-arm64."""
+    import platform
+
+    osn = "win" if sys.platform == "win32" else "osx" if sys.platform == "darwin" else "linux-musl" if _is_musl() else "linux"
     m = platform.machine().lower()
     arch = "arm64" if m in ("arm64", "aarch64") else "x64"
     return f"{osn}-{arch}"
 
 
 def _load() -> C.CDLL:
+    # IFCNEXT_LIB, else the packaged native/<rid>/ or a library next to this file. Never a
+    # bare name: the loader could search the current directory and PATH (DLL planting).
     path = os.environ.get("IFCNEXT_LIB")
-    candidates = [path] if path else []
     here = os.path.dirname(os.path.abspath(__file__))
-    candidates += [os.path.join(here, "native", _rid(), n) for n in _lib_names()]
-    candidates += [os.path.join(here, n) for n in _lib_names()] + _lib_names()
+    rid = _rid()
+    if path:
+        candidates = [path]
+    else:
+        candidates = [p for p in (os.path.join(here, "native", rid, n) for n in _lib_names()) if os.path.isfile(p)]
+        if not candidates and rid.startswith("linux-musl-"):
+            # never fall back to a glibc build on musl: it fails with obscure symbol errors
+            raise OSError(
+                f"ifcnext: no native library for {rid} (musl Linux, e.g. Alpine) is packaged; "
+                "build libifcnext.so for musl and set IFCNEXT_LIB to its path"
+            )
+        candidates += [p for p in (os.path.join(here, n) for n in _lib_names()) if os.path.isfile(p)]
+        if not candidates:
+            raise OSError(
+                f"ifcnext: native library not found (looked in {os.path.join(here, 'native', rid)} and {here}); "
+                "set IFCNEXT_LIB to its path"
+            )
     err = None
     for c in candidates:
         try:
@@ -1250,17 +1278,35 @@ class Writer(_Building, Handle):
             A `WriteSummary` dict (the same one on every call).
         """
         if self.summary is None:
-            self.summary = self.call("finish")
+            r = self.call("finish")
+            if isinstance(r, dict) and isinstance(r.get("error"), dict):
+                e = r["error"]
+                raise Error(e.get("code", "error"), e.get("message", "finish failed"))
+            self.summary = r
         return self.summary
 
     def close(self) -> None:
-        """Finishes the file (if not done yet) and releases the writer."""
+        """Finishes the file (if not done yet) and releases the writer.
+
+        Raises:
+            Error: When the file cannot be completed (the writer is released either way).
+        """
         if self._h and self.summary is None:
             try:
                 self.finish()
-            except Error:
-                pass
-        super().close()
+            finally:
+                super().close()
+        else:
+            super().close()
+
+    def __exit__(self, exc_type, *exc):
+        if exc_type is None:
+            self.close()  # a failure to finish the file raises
+            return
+        try:
+            self.close()
+        except Error:
+            pass  # keep the exception raised in the with block
 
 
 class Editor(_Building, Handle):

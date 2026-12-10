@@ -192,17 +192,25 @@ pub unsafe extern "C" fn ifcnext_next(stream: *mut Stream, out_json: *mut Bytes,
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_stream_close(stream: *mut Stream) {
     if !stream.is_null() {
-        drop(Box::from_raw(stream));
+        let b = Box::from_raw(stream);
+        // a panic while dropping must not unwind into the host
+        let _ = catch_unwind(AssertUnwindSafe(move || drop(b)));
     }
 }
 
+/// Release an object. Closing reports nothing: a writer's file is completed
+/// only by the `finish` operation, whose reply carries any error; a writer
+/// closed without a successful `finish` leaves no file (see docs/ABI.md).
+///
 /// # Safety
 /// `handle` must come from `ifcnext_new` (or be NULL) and not be used
 /// afterwards. Open streams keep the object alive on their own.
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_close(handle: *mut Handle) {
     if !handle.is_null() {
-        drop(Box::from_raw(handle));
+        let b = Box::from_raw(handle);
+        // a panic while dropping must not unwind into the host
+        let _ = catch_unwind(AssertUnwindSafe(move || drop(b)));
     }
 }
 

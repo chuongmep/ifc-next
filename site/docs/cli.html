@@ -78,7 +78,8 @@ types are listed (default 20, <code>0</code> = all).</p>
     "saved": false
   },
   "open_seconds": …,
-  "schema": [
+  "schema": "IFC4",
+  "schemas": [
     "IFC4"
   ],
   "type_count": 37,
@@ -192,7 +193,7 @@ the file is never loaded into memory. Nothing is written if an operation fails. 
  {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]</code></pre>
 
 <h2 id="serve">serve</h2>
-<pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGIN] [--no-mcp]</code></pre>
+<pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]</code></pre>
 <p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
 MCP endpoint (<code>POST /mcp</code>). A non-local <code>--bind</code> needs a token. All options are on the
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>

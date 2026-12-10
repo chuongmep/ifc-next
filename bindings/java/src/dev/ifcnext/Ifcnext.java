@@ -27,8 +27,13 @@
 //
 // or in one call: Ifcnext.edit("flat.ifc", List.of(Map.of("op", "set_property", ...)), null, false).
 //
-// Run with --enable-native-access=ALL-UNNAMED. Library: IFCNEXT_LIB, or ifcnext on
-// java.library.path / the loader path. Replies are typed views ({@link Ifcnext.JsonView}) that keep
+// Close models, writers, editors and cursors with try-with-resources (as above): a cursor left
+// early by `break` keeps its native stream open until closed; anything you forget is freed by a
+// java.lang.ref.Cleaner at some later GC. Writer.close() throws when finishing the file fails.
+//
+// Run with --enable-native-access=ALL-UNNAMED. Library: IFCNEXT_LIB (a path), else the one packed
+// in the jar for this platform (/native/<rid>/, extracted once to <tmp>/ifcnext-<version>-<hash>/;
+// musl Linux uses linux-musl-<arch> and fails clearly without it). Replies are typed views ({@link Ifcnext.JsonView}) that keep
 // the JSON text (json(), toString()) for any JSON library (Jackson, Gson, org.json, ...). Every
 // feature is a JSON op: handle.call(requestJson) / handle.stream(requestJson) return the raw text.
 //
@@ -89,37 +94,130 @@ public final class Ifcnext {
 
     // ---- native layer -------------------------------------------------------
 
-    /** The library packed in the jar at /native/<os>-<arch>/, copied to a temp file; null if absent. */
-    static Path extractBundled() {
+    /** Whether this Linux uses musl libc (Alpine, ...): the glibc build must not be loaded there. */
+    static boolean isMusl() {
+        // The libc mapped into this process decides (a glibc system may also have musl installed).
+        try {
+            for (String line : java.nio.file.Files.readAllLines(Path.of("/proc/self/maps"))) {
+                if (line.contains("/ld-musl-") || line.contains("/libc.musl-")) return true;
+                if (line.contains("/libc.so.6") || line.contains("/ld-linux")) return false;
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // no /proc: fall back to the dynamic loader on disk
+        }
+        String[] names = new java.io.File("/lib").list();
+        boolean glibc = new java.io.File("/lib64/ld-linux-x86-64.so.2").exists()
+                || new java.io.File("/lib/ld-linux-aarch64.so.1").exists();
+        if (names != null && !glibc) for (String n : names) if (n.startsWith("ld-musl-")) return true;
+        return false;
+    }
+
+    /** The jar's native folder for this platform: win-x64, linux-arm64, linux-musl-x64, osx-arm64, ... */
+    static String rid() {
         String os = System.getProperty("os.name").toLowerCase();
-        String osn = os.contains("win") ? "win" : os.contains("mac") ? "osx" : "linux";
+        String osn = os.contains("win") ? "win" : os.contains("mac") ? "osx" : isMusl() ? "linux-musl" : "linux";
         String a = System.getProperty("os.arch").toLowerCase();
         String arch = a.equals("aarch64") || a.equals("arm64") ? "arm64" : "x64";
-        String file = System.mapLibraryName("ifcnext");
-        try (var in = Ifcnext.class.getResourceAsStream("/native/" + osn + "-" + arch + "/" + file)) {
-            if (in == null) return null;
-            Path dir = java.nio.file.Files.createTempDirectory("ifcnext");
-            Path p = dir.resolve(file);
-            java.nio.file.Files.copy(in, p);
-            p.toFile().deleteOnExit();
-            dir.toFile().deleteOnExit();
-            return p;
-        } catch (java.io.IOException e) {
-            return null;
+        return osn + "-" + arch;
+    }
+
+    static String sha256(byte[] data) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(data);
+            StringBuilder b = new StringBuilder();
+            for (byte x : d) b.append(String.format("%02x", x));
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
+
+    /** Whether {@code p} is a regular file holding exactly {@code data} (same size and SHA-256). */
+    static boolean sameFile(Path p, byte[] data, String hash) {
+        try {
+            return java.nio.file.Files.isRegularFile(p) && java.nio.file.Files.size(p) == data.length
+                    && sha256(java.nio.file.Files.readAllBytes(p)).equals(hash);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The library packed in the jar at /native/&lt;rid&gt;/, copied once to a stable path keyed by
+     * version and content hash ({@code <tmp>/ifcnext-<version>-<hash>/ifcnext.dll}); reused when it
+     * already holds the same bytes, otherwise written to a temporary file and renamed into place.
+     * Null when the jar has no library for this platform.
+     */
+    static Path extractBundled(String rid) {
+        String file = System.mapLibraryName("ifcnext");
+        byte[] data;
+        try (var in = Ifcnext.class.getResourceAsStream("/native/" + rid + "/" + file)) {
+            if (in == null) return null;
+            data = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("ifcnext: cannot read the packaged native library: " + e, e);
+        }
+        String hash = sha256(data);
+        Package pkg = Ifcnext.class.getPackage();
+        String ver = pkg != null && pkg.getImplementationVersion() != null ? pkg.getImplementationVersion() : "dev";
+        ver = ver.replaceAll("[^A-Za-z0-9._-]", "_");
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"), "ifcnext-" + ver + "-" + hash.substring(0, 16));
+        Path p = dir.resolve(file);
+        if (sameFile(p, data, hash)) return p;
+        Path tmp = null;
+        try {
+            java.nio.file.Files.createDirectories(dir);
+            tmp = java.nio.file.Files.createTempFile(dir, file, ".tmp");
+            java.nio.file.Files.write(tmp, data);
+            try {
+                java.nio.file.Files.move(tmp, p, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.io.IOException e) {
+                // another process may have put (and loaded) the same file meanwhile
+                if (!sameFile(p, data, hash))
+                    java.nio.file.Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (java.io.IOException e) {
+            if (!sameFile(p, data, hash))
+                throw new IllegalStateException("ifcnext: cannot extract the native library to " + p + ": " + e, e);
+        } finally {
+            if (tmp != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(tmp);
+                } catch (java.io.IOException ignored) {
+                    // left behind; harmless
+                }
+            }
+        }
+        if (!sameFile(p, data, hash)) throw new IllegalStateException("ifcnext: extracted native library " + p + " does not match the jar");
+        return p;
+    }
+
+    /**
+     * The native library: IFCNEXT_LIB if set, else the one packaged in the jar for this platform.
+     * Never searched by name (that would include the current directory on Windows).
+     */
+    static Path libraryPath() {
+        String env = System.getenv("IFCNEXT_LIB");
+        if (env != null && !env.isEmpty()) return Path.of(env);
+        String rid = rid();
+        Path bundled = extractBundled(rid);
+        if (bundled != null) return bundled;
+        if (rid.startsWith("linux-musl"))
+            throw new IllegalStateException("ifcnext: musl libc detected, but this jar has no native library for "
+                    + rid + " (the glibc build cannot be used); set IFCNEXT_LIB to a musl build of "
+                    + System.mapLibraryName("ifcnext"));
+        throw new IllegalStateException("ifcnext: no native library for " + rid + " in this jar; set IFCNEXT_LIB to the path of "
+                + System.mapLibraryName("ifcnext"));
+    }
+
     static final StructLayout BYTES = MemoryLayout.structLayout(ADDRESS.withName("ptr"), JAVA_LONG.withName("len"));
     static final MethodHandle ABI, NEW, CALL, STREAM, NEXT, STREAM_CLOSE, CLOSE, FREE;
+    /** Frees native objects whose Java owner was garbage-collected without close(). */
+    static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
 
     static {
         Linker linker = Linker.nativeLinker();
-        String env = System.getenv("IFCNEXT_LIB");
-        Path bundled = env != null && !env.isEmpty() ? null : extractBundled();
-        SymbolLookup lib = env != null && !env.isEmpty()
-                ? SymbolLookup.libraryLookup(Path.of(env), Arena.global())
-                : bundled != null
-                ? SymbolLookup.libraryLookup(bundled, Arena.global())
-                : SymbolLookup.libraryLookup(System.mapLibraryName("ifcnext"), Arena.global());
+        SymbolLookup lib = SymbolLookup.libraryLookup(libraryPath(), Arena.global());
         java.util.function.BiFunction<String, FunctionDescriptor, MethodHandle> f =
                 (name, d) -> linker.downcallHandle(lib.find(name).orElseThrow(), d);
         ABI = f.apply("ifcnext_abi_version", FunctionDescriptor.of(JAVA_INT));
@@ -485,9 +583,47 @@ public final class Ifcnext {
 
     // ---- objects ------------------------------------------------------------
 
-    /** Any ABI object (model, writer, ...): generic call / stream on JSON requests. */
+    /**
+     * A native pointer plus the function that releases it; the Cleaner action of a handle or a
+     * stream. It holds no reference to its Java owner, so the owner can become unreachable.
+     * Runs at most once (Cleaner.Cleanable.clean is idempotent).
+     */
+    static final class NativeRef implements Runnable {
+        private final MethodHandle release;
+        private volatile MemorySegment ptr;
+
+        NativeRef(MemorySegment ptr, MethodHandle release) {
+            this.ptr = ptr;
+            this.release = release;
+        }
+
+        MemorySegment get() {
+            return ptr;
+        }
+
+        @Override
+        public void run() {
+            MemorySegment p = ptr;
+            ptr = null;
+            if (p == null || p.equals(MemorySegment.NULL)) return;
+            try {
+                release.invoke(p);
+            } catch (Throwable t) {
+                throw rethrow(t);
+            }
+        }
+    }
+
+    /**
+     * Any ABI object (model, writer, ...): generic call / stream on JSON requests.
+     *
+     * <p>Close it, best with try-with-resources ({@code try (var m = Ifcnext.open(path)) { ... }}).
+     * A handle that is garbage-collected without {@link #close()} is still freed (by a
+     * {@link java.lang.ref.Cleaner}), but only at some later GC, and a writer's errors are then lost.
+     */
     public static class Handle implements AutoCloseable {
-        private MemorySegment h;
+        private final NativeRef ref;
+        private final java.lang.ref.Cleaner.Cleanable cleanable;
         /** The JSON reply of the open request (e.g. {"kind":"editor",...}). */
         public final String description;
 
@@ -500,14 +636,19 @@ public final class Ifcnext {
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment out = a.allocate(ADDRESS), j = a.allocate(BYTES);
                 int st = (int) NEW.invoke(a.allocateFrom(request), out, j);
-                description = check(st, take(j));
-                h = out.get(ADDRESS, 0);
+                byte[] json = take(j);
+                MemorySegment h = out.get(ADDRESS, 0);
+                if (st < 0 && !h.equals(MemorySegment.NULL)) CLOSE.invoke(h);
+                description = check(st, json);
+                ref = new NativeRef(h, CLOSE);
+                cleanable = CLEANER.register(this, ref);
             } catch (Throwable t) {
                 throw rethrow(t);
             }
         }
 
         MemorySegment live() {
+            MemorySegment h = ref.get();
             if (h == null) throw new IfcException("closed", "handle is closed");
             return h;
         }
@@ -518,7 +659,7 @@ public final class Ifcnext {
          * @return true once closed
          */
         public boolean isClosed() {
-            return h == null;
+            return ref.get() == null;
         }
 
         /**
@@ -529,7 +670,11 @@ public final class Ifcnext {
          * @return the reply
          */
         public Result callRaw(String request, byte[] input) {
-            return Ifcnext.callRaw(live(), request, input);
+            try {
+                return Ifcnext.callRaw(live(), request, input);
+            } finally {
+                java.lang.ref.Reference.reachabilityFence(this); // no Cleaner run during the call
+            }
         }
 
         /**
@@ -546,30 +691,28 @@ public final class Ifcnext {
          * A streaming operation; errors in the request are thrown here, eagerly.
          *
          * @param request JSON request, e.g. {"op":"elements"}
-         * @return the JSON records
+         * @return the JSON records (close them, e.g. with try-with-resources, if you stop early)
          */
         public Records stream(String request) {
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment out = a.allocate(ADDRESS), j = a.allocate(BYTES);
                 int st = (int) STREAM.invoke(live(), a.allocateFrom(request), MemorySegment.NULL, 0L, out, j);
-                check(st, take(j));
-                return new Records(out.get(ADDRESS, 0));
+                byte[] json = take(j);
+                MemorySegment s = out.get(ADDRESS, 0);
+                if (st < 0 && !s.equals(MemorySegment.NULL)) STREAM_CLOSE.invoke(s);
+                check(st, json);
+                return new Records(s, this);
             } catch (Throwable t) {
                 throw rethrow(t);
+            } finally {
+                java.lang.ref.Reference.reachabilityFence(this);
             }
         }
 
-        /** Frees the native object. Idempotent. */
+        /** Frees the native object. Idempotent: later calls do nothing (no double free). */
         @Override
         public void close() {
-            if (h != null) {
-                try {
-                    CLOSE.invoke(h);
-                } catch (Throwable t) {
-                    throw rethrow(t);
-                }
-                h = null;
-            }
+            cleanable.clean();
         }
     }
 
@@ -585,13 +728,24 @@ public final class Ifcnext {
         }
     }
 
-    /** A lazy sequence of JSON records (text). Closes itself at the end; close() early to stop. */
+    /**
+     * A lazy sequence of JSON records (text). Closes itself at the end or on an error; close() early
+     * to stop, best with try-with-resources so that a {@code break} does not keep the native stream
+     * open: {@code try (var rs = h.stream(req)) { for (String r : rs) { ... } }}. A stream that is
+     * garbage-collected without close() is freed by a {@link java.lang.ref.Cleaner}, at some later GC.
+     */
     public static final class Records implements Iterable<String>, Iterator<String>, AutoCloseable {
-        private MemorySegment s;
+        private final NativeRef ref;
+        private final java.lang.ref.Cleaner.Cleanable cleanable;
+        /** The handle the stream reads; kept reachable (not collected) while the stream is. */
+        @SuppressWarnings("unused")
+        private final Handle owner;
         private String next;
 
-        Records(MemorySegment s) {
-            this.s = s;
+        Records(MemorySegment s, Handle owner) {
+            this.ref = new NativeRef(s, STREAM_CLOSE);
+            this.cleanable = CLEANER.register(this, ref);
+            this.owner = owner;
         }
 
         /** This sequence (it can be iterated once). */
@@ -604,6 +758,7 @@ public final class Ifcnext {
         @Override
         public boolean hasNext() {
             if (next != null) return true;
+            MemorySegment s = ref.get();
             if (s == null) return false;
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment j = a.allocate(BYTES), b = a.allocate(BYTES);
@@ -623,6 +778,8 @@ public final class Ifcnext {
                 return true;
             } catch (Throwable t) {
                 throw rethrow(t);
+            } finally {
+                java.lang.ref.Reference.reachabilityFence(this); // no Cleaner run during the call
             }
         }
 
@@ -635,33 +792,54 @@ public final class Ifcnext {
             return r;
         }
 
-        /** Stops the stream early and frees it. Idempotent. */
+        /**
+         * Whether the native stream was released (closed, exhausted, or failed).
+         *
+         * @return true once closed
+         */
+        public boolean isClosed() {
+            return ref.get() == null;
+        }
+
+        /** Stops the stream early and frees it. Idempotent: later calls do nothing (no double free). */
         @Override
         public void close() {
-            if (s != null) {
-                try {
-                    STREAM_CLOSE.invoke(s);
-                } catch (Throwable t) {
-                    throw rethrow(t);
-                }
-                s = null;
-            }
+            cleanable.clean();
         }
     }
 
     /**
      * A lazy sequence of typed records ({@link ElementRecord}, {@link EntityRecord}) over
-     * {@link Records}. Closes itself at the end; close() early to stop. Iterate it once.
+     * {@link Records}. Iterate it once. The native stream is freed when the cursor is exhausted
+     * (or a record fails), when you close it, or, if you forget, when the cursor is
+     * garbage-collected (a {@link java.lang.ref.Cleaner} frees it, at some later GC). When a loop
+     * may stop early ({@code break}, {@code return}, an exception), use try-with-resources:
+     *
+     * <pre>{@code
+     * try (var walls = m.elements(List.of("IfcWall"), null, null)) {
+     *     for (var w : walls) { if (found(w)) break; }    // the stream is closed here
+     * }
+     * }</pre>
      *
      * @param <T> the record type
      */
     public static final class Cursor<T> implements Iterable<T>, Iterator<T>, AutoCloseable {
+        /** Registered with the Cleaner: freed when unreachable, closed when exhausted. */
         private final Records records;
         private final Function<String, T> wrap;
 
         Cursor(Records records, Function<String, T> wrap) {
             this.records = records;
             this.wrap = wrap;
+        }
+
+        /**
+         * Whether the native stream was released (closed, exhausted, or failed).
+         *
+         * @return true once closed
+         */
+        public boolean isClosed() {
+            return records.isClosed();
         }
 
         /** This sequence (it can be iterated once). */
@@ -1211,17 +1389,21 @@ public final class Ifcnext {
             return summary;
         }
 
-        /** Finishes the file if not finished yet (errors ignored: closing completes it anyway), then frees the handle. */
+        /**
+         * Finishes the file if not finished yet, then frees the handle (always). Idempotent.
+         * A writer left to the garbage collector is only freed: it is never finished, so no file is
+         * written. Close it, e.g. with try-with-resources.
+         *
+         * @throws IfcException when finishing the file fails (the handle is freed anyway)
+         */
         @Override
         public void close() {
-            if (!isClosed() && summary == null) {
-                try {
-                    finish();
-                } catch (IfcException ignored) {
-                    // the native close still completes the file
-                }
+            if (isClosed()) return;
+            try {
+                if (summary == null) finish();
+            } finally {
+                super.close();
             }
-            super.close();
         }
     }
 

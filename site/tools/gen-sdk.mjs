@@ -213,10 +213,10 @@ ${c("rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug
   {
     slug: "c", name: "C", hl: "c", tested: true,
     file: "bindings/c/example.c", out: "bindings/c/example.out",
-    mechanism: "<code>ifcnext.h</code>: the 9-function C ABI",
+    mechanism: "<code>ifcnext.h</code>: the 8-function C ABI",
     needs: "Any C99 compiler (MSVC, gcc, clang)",
     binding: "crates/ifcnext-ffi/include/ifcnext.h",
-    lead: "C talks to the ABI directly: nine functions, JSON requests in, JSON replies out. Every other binding is built on exactly these calls.",
+    lead: "C talks to the ABI directly: eight functions, JSON requests in, JSON replies out. Every other binding is built on exactly these calls.",
     install: `<p>Add ${c("crates/ifcnext-ffi/include")} to your include path and link the library. Results are JSON text:
 parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p>`,
     load: LINKED(),

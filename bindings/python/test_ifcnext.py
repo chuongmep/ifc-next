@@ -2,7 +2,7 @@
 
     python -m unittest discover -s bindings/python -p "test_*.py" -v
 
-The library comes from IFCNEXT_LIB, a bundled native/<rid>/ folder or the loader path,
+The library comes from IFCNEXT_LIB, a bundled native/<rid>/ folder or this folder,
 exactly as for users. The fixture is crates/ifcnext/tests/data/wall_opening.ifc
 (override with IFCNEXT_FIXTURE).
 """
@@ -37,7 +37,7 @@ class Stateless(unittest.TestCase):
         self.assertTrue(cm.exception.message)
 
     def test_rid(self):
-        self.assertRegex(ifcnext._rid(), r"^(win|linux|osx)-(x64|arm64|x86)$")
+        self.assertRegex(ifcnext._rid(), r"^(win|linux|linux-musl|osx)-(x64|arm64|x86)$")
 
 
 class ModelTests(unittest.TestCase):
@@ -262,3 +262,70 @@ class Writing(unittest.TestCase):
         w.close()  # idempotent
         with ifcnext.open(self.path("e.ifc")) as m:
             self.assertGreater(m.info()["entities"], 0)
+
+class WriterCloseErrors(unittest.TestCase):
+    """close() (and leaving a with block) raises when the file cannot be finished."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="ifcnext_py_close_")
+
+    def failing_writer(self, fail):
+        w = ifcnext.Writer(os.path.join(self.dir, "f.ifc"), overwrite=True)
+        call = w.call
+
+        def patched(op, *a, **kw):
+            return fail() if op == "finish" else call(op, *a, **kw)
+
+        w.call = patched
+        return w
+
+    @staticmethod
+    def raise_io():
+        raise ifcnext.Error("io", "disk full")
+
+    @staticmethod
+    def error_reply():
+        return {"error": {"code": "io", "message": "disk full"}}
+
+    def test_close_raises_and_releases(self):
+        for fail in (self.raise_io, self.error_reply):
+            w = self.failing_writer(fail)
+            with self.assertRaises(ifcnext.Error) as cm:
+                w.close()
+            self.assertEqual(cm.exception.code, "io")
+            self.assertIsNone(w._h)  # released anyway
+            self.assertIsNone(w.summary)
+            w.close()  # a second close is a no-op
+
+    def test_with_block_raises(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            with self.failing_writer(self.raise_io):
+                pass
+        self.assertEqual(cm.exception.code, "io")
+
+    def test_with_block_keeps_its_own_exception(self):
+        with self.assertRaises(KeyError):
+            with self.failing_writer(self.raise_io):
+                raise KeyError("body")
+
+
+class Loading(unittest.TestCase):
+    def test_musl_without_packaged_library_is_refused(self):
+        import unittest.mock as mock
+
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(ifcnext, "_rid", return_value="linux-musl-x64"):
+            os.environ.pop("IFCNEXT_LIB", None)
+            with self.assertRaises(OSError) as cm:
+                ifcnext._load()
+        self.assertIn("musl", str(cm.exception))
+
+    def test_no_fallback_to_the_current_directory(self):
+        import unittest.mock as mock
+
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(ifcnext.os.path, "isfile", return_value=False), \
+                mock.patch.object(ifcnext.C, "CDLL") as cdll:
+            os.environ.pop("IFCNEXT_LIB", None)
+            with self.assertRaises(OSError) as cm:
+                ifcnext._load()
+        cdll.assert_not_called()  # no bare-name load through the loader search path
+        self.assertIn("IFCNEXT_LIB", str(cm.exception))

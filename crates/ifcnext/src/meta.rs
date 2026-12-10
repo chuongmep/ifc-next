@@ -1,6 +1,8 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
-use crate::{FxMap, Model, Value};
+use crate::{FxHasher, FxMap, Model, Value};
+
+type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 use std::fmt::Write;
 
 /// JSON string literal.
@@ -72,23 +74,33 @@ fn rel_children(m: &Model) -> FxMap<u64, Vec<u64>> {
     map
 }
 
-fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize) -> Node {
+/// Builds the node for `id`. Every id is expanded at most once across the whole
+/// walk (`seen`), so cyclic or shared aggregation relations stay linear in size
+/// and cannot loop; the depth cap still bounds recursion.
+fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mut FxSet<u64>) -> Node {
     let e = m.get(id);
     let a = e.and_then(|e| e.args().ok()).unwrap_or_default();
     let s = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-    let mut children: Vec<Node> = if depth < 64 {
-        kids.get(&id).map(|c| c.iter().map(|&k| node(m, k, kids, depth + 1)).collect()).unwrap_or_default()
-    } else {
-        vec![]
-    };
+    let mut children: Vec<Node> = Vec::new();
+    if depth < 64 {
+        if let Some(c) = kids.get(&id) {
+            for &k in c {
+                if seen.insert(k) {
+                    children.push(node(m, k, kids, depth + 1, seen));
+                }
+            }
+        }
+    }
     children.sort_by_key(|n| n.id);
     Node { id, ty: e.map(|e| e.type_name().to_string()).unwrap_or_default(), name: s(2), guid: s(0), children }
 }
 
-/// Spatial trees rooted at each `IfcProject`.
+/// Spatial trees rooted at each `IfcProject`. Each object appears at most once.
 pub fn spatial_tree(m: &Model) -> Vec<Node> {
     let kids = rel_children(m);
-    m.by_type("IFCPROJECT").map(|p| node(m, p.id(), &kids, 0)).collect()
+    let mut seen = FxSet::default();
+    let roots: Vec<u64> = m.by_type("IFCPROJECT").map(|p| p.id()).filter(|&id| seen.insert(id)).collect();
+    roots.into_iter().map(|id| node(m, id, &kids, 0, &mut seen)).collect()
 }
 
 impl Node {
@@ -209,5 +221,34 @@ mod tests {
         let a = crate::step::parse_args(b"(IFCLABEL('x'),.T.,.ELEMENT.,(1,2.5),$,#3)").unwrap();
         let j: Vec<String> = a.iter().map(value_json).collect();
         assert_eq!(j, vec![r#""x""#, "true", r#""ELEMENT""#, "[1,2.5]", "null", r##""#3""##]);
+    }
+
+    /// Cyclic and heavily shared aggregation relations must stay linear:
+    /// every object appears once and the walk terminates quickly.
+    #[test]
+    fn spatial_tree_handles_cycles_and_sharing() {
+        let mut s = String::from("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n");
+        s.push_str("#1=IFCPROJECT('p',$,'P',$,$,$,$,$,$);\n");
+        // 40 layers of 2 nodes; each node aggregates both nodes of the next
+        // layer (2^40 paths without dedup), and the last layer points back at #1.
+        let layers = 40u64;
+        let id = |l: u64, k: u64| 10 + l * 2 + k;
+        s.push_str(&format!("#2=IFCRELAGGREGATES('r0',$,$,$,#1,(#{},#{}));\n", id(0, 0), id(0, 1)));
+        let mut rel = 1000;
+        for l in 0..layers {
+            for k in 0..2 {
+                s.push_str(&format!("#{}=IFCBUILDINGSTOREY('g{l}{k}',$,'S',$,$,$,$,$,$,$);\n", id(l, k)));
+                let kids = if l + 1 < layers { format!("#{},#{}", id(l + 1, 0), id(l + 1, 1)) } else { "#1".into() };
+                s.push_str(&format!("#{rel}=IFCRELAGGREGATES('r{rel}',$,$,$,#{},({kids}));\n", id(l, k)));
+                rel += 1;
+            }
+        }
+        s.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+        let m = Model::from_bytes(s.into_bytes()).unwrap();
+        let t = std::time::Instant::now();
+        let tree = spatial_tree(&m);
+        assert!(t.elapsed().as_secs() < 5);
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].count(), 1 + 2 * layers as usize);
     }
 }

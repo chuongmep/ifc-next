@@ -11,7 +11,7 @@ use std::sync::Arc;
 pub const ABI_VERSION: u32 = 1;
 
 /// JSON text plus an optional binary side buffer.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Out {
     pub json: Vec<u8>,
     pub bin: Vec<u8>,
