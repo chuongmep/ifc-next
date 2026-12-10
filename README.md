@@ -17,7 +17,7 @@
 
 [Install](#install) · [Quick start](#quick-start) · [SDKs](#sdks) · [Benchmark](#benchmark) · [Docs](#documentation)
 
-<img src="docs/assets/overview.svg" alt="ifcnext: an IFC file goes in; the Rust engine parses, queries, meshes and writes IFC; it is used through the MCP server, SDKs in 12 languages, an HTTP API and the CLI" width="860">
+<img src="docs/assets/overview.svg" alt="ifcnext: an IFC model goes into one Rust engine that parses, queries, meshes and writes it; you use it from AI agents (MCP), SDKs in 12 languages, an HTTP API, the command line and the browser (WASM)" width="860">
 
 </div>
 
