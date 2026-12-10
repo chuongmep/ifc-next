@@ -153,7 +153,25 @@ pub struct Kernel<'m> {
     styles: FxMap<u64, Rgba>,
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
-    map_cache: RwLock<FxMap<u64, Arc<Vec<Part>>>>,
+    map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
+}
+
+/// A mapped representation (IfcRepresentationMap), tessellated once and
+/// shared by all the mapped items that place it.
+struct MappedRep {
+    parts: Vec<Part>,
+    /// Problems met while building it, repeated for every product using it.
+    warnings: Vec<String>,
+}
+
+/// A part while its product is being built.
+struct WorkPart {
+    part: Part,
+    /// Touched by an opening: boolean output needs [`repair`], not welding.
+    cut: bool,
+    /// Whether the welded mesh was closed, decided by the first opening that
+    /// reaches it (an open surface is trimmed instead of subtracted from).
+    closed: Option<bool>,
 }
 
 /// Small accessor helpers over decoded argument lists.
@@ -540,13 +558,21 @@ impl<'m> Kernel<'m> {
         Ok(out)
     }
 
-    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<Vec<Part>>> {
-        if let Some(p) = self.map_cache.read().unwrap().get(&rep) {
-            return Ok(p.clone());
-        }
-        let p = Arc::new(self.rep_parts(rep, warnings, depth)?);
-        self.map_cache.write().unwrap().insert(rep, p.clone());
-        Ok(p)
+    /// Parts of a mapped representation, built once per kernel. Its warnings
+    /// are cached with it and reported to every product that uses it.
+    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<MappedRep>> {
+        let cached = self.map_cache.read().unwrap().get(&rep).cloned();
+        let m = match cached {
+            Some(m) => m,
+            None => {
+                let mut w = vec![];
+                let m = Arc::new(MappedRep { parts: self.rep_parts(rep, &mut w, depth)?, warnings: w });
+                self.map_cache.write().unwrap().insert(rep, m.clone());
+                m
+            }
+        };
+        warnings.extend(m.warnings.iter().cloned());
+        Ok(m)
     }
 
     /// Tessellate one representation item into `out` (transformed by `tf`).
@@ -561,7 +587,7 @@ impl<'m> Kernel<'m> {
             let origin = self.placement(ma.at(0))?;
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);
-            for p in self.mapped_parts(ma.r(1)?, warnings, depth + 1)?.iter() {
+            for p in &self.mapped_parts(ma.r(1)?, warnings, depth + 1)?.parts {
                 out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color) });
             }
             return Ok(());
@@ -604,71 +630,16 @@ impl<'m> Kernel<'m> {
         let a = e.args()?;
         let placement = a.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
         let mut warnings = vec![];
-        let mut parts = self.body_parts(&a, &mut warnings)?;
+        let mut parts: Vec<WorkPart> = self.body_parts(&a, &mut warnings)?.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
         if parts.is_empty() {
             return Ok(None);
         }
         let weld_eps = 1e-5 / self.length_unit;
-        // parts touched by a boolean need T-junction repair after welding
-        let mut cut = vec![false; parts.len()];
-        let mut closed: Vec<Option<bool>> = vec![None; parts.len()];
         if self.settings.openings {
-            if let Some(ops) = self.openings.get(&id) {
-                let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
-                for &op in ops {
-                    let r = (|| -> Result<()> {
-                        let oa = self.ent(op)?.1;
-                        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
-                        for p in self.body_parts(&oa, &mut warnings)? {
-                            let mut cutter = p.mesh.transformed(&rel);
-                            cutter.weld(weld_eps);
-                            if !cutter.is_closed() {
-                                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-                                continue;
-                            }
-                            cutter.orient_outward();
-                            for ((part, was_cut), closed) in parts.iter_mut().zip(cut.iter_mut()).zip(closed.iter_mut()) {
-                                if !*was_cut {
-                                    // weld once up front: welding boolean output again
-                                    // would collapse slivers and reopen the mesh
-                                    part.mesh.weld(weld_eps);
-                                }
-                                // an open surface (e.g. a TIN terrain) has no inside:
-                                // it is trimmed, never closed with the cutter's faces
-                                let solid = *closed.get_or_insert_with(|| part.mesh.is_closed());
-                                let res = if solid { boolean(&part.mesh, &cutter, Op::Difference) } else { trim(&part.mesh, &cutter) };
-                                if res != part.mesh {
-                                    part.mesh = res;
-                                    *was_cut = true;
-                                }
-                            }
-                        }
-                        Ok(())
-                    })();
-                    if let Err(er) = r {
-                        warnings.push(format!("opening #{op}: {er}"));
-                    }
-                }
-            }
+            self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
-        let ty = e.type_name().to_string();
         let fallback = self.product_colors.get(&id).copied();
-        for (p, was_cut) in parts.iter_mut().zip(&cut) {
-            // boolean results are already cleaned at rounding tolerance;
-            // re-welding them coarsely would collapse slivers and open them
-            if *was_cut {
-                repair(&mut p.mesh);
-            } else if self.settings.weld {
-                p.mesh.weld(weld_eps);
-                // sew T-junctions present in the source data (faceted breps
-                // and face sets exported with split edges)
-                if !p.mesh.is_closed() {
-                    p.mesh.fix_t_junctions(weld_eps);
-                }
-            }
-            p.color = p.color.or(fallback);
-        }
-        parts.retain(|p| !p.mesh.is_empty());
+        let parts: Vec<Part> = parts.into_iter().map(|w| self.finalize_part(w, weld_eps, fallback)).filter(|p| !p.mesh.is_empty()).collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -676,11 +647,74 @@ impl<'m> Kernel<'m> {
             id,
             guid: a.at(0).as_str().map(|s| s.into_owned()).unwrap_or_default(),
             name: a.at(2).as_str().map(|s| s.into_owned()).unwrap_or_default(),
-            ty,
+            ty: e.type_name().to_string(),
             placement,
             parts,
             warnings,
         }))
+    }
+
+    /// Subtract the openings voiding product `id` (placed at `placement`) from its parts.
+    fn subtract_openings(&self, id: u64, placement: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
+        let Some(ops) = self.openings.get(&id) else { return };
+        let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+        for &op in ops {
+            if let Err(er) = self.subtract_opening(op, &inv, parts, weld_eps, warnings) {
+                warnings.push(format!("opening #{op}: {er}"));
+            }
+        }
+    }
+
+    /// Subtract every body part of opening `op` from `parts`; `inv` maps
+    /// world coordinates to the host's object coordinates.
+    fn subtract_opening(&self, op: u64, inv: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) -> Result<()> {
+        let oa = self.ent(op)?.1;
+        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        for p in self.body_parts(&oa, warnings)? {
+            let mut cutter = p.mesh.transformed(&rel);
+            cutter.weld(weld_eps);
+            if !cutter.is_closed() {
+                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+                continue;
+            }
+            cutter.orient_outward();
+            for w in parts.iter_mut() {
+                let mesh = &mut w.part.mesh;
+                if !w.cut {
+                    // weld once up front: welding boolean output again
+                    // would collapse slivers and reopen the mesh
+                    mesh.weld(weld_eps);
+                }
+                // an open surface (e.g. a TIN terrain) has no inside:
+                // it is trimmed, never closed with the cutter's faces
+                let solid = *w.closed.get_or_insert_with(|| mesh.is_closed());
+                let res = if solid { boolean(mesh, &cutter, Op::Difference) } else { trim(mesh, &cutter) };
+                if res != *mesh {
+                    *mesh = res;
+                    w.cut = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Final clean-up of a part and its fallback (material) colour.
+    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<Rgba>) -> Part {
+        let mut p = w.part;
+        // boolean results are already cleaned at rounding tolerance;
+        // re-welding them coarsely would collapse slivers and open them
+        if w.cut {
+            repair(&mut p.mesh);
+        } else if self.settings.weld {
+            p.mesh.weld(weld_eps);
+            // sew T-junctions present in the source data (faceted breps
+            // and face sets exported with split edges)
+            if !p.mesh.is_closed() {
+                p.mesh.fix_t_junctions(weld_eps);
+            }
+        }
+        p.color = p.color.or(fallback);
+        p
     }
 
     /// Tessellate all products in parallel. Returns shapes (sorted by id)
