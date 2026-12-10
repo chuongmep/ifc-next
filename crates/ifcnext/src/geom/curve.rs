@@ -23,15 +23,25 @@ impl Conic {
         (l.dot(self.tf.y) / self.ry).atan2(l.dot(self.tf.x) / self.rx)
     }
     /// Points from parameter `t0` to `t1` going counter-clockwise when `ccw`.
+    /// Empty if a parameter is not finite.
     pub fn arc(&self, t0: f64, mut t1: f64, ccw: bool, segs: usize) -> Vec<V3> {
-        if ccw {
-            while t1 <= t0 + 1e-12 {
-                t1 += TAU;
+        if !(t0.is_finite() && t1.is_finite()) {
+            return vec![];
+        }
+        // bring a sweep in the wrong direction into (0, 2π] without looping:
+        // stepping by 2π would never finish for huge parameters
+        let fold = |d: f64| {
+            let d = d.rem_euclid(TAU);
+            if d <= 1e-12 || d >= TAU - 1e-12 {
+                TAU
+            } else {
+                d
             }
-        } else {
-            while t1 >= t0 - 1e-12 {
-                t1 -= TAU;
-            }
+        };
+        if ccw && t1 <= t0 + 1e-12 {
+            t1 = t0 + fold(t1 - t0);
+        } else if !ccw && t1 >= t0 - 1e-12 {
+            t1 = t0 - fold(t0 - t1);
         }
         let n = segments_for(t1 - t0, segs);
         (0..=n).map(|k| self.at(t0 + (t1 - t0) * k as f64 / n as f64)).collect()
@@ -247,25 +257,7 @@ impl Kernel<'_> {
                 let (Some(s1), Some(s2)) = (pick(p1, t1), pick(p2, t2)) else { bail!("trimmed curve without trims") };
                 let (bty, ba) = self.ent(basis)?;
                 match bty {
-                    "IFCCIRCLE" | "IFCELLIPSE" => {
-                        let c = self.conic(basis)?;
-                        // Some exporters write degrees in radian models; detect it.
-                        let params: Vec<f64> = [&s1, &s2].iter().filter_map(|s| if let Trim::Param(t) = s { Some(*t) } else { None }).collect();
-                        let f = if (self.angle_unit - 1.0).abs() < 1e-9 && params.iter().any(|t| t.abs() > TAU + 1e-3) { PI / 180.0 } else { self.angle_unit };
-                        let par = |s: &Trim| match s {
-                            Trim::Param(t) => t * f,
-                            Trim::Point(p) => c.param_of(*p),
-                        };
-                        let (a0, a1) = (par(&s1), par(&s2));
-                        let mut pts = c.arc(a0, a1, sense, segs);
-                        if let (Trim::Point(p), Some(f)) = (&s1, pts.first_mut()) {
-                            *f = *p;
-                        }
-                        if let (Trim::Point(p), Some(l)) = (&s2, pts.last_mut()) {
-                            *l = *p;
-                        }
-                        pts
-                    }
+                    "IFCCIRCLE" | "IFCELLIPSE" => self.trimmed_conic(basis, &s1, &s2, sense)?,
                     // B-spline trims are knot-space parameters, not vertex indices
                     "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" if matches!((&s1, &s2), (Trim::Param(_), Trim::Param(_))) => {
                         let (Trim::Param(t1), Trim::Param(t2)) = (s1, s2) else { unreachable!() };
@@ -331,6 +323,54 @@ impl Kernel<'_> {
         })
     }
 
+    /// Arc of a circle or ellipse between two trims.
+    fn trimmed_conic(&self, basis: u64, s1: &Trim, s2: &Trim, sense: bool) -> Result<Vec<V3>> {
+        let c = self.conic(basis)?;
+        let params: Vec<f64> = [s1, s2].iter().filter_map(|s| if let Trim::Param(t) = s { Some(*t) } else { None }).collect();
+        if params.iter().any(|t| !t.is_finite()) {
+            bail!("non-finite trim parameter");
+        }
+        // Some exporters write degrees in radian models; detect it.
+        let f = if (self.angle_unit - 1.0).abs() < 1e-9 && params.iter().any(|t| t.abs() > TAU + 1e-3) { PI / 180.0 } else { self.angle_unit };
+        let par = |s: &Trim| match s {
+            Trim::Param(t) => t * f,
+            Trim::Point(p) => c.param_of(*p),
+        };
+        let mut pts = c.arc(par(s1), par(s2), sense, self.settings.segments);
+        if pts.len() < 2 {
+            bail!("degenerate conic trim");
+        }
+        if let (Trim::Point(p), Some(f)) = (s1, pts.first_mut()) {
+            *f = *p;
+        }
+        if let (Trim::Point(p), Some(l)) = (s2, pts.last_mut()) {
+            *l = *p;
+        }
+        Ok(pts)
+    }
+
+    /// Discretised directrix of a sweep (IfcSweptDiskSolid,
+    /// IfcFixedReferenceSweptAreaSolid, ...) limited to its optional
+    /// `StartParam` / `EndParam`. The parameters are applied to circles and
+    /// ellipses, where they are angles exactly as in IfcTrimmedCurve; other
+    /// curve types are swept whole. A full conic comes back closed (first
+    /// point repeated at the end).
+    pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>) -> Result<Vec<V3>> {
+        if !matches!(self.model.type_of(id), Some("IFCCIRCLE" | "IFCELLIPSE")) {
+            return self.curve(id);
+        }
+        if start.is_some() || end.is_some() {
+            let s1 = Trim::Param(start.unwrap_or(0.0));
+            let s2 = Trim::Param(end.unwrap_or(TAU / self.angle_unit));
+            return self.trimmed_conic(id, &s1, &s2, true);
+        }
+        let mut p = self.curve(id)?;
+        if let Some(&f) = p.first() {
+            p.push(f);
+        }
+        Ok(p)
+    }
+
     /// Sampled IfcBSplineCurveWithKnots (rational or not), optionally over a
     /// parameter range.
     fn bspline_curve(&self, a: &[Value], range: Option<(f64, f64)>) -> Result<Vec<V3>> {
@@ -354,6 +394,9 @@ impl Kernel<'_> {
                 let c = self.conic(g)?;
                 let (t0, t1) = (c.param_of(p0), c.param_of(p1));
                 let mut pts = c.arc(t0, t1, same_sense, self.settings.segments);
+                if pts.len() < 2 {
+                    return Ok(vec![p0, p1]);
+                }
                 *pts.first_mut().unwrap() = p0;
                 *pts.last_mut().unwrap() = p1;
                 Ok(pts)
@@ -408,6 +451,15 @@ mod tests {
         let cw = c.arc(0.0, PI, false, 16);
         assert!(cw.iter().all(|q| q.y <= 1e-12));
         assert!((c.param_of(v3(0., 1., 0.)) - PI / 2.0).abs() < 1e-12);
+        // wrong-direction sweeps wrap into (0, 2π] without looping
+        let w = c.arc(0.0, -1e20, true, 16);
+        assert!(!w.is_empty() && w.len() <= 17);
+        let w = c.arc(0.0, 1e20, false, 16);
+        assert!(!w.is_empty() && w.len() <= 17);
+        let back = c.arc(PI, 0.5 * PI - 4.0 * TAU, true, 16);
+        assert!((*back.last().unwrap() - v3(0., 1., 0.)).len() < 1e-9 && (13..=14).contains(&back.len()), "{back:?}");
+        assert!(c.arc(0.0, f64::NAN, true, 16).is_empty());
+        assert!(c.arc(f64::INFINITY, 1.0, false, 16).is_empty());
     }
 
     #[test]
