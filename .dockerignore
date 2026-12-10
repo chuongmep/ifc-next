@@ -6,3 +6,4 @@ bindings/**/bin/
 bindings/**/obj/
 site/
 *.ifcx
+.env

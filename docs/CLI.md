@@ -116,6 +116,9 @@ has is refused (`duplicate GlobalId`).
 sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
+The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
+`IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODELS`
+and `IFCNEXT_CORS`. `create` answers 201.
 
 Each request runs on its own thread; `-j N` limits how many work on models at
 once, so a client that stalls while sending a body or reading a reply never
