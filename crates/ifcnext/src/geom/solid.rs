@@ -1,7 +1,7 @@
 //! Solid construction: extrusions, revolutions, sweeps, CSG primitives,
 //! boundary representations, tessellated face sets and booleans.
 
-use super::{boolean, repair, ArgsExt, Kernel, Op, Profile};
+use super::{boolean, index1, repair, ArgsExt, Kernel, Op, Profile};
 use crate::math::{frame, v3, Tf, V3};
 use crate::mesh::Mesh;
 use crate::tess::{self, area2, triangulate, P2};
@@ -24,7 +24,7 @@ pub fn loft(profile: &Profile, sections: &[Vec<V3>], closed_path: bool) -> Mesh 
         let (o1, o2) = ((s * total) as u32, (((s + 1) % ns) * total) as u32);
         let mut off = 0u32;
         for &l in &lens {
-            let edges = if profile.open { l - 1 } else { l };
+            let edges = if profile.open { l.saturating_sub(1) } else { l };
             for i in 0..edges as u32 {
                 let j = (i + 1) % l as u32;
                 let (a0, b0, a1, b1) = (o1 + off + i, o1 + off + j, o2 + off + i, o2 + off + j);
@@ -485,14 +485,17 @@ impl Kernel<'_> {
                 let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
                 let pn = ints(a.at(4));
                 let map = |i: i64| -> Option<u32> {
-                    let i = if pn.is_empty() { i } else { *pn.get((i - 1) as usize)? };
-                    (i >= 1 && (i as usize) <= pts.len()).then(|| (i - 1) as u32)
+                    let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
+                    let k = index1(i)?;
+                    (k < pts.len()).then_some(k as u32)
                 };
                 let mut m = Mesh { pos: pts.clone(), tri: Vec::new() };
                 for t in a.at(3).as_list().unwrap_or(&[]) {
-                    let t = ints(t);
-                    if let (3, Some(x), Some(y), Some(z)) = (t.len(), map(t[0]), t.get(1).and_then(|&i| map(i)), t.get(2).and_then(|&i| map(i))) {
-                        m.tri.push([x, y, z]);
+                    // malformed entries (empty, wrong arity, non-integers) are skipped
+                    if let [i, j, k] = ints(t)[..] {
+                        if let (Some(x), Some(y), Some(z)) = (map(i), map(j), map(k)) {
+                            m.tri.push([x, y, z]);
+                        }
                     }
                 }
                 m
@@ -502,8 +505,8 @@ impl Kernel<'_> {
                 let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
                 let pn = ints(a.at(3));
                 let get = |i: i64| -> Option<V3> {
-                    let i = if pn.is_empty() { i } else { *pn.get((i - 1) as usize)? };
-                    pts.get((i - 1) as usize).copied().filter(|_| i >= 1)
+                    let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
+                    pts.get(index1(i)?).copied()
                 };
                 let ring = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(get).collect() };
                 let mut m = Mesh::default();

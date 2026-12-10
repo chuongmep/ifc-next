@@ -189,6 +189,16 @@ impl<'a> ArgsExt<'a> for [Value<'a>] {
     }
 }
 
+/// Zero-based position of a one-based IFC index (`CoordIndex`, `PnIndex`,
+/// `IfcLineIndex`, ...), or `None` when it is below 1. Never overflows.
+pub(crate) fn index1(i: i64) -> Option<usize> {
+    if i >= 1 {
+        usize::try_from(i - 1).ok()
+    } else {
+        None
+    }
+}
+
 impl<'m> Kernel<'m> {
     /// Prepare a kernel: reads units, object placements, styles and opening relationships.
     pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
