@@ -1,4 +1,4 @@
-/* ifcnext viewer: The toolbar. */
+/* ifcnext viewer: The toolbar. Its outer corners follow the buttons' (radius + padding). */
 
 .ifc-toolbar {
   position: absolute;
@@ -6,22 +6,28 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 5px;
-  border-radius: var(--ifc-radius);
+  padding: var(--ifc-toolbar-padding);
+  border-radius: calc(var(--ifc-button-radius) + var(--ifc-toolbar-padding));
 }
 .ifc-toolbar:empty { display: none; }
 .ifc-toolbar[data-position="bottom"] { left: 50%; bottom: var(--ifc-gap); transform: translateX(-50%); }
 .ifc-toolbar[data-position="top"] { left: 50%; top: var(--ifc-gap); transform: translateX(-50%); }
 .ifc-toolbar[data-position="left"] { left: var(--ifc-gap); top: 50%; transform: translateY(-50%); flex-direction: column; }
 .ifc-toolbar[data-position="right"] { right: var(--ifc-gap); top: 50%; transform: translateY(-50%); flex-direction: column; }
-.ifc-toolbar-group { display: flex; gap: 2px; flex-direction: inherit; align-items: center; }
+.ifc-toolbar-group { display: flex; gap: 4px; flex-direction: inherit; align-items: center; }
 .ifc-toolbar-group:empty { display: none; }
+.ifc-toolbar-group:not(:has(> :not([hidden]))) { display: none; }
+/* a short line between groups */
 .ifc-toolbar-group + .ifc-toolbar-group::before {
   content: "";
-  align-self: stretch;
+  flex: none;
   width: 1px;
-  margin: 6px 4px;
+  height: calc(var(--ifc-button-size) * 0.5);
+  margin: 0 5px;
+  border-radius: 1px;
   background: var(--ifc-border-strong);
 }
 .ifc-toolbar[data-position="left"] .ifc-toolbar-group + .ifc-toolbar-group::before,
-.ifc-toolbar[data-position="right"] .ifc-toolbar-group + .ifc-toolbar-group::before { width: auto; height: 1px; margin: 4px 6px; }
+.ifc-toolbar[data-position="right"] .ifc-toolbar-group + .ifc-toolbar-group::before { width: calc(var(--ifc-button-size) * 0.5); height: 1px; margin: 5px 0; }
+/* toolbar buttons with text: a little wider */
+.ifc-toolbar .ifc-btn:not(.icon) { padding: 0 16px 0 12px; }

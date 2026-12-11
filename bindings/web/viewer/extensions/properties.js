@@ -7,10 +7,10 @@ import { PanelExtension } from "./extension.js";
 export class PropertiesExtension extends PanelExtension {
   load() {
     const v = this.viewer;
-    this._panelButton("settings", { id: "properties", icon: "info", tooltip: () => this.t("toolbar.properties"), title: () => this.t("props.title") });
+    this._panelButton("settings", { id: "properties", icon: "info", tooltip: () => this.t("toolbar.properties"), title: () => this.t("props.title"), flush: true });
     this.filter = el("input.ifc-input", { type: "search", on: { input: () => this._filter() } });
-    this.body = el("div");
-    this.panel.content.append(el("div.ifc-search", { style: { marginBottom: "10px" } }, icon("search"), this.filter), this.body);
+    this.body = el("div.ifc-props");
+    this.panel.content.append(el("div.ifc-panel-toolbar", {}, el("div.ifc-search", {}, icon("search"), this.filter)), this.body);
     this.listen("selection", ({ product, selection }) => {
       this.product = product;
       this.selection = selection;
@@ -47,14 +47,18 @@ export class PropertiesExtension extends PanelExtension {
     const sets = Object.entries(properties ?? {});
     const table = (obj) => el("table.ifc-kv", {}, ...Object.entries(obj).map(([k, val]) => {
       const text = typeof val === "object" && val !== null ? JSON.stringify(val) : String(val ?? "");
-      const td = el("td", { text, title: text, on: { click: () => this._copy(td, text) } });
+      const td = el("td", { title: text, on: { click: () => this._copy(td, text) } });
+      // yes / no as chips, the rest as text
+      const yes = val === true || /^(true|\.T\.)$/i.test(text), no = val === false || /^(false|\.F\.)$/i.test(text);
+      if (yes || no) td.append(el(`span.ifc-chip.${yes ? "yes" : "no"}`, { text: this.t(yes ? "props.yes" : "props.no") }));
+      else td.textContent = text;
       return el("tr", {}, el("td", { text: k }), td);
     }));
     const group = (title, obj, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj));
     body.replaceChildren(
       el("div.ifc-props-head", {},
         el("div.ifc-props-name", { text: name || this.t("props.noName") }),
-        el("div.ifc-props-sub", {}, el("span", { text: prettyType(p.type) }), el("span.ifc-mono", { text: `#${p.id}` }))),
+        el("div.ifc-props-sub", {}, el("span.ifc-chip.accent", { text: prettyType(p.type) }), el("span.ifc-chip.mono", { text: `#${p.id}` }))),
       group(this.t("props.identity"), { GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name }),
       ...sets.map(([n, props]) => group(n, props)),
       sets.length ? null : el("div.ifc-empty", { text: this.t("props.noSets") }));

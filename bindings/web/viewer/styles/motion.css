@@ -11,7 +11,16 @@
 }
 
 @media (max-width: 640px) {
-  .ifc-viewer { --ifc-button-size: 40px; --ifc-navcube-size: 62px; --ifc-gap: 8px; }
+  .ifc-viewer { --ifc-button-size: 40px; --ifc-button-radius: 10px; --ifc-icon-size: 19px; --ifc-toolbar-padding: 5px; --ifc-navcube-size: 62px; --ifc-gap: 8px; }
+  /* the toolbar never leaves the screen: it scrolls sideways */
+  .ifc-toolbar[data-position="bottom"], .ifc-toolbar[data-position="top"] {
+    max-width: calc(100% - 2 * var(--ifc-gap));
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain;
+    gap: 2px;
+  }
+  .ifc-toolbar::-webkit-scrollbar { display: none; }
+  .ifc-toolbar-group { gap: 2px; }
+  .ifc-toolbar-group + .ifc-toolbar-group::before { margin: 0 3px; }
   .ifc-panel { left: var(--ifc-gap) !important; right: var(--ifc-gap); width: auto !important; top: auto !important; bottom: calc(var(--ifc-button-size) + 3 * var(--ifc-gap)); max-height: 55%; }
   .ifc-panel-resize { display: none; }
 }

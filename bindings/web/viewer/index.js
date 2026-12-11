@@ -14,7 +14,7 @@
 //                themes.js      themes and accents   views.js     standard views
 //                icons.js       the icon set         dom.js       DOM helpers
 //                emitter.js     events
-//   ui/          toolbar.js, panel.js, context-menu.js
+//   ui/          toolbar.js, panel.js, context-menu.js, tooltip.js
 //   extensions/  extension.js (the base class) and the built-ins, one file each:
 //                nav-cube, model-tree, model-browser, properties, section,
 //                section-box, settings, stats
@@ -49,6 +49,7 @@ export { Navigation } from "./core/navigation.js";
 export { Toolbar, ToolbarGroup, Button } from "./ui/toolbar.js";
 export { Panel } from "./ui/panel.js";
 export { ContextMenu } from "./ui/context-menu.js";
+export { Tooltip, shortcutKeys } from "./ui/tooltip.js";
 export { Extension, PanelExtension } from "./extensions/extension.js";
 export {
   NavCubeExtension, ModelTreeExtension, ModelBrowserExtension, PropertiesExtension,

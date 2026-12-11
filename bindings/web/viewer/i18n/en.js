@@ -2,7 +2,7 @@
 // languages may leave keys out (they fall back to these).
 
 export default {
-  "toolbar.home": "Home view", "toolbar.orbit": "Orbit", "toolbar.pan": "Pan", "toolbar.select": "Select by rectangle (R)", "toolbar.views": "Views",
+  "toolbar.home": "Home view", "toolbar.orbit": "Orbit", "toolbar.pan": "Pan", "panel.close": "Close", "props.yes": "Yes", "props.no": "No", "tree.count": "{n} elements", "model.count": "{types} types · {n} elements", "toolbar.select": "Select by rectangle", "toolbar.orbitHint": "Left drag turns the view", "toolbar.panHint": "Left drag moves the view", "toolbar.selectHint": "Left to right: wholly inside. Right to left: touching.", "toolbar.views": "Views",
   "toolbar.model": "Element types", "toolbar.tree": "Model structure", "toolbar.box": "Section box", "toolbar.properties": "Properties", "toolbar.section": "Section",
   "toolbar.settings": "Settings", "toolbar.stats": "Statistics",
   "view.top": "Top", "view.bottom": "Bottom", "view.front": "Front", "view.back": "Back",

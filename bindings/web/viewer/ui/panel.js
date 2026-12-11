@@ -17,12 +17,14 @@ export class Panel extends Emitter {
     this.remember = remember;
     this._title = title;
     const head = el("div.ifc-panel-head");
-    if (ic) head.append(icon(ic));
+    if (ic) head.append(el("span.ifc-panel-icon", {}, icon(ic)));
     this.titleElement = el("div.ifc-panel-title");
+    this.subtitleElement = el("div.ifc-panel-subtitle", { hidden: true });
     this.actions = el("div.ifc-panel-actions");
-    head.append(this.titleElement, this.actions);
+    head.append(el("div.ifc-panel-heading", {}, this.titleElement, this.subtitleElement), this.actions);
     if (closable) {
-      this.actions.append(el("button.ifc-btn.small.icon", { type: "button", "aria-label": "Close", on: { click: () => this.hide() } }, icon("close")));
+      this.closeButton = el("button.ifc-btn.small.icon.ifc-panel-close", { type: "button", on: { click: () => this.hide() } }, icon("close"));
+      this.actions.append(this.closeButton);
     }
     this.content = el(`div.ifc-panel-body${flush ? ".flush" : ""}`);
     this.element = el(`section.ifc-panel.ifc-surface${className ? "." + className : ""}`, { hidden: true, "data-panel": id, role: "dialog", "aria-label": "" }, head, this.content);
@@ -51,6 +53,25 @@ export class Panel extends Emitter {
     const t = typeof title === "function" ? title() : title;
     this.titleElement.textContent = t ?? "";
     this.element.setAttribute("aria-label", t ?? "");
+    if (this.closeButton) {
+      const close = this.viewer.t("panel.close");
+      this.closeButton.dataset.tip = close;
+      this.closeButton.setAttribute("aria-label", close);
+    }
+  }
+  /** A short second line under the title (a count, a name); null removes it. */
+  setSubtitle(text) {
+    this.subtitleElement.textContent = text ?? "";
+    this.subtitleElement.hidden = text == null || text === "";
+  }
+  /**
+   * A small button in the head, before the close button: `{id, icon, tooltip,
+   * onClick}`. Returns the element.
+   */
+  addAction({ id, icon: ic, tooltip, onClick }) {
+    const b = el("button.ifc-btn.small.icon", { type: "button", "data-id": id, "data-tip": tooltip, "aria-label": tooltip, on: { click: (e) => onClick?.(e) } }, icon(ic));
+    this.actions.insertBefore(b, this.closeButton ?? null);
+    return b;
   }
   show() {
     if (this.visible) return this.bringToFront();

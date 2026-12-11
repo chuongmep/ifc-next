@@ -35,7 +35,7 @@ viewer/
   index.js               registers the built-in extensions, exports everything
   core/                  viewer.js (Viewer), navigation.js, defaults.js, themes.js,
                          views.js, icons.js, dom.js, emitter.js, registry.js
-  ui/                    toolbar.js, panel.js, context-menu.js
+  ui/                    toolbar.js, panel.js, context-menu.js, tooltip.js
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
                          section-box.js, settings.js, stats.js

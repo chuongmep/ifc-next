@@ -85,9 +85,9 @@ export class Extension {
 
 /** A toolbar button that shows and hides a panel. */
 export class PanelExtension extends Extension {
-  _panelButton(group, { id, icon: ic, tooltip, title, ...panel }) {
+  _panelButton(group, { id, icon: ic, tooltip, title, shortcut, description, ...panel }) {
     this.panel = this.createPanel({ id, icon: ic, title, ...panel, ...this.options.panel });
-    this.button = this.addButton(group, { id, icon: ic, tooltip, toggle: true, onClick: () => this.panel.toggle() });
+    this.button = this.addButton(group, { id, icon: ic, tooltip, shortcut, description, toggle: true, onClick: () => this.panel.toggle(), ...this.options.button });
     this.panel.on("show", () => this.button.setActive(true));
     this.panel.on("hide", () => this.button.setActive(false));
     if (this.options.open) this.panel.show();

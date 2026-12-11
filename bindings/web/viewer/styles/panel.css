@@ -5,41 +5,91 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  min-width: 220px;
-  min-height: 120px;
+  min-width: 240px;
+  min-height: 140px;
   max-width: calc(100% - 2 * var(--ifc-gap));
   max-height: calc(100% - 2 * var(--ifc-gap));
   border-radius: var(--ifc-radius);
+  background: var(--ifc-panel-bg);
   pointer-events: auto;
   overflow: hidden;
   animation: ifc-pop var(--ifc-fast) var(--ifc-ease);
 }
 .ifc-panel[hidden] { display: none; }
+
+/* head: icon tile, title (and a subtitle), actions */
 .ifc-panel-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 8px 8px 14px;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px 10px 10px 12px;
   border-bottom: 1px solid var(--ifc-border);
   cursor: grab;
   touch-action: none;
 }
 .ifc-panel-head:active { cursor: grabbing; }
-.ifc-panel-head .ifc-icon { color: var(--ifc-accent); }
-.ifc-panel-title { flex: 1; min-width: 0; font-weight: 650; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ifc-panel-actions { display: flex; gap: 2px; }
-.ifc-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 14px; user-select: text; -webkit-user-select: text; }
+.ifc-panel-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--ifc-accent-soft);
+  color: var(--ifc-accent-ink);
+}
+.ifc-panel-icon .ifc-icon { width: 17px; height: 17px; }
+.ifc-panel-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ifc-panel-title {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; font-weight: 650; letter-spacing: -0.005em; color: var(--ifc-text);
+}
+.ifc-panel-subtitle {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ifc-text-muted); font-size: var(--ifc-font-size-xs); font-variant-numeric: tabular-nums;
+}
+.ifc-panel-actions { display: flex; align-items: center; gap: 2px; cursor: default; }
+.ifc-panel-close:hover { color: var(--ifc-text); }
+
+.ifc-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 16px; user-select: text; -webkit-user-select: text; scrollbar-gutter: stable; }
 .ifc-panel-body.flush { padding: 0; }
-.ifc-panel-foot { padding: 8px 14px; border-top: 1px solid var(--ifc-border); color: var(--ifc-text-muted); font-size: var(--ifc-font-size-sm); }
+.ifc-panel-foot {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px; border-top: 1px solid var(--ifc-border);
+  color: var(--ifc-text-muted); font-size: var(--ifc-font-size-sm);
+}
+
+/* a bar that stays at the top of a scrolling panel body (search fields) */
+.ifc-panel-toolbar {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; gap: 6px;
+  padding: 10px 12px 8px;
+  background: var(--ifc-panel-bg);
+}
+.ifc-panel-toolbar > .ifc-search { flex: 1; }
+
+/* resize from the corner: three dots, clearer on hover */
 .ifc-panel-resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: 2px;
+  bottom: 2px;
   width: 16px;
   height: 16px;
   cursor: nwse-resize;
   touch-action: none;
-  background: linear-gradient(135deg, transparent 55%, var(--ifc-border-strong) 55%, var(--ifc-border-strong) 62%, transparent 62%, transparent 72%, var(--ifc-border-strong) 72%, var(--ifc-border-strong) 79%, transparent 79%);
+  opacity: 0.45;
+  transition: opacity var(--ifc-fast);
+  background:
+    radial-gradient(circle, var(--ifc-text-faint) 1.2px, transparent 1.6px) 11px 11px / 4px 4px no-repeat,
+    radial-gradient(circle, var(--ifc-text-faint) 1.2px, transparent 1.6px) 6px 11px / 4px 4px no-repeat,
+    radial-gradient(circle, var(--ifc-text-faint) 1.2px, transparent 1.6px) 11px 6px / 4px 4px no-repeat;
 }
+.ifc-panel:hover .ifc-panel-resize { opacity: 1; }
+
+/* thin scrollbars that show up with the pointer */
+.ifc-panel-body { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.ifc-panel:hover .ifc-panel-body { scrollbar-color: var(--ifc-border-strong) transparent; }
 .ifc-panel-body::-webkit-scrollbar { width: 10px; }
-.ifc-panel-body::-webkit-scrollbar-thumb { background: var(--ifc-border-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+.ifc-panel-body::-webkit-scrollbar-thumb { background: transparent; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+.ifc-panel:hover .ifc-panel-body::-webkit-scrollbar-thumb { background-color: var(--ifc-border-strong); }

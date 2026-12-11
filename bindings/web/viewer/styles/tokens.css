@@ -6,14 +6,25 @@
   --ifc-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   --ifc-font-size: 13px;
   --ifc-font-size-sm: 12px;
+  --ifc-font-size-xs: 11px;
   --ifc-line: 1.45;
   /* shape */
-  --ifc-radius: 12px;
-  --ifc-radius-sm: 8px;
-  --ifc-radius-xs: 5px;
-  --ifc-gap: 12px;
-  --ifc-button-size: 38px;
-  --ifc-icon-size: 18px;
+  --ifc-radius: 14px;          /* panels, the toolbar's inner corners follow it */
+  --ifc-radius-md: 10px;       /* cards, inputs */
+  --ifc-radius-sm: 8px;        /* small buttons, rows */
+  --ifc-radius-xs: 6px;        /* chips, keys */
+  --ifc-gap: 12px;             /* distance of floating parts from the edges */
+  /* toolbar buttons (each button may set its own --ifc-btn-* tokens) */
+  --ifc-button-size: 44px;
+  --ifc-button-radius: 11px;
+  --ifc-icon-size: 20px;
+  --ifc-toolbar-padding: 6px;
+  /* small buttons (panel heads, rows) */
+  --ifc-button-size-sm: 30px;
+  --ifc-icon-size-sm: 16px;
+  /* rows of lists and the tree */
+  --ifc-row-height: 32px;
+  --ifc-tree-indent: 16px;
   --ifc-panel-width: 320px;
   --ifc-panel-height: 440px;
   --ifc-navcube-size: 78px;
@@ -21,8 +32,11 @@
   --ifc-canvas: #eef1f0;
   --ifc-surface: rgba(255, 255, 255, 0.9);
   --ifc-surface-solid: #ffffff;
-  --ifc-surface-2: #f2f5f4;
-  --ifc-hover: rgba(15, 35, 30, 0.06);
+  --ifc-surface-2: #f3f6f5;
+  --ifc-panel-bg: rgba(255, 255, 255, 0.97);
+  --ifc-hover: rgba(15, 35, 30, 0.055);
+  --ifc-hover-solid: color-mix(in srgb, var(--ifc-text) 5%, var(--ifc-surface-solid));
+  --ifc-selected-solid: color-mix(in srgb, var(--ifc-accent) 12%, var(--ifc-surface-solid));
   --ifc-border: rgba(15, 35, 30, 0.1);
   --ifc-border-strong: rgba(15, 35, 30, 0.18);
   --ifc-text: #15201d;
@@ -31,13 +45,16 @@
   --ifc-accent: #14967e;
   --ifc-accent-hover: color-mix(in srgb, var(--ifc-accent) 86%, #000);
   --ifc-accent-soft: color-mix(in srgb, var(--ifc-accent) 13%, transparent);
+  --ifc-accent-ink: color-mix(in srgb, var(--ifc-accent) 82%, #000); /* accent text on soft fills */
   --ifc-on-accent: #ffffff;
   --ifc-selection: #f59e0b;
   --ifc-danger: #d93a2f;
   --ifc-success: #16a34a;
   --ifc-focus: color-mix(in srgb, var(--ifc-accent) 45%, transparent);
-  --ifc-shadow: 0 10px 30px rgba(16, 32, 28, 0.12), 0 2px 6px rgba(16, 32, 28, 0.08);
-  --ifc-shadow-sm: 0 2px 8px rgba(16, 32, 28, 0.1);
+  --ifc-shadow: 0 1px 2px rgba(16, 32, 28, 0.06), 0 4px 10px -2px rgba(16, 32, 28, 0.06), 0 16px 36px -8px rgba(16, 32, 28, 0.16);
+  --ifc-shadow-sm: 0 1px 2px rgba(16, 32, 28, 0.08), 0 2px 6px rgba(16, 32, 28, 0.06);
+  --ifc-tooltip-bg: #1b2522;
+  --ifc-tooltip-text: #f3f7f6;
   --ifc-blur: 14px;
   --ifc-scrim: rgba(238, 241, 240, 0.55);
   /* motion */
@@ -65,12 +82,18 @@
   isolation: isolate;
 }
 
+.ifc-viewer[data-size="sm"], .ifc-toolbar[data-size="sm"] { --ifc-button-size: 36px; --ifc-button-radius: 9px; --ifc-icon-size: 18px; --ifc-toolbar-padding: 5px; }
+.ifc-viewer[data-size="lg"], .ifc-toolbar[data-size="lg"] { --ifc-button-size: 52px; --ifc-button-radius: 13px; --ifc-icon-size: 22px; --ifc-toolbar-padding: 7px; }
+
 .ifc-viewer[data-theme="dark"] {
   --ifc-canvas: #1a1f1e;
   --ifc-surface: rgba(30, 36, 35, 0.88);
   --ifc-surface-solid: #222827;
   --ifc-surface-2: #2a3130;
+  --ifc-panel-bg: rgba(34, 40, 39, 0.97);
   --ifc-hover: rgba(255, 255, 255, 0.07);
+  --ifc-hover-solid: color-mix(in srgb, #fff 6%, var(--ifc-surface-solid));
+  --ifc-selected-solid: color-mix(in srgb, var(--ifc-accent) 20%, var(--ifc-surface-solid));
   --ifc-border: rgba(255, 255, 255, 0.09);
   --ifc-border-strong: rgba(255, 255, 255, 0.16);
   --ifc-text: #e8eeec;
@@ -78,11 +101,15 @@
   --ifc-text-faint: #75817d;
   --ifc-accent: #2bb79b;
   --ifc-accent-hover: color-mix(in srgb, var(--ifc-accent) 84%, #fff);
+  --ifc-accent-soft: color-mix(in srgb, var(--ifc-accent) 18%, transparent);
+  --ifc-accent-ink: color-mix(in srgb, var(--ifc-accent) 80%, #fff);
   --ifc-on-accent: #06110e;
   --ifc-selection: #fbbf24;
   --ifc-danger: #f26b5e;
-  --ifc-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --ifc-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --ifc-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -8px rgba(0, 0, 0, 0.55);
+  --ifc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --ifc-tooltip-bg: #0e1312;
+  --ifc-tooltip-text: #eef3f1;
   --ifc-scrim: rgba(26, 31, 30, 0.55);
   color-scheme: dark;
 }

@@ -21,12 +21,12 @@ const SPATIAL = /^IFC(PROJECT|SITE|BUILDING|BUILDINGSTOREY|SPACE|FACILITY|FACILI
 export class ModelTreeExtension extends PanelExtension {
   load() {
     const v = this.viewer;
-    this._panelButton("model", { id: "tree", icon: "tree", tooltip: () => this.t("toolbar.tree"), title: () => this.t("tree.title"), dock: "left", flush: true, height: 520 });
+    this._panelButton("model", { id: "tree", icon: "tree", tooltip: () => this.t("toolbar.tree"), title: () => this.t("tree.title"), dock: "left", flush: true, width: 340, height: 520 });
     this.search = el("input.ifc-input", { type: "search", on: { input: () => this._searchLater() } });
     this.list = el("ul.ifc-tree", { role: "tree" });
     this.collapseBtn = el("button.ifc-btn.small.icon", { type: "button", on: { click: () => this.expandAll(false) } }, icon("tree"));
     this.panel.actions.prepend(this.collapseBtn);
-    this.panel.content.append(el("div.ifc-tree-search", {}, el("div.ifc-search", {}, icon("search"), this.search)), this.list);
+    this.panel.content.append(el("div.ifc-panel-toolbar", {}, el("div.ifc-search", {}, icon("search"), this.search)), this.list);
     this.open = new Set(); // node ids shown open
     this.more = new Map(); // node id -> children shown
     this.tree = null; // [{id, type, name, guid, children}]
@@ -154,6 +154,8 @@ export class ModelTreeExtension extends PanelExtension {
     this.search.placeholder = this.t("tree.search");
     this.collapseBtn.dataset.tip = this.t("tree.collapse");
     this.collapseBtn.setAttribute("aria-label", this.t("tree.collapse"));
+    const elements = this.tree ? [...this.nodes.values()].filter((n) => !SPATIAL.test(n.type)).length : 0;
+    this.panel.setSubtitle(this.tree?.length ? this.t("tree.count", { n: fmt(elements) }) : null);
     if (!v.model) return this.list.replaceChildren(el("li.ifc-empty", {}, icon("tree"), this.t("tree.empty")));
     if (!this.tree) return this.list.replaceChildren(el("li.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("tree.reading")));
     if (!this.tree.length) return this.list.replaceChildren(el("li.ifc-empty", { text: this.t("tree.noStructure") }));
@@ -204,7 +206,7 @@ export class ModelTreeExtension extends PanelExtension {
       if (up.length) sub = up.slice(-2).join(" › ");
     }
     return el(`li.ifc-row.ifc-tree-row${hidden ? ".off" : ""}`, {
-      role: "treeitem", tabindex: "-1", "data-id": node.id, "aria-selected": String(this.selected.has(node.id)),
+      role: "treeitem", tabindex: "-1", "data-id": node.id, "data-kind": SPATIAL.test(node.type) ? "spatial" : "element", "aria-selected": String(this.selected.has(node.id)),
       "aria-expanded": kids ? String(open) : null, title: `${node.type} #${node.id}`, style: { "--depth": depth },
       on: { click: (e) => this.select(node, { add: e.ctrlKey || e.metaKey || e.shiftKey }), dblclick: () => this.zoomTo(node) },
     },

@@ -3,20 +3,36 @@
 import { el, icon } from "../core/dom.js";
 import { Emitter } from "../core/emitter.js";
 
+/**
+ * A bar of buttons on one edge of the view. `position`: bottom, top, left or
+ * right (`false` hides it); `size`: sm, md (default) or lg, the size of its
+ * buttons (or set `--ifc-button-size` yourself).
+ */
 export class Toolbar {
-  constructor(viewer, { position = "bottom" } = {}) {
+  constructor(viewer, options = {}) {
+    if (typeof options === "string" || options === false) options = { position: options };
+    const { position = "bottom", size = "md" } = options;
     this.viewer = viewer;
     this.groups = new Map();
     this.element = el("div.ifc-toolbar.ifc-surface", { role: "toolbar", "aria-label": "Viewer tools" });
     viewer.root.append(this.element);
     this.setPosition(position);
+    this.setSize(size);
     viewer.on("locale", () => this.refresh());
   }
   /** bottom, top, left or right; `false` hides the toolbar. */
   setPosition(position) {
     this.position = position;
     this.element.hidden = position === false;
-    if (position) this.element.dataset.position = position;
+    if (position) {
+      this.element.dataset.position = position;
+      this.element.setAttribute("aria-orientation", position === "left" || position === "right" ? "vertical" : "horizontal");
+    }
+  }
+  /** sm, md or lg. */
+  setSize(size) {
+    this.size = size;
+    this.element.dataset.size = size;
   }
   /** A group of buttons; `index` places it among the others. */
   addGroup(id, { index } = {}) {
@@ -50,14 +66,19 @@ export class ToolbarGroup {
     this.toolbar = toolbar;
     this.id = id;
     this.buttons = new Map();
-    this.element = el("div.ifc-toolbar-group", { "data-group": id });
+    this.element = el("div.ifc-toolbar-group", { "data-group": id, role: "group" });
   }
   /**
-   * `{id, icon, tooltip, label, onClick, toggle, active, index}`: `icon` is a
-   * name from `Viewer.icons` or SVG markup; `tooltip` and `label` may be
-   * functions (called again when the language changes).
+   * Add a button (see `Button` for the spec). With `command` and no
+   * `onClick`, a click runs that command and the tooltip shows its shortcut.
    */
   addButton(spec) {
+    const v = this.toolbar.viewer;
+    if (spec.command) {
+      spec = { ...spec };
+      spec.onClick ??= () => v.run(spec.command);
+      spec.shortcut ??= () => Object.entries(v.options.shortcuts).find(([, id]) => id === spec.command)?.[0];
+    }
     const b = new Button(spec);
     if (this.buttons.has(spec.id)) this.removeButton(spec.id);
     this.buttons.set(spec.id, b);
@@ -74,30 +95,87 @@ export class ToolbarGroup {
   }
 }
 
+/**
+ * A button. Spec:
+ * - `id`; `icon`: a name from `Viewer.icons`, SVG markup (`<path …/>` in a
+ *   24 × 24 box, or a whole `<svg>`), or an element
+ * - `tooltip`, `description` (a second line), `label` (text beside the icon):
+ *   strings or functions, called again when the language changes
+ * - `shortcut` (e.g. "shift+b"; shown in the tooltip), `command`
+ * - `toggle`, `active`, `disabled`, `badge` (a number or short text)
+ * - `variant`: "default", "primary" (filled) or "danger"; `color`: the colour
+ *   of this button's icon and pressed state (any CSS colour)
+ * - `className`, `style` (an object of CSS properties or `--ifc-btn-*`
+ *   tokens), `onClick(event, button)`
+ *
+ * Its element is `button.ifc-btn[data-id=…]`; style it with that selector, or
+ * with the tokens `--ifc-btn-size`, `--ifc-btn-radius`, `--ifc-btn-color`,
+ * `--ifc-btn-hover`, `--ifc-btn-active-bg`, `--ifc-btn-active-color`.
+ */
 export class Button extends Emitter {
-  constructor({ id, icon: ic, tooltip, label, onClick, toggle = false, active = false, className = "" }) {
+  constructor({ id, icon: ic, tooltip, description, label, shortcut, onClick, toggle = false, active = false, disabled = false, badge, variant, color, className = "", style }) {
     super();
     this.id = id;
-    this.spec = { tooltip, label };
+    this.spec = { tooltip, description, label, shortcut };
     this.toggle = toggle;
-    this.element = el(`button.ifc-btn${label ? "" : ".icon"}${className ? "." + className : ""}`, { type: "button", "data-id": id });
-    if (ic) this.element.append(ic instanceof Node ? ic : icon(ic));
-    if (label) this.element.append(el("span.ifc-btn-label"));
+    this.element = el(`button.ifc-btn${className ? "." + className.split(/\s+/).join(".") : ""}`, { type: "button", "data-id": id });
+    this.element._ifcButton = this; // the tooltip refreshes it first (a command's shortcut may come later)
+    if (variant && variant !== "default") this.element.dataset.variant = variant;
+    if (color) this.element.style.setProperty("--ifc-btn-accent", color);
+    if (style) for (const [k, val] of Object.entries(style)) k.startsWith("--") ? this.element.style.setProperty(k, val) : (this.element.style[k] = val);
+    this.setIcon(ic);
     this.element.addEventListener("click", (e) => {
       onClick?.(e, this);
       this.emit("click", e);
     });
     this.refresh();
     this.setActive(active);
+    this.setDisabled(disabled);
+    this.setBadge(badge);
   }
   refresh() {
     const val = (v) => (typeof v === "function" ? v() : v);
-    const tip = val(this.spec.tooltip), label = val(this.spec.label);
+    const tip = val(this.spec.tooltip), desc = val(this.spec.description), label = val(this.spec.label), key = val(this.spec.shortcut);
+    const e = this.element;
     if (tip) {
-      this.element.dataset.tip = tip;
-      this.element.setAttribute("aria-label", tip);
-    }
-    if (label) this.element.querySelector(".ifc-btn-label").textContent = label;
+      e.dataset.tip = tip;
+      e.setAttribute("aria-label", tip);
+    } else delete e.dataset.tip;
+    desc ? (e.dataset.tipDesc = desc) : delete e.dataset.tipDesc;
+    if (key) {
+      e.dataset.tipKey = key;
+      e.setAttribute("aria-keyshortcuts", key);
+    } else delete e.dataset.tipKey;
+    let span = e.querySelector(".ifc-btn-label");
+    if (label && !span) e.append((span = el("span.ifc-btn-label")));
+    if (span) span.textContent = label ?? "";
+    if (span && !label) span.remove();
+    e.classList.toggle("icon", !label);
+  }
+  setIcon(ic) {
+    this.element.querySelector(":scope > .ifc-icon")?.remove();
+    if (ic) this.element.prepend(ic instanceof Node ? ic : icon(ic));
+  }
+  setTooltip(tooltip, description) {
+    this.spec.tooltip = tooltip;
+    if (description !== undefined) this.spec.description = description;
+    this.refresh();
+  }
+  setLabel(label) {
+    this.spec.label = label;
+    this.refresh();
+  }
+  setShortcut(shortcut) {
+    this.spec.shortcut = shortcut;
+    this.refresh();
+  }
+  /** A small count or text on the corner, `true` for a dot; null removes it. */
+  setBadge(badge) {
+    this.badge = badge;
+    let b = this.element.querySelector(".ifc-btn-badge");
+    if (badge == null || badge === "" || badge === false) return b?.remove();
+    if (!b) this.element.append((b = el("span.ifc-btn-badge")));
+    b.textContent = badge === true ? "" : typeof badge === "number" && badge > 99 ? "99+" : String(badge); // true: a dot
   }
   setActive(on) {
     this.active = !!on;

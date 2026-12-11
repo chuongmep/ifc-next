@@ -20,7 +20,7 @@ export class SectionBoxExtension extends PanelExtension {
     const v = this.viewer, THREE = v.THREE;
     this.state = { enabled: false, min: [0, 0, 0], max: [1, 1, 1], outline: this.options.outline !== false };
     this.planes = AXES.flatMap(() => [new THREE.Plane(), new THREE.Plane()]);
-    this._panelButton("tools", { id: "sectionBox", icon: "cropBox", tooltip: () => this.t("toolbar.box"), title: () => this.t("box.title"), height: 330 });
+    this._panelButton("tools", { id: "sectionBox", icon: "cropBox", tooltip: () => this.t("toolbar.box"), title: () => this.t("box.title"), height: 330, shortcut: "b" });
     // the edges, drawn just inside the box so its own planes do not cut them
     this.edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }));
@@ -125,8 +125,8 @@ export class SectionBoxExtension extends PanelExtension {
         el("div.ifc-box-sliders", {}, el("small", { text: t("box.min") }), slider("min", i), el("small", { text: t("box.max") }), slider("max", i)))),
       el("div.ifc-field", {}, el("label", { text: t("box.outline") }), outline),
       el("div.ifc-actions-row", {},
-        el("button.ifc-btn.small", { type: "button", disabled: !this.viewer.selection.length, on: { click: () => this.fitSelection() } }, icon("select"), t("box.selection")),
-        el("button.ifc-btn.small", { type: "button", on: { click: () => this.reset() } }, icon("reset"), t("box.reset"))),
+        el("button.ifc-btn.small.outline", { type: "button", disabled: !this.viewer.selection.length, on: { click: () => this.fitSelection() } }, icon("select"), t("box.selection")),
+        el("button.ifc-btn.small.ghost", { type: "button", on: { click: () => this.reset() } }, icon("reset"), t("box.reset"))),
     );
   }
 }

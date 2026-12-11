@@ -78,7 +78,7 @@ and follow it without touching its internals.</p>
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
     │   └── registry.js      extension classes by id
-    ├── ui/                  toolbar.js, panel.js, context-menu.js
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
     │                        section, section-box, settings, stats
@@ -96,7 +96,7 @@ or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tok
 <tr><td><code>theme</code></td><td><code>"light"</code></td><td><code>"light"</code>, <code>"dark"</code>, <code>"auto"</code> (follows the system), a name from <code>Viewer.defineTheme</code>, or <code>{base, tokens}</code></td></tr>
 <tr><td><code>locale</code></td><td><code>"en"</code></td><td>Language of every text: <code>"en"</code>, <code>"vi"</code> or one you add (<a href="#languages">below</a>)</td></tr>
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>Text overrides for this viewer, by key, in any language</td></tr>
-<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code></td></tr>
+<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> hides it); or <code>{position, size}</code> with <code>size</code> <code>"sm"</code>, <code>"md"</code> or <code>"lg"</code> (36, 44 or 52px buttons)</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>The view of the home buttons: <code>iso</code>, <code>top</code>, <code>front</code>, … or a direction <code>[x, y, z]</code></td></tr>
 <tr><td><code>extensions</code></td><td>seven built-ins</td><td>Extensions loaded at start, in order: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.section", "ifc.sectionBox", "ifc.settings"]</code>. Add <code>"ifc.stats"</code> for the statistics box; <code>[]</code> for a bare view.</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Options per extension id, e.g. <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
@@ -154,17 +154,21 @@ named <code>--ifc-*</code>. The 3D background and the selection colour are token
 whole viewer. In JavaScript a token is named in camelCase (<code>--ifc-text-muted</code> → <code>textMuted</code>).</p>
 <div class="table-wrap"><table>
 <tr><th>Token</th><th>Light</th><th>Use</th></tr>
-<tr><td><code>accent</code></td><td><code>#14967e</code></td><td>Active buttons, switches, sliders, progress, links. <code>accentHover</code>, <code>accentSoft</code> and <code>focus</code> are mixed from it.</td></tr>
+<tr><td><code>accent</code></td><td><code>#14967e</code></td><td>Active buttons, switches, sliders, progress, links. <code>accentHover</code>, <code>accentSoft</code>, <code>accentInk</code> (accent text on soft fills) and <code>focus</code> are mixed from it.</td></tr>
 <tr><td><code>onAccent</code></td><td><code>#ffffff</code></td><td>Text on the accent colour</td></tr>
 <tr><td><code>canvas</code></td><td><code>#eef1f0</code></td><td>Background of the 3D view</td></tr>
 <tr><td><code>selection</code></td><td><code>#f59e0b</code></td><td>Colour of selected elements</td></tr>
-<tr><td><code>surface</code>, <code>surfaceSolid</code>, <code>surface2</code></td><td>white, 90% / white / <code>#f2f5f4</code></td><td>Panels, toolbar and menus (glass); opaque surfaces; inputs and fills</td></tr>
+<tr><td><code>surface</code>, <code>surfaceSolid</code>, <code>surface2</code>, <code>panelBg</code></td><td>white, 90% / white / <code>#f3f6f5</code> / white, 97%</td><td>Toolbar and menus (glass); opaque surfaces; inputs, cards and fills; panels</td></tr>
 <tr><td><code>text</code>, <code>textMuted</code>, <code>textFaint</code></td><td><code>#15201d</code> / <code>#5d6b67</code> / <code>#8a9692</code></td><td>Text, labels, hints</td></tr>
 <tr><td><code>border</code>, <code>borderStrong</code>, <code>hover</code></td><td>translucent</td><td>Lines, input borders, hover fills</td></tr>
+<tr><td><code>hoverSolid</code>, <code>selectedSolid</code></td><td>mixed</td><td>Rows under the pointer and selected rows (opaque, so row buttons can sit on them)</td></tr>
+<tr><td><code>tooltipBg</code>, <code>tooltipText</code></td><td><code>#1b2522</code> / <code>#f3f7f6</code></td><td>Tooltips</td></tr>
 <tr><td><code>danger</code>, <code>success</code></td><td><code>#d93a2f</code> / <code>#16a34a</code></td><td>Errors and confirmations</td></tr>
-<tr><td><code>font</code>, <code>fontMono</code>, <code>fontSize</code>, <code>fontSizeSm</code>, <code>line</code></td><td>Inter / system, 13px</td><td>Type</td></tr>
-<tr><td><code>radius</code>, <code>radiusSm</code>, <code>radiusXs</code></td><td>12 / 8 / 5px</td><td>Panels; buttons and inputs; small parts</td></tr>
-<tr><td><code>gap</code>, <code>buttonSize</code>, <code>iconSize</code></td><td>12 / 38 / 18px</td><td>Spacing from the edges, toolbar buttons, icons</td></tr>
+<tr><td><code>font</code>, <code>fontMono</code>, <code>fontSize</code>, <code>fontSizeSm</code>, <code>fontSizeXs</code>, <code>line</code></td><td>Inter / system, 13 / 12 / 11px</td><td>Type</td></tr>
+<tr><td><code>radius</code>, <code>radiusMd</code>, <code>radiusSm</code>, <code>radiusXs</code></td><td>14 / 10 / 8 / 6px</td><td>Panels; cards and inputs; small buttons and rows; chips and keys</td></tr>
+<tr><td><code>buttonSize</code>, <code>buttonRadius</code>, <code>iconSize</code>, <code>toolbarPadding</code></td><td>44 / 11 / 20 / 6px</td><td>Toolbar buttons (square) and their icons; the toolbar's corners are <code>buttonRadius + toolbarPadding</code></td></tr>
+<tr><td><code>buttonSizeSm</code>, <code>iconSizeSm</code>, <code>rowHeight</code>, <code>treeIndent</code></td><td>30 / 16 / 32 / 16px</td><td>Small buttons (panel heads, forms), rows of lists, the tree's indent per level</td></tr>
+<tr><td><code>gap</code></td><td>12px</td><td>Distance of the floating parts from the edges</td></tr>
 <tr><td><code>panelWidth</code>, <code>panelHeight</code>, <code>navcubeSize</code></td><td>320 / 440 / 78px</td><td>Default panel size, navigation cube size</td></tr>
 <tr><td><code>shadow</code>, <code>shadowSm</code>, <code>blur</code>, <code>scrim</code></td><td></td><td>Floating parts; the glass blur; the veil behind the loading card</td></tr>
 <tr><td><code>ease</code>, <code>fast</code>, <code>slow</code></td><td>140 / 320ms</td><td>Motion (turned off for users who ask for reduced motion)</td></tr>
@@ -187,7 +191,7 @@ viewer.on("theme", () =&gt; (document.body.style.background = viewer.token("canv
 <p>Or in CSS, which needs no JavaScript and works with your own stylesheet:</p>
 <pre data-lang="css"><code>.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
 .ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
-.ifc-toolbar { --ifc-button-size: 44px; }                 /* bigger buttons for touch screens */
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
 .ifc-panel[data-panel="properties"] { --ifc-panel-width: 380px; }</code></pre>
 <p>The settings panel lets users pick the theme, accent, background and selection colours, language and navigation
 speeds; its choices are saved in <code>localStorage</code> (turn that off with <code>persist: false</code>).</p>
@@ -339,21 +343,44 @@ under the same id before <code>Viewer.create</code>.</p>
 <h2 id="toolbar">Toolbar</h2>
 <p><code>viewer.toolbar</code> holds groups (<code>navigation</code>, <code>model</code>, <code>tools</code>,
 <code>settings</code>), separated by a line; a group holds buttons.</p>
+<p>Buttons are square with rounded corners (44px, 20px icons by default). A button that toggles shows its pressed state
+with a tint of the accent and a thin ring; the tooltip gives its name, its shortcut as keys and, if you want, one
+more line.</p>
 <pre data-lang="js"><code>const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
 const b = group.addButton({
   id: "screenshot",
-  icon: "copy",                        // a name from Viewer.icons, or an element
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
   tooltip: () =&gt; viewer.t("my.shot"),  // text or function (re-read when the language changes)
-  label: "PNG",                        // optional text next to the icon
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
   toggle: false, active: false,
   onClick: (event, button) =&gt; viewer.toast("Clicked " + button.id),
 });
 b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
 viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
 viewer.toolbar.removeGroup("export");
-viewer.toolbar.setPosition("right");</code></pre>
-<p>Add or replace icons before creating a viewer: <code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code> (the inner
-markup of a 24×24 SVG with a stroke).</p>
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg</code></pre>
+<p>With <code>command</code> instead of <code>onClick</code>, the button runs a <a href="#commands">command</a> and its
+tooltip shows that command's shortcut: <code>{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }</code>.</p>
+<p>Icons: add or replace them before creating a viewer, <code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code> (the
+inner markup of a 24×24 SVG drawn with a stroke: it takes the button's colour), or pass a whole
+<code>&lt;svg viewBox="…"&gt;…&lt;/svg&gt;</code> or an element as <code>icon</code>.</p>
+<p>To restyle buttons, set their tokens in CSS; each button reads its own, so this works for one button, one group or
+all of them:</p>
+<pre data-lang="css"><code>.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */</code></pre>
+<p>Any element with <code>data-tip</code> gets the same tooltip (with <code>data-tip-key</code>,
+<code>data-tip-desc</code> and <code>data-tip-side</code>), so your panels' buttons can match the toolbar's.</p>
 
 <h2 id="panels">Panels</h2>
 <p>A panel is a floating window: drag it by its title, resize it from its corner, bring it to the front by clicking
@@ -370,17 +397,21 @@ const p = new Panel(viewer, {
   flush: false,             // true: no padding in the body
 });
 p.content.append(el("textarea.ifc-input", { rows: 6 }));
-p.actions.prepend(myButtonElement);   // buttons next to the close button
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () =&gt; {} });   // a button in the head
 p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
 p.on("show", …); p.on("hide", …);
 p.dispose();</code></pre>
 <p>Inside a panel, the stylesheet has ready-made parts: <code>.ifc-field</code> (a label and a control on one line),
 <code>.ifc-section-title</code>, <code>.ifc-input</code>, <code>.ifc-search</code>, <code>.ifc-segmented</code>,
 <code>.ifc-switch</code>, <code>.ifc-range</code>, <code>.ifc-swatches</code>, <code>.ifc-list</code> and
-<code>.ifc-row</code>, <code>.ifc-badge</code>, <code>.ifc-kv</code> (key-value table), <code>.ifc-group</code>
-(a collapsible <code>&lt;details&gt;</code>), <code>.ifc-empty</code> and <code>.ifc-btn</code> (with
-<code>.primary</code>, <code>.small</code>, <code>.icon</code>). Look at the built-in panels in
-<code>ifcnext-viewer.js</code> for examples.</p>
+<code>.ifc-row</code> (with <code>.ifc-row-label</code>, <code>.ifc-row-actions</code> for buttons that show on hover,
+<code>.ifc-dot</code>), <code>.ifc-badge</code>, <code>.ifc-chip</code> (<code>.accent</code>, <code>.mono</code>,
+<code>.yes</code>, <code>.no</code>), <code>.ifc-kv</code> (key-value table), <code>.ifc-group</code> (a collapsible
+<code>&lt;details&gt;</code>), <code>.ifc-empty</code> (an icon and a line), <code>.ifc-panel-toolbar</code> (a bar
+that stays at the top of a <code>flush</code> panel while it scrolls, for a search field) and <code>.ifc-btn</code>
+(with <code>.primary</code>, <code>.outline</code>, <code>.ghost</code>, <code>.small</code>, <code>.tiny</code>,
+<code>.icon</code>). The built-in panels in <code>viewer/extensions/</code> use them all.</p>
 
 <h2 id="context-menu">Context menu</h2>
 <p>A provider is a function of the click context that returns items; the menu shows the items of every provider in

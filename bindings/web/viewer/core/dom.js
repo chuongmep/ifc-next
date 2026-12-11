@@ -8,7 +8,17 @@ export function icon(name) {
   s.setAttribute("viewBox", "0 0 24 24");
   s.setAttribute("class", "ifc-icon");
   s.setAttribute("aria-hidden", "true");
-  s.innerHTML = ICONS[name] ?? (name?.startsWith?.("<") ? name : ICONS.box);
+  const markup = ICONS[name] ?? (name?.startsWith?.("<") ? name : ICONS.box);
+  if (/^\s*<svg[\s>]/i.test(markup)) {
+    // a whole <svg>: keep its own viewBox and attributes
+    const t = document.createElement("template");
+    t.innerHTML = markup.trim();
+    const own = t.content.firstElementChild;
+    own.classList.add("ifc-icon");
+    own.setAttribute("aria-hidden", "true");
+    return own;
+  }
+  s.innerHTML = markup;
   return s;
 }
 
@@ -20,7 +30,7 @@ export function el(spec, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v == null || v === false) continue;
     if (k === "on") for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f);
-    else if (k === "style" && typeof v === "object") Object.assign(e.style, v);
+    else if (k === "style" && typeof v === "object") for (const [n, x] of Object.entries(v)) n.startsWith("--") ? e.style.setProperty(n, x) : (e.style[n] = x);
     else if (k === "text") e.textContent = v;
     else if (k in e && typeof v !== "string") e[k] = v;
     else e.setAttribute(k, v === true ? "" : v);

@@ -6,6 +6,7 @@ import { IfcEngine } from "../../ifcnext-worker.js";
 import { STRINGS } from "../i18n/index.js";
 import { ContextMenu } from "../ui/context-menu.js";
 import { Toolbar } from "../ui/toolbar.js";
+import { Tooltip } from "../ui/tooltip.js";
 import { DEFAULTS } from "./defaults.js";
 import { cssColor, el, fmt, icon, kebab, loadCss, pct, prettyType } from "./dom.js";
 import { Emitter } from "./emitter.js";
@@ -114,7 +115,8 @@ export class Viewer extends Emitter {
     this.camera.lookAt(0, 0, 0);
 
     this.navigation = new Navigation(this, o.navigation);
-    this.toolbar = new Toolbar(this, { position: o.toolbar });
+    this.toolbar = new Toolbar(this, o.toolbar);
+    this.tooltip = new Tooltip(this);
     this.contextMenu = new ContextMenu(this);
     this._commands();
     this._defaultToolbar();
@@ -546,10 +548,10 @@ export class Viewer extends Emitter {
 
   _defaultToolbar() {
     const nav = this.toolbar.addGroup("navigation");
-    nav.addButton({ id: "home", icon: "home", tooltip: () => this.t("toolbar.home"), onClick: () => this.run("view.home") });
-    const orbit = nav.addButton({ id: "orbit", icon: "orbit", tooltip: () => this.t("toolbar.orbit"), toggle: true, active: true, onClick: () => this.run("tool.orbit") });
-    const pan = nav.addButton({ id: "pan", icon: "pan", tooltip: () => this.t("toolbar.pan"), toggle: true, onClick: () => this.run("tool.pan") });
-    const select = nav.addButton({ id: "select", icon: "marquee", tooltip: () => this.t("toolbar.select"), toggle: true, onClick: () => this.run("tool.select") });
+    nav.addButton({ id: "home", icon: "home", tooltip: () => this.t("toolbar.home"), command: "view.home" });
+    const orbit = nav.addButton({ id: "orbit", icon: "orbit", tooltip: () => this.t("toolbar.orbit"), description: () => this.t("toolbar.orbitHint"), toggle: true, active: true, command: "tool.orbit" });
+    const pan = nav.addButton({ id: "pan", icon: "pan", tooltip: () => this.t("toolbar.pan"), description: () => this.t("toolbar.panHint"), toggle: true, command: "tool.pan" });
+    const select = nav.addButton({ id: "select", icon: "marquee", tooltip: () => this.t("toolbar.select"), description: () => this.t("toolbar.selectHint"), toggle: true, command: "tool.select" });
     this.on("tool", ({ tool }) => {
       orbit.setActive(tool === "orbit");
       pan.setActive(tool === "pan");
@@ -749,6 +751,7 @@ export class Viewer extends Emitter {
     this.renderer.setAnimationLoop(null);
     this.unload();
     this.navigation.dispose();
+    this.tooltip.dispose();
     this._resize.disconnect();
     this._media?.removeEventListener?.("change", this._onMedia);
     this.renderer.dispose();

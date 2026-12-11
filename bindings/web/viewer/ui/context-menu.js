@@ -41,7 +41,7 @@ export class ContextMenu {
     m.replaceChildren(...items.map((it) => it.separator ? el("div.ifc-menu-sep") : el(`button.ifc-menu-item${it.danger ? ".danger" : ""}`, {
       type: "button", role: "menuitem", disabled: !!it.disabled,
       on: { click: () => { this.hide(); it.onClick?.(context); } },
-    }, it.icon ? icon(it.icon) : el("span", { style: { width: "16px" } }), el("span", { text: it.label }), it.shortcut ? el("kbd", { text: it.shortcut }) : null)));
+    }, it.icon ? icon(it.icon) : el("span", { style: { width: "16px" } }), el("span.ifc-menu-label", { text: it.label }), it.shortcut ? el("kbd", { text: it.shortcut }) : null)));
     m.hidden = false;
     const root = this.viewer.root.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
     const top = context.above ? y - h - 8 : y;
