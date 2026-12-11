@@ -486,9 +486,9 @@ export class IfcTileScene {
     });
     this.materials = [material(false, true), material(true, true), material(false, false), material(true, false)];
     this.materials[3].opacity = 0.5;
-    // ghosting (setGhost): the painted products drawn as they are, the rest in a
+    // ghosting (setGhost): the painted products drawn as they are, the rest faded in a
     // grey see-through pass after them, with materials of their own
-    this._ghost = { on: false, uniforms: { uGhostSel: { value: new THREE.Vector3(-9, -9, -9) }, uGhostOn: { value: 0 }, uGhostColor: { value: new THREE.Color(0.62, 0.65, 0.69) }, uGhostAlpha: { value: 0.16 } } };
+    this._ghost = { on: false, uniforms: { uGhostSel: { value: new THREE.Vector3(-9, -9, -9) }, uGhostOn: { value: 0 }, uGhostColor: { value: new THREE.Color(0.62, 0.65, 0.69) }, uGhostTint: { value: 0 }, uGhostAlpha: { value: 0.25 } } };
     this.ghostMaterials = this.materials.map((m) => {
       const g = m.clone();
       g.transparent = true;
@@ -1324,16 +1324,18 @@ export class IfcTileScene {
   /**
    * Ghost the model around a selection: products painted in `rgba` (the
    * selection colour given to `highlight`) are drawn as they are, every other
-   * one in see-through grey, so the selection stands out even behind walls.
-   * `on: false` draws everything normally. `color` ([r, g, b] 0-255) and
-   * `opacity` (default 0.16) set the grey.
+   * one faded (see-through, in its own colours), so the selection stands out
+   * even behind walls. `on: false` draws everything normally. `opacity`
+   * (default 0.25) is how much of the rest shows; `tint` (0..1, default 0)
+   * mixes `color` ([r, g, b] 0-255) into it, 1 for plain grey.
    */
-  setGhost(on, rgba = null, { color, opacity } = {}) {
+  setGhost(on, rgba = null, { color, tint, opacity } = {}) {
     const g = this._ghost, u = g.uniforms;
     g.on = !!on && !!rgba;
     u.uGhostOn.value = g.on ? 1 : 0;
     if (rgba) u.uGhostSel.value.set(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255);
     if (color) u.uGhostColor.value.setRGB(color[0] / 255, color[1] / 255, color[2] / 255);
+    if (tint != null) u.uGhostTint.value = tint;
     if (opacity != null) u.uGhostAlpha.value = opacity;
     this.dirty = true;
   }
@@ -1344,7 +1346,7 @@ export class IfcTileScene {
     m.customProgramCacheKey = () => (m.defines?.IFC_GHOST !== undefined ? "ifc-ghost" : "ifc-ghostable");
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, u);
-      shader.fragmentShader = "uniform vec3 uGhostSel;\nuniform float uGhostOn;\nuniform vec3 uGhostColor;\nuniform float uGhostAlpha;\n" +
+      shader.fragmentShader = "uniform vec3 uGhostSel;\nuniform float uGhostOn;\nuniform vec3 uGhostColor;\nuniform float uGhostTint;\nuniform float uGhostAlpha;\n" +
         shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
 #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR )
   bool ifcSel = all( lessThan( abs( vColor.rgb - uGhostSel ), vec3( 0.006 ) ) );
@@ -1353,8 +1355,7 @@ export class IfcTileScene {
 #endif
 #ifdef IFC_GHOST
   if ( ifcSel ) discard;
-  float ifcL = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );
-  diffuseColor.rgb = mix( uGhostColor, vec3( ifcL ), 0.18 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, uGhostColor, uGhostTint );
   diffuseColor.a = min( diffuseColor.a, uGhostAlpha );
 #else
   if ( uGhostOn > 0.5 && !ifcSel ) discard;

@@ -45,6 +45,11 @@ export class Panel extends Emitter {
     viewer.panels.set(id, this);
     this._offLocale = viewer.on("locale", () => this.setTitle(this._title));
     this._offResize = viewer.on("resize", () => this.visible && this._apply()); // stay on screen when the view shrinks
+    // along the bottom and not moved by the user: make room again when a side panel opens or closes
+    this._offPanels = viewer.on("panel", ({ id }) => {
+      const p = viewer.panels.get(id);
+      if (this.dock === "bottom" && !this._placed && this.visible && id !== this.id && p && p.dock !== "bottom") this._place();
+    });
     this.setTitle(title);
     const saved = remember ? readJSON(`ifcnext-viewer:panel:${id}`) : null;
     this.rect = saved ?? { x, y, w: width, h: height };
@@ -143,6 +148,7 @@ export class Panel extends Emitter {
   dispose() {
     this._offLocale();
     this._offResize();
+    this._offPanels();
     this.element.remove();
     this.viewer.panels.delete(this.id);
   }
@@ -173,6 +179,8 @@ export class Panel extends Emitter {
       if (this.dock === "bottom") {
         const side = [...this.viewer.panels.values()].filter((p) => p !== this && p.visible && p.dock !== "bottom");
         let x0 = g, x1 = root.width - g;
+        // its own width, not the one it took last time between other panels
+        r.w = this._width ??= r.w;
         for (const p of side) p.dock === "left" ? (x0 = Math.max(x0, p.rect.x + p.rect.w + g)) : (x1 = Math.min(x1, p.rect.x - g));
         if (x1 - x0 < Math.min(r.w, 480)) [x0, x1] = [g, root.width - g];
         r.w = Math.min(r.w, x1 - x0);

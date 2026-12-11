@@ -4,9 +4,11 @@ import { el, icon } from "../core/dom.js";
 import { Extension } from "./extension.js";
 
 /**
- * A cube that turns with the camera; click a face for that view. Options:
- * `position` (top-right, top-left, bottom-right, bottom-left), `home` (show
- * the home button, default true).
+ * A cube that turns with the camera; click a face for that view. A toolbar
+ * button (and the command `view.navCube`) shows or hides it. Options:
+ * `position` (top-right, top-left, bottom-right, bottom-left), `home` (a home
+ * button under the cube, default false: the toolbar has one), `button`
+ * (false: no toolbar button).
  */
 export class NavCubeExtension extends Extension {
   load() {
@@ -19,7 +21,7 @@ export class NavCubeExtension extends Extension {
     this.cube = el("div.ifc-navcube-cube");
     this.stage = el("div.ifc-navcube-stage", {}, el("div.ifc-navcube-ring"), this.cube);
     this.root = this.addOverlay(el("div.ifc-navcube", { "data-position": this.options.position ?? "top-right" }, this.stage));
-    if (this.options.home !== false) {
+    if (this.options.home === true) {
       const home = el("button.ifc-btn.small.icon.ifc-navcube-home", {
         type: "button", "data-tip-side": "left", on: { click: () => v.run("view.home") },
       }, icon("home"));
@@ -66,9 +68,25 @@ export class NavCubeExtension extends Extension {
     turn();
     this.listen("camera", turn);
     this.visible = true;
+    // shown or hidden from the toolbar; through Settings when it is loaded, so the choice is kept
+    const toggle = () => {
+      const s = v.getExtension("ifc.settings");
+      if (s?.set) s.set({ navCube: !this.visible });
+      else this.setVisible(!this.visible);
+    };
+    this.addCommand("view.navCube", toggle);
+    if (this.options.button !== false) {
+      this.button = this.addButton("navigation", {
+        id: "navCube", icon: "navcube", toggle: true, active: true, command: "view.navCube",
+        tooltip: () => this.t("toolbar.navCube"), description: () => this.t("toolbar.navCubeHint"),
+      });
+    }
   }
   setVisible(on) {
+    on = !!on;
     this.visible = on;
     this.root.hidden = !on;
+    this.button?.setActive(on);
+    this.viewer.emit("navcube", { visible: on });
   }
 }

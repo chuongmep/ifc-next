@@ -11,7 +11,7 @@
 }
 
 @media (max-width: 640px) {
-  .ifc-viewer { --ifc-button-size: 40px; --ifc-button-radius: 10px; --ifc-icon-size: 19px; --ifc-toolbar-padding: 5px; --ifc-navcube-size: 62px; --ifc-gap: 8px; }
+  .ifc-viewer { --ifc-button-size: 40px; --ifc-button-radius: 4px; --ifc-icon-size: 19px; --ifc-toolbar-padding: 5px; --ifc-navcube-size: 62px; --ifc-gap: 8px; }
   /* the toolbar never leaves the screen: it scrolls sideways */
   .ifc-toolbar[data-position="bottom"], .ifc-toolbar[data-position="top"] { max-width: calc(100% - 2 * var(--ifc-gap)); gap: 2px; }
   .ifc-toolbar-body { overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; gap: 2px; }

@@ -14,28 +14,32 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--app-canvas); }
-  body { display: grid; grid-template-rows: 52px 1fr; }
+  body { display: grid; grid-template-rows: 44px 1fr; }
+  /* the page's bar: mark and name, the open model, and Open on the right */
   header {
-    display: flex; align-items: center; gap: 14px; padding: 0 16px;
+    display: flex; align-items: center; gap: 12px; padding: 0 10px 0 14px;
     background: var(--app-surface); border-bottom: 1px solid var(--app-border); position: relative; z-index: 2;
   }
-  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: .1px; }
-  .brand svg { width: 24px; height: 24px; }
-  .brand small { font-weight: 450; color: var(--app-muted); }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: -.1px; }
+  .brand svg { width: 20px; height: 20px; }
+  .sep { width: 1px; height: 18px; background: var(--app-border); }
+  .sep:has(+ #name:empty) { display: none; }
   .open {
-    display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 8px;
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 4px;
     background: var(--app-accent); color: var(--app-on-accent); font-weight: 600; cursor: pointer; border: 0; font: inherit;
   }
   .open:hover { filter: brightness(.94); }
   #file { display: none; }
-  #name { font-weight: 600; color: var(--app-muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .open { margin-left: auto; }
+  .open svg { width: 15px; height: 15px; }
+  #name { flex: 0 1 auto; min-width: 0; font-weight: 500; color: var(--app-muted); max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #app { position: relative; min-height: 0; }
   #drop {
     position: absolute; inset: 0; display: grid; place-items: center; z-index: 60; pointer-events: none;
   }
   #drop .card {
     pointer-events: auto; text-align: center; padding: 30px 36px; border: 2px dashed var(--app-border);
-    border-radius: 16px; background: color-mix(in srgb, var(--app-surface) 88%, transparent); max-width: 440px;
+    border-radius: 6px; background: color-mix(in srgb, var(--app-surface) 88%, transparent); max-width: 440px;
     backdrop-filter: blur(10px);
   }
   #drop h1 { font-size: 19px; margin: 0 0 6px; }
@@ -55,11 +59,12 @@
 <header>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="#14967e"/><path d="M10 9l3.5 3-3.5 3" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    ifcnext <small>web viewer</small>
+    ifcnext
   </div>
-  <label class="open" for="file">Open .ifc</label>
-  <input id="file" type="file" accept=".ifc,.IFC,.gz">
+  <span class="sep" aria-hidden="true"></span>
   <span id="name"></span>
+  <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Open .ifc</label>
+  <input id="file" type="file" accept=".ifc,.IFC,.gz">
 </header>
 
 <main id="app">

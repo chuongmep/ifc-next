@@ -20,5 +20,5 @@ export const DEFAULTS = {
   splash: true,
   status: true,
   units: true,
-  ghost: true,
+  ghost: false,
 };

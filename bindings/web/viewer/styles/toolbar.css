@@ -1,4 +1,4 @@
-/* ifcnext viewer: The toolbar. Its outer corners follow the buttons' (radius + padding). */
+/* ifcnext viewer: The toolbar. Its corners are the panels' (--ifc-radius). */
 
 .ifc-toolbar {
   position: absolute;
@@ -7,7 +7,7 @@
   align-items: center;
   gap: 4px;
   padding: var(--ifc-toolbar-padding);
-  border-radius: calc(var(--ifc-button-radius) + var(--ifc-toolbar-padding));
+  border-radius: var(--ifc-radius);
 }
 .ifc-toolbar:not(:has(.ifc-toolbar-body > .ifc-toolbar-group:not(:empty))) { display: none; } /* nothing in it */
 .ifc-toolbar-body { display: flex; flex-direction: inherit; align-items: center; gap: 4px; min-width: 0; min-height: 0; }

@@ -8,7 +8,7 @@
 .ifc-menu[hidden] { display: none; }
 .ifc-menu-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
-  height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: 7px;
+  height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: var(--ifc-radius-sm);
   background: transparent; color: var(--ifc-text); font: inherit; text-align: left; cursor: pointer;
 }
 .ifc-menu-item .ifc-icon { width: 16px; height: 16px; color: var(--ifc-text-muted); }
@@ -17,7 +17,7 @@
 .ifc-menu-item[disabled] { opacity: 0.4; pointer-events: none; }
 .ifc-menu-item.danger { color: var(--ifc-danger); }
 .ifc-menu-item kbd {
-  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 5px;
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--ifc-radius-xs);
   display: inline-grid; place-items: center;
   background: var(--ifc-surface-2); color: var(--ifc-text-muted); font: 600 10.5px/1 var(--ifc-font);
 }

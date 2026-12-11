@@ -54,7 +54,7 @@ const WORDS = new Set(("accessory actuator air alarm alignment analysis anchor a
   "projection protection protective proxy pump rail railing railway ramp referent reinforcing road roof sanitary " +
   "segment sensor shading sign signal site slab solar space spatial stack stair standard storage storey stratum " +
   "structural suppression surface switching system tank tendon terminal tower track transformer transport " +
-  "treatment type unit valve vibration virtual visual voiding wall waste window zone").split(" "));
+  "treatment type product object unit valve vibration virtual visual voiding wall waste window zone").split(" "));
 /** `IFCBUILDINGSTOREY` as `IfcBuildingStorey` (words it does not know stay lower case). */
 export const prettyType = (t) => {
   const s = String(t ?? "");

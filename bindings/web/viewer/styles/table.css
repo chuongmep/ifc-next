@@ -2,12 +2,12 @@
 
 /* a small button that opens a menu: an icon (what is chosen) and a caret */
 .ifc-menu-button.ifc-btn {
-  width: auto; min-width: 34px; height: 34px; padding: 0 5px 0 8px; gap: 1px; flex: none;
+  width: auto; min-width: 30px; height: 30px; padding: 0 5px 0 8px; gap: 1px; flex: none;
   border: 1px solid var(--ifc-border); background: var(--ifc-surface-solid); color: var(--ifc-text-muted);
 }
-.ifc-menu-button.ifc-btn:not(:has(.ifc-icon + .ifc-icon)) { padding: 0; width: 34px; }
+.ifc-menu-button.ifc-btn:not(:has(.ifc-icon + .ifc-icon)) { padding: 0; width: 30px; }
 .ifc-menu-button.ifc-btn:hover { color: var(--ifc-text); border-color: var(--ifc-border-strong); }
-.ifc-menu-button .ifc-icon:first-child { width: 17px; height: 17px; }
+.ifc-menu-button .ifc-icon:first-child { width: 16px; height: 16px; }
 .ifc-menu-button .ifc-icon + .ifc-icon { width: 13px; height: 13px; stroke-width: 2.2; color: var(--ifc-text-faint); }
 .ifc-menu-button.ifc-btn.active {
   background: var(--ifc-accent-soft); color: var(--ifc-accent-ink);
@@ -17,9 +17,19 @@
 
 /* the panel: a toolbar, then the table and (when open) the column list beside it */
 .ifc-table-panel { display: flex; flex-direction: column; overflow: hidden !important; }
-.ifc-table-toolbar { flex: none; border-bottom: 1px solid var(--ifc-border); }
+.ifc-table-toolbar { flex: none; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--ifc-border); }
 .ifc-table-toolbar > .ifc-search { flex: 0 1 280px; min-width: 120px; }
-.ifc-table-toolbar .ifc-toolbar-sep { width: 1px; height: 20px; margin: 0 2px; background: var(--ifc-border); flex: none; }
+.ifc-table-toolbar .ifc-input { height: 30px; border-radius: var(--ifc-radius-sm); }
+.ifc-table-toolbar .ifc-search .ifc-icon { left: 10px; width: 15px; height: 15px; }
+.ifc-table-toolbar .ifc-search .ifc-input { padding-left: 31px; }
+
+/* buttons side by side as one control: shared borders, outer corners rounded */
+.ifc-btn-group { display: inline-flex; flex: none; }
+.ifc-btn-group > .ifc-btn { border-radius: 0; }
+.ifc-btn-group > .ifc-btn + .ifc-btn { margin-left: -1px; }
+.ifc-btn-group > .ifc-btn:first-child { border-radius: var(--ifc-radius-sm) 0 0 var(--ifc-radius-sm); }
+.ifc-btn-group > .ifc-btn:last-child { border-radius: 0 var(--ifc-radius-sm) var(--ifc-radius-sm) 0; }
+.ifc-btn-group > .ifc-btn:hover, .ifc-btn-group > .ifc-btn.active, .ifc-btn-group > .ifc-btn:focus-visible { position: relative; z-index: 1; }
 .ifc-table-count { margin-left: auto; padding-left: 8px; color: var(--ifc-text-faint); font-size: var(--ifc-font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ifc-table-main { flex: 1; min-height: 0; display: flex; }
 .ifc-table-area { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
@@ -80,6 +90,7 @@
 }
 .ifc-table-footer[hidden] { display: none; }
 .ifc-table-grow { flex: 1; }
+.ifc-table-size-label { margin-right: 4px; }
 .ifc-table-range { padding: 0 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ifc-table-size.ifc-btn { height: 28px; min-width: 0; padding: 0 4px 0 9px; font-size: var(--ifc-font-size-xs); font-weight: 600; color: var(--ifc-text); }
 .ifc-table-footer .ifc-btn.icon { width: 28px; height: 28px; }

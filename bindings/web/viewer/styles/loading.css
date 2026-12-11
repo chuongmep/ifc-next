@@ -46,7 +46,7 @@
   position: absolute; left: var(--ifc-gap); bottom: var(--ifc-gap); z-index: var(--ifc-z-hud);
   display: flex; align-items: center; gap: 9px;
   max-width: min(420px, calc(100% - 2 * var(--ifc-gap)));
-  padding: 7px 12px 7px 10px; border-radius: 30px;
+  padding: 7px 12px 7px 10px; border-radius: var(--ifc-radius);
   font-size: var(--ifc-font-size-sm); font-variant-numeric: tabular-nums;
   opacity: 0; transform: translateY(6px); pointer-events: none;
   transition: opacity var(--ifc-slow) var(--ifc-ease), transform var(--ifc-slow) var(--ifc-ease);

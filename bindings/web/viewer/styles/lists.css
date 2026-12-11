@@ -27,7 +27,7 @@
 }
 .ifc-row[aria-selected="true"] .ifc-row-actions { background: linear-gradient(to right, transparent, var(--ifc-selected-solid) 12px); }
 .ifc-row:hover .ifc-row-actions, .ifc-row:focus-within .ifc-row-actions { opacity: 1; pointer-events: auto; }
-.ifc-row-actions .ifc-btn { --ifc-btn-size: 26px; --ifc-btn-radius: 7px; --ifc-btn-icon: 15px; --ifc-btn-hover: color-mix(in srgb, var(--ifc-text) 9%, transparent); }
+.ifc-row-actions .ifc-btn { --ifc-btn-size: 26px; --ifc-btn-radius: var(--ifc-radius-sm); --ifc-btn-icon: 15px; --ifc-btn-hover: color-mix(in srgb, var(--ifc-text) 9%, transparent); }
 .ifc-dot { width: 10px; height: 10px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); }
 .ifc-badge {
   flex: none; min-width: 24px; padding: 2px 7px; border-radius: 20px;
@@ -56,14 +56,14 @@
 }
 
 /* -------------------------------------------------------------- properties */
-.ifc-props { padding: 0 0 14px; }
-.ifc-props > .ifc-empty.small { padding: 14px; font-size: var(--ifc-font-size-sm); }
+.ifc-props { padding: 0 0 6px; }
+.ifc-props > .ifc-empty.small { padding: 10px 12px; font-size: var(--ifc-font-size-sm); }
 
 /* a fold per property set: a bar the width of the panel */
 .ifc-group > summary {
   position: sticky; top: 52px; z-index: 1;
   display: flex; align-items: center; gap: 8px;
-  height: 34px; padding: 0 14px 0 10px;
+  height: 30px; padding: 0 10px 0 6px;
   background: color-mix(in srgb, var(--ifc-surface-2) 70%, var(--ifc-surface-solid));
   border-bottom: 1px solid var(--ifc-border);
   font-weight: 600; font-size: 12.5px; cursor: pointer; list-style: none;
@@ -83,16 +83,30 @@
 
 /* label (muted, one line) and value (wraps), no box around them */
 .ifc-kv { width: 100%; margin: 0; table-layout: fixed; border-collapse: collapse; }
-.ifc-kv td { padding: 6px 14px; vertical-align: top; font-size: 12.5px; line-height: 1.45; }
+.ifc-kv td { padding: 4px 10px; vertical-align: top; font-size: 12.5px; line-height: 1.45; }
 .ifc-kv tr + tr td { border-top: 1px solid color-mix(in srgb, var(--ifc-border) 55%, transparent); }
 .ifc-kv td:first-child {
-  width: 42%; padding-left: 26px; padding-right: 8px; color: var(--ifc-text-muted);
+  width: 42%; padding-left: 20px; padding-right: 8px; color: var(--ifc-text-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ifc-kv td:last-child { word-break: break-word; cursor: copy; font-variant-numeric: tabular-nums; }
+.ifc-kv td:last-child { position: relative; padding-right: 32px; word-break: break-word; cursor: copy; font-variant-numeric: tabular-nums; }
 .ifc-kv tr:hover td { background: var(--ifc-hover); }
-.ifc-kv td.copied { color: var(--ifc-success); }
-.ifc-kv td.copied::after { content: " ✓"; }
+
+/* copy a value: an icon at the row's right edge, a check for a moment once copied */
+.ifc-copy {
+  position: absolute; right: 6px; top: 2px; width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: var(--ifc-radius-xs);
+  background: none; color: var(--ifc-text-faint); cursor: pointer; opacity: 0;
+  transition: opacity var(--ifc-fast), color var(--ifc-fast), background var(--ifc-fast);
+}
+.ifc-copy .ifc-icon { grid-area: 1 / 1; width: 14px; height: 14px; transition: opacity 0.16s, transform 0.2s var(--ifc-ease); }
+.ifc-copy .ifc-icon + .ifc-icon { opacity: 0; transform: scale(0.4); stroke-width: 2.6; }
+.ifc-kv tr:hover .ifc-copy, .ifc-copy:focus-visible, .ifc-kv td.copied .ifc-copy { opacity: 1; }
+.ifc-copy:hover { color: var(--ifc-text); background: var(--ifc-hover-solid); }
+.ifc-copy:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 0; }
+.ifc-kv td.copied .ifc-copy { color: var(--ifc-success); background: color-mix(in srgb, var(--ifc-success) 14%, transparent); }
+.ifc-kv td.copied .ifc-copy .ifc-icon:first-child { opacity: 0; transform: scale(0.4); }
+.ifc-kv td.copied .ifc-copy .ifc-icon + .ifc-icon { opacity: 1; transform: none; }
 .ifc-mono { font-family: var(--ifc-font-mono); font-size: 12px; }
 
 /* rows of the multi-selection list in the properties panel */

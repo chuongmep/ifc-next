@@ -14,7 +14,7 @@ const SCOPE_ICONS = { all: "box", visible: "eye", selected: "select" };
 /** Rows per page offered (0: all on one page). */
 export const PAGE_SIZES = [100, 250, 500, 1000, 0];
 // type objects (IfcWallType, IfcDoorStyle) are definitions, not elements
-const TYPE_OBJECT = /(TYPE|STYLE)$/;
+const TYPE_OBJECT = /(TYPE|STYLE|^IFCTYPEPRODUCT|^IFCTYPEOBJECT)$/;
 
 /**
  * The model's elements as a table: one row per element, one column per field
@@ -85,8 +85,11 @@ export class DataTableExtension extends PanelExtension {
     this.panel.content.classList.add("ifc-table-panel");
     this.panel.content.append(
       el("div.ifc-panel-toolbar.ifc-table-toolbar", {},
-        el("div.ifc-search", {}, icon("search"), this.search), this.scopeButton, this.typeButton,
-        el("span.ifc-toolbar-sep"), this.columnsButton, this.exportButton, this.count),
+        el("div.ifc-search", {}, icon("search"), this.search),
+        // which rows (scope, element type); what is shown and taken out (columns, export)
+        el("div.ifc-btn-group", { role: "group" }, this.scopeButton, this.typeButton),
+        el("div.ifc-btn-group", { role: "group" }, this.columnsButton, this.exportButton),
+        this.count),
       el("div.ifc-table-main", {}, el("div.ifc-table-area", {}, this.scroller, this.message), this.picker), this.footer);
     this.scroller.addEventListener("keydown", (e) => this._key(e));
     new ResizeObserver(() => this._frame()).observe(this.scroller);
@@ -142,6 +145,7 @@ export class DataTableExtension extends PanelExtension {
   }
 
   _clear() {
+    this._anchor = null;
     this._reading = null;
     this.data = null;
     this.shown = [];
@@ -429,11 +433,37 @@ export class DataTableExtension extends PanelExtension {
 
   // ------------------------------------------------------------------ rows and the view
 
-  // the row keeps the focus mark even when the element has no geometry (a project, a storey) to select
+  // as in a spreadsheet: a click selects the row's element, Ctrl (Cmd) + click adds or
+  // takes out one, Shift + click the rows from the last one clicked (with Ctrl: added).
+  // The row keeps the focus mark even when the element has no geometry (a project, a storey) to select.
   _pick(r, e) {
+    const toggle = e.ctrlKey || e.metaKey, range = e.shiftKey && this._anchor != null;
+    let ids;
+    if (range) {
+      const at = (id) => this.shown.findIndex((x) => x.id === id);
+      let [a, b] = [at(this._anchor), at(r.id)];
+      if (a < 0) a = b;
+      if (a > b) [a, b] = [b, a];
+      ids = this.shown.slice(a, b + 1).map((x) => x.id);
+      if (toggle) ids = [...new Set([...this._selected, ...ids])];
+    } else if (toggle) {
+      ids = this._selected.has(r.id) ? [...this._selected].filter((id) => id !== r.id) : [...this._selected, r.id];
+      this._anchor = r.id;
+    } else {
+      ids = [r.id];
+      this._anchor = r.id;
+    }
     this._focusRow = r.id;
     this._own = true;
-    this.viewer.select([r.id], { add: e.ctrlKey || e.metaKey || e.shiftKey });
+    this.viewer.select(ids.length ? ids : null);
+    this._frame(true);
+  }
+
+  /** Select the elements of every row shown (the filter, scope and type applied). */
+  selectAll() {
+    if (!this.shown?.length) return;
+    this._own = true;
+    this.viewer.select(this.shown.map((r) => r.id));
     this._frame(true);
   }
 
@@ -447,6 +477,11 @@ export class DataTableExtension extends PanelExtension {
   // up and down move the selection, Enter zooms to it
   _key(e) {
     if (!this.shown?.length) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void this.selectAll();
+    }
     const at = this.shown.findIndex((r) => r.id === this._focusRow);
     let i = at;
     if (e.key === "ArrowDown") i = Math.min(this.shown.length - 1, at + 1);
@@ -456,7 +491,7 @@ export class DataTableExtension extends PanelExtension {
     e.preventDefault();
     e.stopPropagation();
     const r = this.shown[i];
-    this._pick(r, {});
+    this._pick(r, { shiftKey: e.shiftKey });
     this.reveal(r.id);
   }
 

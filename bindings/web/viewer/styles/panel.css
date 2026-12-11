@@ -35,7 +35,7 @@
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--ifc-radius-sm);
   background: var(--ifc-accent-soft);
   color: var(--ifc-accent-ink);
 }

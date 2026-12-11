@@ -71,7 +71,7 @@ export class Viewer extends Emitter {
     if (!this.container) throw new Error("ifcnext viewer: no container");
     this.locale = o.locale;
     this.showUnits = o.units !== false;
-    this.ghost = o.ghost !== false;
+    this.ghost = o.ghost === true;
     this.extensionsLoaded = new Map();
     this.commands = new Map();
     this.panels = new Map();
@@ -234,8 +234,9 @@ export class Viewer extends Emitter {
 
   /**
    * While something is selected, draw every other element in see-through
-   * grey (true, the option `ghost`), or as it is (false). The grey is the
-   * `ghost` token, its opacity `ghostOpacity`.
+   * faded, in their own colours (true, the option `ghost`), or as they are
+   * (false). Tokens: `ghostOpacity` (how much shows), `ghostTint` (0..1 of
+   * the `ghost` colour mixed in: 1 for plain grey).
    */
   setGhost(on) {
     on = !!on;
@@ -247,8 +248,9 @@ export class Viewer extends Emitter {
   }
 
   _applyGhost() {
-    const color = cssColor(this.token("ghost")), opacity = parseFloat(this.token("ghostOpacity"));
-    this.model?.setGhost?.(this.ghost && this.selection.length > 0, this.selectionColor, { color: color ?? undefined, opacity: Number.isFinite(opacity) ? opacity : undefined });
+    const color = cssColor(this.token("ghost")), opacity = parseFloat(this.token("ghostOpacity")), tint = parseFloat(this.token("ghostTint"));
+    this.model?.setGhost?.(this.ghost && this.selection.length > 0, this.selectionColor, {
+      color: color ?? undefined, opacity: Number.isFinite(opacity) ? opacity : undefined, tint: Number.isFinite(tint) ? tint : undefined });
   }
 
   // ------------------------------------------------------------ size and drawing

@@ -45,7 +45,7 @@ button.ifc-tree-caret:hover { background: color-mix(in srgb, var(--ifc-text) 9%,
 .ifc-box-axis { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 10px; padding: 8px 0; }
 .ifc-box-axis + .ifc-box-axis { border-top: 1px solid var(--ifc-border); }
 .ifc-box-axis-name {
-  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px;
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--ifc-radius-sm);
   background: var(--ifc-surface-2); color: var(--ifc-text-muted); font-weight: 700; font-size: var(--ifc-font-size-sm);
 }
 .ifc-box-sliders { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; }

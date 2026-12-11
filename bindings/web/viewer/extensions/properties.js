@@ -67,6 +67,11 @@ export class PropertiesExtension extends PanelExtension {
       if (yes || no) td.append(el(`span.ifc-chip.${yes ? "yes" : "no"}`, { text: this.t(yes ? "props.yes" : "props.no") }));
       else if (unit && (typeof val === "number" || (val && typeof val === "object"))) td.append(v.formatValue(val, { unit: null }), " ", el("span.ifc-unit", { text: unit }));
       else td.textContent = v.formatValue(val);
+      // a copy button at the right edge (shown on hover): it turns into a check once copied
+      td.append(el("button.ifc-copy", {
+        type: "button", "aria-label": this.t("props.copy"), "data-tip": this.t("props.copy"), "data-tip-side": "left",
+        on: { click: (e) => { e.stopPropagation(); this._copy(td, text); } },
+      }, icon("copy"), icon("check")));
       return el("tr", {}, el("td", { text: k, title: k }), td);
     }));
     // a fold per set; one the user closed stays closed for the next element
@@ -84,9 +89,10 @@ export class PropertiesExtension extends PanelExtension {
     if (text(tag)) ids[this.t("field.tag")] = tag;
     // the panel's title names the element: no room taken in the panel
     this._head(name || this.t("props.noName"), `${prettyType(p.type)} · [${p.id}]`);
+    // (no null among them: the DOM would write it as the text "null")
     body.replaceChildren(
       ...sets.map(([n, props]) => group(`set:${n}`, n, props, units[n])),
-      sets.length ? null : el("div.ifc-empty.small", { text: this.t("props.noSets") }),
+      ...(sets.length ? [] : [el("div.ifc-empty.small", { text: this.t("props.noSets") })]),
       group("identity", this.t("props.identity"), ids));
     this._filter();
     this.viewer.emit("properties", { product: p, entity, properties, units });
@@ -130,9 +136,14 @@ export class PropertiesExtension extends PanelExtension {
   }
   _copy(td, text) {
     navigator.clipboard?.writeText(text).then(() => {
+      const b = td.querySelector(".ifc-copy");
       td.classList.add("copied");
-      this.viewer.toast(this.t("props.copied"), { ms: 1200 });
-      setTimeout(() => td.classList.remove("copied"), 900);
+      b?.setAttribute("aria-label", this.t("props.copied"));
+      clearTimeout(td._copied);
+      td._copied = setTimeout(() => {
+        td.classList.remove("copied");
+        b?.setAttribute("aria-label", this.t("props.copy"));
+      }, 1400);
     }).catch(() => {});
   }
 }
