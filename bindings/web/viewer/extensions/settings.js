@@ -19,7 +19,12 @@ export class SettingsExtension extends PanelExtension {
       zoomSpeed: v.navigation.zoomSpeed, orbitSpeed: v.navigation.orbitSpeed, invertZoom: v.navigation.invertZoom, pivot: v.navigation.pivot, orbitSelection: v.navigation.orbitSelection,
       navCube: true, stats: !!v.getExtension("ifc.stats"), units: v.showUnits, ghost: v.ghost,
     };
-    this.values = { ...this.defaults, ...(this.options.persist !== false ? readJSON(this.key) : null) };
+    // only what the user changed is saved (with "v": 2), so new defaults reach them; a save
+    // of every value (before) carries the old default of `ghost` (on): it is dropped
+    const saved = (this.options.persist !== false ? readJSON(this.key) : null) ?? {};
+    if (!saved.v) delete saved.ghost;
+    delete saved.v;
+    this.values = { ...this.defaults, ...saved };
     this._panelButton("settings", { id: "settings", icon: "settings", tooltip: () => this.t("toolbar.settings"), title: () => this.t("settings.title"), height: 520 });
     this.apply(true);
     if (this.values.stats && !v.getExtension("ifc.stats")) v.loadExtension("ifc.stats").catch(() => {});
@@ -30,7 +35,10 @@ export class SettingsExtension extends PanelExtension {
   /** Change settings (same keys as `values`) and save them. `render: false`: leave the panel (a slider or colour picker is moving). */
   set(patch, { render = true } = {}) {
     Object.assign(this.values, patch);
-    if (this.options.persist !== false) writeJSON(this.key, this.values);
+    if (this.options.persist !== false) {
+      const changed = Object.fromEntries(Object.entries(this.values).filter(([k, x]) => x !== this.defaults[k]));
+      writeJSON(this.key, { v: 2, ...changed });
+    }
     this.apply(false, patch);
     if (render) this.render();
     this.viewer.emit("settings", { ...this.values });
