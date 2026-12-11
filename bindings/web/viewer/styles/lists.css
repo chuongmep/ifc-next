@@ -45,3 +45,7 @@
 .ifc-kv td:last-child { word-break: break-word; cursor: copy; }
 .ifc-kv td.copied { color: var(--ifc-success); }
 .ifc-mono { font-family: var(--ifc-font-mono); font-size: 12px; }
+
+/* rows of the multi-selection list in the properties panel */
+.ifc-kv tr.ifc-pick { cursor: pointer; }
+.ifc-kv tr.ifc-pick:hover td { background: var(--ifc-hover); }

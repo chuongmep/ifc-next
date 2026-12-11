@@ -2,13 +2,13 @@
 // languages may leave keys out (they fall back to these).
 
 export default {
-  "toolbar.home": "Home view", "toolbar.orbit": "Orbit", "toolbar.pan": "Pan", "toolbar.views": "Views",
+  "toolbar.home": "Home view", "toolbar.orbit": "Orbit", "toolbar.pan": "Pan", "toolbar.select": "Select by rectangle (R)", "toolbar.views": "Views",
   "toolbar.model": "Element types", "toolbar.tree": "Model structure", "toolbar.box": "Section box", "toolbar.properties": "Properties", "toolbar.section": "Section",
   "toolbar.settings": "Settings", "toolbar.stats": "Statistics",
   "view.top": "Top", "view.bottom": "Bottom", "view.front": "Front", "view.back": "Back",
   "view.left": "Left", "view.right": "Right", "view.iso": "3D view",
   "menu.isolate": "Isolate", "menu.hide": "Hide", "menu.showAll": "Show all", "menu.fit": "Fit model",
-  "menu.clear": "Clear selection", "menu.properties": "Properties", "menu.hideType": "Hide all {type}",
+  "menu.clear": "Clear selection", "menu.fitSelection": "Zoom to selection", "menu.properties": "Properties", "menu.hideType": "Hide all {type}",
   "loading.title": "Loading {name}", "loading.read": "Reading the file…",
   "loading.download": "Downloading {done} of {total} MB", "loading.downloadUnknown": "Downloading {done} MB",
   "loading.prepare": "Preparing the model…", "loading.tiles": "Building geometry: {done} of {total} elements",
@@ -20,7 +20,7 @@ export default {
   "model.none": "No type matches.",
   "props.title": "Properties", "props.empty": "Select an element to see its attributes and property sets.",
   "props.reading": "Reading #{id}…", "props.noName": "(no name)", "props.identity": "Identity",
-  "props.noSets": "No property sets.", "props.search": "Filter properties", "props.copied": "Copied",
+  "props.noSets": "No property sets.", "props.search": "Filter properties", "props.many": "{n} elements selected", "props.pick": "Click one to see its properties", "props.byType": "By type", "props.items": "Elements", "props.copied": "Copied",
   "section.title": "Section", "section.enable": "Section plane", "section.axis": "Axis", "section.position": "Position",
   "section.flip": "Flip side", "section.reset": "Reset",
   "settings.title": "Settings", "settings.appearance": "Appearance", "settings.theme": "Theme",

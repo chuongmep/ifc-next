@@ -1,13 +1,13 @@
 // Vietnamese texts.
 
 export default {
-  "toolbar.home": "Về góc nhìn ban đầu", "toolbar.orbit": "Xoay", "toolbar.pan": "Di chuyển", "toolbar.views": "Góc nhìn",
+  "toolbar.home": "Về góc nhìn ban đầu", "toolbar.orbit": "Xoay", "toolbar.pan": "Di chuyển", "toolbar.select": "Chọn theo khung (R)", "toolbar.views": "Góc nhìn",
   "toolbar.model": "Loại phần tử", "toolbar.tree": "Cấu trúc mô hình", "toolbar.box": "Hộp cắt", "toolbar.properties": "Thuộc tính", "toolbar.section": "Mặt cắt",
   "toolbar.settings": "Cài đặt", "toolbar.stats": "Thống kê",
   "view.top": "Trên", "view.bottom": "Dưới", "view.front": "Trước", "view.back": "Sau",
   "view.left": "Trái", "view.right": "Phải", "view.iso": "Phối cảnh 3D",
   "menu.isolate": "Chỉ hiện phần tử này", "menu.hide": "Ẩn", "menu.showAll": "Hiện tất cả", "menu.fit": "Thu vừa mô hình",
-  "menu.clear": "Bỏ chọn", "menu.properties": "Thuộc tính", "menu.hideType": "Ẩn mọi {type}",
+  "menu.clear": "Bỏ chọn", "menu.fitSelection": "Phóng tới vùng chọn", "menu.properties": "Thuộc tính", "menu.hideType": "Ẩn mọi {type}",
   "loading.title": "Đang mở {name}", "loading.read": "Đang đọc tệp…",
   "loading.download": "Đang tải {done} / {total} MB", "loading.downloadUnknown": "Đang tải {done} MB",
   "loading.prepare": "Đang chuẩn bị mô hình…", "loading.tiles": "Đang dựng hình học: {done} / {total} phần tử",
@@ -19,7 +19,7 @@ export default {
   "model.none": "Không có loại nào khớp.",
   "props.title": "Thuộc tính", "props.empty": "Chọn một phần tử để xem thuộc tính và bộ thuộc tính.",
   "props.reading": "Đang đọc #{id}…", "props.noName": "(không tên)", "props.identity": "Định danh",
-  "props.noSets": "Không có bộ thuộc tính.", "props.search": "Lọc thuộc tính", "props.copied": "Đã chép",
+  "props.noSets": "Không có bộ thuộc tính.", "props.search": "Lọc thuộc tính", "props.many": "Đang chọn {n} phần tử", "props.pick": "Bấm vào một phần tử để xem thuộc tính", "props.byType": "Theo loại", "props.items": "Phần tử", "props.copied": "Đã chép",
   "section.title": "Mặt cắt", "section.enable": "Mặt phẳng cắt", "section.axis": "Trục", "section.position": "Vị trí",
   "section.flip": "Đảo phía cắt", "section.reset": "Đặt lại",
   "settings.title": "Cài đặt", "settings.appearance": "Giao diện", "settings.theme": "Chủ đề",

@@ -11,8 +11,9 @@ export class PropertiesExtension extends PanelExtension {
     this.filter = el("input.ifc-input", { type: "search", on: { input: () => this._filter() } });
     this.body = el("div");
     this.panel.content.append(el("div.ifc-search", { style: { marginBottom: "10px" } }, icon("search"), this.filter), this.body);
-    this.listen("selection", ({ product }) => {
+    this.listen("selection", ({ product, selection }) => {
       this.product = product;
+      this.selection = selection;
       // opens by itself on a selection, unless the user closed it (until they open it again)
       if (product && this.options.autoOpen !== false && !this.dismissed) this.panel.show();
       this.render();
@@ -31,6 +32,7 @@ export class PropertiesExtension extends PanelExtension {
     const p = this.product, body = this.body;
     this.filter.placeholder = this.t("props.search");
     if (!p) return body.replaceChildren(el("div.ifc-empty", {}, icon("select"), this.t("props.empty")));
+    if (this.selection?.length > 1) return this._many(this.selection);
     body.replaceChildren(el("div.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("props.reading", { id: p.id })));
     let r;
     try {
@@ -59,6 +61,25 @@ export class PropertiesExtension extends PanelExtension {
     this._filter();
     this.viewer.emit("properties", { product: p, entity, properties });
   }
+  // several selected (a rectangle, a tree branch): how many of each type, and the elements to pick one
+  _many(list) {
+    const types = new Map();
+    for (const h of list) types.set(h.type, (types.get(h.type) ?? 0) + 1);
+    const rows = list.slice(0, 500).map((h) => {
+      const tr = el("tr.ifc-pick", { title: this.t("props.pick"), on: { click: () => this.viewer.select(h) } },
+        el("td", { text: prettyType(h.type) }), el("td.ifc-mono", { text: `#${h.id}` }));
+      return tr;
+    });
+    const group = (title, n, table, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: n })), table);
+    this.body.replaceChildren(
+      el("div.ifc-props-head", {},
+        el("div.ifc-props-name", { text: this.t("props.many", { n: list.length }) }),
+        el("div.ifc-props-sub", {}, el("span", { text: this.t("props.pick") }))),
+      group(this.t("props.byType"), types.size, el("table.ifc-kv", {}, ...[...types].sort((a, b) => b[1] - a[1]).map(([t, n]) => el("tr", {}, el("td", { text: prettyType(t) }), el("td", { text: n }))))),
+      group(this.t("props.items"), list.length, el("table.ifc-kv", {}, ...rows), list.length <= 50));
+    this._filter();
+  }
+
   _filter() {
     const q = this.filter.value.trim().toLowerCase();
     for (const g of this.body.querySelectorAll(".ifc-group")) {

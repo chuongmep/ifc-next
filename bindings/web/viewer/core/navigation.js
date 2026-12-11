@@ -1,8 +1,9 @@
 // Mouse, touch and wheel navigation: orbit, pan, zoom to the cursor, fly to.
 
 /**
- * Mouse, touch and wheel: left drag orbits (pans with the pan tool or Shift),
- * right or middle drag pans, the wheel zooms toward the surface under the
+ * Mouse, touch and wheel: left drag orbits (pans with the pan tool or Shift;
+ * draws a selection rectangle with the select tool or Ctrl), right drag pans,
+ * middle drag pans (orbits with the select tool), the wheel zooms toward the surface under the
  * mouse; two fingers pinch and pan. Orbit turns around the point under the
  * mouse (`pivot`), or around the selection (`orbitSelection`); the camera
  * never rolls.
@@ -33,6 +34,7 @@ export class Navigation {
 
   dispose() {
     for (const [t, n, f, o] of this._on) t.removeEventListener(n, f, o);
+    this._marquee?.remove();
   }
 
   setTool(tool) {
@@ -83,7 +85,17 @@ export class Navigation {
     if (!d.moved) {
       if (Math.hypot(x - d.x0, y - d.y0) < 4) return;
       d.moved = true;
-      const pan = d.button === 1 || d.button === 2 || e.shiftKey || this.tool === "pan";
+      const selectTool = this.tool === "select";
+      if (d.button === 0 && (selectTool || e.ctrlKey || e.metaKey)) {
+        // a selection rectangle; Shift adds to the selection, Alt takes out of it
+        d.mode = "rect";
+        d.add = e.shiftKey;
+        d.remove = e.altKey;
+        this.viewer.root.dataset.dragging = "rect";
+        this._rect(d, x, y);
+        return;
+      }
+      const pan = d.button === 2 || (d.button === 1 && !selectTool) || (d.button === 0 && e.shiftKey) || this.tool === "pan";
       d.mode = pan ? "pan" : "orbit";
       // orbit turns around the selection when there is one (`orbitSelection`),
       // else around the point under the mouse (`pivot`) or the target
@@ -92,6 +104,7 @@ export class Navigation {
       this.viewer.root.dataset.dragging = d.mode;
       this.userMoved = true;
     }
+    if (d.mode === "rect") return this._rect(d, x, y);
     if (d.mode === "orbit") this.orbit(dx, dy, d.pivot);
     else this.pan(dx, dy, d.pivot);
   }
@@ -107,9 +120,28 @@ export class Navigation {
       this._drag = null;
       delete this.viewer.root.dataset.dragging;
     }
+    if (d?.mode === "rect") {
+      this._marquee.hidden = true;
+      if (!cancel && p) this.viewer.selectRect(d.x0, d.y0, p.x, p.y, { add: d.add, remove: d.remove });
+      return;
+    }
     if (!d || cancel || d.moved || !p) return;
     if (p.button === 0) this.viewer._click(p.x, p.y, e);
     else if (p.button === 2) this.viewer._contextMenu(p.x, p.y, e);
+  }
+
+  // the rectangle drawn while selecting: solid left to right (wholly inside),
+  // dashed right to left (touching)
+  _rect(d, x, y) {
+    const m = (this._marquee ??= this.viewer.root.appendChild(document.createElement("div")));
+    m.className = "ifc-marquee";
+    m.hidden = false;
+    m.dataset.mode = x < d.x0 ? "crossing" : "window";
+    const r = this.viewer.canvas.getBoundingClientRect(), root = this.viewer.root.getBoundingClientRect();
+    Object.assign(m.style, {
+      left: `${Math.min(x, d.x0) + r.left - root.left}px`, top: `${Math.min(y, d.y0) + r.top - root.top}px`,
+      width: `${Math.abs(x - d.x0)}px`, height: `${Math.abs(y - d.y0)}px`,
+    });
   }
 
   _dbl(e) {

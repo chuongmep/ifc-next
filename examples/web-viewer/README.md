@@ -16,6 +16,9 @@ itself is a header and one call to `Viewer.create`.
 - Left drag orbits (around the selected element), right drag pans, the wheel zooms
   toward the surface under the mouse; **Fit** (`F`), **Home**, **Top** (`T`),
   **3D** (`I`), section box (`B`); `Esc` clears the selection
+- Select by rectangle (Ctrl + drag, or the Select tool, `R`): left to right takes what
+  is wholly inside, right to left also what it touches; then `Shift+B` puts a section
+  box around it and `Shift+F` zooms to it
 - Large models come in as tiles: converted once in a worker (on every core when the
   page is cross-origin isolated), kept in the browser's cache, then loaded, drawn
   and dropped within time and memory budgets, so the page never stalls. A 1 GB model

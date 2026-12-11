@@ -368,8 +368,39 @@ export class Viewer extends Emitter {
   selectionCenter() {
     if (!this.selection.length) return null;
     if (this._selectionPoint) return this._selectionPoint.clone();
-    const box = this.model?.tilesBox(this.selection);
+    const box = this.selectionBox();
     return box && !box.isEmpty() ? box.getCenter(new this.THREE.Vector3()) : null;
+  }
+
+  /** The box of the selection (each product's own box once its part of the model is loaded), or null. */
+  selectionBox() {
+    if (!this.selection.length || !this.model) return null;
+    const box = this.model.boxOf(this.selection);
+    return box.isEmpty() ? null : box;
+  }
+
+  /**
+   * Select what is in a rectangle of the view (CSS pixels from the canvas'
+   * top left, any corner order). `mode`: `window` (wholly inside, even behind
+   * others), `crossing` (touched, as drawn, plus the window ones) or `auto`
+   * (window when dragged left to right, crossing when right to left, as in
+   * most CAD programs). `add`: add to the selection, `remove`: take out of it.
+   * Returns the handles found.
+   */
+  selectRect(x0, y0, x1, y1, { mode = "auto", add = false, remove = false } = {}) {
+    if (!this.model) return [];
+    const crossing = mode === "crossing" || (mode === "auto" && x1 < x0);
+    const found = this.model.productsInRect(this.renderer, this.camera, x0, y0, x1, y1, { crossing });
+    const key = (h) => `${h.tile}:${h.row}`;
+    if (remove) {
+      const out = new Set(found.map(key));
+      this.select(this.selection.filter((h) => !out.has(key(h))));
+    } else if (add) {
+      const have = new Set(this.selection.map(key));
+      this.select([...this.selection, ...found.filter((h) => !have.has(key(h)))]);
+    } else this.select(found);
+    this.emit("select-rect", { rect: [x0, y0, x1, y1], crossing, found });
+    return found;
   }
 
   /** Handles from handles or STEP ids (ids of tiles not loaded yet are left out). */
@@ -490,6 +521,10 @@ export class Viewer extends Emitter {
     const c = (id, f) => this.addCommand(id, f);
     c("view.fit", () => this.fit());
     c("view.home", () => this.setView(this.options.homeView));
+    c("view.fitSelection", () => {
+      const box = this.selectionBox();
+      box ? this.fit({ box }) : this.fit();
+    });
     for (const v of Object.keys(VIEWS)) c(`view.${v}`, () => this.setView(v));
     c("selection.clear", () => this.select(null));
     c("selection.hide", () => this.selection.length && this.hide());
@@ -497,6 +532,7 @@ export class Viewer extends Emitter {
     c("visibility.showAll", () => this.showAll());
     c("tool.orbit", () => this.navigation.setTool("orbit"));
     c("tool.pan", () => this.navigation.setTool("pan"));
+    c("tool.select", () => this.navigation.setTool(this.navigation.tool === "select" ? "orbit" : "select"));
   }
 
   _key(e) {
@@ -513,9 +549,11 @@ export class Viewer extends Emitter {
     nav.addButton({ id: "home", icon: "home", tooltip: () => this.t("toolbar.home"), onClick: () => this.run("view.home") });
     const orbit = nav.addButton({ id: "orbit", icon: "orbit", tooltip: () => this.t("toolbar.orbit"), toggle: true, active: true, onClick: () => this.run("tool.orbit") });
     const pan = nav.addButton({ id: "pan", icon: "pan", tooltip: () => this.t("toolbar.pan"), toggle: true, onClick: () => this.run("tool.pan") });
+    const select = nav.addButton({ id: "select", icon: "marquee", tooltip: () => this.t("toolbar.select"), toggle: true, onClick: () => this.run("tool.select") });
     this.on("tool", ({ tool }) => {
       orbit.setActive(tool === "orbit");
       pan.setActive(tool === "pan");
+      select.setActive(tool === "select");
     });
     const views = nav.addButton({
       id: "views", icon: "views", tooltip: () => this.t("toolbar.views"),
@@ -538,6 +576,7 @@ export class Viewer extends Emitter {
         product && { id: "hideType", label: this.t("menu.hideType", { type: prettyType(product.type) }), icon: "layers", onClick: () => this.setTypeVisible(product.type, false) },
         { id: "showAll", label: this.t("menu.showAll"), icon: "showAll", shortcut: "Shift+H", onClick: () => this.run("visibility.showAll") },
         { separator: true },
+        sel && { id: "fitSelection", label: this.t("menu.fitSelection"), icon: "target", shortcut: "Shift+F", onClick: () => this.run("view.fitSelection") },
         { id: "fit", label: this.t("menu.fit"), icon: "fit", shortcut: "F", onClick: () => this.run("view.fit") },
         sel && { id: "clear", label: this.t("menu.clear"), icon: "close", shortcut: "Esc", onClick: () => this.run("selection.clear") },
       ];

@@ -221,10 +221,15 @@ How it stays fast at any size:
   elements marks the tiles concerned (a few ms) and rebuilds them a few at a
   time, those in view first, within 4 ms slices. Tiles needed by a tile in view
   (it draws their shared geometries) are loaded first.
+- **Boxes and rectangles.** Each product's own box is kept from its tile (also
+  after the tile is dropped): `boxOf(handles)` is the box of some products, and
+  `productsInRect(renderer, camera, x0, y0, x1, y1, {crossing})` the products in a
+  rectangle of the canvas: wholly inside it, or (`crossing`) also those drawn in
+  it, read in one GPU pass.
 - **Visibility by id.** `setVisibleIds(ids, visible)` and `isolateIds(ids)` hide or
   show products by STEP id, in tiles loaded or not (a tile applies it when it
   arrives); `handlesOf(ids)` gives the handles of the loaded ones and
-  `tilesBox(handles)` a coarse box around them. A spatial tree uses these.
+  `tilesBox(handles)` the boxes of their tiles. A spatial tree uses these.
 - **GPU picking.** `pickAt` draws the tiles under the mouse into a 1x1 float
   target (object, vertex index and depth) and reads it back: no CPU raycast over
   millions of triangles. `hitAt` gives the world point of the surface there as

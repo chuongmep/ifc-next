@@ -241,7 +241,7 @@ export class ModelTreeExtension extends PanelExtension {
   /** Select a node and frame it. */
   zoomTo(node) {
     this.select(node);
-    const v = this.viewer, box = v.model?.tilesBox(v.selection);
+    const v = this.viewer, box = v.selectionBox();
     if (box && !box.isEmpty()) v.fit({ box });
   }
 

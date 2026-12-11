@@ -24,3 +24,19 @@
 .ifc-icon path, .ifc-icon circle, .ifc-icon rect, .ifc-icon line, .ifc-icon polyline {
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
+
+/* the selection rectangle: solid when dragged left to right (wholly inside),
+   dashed right to left (touching) */
+.ifc-marquee {
+  position: absolute; z-index: var(--ifc-z-hud); pointer-events: none;
+  border: 1.5px solid var(--ifc-accent);
+  background: color-mix(in srgb, var(--ifc-accent) 10%, transparent);
+  border-radius: 2px;
+}
+.ifc-marquee[data-mode="crossing"] {
+  border-style: dashed;
+  border-color: var(--ifc-selection);
+  background: color-mix(in srgb, var(--ifc-selection) 10%, transparent);
+}
+.ifc-viewer[data-tool="select"] .ifc-canvas,
+.ifc-viewer[data-dragging="rect"] .ifc-canvas { cursor: crosshair; }

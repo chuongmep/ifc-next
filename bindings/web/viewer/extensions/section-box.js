@@ -42,7 +42,8 @@ export class SectionBoxExtension extends PanelExtension {
     this.listen("selection", () => this.panel.visible && this.render());
     this.panel.on("show", () => this.set({ enabled: true }));
     this.addCommand("view.sectionBox", () => this.panel.toggle(), "b");
-    this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", onClick: () => this.fitSelection() }]);
+    this.addCommand("selection.sectionBox", () => this.fitSelection(), "shift+b");
+    this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", shortcut: "Shift+B", onClick: () => this.fitSelection() }]);
   }
 
   /** Change `{enabled, min, max, outline}`; min and max are shares (0..1) of the model's extent. */
@@ -76,11 +77,11 @@ export class SectionBoxExtension extends PanelExtension {
     this.set({ enabled: true, min: [0, 1, 2].map((i) => f(box.min, i)), max: [0, 1, 2].map((i) => f(box.max, i)) });
   }
 
-  /** Fit the box around the selection, a little larger. */
+  /** Fit the box around the selection (each element's own box), a little larger: Revit's "Selection Box". */
   fitSelection() {
-    const v = this.viewer, box = v.model?.tilesBox(v.selection);
-    if (!box || box.isEmpty()) return;
-    box.expandByScalar(box.getSize(new v.THREE.Vector3()).length() * 0.02);
+    const v = this.viewer, box = v.selectionBox();
+    if (!box) return;
+    box.expandByScalar(Math.max(box.getSize(new v.THREE.Vector3()).length() * 0.02, 0.01));
     if (!this.panel.visible) this.panel.show();
     this.setBox(box);
   }

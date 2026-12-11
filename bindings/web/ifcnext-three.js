@@ -548,6 +548,7 @@ export class IfcTileScene {
       geo.userData.quant = g.quant;
       geo.userData.triangles = g.indices.length / 3;
       geo.computeBoundingSphere(); // before the positions leave for the GPU
+      geo.computeBoundingBox(); // for the boxes of the products that place it
       this.geometries.set(g.key, geo);
     }
     // instances of a geometry defined by a tile not loaded yet: load that one first
@@ -567,6 +568,8 @@ export class IfcTileScene {
     // once its arrays are on the GPU
     const p = chunk.products;
     t.products = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: p.type.slice(), ranges: p.ranges.slice(), instances: p.instances.slice() };
+    // the box of each product, while the positions are still here (kept when the tile is dropped)
+    t.boxes ??= this._productBoxes(chunk);
     t.drawables = [];
     t.bytes = 0;
     t.hidden.clear();
@@ -650,6 +653,176 @@ export class IfcTileScene {
       setTimeout(next);
     };
     if (waiting.length) setTimeout(next);
+  }
+
+  /** `Float32Array` of `min xyz, max xyz` per product row of a chunk (empty rows: min > max). */
+  _productBoxes(chunk) {
+    const THREE = this.THREE, p = chunk.products, it = chunk.instances, out = new Float32Array(p.count * 6);
+    for (let r = 0; r < p.count; r++) out.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], r * 6);
+    const add = (r, x, y, z) => {
+      const o = r * 6;
+      if (x < out[o]) out[o] = x;
+      if (y < out[o + 1]) out[o + 1] = y;
+      if (z < out[o + 2]) out[o + 2] = z;
+      if (x > out[o + 3]) out[o + 3] = x;
+      if (y > out[o + 4]) out[o + 4] = y;
+      if (z > out[o + 5]) out[o + 5] = z;
+    };
+    chunk.batches.forEach((b, bi) => {
+      const pos = b.positions, q = b.quant;
+      const [cx, cy, cz] = q?.center ?? [0, 0, 0], [hx, hy, hz] = q ? q.half.map((h) => h / 32767) : [1, 1, 1];
+      for (let r = 0; r < p.count; r++) {
+        const at = r * 8 + bi * 4;
+        if (!p.ranges[at + 3]) continue;
+        const end = (p.ranges[at] + p.ranges[at + 1]) * 3;
+        for (let i = p.ranges[at] * 3; i < end; i += 3) add(r, cx + pos[i] * hx, cy + pos[i + 1] * hy, cz + pos[i + 2] * hz);
+      }
+    });
+    const m = new THREE.Matrix4(), q = new THREE.Matrix4(), box = new THREE.Box3();
+    for (let k = 0; k < it.count; k++) {
+      const geo = this.geometries.get(it.keys[k]);
+      if (!geo?.boundingBox) continue;
+      m.fromArray(it.matrices, k * 16);
+      const qu = geo.userData.quant;
+      if (qu) m.multiply(q.makeScale(...qu.half).setPosition(...qu.center));
+      box.copy(geo.boundingBox).applyMatrix4(m);
+      add(it.products[k], box.min.x, box.min.y, box.min.z);
+      add(it.products[k], box.max.x, box.max.y, box.max.z);
+    }
+    return out;
+  }
+
+  /**
+   * The box of products (handles): the union of their own boxes, known once
+   * their tile was loaded; a tile not loaded yet gives its whole box.
+   */
+  boxOf(handles) {
+    const THREE = this.THREE, box = new THREE.Box3(), v = this._v.p;
+    for (const h of [].concat(handles ?? [])) {
+      const t = h && this.tiles[h.tile];
+      if (!t) continue;
+      const b = t.boxes, o = h.row * 6;
+      if (b && b[o] <= b[o + 3]) {
+        box.expandByPoint(v.set(b[o], b[o + 1], b[o + 2]));
+        box.expandByPoint(v.set(b[o + 3], b[o + 4], b[o + 5]));
+      } else if (t.box) box.union(t.box);
+    }
+    return box;
+  }
+
+  /**
+   * Products in a rectangle of the canvas (CSS pixels, any corner order), as
+   * handles. `window`: those whose box lies wholly inside, seen or hidden
+   * behind others; `crossing`: also those the rectangle touches, as drawn
+   * (what shows in it). Hidden products and those cut away by a section are
+   * left out.
+   */
+  productsInRect(renderer, camera, x0, y0, x1, y1, { crossing = false } = {}) {
+    const THREE = this.THREE, canvas = renderer.domElement.getBoundingClientRect();
+    const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+    // the rectangle in normalised device coordinates
+    const nx0 = (ax / canvas.width) * 2 - 1, nx1 = (bx / canvas.width) * 2 - 1;
+    const ny0 = 1 - (by / canvas.height) * 2, ny1 = 1 - (ay / canvas.height) * 2;
+    camera.updateMatrixWorld();
+    const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const planes = renderer.clippingPlanes ?? [], corner = new THREE.Vector3(), cbox = new THREE.Box3();
+    // whether a box lies wholly inside the rectangle (and in front of the camera)
+    const inside = (b, o) => {
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? b[o + 3] : b[o], i & 2 ? b[o + 4] : b[o + 1], i & 4 ? b[o + 5] : b[o + 2]);
+        const w = vp.elements[3] * corner.x + vp.elements[7] * corner.y + vp.elements[11] * corner.z + vp.elements[15];
+        if (w <= 0) return false;
+        corner.applyMatrix4(vp);
+        if (corner.x < nx0 || corner.x > nx1 || corner.y < ny0 || corner.y > ny1) return false;
+      }
+      return true;
+    };
+    const cut = (b, o) => {
+      if (!planes.length) return false;
+      cbox.min.set(b[o], b[o + 1], b[o + 2]);
+      cbox.max.set(b[o + 3], b[o + 4], b[o + 5]);
+      // wholly on the cut-away side of one plane
+      return planes.some((pl) => {
+        corner.set(pl.normal.x > 0 ? cbox.max.x : cbox.min.x, pl.normal.y > 0 ? cbox.max.y : cbox.min.y, pl.normal.z > 0 ? cbox.max.z : cbox.min.z);
+        return pl.distanceToPoint(corner) < 0;
+      });
+    };
+    const out = [], seen = new Set();
+    const push = (t, r) => {
+      const key = t.i * 4294967296 + r;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(this._handle(t, r));
+    };
+    for (const t of this.tiles) {
+      if (t?.state !== "ready" || !t.boxes || !t.products) continue;
+      const hide = this._hides(t), b = t.boxes;
+      for (let r = 0; r < t.products.count; r++) {
+        const o = r * 6;
+        if (b[o] > b[o + 3] || hide(r) || cut(b, o) || !inside(b, o)) continue;
+        push(t, r);
+      }
+    }
+    if (crossing && bx - ax >= 1 && by - ay >= 1) for (const h of this._pickRect(renderer, camera, ax, ay, bx, by)) push(this.tiles[h.tile], h.row);
+    return out;
+  }
+
+  /** The products drawn in a rectangle (CSS pixels): one pick pass at most 512 x 512, read back at once. */
+  _pickRect(renderer, camera, ax, ay, bx, by) {
+    const THREE = this.THREE, canvas = renderer.domElement.getBoundingClientRect();
+    const w = bx - ax, h = by - ay, k = Math.min(1, 512 / Math.max(w, h));
+    const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    this._rectRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
+    this._rectRT.setSize(sw, sh);
+    const list = [];
+    for (const t of this.tiles) if (t?.state === "ready") for (const d of t.drawables) list.push(d);
+    if (!list.length) return [];
+    const v = camera.view?.enabled ? { ...camera.view } : null;
+    const [fw, fh, ox, oy] = v ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY] : [canvas.width, canvas.height, 0, 0];
+    camera.setViewOffset(fw, fh, ox + ax, oy + ay, w, h);
+    const others = this.group.children.filter((o) => o.visible);
+    for (const o of others) o.visible = false;
+    const materials = list.map((d, i) => {
+      const saved = d.mesh.material;
+      d.mesh.material = this._pickMaterial(d.transparent, i + 1);
+      d.mesh.visible = true;
+      return saved;
+    });
+    const px = new Float32Array(sw * sh * 4), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+    renderer.setRenderTarget(this._rectRT);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(this.group, camera);
+    renderer.readRenderTargetPixels(this._rectRT, 0, 0, sw, sh, px);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(cc, ca);
+    list.forEach((d, i) => {
+      d.mesh.material = materials[i];
+      d.mesh.visible = false;
+    });
+    for (const o of others) o.visible = true;
+    if (v) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height);
+    else camera.clearViewOffset();
+    this.dirty = true;
+    const found = new Map();
+    for (let i = 0; i < px.length; i += 4) {
+      const d = list[Math.round(px[i]) - 1];
+      if (!d) continue;
+      const id = Math.round(px[i + 1]), key = `${Math.round(px[i])}:${id}`;
+      if (found.has(key)) continue;
+      let row;
+      if (d.instanced) row = d.rows[id];
+      else {
+        let lo = 0, hi = d.vstarts.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (d.vstarts[mid] <= id) lo = mid; else hi = mid - 1;
+        }
+        row = d.rows[lo];
+      }
+      found.set(key, { tile: d.tile.i, row });
+    }
+    return [...found.values()];
   }
 
   _addDrawable(t, d) {
