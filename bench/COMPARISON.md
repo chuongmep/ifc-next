@@ -14,6 +14,8 @@ libraries gave the same answer (last column). Regenerate with `python bench/comp
 | RME_basic_sample_project.ifc | 33.6 MB | 376,473 | Revit MEP sample (ducts, pipes, fittings) |
 | synthetic_20000.ifc | 53.5 MB | 880,015 | generated: 20,000 cells, 40,000 openings (`cargo run --release --example gen`) |
 
+The two Revit models are Autodesk Revit sample projects exported to IFC. They are not redistributed in this repository, so `bench/compare/` needs your own copies of them.
+
 ![benchmark](../docs/assets/benchmark.svg)
 
 ## In Python: ifcnext vs IfcOpenShell

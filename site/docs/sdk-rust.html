@@ -25,7 +25,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 <tr><td>Package</td><td><code>cargo add ifcnext</code></td></tr>
 <tr><td>Binding source</td><td><code>crates/ifcnext (the library crate)</code></td></tr>
 <tr><td>Mechanism</td><td>The <code>ifcnext</code> crate itself: no FFI, no binding</td></tr>
-<tr><td>Requirements</td><td>Rust 1.75+</td></tr>
+<tr><td>Requirements</td><td>Rust 1.87+</td></tr>
 <tr><td>Complete example</td><td><code>bindings/rust/example.rs</code></td></tr>
 <tr><td>Other languages</td><td><a href="bindings.html">all 12 SDKs</a></td></tr>
 </table></div>
@@ -36,9 +36,9 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 <div class="callout warn">
 <strong>Before the first release</strong>
 The package is built and tested on every commit, but it is not on crates.io yet: CI publishes it when version
-<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
+<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
 install it the same way:
-<pre data-lang="sh"><code>cargo add ifcnext --git https://github.com/chuongmep/ifc-open-next</code></pre>
+<pre data-lang="sh"><code>cargo add ifcnext --git https://github.com/chuongmep/ifc-next</code></pre>
 </div>
 
 <h2>2. Complete example</h2>
@@ -153,7 +153,7 @@ door and a window plus a slab and reads it back. The Rust code and the operation
 itself. The packages above already contain everything.</p>
 <p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
 <pre data-lang="toml"><code>[dependencies]
-ifcnext = { path = "../ifc-open-next/crates/ifcnext" }</code></pre>
+ifcnext = { path = "../ifc-next/crates/ifcnext" }</code></pre>
 
 <h2>Next steps</h2>
 <div class="cards">

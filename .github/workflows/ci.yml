@@ -1,6 +1,7 @@
 # CI for every push and pull request:
 #   checks       version consistency, packaging unit tests, generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#   msrv         cargo check with the oldest supported Rust (rust-version in Cargo.toml)
 #   bindings     each language's unit tests + smoke tests + documented examples, from source
 #   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
 #                arm64 / Intel-mac natives tested on native runners (build.yml)
@@ -68,6 +69,23 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: crate is publishable
         run: cargo publish -p ifcnext --dry-run
+
+  msrv:
+    # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
+    # with rustup, not a `toolchain:` input: the `checks` job requires every `toolchain:` line
+    # to equal rust-toolchain.toml, and `+VERSION` overrides that file here.
+    name: msrv (Rust 1.87)
+    runs-on: ubuntu-latest
+    env:
+      MSRV: "1.87.0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: MSRV equals rust-version in Cargo.toml
+        run: |
+          want=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "${MSRV%.0}" = "$want" ] || { echo "::error::msrv job uses $MSRV, Cargo.toml says rust-version = $want"; exit 1; }
+      - run: rustup toolchain install "$MSRV" --profile minimal
+      - run: cargo "+$MSRV" check --workspace --locked
 
   web:
     name: web (WebAssembly)

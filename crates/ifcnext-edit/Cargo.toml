@@ -4,6 +4,9 @@ description = "Edit existing IFC files: a copy-on-write overlay on the memory-ma
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
 
 [dependencies]
 ifcnext = { path = "../ifcnext" }

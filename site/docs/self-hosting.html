@@ -28,14 +28,20 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 (see <a href="mcp.html#connect-a-client">MCP</a>).</p>
 
 <h2 id="docker">Docker</h2>
-<p>A prebuilt image is published to GitHub Container Registry for <code>linux/amd64</code> and <code>linux/arm64</code>:
-<code>ghcr.io/chuongmep/ifc-next</code>. Nothing needs to be built. You need only the
+<p>A prebuilt image for <code>linux/amd64</code> and <code>linux/arm64</code> will be published to GitHub Container Registry
+as <code>ghcr.io/chuongmep/ifc-next</code> with the first release. Until then, build it from a clone of the repository and
+give it that name, so the commands below work unchanged:</p>
+<pre data-lang="sh"><code>git clone https://github.com/chuongmep/ifc-next
+cd ifc-next
+docker build -t ifcnext .
+docker tag ifcnext ghcr.io/chuongmep/ifc-next:latest   # the name compose.yaml and the examples use</code></pre>
+<p>Then you need only the
 <a href="https://github.com/chuongmep/ifc-next/blob/main/compose.yaml"><code>compose.yaml</code></a> file and a token.</p>
 <pre data-lang="sh"><code>mkdir ifcnext &amp;&amp; cd ifcnext
 curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
 mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
-docker compose up -d                                 # pulls the image and starts it
+docker compose up -d                                 # starts the image (pulls it once it is published)
 
 curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
 <p>Or without Compose:</p>
@@ -90,8 +96,8 @@ token only lets clients read.</li>
 <code>healthy</code> and orchestrators can wait for it.</li>
 <li><b>Update:</b> <code>docker compose pull &amp;&amp; docker compose up -d</code>. The only state is your files and their
 <code>.ifcx</code> indexes.</li>
-<li><b>Build it yourself:</b> <code>docker build -t ifcnext .</code> from a clone of the repository, then set
-<code>image: ifcnext</code> in <code>compose.yaml</code>.</li>
+<li><b>Build it yourself:</b> <code>docker build -t ifcnext .</code> from a clone of the repository, then tag it as
+above or set <code>image: ifcnext</code> in <code>compose.yaml</code>.</li>
 </ul>
 
 <h2 id="linux-service-systemd">Linux service (systemd)</h2>
@@ -106,10 +112,28 @@ sudo systemctl enable --now ifcnext</code></pre>
 <h2 id="https-with-a-reverse-proxy">HTTPS with a reverse proxy</h2>
 <p>ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear
 text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet.</p>
+<div class="callout warn">
+<strong>Exposing serve beyond localhost</strong>
+Do not put <code>ifcnext serve</code> directly on a public network. Run it behind a reverse proxy such as nginx or Caddy
+that limits request header size, request body size and timeouts (slow clients), and always set a token
+(<code>IFCNEXT_TOKEN</code>), even behind the proxy. Only an identity-aware proxy that authenticates every request
+itself replaces it (<code>--no-auth</code>, see the security model below).
+</div>
 <div class="tabs">
 <div class="panel" data-tab="Caddy">
 <pre data-lang="sh"><code># Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 30s
+        }
+    }
+}
 ifc.example.com {
+    request_body {
+        max_size 2GB                 # largest upload
+    }
     reverse_proxy 127.0.0.1:8080
 }</code></pre>
 </div>
@@ -118,7 +142,10 @@ ifc.example.com {
     listen 443 ssl;
     server_name ifc.example.com;
     # ssl_certificate ... ; ssl_certificate_key ... ;
-    client_max_body_size 0;          # large uploads
+    client_max_body_size 2g;         # largest upload
+    large_client_header_buffers 4 16k;
+    client_header_timeout 30s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_buffering off;         # stream NDJSON as it is produced

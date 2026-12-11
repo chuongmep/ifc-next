@@ -4,11 +4,12 @@ description = "Fast IFC (STEP) parser and geometry kernel in pure Rust"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
-readme = "../../README.md"
-keywords = ["ifc", "bim", "step", "geometry", "openbim"]
-categories = ["parser-implementations", "science::geo"]
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 memchr = "2"

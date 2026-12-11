@@ -6,9 +6,11 @@ members = ["crates/ifcnext", "crates/ifcnext-cli", "crates/ifcnext-edit", "crate
 version = "0.1.0"
 edition = "2021"
 license = "LGPL-3.0-or-later"
-rust-version = "1.75"
-repository = "https://github.com/chuongmep/ifc-open-next"
-homepage = "https://github.com/chuongmep/ifc-open-next"
+rust-version = "1.87"
+repository = "https://github.com/chuongmep/ifc-next"
+homepage = "https://github.com/chuongmep/ifc-next"
+keywords = ["ifc", "bim", "step", "geometry", "openbim"]
+categories = ["parser-implementations", "science::geo"]
 
 [profile.release]
 opt-level = 3

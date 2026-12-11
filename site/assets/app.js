@@ -65,7 +65,7 @@
   window.IFCNEXT_NAV = NAV;
 
   // The source repository (top-bar GitHub button). Change it here only.
-  var REPO = "https://github.com/chuongmep/ifc-open-next";
+  var REPO = "https://github.com/chuongmep/ifc-next";
   window.IFCNEXT_REPO = REPO;
 
   var body = document.body;
