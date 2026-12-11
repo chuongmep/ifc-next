@@ -257,15 +257,23 @@ mod exports {
         }
         Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)).into_vec()
     }
+    /// Run `f` on the model of handle `h`. The model is taken out of `DOCS`
+    /// while `f` runs and put back after, so no borrow of the map is held
+    /// across `f`: a wasm panic does not unwind, it traps, and a borrow held
+    /// then would stay held and fail every later call on every model. After
+    /// a trap only that model is lost (its handle is then `bad_handle`).
     fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, OpError>) -> u32 {
-        let r = DOCS.with(|d| d.borrow_mut().get_mut(&h).map(f));
+        let Some(mut doc) = DOCS.with(|d| d.borrow_mut().remove(&h)) else {
+            return fail(OpError::new(ErrorCode::BadHandle, "no open model with this handle"));
+        };
+        let r = f(&mut doc);
+        DOCS.with(|d| d.borrow_mut().insert(h, doc));
         match r {
-            None => fail(OpError::new(ErrorCode::BadHandle, "no open model with this handle")),
-            Some(Ok(b)) => {
+            Ok(b) => {
                 set_result(b);
                 1
             }
-            Some(Err(e)) => fail(e),
+            Err(e) => fail(e),
         }
     }
 
@@ -285,13 +293,20 @@ mod exports {
             __wasm_call_ctors();
         }
     }
-    /// Memory for `len` bytes the host writes into, handed back by the next call.
+    /// Memory for `len` bytes the host writes into, handed back by the next
+    /// call; null when memory runs out (a failed allocation would otherwise
+    /// trap).
     #[no_mangle]
     pub extern "C" fn ifc_alloc(len: usize) -> *mut u8 {
         if len == 0 {
             return std::ptr::NonNull::dangling().as_ptr();
         }
-        Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
+        let mut v: Vec<u8> = Vec::new();
+        if v.try_reserve_exact(len).is_err() {
+            return std::ptr::null_mut();
+        }
+        v.resize(len, 0);
+        Box::into_raw(v.into_boxed_slice()) as *mut u8
     }
     /// Resize memory from `ifc_alloc` to `new_len` bytes, keeping the first
     /// `min(len, new_len)`; bytes past `len` are not cleared. For data whose
@@ -349,11 +364,11 @@ mod exports {
             return;
         }
         let piece = std::slice::from_raw_parts(ptr, len);
-        INDEXERS.with(|x| {
-            if let Some(i) = x.borrow_mut().get_mut(&ix) {
-                i.push(piece);
-            }
-        });
+        // out of the map while it works (see `with_doc`)
+        if let Some(mut i) = INDEXERS.with(|x| x.borrow_mut().remove(&ix)) {
+            i.push(piece);
+            INDEXERS.with(|x| x.borrow_mut().insert(ix, i));
+        }
     }
     /// Open the whole file in `ptr[..len]` (ownership passes to the model), with
     /// what indexer `ix` found on the way; the indexer is used up. A handle, or 0.
@@ -378,7 +393,9 @@ mod exports {
                     n.set(h + 1);
                     h
                 });
-                DOCS.with(|d| d.borrow_mut().insert(h, Doc::new(m)));
+                // made before the map is borrowed (see `with_doc`)
+                let doc = Doc::new(m);
+                DOCS.with(|d| d.borrow_mut().insert(h, doc));
                 set_result(Vec::new());
                 h
             }

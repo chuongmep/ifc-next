@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { existsSync } from "node:fs";
-import { load, IfcError, decodeChunk } from "./ifcnext.js";
+import { load, Ifcnext, IfcError, decodeChunk } from "./ifcnext.js";
 
 const here = new URL(".", import.meta.url);
 const ifc = await load(readFileSync(new URL("ifcnext.wasm", here)));
@@ -284,4 +284,74 @@ test("openStream: cut short, too long, damaged gzip, not IFC: errors, nothing ke
   const before = ifc.x.memory.buffer.byteLength;
   for (let i = 0; i < 50; i++) await assert.rejects(ifc.openStream(piecesOf(bad, 50)));
   assert.equal(ifc.x.memory.buffer.byteLength, before);
+});
+
+// ---------------------------------------------------------------- limits and failures
+
+const tooLarge = (e) => e instanceof IfcError && e.code === "too_large";
+
+test("maxBytes: a larger model, plain or unpacked from gzip, is refused as too_large", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const n = plain.length, want = walls(ifc.open(plain));
+  for (const [name, open] of [
+    ["open", (maxBytes) => ifc.open(plain, { maxBytes })],
+    ["blob plain", (maxBytes) => ifc.openBlob(new Blob([plain]), { maxBytes })],
+    ["blob gzip", (maxBytes) => ifc.openBlob(new Blob([packed]), { maxBytes })],
+    ["stream plain, size", (maxBytes) => ifc.openStream(piecesOf(plain, 100), n, null, { maxBytes })],
+    ["stream gzip, no size", (maxBytes) => ifc.openStream(piecesOf(packed, 100), 0, null, { maxBytes })],
+  ]) {
+    for (const max of [n, 0, 10 * n]) {
+      const m = await open(max);
+      assert.equal(walls(m), want, `${name}, maxBytes ${max}`);
+      m.close();
+    }
+    await assert.rejects(async () => open(n - 1), tooLarge, name);
+  }
+  // a gzip bomb: 64 MB that pack to a few dozen KB, refused once 1 MB is in,
+  // without reserving what its trailer announces
+  const bomb = await gzipOf(new Uint8Array(64 << 20).fill(32));
+  assert.ok(bomb.length < 1 << 20);
+  const before = ifc.x.memory.buffer.byteLength;
+  await assert.rejects(ifc.openBlob(new Blob([bomb]), { maxBytes: 1 << 20 }), tooLarge);
+  assert.ok(ifc.x.memory.buffer.byteLength - before <= 8 << 20, "no memory reserved for the announced size");
+});
+
+test("a huge size hint or allocation is an IfcError, never a trap", async () => {
+  // more than wasm32 can hold: null, not a trap
+  assert.equal(ifc.x.ifc_alloc(0xffff_fff0) >>> 0, 0);
+  assert.throws(() => ifc._alloc(2 ** 32), tooLarge);
+  // a gzip trailer may claim up to 4 GB: the reservation stays within one
+  // block, and when even that is not free the bytes are gathered as they come
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const asked = [];
+  const spy = new Ifcnext({
+    ...ifc.x,
+    ifc_alloc: (n) => {
+      asked.push(n >>> 0);
+      return (n >>> 0) > 64 << 20 ? 0 : ifc.x.ifc_alloc(n);
+    },
+  });
+  const m = await spy.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: () => 0xffff_ffff });
+  assert.equal(walls(m), walls(ifc.open(plain)));
+  m.close();
+  assert.ok(Math.max(...asked) <= 2 ** 31 - 65536, `asked for ${Math.max(...asked)} bytes`);
+  assert.ok(asked.some((n) => n > 64 << 20), "the hint was tried first");
+  assert.equal(spy.broken, null);
+  assert.equal(ifc.broken, null);
+});
+
+test("after a trap the instance is broken: every later call is an IfcError", async () => {
+  const lone = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  const m = lone.open(bytes("wall_opening.ifc"));
+  assert.ok(walls(m) >= 1);
+  // a length no allocation can have: the module panics, which traps in wasm
+  assert.throws(() => lone.x.ifc_realloc(8, 0xffff_ffff, 16), (e) => e instanceof IfcError && e.code === "panic" && e.cause instanceof WebAssembly.RuntimeError);
+  assert.ok(lone.broken);
+  assert.throws(() => m.info(), (e) => e instanceof IfcError && e.code === "panic" && /load it again/.test(e.message));
+  assert.throws(() => lone.open(bytes("wall_opening.ifc")), (e) => e.code === "panic");
+  await assert.rejects(lone.openBlob(new Blob([bytes("wall_opening.ifc")])), (e) => e.code === "panic");
+  // other instances go on
+  const other = ifc.open(bytes("wall_opening.ifc"));
+  assert.ok(walls(other) >= 1);
+  other.close();
 });

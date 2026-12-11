@@ -451,6 +451,8 @@ pub struct Indexer {
     retry: bool,
     /// Indexing on the way stopped; `finish` indexes everything.
     gave_up: bool,
+    /// The most bytes kept in `tail` ([`TAIL_MAX`]; smaller in tests).
+    tail_max: usize,
 }
 
 const SMALL: usize = 1 << 20;
@@ -458,9 +460,12 @@ const SMALL: usize = 1 << 20;
 const MIN_CHUNK: usize = 256 << 10;
 /// A file whose header is not complete within this many bytes is left to `finish`.
 const HEADER_MAX: usize = 16 << 20;
-/// Bytes that failed to scan kept for another try, at most (more: a damaged
-/// file, left to `finish`).
-const RETRY_MAX: usize = 64 << 20;
+/// Bytes kept unscanned in the tail, at most: more is a statement longer
+/// than this, a file with no line breaks between statements (one line, or
+/// CR-only), or a damaged file. Indexing on the way then stops and `finish`
+/// indexes the whole buffer, so the tail never grows into a second copy of
+/// the file.
+const TAIL_MAX: usize = 64 << 20;
 
 impl Default for Indexer {
     fn default() -> Indexer {
@@ -475,7 +480,7 @@ impl Indexer {
     }
 
     fn with_sizes(small: usize, chunk: usize) -> Indexer {
-        Indexer { st: IndexState::default(), small, chunk, header: None, len: 0, tail: Vec::new(), tail_at: 0, retry: false, gave_up: false }
+        Indexer { st: IndexState::default(), small, chunk, header: None, len: 0, tail: Vec::new(), tail_at: 0, retry: false, gave_up: false, tail_max: TAIL_MAX }
     }
 
     /// Bytes pushed so far.
@@ -502,7 +507,7 @@ impl Indexer {
                     self.header = Some(h);
                     self.tail.drain(..data);
                     self.tail_at = data;
-                    if self.tail.len() >= self.small {
+                    if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
                         self.scan_tail();
                     }
                 }
@@ -518,7 +523,7 @@ impl Indexer {
                 self.tail_at = at;
             }
             self.tail.extend_from_slice(piece);
-            if self.tail.len() >= self.small {
+            if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
                 self.scan_tail();
             }
             return;
@@ -528,7 +533,11 @@ impl Indexer {
             // go on in the piece itself (no copy of it)
             let Some(b) = first_boundary(&self.tail, piece) else {
                 // one statement longer than the piece
-                self.tail.extend_from_slice(piece);
+                if self.tail.len() + piece.len() > self.tail_max {
+                    self.give_up();
+                } else {
+                    self.tail.extend_from_slice(piece);
+                }
                 return;
             };
             self.tail.extend_from_slice(&piece[..b]);
@@ -549,11 +558,12 @@ impl Indexer {
         }
         let cut = last_boundary(piece);
         let n = self.scan(&piece[..cut], at);
+        if piece.len() - n > self.tail_max {
+            self.give_up();
+            return;
+        }
         self.tail_at = at + n;
         self.tail.extend_from_slice(&piece[n..]);
-        if self.retry && self.tail.len() > RETRY_MAX {
-            self.give_up();
-        }
     }
 
     /// Scan the tail up to its last statement boundary.
@@ -566,7 +576,7 @@ impl Indexer {
             self.tail.drain(..n);
             self.tail_at += n;
         }
-        if self.retry && self.tail.len() > RETRY_MAX {
+        if self.tail.len() > self.tail_max {
             self.give_up();
         }
     }
@@ -1545,6 +1555,36 @@ mod tests {
         assert!(!ix.gave_up);
         assert!(ix.st.b.count > 300, "{} statements indexed before finish", ix.st.b.count);
         assert!(ix.tail.len() < 2000, "{} bytes left for finish", ix.tail.len());
+    }
+
+    #[test]
+    fn indexing_while_pushed_a_file_with_no_line_breaks_keeps_no_copy() {
+        // all statements on one line (or ended by CR only): no "\n#" boundary,
+        // so nothing can be scanned on the way; the tail must not grow into a
+        // second copy of the file
+        let mut one_line = String::new();
+        let mut cr_only = String::new();
+        for i in 1..3000u64 {
+            one_line.push_str(&format!("#{i}=IFCA('x',#{});", i + 1));
+            cr_only.push_str(&format!("#{i}=IFCB((1.,2.),'y');\r"));
+        }
+        for src in [file(&one_line).iter().map(|&c| if c == b'\n' { b' ' } else { c }).collect::<Vec<u8>>(), file(&cr_only)] {
+            let want = dump(&Model::from_bytes(src.clone()).unwrap());
+            for piece in [1, 100, 4096, usize::MAX] {
+                for (small, chunk) in [(0, 64), (64, 1000), (SMALL, CHUNK)] {
+                    let mut ix = Indexer::with_sizes(small, chunk);
+                    ix.tail_max = 10_000;
+                    let mut peak = 0;
+                    for p in src.chunks(piece) {
+                        ix.push(p);
+                        peak = peak.max(ix.tail.capacity());
+                    }
+                    assert!(ix.gave_up, "pieces of {piece}, small {small}");
+                    assert!(peak <= 2 * 10_000 + piece.min(src.len()), "tail grew to {peak} bytes (pieces of {piece})");
+                    assert_eq!(dump(&ix.finish(src.clone()).unwrap()), want, "pieces of {piece}, small {small}");
+                }
+            }
+        }
     }
 
     #[test]
