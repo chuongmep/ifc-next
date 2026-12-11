@@ -4,7 +4,7 @@ use super::{arg_str, unknown};
 use crate::args::str_list;
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::query::{self, Filter, Query};
-use ifcnext::Model;
+use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
@@ -45,7 +45,8 @@ pub fn read_model(mut r: impl std::io::Read) -> OpResult<Model> {
             Err(e) => return Err(OpError::io(format!("read failed: {e}"), &e)),
         }
     }
-    Ok(Model::from_bytes(l.finish()?)?)
+    let (buf, ix) = l.finish()?;
+    Ok(ix.finish(buf)?)
 }
 
 /// Whether the file at `path` starts with the gzip magic bytes.
@@ -59,7 +60,8 @@ pub fn is_gzip_file(path: impl AsRef<std::path::Path>) -> bool {
 /// no file on disk. `append` adds a piece, `finish` indexes the whole and turns
 /// the object into a model; every model operation works after that. Only one
 /// piece at a time needs to be in the caller's memory. Gzip data (magic bytes
-/// 1f 8b) is unpacked as it arrives.
+/// 1f 8b) is unpacked as it arrives. The bytes are indexed as they arrive
+/// too ([`Indexer`]), so `finish` has little left to do.
 pub struct StreamModelObj {
     name: String,
     /// Bytes received so far (as sent: compressed for gzip).
@@ -72,7 +74,7 @@ enum Loading {
     /// Nothing yet: the first bytes tell whether the data is gzip.
     Empty(usize),
     /// Plain data of a known size: straight into one buffer.
-    Sized(Vec<u8>),
+    Sized(Vec<u8>, Box<Indexer>),
     /// Plain data of unknown size.
     Plain(Blocks),
     Gzip(Inflater),
@@ -85,17 +87,33 @@ enum Loading {
 struct Blocks {
     full: Vec<Vec<u8>>,
     cur: Vec<u8>,
+    /// Where `cur` starts.
+    cur_at: usize,
     len: usize,
+    ix: Box<Indexer>,
 }
 
 const BLOCK: usize = 64 << 20;
+/// Bytes handed to the indexer at a time: a few chunks of its parallel scan.
+const FEED: usize = 64 << 20;
+
+/// Hand `buf[ix.len()..]` (the bytes from offset `at` on) to the indexer
+/// when there are at least `min` of them.
+fn feed(ix: &mut Indexer, buf: &[u8], at: usize, min: usize) {
+    let new = &buf[ix.len() - at..];
+    if !new.is_empty() && new.len() >= min {
+        ix.push(new);
+    }
+}
 
 impl std::io::Write for Blocks {
     fn write(&mut self, mut b: &[u8]) -> std::io::Result<usize> {
         let n = b.len();
         while !b.is_empty() {
             if self.cur.len() == self.cur.capacity() {
+                feed(&mut self.ix, &self.cur, self.cur_at, 0);
                 let full = std::mem::replace(&mut self.cur, Vec::with_capacity(BLOCK));
+                self.cur_at += full.len();
                 if !full.is_empty() {
                     self.full.push(full);
                 }
@@ -104,6 +122,7 @@ impl std::io::Write for Blocks {
             self.cur.extend_from_slice(&b[..k]);
             b = &b[k..];
         }
+        feed(&mut self.ix, &self.cur, self.cur_at, FEED);
         self.len += n;
         Ok(n)
     }
@@ -114,22 +133,25 @@ impl std::io::Write for Blocks {
 }
 
 impl Blocks {
-    /// One buffer: each block is freed once copied, so the peak is the data plus one block.
-    fn into_vec(self) -> Vec<u8> {
+    /// One buffer, and its indexer: each block is freed once copied, so the
+    /// peak is the data plus one block.
+    fn into_vec(mut self) -> (Vec<u8>, Box<Indexer>) {
+        feed(&mut self.ix, &self.cur, self.cur_at, 0);
         if self.full.is_empty() {
-            return self.cur;
+            return (self.cur, self.ix);
         }
         let mut v = Vec::with_capacity(self.len);
         for b in self.full {
             v.extend_from_slice(&b);
         }
         v.extend_from_slice(&self.cur);
-        v
+        (v, self.ix)
     }
 }
 
-/// Pieces of compressed data are unpacked on a thread of their own, so the
-/// caller goes on reading the next piece (from the network, a disk) meanwhile;
+/// Pieces of compressed data are unpacked (and indexed) on a thread of their
+/// own, so the caller goes on reading the next piece (from the network, a
+/// disk) meanwhile;
 /// where no thread can be started (single-threaded wasm) they are unpacked
 /// on the caller's.
 enum Inflater {
@@ -176,7 +198,7 @@ impl Inflater {
         }
     }
 
-    fn finish(self) -> OpResult<Vec<u8>> {
+    fn finish(self) -> OpResult<(Vec<u8>, Box<Indexer>)> {
         match self {
             Inflater::Inline(d) => d.finish().map(Blocks::into_vec).map_err(cut_gzip),
             Inflater::Thread { tx, worker } => {
@@ -210,14 +232,15 @@ impl Loading {
             *self = if piece[0] == GZIP_MAGIC[0] {
                 Loading::Gzip(Inflater::new())
             } else if size > 0 {
-                Loading::Sized(Vec::with_capacity(size))
+                Loading::Sized(Vec::with_capacity(size), Box::default())
             } else {
                 Loading::Plain(Blocks::default())
             };
         }
         match self {
-            Loading::Sized(v) => {
+            Loading::Sized(v, ix) => {
                 v.extend_from_slice(piece);
+                feed(ix, v, 0, FEED);
                 Ok(())
             }
             Loading::Plain(b) => {
@@ -229,10 +252,14 @@ impl Loading {
         }
     }
 
-    fn finish(self) -> OpResult<Vec<u8>> {
+    /// The whole file, and its indexer (fed all of it).
+    fn finish(self) -> OpResult<(Vec<u8>, Box<Indexer>)> {
         match self {
-            Loading::Empty(_) => Ok(Vec::new()),
-            Loading::Sized(v) => Ok(v),
+            Loading::Empty(_) => Ok((Vec::new(), Box::default())),
+            Loading::Sized(v, mut ix) => {
+                feed(&mut ix, &v, 0, 0);
+                Ok((v, ix))
+            }
             Loading::Plain(b) => Ok(b.into_vec()),
             Loading::Gzip(d) => d.finish(),
         }
@@ -279,8 +306,8 @@ impl Object for StreamModelObj {
                 Ok(Out::json(json!({"bytes": received})))
             }
             "finish" => {
-                let buf = self.loading()?.take().expect("checked").finish()?;
-                let model = Model::from_bytes(buf)?;
+                let (buf, ix) = self.loading()?.take().expect("checked").finish()?;
+                let model = ix.finish(buf)?;
                 let m = Arc::new(ModelObj { path: self.name.clone(), model });
                 let desc = m.describe();
                 let _ = self.model.set(m);

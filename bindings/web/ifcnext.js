@@ -71,6 +71,10 @@ export function canUseThreads() {
 
 /** Bytes per WebAssembly page; wasm32 memory tops out at 65536 pages (4 GB). */
 const PAGE = 65536, MAX_PAGES = 65536;
+/** Largest block of module memory: one allocation stays under 2 GB on wasm32. */
+const MAX_BLOCK = 2 ** 31 - PAGE;
+/** Bytes gathered between two calls that index them (see `_gather`). */
+const INDEX_FEED = 8 << 20;
 
 async function compile(source) {
   if (source instanceof WebAssembly.Module) return source;
@@ -233,33 +237,42 @@ export class Ifcnext {
     }
   }
   /**
-   * Copy pieces into one block of module memory: `[ptr, len]` for a call that
-   * takes it. `expect`: the expected total; the block grows past it when
-   * needed (in place where the allocator can) and is trimmed at the end.
+   * Copy pieces into one block of module memory: `[ptr, len, indexer]` for
+   * `_open`. `expect`: the expected total; the block grows past it when
+   * needed (in place where the allocator can) and is trimmed at the end. The
+   * module indexes the bytes as they come (modules built before that: once
+   * all are in), so opening has little left to do after the last piece.
    */
   async _gather(pieces, expect) {
-    let cap = Math.max(expect, 1 << 16), at = 0;
+    let cap = Math.max(expect, 1 << 16), at = 0, fed = 0;
     let ptr = this.x.ifc_alloc(cap) >>> 0;
+    const ix = this.x.ifc_index_begin?.() ?? 0;
     try {
       for await (const p of pieces) {
         if (at + p.length > cap) {
-          const n = Math.min(Math.max(cap * 2, at + p.length), MAX_PAGES * PAGE - PAGE);
-          if (at + p.length > n) throw new IfcError("too_large", "the model does not fit in WebAssembly memory (4 GB)");
+          const n = Math.min(Math.max(cap * 2, at + p.length), MAX_BLOCK);
+          if (at + p.length > n) throw new IfcError("too_large", "the model does not fit in one block of WebAssembly memory (2 GB)");
           ptr = this._resize(ptr, cap, n);
           cap = n;
         }
         new Uint8Array(this.x.memory.buffer, ptr + at, p.length).set(p);
         at += p.length;
+        if (ix && at - fed >= INDEX_FEED) {
+          this.x.ifc_index_push(ix, ptr + fed, at - fed);
+          fed = at;
+        }
       }
+      if (ix && at > fed) this.x.ifc_index_push(ix, ptr + fed, at - fed);
       if (at < cap) {
         ptr = this._resize(ptr, cap, at);
         cap = at;
       }
     } catch (e) {
       this.x.ifc_free(ptr, cap);
+      if (ix) this.x.ifc_index_end(ix);
       throw e;
     }
-    return [ptr, at];
+    return [ptr, at, ix];
   }
   /** Resize a block from ifc_alloc, keeping its bytes; modules built before ifc_realloc copy. */
   _resize(ptr, len, n) {
@@ -273,8 +286,8 @@ export class Ifcnext {
     this.x.ifc_free(ptr, len);
     return p;
   }
-  _open(ptr, len) {
-    const h = this.x.ifc_open(ptr, len);
+  _open(ptr, len, ix = 0) {
+    const h = ix ? this.x.ifc_index_open(ix, ptr, len) : this.x.ifc_open(ptr, len);
     this._check(h !== 0);
     return new IfcModel(this, h);
   }

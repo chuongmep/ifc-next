@@ -176,7 +176,9 @@ usually unpack it before you see it; a <code>.ifc.gz</code> file served as is is
 <p>The <a href="../../examples/web-viewer/">web viewer</a> and <code>bindings/web</code> read a model from a
 URL or a dropped file, plain or gzip. Gzip is told by the first bytes, so a signed S3 or Azure Blob URL without
 <code>.gz</code> at the end works too. The browser's <code>DecompressionStream</code> unpacks it while it downloads,
-straight into WebAssembly memory, and the cache in the browser keeps it packed.</p>
+straight into WebAssembly memory, and the cache in the browser keeps it packed. The model is indexed as it
+arrives as well: for a 1 GB model the viewer is ready about 0.3 s after the last byte, where indexing it after the
+download took 5 to 6 s.</p>
 <pre data-lang="js"><code>import { load } from "./ifcnext.js";
 const ifc = await load();
 const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
@@ -209,16 +211,17 @@ ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json
 <code>ifc</code>. See <a href="c-abi.html">C ABI &amp; operations</a>.</p>
 
 <h2>How fast</h2>
-<p>Gzip data is unpacked on a thread of its own while your program reads the next piece, so on a network link the
-unpacking hides behind the transfer. A 1 GB model (364,000 walls) on one machine, 1 MB pieces, timed from the first
-byte until the model answers queries:</p>
+<p>The model is indexed while its bytes arrive, and gzip data is unpacked on a thread of its own while your program
+reads the next piece. On a network link both hide behind the transfer: the model answers queries a fraction of a
+second after the last byte. A 1 GB model (364,000 walls) on one machine, 1 MB pieces, timed from the first byte
+until the model answers queries:</p>
 <div class="table-wrap"><table>
-<tr><th>Source</th><th>Bytes moved</th><th>Open time</th></tr>
-<tr><td>Local file by path, plain (memory-mapped)</td><td>1,033 MB</td><td>0.36 s</td></tr>
-<tr><td>Stream, plain, read from disk</td><td>1,033 MB</td><td>1.1 s</td></tr>
-<tr><td>Stream, gzip, read from disk</td><td>123 MB</td><td>1.4 s</td></tr>
-<tr><td>Stream, plain, over a 100 MB/s link</td><td>1,033 MB</td><td>12 s</td></tr>
-<tr><td>Stream, gzip, over a 100 MB/s link</td><td>123 MB</td><td>1.8 s</td></tr>
+<tr><th>Source</th><th>Bytes moved</th><th>Transfer alone</th><th>Open time</th></tr>
+<tr><td>Local file by path, plain (memory-mapped)</td><td>1,033 MB</td><td></td><td>0.36 s</td></tr>
+<tr><td>Stream, plain, read from disk</td><td>1,033 MB</td><td></td><td>1.1 s</td></tr>
+<tr><td>Stream, gzip, read from disk</td><td>123 MB</td><td></td><td>1.5 s</td></tr>
+<tr><td>Stream, plain, over a 100 MB/s link</td><td>1,033 MB</td><td>10.8 s</td><td>11.0 s</td></tr>
+<tr><td>Stream, gzip, over a 100 MB/s link</td><td>123 MB</td><td>1.3 s</td><td>1.6 s</td></tr>
 </table></div>
 <p>When the data comes over a network, storing <code>.ifc.gz</code> is the faster choice as well as the cheaper one:
 the link carries a tenth of the bytes. Compress with <code>gzip -6</code> or any gzip library; files made of several
@@ -230,7 +233,8 @@ gzip members (<code>cat a.gz b.gz</code>, <code>bgzip</code>) are read too.</p>
     local file is, so a file far larger than RAM is better copied to a local disk (or a mounted volume) and opened by
     path.</li>
   <li>A saved index (<code>.ifcx</code>, see <a href="large-models.html">Large models</a>) is only used for files
-    opened by path. A model from a stream is indexed when <code>finish</code> runs, in parallel on every core.</li>
+    opened by path. A model from a stream is indexed as its bytes arrive, in parallel on every core, and
+    <code>finish</code> only indexes the last few megabytes.</li>
   <li>Writers and editors still work with files: write or save to a local path, then upload the result.</li>
   <li><code>.ifczip</code> (a zip archive) is not read yet; unzip it first, or store <code>.ifc.gz</code>.</li>
 </ul>

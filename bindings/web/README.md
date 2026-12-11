@@ -123,9 +123,12 @@ How it stays fast at any size:
   `DecompressionStream` while it downloads, straight into module memory. The
   unpacked size, read from the file's last 4 bytes (one small `Range` request
   for a URL), reserves that memory once. The cache keeps the packed bytes, so a
-  gzip model also takes a tenth of the disk. A
-  conversion cut off (tab closed, page reloaded) resumes where it stopped
-  (stream option `skip`): the manifest is written as tiles are made.
+  gzip model also takes a tenth of the disk.
+- **Indexed on the way.** The module indexes the bytes as they arrive (every
+  8 MB), so a 1 GB model is ready about 0.3 s after its last byte instead of
+  5 to 6 s.
+- **Resumed.** A conversion cut off (tab closed, page reloaded) resumes where
+  it stopped (stream option `skip`): the manifest is written as tiles are made.
 - **Memory given back.** The conversion runs in a worker of its own with every
   thread, started only when there is something to convert; when it ends the
   worker is terminated and all of its WebAssembly memory goes with it. A light

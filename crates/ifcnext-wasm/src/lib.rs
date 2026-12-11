@@ -238,6 +238,7 @@ mod exports {
 
     thread_local! {
         static DOCS: RefCell<HashMap<u32, Doc>> = RefCell::new(HashMap::new());
+        static INDEXERS: RefCell<HashMap<u32, ifcnext::Indexer>> = RefCell::new(HashMap::new());
         static NEXT: Cell<u32> = const { Cell::new(1) };
         static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
@@ -326,7 +327,51 @@ mod exports {
     /// Open the `.ifc` in `ptr[..len]` (ownership passes to the model): a handle, or 0.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_open(ptr: *mut u8, len: usize) -> u32 {
-        match open(take(ptr, len)) {
+        adopt(open(take(ptr, len)))
+    }
+    /// Start indexing a file while its bytes arrive: an indexer handle for
+    /// `ifc_index_push` and `ifc_index_open`.
+    #[no_mangle]
+    pub extern "C" fn ifc_index_begin() -> u32 {
+        let h = NEXT.with(|n| {
+            let h = n.get();
+            n.set(h + 1);
+            h
+        });
+        INDEXERS.with(|x| x.borrow_mut().insert(h, ifcnext::Indexer::new()));
+        h
+    }
+    /// The next bytes of the file, in `ptr[..len]` (read, not taken: they stay
+    /// where the host gathers the file).
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_index_push(ix: u32, ptr: *const u8, len: usize) {
+        if len == 0 {
+            return;
+        }
+        let piece = std::slice::from_raw_parts(ptr, len);
+        INDEXERS.with(|x| {
+            if let Some(i) = x.borrow_mut().get_mut(&ix) {
+                i.push(piece);
+            }
+        });
+    }
+    /// Open the whole file in `ptr[..len]` (ownership passes to the model), with
+    /// what indexer `ix` found on the way; the indexer is used up. A handle, or 0.
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_index_open(ix: u32, ptr: *mut u8, len: usize) -> u32 {
+        let buf = take(ptr, len);
+        match INDEXERS.with(|x| x.borrow_mut().remove(&ix)) {
+            Some(i) => adopt(i.finish(buf).map_err(OpError::from)),
+            None => adopt(open(buf)),
+        }
+    }
+    /// Drop an indexer that will not be opened (the download failed).
+    #[no_mangle]
+    pub extern "C" fn ifc_index_end(ix: u32) {
+        INDEXERS.with(|x| x.borrow_mut().remove(&ix));
+    }
+    fn adopt(m: Result<Model, OpError>) -> u32 {
+        match m {
             Ok(m) => {
                 let h = NEXT.with(|n| {
                     let h = n.get();

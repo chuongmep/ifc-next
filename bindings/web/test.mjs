@@ -235,6 +235,42 @@ test("openStream and openBlob: plain or gzip, known size or not, told by the byt
   m.close();
 });
 
+test("openStream indexes a large model on the way: same model as open()", async () => {
+  // about 20 MB, so that indexing runs before the last byte; strings and
+  // comments hold ";\n#" that look like statement starts
+  const text = new TextDecoder().decode(bytes("wall_opening.ifc"));
+  const end = text.lastIndexOf("ENDSEC;");
+  const extra = [];
+  for (let i = 0; i < 400_000; i++) {
+    const id = 1_000_000 + i;
+    if (i % 97 === 0) extra.push(`#${id}=IFCPROPERTYSINGLEVALUE('a;\n#${id + 1}=FAKE(',$,IFCLABEL('x'),$);\n`);
+    else if (i % 89 === 0) extra.push(`/* ;\n#${id}=PHANTOM(); */\n`);
+    else extra.push(`#${id}=IFCCARTESIANPOINT((${i}.,2.,3.));\n`);
+  }
+  const big = new TextEncoder().encode(text.slice(0, end) + extra.join("") + text.slice(end));
+  assert.ok(big.length > 16 << 20);
+  const want = ifc.open(big);
+  const info = want.info();
+  const probe = { ids: [1_000_000, 1_000_001, 1_000_097, 1_000_098, 1_399_999] };
+  const got = want._call("get", probe);
+  want.close();
+  const packed = await gzipOf(big);
+  const libs = [["plain module", ifc]];
+  if (existsSync(mt)) libs.push(["threaded module", await load(readFileSync(mt), { threads: 4 })]);
+  for (const [lib, l] of libs) {
+    for (const [name, open] of [
+      ["plain, size", () => l.openStream(piecesOf(big, 65536), big.length)],
+      ["plain, no size", () => l.openStream(piecesOf(big, 1 << 20))],
+      ["gzip", () => l.openBlob(new Blob([packed]))],
+    ]) {
+      const m = await open();
+      assert.deepEqual(m.info(), info, `${lib}, ${name}`);
+      assert.deepEqual(m._call("get", probe), got, `${lib}, ${name}`);
+      m.close();
+    }
+  }
+});
+
 test("openStream: cut short, too long, damaged gzip, not IFC: errors, nothing kept", async () => {
   const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
   await assert.rejects(ifc.openStream(piecesOf(plain, 100), plain.length + 1), /read \d+ of/);

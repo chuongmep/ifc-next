@@ -70,6 +70,9 @@ that takes the file's bytes in order:
 - Gzip data (first bytes `1f 8b`) is unpacked as it arrives, on a thread of its
   own: `append` returns at once, so reading the next piece overlaps unpacking.
   A damaged gzip stream fails an `append` or `finish` with `ifc`.
+- The bytes are indexed as they arrive (every 64 MB, in parallel), so `finish`
+  only indexes the last part: over a network the model is ready a fraction of a
+  second after the last byte.
 - Model operations before `finish`, and `append` or `finish` after it, fail with
   `bad_request`. Data that is not IFC, or gzip data cut short, fails `finish` with `ifc`.
 - The whole file is held in memory once (it is not memory-mapped), and a saved
