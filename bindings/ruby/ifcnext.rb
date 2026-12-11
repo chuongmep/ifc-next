@@ -1091,7 +1091,7 @@ module Ifcnext
   private_class_method :with_model
 
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit.
+  # @param op [String] operation name: version, create, edit, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.
@@ -1101,4 +1101,42 @@ module Ifcnext
   # @return [Hash{String=>Object}] {"abi" => Integer (1), "version" => String, "objects" => Array<String>
   #   (open, open.stream, writer.new, editor.open), "model_ops", "writer_ops", "editor_ops", "static_ops" => Array<String>}.
   def self.version = call("version")
+
+  # Default of +set_log(file:)+: leave the log file as it is (+nil+ stops writing to a file).
+  KEEP = Object.new.tap { |o| def o.inspect = "Ifcnext::KEEP" }.freeze
+
+  # Changes where the library's log records go, for the whole process; with no argument it only
+  # reports. The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same at start-up.
+  # @param level [String, Symbol, nil] off, error, warn, info, debug or trace; nil keeps the level.
+  # @param file [#to_s, nil] a file to append the records to; nil stops writing to a file;
+  #   left out (KEEP), the file is unchanged.
+  # @param stderr [Boolean, nil] print the records on stderr; nil keeps the setting.
+  # @return [Hash{String=>Object}] {"level" => String, "file" => String?, "stderr" => Boolean,
+  #   "capacity" => Integer (500 records kept), "seq" => Integer (the last record's number)}.
+  # @raise [Error] bad_request for a bad level; io when the file cannot be opened (nothing changes).
+  def self.set_log(level: nil, file: KEEP, stderr: nil)
+    req = { "op" => "log" }
+    req["level"] = level.to_s unless level.nil?
+    req["file"] = file&.to_s unless file.equal?(KEEP)
+    req["stderr"] = stderr unless stderr.nil?
+    j, b = Native.slot, Native.slot
+    st = Native::CALL.call(nil, JSON.generate(req) + "\0", nil, 0, j, b)
+    json = Native.take(j)
+    Native.take(b)
+    Native.check(st, json)
+  end
+
+  # The log records after sequence number +since+, oldest first (the last 500 are kept). To
+  # follow the log, pass the "seq" of the last record seen (or of set_log).
+  # @param since [Integer] a record's "seq"; 0 returns every record kept.
+  # @return [Array<Hash{String=>Object}>] records {"seq", "time", "level", "target", "op"?, "message"}.
+  def self.log_records(since = 0) = call("log", since: since)["records"]
+
+  # The diagnostics report: version, platform, build, log configuration, names of the
+  # environment variables set, the last log records and the last error. Attach it to bug
+  # reports: it contains no model contents or secrets.
+  # @param recent [Integer, nil] how many of the last log records to include (nil: 200; at most 500).
+  # @return [Hash{String=>Object}] {"version", "abi" => 1, "host", "target" => Hash, "build",
+  #   "threads", "log" => Hash, "env" => Array<String>, "recent" => Array<Hash>, "last_error" => Hash?}.
+  def self.diagnostics(recent: nil) = call("diagnostics", recent: recent)
 end

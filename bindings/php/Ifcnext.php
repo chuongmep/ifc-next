@@ -201,6 +201,21 @@ final class IfcException extends \RuntimeException
  *     editor_ops: list<string>,
  *     static_ops: list<string>
  * }
+ * @psalm-type LogRecord = array{seq: int, time: string|null, level: string, target: string, op?: string, message: string}
+ * @psalm-type LogOptions = array{level?: 'off'|'error'|'warn'|'info'|'debug'|'trace'|null, file?: string|null, stderr?: bool|null}
+ * @psalm-type LogConfig = array{level: string, file: string|null, stderr: bool, capacity: int, seq: int}
+ * @psalm-type DiagnosticsReport = array{
+ *     version: string,
+ *     abi: int,
+ *     host: string,
+ *     target: array{os: string, arch: string, family: string, pointer_width: int},
+ *     build: string,
+ *     threads: int,
+ *     log: array{level: string, file: string|null, stderr: bool, installed: bool},
+ *     env: list<string>,
+ *     recent: list<LogRecord>,
+ *     last_error: LogRecord|null
+ * }
  * @psalm-type ElementFields = array{
  *     name?: string,
  *     description?: string,
@@ -1570,7 +1585,7 @@ function edit(string $path, array $ops, ?string $output = null, bool $overwrite 
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit.
+ * @param string $op Operation name: version, create, edit, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.
@@ -1578,4 +1593,73 @@ function edit(string $path, array $ops, ?string $output = null, bool $overwrite 
 function call(string $op, array $args = []): mixed
 {
     return Native::callRaw(null, $op, $args)[0];
+}
+
+/**
+ * Changes where the library's log records go, for the whole process; with no option it only
+ * reports. An option left out (or a null level / stderr) keeps its value; 'file' => null stops
+ * writing to a file. The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same
+ * at start-up.
+ *
+ * @param array{level?: string|null, file?: string|null, stderr?: bool|null} $options level (off, error,
+ *     warn, info, debug or trace), file (a file to append the records to; null: stop), stderr (print on stderr).
+ * @return array{level: string, file: string|null, stderr: bool, capacity: int, seq: int} Where log records
+ *     go now; capacity: records kept in memory (500); seq: the last record's number.
+ * @throws IfcException bad_request for a bad level; io when the file cannot be opened (nothing changes).
+ */
+function setLog(array $options = []): array
+{
+    $req = ['op' => 'log'];
+    if (isset($options['level'])) {
+        $req['level'] = $options['level'];
+    }
+    if (array_key_exists('file', $options)) {
+        $req['file'] = $options['file'] === null ? null : (string) $options['file'];
+    }
+    if (isset($options['stderr'])) {
+        $req['stderr'] = $options['stderr'];
+    }
+    $f = Native::ffi();
+    $j = $f->new('ifcnext_bytes');
+    $b = $f->new('ifcnext_bytes');
+    $json = json_encode($req, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $st = $f->ifcnext_call(null, $json, null, 0, FFI::addr($j), FFI::addr($b));
+    $reply = Native::take($j);
+    Native::take($b);
+    return Native::check($st, $reply);
+}
+
+/**
+ * The log records after sequence number $since, oldest first (the last 500 are kept). To follow
+ * the log, pass the 'seq' of the last record seen (or of setLog()).
+ *
+ * @param int $since A record's 'seq'; 0 returns every record kept.
+ * @return list<array{seq: int, time: string|null, level: string, target: string, op?: string, message: string}> The records.
+ * @throws IfcException When the operation fails.
+ */
+function logRecords(int $since = 0): array
+{
+    return call('log', ['since' => $since])['records'];
+}
+
+/**
+ * The diagnostics report: version, platform, build, log configuration, names of the environment
+ * variables set, the last log records and the last error. Attach it to bug reports: it contains
+ * no model contents or secrets.
+ *
+ * @param int|null $recent How many of the last log records to include (null: 200; at most 500).
+ * @return array{
+ *     version: string, abi: int, host: string,
+ *     target: array{os: string, arch: string, family: string, pointer_width: int},
+ *     build: string, threads: int,
+ *     log: array{level: string, file: string|null, stderr: bool, installed: bool},
+ *     env: list<string>,
+ *     recent: list<array<string, mixed>>,
+ *     last_error: array<string, mixed>|null
+ * } The report ("recent" and "last_error" are LogRecord arrays).
+ * @throws IfcException When the operation fails.
+ */
+function diagnostics(?int $recent = null): array
+{
+    return call('diagnostics', ['recent' => $recent]);
 }

@@ -265,6 +265,26 @@ int main(int argc, char **argv) {
     remove(src);
     remove(dst);
 
+    /* the static log (IFCNEXT_OP_LOG) and diagnostics (IFCNEXT_OP_DIAGNOSTICS) operations */
+    s = call(NULL, "{\"op\":\"version\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"log\",\"diagnostics\"]"), "static ops", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_DIAGNOSTICS "\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"abi\":1") && strstr(s, "\"recent\":[") && strstr(s, "\"host\":\"c-abi\""), "diagnostics", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"debug\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"level\":\"debug\"") && strstr(s, "\"capacity\":500"), "log level", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"loud\"}", &st);
+    CHECK(st == IFCNEXT_ERROR && strstr(s, "\"code\":\"bad_request\""), "log bad level", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"since\":0}", &st);
+    CHECK(st == 0 && strstr(s, "\"records\":[") && strstr(s, "log failed: bad_request"), "log records", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"warn\"}", &st); /* the default level */
+    CHECK(st == 0 && strstr(s, "\"level\":\"warn\""), "log restore", s);
+    free(s);
+
     if (failures) return 1;
     printf("PASS c writer: 4 elements, 2 openings; editor round trip ok\n");
     return 0;

@@ -637,8 +637,99 @@ type VersionInfo struct {
 	WriterOps []string `json:"writer_ops"`
 	// EditorOps lists the operations on an Editor.
 	EditorOps []string `json:"editor_ops"`
-	// StaticOps lists the stateless operations (Call, Create, Edit, Version).
+	// StaticOps lists the stateless operations: version, create, edit, log, diagnostics.
 	StaticOps []string `json:"static_ops"`
+	Reply
+}
+
+// LogOptions are the options of SetLog. Empty fields keep their value.
+type LogOptions struct {
+	// Level is off, error, warn, info, debug or trace.
+	Level string
+	// File is a file to append the records to (StopLogFile stops writing to a file).
+	File string
+	// Stderr prints the records on stderr (e.g. ifcnext.Ptr(true)).
+	Stderr *bool
+}
+
+// LogRecord is one record of the library's log (LogRecords, Diagnostics).
+type LogRecord struct {
+	// Seq is the sequence number: 1 for the first record of the process, then +1.
+	Seq uint64 `json:"seq"`
+	// Time is the UTC time, e.g. "2026-12-11T09:30:00.123Z" ("": no clock).
+	Time string `json:"time"`
+	// Level is error, warn, info, debug or trace.
+	Level string `json:"level"`
+	// Target is the module that logged it ("ifcnext::op", "ifcnext::model", ...).
+	Target string `json:"target"`
+	// Op is the operation running when it was logged, e.g. "open" ("": none).
+	Op string `json:"op"`
+	// Message is the message (never file contents, credentials or URL query strings).
+	Message string `json:"message"`
+}
+
+// LogConfig is the reply of SetLog and StopLogFile: where log records go.
+type LogConfig struct {
+	// Level is off, error, warn, info, debug or trace.
+	Level string `json:"level"`
+	// File is the file records are appended to ("": none).
+	File string `json:"file"`
+	// Stderr tells whether records are printed on stderr.
+	Stderr bool `json:"stderr"`
+	// Capacity is the number of records kept in memory (the last 500).
+	Capacity int `json:"capacity"`
+	// Seq is the sequence number of the last record (0: none yet); pass it to LogRecords to follow the log.
+	Seq uint64 `json:"seq"`
+	Reply
+}
+
+// LogSettings is the log configuration in a DiagnosticsReport.
+type LogSettings struct {
+	// Level is off, error, warn, info, debug or trace.
+	Level string `json:"level"`
+	// File is the file records are appended to ("": none).
+	File string `json:"file"`
+	// Stderr tells whether records are printed on stderr.
+	Stderr bool `json:"stderr"`
+	// Installed tells whether the library's own logger is installed (false: the host application's logger was first).
+	Installed bool `json:"installed"`
+}
+
+// TargetInfo is the platform the library was built for.
+type TargetInfo struct {
+	// OS is "windows", "linux", "macos", ...
+	OS string `json:"os"`
+	// Arch is "x86_64", "aarch64", ...
+	Arch string `json:"arch"`
+	// Family is "windows" or "unix".
+	Family string `json:"family"`
+	// PointerWidth is 64 or 32.
+	PointerWidth int `json:"pointer_width"`
+}
+
+// DiagnosticsReport is the reply of Diagnostics: the report to attach to a bug
+// report (it contains no model contents or secrets).
+type DiagnosticsReport struct {
+	// Version is the library version, e.g. "0.1.0".
+	Version string `json:"version"`
+	// Abi is the C ABI version (1).
+	Abi int `json:"abi"`
+	// Host is the front end the library runs in ("c-abi" for this binding).
+	Host string `json:"host"`
+	// Target is the platform the library was built for.
+	Target TargetInfo `json:"target"`
+	// Build is "debug" or "release".
+	Build string `json:"build"`
+	// Threads is the number of worker threads.
+	Threads int `json:"threads"`
+	// Log is the log configuration.
+	Log LogSettings `json:"log"`
+	// Env lists the names (never the values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables.
+	Env []string `json:"env"`
+	// Recent holds the last log records, oldest first.
+	Recent []LogRecord `json:"recent"`
+	// LastError is the last error logged, or nil.
+	LastError *LogRecord `json:"last_error"`
 	Reply
 }
 
@@ -1049,6 +1140,68 @@ func Version() (VersionInfo, error) {
 	var v VersionInfo
 	err = decodeReply(js, err, &v)
 	return v, err
+}
+
+// SetLog changes where the library's log records go, for the whole process;
+// with zero options it only reports. Empty fields keep their value; StopLogFile
+// stops writing to a file. The environment variables IFCNEXT_LOG and
+// IFCNEXT_LOG_FILE set the same at start-up. A bad level is a bad_request
+// *Error; a file that cannot be opened is an io *Error (nothing changes).
+func SetLog(opts LogOptions) (LogConfig, error) {
+	args := map[string]any{}
+	if opts.Level != "" {
+		args["level"] = opts.Level
+	}
+	if opts.File != "" {
+		args["file"] = opts.File
+	}
+	if opts.Stderr != nil {
+		args["stderr"] = *opts.Stderr
+	}
+	return logOp(args)
+}
+
+// StopLogFile stops writing log records to a file (the level and stderr output
+// are unchanged).
+func StopLogFile() (LogConfig, error) {
+	return logOp(map[string]any{"file": nil})
+}
+
+func logOp(args map[string]any) (LogConfig, error) {
+	var h *Handle
+	js, _, err := h.CallRaw("log", args, nil)
+	var c LogConfig
+	err = decodeReply(js, err, &c)
+	return c, err
+}
+
+// LogRecords returns the log records after sequence number since, oldest
+// first (0: every record kept, the last 500). To follow the log, pass the Seq
+// of the last record seen (or LogConfig.Seq).
+func LogRecords(since uint64) ([]LogRecord, error) {
+	var r struct {
+		Records []LogRecord `json:"records"`
+	}
+	if err := Call("log", map[string]any{"since": since}, &r); err != nil {
+		return nil, err
+	}
+	return r.Records, nil
+}
+
+// Diagnostics returns the diagnostics report: version, platform, build, log
+// configuration, names of the environment variables set, the last recent log
+// records (0: 200; at most 500) and the last error. Attach it to bug reports:
+// it contains no model contents or secrets.
+func Diagnostics(recent int) (DiagnosticsReport, error) {
+	var args map[string]any
+	if recent > 0 {
+		args = map[string]any{"recent": recent}
+	}
+	var h *Handle
+	js, _, err := h.CallRaw("diagnostics", args, nil)
+	var d DiagnosticsReport
+	err = decodeReply(js, err, &d)
+	return d, err
 }
 
 // ------------------------------------------------------------------ building

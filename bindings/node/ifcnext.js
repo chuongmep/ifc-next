@@ -352,12 +352,42 @@ function create(file, ops, options = {}) {
 
 /** A stateless operation, e.g. call("version"). */
 function call(op, args, data) {
+  return callStatic(request(op, args), data);
+}
+
+function callStatic(req, data) {
   const j = {}, b = {};
   const [p, n] = input(data);
-  const st = f.call(null, request(op, args), p, n, j, b);
+  const st = f.call(null, req, p, n, j, b);
   const json = take(j);
   take(b);
   return check(st, json);
+}
+
+/**
+ * Change where the library's log records go, for the whole process; with no option it only
+ * reports. `level`: off, error, warn, info, debug or trace. `file`: a file to append to, `null`
+ * to stop writing to a file, left out (undefined) to keep it. `stderr`: print on stderr.
+ */
+function setLog({ level, file, stderr } = {}) {
+  const r = { op: "log" };
+  if (level !== undefined) r.level = level;
+  if (file !== undefined) r.file = file === null ? null : String(file);
+  if (stderr !== undefined) r.stderr = stderr;
+  return callStatic(JSON.stringify(r));
+}
+
+/** The log records after sequence number `since` (0: all kept), oldest first: pass the last `seq` seen to follow the log. */
+function logRecords(since = 0) {
+  return call("log", { since }).records;
+}
+
+/**
+ * The diagnostics report (version, platform, log configuration, last log records, last error).
+ * Attach it to bug reports: it contains no model contents or secrets.
+ */
+function diagnostics(recent) {
+  return call("diagnostics", { recent });
 }
 
 /**
@@ -396,4 +426,5 @@ module.exports = {
   ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
+  setLog, logRecords, diagnostics,
 };

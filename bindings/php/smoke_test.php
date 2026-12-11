@@ -151,3 +151,33 @@ check(isset($r['saved']), 'edit ' . json_encode($r));
 @unlink($src);
 @unlink($dst);
 echo "PASS php editor: edit round trip ok\n";
+
+// logging and the diagnostics report
+check(Ifcnext\call('version')['static_ops'] === ['version', 'create', 'edit', 'log', 'diagnostics'], 'static ops');
+$d = Ifcnext\diagnostics();
+check($d['abi'] === 1 && $d['version'] !== '' && is_array($d['recent']) && $d['host'] === 'c-abi', 'diagnostics ' . json_encode($d));
+check(count(Ifcnext\diagnostics(1)['recent']) <= 1, 'diagnostics recent');
+$before = Ifcnext\setLog();
+try {
+    $c = Ifcnext\setLog(['level' => 'debug']);
+    check($c['level'] === 'debug' && $c['capacity'] === 500 && $c['file'] === $before['file'], 'setLog ' . json_encode($c));
+    Ifcnext\call('version');
+    $recs = Ifcnext\logRecords($c['seq']);
+    $seen = false;
+    foreach ($recs as $rec) {
+        check($rec['seq'] > $c['seq'], 'logRecords seq');
+        $seen = $seen || ($rec['op'] ?? null) === 'version';
+    }
+    check($seen, 'logRecords ' . json_encode($recs));
+    check(Ifcnext\setLog(['file' => null])['file'] === null, 'setLog file null');
+} finally {
+    Ifcnext\setLog(['level' => $before['level'], 'file' => $before['file'], 'stderr' => $before['stderr']]);
+}
+check(Ifcnext\setLog()['level'] === $before['level'], 'setLog restored');
+try {
+    Ifcnext\setLog(['level' => 'loud']);
+    check(false, 'bad level accepted');
+} catch (IfcException $e) {
+    check($e->errorCode === 'bad_request', 'setLog error code ' . $e->errorCode);
+}
+echo "PASS php logging: diagnostics abi={$d['abi']}\n";

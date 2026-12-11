@@ -25,6 +25,39 @@ class Stateless(unittest.TestCase):
         self.assertIn("elements (stream)", v["model_ops"])
         self.assertRegex(v["version"], r"^\d+\.\d+\.\d+")
 
+    def test_static_ops(self):
+        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "log", "diagnostics"])
+
+    def test_diagnostics(self):
+        d = ifcnext.diagnostics()
+        self.assertEqual(d["abi"], 1)
+        self.assertTrue(d["version"])
+        self.assertIsInstance(d["recent"], list)
+        self.assertIn(d["build"], ("debug", "release"))
+        self.assertEqual(d["host"], "c-abi")
+        self.assertLessEqual(len(ifcnext.diagnostics(recent=1)["recent"]), 1)
+
+    def test_set_log(self):
+        before = ifcnext.set_log()
+        try:
+            c = ifcnext.set_log(level="debug")
+            self.assertEqual(c["level"], "debug")
+            self.assertEqual(c["file"], before["file"])  # KEEP: unchanged
+            self.assertEqual(c["capacity"], 500)
+            ifcnext.version()
+            recs = ifcnext.log_records(c["seq"])
+            self.assertTrue(any(r.get("op") == "version" for r in recs), recs)
+            self.assertTrue(all(r["seq"] > c["seq"] for r in recs))
+            self.assertIsNone(ifcnext.set_log(file=None)["file"])
+        finally:
+            ifcnext.set_log(level=before["level"], file=before["file"], stderr=before["stderr"])
+        self.assertEqual(ifcnext.set_log()["level"], before["level"])
+
+    def test_set_log_bad_level(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.set_log(level="loud")  # type: ignore[arg-type]
+        self.assertEqual(cm.exception.code, "bad_request")
+
     def test_unknown_operation(self):
         with self.assertRaises(ifcnext.Error) as cm:
             ifcnext.call("no_such_op")

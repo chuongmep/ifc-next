@@ -86,6 +86,21 @@ typealias EditResult = Ifcnext.EditResult
 /** Reply of [IfcModel.version]. */
 typealias VersionInfo = Ifcnext.VersionInfo
 
+/** One record of the library's log ([IfcModel.logRecords], [IfcModel.diagnostics]). */
+typealias LogRecord = Ifcnext.LogRecord
+
+/** Reply of [IfcModel.setLog]: where log records go. */
+typealias LogConfig = Ifcnext.LogConfig
+
+/** The log configuration in a [DiagnosticsReport]. */
+typealias LogSettings = Ifcnext.LogSettings
+
+/** The platform the library was built for. */
+typealias TargetInfo = Ifcnext.TargetInfo
+
+/** Reply of [IfcModel.diagnostics]: the report to attach to a bug report (no model contents or secrets). */
+typealias DiagnosticsReport = Ifcnext.DiagnosticsReport
+
 // ------------------------------------------------------------------ typed reply properties
 
 /** "IFC2X3", "IFC4", "IFC4X3", ... */
@@ -250,8 +265,71 @@ val VersionInfo.modelOps: List<String> get() = modelOps()
 val VersionInfo.writerOps: List<String> get() = writerOps()
 /** Operations on an editor ([IfcEditor]). */
 val VersionInfo.editorOps: List<String> get() = editorOps()
-/** Stateless operations. */
+/** Stateless operations: version, create, edit, log, diagnostics. */
 val VersionInfo.staticOps: List<String> get() = staticOps()
+
+/** Sequence number: 1 for the first record of the process, then +1. */
+val LogRecord.seq: Long get() = seq()
+/** UTC time, e.g. "2026-12-11T09:30:00.123Z" (null: no clock). */
+val LogRecord.time: String? get() = time()
+/** "error", "warn", "info", "debug" or "trace". */
+val LogRecord.level: String? get() = level()
+/** The module that logged it ("ifcnext::op", "ifcnext::model", ...). */
+val LogRecord.target: String? get() = target()
+/** The operation running when it was logged, e.g. "open", or null. */
+val LogRecord.op: String? get() = op()
+/** The message (never file contents, credentials or URL query strings). */
+val LogRecord.message: String? get() = message()
+
+/** The level: off, error, warn, info, debug or trace. */
+val LogConfig.level: String? get() = level()
+/** The file records are appended to, or null. */
+val LogConfig.file: String? get() = file()
+/** Whether records are printed on stderr. */
+val LogConfig.stderr: Boolean get() = stderr()
+/** Records kept in memory (the last 500). */
+val LogConfig.capacity: Long get() = capacity()
+/** Sequence number of the last record (0: none yet); pass it to [IfcModel.logRecords] to follow the log. */
+val LogConfig.seq: Long get() = seq()
+
+/** The level: off, error, warn, info, debug or trace. */
+val LogSettings.level: String? get() = level()
+/** The file records are appended to, or null. */
+val LogSettings.file: String? get() = file()
+/** Whether records are printed on stderr. */
+val LogSettings.stderr: Boolean get() = stderr()
+/** Whether the library's own logger is installed (false: the host application's logger was first). */
+val LogSettings.installed: Boolean get() = installed()
+
+/** "windows", "linux", "macos", ... */
+val TargetInfo.os: String? get() = os()
+/** "x86_64", "aarch64", ... */
+val TargetInfo.arch: String? get() = arch()
+/** "windows" or "unix". */
+val TargetInfo.family: String? get() = family()
+/** 64 or 32. */
+val TargetInfo.pointerWidth: Int get() = pointerWidth()
+
+/** Library version, e.g. "0.1.0". */
+val DiagnosticsReport.version: String? get() = version()
+/** C ABI version (1). */
+val DiagnosticsReport.abi: Int get() = abi()
+/** The front end the library runs in ("c-abi" for this binding). */
+val DiagnosticsReport.host: String? get() = host()
+/** The platform the library was built for. */
+val DiagnosticsReport.target: TargetInfo get() = target()
+/** "debug" or "release". */
+val DiagnosticsReport.build: String? get() = build()
+/** Worker threads. */
+val DiagnosticsReport.threads: Int get() = threads()
+/** The log configuration. */
+val DiagnosticsReport.log: LogSettings get() = log()
+/** Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables. */
+val DiagnosticsReport.env: List<String> get() = env()
+/** The last log records, oldest first. */
+val DiagnosticsReport.recent: List<LogRecord> get() = recent()
+/** The last error logged, or null. */
+val DiagnosticsReport.lastError: LogRecord? get() = lastError()
 
 // ------------------------------------------------------------------ model
 
@@ -381,6 +459,34 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
 
         /** The ABI and library versions and every operation. */
         fun version(): VersionInfo = Ifcnext.version()
+
+        /**
+         * Changes where the library's log records go, for the whole process; with no argument it
+         * only reports. An argument left null keeps its value; [stopLogFile] stops writing to a file.
+         * The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same at start-up.
+         * @param level off, error, warn, info, debug or trace.
+         * @param file a file to append the records to.
+         * @param stderr print the records on stderr.
+         * @throws IfcException bad_request for a bad level; io when the file cannot be opened (nothing changes).
+         */
+        fun setLog(level: String? = null, file: String? = null, stderr: Boolean? = null): LogConfig = Ifcnext.setLog(level, file, stderr)
+
+        /** Stops writing log records to a file (the level and stderr output are unchanged). */
+        fun stopLogFile(): LogConfig = Ifcnext.stopLogFile()
+
+        /**
+         * The log records after sequence number [since] (0: every record kept, the last 500), oldest
+         * first. To follow the log, pass the [LogRecord.seq] of the last record seen (or [LogConfig.seq]).
+         */
+        fun logRecords(since: Long = 0): List<LogRecord> = Ifcnext.logRecords(since)
+
+        /**
+         * The diagnostics report: version, platform, build, log configuration, names of the
+         * environment variables set, the last [recent] log records (null: 200, at most 500) and the
+         * last error. Attach it to bug reports: it contains no model contents or secrets.
+         */
+        fun diagnostics(recent: Int? = null): DiagnosticsReport =
+            if (recent == null) Ifcnext.diagnostics() else Ifcnext.diagnostics(recent)
     }
 }
 
