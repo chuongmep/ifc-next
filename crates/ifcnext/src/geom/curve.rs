@@ -1,7 +1,7 @@
 //! Curve discretisation: polylines, indexed poly curves (with arcs),
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
-use super::{index1, tol, v3_from, ArgsExt, Kernel};
+use super::{index1, tol, v3_from, ArgsExt, Cx, Kernel};
 use crate::math::{v3, Tf, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
@@ -148,8 +148,8 @@ impl Kernel<'_> {
     }
 
     /// Discretise a curve to a polyline (2D curves get z = 0).
-    pub(crate) fn curve(&self, id: u64) -> Result<Vec<V3>> {
-        self.curve_d(id, 0)
+    pub(crate) fn curve(&self, id: u64, cx: &mut Cx) -> Result<Vec<V3>> {
+        self.curve_d(id, 0, cx)
     }
 
     fn trim(&self, v: &Value) -> (Option<V3>, Option<f64>) {
@@ -165,10 +165,27 @@ impl Kernel<'_> {
         (p, t)
     }
 
-    fn curve_d(&self, id: u64, depth: usize) -> Result<Vec<V3>> {
+    /// Points of curve `id`, counted in `cx` (each use of a nested curve
+    /// again): a few composite curves that use the level below several
+    /// times cannot grow past [`super::POINTS_MAX`]. Nested curves are memoised.
+    fn curve_d(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<V3>> {
         if depth > 32 {
             bail!("curve nesting too deep");
         }
+        if let Some(p) = cx.curves.get(&id) {
+            let p = p.clone();
+            cx.add_points(p.len())?;
+            return Ok(p);
+        }
+        let p = self.curve_uncached(id, depth, cx)?;
+        cx.add_points(p.len())?;
+        if depth > 0 {
+            cx.curves.insert(id, p.clone());
+        }
+        Ok(p)
+    }
+
+    fn curve_uncached(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<V3>> {
         let segs = self.settings.segments;
         let (ty, a) = self.ent(id)?;
         Ok(match ty {
@@ -213,7 +230,7 @@ impl Kernel<'_> {
                     if !sty.ends_with("COMPOSITECURVESEGMENT") {
                         bail!("unsupported composite segment {sty}");
                     }
-                    let mut p = self.curve_d(sa.r(2)?, depth + 1)?;
+                    let mut p = self.curve_d(sa.r(2)?, depth + 1, cx)?;
                     if sa.at(1).as_bool() == Some(false) {
                         p.reverse();
                     }
@@ -269,7 +286,7 @@ impl Kernel<'_> {
                         vec![at(&s1), at(&s2)]
                     }
                     _ => {
-                        let pts = self.curve_d(basis, depth + 1)?;
+                        let pts = self.curve_d(basis, depth + 1, cx)?;
                         let at = |s: &Trim| -> V3 {
                             match s {
                                 Trim::Point(p) => *p,
@@ -308,7 +325,7 @@ impl Kernel<'_> {
             }
             "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None)?,
             "IFCOFFSETCURVE2D" => {
-                let base = self.curve_d(a.r(0)?, depth + 1)?;
+                let base = self.curve_d(a.r(0)?, depth + 1, cx)?;
                 let d = a.f(1)?;
                 let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
                 offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect()
@@ -349,16 +366,16 @@ impl Kernel<'_> {
     /// ellipses, where they are angles exactly as in IfcTrimmedCurve; other
     /// curve types are swept whole. A full conic comes back closed (first
     /// point repeated at the end).
-    pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>) -> Result<Vec<V3>> {
+    pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>, cx: &mut Cx) -> Result<Vec<V3>> {
         if !matches!(self.model.type_of(id), Some("IFCCIRCLE" | "IFCELLIPSE")) {
-            return self.curve(id);
+            return self.curve(id, cx);
         }
         if start.is_some() || end.is_some() {
             let s1 = Trim::Param(start.unwrap_or(0.0));
             let s2 = Trim::Param(end.unwrap_or(TAU / self.angle_unit));
             return self.trimmed_conic(id, &s1, &s2, true);
         }
-        let mut p = self.curve(id)?;
+        let mut p = self.curve(id, cx)?;
         if let Some(&f) = p.first() {
             p.push(f);
         }
@@ -387,7 +404,7 @@ impl Kernel<'_> {
     }
 
     /// Points along a brep edge from `p0` to `p1` on curve geometry `geom`.
-    pub(crate) fn edge_points(&self, geom: Option<u64>, p0: V3, p1: V3, same_sense: bool) -> Result<Vec<V3>> {
+    pub(crate) fn edge_points(&self, geom: Option<u64>, p0: V3, p1: V3, same_sense: bool, cx: &mut Cx) -> Result<Vec<V3>> {
         let Some(g) = geom else { return Ok(vec![p0, p1]) };
         let ty = self.model.type_of(g).unwrap_or("");
         match ty {
@@ -404,7 +421,7 @@ impl Kernel<'_> {
                 Ok(pts)
             }
             _ => {
-                let mut pts = self.curve(g)?;
+                let mut pts = self.curve(g, cx)?;
                 if pts.len() < 2 {
                     return Ok(vec![p0, p1]);
                 }

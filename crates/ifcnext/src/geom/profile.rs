@@ -1,7 +1,7 @@
 //! IfcProfileDef → 2D outlines (all parameterised shapes, arbitrary,
 //! derived, mirrored, composite and centre-line profiles).
 
-use super::{ArgsExt, Kernel};
+use super::{ArgsExt, Cx, Kernel};
 use crate::math::{v3, Tf};
 use crate::tess::{arc, area2, clean_ring, fillet, offset_polyline, P2};
 use crate::{bail, Result};
@@ -173,8 +173,8 @@ impl Profile {
 }
 
 impl Kernel<'_> {
-    pub(crate) fn profile(&self, id: u64) -> Result<Vec<Profile>> {
-        let mut v: Vec<Profile> = self.profile_d(id, 0)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
+    pub(crate) fn profile(&self, id: u64, cx: &mut Cx) -> Result<Vec<Profile>> {
+        let mut v: Vec<Profile> = self.profile_d(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");
@@ -182,29 +182,46 @@ impl Kernel<'_> {
         Ok(v)
     }
 
-    fn curve2d(&self, id: u64) -> Result<Vec<P2>> {
-        Ok(self.curve(id)?.into_iter().map(|p| [p.x, p.y]).collect())
+    fn curve2d(&self, id: u64, cx: &mut Cx) -> Result<Vec<P2>> {
+        Ok(self.curve(id, cx)?.into_iter().map(|p| [p.x, p.y]).collect())
     }
 
-    fn profile_d(&self, id: u64, depth: usize) -> Result<Vec<Profile>> {
+    /// Profiles of `id`, their points counted in `cx` (each use of a nested
+    /// profile again): composite profiles that use the level below several
+    /// times cannot grow past [`super::POINTS_MAX`]. Nested profiles are memoised.
+    fn profile_d(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Profile>> {
         if depth > 16 {
             bail!("profile nesting too deep");
         }
+        if let Some(v) = cx.profiles.get(&id) {
+            let v = v.clone();
+            cx.add_points(points(&v))?;
+            return Ok(v);
+        }
+        let v = self.profile_uncached(id, depth, cx)?;
+        cx.add_points(points(&v))?;
+        if depth > 0 {
+            cx.profiles.insert(id, v.clone());
+        }
+        Ok(v)
+    }
+
+    fn profile_uncached(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Profile>> {
         let (ty, a) = self.ent(id)?;
         let segs = self.settings.segments;
         let opt = |i: usize| a.fo(i).unwrap_or(0.0).max(0.0);
         let outline = |corners: Vec<(P2, f64)>| fillet(&corners, segs);
         let mut prof = match ty {
             "IFCARBITRARYCLOSEDPROFILEDEF" | "IFCARBITRARYPROFILEDEFWITHVOIDS" => {
-                let mut p = Profile::new(self.curve2d(a.r(2)?)?);
+                let mut p = Profile::new(self.curve2d(a.r(2)?, cx)?);
                 for h in a.at(3).as_refs() {
-                    p.holes.push(self.curve2d(h)?);
+                    p.holes.push(self.curve2d(h, cx)?);
                 }
                 return Ok(vec![p]);
             }
-            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.curve2d(a.r(2)?)?, holes: vec![], open: true }]),
+            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.curve2d(a.r(2)?, cx)?, holes: vec![], open: true }]),
             "IFCCENTERLINEPROFILEDEF" => {
-                let c = self.curve2d(a.r(2)?)?;
+                let c = self.curve2d(a.r(2)?, cx)?;
                 let t = a.f(3)? / 2.0;
                 let mut o = offset_polyline(&c, t);
                 o.extend(offset_polyline(&c, -t).into_iter().rev());
@@ -213,12 +230,12 @@ impl Kernel<'_> {
             "IFCCOMPOSITEPROFILEDEF" => {
                 let mut v = vec![];
                 for p in a.at(2).as_refs() {
-                    v.extend(self.profile_d(p, depth + 1)?);
+                    v.extend(self.profile_d(p, depth + 1, cx)?);
                 }
                 return Ok(v);
             }
             "IFCDERIVEDPROFILEDEF" | "IFCMIRROREDPROFILEDEF" => {
-                let mut v = self.profile_d(a.r(2)?, depth + 1)?;
+                let mut v = self.profile_d(a.r(2)?, depth + 1, cx)?;
                 let mut tf = self.transform_op(a.at(3)).unwrap_or(Tf::IDENTITY);
                 if ty == "IFCMIRROREDPROFILEDEF" {
                     tf = Tf { x: -tf.x, ..tf };
@@ -368,6 +385,11 @@ impl Kernel<'_> {
         prof.transform(&pos);
         Ok(vec![prof])
     }
+}
+
+/// Points over all rings of `v`.
+fn points(v: &[Profile]) -> usize {
+    v.iter().flat_map(Profile::rings).map(Vec::len).sum()
 }
 
 #[cfg(test)]
