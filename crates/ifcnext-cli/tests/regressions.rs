@@ -54,7 +54,7 @@ fn start(root: &Path, extra: &[&str]) -> Server {
     args.extend(global);
     args.extend(["serve", "--bind", &addr]);
     args.extend(local);
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").stderr(Stdio::null()).spawn().unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_MAX_UPLOAD_MB").stderr(Stdio::null()).spawn().unwrap();
     let t = Instant::now();
     while TcpStream::connect(&addr).is_err() {
         assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
@@ -138,7 +138,11 @@ fn truncated_upload_keeps_the_file() {
     let s2 = start(&dir, &["--allow-upload", "--max-upload-mb", "1"]);
     let head = format!("PUT /v1/files/c.ifc HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 5000000\r\nConnection: close\r\n\r\n", s2.addr);
     assert_eq!(raw(&s2.addr, &head, b"", true).0, 413);
-    drop((s, s2));
+    // without --max-upload-mb uploads are still limited (1024 MB)
+    let s3 = start(&dir, &["--allow-upload"]);
+    let head = format!("PUT /v1/files/d.ifc HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 2000000000\r\nConnection: close\r\n\r\n", s3.addr);
+    assert_eq!(raw(&s3.addr, &head, b"", true).0, 413);
+    drop((s, s2, s3));
     assert_eq!(names(&dir), ["a.ifc", "b.ifc"], "no temp files left");
     let _ = std::fs::remove_dir_all(&dir);
 }

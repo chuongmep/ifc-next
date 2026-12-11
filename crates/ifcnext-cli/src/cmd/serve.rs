@@ -10,6 +10,15 @@ use std::process::ExitCode;
 /// Bytes in a megabyte (`--max-upload-mb`).
 const MB: u64 = 1 << 20;
 
+/// Printed at start-up when `--bind` is not a loopback address (the same
+/// advice is in `serve --help`): tiny_http offers no limit on header size and
+/// no socket timeout, and both apply before the token is checked.
+fn public_bind_warning(bind: &str) -> String {
+    format!(
+        "warning: {bind} accepts connections from other machines, and the built-in HTTP server limits neither the size of request headers nor the time a client may take to send a request (both before the token is checked). Put a reverse proxy (nginx, Caddy) in front of it with header-size and request-time limits, and let only the proxy reach this address."
+    )
+}
+
 /// Workers when `-j` is not given and the number of cores is unknown.
 const DEFAULT_WORKERS: usize = 4;
 
@@ -20,6 +29,9 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     let local = http::is_loopback(host);
     if !local && token.is_none() && !no_auth {
         return Err(Fail::input(format!("refusing to serve {bind} without authentication: set --token or IFCNEXT_TOKEN (or pass --no-auth behind your own auth proxy)")));
+    }
+    if !local {
+        eprintln!("{}", public_bind_warning(&bind));
     }
     let cors = http::parse_cors(cors.as_deref());
     if cors.iter().any(|c| c == "*") && token.is_none() {
@@ -50,7 +62,9 @@ pub fn mcp(root: &Path, max_models: usize, read_only: bool, no_index: bool) -> R
 
 /// The served folder (`--root`): a local folder, or `s3://`, `az://`, `https://`.
 fn workspace(root: &Path, max_models: usize) -> Result<Workspace, Fail> {
-    Workspace::new(root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))
+    // a URL is named without its query (a SAS token, a presigned signature)
+    let shown = root.to_str().and_then(crate::remote::Location::parse).map_or_else(|| root.display().to_string(), |l| l.to_string());
+    Workspace::new(root, max_models).map_err(|e| Fail::input(format!("--root {shown}: {e}")))
 }
 
 /// Writes are on but the folder is not writable (typically a Docker bind mount

@@ -148,6 +148,36 @@ fn refuses_public_bind_without_token() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("without authentication"));
 }
 
+/// tiny_http has no header-size limit and no socket timeouts: a non-local
+/// --bind is warned about, and the help says to put a reverse proxy in front.
+#[test]
+fn public_bind_recommends_a_reverse_proxy() {
+    let missing = std::env::temp_dir().join(format!("ifcnext_no_such_root_{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "0.0.0.0:1", "--token", "t", "--root"]).arg(&missing).output().unwrap();
+    assert_eq!(out.status.code(), Some(2)); // the root does not exist: nothing is bound
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("warning: 0.0.0.0:1") && err.contains("reverse proxy"), "{err}");
+    let local = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "127.0.0.1:1", "--root"]).arg(&missing).output().unwrap();
+    assert!(!String::from_utf8_lossy(&local.stderr).contains("reverse proxy"));
+    let help = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--help"]).output().unwrap();
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(help.contains("reverse proxy") && help.contains("0 = no limit") && help.contains("[default: 1024]"), "{help}");
+}
+
+/// A root URL's query (a SAS token, a presigned signature) is not echoed in
+/// a start-up error.
+#[test]
+fn root_errors_do_not_show_the_url_query() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        .args(["serve", "--bind", "127.0.0.1:1", "--root", "https://example.invalid/m?sig=SECRETSIGNATURE"])
+        .env("AZURE_STORAGE_KEY", "not*base64")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("https://example.invalid/m?...") && !err.contains("SECRET"), "{err}");
+}
+
 #[test]
 fn uploads() {
     let dir = std::env::temp_dir().join(format!("ifcnext_upload_{}", std::process::id()));
