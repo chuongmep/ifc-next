@@ -117,7 +117,7 @@ shows at once, and no model takes more GPU memory than its budget:
 ```js
 import * as THREE from "three";
 import { IfcEngine } from "./ifcnext-worker.js";
-import { IfcTileScene } from "./ifcnext-three.js";
+import { IfcTileScene, fitClipPlanes } from "./ifcnext-three.js";
 
 const engine = await IfcEngine.create();          // threads: every core when cross-origin isolated
 IfcTileScene.warm(THREE, renderer, scene, camera); // compile the shaders now, before any model
@@ -126,12 +126,16 @@ const view = new IfcTileScene(THREE, {
   load: (i) => engine.tile(i),                    // a tile from the cache (dropped tiles, edits)
 });
 scene.add(view.group);
-renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
+renderer.setAnimationLoop(() => {
+  fitClipPlanes(camera, view.box(), renderer);   // near and far follow the camera
+  view.render(renderer, scene, camera);
+});
 await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz is unpacked
   onManifest: (m) => view.setManifest(m),         // every tile's box and size, before any geometry
   onTile: (i, chunk, meta) => view.addTile(i, chunk, meta),
 });
 const p = view.pickAt(renderer, camera, x, y);    // {id, type, tile, row} or null
+const hit = view.hitAt(renderer, camera, x, y);   // {product, point}: the surface point too
 const { entity, properties } = await engine.properties(p.id);
 engine.warm();                                    // when idle: the first click then answers at once
 ```
@@ -184,8 +188,17 @@ How it stays fast at any size:
   time, those in view first, within 4 ms slices. Tiles needed by a tile in view
   (it draws their shared geometries) are loaded first.
 - **GPU picking.** `pickAt` draws the tiles under the mouse into a 1x1 float
-  target (object and vertex index) and reads it back: no CPU raycast over
-  millions of triangles.
+  target (object, vertex index and depth) and reads it back: no CPU raycast over
+  millions of triangles. `hitAt` gives the world point of the surface there as
+  well: zoom toward it (the web viewer scales camera and orbit centre about it)
+  and the camera comes ever closer to what is under the mouse but never passes
+  through it.
+- **Clip planes that follow the camera.** `fitClipPlanes(camera, box, renderer)`,
+  called each frame, sets far just past the model's farthest corner and near as
+  far out as nothing of the model can be nearer, down to a millionth of far with
+  a logarithmic depth buffer (a ten-thousandth without). Planes fixed once from
+  the model's size cut objects open when the camera comes close and lose them
+  far out.
 - **Instancing and threads.** A representation placed by 4 or more
   `IfcMappedItem`s is sent once, then as one matrix per use. `ifcnext-mt.wasm`
   tessellates on every core; it needs `SharedArrayBuffer`, so the page must be

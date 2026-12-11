@@ -57,8 +57,10 @@ await engine.open(file, {
 });
 ```
 
-`index.html` shows the rest: framing the camera, picking on the GPU with
-`view.pickAt`, the type list and the properties panel. The API is documented in
+`index.html` shows the rest: framing the camera, near and far planes that
+follow it (`fitClipPlanes`), zooming toward the surface under the mouse
+(`view.hitAt`), picking on the GPU with `view.pickAt`, the type list and the
+properties panel. The API is documented in
 [`bindings/web/README.md`](../../bindings/web/README.md).
 
 `samples/apartment.ifc` is a one-bedroom apartment built with the ifcnext Python SDK.

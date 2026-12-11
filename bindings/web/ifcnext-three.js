@@ -973,11 +973,25 @@ export class IfcTileScene {
 
   /** The product at canvas position (`x`, `y`, CSS pixels), from a one-pixel id pass on the GPU. */
   pickAt(renderer, camera, x, y) {
+    return this.hitAt(renderer, camera, x, y)?.product ?? null;
+  }
+
+  /**
+   * What is at canvas position (`x`, `y`, CSS pixels): `{product, point}`,
+   * the product (as `pickAt` gives it) and the world point of its surface
+   * there, or null over the background. From the same one-pixel pass as
+   * `pickAt`; a viewer zooms toward `point` to never pass through what it
+   * zooms to.
+   */
+  hitAt(renderer, camera, x, y) {
     const THREE = this.THREE;
     this._pickRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
     const canvas = renderer.domElement.getBoundingClientRect();
     // only the tiles the ray under the mouse goes through
     this._ray ??= new THREE.Raycaster();
+    // through the centre of the pixel drawn below, where its depth is
+    x = Math.floor(x) + 0.5;
+    y = Math.floor(y) + 0.5;
     this._ray.setFromCamera(new THREE.Vector2((x / canvas.width) * 2 - 1, 1 - (y / canvas.height) * 2), camera);
     const list = [], hit = new THREE.Vector3();
     for (const t of this.tiles) {
@@ -987,7 +1001,7 @@ export class IfcTileScene {
     if (!list.length) return null;
     const v = camera.view?.enabled ? { ...camera.view } : null;
     const [fw, fh, ox, oy] = v ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY] : [canvas.width, canvas.height, 0, 0];
-    camera.setViewOffset(fw, fh, ox + x, oy + y, 1, 1);
+    camera.setViewOffset(fw, fh, ox + x - 0.5, oy + y - 0.5, 1, 1);
     const others = this.group.children.filter((o) => o.visible);
     for (const o of others) o.visible = false;
     const materials = list.map((d, k) => {
@@ -1013,15 +1027,18 @@ export class IfcTileScene {
     else camera.clearViewOffset();
     const d = list[Math.round(out[0]) - 1];
     if (!d) return null;
+    // the view depth drawn there, along the ray under the mouse
+    const dir = this._ray.ray.direction, ahead = camera.getWorldDirection(new THREE.Vector3());
+    const point = this._ray.ray.origin.clone().addScaledVector(dir, out[2] / Math.max(dir.dot(ahead), 1e-6));
     const id = Math.round(out[1]);
-    if (d.instanced) return this._handle(d.tile, d.rows[id]);
+    if (d.instanced) return { product: this._handle(d.tile, d.rows[id]), point };
     // the row whose vertices hold `id`
     let lo = 0, hi = d.vstarts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
       if (d.vstarts[mid] <= id) lo = mid; else hi = mid - 1;
     }
-    return this._handle(d.tile, d.rows[lo]);
+    return { product: this._handle(d.tile, d.rows[lo]), point };
   }
 
   _pickMaterial(transparent, k) {
@@ -1031,12 +1048,14 @@ export class IfcTileScene {
       uniforms: { objectId: { value: 0 } },
       vertexShader: `
         flat varying int vId;
+        varying float vDepth;
         #include <common>
         #include <logdepthbuf_pars_vertex>
         void main() {
           #include <begin_vertex>
           #include <project_vertex>
           #include <logdepthbuf_vertex>
+          vDepth = -mvPosition.z;
           #ifdef USE_INSTANCING
             vId = gl_InstanceID;
           #else
@@ -1046,10 +1065,11 @@ export class IfcTileScene {
       fragmentShader: `
         uniform float objectId;
         flat varying int vId;
+        varying float vDepth;
         #include <logdepthbuf_pars_fragment>
         void main() {
           #include <logdepthbuf_fragment>
-          gl_FragColor = vec4(objectId, float(vId), 0.0, 1.0);
+          gl_FragColor = vec4(objectId, float(vId), vDepth, 1.0);
         }`,
     });
     this._pickMats ??= [];
@@ -1277,4 +1297,36 @@ export class IfcTileScene {
 /** Attribute data stays on the GPU only. */
 function dropArray() {
   this.array = null;
+}
+
+/**
+ * Fit `camera`'s near and far planes to `box` (a scene's `box()`) for where
+ * the camera is now: call every frame, before rendering. Far ends just past
+ * the box's farthest corner; near is as far out as nothing in the box can be
+ * nearer, and only small when the camera is among the objects. Planes fixed
+ * once for the whole model cut objects open when zooming in close (the near
+ * plane passes through them) and lose them when zooming far out. `renderer`
+ * tells how small near may get: much smaller with a logarithmic depth buffer.
+ * Returns whether the planes changed (the projection was updated then).
+ */
+export function fitClipPlanes(camera, box, renderer = null) {
+  if (!box || box.isEmpty?.() || !camera.isPerspectiveCamera) return false;
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements, eye = [e[12], e[13], e[14]];
+  const lo = [box.min.x, box.min.y, box.min.z], hi = [box.max.x, box.max.y, box.max.z];
+  let far2 = 0, near2 = 0;
+  for (let k = 0; k < 3; k++) {
+    far2 += Math.max(Math.abs(eye[k] - lo[k]), Math.abs(eye[k] - hi[k])) ** 2;
+    near2 += Math.max(lo[k] - eye[k], 0, eye[k] - hi[k]) ** 2; // 0 inside the box
+  }
+  // a logarithmic depth buffer keeps its precision whatever the ratio
+  const ratio = renderer?.capabilities?.logarithmicDepthBuffer ? 1e-6 : 1e-4;
+  const far = Math.max(Math.sqrt(far2) * 1.05, 1e-3);
+  const near = Math.max(Math.sqrt(near2) * 0.9, far * ratio);
+  // a tiny relative change is not worth a new projection (and a new frame)
+  if (Math.abs(camera.near - near) <= near * 1e-3 && Math.abs(camera.far - far) <= far * 1e-3) return false;
+  camera.near = near;
+  camera.far = far;
+  camera.updateProjectionMatrix();
+  return true;
 }

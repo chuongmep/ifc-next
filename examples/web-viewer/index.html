@@ -118,7 +118,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { IfcEngine } from "../../bindings/web/ifcnext-worker.js";
-import { IfcTileScene } from "../../bindings/web/ifcnext-three.js";
+import { IfcTileScene, fitClipPlanes } from "../../bindings/web/ifcnext-three.js";
 
 // IFC colours are authored as plain RGB: show them as they are
 THREE.ColorManagement.enabled = false;
@@ -171,9 +171,6 @@ function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
   const hgap = Math.atan(Math.tan(v) * gap().width / (innerHeight - 48)); // half the visible horizontal one
   const d = r / Math.sin(Math.min(v, hgap));
   camera.position.copy(c).addScaledVector(dir.normalize(), d * 1.05);
-  camera.near = Math.max(d / 1000, 0.01);
-  camera.far = d * 100;
-  camera.updateProjectionMatrix();
   controls.target.copy(c);
   controls.update();
 }
@@ -192,6 +189,8 @@ renderer.domElement.addEventListener("pointerdown", () => view && engine.warm().
 renderer.setAnimationLoop(() => {
   controls.update();
   if (view) {
+    // near and far follow the camera: fixed ones cut close objects open and lose far ones
+    fitClipPlanes(camera, view.box(), renderer);
     view.render(renderer, scene, camera);
   } else renderer.render(scene, camera);
 });
@@ -276,6 +275,7 @@ async function open(source, name) {
         document.body.classList.add("loaded");
         if (!moved) frame();
         // plan and ask for the tiles in view now, not at the next frame
+        fitClipPlanes(camera, view.box(), renderer);
         view.render(renderer, scene, camera);
         renderTypes();
       },
@@ -358,6 +358,43 @@ function select(p) {
   if (p) view.highlight(p, HIGHLIGHT);
   renderProps(p);
 }
+
+// the wheel zooms toward the surface under the mouse: camera and orbit centre
+// scale about that point, so it stays under the mouse, the view never turns,
+// and the camera comes ever closer to it but never passes through it (orbit
+// zoom, toward the centre of the model, goes through what is in between)
+let zoomAt = null;
+renderer.domElement.parentElement.addEventListener("wheel", (e) => {
+  if (e.target !== renderer.domElement || !view) return;
+  e.preventDefault();
+  e.stopPropagation(); // not to OrbitControls (it keeps pinch zoom)
+  const r = renderer.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  // a pick a gesture (the point stays under the mouse while it zooms), and
+  // again each time the camera halved its distance to it: more detail is seen
+  if (!zoomAt || Math.hypot(x - zoomAt.x, y - zoomAt.y) > 2 || performance.now() - zoomAt.t > 400 ||
+      camera.position.distanceTo(zoomAt.point) < zoomAt.from / 2) {
+    let point = view.hitAt(renderer, camera, x, y)?.point;
+    if (!point) {
+      // over the background: where the ray enters the model's box, or else
+      // the orbit centre (a point in the void would lead away from the model)
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, 1 - (y / r.height) * 2), camera);
+      point = ray.ray.intersectBox(view.box(), new THREE.Vector3()) ?? controls.target.clone();
+    }
+    zoomAt = { x, y, point, from: camera.position.distanceTo(point) };
+  }
+  zoomAt.t = performance.now();
+  const px = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1;
+  const k = Math.exp(Math.max(-300, Math.min(300, e.deltaY * px)) * 0.002); // < 1 zooms in
+  const p = zoomAt.point, box = view.box(), ahead = camera.position.distanceTo(p) * k;
+  // not out of sight of the model, not into the near plane at its closest
+  if (k > 1 && !box.isEmpty() && box.distanceToPoint(camera.position) * k > box.getSize(new THREE.Vector3()).length() * 20) return;
+  if (k < 1 && ahead < camera.far * 1e-5) return;
+  camera.position.sub(p).multiplyScalar(k).add(p);
+  controls.target.sub(p).multiplyScalar(k).add(p);
+  moved = true;
+  controls.update();
+}, { capture: true, passive: false });
 
 // click (not drag) picks: one pixel of an id pass on the GPU
 let down = null;
