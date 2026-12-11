@@ -199,3 +199,7 @@ legal advice:
   section 4d), for example by offering your object files.
 - **Ship the notices** with your program: `COPYING`, `COPYING.LESSER` and
   `THIRD-PARTY-LICENSES.txt`.
+
+Every package (wheel, npm, NuGet, gem, jars, the PHP and C/C++ zips) contains these three files,
+and the Docker image has them in `/usr/share/licenses/ifcnext/`. `THIRD-PARTY-LICENSES.txt`
+lists the licenses of the Rust crates compiled into the binaries.

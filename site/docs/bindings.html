@@ -101,8 +101,11 @@ macOS x64/ARM64 is inside, so there is nothing to build and no <code>IFCNEXT_LIB
 <tr><td>Java / Kotlin</td><td>jars <code>io.github.chuongmep:ifcnext</code>, <code>ifcnext-kotlin</code></td><td><span class="badge wip">CI only</span></td></tr>
 <tr><td>Ruby</td><td>gem <code>ifcnext</code></td><td><span class="badge wip">CI only</span></td></tr>
 <tr><td>PHP</td><td>Composer package as a zip (artifact repository)</td><td><span class="badge wip">CI only</span></td></tr>
-<tr><td>Go, Swift</td><td>none yet: from source, library from the C archive</td><td>—</td></tr>
+<tr><td>Go</td><td>module <code>github.com/chuongmep/ifc-next/bindings/go</code>, tagged with each release; library from the C archive</td><td>—</td></tr>
+<tr><td>Swift</td><td>none yet: from source, library from the C archive</td><td>—</td></tr>
 </table></div>
+<p>Every package contains <code>COPYING</code>, <code>COPYING.LESSER</code> and <code>THIRD-PARTY-LICENSES.txt</code>
+(see <a href="introduction.html#licence">Licence</a>).</p>
 <p><code>packaging/build.py</code> builds every package from the CI-built libraries and
 <code>packaging/test_packages.py</code> installs each one in an empty project, with nothing from the repository on the
 path, runs the documented example and compares its output. CI (<code>.github/workflows/ci.yml</code>) does this on

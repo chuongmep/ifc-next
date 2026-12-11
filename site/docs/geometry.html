@@ -30,7 +30,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB, Z-up for OBJ/STL</td><td>Up axis of the output</td></tr>
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
-<tr><td><code>-v</code>, <code>--verbose</code></td><td>off</td><td>Print per-product warnings</td></tr>
+<tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc columns.obj --include IfcColumn
@@ -57,6 +57,9 @@ into <code>model.part1.glb</code>, <code>model.part2.glb</code>, and so on, each
 <code>-v</code>), and the rest of the model is written. With <code>-f json</code>, the summary is a JSON object on stdout
 with <code>products</code>, <code>triangles</code>, <code>failed</code>, <code>warnings</code>, <code>errors</code>,
 <code>files</code> and <code>seconds</code>.</p>
+<p>Shared boolean operands, curves and profiles are built once per representation item, however often they are used. A
+product is limited to about 16.8 million triangles, and one representation item to about 4.2 million curve and profile
+points (see <a href="large-models.html#limits">limits</a>), so a small file cannot make a conversion run out of memory.</p>
 
 <h2>Geometry coverage</h2>
 <div class="table-wrap"><table>

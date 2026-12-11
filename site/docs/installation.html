@@ -82,6 +82,11 @@ ifcnext 0.1.0</code></pre>
 <p>Run the full test suite to confirm that everything works on your platform. It contains unit, integration, CLI and C ABI tests:</p>
 <pre data-lang="sh"><code>$ cargo test --workspace --release</code></pre>
 
+<h2>Redistributing a build</h2>
+<p>A binary or library you build includes ifcnext and the Rust crates it depends on. Ship it with
+<code>COPYING</code>, <code>COPYING.LESSER</code> and <code>THIRD-PARTY-LICENSES.txt</code> from the root of the
+repository, as every official package does (see <a href="introduction.html#licence">Licence</a>).</p>
+
 <h2>Shell completion and help</h2>
 <p>Each command documents itself with <code>ifcnext &lt;command&gt; --help</code>. For tools and agents,
 <code>ifcnext describe</code> prints the complete interface as JSON. See <a href="agents.html">AI agents</a>.</p>

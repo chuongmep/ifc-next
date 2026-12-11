@@ -21,6 +21,8 @@ Report it privately through GitHub's private vulnerability reporting: open the
 - the ifcnext version (`ifcnext --version`) and how you run it (CLI, SDK and language, `serve`,
   `mcp`, Docker, WebAssembly),
 - the steps or a minimal file that reproduces the problem,
+- if it helps, the output of `ifcnext doctor --json` (or the `diagnostics` operation); it holds
+  no model contents or secrets,
 - what an attacker gains (crash, memory corruption, file access, code execution, ...).
 
 We aim to acknowledge a report within a week. We will agree on a fix and a disclosure date with
