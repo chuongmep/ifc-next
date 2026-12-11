@@ -72,6 +72,8 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> enables <code>PUT /v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> enables <code>create</code> and <code>edit</code> (HTTP and MCP)</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
+<tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Largest model held in memory in MB (a <code>.ifc.gz</code> once unpacked, a model from a bucket); <code>0</code>: no limit</td></tr>
+<tr><td><code>IFCNEXT_LOG</code></td><td><code>info</code></td><td>Log level printed to <code>docker logs</code>: one line per request at <code>info</code>; <a href="logging.html">Logging &amp; bug reports</a></td></tr>
 <tr><td><code>IFCNEXT_CORS</code></td><td>none</td><td>Browser origins allowed to call the API, comma separated</td></tr>
 <tr><td><code>IFCNEXT_USER</code></td><td><code>10001:10001</code></td><td>The <code>uid:gid</code> the server runs as. With writes on, it must own the models folder (see below)</td></tr>
 </table></div>
