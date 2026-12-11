@@ -25,6 +25,7 @@
       ["cli", "CLI reference"],
       ["c-abi", "C ABI & operations"],
       ["errors", "Errors & exit codes"],
+      ["logging", "Logging & bug reports", "new"],
     ]],
     ["Integrations", [
       ["bindings", "Language bindings", "beta"],

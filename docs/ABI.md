@@ -48,7 +48,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
   `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
   (`1`) always means the result is complete.
 - Threads: read operations on one handle may run concurrently; one stream per thread.
-- Stateless discovery: `{"op":"version"}` lists the ABI version and all operations,
+- Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
+  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","log","diagnostics"]`),
   so bindings and agents can feature-detect.
 
 ## Operations (v1)
@@ -56,6 +57,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Object | Operation | Kind | Notes |
 |---|---|---|---|
 | — | `version` | call | ABI version, crate version, operation lists |
+| — | `log` | call | log settings and the in-memory log: see [Logging and diagnostics](#logging-and-diagnostics) |
+| — | `diagnostics` | call | a report for bug reports: see [Logging and diagnostics](#logging-and-diagnostics) |
 | model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
 | model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
 | model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
@@ -104,6 +107,34 @@ that takes the file's bytes in order:
 
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.
+
+### Logging and diagnostics
+
+Two static operations (`ifcnext_call` with a NULL handle; the header names them
+`IFCNEXT_OP_LOG` and `IFCNEXT_OP_DIAGNOSTICS`). They were added without changing
+the ABI version (still 1). Neither is offered over HTTP `/v1` or MCP.
+
+| Operation | Request | Result |
+|---|---|---|
+| `log` | `{"level"?: "off\|error\|warn\|info\|debug\|trace", "file"?: path or null, "stderr"?: bool, "since"?: seq}` | `{"level","file","stderr","capacity","seq","records"?}` |
+| `diagnostics` | `{"recent"?: n}` (default 200, at most 500) | `{"version","abi","host","target":{"os","arch","family","pointer_width"},"build","threads","log":{"level","file","stderr","installed"},"env":[names],"recent":[records],"last_error": record or null}` |
+
+- `log`: fields left out keep their value; `"file": null` stops writing to the
+  file; `since` returns the records after that sequence number (to follow the log).
+  A bad value fails with `bad_request`; a file that cannot be opened fails with
+  `io` and changes nothing. In WebAssembly the log is in memory only: `file` or
+  `"stderr": true` is `bad_request`.
+- The in-memory log keeps the last 500 records (`capacity`), at `warn` and above
+  unless the level asks for more. Record:
+  `{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}`
+  (`op` only when an operation logged it).
+- `diagnostics`: `host` is `c-abi`, `wasm`, `cli` or `library`; `env` lists the
+  names of the `IFCNEXT_*`, `AWS_*` and `AZURE_*` variables that are set, never
+  their values.
+- `IFCNEXT_LOG` (`off` ... `trace`, to stderr) and `IFCNEXT_LOG_FILE` (append to a
+  file, at `info` unless `IFCNEXT_LOG` says otherwise) set the log at start-up.
+  Nothing is printed by default. What is logged and never logged:
+  `site/docs/logging.html`.
 
 ## Ownership of the source tree
 

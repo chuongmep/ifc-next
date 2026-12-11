@@ -50,6 +50,14 @@ The first public release. Nothing has been published to the package registries y
 - Every package ships `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` (the licenses
   of the Rust crates in the binaries, made by `packaging/third_party.py` and checked by CI); the
   Docker image has them in `/usr/share/licenses/ifcnext/`.
+- **Logging and diagnostics.** Nothing is printed by default. `IFCNEXT_LOG` and
+  `IFCNEXT_LOG_FILE` turn the log on in every program; the CLI has `-v` / `-vv` / `-vvv`,
+  `--log-level` and `--log-file`, and `serve -v` logs one line per request. A 500-record log is
+  kept in memory. New static operations `log` (change the log, follow it) and `diagnostics` (a
+  report for bug reports; within ABI version 1; not over HTTP or MCP), `ifcnext doctor [FILE]
+  [--geometry] [--json]`, and in the browser `load(src, { log, onLog })`, `setLog`, `followLog`,
+  `diagnostics` and `version`. The log never contains model contents, environment values,
+  tokens or URL queries.
 - The Go module carries its C header and the license texts, and each release tags it as
   `bindings/go/vX.Y.Z`, so `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` works.
 

@@ -108,7 +108,8 @@ first open would be about a third of this. The main thread was never blocked for
 browser; there are no simplified levels of detail yet.</p>
 <p>To bound the memory a dropped file or a URL can take, open it with <code>maxBytes</code> (for gzip, the unpacked
 size); a larger model fails with <code>too_large</code> (see <a href="cloud-storage.html#in-the-browser">In the browser</a>).
-Setup and API: <code>bindings/web/README.md</code>.</p>
+Setup and API: <code>bindings/web/README.md</code>. To see what the module did, or to attach a report to a bug, use
+<code>followLog()</code> and <code>diagnostics()</code> (see <a href="logging.html#in-the-browser">Logging</a>).</p>
 
 <h2>Best practices</h2>
 <ul>

@@ -188,7 +188,8 @@ const model = await ifc.openStream(res.body, Number(res.headers.get("content-len
 file: a larger model fails with <code>IfcError</code> <code>too_large</code> as soon as that many bytes are in, so a
 small file that unpacks to gigabytes costs no more memory than that. An allocation WebAssembly memory cannot satisfy
 throws <code>too_large</code> too. After a WebAssembly trap the instance is broken: every later call throws
-<code>IfcError</code> <code>panic</code>, and <code>load()</code> gives a new one.</p>
+<code>IfcError</code> <code>panic</code>, and <code>load()</code> gives a new one. <code>lib.diagnostics()</code> shows the
+recent warnings and errors (see <a href="logging.html#in-the-browser">Logging</a>).</p>
 <p>For a URL on another origin the bucket needs a CORS rule that allows <code>GET</code> and <code>HEAD</code>
 from the page's origin, best with <code>ETag</code> exposed: the viewer sends one <code>HEAD</code> request (does
 its cache already hold this version?) and, for gzip, one small <code>Range</code> request for the unpacked size.</p>

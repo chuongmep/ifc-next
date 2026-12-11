@@ -86,12 +86,18 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
   <li><b>Threads</b>: read operations on one handle may run concurrently from several threads. Use each stream from one thread at a time.</li>
   <li><b>Feature detection</b>: <code>{"op":"version"}</code> (with a <code>NULL</code> handle) returns the ABI version, the
   crate version and the list of operations.</li>
+  <li><b>Logging</b>: nothing is printed by default. <code>IFCNEXT_LOG</code> and <code>IFCNEXT_LOG_FILE</code>, or the
+  static <code>log</code> operation (<code>IFCNEXT_OP_LOG</code>), turn it on; <code>diagnostics</code>
+  (<code>IFCNEXT_OP_DIAGNOSTICS</code>) returns a report for bug reports. Both were added within ABI version 1. See
+  <a href="logging.html">Logging &amp; bug reports</a>.</li>
 </ul>
 
 <h2>Operations (ABI v1)</h2>
 <div class="table-wrap"><table>
 <tr><th>Object</th><th>Operation</th><th>Kind</th><th>Request → result</th></tr>
-<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists</td></tr>
+<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists (<code>static_ops</code>: those called with a <code>NULL</code> handle)</td></tr>
+<tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>: change the log, read the in-memory log. See <a href="logging.html">Logging &amp; bug reports</a></td></tr>
+<tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → version, platform, threads, log settings, names of set variables, recent records, last error. For bug reports; see <a href="logging.html#reporting-a-bug">Reporting a bug</a></td></tr>
 <tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
 <tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>: a model fed piece by piece with <code>append</code>, then <code>finish</code>. See <a href="cloud-storage.html#c-abi">Read from S3, Azure, HTTP</a></td></tr>
 <tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema, entity count, bytes, per-type counts</td></tr>

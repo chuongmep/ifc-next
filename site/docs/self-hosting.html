@@ -196,7 +196,7 @@ out as needed, so a model larger than RAM still works, only more slowly.</li>
 <div class="table-wrap"><table>
 <tr><th>Need</th><th>How</th></tr>
 <tr><td>Health check</td><td><code>GET /health</code>: 200 with the version, never needs a token</td></tr>
-<tr><td>Logs</td><td>One start-up line on stderr. Requests are not logged; use the proxy's access log.</td></tr>
+<tr><td>Logs</td><td>One start-up line on stderr. With <code>-v</code> (or <code>IFCNEXT_LOG=info</code>) one line per request, without query, headers or token; or use the proxy's access log. See <a href="logging.html#server-request-logs">Logging</a>.</td></tr>
 <tr><td>Upgrade</td><td>Replace the binary or rebuild the image, then restart. There is no state besides your files and their <code>.ifcx</code> indexes.</td></tr>
 <tr><td>Concurrency</td><td><code>-j N</code> requests work on models at once (default: all cores). A slow client never blocks the others; over 512 requests in progress get <code>503 busy</code>.</td></tr>
 <tr><td>Several folders</td><td>Run one server per folder on different ports, or serve their common parent.</td></tr>

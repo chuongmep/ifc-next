@@ -25,6 +25,16 @@ body:
       render: shell
     validations:
       required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        The output of `ifcnext doctor --json` (add the model, `ifcnext doctor --json model.ifc`, if the
+        problem is with a file); in the browser `JSON.stringify(lib.diagnostics())`; from an SDK, the
+        result of the `diagnostics` operation. It contains no model contents or secrets: no property
+        values, no environment values, no tokens, no URL queries.
+      render: json
   - type: input
     id: version
     attributes:

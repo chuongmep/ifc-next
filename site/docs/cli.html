@@ -14,7 +14,7 @@
 information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;command&gt; --help</code>, or
 <code>ifcnext describe</code> for JSON.</p>
 
-<pre data-lang="sh"><code>ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] &lt;COMMAND&gt; [ARGS]</code></pre>
+<pre data-lang="sh"><code>ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] &lt;COMMAND&gt; [ARGS]</code></pre>
 
 <h2>Global options</h2>
 <p>Global options can appear before or after the command name.</p>
@@ -23,6 +23,9 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 <tr><td><code>-f, --format &lt;FORMAT&gt;</code></td><td><code>text</code></td><td><code>text</code>, <code>json</code>, <code>ndjson</code> or <code>csv</code>. In machine formats, errors are also reported as JSON on stderr.</td></tr>
 <tr><td><code>-j, --threads &lt;N&gt;</code></td><td>all cores</td><td>Number of worker threads</td></tr>
 <tr><td><code>--no-index</code></td><td>off</td><td>Ignore a saved index (<code>&lt;file&gt;.ifcx</code>) and scan the file</td></tr>
+<tr><td><code>-v</code>, <code>-vv</code>, <code>-vvv</code></td><td>nothing logged</td><td>Log records at info, debug or trace to stderr. See <a href="#logging">Logging</a></td></tr>
+<tr><td><code>--log-level &lt;LEVEL&gt;</code></td><td><code>IFCNEXT_LOG</code></td><td><code>off</code>, <code>error</code>, <code>warn</code>, <code>info</code>, <code>debug</code> or <code>trace</code></td></tr>
+<tr><td><code>--log-file &lt;PATH&gt;</code></td><td><code>IFCNEXT_LOG_FILE</code></td><td>Append log records to this file (at <code>info</code> unless a level is given) instead of stderr</td></tr>
 <tr><td><code>-h, --help</code></td><td></td><td>Help for the tool or a command</td></tr>
 <tr><td><code>-V, --version</code></td><td></td><td>Print the version</td></tr>
 </table></div>
@@ -47,6 +50,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <tr><td><a href="#edit"><code>edit</code></a></td><td>Edit an existing IFC file: attributes, properties, quantities, deletes, new elements</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server on stdin/stdout for AI agents</td></tr>
+<tr><td><a href="#doctor"><code>doctor</code></a></td><td>A report to attach to a bug: version, platform, settings, recent errors; optionally a model</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
 </table></div>
 
@@ -206,7 +210,8 @@ the file is never loaded into memory. Nothing is written if an operation fails. 
 <p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
 MCP endpoint (<code>POST /mcp</code>). <code>--root</code> may also be a bucket or container prefix
 (<code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>) or a web folder, served read-only. A
-non-local <code>--bind</code> needs a token, and prints a warning: put a reverse proxy in front of it. All options are on the
+non-local <code>--bind</code> needs a token, and prints a warning: put a reverse proxy in front of it. With
+<code>-v</code> it logs one line per request (<a href="logging.html#server-request-logs">request logs</a>). All options are on the
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
 
 <h2 id="mcp">mcp</h2>
@@ -214,6 +219,23 @@ non-local <code>--bind</code> needs a token, and prints a warning: put a reverse
 <p>A Model Context Protocol server over stdio, for Claude Desktop, Claude Code, VS Code and other MCP clients. See
 <a href="mcp.html">MCP server</a>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) works as for
 <a href="http-api.html#server-options">serve</a>.</p>
+
+<h2 id="doctor">doctor</h2>
+<pre data-lang="sh"><code>ifcnext doctor [FILE] [--geometry] [--json]</code></pre>
+<p>A report for bug reports: version, platform, threads, log settings, the names of the <code>IFCNEXT_*</code>,
+<code>AWS_*</code> and <code>AZURE_*</code> variables that are set (never their values), recent warnings and errors, and
+the last error. With <code>FILE</code> it opens the model and shows what was logged; <code>--geometry</code> also meshes
+every product and lists up to 20 failures. The exit code is 1 when the file or any product fails. Attach
+<code>ifcnext doctor --json model.ifc</code> to an issue: it contains no model contents and no secrets. See
+<a href="logging.html#reporting-a-bug">Reporting a bug</a>.</p>
+
+<h2 id="logging">Logging</h2>
+<p>Nothing is logged by default, and standard output never changes. <code>-v</code>, <code>-vv</code> and <code>-vvv</code>
+print log records at info, debug or trace to stderr. <code>--log-file PATH</code> appends them to a file instead (a file
+that cannot be opened exits with 2). These are global options: <code>convert -v</code> is the same <code>-v</code>, and
+<code>serve -v</code> logs one line per request. What is logged: <a href="logging.html">Logging &amp; bug reports</a>.</p>
+<pre data-lang="sh"><code>ifcnext -vv info model.ifc                       # how the model was opened: saved index or scan, and why
+ifcnext --log-file convert.log convert model.ifc model.glb</code></pre>
 
 <h2 id="describe">describe</h2>
 <pre data-lang="sh"><code>ifcnext describe</code></pre>

@@ -30,7 +30,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB, Z-up for OBJ/STL</td><td>Up axis of the output</td></tr>
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
-<tr><td><code>-v</code>, <code>--verbose</code></td><td>off</td><td>Print per-product warnings</td></tr>
+<tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc columns.obj --include IfcColumn

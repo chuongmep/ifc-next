@@ -1,7 +1,7 @@
 # ifcnext CLI — for people, scripts and AI agents
 
 ```
-ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] <command> ...
+ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] [-v...] [--log-level LEVEL] [--log-file PATH] <command> ...
 ```
 
 Run `ifcnext describe` to get this whole interface as JSON: commands, arguments,
@@ -39,7 +39,20 @@ session tokens or presigned signatures.
 | `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
+| `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
 | `describe` | machine-readable description of everything above |
+
+## Logging
+
+Nothing is logged by default, and standard output never changes. `-v`, `-vv`,
+`-vvv` print log records at info, debug or trace to stderr; `--log-level LEVEL`
+(`IFCNEXT_LOG`: `off`, `error`, `warn`, `info`, `debug`, `trace`) sets the level;
+`--log-file PATH` (`IFCNEXT_LOG_FILE`) appends the records to a file instead, at
+`info` unless a level is given (a file that cannot be opened: exit 2). These are
+global options, so `convert -v` is the same `-v`. `serve -v` logs one line per
+request (`GET /v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
+The log never contains model contents, environment values, tokens or URL queries;
+see `site/docs/logging.html`.
 
 ## Element records
 

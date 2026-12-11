@@ -7,7 +7,7 @@ WebGL typed arrays it can draw directly.
 
 | File | What it is |
 |---|---|
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
 | `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
@@ -88,6 +88,25 @@ An allocation the module cannot satisfy (WebAssembly memory is full) also throws
 `too_large`. A WebAssembly trap (a panic, a stack overflow) leaves the module half
 changed, so the instance is then broken: that call and every later one throw
 `IfcError` `panic` ("load it again"). Call `load()` for a new instance.
+
+### Logging and diagnostics
+
+```js
+import { load, logToConsole } from "./ifcnext.js";
+
+const ifc = await load(undefined, { log: "debug", onLog: (r) => console.debug(r.message) });
+ifc.setLog({ level: "info" });          // change the level
+ifc.followLog("warn", logToConsole);    // new records to a callback (default: the console); followLog(null) stops
+ifc.version();
+JSON.stringify(ifc.diagnostics({ recent: 50 })); // attach this to a bug report
+```
+
+The module keeps its last 500 log records in memory (warnings and errors, more
+when the level asks). `load(src, { log, onLog })` forwards new records to `onLog`
+(the console by default). `diagnostics()` returns the version, platform, log
+settings, recent records and the last error, with no model contents and no
+secrets. The log stays in memory: there is no file or stderr here. `IfcEngine`
+(`ifcnext-worker.js`) has no diagnostics yet. Details: `site/docs/logging.html`.
 
 ## Large models: tiles, budgets, cache
 
