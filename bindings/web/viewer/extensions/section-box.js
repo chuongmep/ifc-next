@@ -10,24 +10,26 @@ const svg = (tag, attrs = {}, ...kids) => {
   return n;
 };
 import { PanelExtension } from "./extension.js";
+import { boxFromScene, boxToScene, fromScene as fromSceneDir, toScene } from "../core/axes.js";
 
 const AXES = ["x", "y", "z"];
 
 /**
  * A section box (crop box): only what is inside an axis-aligned box is drawn.
- * Each side is moved with a slider, as a share of the model's extent; "Around
+ * Axes are the model's (Z up). The box is on while the tool is open. Each
+ * side is moved with a slider, as a share of the model's extent; "Around
  * the selection" fits the box to the selected elements (to the parts of the
  * model that hold them). It works with the section plane: both cut the view.
  *
  * In the view: a cone on each of the six sides, coloured by its axis (X red,
- * up blue, the other green): drag one to push or pull that side (along its
+ * Y green, Z blue): drag one to push or pull that side (along its
  * axis, whatever the camera), or focus it and use the arrow keys (Shift:
  * faster). At the centre a gizmo moves the whole box: an arrow along its
  * axis, a square in its plane.
  *
  * Options: `open`, `outline` (draw the box edges, default true), `grips`
  * (the grips in the view, default true), `panel`.
- * Methods: `set({enabled, min: [x, y, z], max: [x, y, z], outline})` (0..1),
+ * Methods: `set({enabled, min: [x, y, z], max: [x, y, z], outline})` (0..1, model axes),
  * `setBox(box3)` (world coordinates), `box()` (the world box), `reset()`, `state`.
  */
 export class SectionBoxExtension extends PanelExtension {
@@ -35,7 +37,7 @@ export class SectionBoxExtension extends PanelExtension {
     const v = this.viewer, THREE = v.THREE;
     this.state = { enabled: false, min: [0, 0, 0], max: [1, 1, 1], outline: this.options.outline !== false };
     this.planes = AXES.flatMap(() => [new THREE.Plane(), new THREE.Plane()]);
-    this._panelButton("tools", { id: "sectionBox", icon: "cropBox", tooltip: () => this.t("toolbar.box"), title: () => this.t("box.title"), height: 330, shortcut: "b" });
+    this._panelButton("tools", { id: "sectionBox", icon: "cropBox", tooltip: () => this.t("toolbar.box"), title: () => this.t("box.title"), height: 432, shortcut: "b" });
     // the edges, drawn just inside the box so its own planes do not cut them
     this.edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }));
@@ -46,7 +48,8 @@ export class SectionBoxExtension extends PanelExtension {
     this.gripLayer = el("div.ifc-box-grips", { hidden: true });
     this.grips = AXES.flatMap((a, i) => ["min", "max"].map((side) => this._grip(i, side)));
     this.gizmo = this._gizmo();
-    this.gripLayer.append(this.gizmo, ...this.grips);
+    // the gizmo over the cones: where a small box brings them together, its arrows stay usable
+    this.gripLayer.append(...this.grips, this.gizmo);
     v.root.append(this.gripLayer);
     this.onCleanup(() => this.gripLayer.remove());
     this.listen("camera", () => this._placeGrips());
@@ -65,6 +68,7 @@ export class SectionBoxExtension extends PanelExtension {
     this.listen("model-unloaded", () => this.reset());
     this.listen("selection", () => this.panel.visible && this.render());
     this.panel.on("show", () => this.set({ enabled: true }));
+    this.panel.on("hide", () => this.state.enabled && this.set({ enabled: false }));
     this.addCommand("view.sectionBox", () => this.panel.toggle(), "b");
     this.addCommand("selection.sectionBox", () => this.fitSelection(), "shift+b");
     this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", shortcut: this.viewer.shortcutLabel("selection.sectionBox"), onClick: () => this.fitSelection() }]);
@@ -88,22 +92,34 @@ export class SectionBoxExtension extends PanelExtension {
     this.viewer.emit("section-box", { ...s, box: this.box() });
   }
 
-  /** The box in world coordinates (null without a model). */
-  box() {
-    const THREE = this.viewer.THREE, m = this.viewer.model?.box();
-    if (!m || m.isEmpty()) return null;
+  // the model's box in its own axes (null without a model)
+  _model() {
+    const m = this.viewer.model?.box();
+    return m && !m.isEmpty() ? boxFromScene(this.viewer.THREE, m) : null;
+  }
+
+  // the section box in the model's axes
+  _frame() {
+    const THREE = this.viewer.THREE, m = this._model();
+    if (!m) return null;
     const size = m.getSize(new THREE.Vector3()), s = this.state;
     const at = (f) => new THREE.Vector3(...AXES.map((a, i) => m.min.getComponent(i) + size.getComponent(i) * f[i]));
     return new THREE.Box3(at(s.min), at(s.max));
   }
 
-  /** Fit the box to a world box (it is clamped to the model). */
+  /** The box in world (scene) coordinates (null without a model). */
+  box() {
+    const f = this._frame();
+    return f && boxToScene(this.viewer.THREE, f);
+  }
+
+  /** Fit the box to a world (scene) box (it is clamped to the model). */
   setBox(box) {
-    const m = this.viewer.model?.box();
-    if (!m || m.isEmpty() || !box || box.isEmpty()) return;
-    const THREE = this.viewer.THREE, size = m.getSize(new THREE.Vector3());
+    const m = this._model();
+    if (!m || !box || box.isEmpty()) return;
+    const THREE = this.viewer.THREE, size = m.getSize(new THREE.Vector3()), b = boxFromScene(THREE, box);
     const f = (p, i) => (size.getComponent(i) > 0 ? (p.getComponent(i) - m.min.getComponent(i)) / size.getComponent(i) : 0);
-    this.set({ enabled: true, min: [0, 1, 2].map((i) => f(box.min, i)), max: [0, 1, 2].map((i) => f(box.max, i)) });
+    this.set({ enabled: true, min: [0, 1, 2].map((i) => f(b.min, i)), max: [0, 1, 2].map((i) => f(b.max, i)) });
   }
 
   /** Fit the box around the selection (each element's own box), a little larger: Revit's "Selection Box". */
@@ -120,13 +136,14 @@ export class SectionBoxExtension extends PanelExtension {
   }
 
   apply() {
-    const v = this.viewer, s = this.state, box = this.box();
+    const v = this.viewer, s = this.state, frame = this._frame(), box = frame && boxToScene(v.THREE, frame);
     const on = s.enabled && !!box;
     if (on) {
+      // in the model's axes, turned into the scene's (a turn keeps the planes' constants)
       AXES.forEach((a, i) => {
-        const n = new v.THREE.Vector3().setComponent(i, 1);
-        this.planes[2 * i].set(n, -box.min.getComponent(i)); // keeps >= min
-        this.planes[2 * i + 1].set(n.clone().negate(), box.max.getComponent(i)); // keeps <= max
+        const n = toScene(new v.THREE.Vector3().setComponent(i, 1));
+        this.planes[2 * i].set(n, -frame.min.getComponent(i)); // keeps >= min
+        this.planes[2 * i + 1].set(n.clone().negate(), frame.max.getComponent(i)); // keeps <= max
       });
       // a side at the model's edge cuts nothing: left out
       const full = (i, k) => (k ? s.max[i] >= 1 : s.min[i] <= 0);
@@ -147,7 +164,7 @@ export class SectionBoxExtension extends PanelExtension {
   // HTML and SVG over the view (the box's own planes would cut anything drawn
   // in 3D at its sides): a cone on each side, coloured by its axis, stretches
   // that side; the gizmo at the centre moves the whole box along an axis
-  // (arrows) or in a plane (squares). X is red, up blue, the other green.
+  // (arrows) or in a plane (squares). X is red, Y green, Z (up) blue; all in the model's axes.
 
   _grip(i, side) {
     const b = el(`button.ifc-box-grip.axis-${AXES[i]}`, { type: "button", "data-key": `grip-${AXES[i]}-${side}`, "data-axis": i, "data-side": side },
@@ -207,7 +224,9 @@ export class SectionBoxExtension extends PanelExtension {
       try {
         node.setPointerCapture(e.pointerId);
       } catch { /* not an active pointer */ }
-      if (node.focus) node.focus({ preventScroll: true });
+      // a cone takes the focus (for its arrow keys); the gizmo leaves it with the view
+      if (node instanceof HTMLElement) node.focus({ preventScroll: true });
+      else this.viewer.root.focus({ preventScroll: true });
       this._from = { min: [...this.state.min], max: [...this.state.max] };
       const x0 = e.clientX, y0 = e.clientY;
       node.classList.add("dragging");
@@ -258,14 +277,15 @@ export class SectionBoxExtension extends PanelExtension {
     };
   }
 
+  // a point in the model's axes, on the canvas
   _project(p) {
-    const v = this.viewer, q = p.clone().project(v.camera), r = v.canvas.getBoundingClientRect();
+    const v = this.viewer, q = toScene(p.clone()).project(v.camera), r = v.canvas.getBoundingClientRect();
     return { x: ((q.x + 1) / 2) * r.width, y: ((1 - q.y) / 2) * r.height, behind: q.z > 1 || q.z < -1 };
   }
 
   // which way axis i goes on screen at the box's centre, for a step of `share` of the model
   _screenAxis(i) {
-    const v = this.viewer, box = this.box(), m = v.model?.box();
+    const v = this.viewer, box = this._frame(), m = this._model();
     if (!box || !m) return null;
     const share = 0.05, len = m.getSize(new v.THREE.Vector3()).getComponent(i) * share;
     const c = box.getCenter(new v.THREE.Vector3()), a = this._project(c), b = this._project(c.clone().setComponent(i, c.getComponent(i) + len));
@@ -275,7 +295,8 @@ export class SectionBoxExtension extends PanelExtension {
   }
 
   _placeGrips() {
-    const v = this.viewer, s = this.state, box = s.enabled && this.options.grips !== false ? this.box() : null;
+    const v = this.viewer, s = this.state, box = s.enabled && this.options.grips !== false ? this._frame() : null;
+    if (!box && this.gripLayer.contains(document.activeElement)) this.viewer.root.focus({ preventScroll: true });
     this.gripLayer.hidden = !box;
     if (!box) return;
     const THREE = v.THREE, cr = v.canvas.getBoundingClientRect(), rr = v.root.getBoundingClientRect();
@@ -287,6 +308,8 @@ export class SectionBoxExtension extends PanelExtension {
       const p = screen(at), out = screen(at.clone().setComponent(i, at.getComponent(i) + (side === "min" ? -1 : 1) * box.getSize(new THREE.Vector3()).getComponent(i) * 0.1 + (side === "min" ? -1e-6 : 1e-6)));
       const dx = out.x - p.x, dy = out.y - p.y, seen = dx * dx + dy * dy > 30;
       const show = !p.behind && seen && p.x > -20 && p.y > -20 && p.x < cr.width + 20 && p.y < cr.height + 20;
+      // a focused cone that goes away gives the focus back to the view (its shortcuts keep working)
+      if (!show && document.activeElement === g) this.viewer.root.focus({ preventScroll: true });
       g.hidden = !show;
       if (!show) continue;
       g.style.transform = `translate(${ox + p.x}px, ${oy + p.y}px) rotate(${Math.atan2(dy, dx)}rad)`;
@@ -295,8 +318,9 @@ export class SectionBoxExtension extends PanelExtension {
     const p0 = screen(c);
     this.gizmo.style.display = p0.behind ? "none" : "";
     if (p0.behind) return;
-    const right = new THREE.Vector3().setFromMatrixColumn(v.camera.matrixWorld, 0);
-    const k = Math.hypot(screen(c.clone().add(right)).x - p0.x, screen(c.clone().add(right)).y - p0.y) || 1;
+    // pixels per metre at the centre, across the screen
+    const right = fromSceneDir(new THREE.Vector3().setFromMatrixColumn(v.camera.matrixWorld, 0));
+    const pr = screen(c.clone().add(right)), k = Math.hypot(pr.x - p0.x, pr.y - p0.y) || 1;
     const L = 72 / k, P = (a) => `${ox + a.x},${oy + a.y}`;
     const tip = (i, f) => screen(c.clone().setComponent(i, c.getComponent(i) + L * f));
     for (const part of this.gizmoParts) {

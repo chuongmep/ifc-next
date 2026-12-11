@@ -2,25 +2,30 @@
 
 import { el, icon } from "../core/dom.js";
 import { PanelExtension } from "./extension.js";
+import { boxFromScene, toScene } from "../core/axes.js";
 
-/** One section plane along X, Y or Z, moved with a slider. Options: `open`. */
+/**
+ * One section plane across the model's X, Y or Z (Z up: a plan cut), moved
+ * with a slider. The plane is on while the tool is open. Options: `open`.
+ */
 export class SectionExtension extends PanelExtension {
   load() {
     const v = this.viewer, THREE = v.THREE;
     this.plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-    this.state = { enabled: false, axis: "y", t: 0.5, flip: false };
+    this.state = { enabled: false, axis: "z", t: 0.5, flip: false };
     this._panelButton("tools", { id: "section", icon: "section", tooltip: () => this.t("toolbar.section"), title: () => this.t("section.title"), height: 230 });
     this.render();
     this.listen("locale", () => this.render());
     this.listen("model-loaded", () => this.apply());
     this.listen("manifest", () => this.apply());
     this.panel.on("show", () => this.set({ enabled: true }));
+    this.panel.on("hide", () => this.state.enabled && this.set({ enabled: false }));
     this.onCleanup(() => {
       v.setClipPlanes("section", null);
       v.invalidate();
     });
   }
-  /** Change `{enabled, axis: "x"|"y"|"z", t: 0..1, flip}`. `render: false` leaves the panel as it is (while a slider moves). */
+  /** Change `{enabled, axis: "x"|"y"|"z" (the model's, Z up), t: 0..1, flip}`. `render: false` leaves the panel as it is (while a slider moves). */
   set(patch, { render = true } = {}) {
     Object.assign(this.state, patch);
     this.apply();
@@ -28,14 +33,18 @@ export class SectionExtension extends PanelExtension {
     this.viewer.emit("section", { ...this.state });
   }
   apply() {
-    const v = this.viewer, s = this.state, box = v.model?.box();
-    if (!s.enabled || !box || box.isEmpty()) {
+    const v = this.viewer, s = this.state, scene = v.model?.box();
+    // at 100 % (0 % flipped) the plane would only shave the model's own faces at its edge
+    const whole = s.flip ? s.t <= 0 : s.t >= 1;
+    if (!s.enabled || !scene || scene.isEmpty() || whole) {
       v.setClipPlanes("section", null);
     } else {
-      const i = { x: 0, y: 1, z: 2 }[s.axis], lo = box.min.getComponent(i), hi = box.max.getComponent(i);
-      const n = new v.THREE.Vector3().setComponent(i, s.flip ? 1 : -1);
-      const at = lo + (hi - lo) * s.t;
-      this.plane.normal.copy(n);
+      const box = boxFromScene(v.THREE, scene), i = { x: 0, y: 1, z: 2 }[s.axis];
+      const lo = box.min.getComponent(i), hi = box.max.getComponent(i), eps = (hi - lo) * 1e-4 + 1e-6;
+      // at the far end everything is cut: just past the model, or faces lying on the plane stay
+      const at = s.t <= 0 ? lo - eps : s.t >= 1 ? hi + eps : lo + (hi - lo) * s.t;
+      // keeps what is below `at` (above it, flipped), in the model's axes
+      this.plane.normal.copy(toScene(new v.THREE.Vector3().setComponent(i, s.flip ? 1 : -1)));
       this.plane.constant = s.flip ? -at : at;
       v.setClipPlanes("section", [this.plane]);
     }

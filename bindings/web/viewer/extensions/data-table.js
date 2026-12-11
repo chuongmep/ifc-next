@@ -102,7 +102,9 @@ export class DataTableExtension extends PanelExtension {
       if (this.options.prefetch !== false) (window.requestIdleCallback ?? setTimeout)(() => !this.data && !this._reading && this.viewer.model && this.refresh(), { timeout: 4000 });
     });
     this.listen("selection", ({ selection }) => {
-      this._selected = new Set(selection.map((h) => h.id));
+      // rows picked here stay the rows shown selected (a storey's row, not the walls it holds)
+      this._selected = this._own && this._picked ? new Set(this._picked) : new Set(selection.map((h) => h.id));
+      if (!this._own) this._picked = null;
       if (this.scope === "selected") return this._filter();
       // picked in 3D: its row into view (on its page)
       if (!this._own && selection.length === 1) this.reveal(selection[0].id);
@@ -146,6 +148,8 @@ export class DataTableExtension extends PanelExtension {
 
   _clear() {
     this._anchor = null;
+    this._picked = null;
+    this._holdsP = null;
     this._reading = null;
     this.data = null;
     this.shown = [];
@@ -454,22 +458,56 @@ export class DataTableExtension extends PanelExtension {
       this._anchor = r.id;
     }
     this._focusRow = r.id;
-    this._own = true;
-    this.viewer.select(ids.length ? ids : null);
+    this._select(ids);
+  }
+
+  // rows to select: shown selected at once, then their elements in the view
+  _select(ids) {
+    const picked = (this._picked = ids);
+    this._selected = new Set(ids);
     this._frame(true);
+    this._holds(ids).then((all) => {
+      if (this._picked !== picked) return; // picked again meanwhile
+      this._own = true;
+      this.viewer.select(all.length ? all : null);
+      this._frame(true);
+    });
+  }
+
+  /**
+   * What rows stand for in the view: an element itself (with its parts), a
+   * row with no shape of its own (project, site, building, storey, space)
+   * everything it holds, as in the model tree.
+   */
+  async _holds(ids) {
+    this._holdsP ??= Promise.resolve(this.viewer.engine?.tree?.())
+      .then((roots) => {
+        const m = new Map();
+        const walk = (n) => {
+          const all = [n.id];
+          for (const c of n.children ?? []) for (const id of walk(c)) all.push(id);
+          if (all.length > 1) m.set(n.id, all);
+          return all;
+        };
+        for (const r of roots ?? []) walk(r);
+        return m;
+      })
+      .catch(() => new Map());
+    const m = await this._holdsP;
+    return [...new Set(ids.flatMap((id) => m.get(id) ?? [id]))];
   }
 
   /** Select the elements of every row shown (the filter, scope and type applied). */
   selectAll() {
     if (!this.shown?.length) return;
-    this._own = true;
-    this.viewer.select(this.shown.map((r) => r.id));
-    this._frame(true);
+    this._select(this.shown.map((r) => r.id));
   }
 
-  _zoom(r) {
-    const v = this.viewer;
-    v.select([r.id]);
+  async _zoom(r) {
+    const v = this.viewer, all = await this._holds([r.id]);
+    this._picked = [r.id];
+    this._own = true;
+    v.select(all);
     const box = v.selectionBox();
     if (box && !box.isEmpty()) v.fit({ box });
   }

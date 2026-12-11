@@ -136,7 +136,7 @@
 /* the section box's cones (one per side) and gizmo (at its centre), over the view */
 .ifc-box-grips { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
 .ifc-box-grips[hidden] { display: none; }
-.ifc-box-grips { --ifc-axis-x: #e5484d; --ifc-axis-y: #3e63dd; --ifc-axis-z: #2f9e5d; }
+.ifc-box-grips { --ifc-axis-x: #e5484d; --ifc-axis-y: #2f9e5d; --ifc-axis-z: #3e63dd; }
 .axis-x { --axis: var(--ifc-axis-x); }
 .axis-y { --axis: var(--ifc-axis-y); }
 .axis-z { --axis: var(--ifc-axis-z); }
