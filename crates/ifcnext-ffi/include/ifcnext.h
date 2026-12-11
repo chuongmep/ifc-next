@@ -128,6 +128,12 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_CREATE "create"
 /** {"path","ops":[..],"output"?,"overwrite"?} -> {"path","results","saved"}. */
 #define IFCNEXT_OP_EDIT "edit"
+/** {"level"?:"off"|"error"|"warn"|"info"|"debug"|"trace","file"?:path|null,"stderr"?,"since"?}
+ *  -> {"level","file","stderr","capacity","seq","records"?}: the shared log. */
+#define IFCNEXT_OP_LOG "log"
+/** {"recent"?} -> {"version","abi","host","target","build","threads","log","env","recent","last_error"}:
+ *  the report to attach to a bug report (environment variable names only, never values). */
+#define IFCNEXT_OP_DIAGNOSTICS "diagnostics"
 
 /**
  * IFCNEXT_ABI_VERSION of the loaded library; bindings check it at load.

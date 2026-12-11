@@ -33,11 +33,14 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 pub fn open_model(path: &str, max_bytes: Option<u64>) -> OpResult<Model> {
     if is_gzip_file(path) {
         let f = std::fs::File::open(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
+        let packed = f.metadata().map(|m| m.len()).unwrap_or(0);
+        crate::log::record(log::Level::Debug, "ifcnext::open", format_args!("{path}: gzip ({packed} bytes), unpacked into memory{}", max_bytes.map(|m| format!(" (at most {m} bytes)")).unwrap_or_default()));
         return read_model_max(f, max_bytes).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e });
     }
     if let Some(max) = max_bytes {
         let len = std::fs::metadata(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?.len();
         if len > max {
+            crate::log::record(log::Level::Debug, "ifcnext::open", format_args!("{path}: {len} bytes, over max_bytes ({max})"));
             let e = too_large(max);
             return Err(OpError { message: format!("{path}: {}", e.message), ..e });
         }
@@ -252,7 +255,7 @@ impl Inflater {
                 *tx = None;
                 match worker.take().map(|w| w.join()) {
                     Some(Ok(Err(e))) => Err(bad_gzip(e)),
-                    Some(Err(_)) => Err(OpError::new(ErrorCode::Internal, "the gzip worker panicked")),
+                    Some(Err(p)) => Err(gzip_worker_panicked(p.as_ref())),
                     _ => Err(OpError::new(ErrorCode::Ifc, "not a valid gzip stream")),
                 }
             }
@@ -266,12 +269,17 @@ impl Inflater {
                 drop(tx); // no more pieces: the worker ends
                 match worker.map(|w| w.join()) {
                     Some(Ok(r)) => r.map(Blocks::into_vec).map_err(cut_gzip),
-                    Some(Err(_)) => Err(OpError::new(ErrorCode::Internal, "the gzip worker panicked")),
+                    Some(Err(p)) => Err(gzip_worker_panicked(p.as_ref())),
                     None => Err(OpError::new(ErrorCode::Ifc, "not a valid gzip stream")),
                 }
             }
         }
     }
+}
+
+fn gzip_worker_panicked(p: &(dyn std::any::Any + Send)) -> OpError {
+    crate::log::panicked("the gzip worker", &crate::panic_message(p));
+    OpError::new(ErrorCode::Internal, "the gzip worker panicked")
 }
 
 fn bad_gzip(e: std::io::Error) -> OpError {
@@ -510,11 +518,17 @@ impl Object for ModelObj {
 fn worker_records(op: &'static str, produce: impl FnOnce(&mut dyn FnMut(Out) -> bool) -> OpResult<()> + Send + 'static) -> OpResult<Records> {
     let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(ELEMENTS_QUEUE);
     let work = move || {
+        // what is logged on the worker is logged as part of the operation
+        let _scope = crate::log::OpScope::enter(op);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| produce(&mut |o| tx.send(Ok(o)).is_ok())));
         let err = match run {
             Ok(Ok(())) => return,
             Ok(Err(e)) => e,
-            Err(p) => OpError::new(ErrorCode::Panic, format!("{op} failed: {}", crate::panic_message(p.as_ref()))),
+            Err(p) => {
+                let msg = crate::panic_message(p.as_ref());
+                crate::log::panicked(&format!("the {op} worker"), &msg);
+                OpError::new(ErrorCode::Panic, format!("{op} failed: {msg}"))
+            }
         };
         let _ = tx.send(Err(err));
     };

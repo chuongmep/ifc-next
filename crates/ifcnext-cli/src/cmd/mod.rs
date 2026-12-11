@@ -3,6 +3,7 @@
 pub mod convert;
 pub mod create_edit;
 pub mod describe;
+pub mod doctor;
 pub mod elements;
 pub mod index;
 pub mod info;
@@ -23,6 +24,8 @@ use std::time::Instant;
 pub struct Ctx {
     pub fmt: Format,
     pub no_index: bool,
+    /// `-v` given this many times.
+    pub verbose: u8,
 }
 
 impl Ctx {

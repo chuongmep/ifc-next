@@ -127,18 +127,18 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         Json::Object(m)
     };
     match name {
-        "ifc_list_models" => ws.list(),
+        "ifc_list_models" => ws.call("models", &req("models")),
         "ifc_info" => ws.call("info", &req("info")),
         "ifc_count" => ws.call("count", &req("count")),
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_create" if ws.is_writable() => {
-            let r = ws.create(&Json::Object(args.clone())).map_err(in_use)?;
+            let r = ws.call("create", &req("create")).map_err(in_use)?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
         }
         "ifc_edit" if ws.is_writable() => {
-            let r = ws.edit(&Json::Object(args.clone())).map_err(in_use)?;
+            let r = ws.call("edit", &req("edit")).map_err(in_use)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_elements" => {

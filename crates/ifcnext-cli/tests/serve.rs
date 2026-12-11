@@ -549,3 +549,55 @@ fn browsers_cannot_drive_a_local_server() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--cors"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `serve -v` logs one line per request: method, path without the query
+/// string, status, time, bytes; never a header or the token.
+#[test]
+fn requests_are_logged_without_queries_or_tokens() {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let addr = format!("127.0.0.1:{port}");
+    let log = std::env::temp_dir().join(format!("ifcnext-serve-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        .args(["-v", "serve", "--root"])
+        .arg(data_dir())
+        .args(["--bind", &addr, "--token", "tok-SECRET-123", "--log-file"])
+        .arg(&log)
+        .env_remove("IFCNEXT_LOG")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let s = Server { child, addr };
+    let t = Instant::now();
+    while TcpStream::connect(&s.addr).is_err() {
+        assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let auth = [("Authorization", "Bearer tok-SECRET-123")];
+    let (st, _, _) = http(&s.addr, "GET", "/v1/count?model=wall_opening.ifc&where=name%3DQUERYSECRET", &auth, b"");
+    assert_eq!(st, 200);
+    let (st, _, _) = http(&s.addr, "GET", "/v1/info?model=missing.ifc", &auth, b"");
+    assert_eq!(st, 404);
+    let (st, _, body) = http(&s.addr, "GET", "/v1/elements?model=wall_opening.ifc&limit=2", &auth, b"");
+    assert_eq!(st, 200);
+    let (st, _, _) = http(&s.addr, "GET", "/v1/models", &[("Authorization", "Bearer wrong-token")], b"");
+    assert_eq!(st, 401);
+    // the lines are written as the requests end
+    let t = Instant::now();
+    let text = loop {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if text.contains("GET /v1/models 401") || t.elapsed() > Duration::from_secs(10) {
+            break text;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(text.contains(" INFO  ifcnext::http GET /v1/count 200 "), "{text}");
+    assert!(text.contains("GET /v1/info 404 "), "{text}");
+    assert!(text.contains("GET /v1/elements 200 ") && text.contains(&format!(" {} bytes", body.len())), "{text}");
+    assert!(text.contains(" WARN  ifcnext::op [info] info failed: not_found: "), "{text}");
+    for secret in ["QUERYSECRET", "tok-SECRET-123", "wrong-token", "model=", "Authorization"] {
+        assert!(!text.contains(secret), "{secret} in the log: {text}");
+    }
+    drop(s);
+    let _ = std::fs::remove_file(&log);
+}

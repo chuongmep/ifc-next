@@ -18,6 +18,9 @@
 //! from the server's own origin or one given with `--cors`; request bodies
 //! must be `application/json` (uploads: `application/octet-stream`), which
 //! no HTML form can send; writes (`create`, `edit`) need POST.
+//!
+//! Each request is logged at `info` (`-v`): method, path without the query
+//! string, status, time and bytes sent; never headers, tokens or queries.
 
 use crate::mcp;
 use crate::workspace::{in_use, Workspace, STREAM_OPS};
@@ -77,6 +80,7 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     let max_open = MAX_REQUESTS.max(cfg.workers * 4);
     while let Ok(req) = server.recv() {
         if open.load(Ordering::Acquire) >= max_open {
+            ifcnext_ops::log::record(log::Level::Warn, "ifcnext::http", format_args!("{} requests in progress: {} {} refused (503)", max_open, req.method(), req.url().split('?').next().unwrap_or_default()));
             send_err(req, &cfg, &OpError::new(ErrorCode::Busy, "too many requests in progress; retry later"));
             continue;
         }
@@ -89,6 +93,7 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
         });
         if spawned.is_err() {
             eprintln!("ifcnext: cannot start a request thread");
+            ifcnext_ops::log::record(log::Level::Error, "ifcnext::http", format_args!("cannot start a request thread"));
         }
     }
     Ok(())
@@ -192,10 +197,13 @@ fn with_cors<R: Read>(mut r: Response<R>, req: &Request, cfg: &Config) -> Respon
     r
 }
 
-fn send(req: Request, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) {
+/// Send a reply; the bytes of its body.
+fn send(req: Request, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) -> usize {
+    let n = body.len();
     let r = Response::from_data(body).with_status_code(StatusCode(status)).with_header(header("Content-Type", ctype));
     let r = with_cors(r, &req, cfg);
     let _ = req.respond(r);
+    n
 }
 
 /// `Host` and `Origin` checks (see the module documentation).
@@ -249,13 +257,16 @@ fn check_content_type(req: &Request, allowed: &[&str]) -> Result<(), OpError> {
     }
 }
 
-fn send_json(req: Request, cfg: &Config, status: u16, v: &Json) {
-    send(req, cfg, status, v.to_string().into_bytes(), "application/json");
+fn send_json(req: Request, cfg: &Config, status: u16, v: &Json) -> usize {
+    send(req, cfg, status, v.to_string().into_bytes(), "application/json")
 }
 
-fn send_err(req: Request, cfg: &Config, e: &OpError) {
+/// Send an error reply; the bytes of its body.
+fn send_err(req: Request, cfg: &Config, e: &OpError) -> usize {
     let status = status_of(e.code);
-    let mut r = Response::from_data(e.to_json().to_string().into_bytes())
+    let body = e.to_json().to_string().into_bytes();
+    let n = body.len();
+    let mut r = Response::from_data(body)
         .with_status_code(StatusCode(status))
         .with_header(header("Content-Type", "application/json"));
     if status == 401 {
@@ -264,6 +275,7 @@ fn send_err(req: Request, cfg: &Config, e: &OpError) {
     }
     let r = with_cors(r, &req, cfg);
     let _ = req.respond(r);
+    n
 }
 
 /// Records as NDJSON; an error after the first record becomes the last line.
@@ -275,6 +287,8 @@ struct Ndjson<'a> {
     buf: Vec<u8>,
     pos: usize,
     done: bool,
+    /// Bytes handed out so far (for the request log).
+    sent: &'a AtomicUsize,
 }
 
 impl Ndjson<'_> {
@@ -314,6 +328,7 @@ impl Read for Ndjson<'_> {
         let n = out.len().min(self.buf.len() - self.pos);
         out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
         self.pos += n;
+        self.sent.fetch_add(n, Ordering::Relaxed);
         Ok(n)
     }
 }
@@ -364,24 +379,32 @@ enum Reply {
 }
 
 fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
-    match route(ws, cfg, permits, &mut req) {
-        Ok(Reply::Json(status, v)) => send_json(req, cfg, status, &v),
-        Ok(Reply::Bytes(status, body)) => send(req, cfg, status, body, "application/json"),
+    let t = ifcnext_ops::log::Timer::start();
+    let method = req.method().to_string();
+    // the path only: a query string may carry anything
+    let path = req.url().split('?').next().unwrap_or_default().to_string();
+    let (status, bytes) = match route(ws, cfg, permits, &mut req) {
+        Ok(Reply::Json(status, v)) => (status, send_json(req, cfg, status, &v)),
+        Ok(Reply::Bytes(status, body)) => (status, send(req, cfg, status, body, "application/json")),
         Ok(Reply::Preflight(headers)) => {
             let mut r = Response::empty(StatusCode(204));
             for h in headers {
                 r = r.with_header(h);
             }
             let _ = req.respond(r);
+            (204, 0)
         }
         Ok(Reply::Stream(recs)) => {
-            let body = Ndjson { recs, permits, buf: Vec::new(), pos: 0, done: false };
+            let sent = AtomicUsize::new(0);
+            let body = Ndjson { recs, permits, buf: Vec::new(), pos: 0, done: false, sent: &sent };
             let r = Response::new(StatusCode(200), vec![header("Content-Type", "application/x-ndjson")], body, None, None);
             let r = with_cors(r, &req, cfg);
             let _ = req.respond(r);
+            (200, sent.load(Ordering::Relaxed))
         }
-        Err(e) => send_err(req, cfg, &e),
-    }
+        Err(e) => (status_of(e.code), send_err(req, cfg, &e)),
+    };
+    ifcnext_ops::log::record(log::Level::Info, "ifcnext::http", format_args!("{method} {path} {status} {t} {bytes} bytes"));
 }
 
 /// Dispatch a request; the checks run in this order (see the module docs).
@@ -467,7 +490,7 @@ fn route_upload(ws: &Workspace, cfg: &Config, req: &mut Request, method: &Method
     }
     check_content_type(req, &["application/octet-stream", "application/json"])?;
     let expected = req.body_length().map(|n| n as u64);
-    let v = ws.upload(file, req.as_reader(), cfg.max_upload_bytes, expected).map_err(in_use)?;
+    let v = ifcnext_ops::log::traced("upload", || ws.upload(file, req.as_reader(), cfg.max_upload_bytes, expected)).map_err(in_use)?;
     Ok(Reply::Json(201, v))
 }
 

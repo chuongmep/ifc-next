@@ -187,7 +187,10 @@ impl<'a> Entity<'a> {
     }
     /// Decode all arguments.
     pub fn args(&self) -> Result<Vec<Value<'a>>> {
-        parse_args(self.raw_args()).map_err(|e| crate::Error(format!("#{}: {}", self.id, e.0)))
+        parse_args(self.raw_args()).map_err(|e| {
+            crate::trace::parse_failure(self.id, self.type_name(), self.offset(), &e.0);
+            crate::Error(format!("#{}: {}", self.id, e.0))
+        })
     }
     /// Byte range of the whole statement (`#id=...;`, the `;` included).
     pub fn span(&self) -> std::ops::Range<usize> {
@@ -605,6 +608,7 @@ impl Indexer {
     }
 
     fn give_up(&mut self) {
+        log::debug!(target: "ifcnext::model", "indexing while the bytes arrive stopped after {} bytes (an unfinished header, statement or line longer than the limit, or a damaged file): the whole buffer is indexed at the end", self.len);
         self.gave_up = true;
         self.st = IndexState::default();
         self.tail = Vec::new();
@@ -612,20 +616,33 @@ impl Indexer {
 
     /// The model of `buf`, the whole file: every byte pushed, in order.
     pub fn finish(self, buf: Vec<u8>) -> Result<Model> {
+        let t = crate::trace::Timer::start();
+        let n = buf.len();
+        let (r, how) = self.finish_quiet(buf);
+        Model::opened_from_memory(r, n, how, &t)
+    }
+
+    fn finish_quiet(self, buf: Vec<u8>) -> (Result<Model>, &'static str) {
         let Indexer { mut st, header, len, tail, tail_at, gave_up, .. } = self;
         let header = match header {
             Some(h) if !gave_up && len == buf.len() && (buf.len() as u64) < MAX_OFFSET => h,
-            _ => return Model::from_bytes(buf),
+            _ => {
+                if !gave_up && len != buf.len() {
+                    log::debug!(target: "ifcnext::model", "{len} bytes were indexed on the way but the buffer has {}: indexed as given", buf.len());
+                }
+                return (Model::build(Buf::Owned(buf)), "scanned at the end");
+            }
         };
         if !st.ended {
             drop(tail);
             let bounds = chunk_bounds(&buf, tail_at, CHUNK);
             if st.add(&buf, &bounds, 0, false).is_err() {
                 // a boundary guessed wrong, or a bad file: as from_bytes
-                return Model::from_bytes(buf);
+                log::debug!(target: "ifcnext::model", "the end of the index built on the way did not line up: the whole buffer is scanned again");
+                return (Model::build(Buf::Owned(buf)), "scanned again at the end");
             }
         }
-        Ok(Model::assemble(Buf::Owned(buf), header, st.b, st.names))
+        (Ok(Model::assemble(Buf::Owned(buf), header, st.b, st.names)), "indexed while arriving")
     }
 }
 
@@ -673,6 +690,18 @@ impl Model {
     /// Map and index a file from disk with explicit [`OpenOptions`].
     pub fn open_with(path: impl AsRef<Path>, o: &OpenOptions) -> Result<Model> {
         let p = path.as_ref();
+        let t = crate::trace::Timer::start();
+        let r = Model::open_mapped(p, o, &t);
+        if let Err(e) = &r {
+            // I/O errors name the file already
+            let shown = p.display().to_string();
+            let sep = if e.0.starts_with(&shown) { "" } else { ": " };
+            log::warn!(target: "ifcnext::model", "cannot open {}{sep}{}", if sep.is_empty() { "" } else { shown.as_str() }, crate::trace::redact(&e.0));
+        }
+        r
+    }
+
+    fn open_mapped(p: &Path, o: &OpenOptions, t: &crate::trace::Timer) -> Result<Model> {
         let io = |e: std::io::Error| crate::Error(format!("{}: {e}", p.display()));
         let f = std::fs::File::open(p).map_err(io)?;
         let meta = f.metadata().map_err(io)?;
@@ -684,24 +713,55 @@ impl Model {
         }
         let idx_path = o.index_path.clone().unwrap_or_else(|| index_path_for(p));
         let stamp = Stamp::of(&meta);
-        if o.use_index {
-            if let Some(m) = Model::load_index(&buf, &idx_path, stamp) {
-                let (header, _) = step::parse_header(&buf)?;
-                return Ok(Model { buf, header, ..m });
+        let index = if o.use_index {
+            match Model::load_index(&buf, &idx_path, stamp) {
+                Ok(m) => {
+                    let (header, _) = step::parse_header(&buf)?;
+                    let m = Model { buf, header, ..m };
+                    log::info!(target: "ifcnext::model", "opened {}: {} bytes, {} entities, saved index {} used, {t}", p.display(), m.file_size(), m.len(), idx_path.display());
+                    return Ok(m);
+                }
+                Err(IndexMiss::Missing) => "none",
+                Err(IndexMiss::Stale(why)) => {
+                    log::debug!(target: "ifcnext::model", "saved index {} is stale ({why}): scanning the file", idx_path.display());
+                    "stale"
+                }
+                Err(IndexMiss::Damaged) => {
+                    log::warn!(target: "ifcnext::model", "saved index {} is damaged: ignored, scanning the file", idx_path.display());
+                    "damaged"
+                }
             }
-        }
+        } else {
+            "not used"
+        };
         let m = Model::build(buf)?;
+        let mut saved = "";
         if o.write_index {
             // Best effort: the model is valid whether or not the index can be
             // cached (read-only directory, full disk, concurrent writer, ...).
-            let _ = m.save_index(&idx_path, stamp);
+            match m.save_index(&idx_path, stamp) {
+                Ok(()) => saved = ", index saved",
+                Err(e) => log::warn!(target: "ifcnext::model", "cannot save the index {}: {e} (the model is fine; the next open scans the file again)", idx_path.display()),
+            }
         }
+        log::info!(target: "ifcnext::model", "opened {}: {} bytes, {} entities, scanned (saved index: {index}){saved}, {t}", p.display(), m.file_size(), m.len());
         Ok(m)
     }
 
     /// Index an in-memory STEP buffer (from object storage, a download, ...).
     pub fn from_bytes(buf: Vec<u8>) -> Result<Model> {
-        Model::build(Buf::Owned(buf))
+        let t = crate::trace::Timer::start();
+        let n = buf.len();
+        Model::opened_from_memory(Model::build(Buf::Owned(buf)), n, "scanned", &t)
+    }
+
+    /// Log the outcome of indexing `n` bytes held in memory.
+    fn opened_from_memory(r: Result<Model>, n: usize, how: &str, t: &crate::trace::Timer) -> Result<Model> {
+        match &r {
+            Ok(m) => log::info!(target: "ifcnext::model", "opened a model from memory: {n} bytes, {} entities, {how}, {t}", m.len()),
+            Err(e) => log::warn!(target: "ifcnext::model", "cannot open a model from memory ({n} bytes): {}", crate::trace::redact(&e.0)),
+        }
+        r
     }
 
     /// Read a whole STEP file from `r` (an HTTP body, an S3 or Azure Blob
@@ -1066,6 +1126,16 @@ fn fingerprint(buf: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Why a saved index was not used.
+enum IndexMiss {
+    /// There is none (or it cannot be read).
+    Missing,
+    /// It is for another version of the file, or of the format.
+    Stale(&'static str),
+    /// It does not hold together: ignored.
+    Damaged,
+}
+
 /// Default index location: `<file>.ifcx`.
 pub fn index_path_for(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
@@ -1122,7 +1192,13 @@ impl Model {
         if meta.len() != self.buf.len() as u64 {
             bail!("source file does not match the model");
         }
-        self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| crate::Error(e.to_string()))
+        let t = crate::trace::Timer::start();
+        self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| {
+            log::warn!(target: "ifcnext::model", "cannot save the index {}: {e}", path.as_ref().display());
+            crate::Error(e.to_string())
+        })?;
+        log::info!(target: "ifcnext::model", "saved index {} ({} entities), {t}", path.as_ref().display(), self.len());
+        Ok(())
     }
 
     /// Write the index to a uniquely named temporary file next to `path`,
@@ -1196,29 +1272,37 @@ impl Model {
         w.into_inner().map_err(|e| e.into_error())?.sync_all()
     }
 
-    /// Map a saved index; `None` if missing, stale or malformed.
+    /// Map a saved index; why not when it is missing, stale or damaged.
     ///
     /// The index is untrusted input: every count, offset, id and type number
     /// is checked against the file and the other arrays before it is used,
     /// so a corrupt, truncated or tampered index is discarded (and the file
     /// re-parsed) instead of causing a panic later.
-    fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> Option<Model> {
+    fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> std::result::Result<Model, IndexMiss> {
         if !cfg!(target_endian = "little") {
-            return None;
+            return Err(IndexMiss::Missing);
         }
-        let f = std::fs::File::open(path).ok()?;
+        let f = std::fs::File::open(path).map_err(|_| IndexMiss::Missing)?;
         // SAFETY: index files are written atomically (rename) and never
         // modified in place; their contents are validated below.
-        let map = Arc::new(unsafe { Mmap::map(&f) }.ok()?);
-        let h = IndexHeader::read(&map)?;
-        if h.version != INDEX_VERSION || h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
-            return None;
+        let map = Arc::new(unsafe { Mmap::map(&f) }.map_err(|_| IndexMiss::Damaged)?);
+        let h = IndexHeader::read(&map).ok_or(IndexMiss::Damaged)?;
+        if h.version != INDEX_VERSION {
+            return Err(IndexMiss::Stale("written by another version"));
         }
+        if h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
+            return Err(IndexMiss::Stale("the file changed since it was saved"));
+        }
+        if h.fingerprint != fingerprint(buf) {
+            return Err(IndexMiss::Stale("the file contents changed"));
+        }
+        Model::read_index(buf, map, &h).ok_or(IndexMiss::Damaged)
+    }
+
+    /// The model of a mapped index whose header `h` matches the file `buf`.
+    fn read_index(buf: &[u8], map: Arc<Mmap>, h: &IndexHeader) -> Option<Model> {
         let size = |w: u64| usize::try_from(w).ok();
         let (tlen, count, ntypes, ndup, nlen) = (size(h.table_len)?, size(h.count)?, size(h.ntypes)?, size(h.ndup)?, size(h.names_len)?);
-        if h.fingerprint != fingerprint(buf) {
-            return None;
-        }
         let mut r = SectionReader { map, at: HEAD_BYTES };
         let type_names = decode_type_names(r.bytes(nlen)?, ntypes)?;
         let table = match h.kind {

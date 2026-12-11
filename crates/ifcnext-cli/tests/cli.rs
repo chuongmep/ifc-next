@@ -141,9 +141,16 @@ fn machine_formats_and_describe() {
     assert_eq!(stdout(&q).lines().count(), 3);
     let d = json(&run(&["describe"]));
     let names: Vec<&str> = d["commands"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
-    for c in ["info", "validate", "index", "query", "elements", "tree", "props", "convert", "describe"] {
+    for c in ["info", "validate", "index", "query", "elements", "tree", "props", "convert", "describe", "doctor"] {
         assert!(names.contains(&c), "{c} missing from describe");
     }
+    let globals: Vec<&str> = d["global_args"].as_array().unwrap().iter().map(|a| a["long"].as_str().unwrap_or_default()).collect();
+    for g in ["verbose", "log-level", "log-file"] {
+        assert!(globals.contains(&g), "--{g} missing from describe: {globals:?}");
+    }
+    let doctor = d["commands"].as_array().unwrap().iter().find(|c| c["name"] == "doctor").unwrap();
+    let args: Vec<&str> = doctor["args"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(args, ["file", "geometry", "json"]);
     assert!(d["record_fields"].as_array().unwrap().iter().any(|x| x == "storey"));
     // missing file is a JSON io error
     let o = run(&["-f", "json", "info", "does-not-exist.ifc"]);
@@ -246,4 +253,101 @@ fn read_commands_match_the_operations() {
     let get: serde_json::Value = serde_json::from_str(&model::get(&m, &serde_json::json!({"ids": [100, 401]})).unwrap()).unwrap();
     let lines: Vec<serde_json::Value> = cli.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(serde_json::Value::Array(lines), get);
+}
+
+/// `ifcnext` with no logging asked for by the environment.
+fn quiet() -> std::process::Command {
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+    c.env_remove("IFCNEXT_LOG").env_remove("IFCNEXT_LOG_FILE");
+    c
+}
+
+#[test]
+fn logging_flags() {
+    let f = data("wall_opening.ifc");
+    // nothing printed by default
+    let plain = quiet().args(["info", &f]).output().unwrap();
+    assert!(plain.status.success() && plain.stderr.is_empty(), "{}", String::from_utf8_lossy(&plain.stderr));
+    // -v: a line per model opened, on stderr; the output is the same (but for the time it took)
+    let same = |o: &Output| stdout(o).lines().filter(|l| !l.starts_with("open time")).collect::<Vec<_>>().join("|");
+    let v = quiet().args(["-v", "info", &f]).output().unwrap();
+    assert_eq!(same(&v), same(&plain));
+    let err = String::from_utf8_lossy(&v.stderr);
+    assert!(err.contains(" INFO  ifcnext::model opened ") && err.contains("wall_opening.ifc") && err.contains("69 entities"), "{err}");
+    assert!(!err.contains("DEBUG"), "{err}");
+    // -vv (after the command too) and IFCNEXT_LOG: debug
+    let vv = quiet().args(["convert", &f, tmp("log.obj").to_str().unwrap(), "-vv"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&vv.stderr).contains("DEBUG ifcnext::geom geometry kernel ready"), "{}", String::from_utf8_lossy(&vv.stderr));
+    let env = quiet().env("IFCNEXT_LOG", "debug").args(["convert", &f, tmp("log2.obj").to_str().unwrap()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&env.stderr).contains("DEBUG ifcnext::geom"), "{}", String::from_utf8_lossy(&env.stderr));
+    // --log-file: appended, nothing printed
+    let log = tmp("ifcnext.log");
+    let _ = std::fs::remove_file(&log);
+    for _ in 0..2 {
+        let o = quiet().args(["info", &f, "--log-file", log.to_str().unwrap()]).output().unwrap();
+        assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(same(&o), same(&plain));
+    }
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(text.lines().filter(|l| l.contains(" INFO  ifcnext::model opened ")).count(), 2, "{text}");
+    // a file that cannot be written, or a level that does not exist: bad input
+    let o = quiet().args(["info", &f, "--log-file", tmp("no-such-dir/x/y.log").to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--log-file"));
+    assert_eq!(quiet().args(["--log-level", "loud", "info", &f]).output().unwrap().status.code(), Some(2));
+    let o = quiet().args(["--log-level", "INFO", "info", &f]).output().unwrap();
+    assert!(String::from_utf8_lossy(&o.stderr).contains(" INFO  "), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn doctor() {
+    let text = quiet().arg("doctor").output().unwrap();
+    assert!(text.status.success());
+    let s = stdout(&text);
+    assert!(s.starts_with("ifcnext doctor: attach this report to your bug report"), "{s}");
+    for k in ["platform", "threads", "log ", "environment", "last error"] {
+        assert!(s.contains(k), "{k} missing: {s}");
+    }
+    // a model: opened with debug records captured, and its geometry checked
+    let o = quiet().args(["doctor", &data("wall_opening.ifc"), "--geometry", "--json"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let d = json(&o);
+    for k in ["version", "abi", "host", "target", "build", "threads", "log", "env", "recent", "last_error"] {
+        assert!(d.get(k).is_some(), "{k} missing: {d}");
+    }
+    assert_eq!(d["host"], "cli");
+    let file = &d["file"];
+    assert_eq!((file["ok"].as_bool(), file["entities"].as_u64(), file["schema"].as_str()), (Some(true), Some(69), Some("IFC4")), "{file}");
+    assert!(file["geometry"]["products"].as_u64() > Some(0) && file["geometry"]["failed"] == 0, "{file}");
+    let recs = file["records"].as_array().unwrap();
+    assert!(recs.iter().any(|r| r["level"] == "debug" && r["op"] == "open"), "{file}");
+    assert!(recs.iter().any(|r| r["level"] == "info" && r["message"].as_str().unwrap().starts_with("opened ")), "{file}");
+    // a file that does not open: exit code 1, the error and what was logged
+    let o = quiet().args(["-f", "json", "doctor", "no/such/model.ifc"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let d = json(&o);
+    assert_eq!(d["file"]["ok"], false);
+    assert_eq!(d["file"]["error"]["code"], "io");
+    assert!(d["file"]["records"].as_array().unwrap().iter().any(|r| r["level"] == "error" && r["op"] == "open"), "{d}");
+    // text, with a broken file: its parse failure is reported, its contents are not
+    let o = quiet().args(["doctor", &data("broken.ifc"), "--geometry"]).output().unwrap();
+    let s = stdout(&o);
+    assert!(s.contains("result       opened: IFC4"), "{s}");
+}
+
+/// The report lists environment variables by name, never their values.
+#[test]
+fn doctor_shows_no_secrets() {
+    const SECRET: &str = "wJalrXUtnFEMI-K7MDENG-bPxRfiCYEXAMPLEKEY";
+    const TOKEN: &str = "tok-3f9a7c1e-never-print";
+    for args in [&["doctor", "--json"][..], &["doctor"][..], &["-vv", "doctor", "--json", "no/such/model.ifc"][..]] {
+        let o = quiet().env("AWS_SECRET_ACCESS_KEY", SECRET).env("IFCNEXT_TOKEN", TOKEN).env("AZURE_STORAGE_KEY", "QUJDREVGR0g=").args(args).output().unwrap();
+        let all = format!("{}{}", stdout(&o), String::from_utf8_lossy(&o.stderr));
+        for s in [SECRET, TOKEN, "QUJDREVGR0g="] {
+            assert!(!all.contains(s), "{s} leaked by {args:?}: {all}");
+        }
+        for k in ["AWS_SECRET_ACCESS_KEY", "IFCNEXT_TOKEN", "AZURE_STORAGE_KEY"] {
+            assert!(all.contains(k), "{k} not listed by {args:?}: {all}");
+        }
+    }
 }

@@ -355,3 +355,68 @@ test("after a trap the instance is broken: every later call is an IfcError", asy
   assert.ok(walls(other) >= 1);
   other.close();
 });
+
+test("diagnostics: version, platform, recent log records and the last error; nothing of the model", async () => {
+  const lib = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  const d = lib.diagnostics();
+  for (const k of ["version", "abi", "host", "target", "build", "threads", "log", "env", "recent", "last_error"]) assert.ok(k in d, `${k} missing`);
+  assert.equal(d.host, "wasm");
+  assert.equal(d.abi, 1);
+  assert.deepEqual(d.env, []);
+  assert.ok(lib.version().static_ops.includes("diagnostics"));
+  // a failed open is kept, with the time the page gave the module
+  const broken = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n#1=IFCWALL('secret-guid',\n";
+  assert.throws(() => lib.open(new TextEncoder().encode(broken)), (e) => e.code === "ifc");
+  const e = lib.diagnostics().last_error;
+  assert.equal(e.op, "open");
+  assert.equal(e.level, "error");
+  assert.match(e.time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.ok(Math.abs(Date.parse(e.time) - Date.now()) < 60_000, e.time);
+  assert.ok(!JSON.stringify(lib.diagnostics({ recent: 500 })).includes("secret-guid"));
+  assert.equal(lib.diagnostics({ recent: 1 }).recent.length, 1);
+  assert.throws(() => lib.diagnostics({ recent: "all" }), (e) => e.code === "bad_request");
+});
+
+test("setLog and followLog: levels, and records handed over after each call", async () => {
+  const lib = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  assert.equal(lib.setLog().level, "warn");
+  assert.equal(lib.setLog({ level: "info" }).level, "info");
+  assert.throws(() => lib.setLog({ level: "loud" }), (e) => e instanceof IfcError && e.code === "bad_request");
+  // in memory only: no file, no stderr
+  assert.throws(() => lib.setLog({ file: "x.log" }), (e) => e.code === "bad_request");
+  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics");
+  const got = [];
+  lib.followLog("debug", (r) => got.push(r));
+  const m = lib.open(bytes("wall_opening.ifc"));
+  assert.ok(m.count().count > 0);
+  m.meshes();
+  m.close();
+  assert.ok(got.some((r) => r.op === "open" && r.level === "info" && r.message.startsWith("opened a model from memory")), JSON.stringify(got));
+  assert.ok(got.some((r) => r.op === "count" && r.message === "count started"));
+  assert.ok(got.some((r) => r.op === "meshes" && r.message.startsWith("meshes finished in")));
+  // each record once, in order
+  const seqs = got.map((r) => r.seq);
+  assert.deepEqual(seqs, [...new Set(seqs)].sort((a, b) => a - b));
+  // errors are handed over too, before the call throws
+  assert.throws(() => m.info(), (e) => e.code === "bad_handle");
+  assert.equal(got.at(-1).level, "warn");
+  assert.equal(got.at(-1).op, "info");
+  lib.followLog(null);
+  const n = got.length;
+  lib.open(bytes("wall_opening.ifc")).close();
+  assert.equal(got.length, n);
+});
+
+test("load({log}) prints the module's log on the console", async () => {
+  const lines = [];
+  const saved = { info: console.info, debug: console.debug };
+  console.info = console.debug = (s) => lines.push(s);
+  try {
+    const lib = await load(readFileSync(new URL("ifcnext.wasm", here)), { log: "info" });
+    lib.open(bytes("wall_opening.ifc")).close();
+  } finally {
+    Object.assign(console, saved);
+  }
+  assert.ok(lines.some((l) => /^\[ifcnext\] INFO ifcnext::model \[open\] opened a model from memory/.test(l)), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.includes("DEBUG")), "info and above only");
+});

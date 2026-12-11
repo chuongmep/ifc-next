@@ -57,7 +57,7 @@ is_terminal_polyfill 1.70.2         MIT OR Apache-2.0                           
 itoa 1.0.19                         MIT OR Apache-2.0                                    native,web,cli  29, 3
 libc 0.2.189                        MIT OR Apache-2.0                                    native,web,cli  29, 30
 litemap 0.8.2                       Unicode-3.0                                          cli             26
-log 0.4.35                          MIT OR Apache-2.0                                    cli             9, 31
+log 0.4.35                          MIT OR Apache-2.0                                    native,web,cli  9, 31
 memchr 2.8.4                        Unlicense OR MIT                                     native,web,cli  32, 33
 memmap2 0.9.12                      MIT OR Apache-2.0                                    native,web,cli  34, 35
 miniz_oxide 0.8.9                   MIT OR Zlib OR Apache-2.0                            native,web,cli  36, 29, 37

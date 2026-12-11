@@ -18,7 +18,11 @@ Credentials come from the environment (none: anonymous access):
          AWS_ENDPOINT_URL (R2: https://<account>.r2.cloudflarestorage.com)
   Azure  AZURE_STORAGE_SAS_TOKEN, or AZURE_STORAGE_KEY (the account key)
 `serve --root` and `mcp --root` take the same locations (a bucket prefix or
-container folder), served read-only.";
+container folder), served read-only.
+
+Something wrong? `ifcnext doctor [FILE]` prints a report to attach to a bug
+report; -v / -vv (or --log-level, IFCNEXT_LOG) print what ifcnext does on
+stderr, --log-file (IFCNEXT_LOG_FILE) appends it to a file.";
 
 #[derive(Parser)]
 #[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files", after_help = REMOTE_HELP)]
@@ -32,6 +36,18 @@ pub struct Cli {
     /// Ignore a saved index (<file>.ifcx) and re-scan the file
     #[arg(long, global = true)]
     pub no_index: bool,
+    /// Log what ifcnext does on stderr: -v info (models opened, requests
+    /// served), -vv debug (timings, decisions), -vvv trace; `convert -v`
+    /// also prints per-product warnings
+    #[arg(short = 'v', long = "verbose", global = true, action = clap::ArgAction::Count)]
+    pub verbose: u8,
+    /// Log level: off, error, warn, info, debug or trace (printed on stderr,
+    /// or into --log-file when given; default: nothing printed)
+    #[arg(long, global = true, env = "IFCNEXT_LOG", value_name = "LEVEL", ignore_case = true, value_parser = ["off", "error", "warn", "info", "debug", "trace"])]
+    pub log_level: Option<String>,
+    /// Append the log to this file (level info unless --log-level or -v says more)
+    #[arg(long, global = true, env = "IFCNEXT_LOG_FILE", value_name = "PATH")]
+    pub log_file: Option<PathBuf>,
     #[command(subcommand)]
     pub cmd: Cmd,
 }
@@ -175,6 +191,23 @@ pub enum Cmd {
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
+    /// Print a report to attach to a bug report: version, platform, log settings, recent log records
+    ///
+    /// With FILE, the model is also opened (as the other commands open it:
+    /// a path, `-`, a .ifc.gz or a URL) with debug log records captured, and
+    /// the report says what happened. The report holds no model contents
+    /// and no secrets: environment variables are listed by name only, and
+    /// URLs without their query string. Exit code 1 when FILE cannot be
+    /// opened (or, with --geometry, a product fails).
+    Doctor {
+        file: Option<PathBuf>,
+        /// Also tessellate every product of FILE and report the failures
+        #[arg(long)]
+        geometry: bool,
+        /// Print the report as JSON (as --format json does)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 // `ifcnext elements` (help: on `Cmd::Elements`)
@@ -233,9 +266,6 @@ pub struct ConvertArgs {
     /// Start a new .glb part when the binary buffer exceeds this many MB
     #[arg(long, default_value_t = 1536)]
     pub glb_split_mb: usize,
-    /// Print per-product warnings
-    #[arg(short, long)]
-    pub verbose: bool,
 }
 
 // `ifcnext write` (help: on `Cmd::Write`)

@@ -403,6 +403,7 @@ dependencies = [
 name = "ifcnext"
 version = "0.1.0"
 dependencies = [
+ "log",
  "memchr",
  "memmap2",
  "rayon",
@@ -418,6 +419,7 @@ dependencies = [
  "ifcnext",
  "ifcnext-ops",
  "ifcnext-write",
+ "log",
  "rayon",
  "serde_json",
  "sha2",
@@ -455,6 +457,8 @@ dependencies = [
  "ifcnext",
  "ifcnext-edit",
  "ifcnext-write",
+ "log",
+ "rayon",
  "serde_json",
 ]
 
