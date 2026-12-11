@@ -81,8 +81,14 @@ const viewer = await Viewer.create($("#app"), {
   locale: navigator.language.startsWith("vi") ? "vi" : "en",
   toolbar: "bottom",                    // bottom, top, left, right
   extensions: [...Viewer.defaults.extensions, "ifc.stats"], // the built-ins, plus statistics
-  extensionOptions: { "ifc.properties": { autoOpen: true } },
+  extensionOptions: {
+    "ifc.properties": { autoOpen: true },
+  },
 });
+// ?group=level (or category, type_name, material, Pset_WallCommon.FireRating, ..): how the tree groups
+// (the option `group` of ifc.modelTree sets it too, until the user picks another)
+const group = new URLSearchParams(location.search).get("group");
+if (group) viewer.getExtension("ifc.modelTree")?.setGroup(group);
 
 // the page chrome follows the viewer's theme
 const sync = () => {

@@ -255,11 +255,16 @@ impl Doc {
         let psets = self.psets.get_or_insert_with(|| meta::pset_index(m));
         properties(m, psets, id)
     }
-    /// The one-reply operations of the C ABI and HTTP API: `info`, `count`, `group`, `get`, `tree`.
+    /// The one-reply operations of the C ABI and HTTP API: `info`, `count`,
+    /// `group`, `get`, `tree`; and `elements` (`{types?, where?, select?, limit?}`
+    /// → one JSON array of the records, which the browser cannot stream).
     pub fn call(&self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
+        if op == "elements" {
+            return ifcnext_ops::ops::model::elements_array(&self.obj.model, req);
+        }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get or tree)")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree or elements)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
@@ -583,7 +588,13 @@ mod tests {
         assert_eq!(p["entity"]["id"], id, "{p}");
         let c: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": ["IfcWall"]})).unwrap()).unwrap();
         assert!(c["count"].as_u64().unwrap() >= 1);
-        assert!(d.call(&json!({"op": "elements"})).is_err());
+        assert!(d.call(&json!({"op": "entities"})).is_err());
+        // elements: one array, with the chosen fields
+        let e: Json = serde_json::from_str(&d.call(&json!({"op": "elements", "types": ["IfcWall"], "select": ["id", "type"]})).unwrap()).unwrap();
+        let rows = e.as_array().unwrap();
+        assert_eq!(rows.len() as u64, c["count"].as_u64().unwrap());
+        assert!(rows.iter().all(|r| r["type"].as_str().unwrap().starts_with("IFCWALL") && r["id"].is_u64()), "{e}");
+        assert!(d.call(&json!({"op": "elements", "where": ["no operator"]})).is_err());
     }
 
     #[test]

@@ -171,6 +171,9 @@ await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or 
 const p = view.pickAt(renderer, camera, x, y);    // {id, type, tile, row} or null
 const hit = view.hitAt(renderer, camera, x, y);   // {product, point}: the surface point too
 const { entity, properties } = await engine.properties(p.id);
+const roots = await engine.tree();                // [{id, type, name, guid, children}]
+const rows = await engine.elements({ types: ["IfcDoor"], select: ["id", "storey", "Pset_DoorCommon.FireRating"] });
+const counts = await engine.group({ by: ["storey"] }); // {rows: [{keys, count}]}
 engine.warm();                                    // when idle: the first click then answers at once
 ```
 

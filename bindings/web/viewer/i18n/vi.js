@@ -32,7 +32,7 @@ export default {
   "tree.title": "Cấu trúc", "tree.search": "Lọc theo tên, loại hoặc #id", "tree.empty": "Mở một mô hình để xem cấu trúc.",
   "tree.reading": "Đang đọc cấu trúc…", "tree.none": "Không có mục nào khớp.", "tree.noStructure": "Mô hình này không có cấu trúc không gian.",
   "tree.more": "Hiện thêm {n}", "tree.show": "Hiện", "tree.hide": "Ẩn", "tree.isolate": "Chỉ hiện mục này", "tree.fit": "Phóng tới",
-  "tree.collapse": "Thu gọn tất cả", "menu.reveal": "Hiện trong cấu trúc",
+  "tree.collapse": "Thu gọn tất cả", "tree.groupBy": "Nhóm theo", "tree.group.structure": "Cấu trúc", "tree.group.level": "Tầng", "tree.group.category": "Loại", "tree.group.type_name": "Kiểu", "tree.group.material": "Vật liệu", "tree.group.custom": "Thuộc tính", "tree.field": "Trường hoặc Pset.Thuộc tính", "tree.apply": "Nhóm", "tree.noLevel": "Không thuộc tầng", "tree.noValue": "Không có giá trị", "tree.grouping": "Đang nhóm theo {field}…", "menu.reveal": "Hiện trong cấu trúc",
   "box.title": "Hộp cắt", "box.enable": "Hộp cắt", "box.x": "X", "box.y": "Y", "box.z": "Z", "box.min": "từ", "box.max": "đến",
   "box.selection": "Hộp cắt quanh đối tượng chọn", "box.reset": "Đặt lại", "box.outline": "Đường viền",
   "stats.elements": "Phần tử", "stats.triangles": "Tam giác", "stats.tiles": "Tile", "stats.gpu": "Bộ nhớ GPU",

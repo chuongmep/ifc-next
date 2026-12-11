@@ -33,7 +33,7 @@ export default {
   "tree.title": "Structure", "tree.search": "Filter by name, type or #id", "tree.empty": "Open a model to see its structure.",
   "tree.reading": "Reading the structure…", "tree.none": "Nothing matches.", "tree.noStructure": "This model has no spatial structure.",
   "tree.more": "Show {n} more", "tree.show": "Show", "tree.hide": "Hide", "tree.isolate": "Show only this", "tree.fit": "Zoom to",
-  "tree.collapse": "Collapse all", "menu.reveal": "Show in structure",
+  "tree.collapse": "Collapse all", "tree.groupBy": "Group by", "tree.group.structure": "Structure", "tree.group.level": "Level", "tree.group.category": "Category", "tree.group.type_name": "Type", "tree.group.material": "Material", "tree.group.custom": "Property", "tree.field": "Field or Pset.Property", "tree.apply": "Group", "tree.noLevel": "No level", "tree.noValue": "No value", "tree.grouping": "Grouping by {field}…", "menu.reveal": "Show in structure",
   "box.title": "Section box", "box.enable": "Section box", "box.x": "X", "box.y": "Y", "box.z": "Z", "box.min": "from", "box.max": "to",
   "box.selection": "Section box around the selection", "box.reset": "Reset", "box.outline": "Outline",
   "stats.elements": "Elements", "stats.triangles": "Triangles", "stats.tiles": "Tiles", "stats.gpu": "GPU memory",

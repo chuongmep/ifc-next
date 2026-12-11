@@ -52,3 +52,31 @@ button.ifc-tree-caret:hover { background: color-mix(in srgb, var(--ifc-text) 9%,
 .ifc-box-sliders small { color: var(--ifc-text-faint); font-size: var(--ifc-font-size-xs); }
 .ifc-box-sliders .ifc-range { width: 100%; }
 .ifc-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ifc-border); }
+
+/* group by: chips under the search, on as many lines as they need */
+.ifc-tree-head { flex-wrap: wrap; row-gap: 8px; border-bottom: 1px solid var(--ifc-border); }
+.ifc-tree-head > .ifc-search { flex: 1 1 100%; }
+.ifc-tree-groups { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ifc-tree-groups-label { flex: none; color: var(--ifc-text-faint); font-size: var(--ifc-font-size-xs); font-weight: 500; margin-right: 2px; }
+.ifc-tree-group {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 11px; max-width: 160px;
+  border: 1px solid var(--ifc-border); border-radius: 999px;
+  background: var(--ifc-surface-solid); color: var(--ifc-text-muted);
+  font: inherit; font-size: var(--ifc-font-size-xs); font-weight: 550; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  transition: background var(--ifc-fast) var(--ifc-ease), color var(--ifc-fast) var(--ifc-ease), border-color var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-tree-group .ifc-icon { width: 13px; height: 13px; flex: none; }
+.ifc-tree-group:hover { color: var(--ifc-text); border-color: var(--ifc-border-strong); }
+.ifc-tree-group[aria-pressed="true"] {
+  background: var(--ifc-accent-soft); color: var(--ifc-accent-ink);
+  border-color: color-mix(in srgb, var(--ifc-accent) 45%, transparent);
+}
+.ifc-tree-group:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 1px; }
+.ifc-tree-field { flex: 1 1 100%; display: flex; gap: 6px; }
+.ifc-tree-field[hidden] { display: none; }
+.ifc-tree-field > .ifc-input { flex: 1; min-width: 0; height: 30px; }
+/* group rows: a level, a category, a value */
+.ifc-tree-row[data-kind="group"] .ifc-row-label > span { font-weight: 560; }
+.ifc-tree-row[data-kind="group"] > .ifc-icon { color: var(--ifc-accent-ink); opacity: 0.85; }

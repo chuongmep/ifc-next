@@ -479,6 +479,23 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
     Ok(json!({"by": keys, "sum": sums, "rows": rows}))
 }
 
+/// `elements` as one JSON array (for hosts that cannot stream records, such as
+/// the browser): `{"types"?,"where"?,"select"?,"limit"?}` → `[record, ..]`.
+pub fn elements_array(m: &Model, req: &Json) -> OpResult<String> {
+    let q = element_query(req)?;
+    let sel = q.select.clone();
+    let mut out = String::from("[");
+    q.run(m, |r| {
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str(&r.to_json(sel.as_deref()));
+        true
+    })?;
+    out.push(']');
+    Ok(out)
+}
+
 impl Object for ModelObj {
     fn describe(&self) -> Json {
         json!({"kind": "model", "path": self.path, "schema": self.model.schema(), "entities": self.model.len()})

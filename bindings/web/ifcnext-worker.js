@@ -132,6 +132,20 @@ export class IfcEngine {
     return this._props().call("info");
   }
 
+  /**
+   * Objects as flat records: `{types?, where?, select?, limit?}` as in the
+   * `elements` operation (fields: id, type, name, storey, type_name, material,
+   * `Pset.Prop`, ..). `select: ["id", "material"]` keeps it small.
+   */
+  elements(query = {}) {
+    return this._props().call("elements", { query });
+  }
+
+  /** Counts (and sums) grouped by fields: `{types?, where?, by, sum?}`. */
+  group(query) {
+    return this._props().call("group", { query });
+  }
+
   /** The properties worker of the open model, started if needed; stopped after `idleMs` unused. */
   _props() {
     if (!this._model) throw new Error("no model is open");
@@ -283,6 +297,12 @@ if (inWorker) {
     },
     async tree() {
       return withModel((m) => m.tree());
+    },
+    async elements({ query }) {
+      return withModel((m) => m.elements(query));
+    },
+    async group({ query }) {
+      return withModel((m) => m.group(query));
     },
     async warm() {
       return withModel(() => true);

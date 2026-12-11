@@ -55,10 +55,23 @@ test("tree: the spatial structure, the walls inside it", () => {
   m.close();
 });
 
+test("elements: flat records with the chosen fields", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const recs = m.elements({ types: ["IfcWall"], select: ["id", "storey", "Pset_WallCommon.FireRating", "material"] });
+  assert.equal(recs.length, 1);
+  assert.deepEqual(Object.keys(recs[0]), ["id", "storey", "Pset_WallCommon.FireRating", "material"]);
+  assert.equal(recs[0].storey, "Level 1");
+  assert.equal(recs[0]["Pset_WallCommon.FireRating"], "REI60");
+  assert.equal(m.elements({ where: ["Pset_WallCommon.IsExternal=true"], select: ["id"] }).length, 1);
+  assert.ok(m.elements({ select: ["id"] }).length >= 2);
+  m.close();
+});
+
 test("errors are IfcError with a code", () => {
   assert.throws(() => ifc.open(new TextEncoder().encode("not an ifc")), (e) => e instanceof IfcError && e.code === "ifc");
   const m = ifc.open(bytes("geometry.ifc"));
-  assert.throws(() => m._call("elements"), (e) => e.code === "bad_request");
+  assert.throws(() => m._call("entities"), (e) => e.code === "bad_request");
+  assert.throws(() => m.elements({ where: ["no operator"] }), (e) => e.code === "bad_request");
   m.close();
   assert.throws(() => m.info(), (e) => e.code === "bad_handle");
 });

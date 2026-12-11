@@ -1,22 +1,36 @@
 // ifc.modelTree
 
-import { el, fmt, icon, prettyType } from "../core/dom.js";
+import { el, fmt, icon, prettyType, readJSON, writeJSON } from "../core/dom.js";
 import { PanelExtension } from "./extension.js";
 
 /** Spatial elements: drawn as places (open at first), not as products. */
 const SPATIAL = /^IFC(PROJECT|SITE|BUILDING|BUILDINGSTOREY|SPACE|FACILITY|FACILITYPART|BRIDGE|BRIDGEPART|ROAD|ROADPART|RAILWAY|RAILWAYPART|MARINEFACILITY|ZONE|SPATIALZONE|EXTERNALSPATIALELEMENT)$/;
 
+/** The ways to group offered by default; "custom" asks for any field or `Pset.Property`. */
+export const TREE_GROUPS = ["structure", "level", "category", "type_name", "material", "custom"];
+/** Groupings the tree makes itself; any other value is a field of the `elements` operation. */
+const OWN = new Set(["structure", "level", "category"]);
+/** Fields offered when typing a custom one (property names of the model are added). */
+const FIELDS = ["name", "type_name", "object_type", "material", "storey", "container", "tag", "description"];
+
 /**
- * The spatial structure of the model as a tree: project, site, building,
- * storeys, spaces and the elements in them (`IfcRelAggregates`,
- * `IfcRelNests`, `IfcRelContainedInSpatialStructure`). Click a node to select
+ * The model as a tree. By default its spatial structure: project, site,
+ * building, storeys, spaces and the elements in them (`IfcRelAggregates`,
+ * `IfcRelNests`, `IfcRelContainedInSpatialStructure`). It can also group the
+ * elements by level (then category), by category, or by the value of any
+ * field or property (type, material, `Pset_WallCommon.FireRating`, ..): chips
+ * at the top switch, `group` sets the first one. Click a node to select
  * everything in it, double click to zoom to it; the eye hides or shows it, the
  * target shows only it. Selecting in the 3D view opens the tree at the element.
  *
- * Options: `open` (show the panel at start), `expand` (levels open at first,
- * default: down to the building), `page` (children shown at once, default 200),
+ * Options: `open` (show the panel at start), `group` ("structure" (default),
+ * "level", "category" or a field), `groups` (the chips: values of `group`,
+ * "custom", or `{value, label}`; default `TREE_GROUPS`), `remember` (keep the
+ * user's choice, default true), `expand` (levels open at first, default: down
+ * to the building), `page` (children shown at once, default 200),
  * `label(node)` (the text of a node), `panel` (panel options).
- * Methods: `reveal(id)`, `expandAll(false)`, `idsOf(node)`, `find(id)`, `tree`.
+ * Methods: `setGroup(group)`, `group`, `reveal(id)`, `expandAll(false)`,
+ * `idsOf(node)`, `find(id)`, `tree`. Event: `tree-group` `{group}`.
  */
 export class ModelTreeExtension extends PanelExtension {
   load() {
@@ -26,7 +40,16 @@ export class ModelTreeExtension extends PanelExtension {
     this.list = el("ul.ifc-tree", { role: "tree" });
     this.panel.addAction({ id: "expandAll", icon: "expandAll", tooltip: () => this.t("tree.expand"), onClick: () => this.expandAll(true) });
     this.collapseBtn = this.panel.addAction({ id: "collapseAll", icon: "collapseAll", tooltip: () => this.t("tree.collapse"), onClick: () => this.expandAll(false) });
-    this.panel.content.append(el("div.ifc-panel-toolbar", {}, el("div.ifc-search", {}, icon("search"), this.search)), this.list);
+    // group by: chips, and a field to type for "custom"
+    this.chips = el("div.ifc-tree-groups", { role: "group" });
+    this.fieldInput = el("input.ifc-input", { type: "text", spellcheck: "false", list: `ifc-tree-fields-${Math.random().toString(36).slice(2)}`,
+      on: { keydown: (e) => { e.stopPropagation(); if (e.key === "Enter") this._applyField(); else if (e.key === "Escape") this._showField(false); } } });
+    this.fieldList = el("datalist", { id: this.fieldInput.getAttribute("list") });
+    this.fieldApply = el("button.ifc-btn.small", { type: "button", on: { click: () => this._applyField() } });
+    this.fieldRow = el("div.ifc-tree-field", { hidden: true }, this.fieldInput, this.fieldList, this.fieldApply);
+    this.panel.content.append(el("div.ifc-panel-toolbar.ifc-tree-head", {}, el("div.ifc-search", {}, icon("search"), this.search), this.chips, this.fieldRow), this.list);
+    const saved = this.options.remember !== false ? readJSON("ifcnext-viewer:tree-group") : null;
+    this.mode = saved?.group ?? this.options.group ?? "structure";
     this.open = new Set(); // node ids shown open
     this.more = new Map(); // node id -> children shown
     this.tree = null; // [{id, type, name, guid, children}]
@@ -37,15 +60,93 @@ export class ModelTreeExtension extends PanelExtension {
     this.listen("model-loaded", () => ((this._loaded = true), this.panel.visible && this._read()));
     this._loaded = !!v.model && v.info?.loadedMs != null;
     this.listen("visibility", () => this.render());
-    this.listen("locale", () => this.render());
+    this.listen("locale", () => (this._chips(), this.render()));
+    this._chips();
     this.listen("selection", ({ selection }) => this._selected(selection));
-    this.panel.on("show", () => (this.tree ? this.render() : this._read()));
+    this.panel.on("show", () => (this.source ? this.render() : this._read()));
     this.addMenuItems(({ product }) => [product && { id: "reveal", label: this.t("menu.reveal"), icon: "tree", onClick: () => this.reveal(product.id) }]);
     this.list.addEventListener("keydown", (e) => this._key(e));
     this.render();
   }
 
+  /** How the tree is grouped: "structure", "level", "category" or a field. */
+  get group() {
+    return this.mode;
+  }
+
+  /** Group the tree another way (see `group`); the user's choice is kept when `remember` is on. */
+  setGroup(group, { save = true } = {}) {
+    group = String(group || "structure").trim();
+    if (group === "custom") return this._showField(true);
+    this._showField(false);
+    if (group !== this.mode) {
+      this.mode = group;
+      if (save && this.options.remember !== false) writeJSON("ifcnext-viewer:tree-group", { group });
+      this.viewer.emit("tree-group", { group });
+      if (this.source) this._build();
+    }
+    this._chips();
+  }
+
+  _choices() {
+    return (this.options.groups ?? TREE_GROUPS).map((g) => (typeof g === "string" ? { value: g } : g));
+  }
+
+  // the chips: one per way to group, the current one pressed; a custom field shows in the last one
+  _chips() {
+    const choices = this._choices(), known = choices.some((c) => c.value === this.mode && c.value !== "custom");
+    const label = (c) => c.label ?? (TREE_GROUPS.includes(c.value) ? this.t(`tree.group.${c.value}`) : c.value);
+    this.chips.setAttribute("aria-label", this.t("tree.groupBy"));
+    this.replaceKeepingFocus(this.chips,
+      el("span.ifc-tree-groups-label", { text: this.t("tree.groupBy") }),
+      choices.map((c) => {
+        const custom = c.value === "custom", on = custom ? !known || !this.fieldRow.hidden : c.value === this.mode;
+        return el("button.ifc-tree-group", { type: "button", "data-key": `group-${c.value}`, "aria-pressed": String(on),
+          title: custom && !known ? this.mode : null, on: { click: () => this.setGroup(c.value) } },
+        custom ? icon("filter") : null, custom && !known ? this.mode.replace(/^.*\./, "") : label(c));
+      }));
+    this.fieldInput.placeholder = this.t("tree.field");
+    this.fieldApply.textContent = this.t("tree.apply");
+  }
+
+  _showField(on) {
+    if (this.fieldRow.hidden === !on) return;
+    this.fieldRow.hidden = !on;
+    if (on) {
+      if (!OWN.has(this.mode)) this.fieldInput.value = this.mode;
+      this._suggest();
+      this.fieldInput.focus();
+      this.fieldInput.select();
+    }
+    this._chips();
+  }
+
+  _applyField() {
+    const f = this.fieldInput.value.trim();
+    if (f) this.setGroup(f);
+  }
+
+  // what to offer when typing a field: the built-in ones and the property names of (a part of) the model
+  async _suggest() {
+    const v = this.viewer;
+    if (this._fields || !v.model || !this._loaded) return;
+    this._fields = new Set(FIELDS);
+    const fill = () => this.fieldList.replaceChildren(...[...this._fields].map((f) => el("option", { value: f })));
+    fill();
+    try {
+      const recs = await v.engine.elements({ select: ["props"], limit: 4000 });
+      for (const r of recs) for (const [set, props] of Object.entries(r.props ?? {})) for (const p of Object.keys(props)) this._fields.add(`${set}.${p}`);
+      fill();
+    } catch {
+      /* the built-in fields stay */
+    }
+  }
+
   _clear() {
+    this.source = null;
+    this._fields = null;
+    this._building = null;
+    this._grouping = null;
     this.tree = null;
     this.parent = new Map(); // id -> parent node
     this.nodes = new Map(); // id -> node
@@ -67,7 +168,7 @@ export class ModelTreeExtension extends PanelExtension {
 
   async _doRead() {
     const v = this.viewer;
-    if (!v.model || !this._loaded || this.tree || this._reading) return;
+    if (!v.model || !this._loaded || this.source || this._reading) return;
     const mine = (this._reading = Promise.resolve().then(() => v.engine.tree()));
     this.render();
     let tree;
@@ -82,16 +183,104 @@ export class ModelTreeExtension extends PanelExtension {
     }
     if (this._reading !== mine) return;
     this._reading = null;
-    this.tree = tree ?? [];
+    this.source = tree ?? [];
+    await this._build();
+  }
+
+  /** Make the tree shown from the structure, grouped as `group` says. */
+  async _build() {
+    const v = this.viewer, mode = this.mode, mine = (this._building = {});
+    let roots;
+    this._gid = 0;
+    if (mode === "structure" || !this.source.length) roots = this.source;
+    else if (mode === "level") roots = this._byLevel();
+    else if (mode === "category") roots = this._byKey(this._leaves(), (l) => l.node.type, "category");
+    else {
+      this.tree = null;
+      this._grouping = mode;
+      this.render();
+      let recs;
+      try {
+        recs = await v.engine.elements({ select: ["id", mode] });
+      } catch (e) {
+        if (this._building !== mine) return;
+        this._grouping = null;
+        this.tree = [];
+        return this.list.replaceChildren(el("li.ifc-empty", { text: e.message }));
+      }
+      if (this._building !== mine) return;
+      this._grouping = null;
+      const value = new Map(recs.map((r) => [r.id, r[mode]]));
+      roots = this._byKey(this._leaves(), (l) => value.get(l.node.id), "value");
+    }
+    this._index(roots);
+    this._selected(v.selection);
+    this.render();
+  }
+
+  // every element (not a place) of the structure once, with its storey
+  _leaves() {
+    const out = [], seen = new Set();
+    const walk = (n, storey) => {
+      if (n.type === "IFCBUILDINGSTOREY") storey = n;
+      if (!SPATIAL.test(n.type) && !seen.has(n.id)) {
+        seen.add(n.id);
+        out.push({ node: { id: n.id, type: n.type, name: n.name, guid: n.guid, children: [] }, storey });
+      }
+      for (const c of n.children) walk(c, storey);
+    };
+    for (const r of this.source) walk(r, null);
+    return out;
+  }
+
+  _groupNode(kind, key, name, children) {
+    let count = 0;
+    for (const c of children) count += c.group ? c.count : 1;
+    return { id: --this._gid, type: "", group: kind, key, name, children, count };
+  }
+
+  // levels in the order of the structure, then the elements of each by category
+  _byLevel() {
+    const leaves = this._leaves(), by = new Map(), none = [];
+    for (const l of leaves) {
+      if (!l.storey) none.push(l);
+      else (by.get(l.storey) ?? by.set(l.storey, []).get(l.storey)).push(l);
+    }
+    const out = [...by].map(([s, ls]) => this._groupNode("level", s.id, s.name || prettyType(s.type), this._byKey(ls, (l) => l.node.type, "category")));
+    if (none.length) out.push(this._groupNode("level", null, this.t("tree.noLevel"), this._byKey(none, (l) => l.node.type, "category")));
+    return out;
+  }
+
+  // one group per value, sorted (numbers as numbers), "no value" last
+  _byKey(leaves, keyOf, kind) {
+    const by = new Map();
+    for (const l of leaves) {
+      let k = keyOf(l);
+      if (k === "" || k === undefined) k = null;
+      if (k !== null && typeof k === "object") k = JSON.stringify(k);
+      (by.get(k) ?? by.set(k, []).get(k)).push(l.node);
+    }
+    const text = (k) => (k === null ? this.t("tree.noValue") : kind === "category" ? prettyType(k) : k === true ? this.t("props.yes") : k === false ? this.t("props.no") : String(k));
+    return [...by.keys()]
+      .sort((a, b) => (a === null) - (b === null) || (a === null ? 0 : text(a).localeCompare(text(b), undefined, { numeric: true, sensitivity: "base" })))
+      .map((k) => this._groupNode(kind, k, text(k), by.get(k)));
+  }
+
+  _index(roots) {
+    this.tree = roots;
+    this.parent = new Map();
+    this.nodes = new Map();
+    this._ids = new Map();
+    this.open.clear();
+    this.more.clear();
+    const structure = this.mode === "structure";
     const walk = (n, parent, depth) => {
       this.nodes.set(n.id, n);
       if (parent) this.parent.set(n.id, parent);
-      if (depth < (this.options.expand ?? 3) && SPATIAL.test(n.type)) this.open.add(n.id);
+      if (structure ? depth < (this.options.expand ?? 3) && SPATIAL.test(n.type) : n.group === "level" || (depth === 0 && roots.length === 1)) this.open.add(n.id);
       for (const c of n.children) walk(c, n, depth + 1);
     };
-    for (const r of this.tree) walk(r, null, 0);
-    this._selected(v.selection);
-    this.render();
+    for (const r of roots) walk(r, null, 0);
   }
 
   /** The node of a STEP id, or null. */
@@ -99,7 +288,7 @@ export class ModelTreeExtension extends PanelExtension {
     return this.nodes.get(id) ?? null;
   }
 
-  /** Every STEP id in a node: itself and all below it. */
+  /** Every STEP id in a node: itself and all below it (a group: the elements in it). */
   idsOf(node) {
     let ids = this._ids.get(node.id);
     if (!ids) {
@@ -107,7 +296,7 @@ export class ModelTreeExtension extends PanelExtension {
       const stack = [node];
       while (stack.length) {
         const n = stack.pop();
-        ids.push(n.id);
+        if (!n.group) ids.push(n.id);
         for (const c of n.children) stack.push(c);
       }
       this._ids.set(node.id, ids);
@@ -161,10 +350,11 @@ export class ModelTreeExtension extends PanelExtension {
     if (!this.panel?.visible) return;
     const v = this.viewer;
     this.search.placeholder = this.t("tree.search");
-    const elements = this.tree ? [...this.nodes.values()].filter((n) => !SPATIAL.test(n.type)).length : 0;
+    const elements = this.tree ? [...this.nodes.values()].filter((n) => !n.group && !SPATIAL.test(n.type)).length : 0;
     this.panel.setSubtitle(this.tree?.length ? this.t("tree.count", { n: fmt(elements) }) : null);
     if (!v.model) return this.list.replaceChildren(el("li.ifc-empty", {}, icon("tree"), this.t("tree.empty")));
-    if (!this.tree) return this.list.replaceChildren(el("li.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("tree.reading")));
+    if (!this.tree) return this.list.replaceChildren(el("li.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }),
+      this._grouping ? this.t("tree.grouping", { field: this._grouping }) : this.t("tree.reading")));
     if (!this.tree.length) return this.list.replaceChildren(el("li.ifc-empty", { text: this.t("tree.noStructure") }));
     const q = this.search.value.trim().toLowerCase();
     const rows = [];
@@ -198,37 +388,41 @@ export class ModelTreeExtension extends PanelExtension {
 
   _row(node, depth, { path = false } = {}) {
     const v = this.viewer, m = v.model;
-    const kids = node.children.length, open = this.open.has(node.id);
-    const byType = !SPATIAL.test(node.type) && !v.isTypeVisible(node.type);
-    const hidden = byType || m.hiddenIds.has(node.id) || (m.isolatedIds && !m.isolatedIds.has(node.id));
-    const c = m.typeColor(node.type);
+    const kids = node.children.length, open = this.open.has(node.id), g = node.group;
+    const type = g === "category" ? node.key : node.type;
+    const byType = (g === "category" || (!g && !SPATIAL.test(type))) && !v.isTypeVisible(type);
+    const off = (id) => m.hiddenIds.has(id) || (m.isolatedIds && !m.isolatedIds.has(id));
+    // a group is hidden when everything in it is
+    const hidden = byType || (g ? this.idsOf(node).every((id) => off(id) || !v.isTypeVisible(this.nodes.get(id)?.type)) : off(node.id));
+    const c = m.typeColor(type);
     const btn = (ic, tip, f) => el("button.ifc-btn.small.icon", { type: "button", "aria-label": tip, "data-tip": tip,
       on: { click: (e) => { e.stopPropagation(); f(); } } }, icon(ic));
     const caret = kids && !path
       ? el("button.ifc-tree-caret", { type: "button", tabindex: "-1", "aria-label": "", on: { click: (e) => { e.stopPropagation(); this._toggle(node); } } }, icon("chevron"))
       : el("span.ifc-tree-caret");
-    let sub = prettyType(node.type);
+    let sub = g ? "" : prettyType(node.type);
     if (path) {
       const up = [];
       for (let p = this.parent.get(node.id); p; p = this.parent.get(p.id)) up.unshift(this.label(p));
       if (up.length) sub = up.slice(-2).join(" › ");
     }
     return el(`li.ifc-row.ifc-tree-row${hidden ? ".off" : ""}`, {
-      role: "treeitem", tabindex: "-1", "data-id": node.id, "data-kind": SPATIAL.test(node.type) ? "spatial" : "element", "aria-selected": String(this.selected.has(node.id)),
-      "aria-expanded": kids ? String(open) : null, title: `${node.type} #${node.id}`, style: { "--depth": depth },
+      role: "treeitem", tabindex: "-1", "data-id": node.id, "data-kind": g ? "group" : SPATIAL.test(node.type) ? "spatial" : "element", "data-group": g ?? null, "aria-selected": String(this.selected.has(node.id)),
+      "aria-expanded": kids ? String(open) : null, title: g ? node.name : `${node.type} #${node.id}`, style: { "--depth": depth },
       on: { click: (e) => this.select(node, { add: e.ctrlKey || e.metaKey || e.shiftKey }), dblclick: () => this.zoomTo(node) },
     },
     caret,
-    SPATIAL.test(node.type) ? icon(node.type === "IFCBUILDINGSTOREY" ? "layers" : node.type === "IFCPROJECT" ? "file" : "box")
-      : el("i.ifc-dot", { style: { background: c ? `rgb(${c[0]},${c[1]},${c[2]})` : "var(--ifc-border-strong)" } }),
-    el("span.ifc-row-label", {}, el("span", { text: this.label(node) }), node.name || path ? el("small", { text: sub }) : null),
+    g === "level" ? icon("layers") : g === "value" ? icon("filter")
+      : SPATIAL.test(node.type) ? icon(node.type === "IFCBUILDINGSTOREY" ? "layers" : node.type === "IFCPROJECT" ? "file" : "box")
+        : el("i.ifc-dot", { style: { background: c ? `rgb(${c[0]},${c[1]},${c[2]})` : "var(--ifc-border-strong)" } }),
+    el("span.ifc-row-label", {}, el("span", { text: g ? node.name : this.label(node) }), (node.name || path) && sub ? el("small", { text: sub }) : null),
     el("span.ifc-row-actions", {},
       btn("target", this.t("tree.fit"), () => this.zoomTo(node)),
       btn("isolate", this.t("tree.isolate"), () => v.isolate(this.idsOf(node))),
       // hidden with its type: shown again from the element types panel, not here
-      byType ? btn("eyeOff", this.t("tree.typeHidden", { type: prettyType(node.type) }), () => v.getExtension("ifc.modelBrowser")?.panel.show())
+      byType ? btn("eyeOff", this.t("tree.typeHidden", { type: prettyType(type) }), () => v.getExtension("ifc.modelBrowser")?.panel.show())
         : btn(hidden ? "eyeOff" : "eye", this.t(hidden ? "tree.show" : "tree.hide"), () => (hidden ? v.show(this.idsOf(node)) : v.hide(this.idsOf(node))))),
-    kids ? el("span.ifc-badge", { text: fmt(kids) }) : null);
+    kids ? el("span.ifc-badge", { text: fmt(g ? node.count : kids) }) : null);
   }
 
   _toggle(node) {
