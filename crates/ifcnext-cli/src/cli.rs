@@ -168,6 +168,10 @@ pub enum Cmd {
         /// Do not offer ifc_create and ifc_edit (no writes to the folder)
         #[arg(long)]
         read_only: bool,
+        /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+        /// model from s3://, az://, https://); 0 = no limit
+        #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+        max_model_mb: u64,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -264,6 +268,11 @@ pub struct WriteArgs {
 pub const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
 const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must not be 0 (no limit)");
 
+/// `--max-model-mb` when not given: the largest model `serve` and `mcp` hold
+/// in memory (a gzip file once unpacked, or a model from a remote root).
+pub const DEFAULT_MAX_MODEL_MB: u64 = 4096;
+const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must not be 0 (no limit)");
+
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
@@ -292,6 +301,11 @@ pub struct ServeArgs {
     /// Largest upload in MB; 0 = no limit
     #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = DEFAULT_MAX_UPLOAD_MB)]
     pub max_upload_mb: u64,
+    /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+    /// model from s3://, az://, https://); 0 = no limit. Plain local files
+    /// are mapped and not limited
+    #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+    pub max_model_mb: u64,
     /// Models kept open in memory
     #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
     pub max_models: usize,

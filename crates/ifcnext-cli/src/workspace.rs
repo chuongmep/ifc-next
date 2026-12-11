@@ -49,24 +49,36 @@ pub struct Workspace {
     writable: bool,
     /// Whether a saved index (`<file>.ifcx`) may be used to open models.
     use_index: bool,
+    /// The largest model held in memory (a gzip file unpacked, or a model
+    /// read from a remote root), in bytes; `None`: no limit.
+    max_model_bytes: Option<u64>,
 }
 
 impl Workspace {
     pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
         if let Some(loc) = root.to_str().and_then(Location::parse) {
             let client = Remote::from_env().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
-            return Ok(Workspace { root: PathBuf::new(), remote: Some((loc, client)), max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: false });
+            return Ok(Workspace { root: PathBuf::new(), remote: Some((loc, client)), max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: false, max_model_bytes: None });
         }
         let root = fs::canonicalize(root)?;
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
         }
-        Ok(Workspace { root, remote: None, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true })
+        Ok(Workspace { root, remote: None, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true, max_model_bytes: None })
     }
 
     /// Use (or ignore, `--no-index`) saved indexes when opening models.
     pub fn with_index(mut self, on: bool) -> Workspace {
         self.use_index = on;
+        self
+    }
+
+    /// The largest model to hold in memory, in bytes (0: no limit): a gzip
+    /// file is refused with `too_large` once it unpacks past this, so a small
+    /// `.ifc.gz` cannot fill the server's memory. Plain local files are
+    /// mapped, not read into memory, and are not limited.
+    pub fn with_max_model_bytes(mut self, max: u64) -> Workspace {
+        self.max_model_bytes = Some(max).filter(|&m| m > 0);
         self
     }
 
@@ -242,7 +254,7 @@ impl Workspace {
             }
         }
         drop(cache); // opening a large file without an index takes a while: don't block other requests
-        let obj = load_model(Source::File { path: &path, use_index: self.use_index })?;
+        let obj = load_model(Source::File { path: &path, use_index: self.use_index }, self.max_model_bytes)?;
         self.keep(path, stamp, obj.clone());
         Ok(obj)
     }
@@ -288,7 +300,7 @@ impl Workspace {
         }
         drop(cache);
         let body = client.open(&loc).map_err(not_found)?;
-        let obj = load_model(Source::Stream { rel, body })?;
+        let obj = load_model(Source::Stream { rel, body }, self.max_model_bytes)?;
         self.keep(key, stamp, obj.clone());
         Ok(obj)
     }
@@ -419,21 +431,25 @@ enum Source<'a> {
 /// Load a model for the cache. Every model the workspace serves (local or
 /// remote root, HTTP or MCP) is opened here and nowhere else.
 ///
-/// DECOMPRESSED-SIZE CAP: not applied yet. A `.ifc.gz` of a few MB can
-/// unpack to many GB (a gzip bomb), in memory. When `ifcnext-ops` has its
-/// `max_bytes` open option, pass the server's cap here, in all three arms:
-/// `"max_bytes"` in the `open` request, the matching field of
-/// `ifcnext::OpenOptions`, and the stream reader (`read_model`), so that a
-/// model larger than the cap once unpacked fails with `too_large`.
-fn load_model(src: Source) -> OpResult<Arc<dyn Object>> {
+/// Models held in memory are capped at `max_bytes` (`--max-model-mb`): a
+/// `.ifc.gz` of a few MB can unpack to many GB (a gzip bomb), so a gzip file
+/// or a remote model fails with `too_large` once it grows past the cap.
+/// Plain local files are mapped, not read, and are not capped.
+fn load_model(src: Source, max_bytes: Option<u64>) -> OpResult<Arc<dyn Object>> {
     match src {
+        Source::File { path, use_index } if ops::model::is_gzip_file(path) => {
+            let shown = path.to_string_lossy();
+            let _ = use_index; // a gzip file has no saved index
+            let model = ops::model::open_model(&shown, max_bytes)?;
+            Ok(Arc::new(ops::model::ModelObj { path: shown.into_owned(), model }))
+        }
         Source::File { path, use_index: true } => ops::new_object("open", &json!({"path": path.to_string_lossy()})),
         Source::File { path, use_index: false } => {
             let model = ifcnext::Model::open_with(path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
             Ok(Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model }))
         }
         Source::Stream { rel, body } => {
-            let model = ops::model::read_model(body).map_err(|e| OpError { message: format!("{rel}: {}", e.message), ..e })?;
+            let model = ops::model::read_model_max(body, max_bytes).map_err(|e| OpError { message: format!("{rel}: {}", e.message), ..e })?;
             Ok(Arc::new(ops::model::ModelObj { path: rel, model }))
         }
     }
@@ -552,6 +568,36 @@ mod tests {
         fs::write(dir.join("sub/c.gz"), "x").unwrap();
         let listed = ws.list().unwrap();
         assert_eq!(listed["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect::<Vec<_>>(), ["sub/a.ifc", "sub/b.IFC.gz"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A small `.ifc.gz` that unpacks past `--max-model-mb` is refused with
+    /// `too_large` instead of filling memory; plain files are not limited.
+    #[test]
+    fn gzip_models_are_capped_once_unpacked() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("ifcnext_ws_cap_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut body = b"ISO-10303-21;
+HEADER;ENDSEC;
+DATA;
+".to_vec();
+        body.extend(std::iter::repeat_n(b' ', 1 << 20)); // 1 MB of padding, a few KB packed
+        body.extend_from_slice(b"
+ENDSEC;
+END-ISO-10303-21;
+");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        gz.write_all(&body).unwrap();
+        let packed = gz.finish().unwrap();
+        assert!(packed.len() < 64 << 10);
+        fs::write(dir.join("bomb.ifc.gz"), &packed).unwrap();
+        fs::write(dir.join("plain.ifc"), &body).unwrap();
+        let capped = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(256 << 10);
+        assert_eq!(capped.model("bomb.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
+        assert_ne!(capped.model("plain.ifc").err().map(|e| e.code), Some(ErrorCode::TooLarge));
+        let open = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(0);
+        assert_ne!(open.model("bomb.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
         let _ = fs::remove_dir_all(&dir);
     }
 

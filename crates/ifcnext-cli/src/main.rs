@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         Cmd::Serve(a) => cmd::serve::serve(threads, a, cx.no_index),
         Cmd::Create { spec, output, overwrite } => cmd::create_edit::create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => cmd::create_edit::edit(&cx, &file, &spec, output, overwrite),
-        Cmd::Mcp { root, max_models, read_only } => cmd::serve::mcp(&root, max_models, read_only, cx.no_index),
+        Cmd::Mcp { root, max_models, read_only, max_model_mb } => cmd::serve::mcp(&root, max_models, max_model_mb, read_only, cx.no_index),
         Cmd::Describe => cmd::describe::run(),
     }));
     let r = r.unwrap_or_else(|p| Err(Fail::internal(ifcnext_ops::panic_message(p.as_ref()))));
