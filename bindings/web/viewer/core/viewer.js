@@ -71,6 +71,7 @@ export class Viewer extends Emitter {
     if (!this.container) throw new Error("ifcnext viewer: no container");
     this.locale = o.locale;
     this.showUnits = o.units !== false;
+    this.ghost = o.ghost !== false;
     this.extensionsLoaded = new Map();
     this.commands = new Map();
     this.panels = new Map();
@@ -227,7 +228,27 @@ export class Viewer extends Emitter {
       this.selectionColor = [...sel, 255];
       if (this.selection.length && this.model) this.model.highlight(this.selection, this.selectionColor);
     }
+    this._applyGhost();
     if (this.model) this.model.dirty = true;
+  }
+
+  /**
+   * While something is selected, draw every other element in see-through
+   * grey (true, the option `ghost`), or as it is (false). The grey is the
+   * `ghost` token, its opacity `ghostOpacity`.
+   */
+  setGhost(on) {
+    on = !!on;
+    if (on === this.ghost) return;
+    this.ghost = on;
+    this._applyGhost();
+    this.invalidate();
+    this.emit("ghost", { ghost: on });
+  }
+
+  _applyGhost() {
+    const color = cssColor(this.token("ghost")), opacity = parseFloat(this.token("ghostOpacity"));
+    this.model?.setGhost?.(this.ghost && this.selection.length > 0, this.selectionColor, { color: color ?? undefined, opacity: Number.isFinite(opacity) ? opacity : undefined });
   }
 
   // ------------------------------------------------------------ size and drawing
@@ -385,6 +406,7 @@ export class Viewer extends Emitter {
       if (next.length) this.model.highlight(next, this.selectionColor);
     }
     this.selection = next;
+    this._applyGhost();
     // where the user clicked the selection: what orbiting turns around
     // (only while the element it was clicked on stays selected)
     const kept = new Set(next.map(key)), clicked = point && list.find((h) => kept.has(key(h)));

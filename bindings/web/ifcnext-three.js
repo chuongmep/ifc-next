@@ -486,6 +486,18 @@ export class IfcTileScene {
     });
     this.materials = [material(false, true), material(true, true), material(false, false), material(true, false)];
     this.materials[3].opacity = 0.5;
+    // ghosting (setGhost): the painted products drawn as they are, the rest in a
+    // grey see-through pass after them, with materials of their own
+    this._ghost = { on: false, uniforms: { uGhostSel: { value: new THREE.Vector3(-9, -9, -9) }, uGhostOn: { value: 0 }, uGhostColor: { value: new THREE.Color(0.62, 0.65, 0.69) }, uGhostAlpha: { value: 0.16 } } };
+    this.ghostMaterials = this.materials.map((m) => {
+      const g = m.clone();
+      g.transparent = true;
+      g.depthWrite = false;
+      g.defines = { IFC_GHOST: "" };
+      return g;
+    });
+    for (const m of [...this.materials, ...this.ghostMaterials]) this._ghostable(m);
+    this._ghostOf = new Map(this.materials.map((m, i) => [m, this.ghostMaterials[i]]));
     this._v = { size: new THREE.Vector2(), m: new THREE.Matrix4(), q: new THREE.Matrix4(), c: new THREE.Color(), box: new THREE.Box3(), p: new THREE.Vector3(), f: new THREE.Frustum(), pm: new THREE.Matrix4() };
     this._cam = { world: new THREE.Matrix4(), proj: new THREE.Matrix4(), w: 0, h: 0 };
     this._plan = [];
@@ -1012,6 +1024,24 @@ export class IfcTileScene {
     const T = this._timer, q = T.ext && !T.pending.length && tris > this.budget * 0.5 ? T.gl.createQuery() : null;
     if (q) T.gl.beginQuery(T.ext.TIME_ELAPSED_EXT, q);
     renderer.render(scene, camera);
+    if (this._ghost.on) {
+      // the rest, grey and see-through, over what the selection left in the depth buffer
+      others.forEach((o) => (o.visible = false));
+      const swapped = [];
+      for (const d of this.group.children) {
+        const g = d.visible && this._ghostOf.get(d.material);
+        if (g) {
+          swapped.push([d, d.material, d.renderOrder]);
+          d.material = g;
+          d.renderOrder = 2;
+        }
+      }
+      renderer.render(scene, camera);
+      for (const [d, m, r] of swapped) {
+        d.material = m;
+        d.renderOrder = r;
+      }
+    }
     if (q) {
       T.gl.endQuery(T.ext.TIME_ELAPSED_EXT);
       T.pending.push({ q, tris });
@@ -1289,6 +1319,47 @@ export class IfcTileScene {
     }
     this._rebuildSome();
     this.dirty = true;
+  }
+
+  /**
+   * Ghost the model around a selection: products painted in `rgba` (the
+   * selection colour given to `highlight`) are drawn as they are, every other
+   * one in see-through grey, so the selection stands out even behind walls.
+   * `on: false` draws everything normally. `color` ([r, g, b] 0-255) and
+   * `opacity` (default 0.16) set the grey.
+   */
+  setGhost(on, rgba = null, { color, opacity } = {}) {
+    const g = this._ghost, u = g.uniforms;
+    g.on = !!on && !!rgba;
+    u.uGhostOn.value = g.on ? 1 : 0;
+    if (rgba) u.uGhostSel.value.set(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255);
+    if (color) u.uGhostColor.value.setRGB(color[0] / 255, color[1] / 255, color[2] / 255);
+    if (opacity != null) u.uGhostAlpha.value = opacity;
+    this.dirty = true;
+  }
+
+  // the shader part of ghosting: a fragment is "selected" when its colour is the selection's
+  _ghostable(m) {
+    const u = this._ghost.uniforms;
+    m.customProgramCacheKey = () => (m.defines?.IFC_GHOST !== undefined ? "ifc-ghost" : "ifc-ghostable");
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, u);
+      shader.fragmentShader = "uniform vec3 uGhostSel;\nuniform float uGhostOn;\nuniform vec3 uGhostColor;\nuniform float uGhostAlpha;\n" +
+        shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR )
+  bool ifcSel = all( lessThan( abs( vColor.rgb - uGhostSel ), vec3( 0.006 ) ) );
+#else
+  bool ifcSel = false;
+#endif
+#ifdef IFC_GHOST
+  if ( ifcSel ) discard;
+  float ifcL = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );
+  diffuseColor.rgb = mix( uGhostColor, vec3( ifcL ), 0.18 );
+  diffuseColor.a = min( diffuseColor.a, uGhostAlpha );
+#else
+  if ( uGhostOn > 0.5 && !ifcSel ) discard;
+#endif`);
+    };
   }
 
   /** Show or hide every product of a type (upper case), loaded or not. */

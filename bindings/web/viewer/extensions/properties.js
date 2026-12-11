@@ -3,13 +3,20 @@
 import { el, icon, prettyType } from "../core/dom.js";
 import { PanelExtension } from "./extension.js";
 
-/** Attributes and property sets of the selected element. Options: `open`, `autoOpen` (on selection, default true). */
+/**
+ * Attributes and property sets of the selected element. The panel's title is
+ * the element's name (its class and STEP id below it), then one fold per property set (values with their units), then its
+ * identifiers (GlobalId, STEP id, class). Folds the user closes stay closed
+ * from one element to the next. Click a value to copy it.
+ * Options: `open`, `autoOpen` (on selection, default true).
+ */
 export class PropertiesExtension extends PanelExtension {
   load() {
     const v = this.viewer;
-    this._panelButton("settings", { id: "properties", icon: "info", tooltip: () => this.t("toolbar.properties"), title: () => this.t("props.title"), flush: true });
+    this._panelButton("settings", { id: "properties", icon: "properties", tooltip: () => this.t("toolbar.properties"), title: () => this.t("props.title"), flush: true });
     this.filter = el("input.ifc-input", { type: "search", on: { input: () => this._filter() } });
     this.body = el("div.ifc-props");
+    this.closed = new Set(); // folds the user closed
     this.panel.content.append(el("div.ifc-panel-toolbar", {}, el("div.ifc-search", {}, icon("search"), this.filter)), this.body);
     this.listen("selection", ({ product, selection }) => {
       this.product = product;
@@ -25,15 +32,19 @@ export class PropertiesExtension extends PanelExtension {
       this.render();
     });
     this.panel.on("hide", () => (this.dismissed = true));
-    this.addMenuItems(({ product }) => [product && { id: "properties", label: this.t("menu.properties"), icon: "info", onClick: () => this.panel.show() }]);
+    this.addMenuItems(({ product }) => [product && { id: "properties", label: this.t("menu.properties"), icon: "properties", onClick: () => this.panel.show() }]);
     this.render();
   }
   async render() {
     if (!this.panel.visible) return;
     const p = this.product, body = this.body;
     this.filter.placeholder = this.t("props.search");
-    if (!p) return body.replaceChildren(el("div.ifc-empty", {}, icon("select"), this.t("props.empty")));
+    if (!p) {
+      this._head(() => this.t("props.title"));
+      return body.replaceChildren(el("div.ifc-empty", {}, icon("select"), this.t("props.empty")));
+    }
     if (this.selection?.length > 1) return this._many(this.selection);
+    this._head(`${prettyType(p.type)} [${p.id}]`);
     body.replaceChildren(el("div.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("props.reading", { id: p.id })));
     let r;
     try {
@@ -56,16 +67,27 @@ export class PropertiesExtension extends PanelExtension {
       if (yes || no) td.append(el(`span.ifc-chip.${yes ? "yes" : "no"}`, { text: this.t(yes ? "props.yes" : "props.no") }));
       else if (unit && (typeof val === "number" || (val && typeof val === "object"))) td.append(v.formatValue(val, { unit: null }), " ", el("span.ifc-unit", { text: unit }));
       else td.textContent = v.formatValue(val);
-      return el("tr", {}, el("td", { text: k }), td);
+      return el("tr", {}, el("td", { text: k, title: k }), td);
     }));
-    const group = (title, obj, open = true, unitOf) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj, unitOf));
+    // a fold per set; one the user closed stays closed for the next element
+    const group = (key, title, obj, unitOf) => {
+      const d = el("details.ifc-group", { open: !this.closed.has(key), "data-group": key }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj, unitOf));
+      d.addEventListener("toggle", () => (d.open ? this.closed.delete(key) : this.closed.add(key)));
+      return d;
+    };
+    // the identifiers last: GlobalId, STEP id, class, and the attributes that are text
+    const text = (x) => (typeof x === "string" && x && !/^#\d+$/.test(x) ? x : null);
+    const ids = { GlobalId: guid, [this.t("props.stepId")]: `#${p.id}`, [this.t("props.class")]: p.type };
+    const [, , , description, objectType, , , tag] = entity?.args ?? [];
+    if (text(description)) ids[this.t("field.description")] = description;
+    if (text(objectType)) ids[this.t("field.object_type")] = objectType;
+    if (text(tag)) ids[this.t("field.tag")] = tag;
+    // the panel's title names the element: no room taken in the panel
+    this._head(name || this.t("props.noName"), `${prettyType(p.type)} · [${p.id}]`);
     body.replaceChildren(
-      el("div.ifc-props-head", {},
-        el("div.ifc-props-name", { text: name || this.t("props.noName") }),
-        el("div.ifc-props-sub", {}, el("span.ifc-chip.accent", { text: prettyType(p.type) }), el("span.ifc-chip.mono", { text: `#${p.id}` }))),
-      group(this.t("props.identity"), { GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name }),
-      ...sets.map(([n, props]) => group(n, props, true, units[n])),
-      sets.length ? null : el("div.ifc-empty", { text: this.t("props.noSets") }));
+      ...sets.map(([n, props]) => group(`set:${n}`, n, props, units[n])),
+      sets.length ? null : el("div.ifc-empty.small", { text: this.t("props.noSets") }),
+      group("identity", this.t("props.identity"), ids));
     this._filter();
     this.viewer.emit("properties", { product: p, entity, properties, units });
   }
@@ -79,13 +101,18 @@ export class PropertiesExtension extends PanelExtension {
       return tr;
     });
     const group = (title, n, table, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: n })), table);
+    this._head(this.t("props.many", { n: list.length }), this.t("props.pick"));
     this.body.replaceChildren(
-      el("div.ifc-props-head", {},
-        el("div.ifc-props-name", { text: this.t("props.many", { n: list.length }) }),
-        el("div.ifc-props-sub", {}, el("span", { text: this.t("props.pick") }))),
       group(this.t("props.byType"), types.size, el("table.ifc-kv", {}, ...[...types].sort((a, b) => b[1] - a[1]).map(([t, n]) => el("tr", {}, el("td", { text: prettyType(t) }), el("td", { text: n }))))),
       group(this.t("props.items"), list.length, el("table.ifc-kv", {}, ...rows), list.length <= 50));
     this._filter();
+  }
+
+  // the panel's title and the line under it (the full title in a tooltip)
+  _head(title, sub = null) {
+    this.panel.setTitle(title);
+    this.panel.setSubtitle(sub);
+    this.panel.titleElement.title = typeof title === "function" ? "" : title;
   }
 
   _filter() {

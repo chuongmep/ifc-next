@@ -169,7 +169,15 @@ export class Panel extends Emitter {
         }
       }
       // along the bottom: centred, above the toolbar
-      if (this.dock === "bottom") spot = { x: Math.max(g, (root.width - Math.min(r.w, root.width - 2 * g)) / 2), y: Math.max(g, root.height - r.h - 88) };
+      // along the bottom: between the panels open at the sides (over them when too narrow), above the toolbar
+      if (this.dock === "bottom") {
+        const side = [...this.viewer.panels.values()].filter((p) => p !== this && p.visible && p.dock !== "bottom");
+        let x0 = g, x1 = root.width - g;
+        for (const p of side) p.dock === "left" ? (x0 = Math.max(x0, p.rect.x + p.rect.w + g)) : (x1 = Math.min(x1, p.rect.x - g));
+        if (x1 - x0 < Math.min(r.w, 480)) [x0, x1] = [g, root.width - g];
+        r.w = Math.min(r.w, x1 - x0);
+        spot = { x: x0 + (x1 - x0 - r.w) / 2, y: Math.max(g, root.height - r.h - 88) };
+      }
       spot ??= { x: this.dock === "left" ? g : root.width - r.w - g, y: top + others.length * 28 };
       Object.assign(r, spot);
     }

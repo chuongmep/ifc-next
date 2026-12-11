@@ -155,11 +155,20 @@ export function writeJSON(key, value) {
  * for `locale` (not with `plain`), booleans as `yes` / `no`, lists joined,
  * bounded values as `lower – upper`; `unit` appended (`4,000 mm`).
  */
+// number formats are slow to make: one per language and precision
+const NUMBER_FORMATS = new Map();
+function numberFormat(locale, digits) {
+  const key = `${locale}|${digits}`;
+  let f = NUMBER_FORMATS.get(key);
+  if (!f) NUMBER_FORMATS.set(key, (f = new Intl.NumberFormat(locale, { maximumFractionDigits: digits })));
+  return f;
+}
+
 export function formatValue(v, { unit = null, digits = 3, plain = false, locale, yes = "Yes", no = "No" } = {}) {
   if (v == null || v === "") return "";
   let text;
   if (typeof v === "number") {
-    text = plain ? String(+v.toFixed(digits)) : new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v);
+    text = plain ? String(+v.toFixed(digits)) : numberFormat(locale, digits).format(v);
   } else if (typeof v === "boolean") return v ? yes : no;
   else if (Array.isArray(v)) return v.map((x) => formatValue(x, { unit, digits, plain, locale, yes, no })).join(", ");
   else if (typeof v === "object") {

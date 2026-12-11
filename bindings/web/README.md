@@ -88,6 +88,7 @@ scene.add(view.group);
 
 const product = view.pick(raycaster.intersectObject(view.group)[0]); // { id, guid, type, name }
 view.highlight(product, [245, 158, 11, 255]);
+view.setGhost(true, [245, 158, 11, 255]); // the rest in see-through grey (IfcTileScene)
 view.setVisible(view.byType("IFCSPACE"), false);
 ```
 

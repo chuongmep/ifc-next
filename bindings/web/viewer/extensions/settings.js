@@ -17,7 +17,7 @@ export class SettingsExtension extends PanelExtension {
     this.defaults = {
       theme: v.theme, accent: null, canvas: null, selection: null, locale: v.locale,
       zoomSpeed: v.navigation.zoomSpeed, orbitSpeed: v.navigation.orbitSpeed, invertZoom: v.navigation.invertZoom, pivot: v.navigation.pivot, orbitSelection: v.navigation.orbitSelection,
-      navCube: true, stats: !!v.getExtension("ifc.stats"), units: v.showUnits,
+      navCube: true, stats: !!v.getExtension("ifc.stats"), units: v.showUnits, ghost: v.ghost,
     };
     this.values = { ...this.defaults, ...(this.options.persist !== false ? readJSON(this.key) : null) };
     this._panelButton("settings", { id: "settings", icon: "settings", tooltip: () => this.t("toolbar.settings"), title: () => this.t("settings.title"), height: 520 });
@@ -51,6 +51,7 @@ export class SettingsExtension extends PanelExtension {
     for (const k of ["zoomSpeed", "orbitSpeed", "invertZoom", "pivot", "orbitSelection"]) if (has(k)) v.navigation[k] = s[k];
     if (has("navCube")) v.getExtension("ifc.navCube")?.setVisible(s.navCube);
     if (has("units")) v.setShowUnits(s.units);
+    if (has("ghost")) v.setGhost(s.ghost);
     if (has("stats") && !all) s.stats ? v.loadExtension("ifc.stats").catch(() => {}) : v.unloadExtension("ifc.stats");
   }
   render() {
@@ -84,6 +85,7 @@ export class SettingsExtension extends PanelExtension {
       el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.pivot") }), sw("pivot")),
       el("div.ifc-section-title", { text: t("settings.display") }),
       el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.navCube") }), sw("navCube")),
+      el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.ghost") }), sw("ghost")),
       el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.units") }), sw("units")),
       registry.has("ifc.stats") && el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.stats") }), sw("stats")),
       el("div", { style: { marginTop: "14px" } }, el("button.ifc-btn.small.outline", { type: "button", "data-key": "reset", on: { click: () => this.reset() } }, icon("reset"), t("settings.reset"))),

@@ -48,6 +48,8 @@
   --ifc-accent-ink: color-mix(in srgb, var(--ifc-accent) 82%, #000); /* accent text on soft fills */
   --ifc-on-accent: #ffffff;
   --ifc-selection: #f59e0b;
+  --ifc-ghost: #9aa3ad;       /* the other elements while something is selected (ghosting) */
+  --ifc-ghost-opacity: 0.16;
   --ifc-danger: #d93a2f;
   --ifc-success: #16a34a;
   --ifc-focus: color-mix(in srgb, var(--ifc-accent) 45%, transparent);
@@ -105,6 +107,8 @@
   --ifc-accent-ink: color-mix(in srgb, var(--ifc-accent) 80%, #fff);
   --ifc-on-accent: #06110e;
   --ifc-selection: #fbbf24;
+  --ifc-ghost: #7f8894;
+  --ifc-ghost-opacity: 0.13;
   --ifc-danger: #f26b5e;
   --ifc-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -8px rgba(0, 0, 0, 0.55);
   --ifc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.25);

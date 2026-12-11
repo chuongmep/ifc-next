@@ -15,7 +15,9 @@ itself is a header and one call to `Viewer.create`.
   quantity), sort, filter by text, type or visibility, click a row to select it in 3D,
   export CSV or copy into a spreadsheet; with or without units (Settings → Show units,
   which also applies to the properties panel)
-- Section plane and section box; navigation cube; light and dark themes, accent
+- Selecting an element greys out the rest, so it stands out even behind walls
+- Section plane and section box (drag the coloured cones on its sides, or move it
+  with the gizmo at its centre); navigation cube; light and dark themes, accent
   colours, English (default) and Vietnamese (the settings panel)
 - Left drag orbits (around the selected element), right drag pans, the wheel zooms
   toward the surface under the mouse; **Fit** (`F`), **Home**, **Top** (`T`),

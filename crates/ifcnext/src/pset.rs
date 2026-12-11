@@ -62,10 +62,31 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
     }?;
     let name = a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
     let mut props = Vec::new();
-    for p in list.as_refs() {
+    read_props(m, &list.as_refs(), "", 0, &mut props);
+    Some(PsetView { name, props })
+}
+
+/// Read the properties (or quantities) `refs` into `props`, complex ones
+/// flattened: their parts are named `"<complex name>: <part name>"`.
+fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, depth: usize, props: &mut Vec<(String, PropValue<'a>, UnitOf)>) {
+    for &p in refs {
         let Some(pe) = m.get(p) else { continue };
         let Ok(mut pa) = pe.args() else { continue };
         let pname = pa.get(attr::PROP_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+        let pname = if prefix.is_empty() { pname } else { format!("{prefix}: {pname}") };
+        // a complex property or quantity (a material layer's quantities): its parts, named after it
+        let parts_at = match pe.type_name() {
+            "IFCCOMPLEXPROPERTY" => Some(3),
+            "IFCPHYSICALCOMPLEXQUANTITY" => Some(2),
+            _ => None,
+        };
+        if let Some(i) = parts_at {
+            if depth < 4 {
+                let parts = pa.get(i).map(|v| v.as_refs()).unwrap_or_default();
+                read_props(m, &parts, &pname, depth + 1, props);
+            }
+            continue;
+        }
         // the unit: named on the property (its Unit attribute), else the kind of the value
         let ty = pe.type_name();
         let unit_at = match ty {
@@ -97,7 +118,6 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
             props.push((pname, v, unit));
         }
     }
-    Some(PsetView { name, props })
 }
 
 /// The properties of the sets `ids` (in order), each value converted with
@@ -129,4 +149,29 @@ pub(crate) fn merged_with_units<V>(m: &Model, ids: &[u64], mut conv: impl FnMut(
         }
     }
     sets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complex_quantities_and_properties_are_flattened() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCQUANTITYLENGTH('Width',$,$,0.5,$);\n\
+            #2=IFCPHYSICALCOMPLEXQUANTITY('Air',$,(#1),'Layer',$,$);\n\
+            #3=IFCQUANTITYAREA('NetArea',$,$,12.,$);\n\
+            #4=IFCELEMENTQUANTITY('q',$,'MaterialLayerQuantities',$,$,(#2,#3));\n\
+            #5=IFCPROPERTYSINGLEVALUE('Grade',$,IFCLABEL('C30'),$);\n\
+            #6=IFCCOMPLEXPROPERTY('Concrete',$,'Mix',(#5));\n\
+            #7=IFCPROPERTYSET('p',$,'Pset_Mix',$,(#6));\n\
+            ENDSEC;\nEND-ISO-10303-21;\n";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        let q = read_pset(&m, 4).unwrap();
+        let names: Vec<&str> = q.props.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(names, ["Air: Width", "NetArea"]);
+        assert!(matches!(q.props[0].2, UnitOf::Type(ref t) if t == "LENGTHUNIT"));
+        let p = read_pset(&m, 7).unwrap();
+        assert_eq!(p.props[0].0, "Concrete: Grade");
+    }
 }

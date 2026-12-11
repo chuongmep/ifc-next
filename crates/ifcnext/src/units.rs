@@ -143,6 +143,10 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
                     den.push(part(-exp));
                 }
             }
+            // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
+            if let Some(sym) = derived_dims(m, &a).and_then(|d| canonical_derived(&t, d)) {
+                return Some((t, sym.to_string()));
+            }
             let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
             let s = match den.len() {
                 0 => num,
@@ -158,6 +162,73 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
         }
         _ => None,
     }
+}
+
+/// Dimensions: powers of length, mass, time, temperature, current, amount, light.
+type Dims = [i32; 7];
+
+/// The dimensions of an unprefixed SI unit (kilogram included); None for any
+/// other (a prefix, a conversion-based unit).
+fn si_dims(m: &Model, id: u64) -> Option<Dims> {
+    let e = m.get(id)?;
+    if e.type_name() != "IFCSIUNIT" {
+        return None;
+    }
+    let a = e.args().ok()?;
+    let prefix = a.get(2).and_then(|v| v.as_enum());
+    let name = a.get(3)?.as_enum()?;
+    let d = match (prefix, name) {
+        (Some("KILO"), "GRAM") => [0, 1, 0, 0, 0, 0, 0],
+        (Some(_), _) => return None,
+        (None, "METRE") => [1, 0, 0, 0, 0, 0, 0],
+        (None, "SQUARE_METRE") => [2, 0, 0, 0, 0, 0, 0],
+        (None, "CUBIC_METRE") => [3, 0, 0, 0, 0, 0, 0],
+        (None, "SECOND") => [0, 0, 1, 0, 0, 0, 0],
+        (None, "KELVIN") => [0, 0, 0, 1, 0, 0, 0],
+        (None, "AMPERE") => [0, 0, 0, 0, 1, 0, 0],
+        (None, "MOLE") => [0, 0, 0, 0, 0, 1, 0],
+        (None, "CANDELA") => [0, 0, 0, 0, 0, 0, 1],
+        (None, "WATT") => [2, 1, -3, 0, 0, 0, 0],
+        (None, "JOULE") => [2, 1, -2, 0, 0, 0, 0],
+        (None, "NEWTON") => [1, 1, -2, 0, 0, 0, 0],
+        (None, "PASCAL") => [-1, 1, -2, 0, 0, 0, 0],
+        _ => return None,
+    };
+    Some(d)
+}
+
+/// The dimensions of a derived unit (its args) made only of SI units.
+fn derived_dims(m: &Model, a: &[crate::Value<'_>]) -> Option<Dims> {
+    let mut d = [0; 7];
+    for el in a.first()?.as_refs() {
+        let ea = m.get(el)?.args().ok()?;
+        let part = si_dims(m, ea.first()?.as_ref()?)?;
+        let exp = ea.get(1)?.as_int()? as i32;
+        for k in 0..7 {
+            d[k] += part[k] * exp;
+        }
+    }
+    Some(d)
+}
+
+/// The usual symbol of a derived unit type with these SI dimensions.
+fn canonical_derived(t: &str, d: Dims) -> Option<&'static str> {
+    const TABLE: &[(&str, Dims, &str)] = &[
+        ("THERMALTRANSMITTANCEUNIT", [0, 1, -3, -1, 0, 0, 0], "W/(m²·K)"),
+        ("THERMALCONDUCTANCEUNIT", [1, 1, -3, -1, 0, 0, 0], "W/(m·K)"),
+        ("HEATFLUXDENSITYUNIT", [0, 1, -3, 0, 0, 0, 0], "W/m²"),
+        ("MASSDENSITYUNIT", [-3, 1, 0, 0, 0, 0, 0], "kg/m³"),
+        ("LINEARVELOCITYUNIT", [1, 0, -1, 0, 0, 0, 0], "m/s"),
+        ("VOLUMETRICFLOWRATEUNIT", [3, 0, -1, 0, 0, 0, 0], "m³/s"),
+        ("MASSFLOWRATEUNIT", [0, 1, -1, 0, 0, 0, 0], "kg/s"),
+        ("LINEARFORCEUNIT", [0, 1, -2, 0, 0, 0, 0], "N/m"),
+        ("PLANARFORCEUNIT", [-1, 1, -2, 0, 0, 0, 0], "N/m²"),
+        ("SPECIFICHEATCAPACITYUNIT", [2, 0, -2, -1, 0, 0, 0], "J/(kg·K)"),
+        ("HEATINGVALUEUNIT", [2, 0, -2, 0, 0, 0, 0], "J/kg"),
+        ("MOMENTOFINERTIAUNIT", [4, 0, 0, 0, 0, 0, 0], "m⁴"),
+        ("TORQUEUNIT", [2, 1, -2, 0, 0, 0, 0], "N·m"),
+    ];
+    TABLE.iter().find(|(n, dims, _)| *n == t && *dims == d).map(|x| x.2)
 }
 
 fn si_prefix(p: &str) -> &'static str {
@@ -309,5 +380,29 @@ mod tests {
         assert_eq!(u.resolve(&m, &UnitOf::Explicit(10)).as_deref(), Some("m"));
         assert_eq!(u.resolve(&m, &UnitOf::Type("VOLUMEUNIT".into())), None);
         assert_eq!(u.resolve(&m, &UnitOf::None), None);
+    }
+
+    #[test]
+    fn si_derived_units_get_their_usual_name() {
+        // what Revit writes for a U-value: kg·K⁻¹·s⁻³
+        let s = "ISO-10303-21;
+HEADER;
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+            #1=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);
+            #2=IFCSIUNIT(*,.THERMODYNAMICTEMPERATUREUNIT.,$,.KELVIN.);
+            #3=IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.);
+            #4=IFCDERIVEDUNITELEMENT(#1,1);
+            #5=IFCDERIVEDUNITELEMENT(#2,-1);
+            #6=IFCDERIVEDUNITELEMENT(#3,-3);
+            #7=IFCDERIVEDUNIT((#4,#5,#6),.THERMALTRANSMITTANCEUNIT.,$);
+            #8=IFCDERIVEDUNIT((#4,#5,#6),.USERDEFINED.,$);
+            ENDSEC;
+END-ISO-10303-21;
+";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        assert_eq!(named_unit_depth(&m, 7, 0).unwrap().1, "W/(m²·K)");
+        assert_eq!(named_unit_depth(&m, 8, 0).unwrap().1, "kg/(K·s³)");
     }
 }
