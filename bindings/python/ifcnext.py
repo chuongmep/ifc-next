@@ -33,7 +33,7 @@ import ctypes as C
 import json
 import os
 import sys
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
 
 if TYPE_CHECKING:  # for type checkers only: no runtime dependency on typing_extensions
     if sys.version_info >= (3, 11):
@@ -331,7 +331,7 @@ class VersionInfo(TypedDict):
     version: str
     """Library version, e.g. "0.1.0"."""
     objects: List[str]
-    """Objects that can be opened: open, writer.new, editor.open."""
+    """Objects that can be opened: open, open.stream, writer.new, editor.open."""
     model_ops: List[str]
     """Operations on a `Model`."""
     writer_ops: List[str]
@@ -865,7 +865,8 @@ def _records(s: C.c_void_p) -> "_Records":
 
 class Model(Handle):
     """A read-only IFC model (IFC2X3, IFC4, IFC4X3). The file is memory-mapped, not loaded,
-    so opening is instant and files larger than RAM work.
+    so opening is instant and files larger than RAM work. A model can also be read from
+    memory or from any stream (S3, Azure Blob, HTTP, ...): see `open_bytes` and `open_stream`.
 
         with ifcnext.open("model.ifc") as m:
             print(m.info()["schema"], m.count(types=["IfcWall"]), "walls")
@@ -883,6 +884,20 @@ class Model(Handle):
             Error: When it cannot be read (code "io" or "ifc").
         """
         super().__init__(_req("open", {"path": os.fspath(path)}))
+
+    @classmethod
+    def _from_pieces(cls, pieces: Iterable[Any], size: int | None, name: str | None) -> "Model":
+        m = cls.__new__(cls)
+        Handle.__init__(m, _req("open.stream", {"size": size, "name": name}))
+        try:
+            for piece in pieces:
+                if piece:
+                    m.call("append", piece if isinstance(piece, bytes) else bytes(piece))
+            m.description = m.call("finish")
+        except BaseException:
+            m._release()
+            raise
+        return m
 
     def info(self) -> ModelInfo:
         """Schema, entity count, file size and the number of entities of each IFC type.
@@ -1002,6 +1017,68 @@ def open(path: str | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op 
         Error: When it cannot be read (code "io" or "ifc").
     """
     return Model(path)
+
+
+def open_bytes(data: bytes | bytearray | memoryview, name: str | None = None) -> Model:
+    """Opens an IFC model held in memory (plain or gzip), with no file on disk.
+
+        body = s3.get_object(Bucket="models", Key="tower.ifc")["Body"].read()
+        with ifcnext.open_bytes(body, name="s3://models/tower.ifc") as m:
+            print(m.info()["entities"])
+
+    Args:
+        data: The whole IFC file, or the file compressed with gzip.
+        name: What `description["path"]` shows (e.g. the object's URL).
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the bytes are not an IFC file (code "ifc").
+    """
+    return Model._from_pieces([data], len(data), name)
+
+
+def open_stream(
+    source: Any,
+    size: int | None = None,
+    name: str | None = None,
+    chunk_size: int = 1 << 20,
+) -> Model:
+    """Opens an IFC model from a stream, read piece by piece (plain or gzip): only one piece
+    is in Python's memory at a time, the model itself lives in the engine.
+
+    Works with anything that has ``read(n)`` or yields bytes: an open file, an HTTP response
+    (``urllib``, ``requests`` with ``stream=True``: pass ``r.raw`` or ``r.iter_content(1 << 20)``),
+    an S3 object body (boto3), an Azure blob download (``blob.download_blob().chunks()``), a
+    Google Cloud Storage blob (``blob.open("rb")``), a socket, a pipe, ...
+
+        r = urllib.request.urlopen("https://example.com/tower.ifc.gz")
+        with ifcnext.open_stream(r, size=r.length, name=r.url) as m:
+            print(m.count(types=["IfcWall"]))
+
+    Args:
+        source: A binary stream (``read(n)``) or an iterable of bytes-like pieces.
+        size: Bytes expected, when known (e.g. Content-Length): memory is reserved once.
+        name: What `description["path"]` shows (e.g. the object's URL).
+        chunk_size: Bytes read at a time from a ``read(n)`` stream.
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the data is not an IFC file (code "ifc") or the gzip data is cut short.
+    """
+    if hasattr(source, "read"):
+        def pieces() -> Iterator[bytes]:
+            while True:
+                piece = source.read(chunk_size)
+                if not piece:
+                    return
+                yield piece
+
+        return Model._from_pieces(pieces(), size, name)
+    return Model._from_pieces(source, size, name)
 
 
 def _kw(ifc_class: str | None = None, **kw) -> dict:

@@ -221,7 +221,11 @@ const records = (s) => new Records(s);
 
 /** A read-only IFC model. */
 class Model extends Handle {
-  constructor(file) { super(request("open", { path: String(file) })); }
+  constructor(file, _req) { super(_req ?? request("open", { path: String(file) })); }
+  /** A model that is still loading (`open.stream`): append pieces, then finish(). */
+  static _loading(size, name) { return new Model(null, request("open.stream", { size, name })); }
+  _append(piece) { if (piece && piece.byteLength !== 0) this.call("append", undefined, typeof piece === "string" ? Buffer.from(piece) : piece); }
+  _finish() { this.description = this.call("finish"); return this; }
   info() { return this.call("info"); }
   count({ types, where } = {}) { return this.call("count", { types, where }).count; }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
@@ -356,8 +360,40 @@ function call(op, args, data) {
   return check(st, json);
 }
 
+/**
+ * Open an IFC model held in memory (plain or gzip), with no file on disk: a Buffer, any
+ * TypedArray, a DataView or an ArrayBuffer. `name` is what `description.path` shows.
+ */
+function openBytes(data, { name } = {}) {
+  const m = Model._loading(data?.byteLength, name);
+  try {
+    m._append(data);
+    return m._finish();
+  } catch (e) {
+    m.close();
+    throw e;
+  }
+}
+
+/**
+ * Open an IFC model from a stream, piece by piece (plain or gzip): a Node Readable (fs, http,
+ * the S3 SDK's `Body`, Azure's `readableStreamBody`, ...), a web ReadableStream (`fetch`'s
+ * `res.body`), or any (async) iterable of Buffers / Uint8Arrays. Only one piece is held in
+ * JavaScript at a time. `size`: bytes expected when known (Content-Length), reserved once.
+ */
+async function openStream(source, { size, name } = {}) {
+  const m = Model._loading(size, name);
+  try {
+    for await (const piece of source) m._append(piece);
+    return m._finish();
+  } catch (e) {
+    m.close();
+    throw e;
+  }
+}
+
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
 };

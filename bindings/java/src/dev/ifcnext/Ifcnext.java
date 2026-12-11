@@ -722,8 +722,9 @@ public final class Ifcnext {
     public static class Handle implements AutoCloseable {
         private final NativeRef ref;
         private final java.lang.ref.Cleaner.Cleanable cleanable;
-        /** The JSON reply of the open request (e.g. {"kind":"editor",...}). */
-        public final String description;
+        /** The JSON reply of the open request (e.g. {"kind":"editor",...}); for a model read from
+         *  bytes, the reply of its last step (see {@link Ifcnext#openStream}). */
+        public volatile String description;
 
         /**
          * Opens an ABI object.
@@ -982,6 +983,19 @@ public final class Ifcnext {
             super("{\"op\":\"open\",\"path\":" + quote(path) + "}");
         }
 
+        private Model(long size, String name) {
+            super("{\"op\":\"open.stream\"" + (size >= 0 ? ",\"size\":" + size : "") + (name != null ? ",\"name\":" + quote(name) : "") + "}");
+        }
+
+        private void append(byte[] piece) {
+            if (piece.length > 0) callRaw("{\"op\":\"append\"}", piece);
+        }
+
+        private Model finish() {
+            description = call("{\"op\":\"finish\"}");
+            return this;
+        }
+
         /**
          * Schema, entity count, file size and the number of entities of each IFC type.
          *
@@ -1127,6 +1141,71 @@ public final class Ifcnext {
      */
     public static Model open(String path) {
         return new Model(path);
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+     *
+     * @param data the whole file, or the file compressed with gzip
+     * @param name what the description's "path" shows (e.g. the object's URL), or null
+     * @return the model (close it, e.g. with try-with-resources)
+     */
+    public static Model openBytes(byte[] data, String name) {
+        Model m = new Model(data.length, name);
+        try {
+            m.append(data);
+            return m.finish();
+        } catch (RuntimeException e) {
+            m.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip).
+     *
+     * @param data the whole file, or the file compressed with gzip
+     * @return the model
+     */
+    public static Model openBytes(byte[] data) {
+        return openBytes(data, null);
+    }
+
+    /**
+     * Opens an IFC model from a stream, read 1 MB at a time (plain or gzip): a file, an HTTP
+     * response body ({@code HttpClient} with {@code BodyHandlers.ofInputStream()}), an S3
+     * {@code getObject} stream, an Azure {@code BlobClient.openInputStream()}, ... Only one piece
+     * is held in Java memory at a time. The stream is read to its end, not closed.
+     *
+     * @param in   the stream
+     * @param size bytes expected (e.g. Content-Length), so memory is reserved once; -1 if unknown
+     * @param name what the description's "path" shows (e.g. the object's URL), or null
+     * @return the model (close it, e.g. with try-with-resources)
+     * @throws java.io.UncheckedIOException when reading the stream fails
+     */
+    public static Model openStream(java.io.InputStream in, long size, String name) {
+        Model m = new Model(size, name);
+        try {
+            byte[] buf = new byte[1 << 20];
+            for (int n; (n = in.read(buf)) > 0; ) m.append(n == buf.length ? buf : java.util.Arrays.copyOf(buf, n));
+            return m.finish();
+        } catch (java.io.IOException e) {
+            m.close();
+            throw new java.io.UncheckedIOException(e);
+        } catch (RuntimeException e) {
+            m.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Opens an IFC model from a stream (plain or gzip), size unknown.
+     *
+     * @param in the stream
+     * @return the model
+     */
+    public static Model openStream(java.io.InputStream in) {
+        return openStream(in, -1, null);
     }
 
     /**
@@ -2429,7 +2508,7 @@ public final class Ifcnext {
             return str("version");
         }
 
-        /** @return objects that can be opened: open, writer.new, editor.open */
+        /** @return objects that can be opened: open, open.stream, writer.new, editor.open */
         public List<String> objects() {
             return strings("objects");
         }

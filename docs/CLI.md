@@ -17,6 +17,7 @@ argument parser, so it is always in sync with the binary.
 | Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
 | Streaming | `ndjson` / `csv` results are produced in bounded batches, so `| head` stops the work early |
 | Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
+| Any source | `FILE` may be `-` (standard input: `aws s3 cp s3://b/m.ifc - \| ifcnext info -`) or a gzip file (`.ifc.gz`), for every reading command; both are read into memory |
 
 ## Commands
 

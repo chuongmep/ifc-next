@@ -266,7 +266,7 @@ export interface VersionInfo {
   abi: number;
   /** Library version. */
   version: string;
-  /** Objects that can be created: `open`, `writer.new`, `editor.open`. */
+  /** Objects that can be created: `open`, `open.stream`, `writer.new`, `editor.open`. */
   objects: string[];
   /** Operations of a {@link Model}. */
   model_ops: string[];
@@ -654,6 +654,35 @@ export declare class Editor extends Building {
 
 /** Opens an IFC file; same as `new Model(path)`. */
 export declare function open(path: string): Model;
+
+/** Binary data an IFC model can be read from. */
+export type BinaryInput = ArrayBufferView | ArrayBuffer;
+
+/** Options of {@link openBytes} and {@link openStream}. */
+export interface OpenStreamOptions {
+  /** Bytes expected, when known (e.g. Content-Length): memory is reserved once. */
+  size?: number;
+  /** What `description.path` shows, e.g. the object's URL. */
+  name?: string;
+}
+
+/**
+ * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+ * @throws {IfcError} code "ifc" when the bytes are not an IFC file.
+ */
+export declare function openBytes(data: BinaryInput, options?: Omit<OpenStreamOptions, "size">): Model;
+
+/**
+ * Opens an IFC model from a stream, piece by piece (plain or gzip): a Node Readable, a web
+ * ReadableStream (`fetch(url).then(r => r.body)`), the S3 SDK's `Body`, Azure's
+ * `readableStreamBody`, or any (async) iterable of Buffers / Uint8Arrays. Only one piece is
+ * held in JavaScript at a time.
+ * @throws {IfcError} code "ifc" when the data is not an IFC file or the gzip data is cut short.
+ */
+export declare function openStream(
+  source: AsyncIterable<BinaryInput> | Iterable<BinaryInput> | ReadableStream<Uint8Array>,
+  options?: OpenStreamOptions,
+): Promise<Model>;
 /** Edits a file in one call; nothing is written when an operation fails. Saves in place unless `options.output`. */
 export declare function edit(path: string, ops: EditOp[], options?: { output?: string; overwrite?: boolean }): EditResult;
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */

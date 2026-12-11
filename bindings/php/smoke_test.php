@@ -50,6 +50,35 @@ try {
 }
 echo 'PASS php: 69 entities, elements=' . json_encode($ids) . "\n";
 
+// from memory and from streams: plain and gzip
+$data = file_get_contents($file);
+$packed = gzencode($data);
+$mem = fopen('php://memory', 'w+b');
+fwrite($mem, $packed);
+rewind($mem);
+$fh = fopen($file, 'rb');
+$opened = [
+    Model::openBytes($data, 'mem://model.ifc'),
+    Model::openBytes($packed),
+    Model::openStream($fh, strlen($data)),
+    Model::openStream($mem),
+    Model::openStream(str_split($data, 5)),
+];
+fclose($fh);
+fclose($mem);
+foreach ($opened as $s) {
+    check($s->count(types: ['IfcWall']) === 1, 'stream count');
+    $s->close();
+}
+check($opened[0]->description['path'] === 'mem://model.ifc', 'name ' . json_encode($opened[0]->description));
+try {
+    Model::openBytes(substr($packed, 0, intdiv(strlen($packed), 2)));
+    check(false, 'cut gzip opened');
+} catch (IfcException $e) {
+    check($e->errorCode === 'ifc', "cut gzip code {$e->errorCode}");
+}
+echo 'PASS php bytes: ' . count($opened) . " ways\n";
+
 // writer
 $tmp = rtrim(sys_get_temp_dir(), '/\\');
 $out = $tmp . DIRECTORY_SEPARATOR . 'ifcnext_smoke_writer_php.ifc';

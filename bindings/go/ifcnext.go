@@ -59,6 +59,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
 	"runtime"
 	"unsafe"
@@ -620,7 +621,7 @@ type VersionInfo struct {
 	Abi int `json:"abi"`
 	// Version is the library version, e.g. "0.1.0".
 	Version string `json:"version"`
-	// Objects lists the objects that can be opened: open, writer.new, editor.open.
+	// Objects lists the objects that can be opened: open, open.stream, writer.new, editor.open.
 	Objects []string `json:"objects"`
 	// ModelOps lists the operations on a Model.
 	ModelOps []string `json:"model_ops"`
@@ -869,13 +870,74 @@ type BeamOptions struct {
 // Model is a read-only IFC model.
 type Model struct{ *Handle }
 
-// Open opens an IFC file read-only ({"op":"open"}).
+// Open opens an IFC file read-only ({"op":"open"}): .ifc, or .ifc.gz.
 func Open(path string) (*Model, error) {
 	h, err := newHandle("open", map[string]any{"path": path})
 	if err != nil {
 		return nil, err
 	}
 	return &Model{h}, nil
+}
+
+// OpenBytes opens an IFC model held in memory (plain or gzip), with no file on disk.
+// name is what Description's "path" shows (e.g. the object's URL); "" for none.
+func OpenBytes(data []byte, name string) (*Model, error) {
+	return openPieces(int64(len(data)), name, func(append func([]byte) error) error { return append(data) })
+}
+
+// OpenReader opens an IFC model from r, read 1 MB at a time (plain or gzip): an HTTP response
+// body, an S3 GetObject Body, an Azure blob DownloadStream body, a file, a pipe, ... Only one
+// piece is held in Go memory at a time. size is the number of bytes expected (e.g.
+// Content-Length), so memory is reserved once; 0 or less if unknown.
+func OpenReader(r io.Reader, size int64, name string) (*Model, error) {
+	return openPieces(size, name, func(append func([]byte) error) error {
+		buf := make([]byte, 1<<20)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				if aerr := append(buf[:n]); aerr != nil {
+					return aerr
+				}
+			}
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return &Error{"io", "reading the stream failed: " + err.Error()}
+			}
+		}
+	})
+}
+
+// openPieces runs {"op":"open.stream"}, then "append" for each piece and "finish".
+func openPieces(size int64, name string, send func(append func([]byte) error) error) (*Model, error) {
+	args := map[string]any{}
+	if size > 0 {
+		args["size"] = size
+	}
+	if name != "" {
+		args["name"] = name
+	}
+	h, err := newHandle("open.stream", args)
+	if err != nil {
+		return nil, err
+	}
+	err = send(func(piece []byte) error {
+		if len(piece) == 0 {
+			return nil
+		}
+		_, _, err := h.CallRaw("append", nil, piece)
+		return err
+	})
+	if err == nil {
+		var js json.RawMessage
+		if js, _, err = h.CallRaw("finish", nil, nil); err == nil {
+			h.Description = js
+			return &Model{h}, nil
+		}
+	}
+	h.Close()
+	return nil, err
 }
 
 // Query selects elements; empty fields are omitted from the request.

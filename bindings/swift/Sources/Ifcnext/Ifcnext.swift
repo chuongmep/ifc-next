@@ -78,8 +78,9 @@ func ensureABI() throws {
 /// Any ABI object (model, writer, editor).
 public class Handle {
     var h: OpaquePointer?
-    /// The JSON reply of the open operation (e.g. `["kind": "editor", ...]`).
-    public let description: Any?
+    /// The JSON reply of the open operation (e.g. `["kind": "editor", ...]`); for a model read
+    /// from bytes, the reply of its last step.
+    public internal(set) var description: Any?
 
     init(_ op: String, _ args: [String: Any?]) throws {
         try ensureABI()
@@ -191,8 +192,52 @@ public final class TypedRecords<Record>: Sequence, IteratorProtocol {
 
 /// A read-only IFC model.
 public final class Model: Handle {
-    /// Opens an IFC file (STEP, `.ifc`). Throws `IfcError` when it cannot be read.
+    /// Opens an IFC file (STEP, `.ifc`, or `.ifc.gz`). Throws `IfcError` when it cannot be read.
     public init(path: String) throws { try super.init("open", ["path": path]) }
+
+    init(loadingSize size: Int?, name: String?) throws { try super.init("open.stream", ["size": size, "name": name]) }
+
+    /// Opens an IFC model from pieces of the file, in order (plain or gzip): chunks of a
+    /// download (`URLSession`, an S3 or Azure Blob SDK, ...), a socket, ... Only the engine keeps
+    /// the bytes. `size`: bytes expected (e.g. Content-Length), so memory is reserved once.
+    /// `name`: what `description`'s "path" shows (e.g. the object's URL).
+    public static func open<S: Sequence>(pieces: S, size: Int? = nil, name: String? = nil) throws -> Model where S.Element == Data {
+        let m = try Model(loadingSize: size, name: name)
+        do {
+            for piece in pieces where !piece.isEmpty { _ = try m.callRaw("append", input: piece) }
+            m.description = try m.call("finish")
+            return m
+        } catch {
+            m.close()
+            throw error
+        }
+    }
+
+    /// Opens an IFC model held in memory (plain or gzip), with no file on disk.
+    public static func open(bytes: Data, name: String? = nil) throws -> Model {
+        try open(pieces: [bytes], size: bytes.count, name: name)
+    }
+
+    /// Opens an IFC model from an `InputStream`, read 1 MB at a time (plain or gzip). The stream
+    /// is opened if needed and read to its end.
+    public static func open(stream: InputStream, size: Int? = nil, name: String? = nil) throws -> Model {
+        if stream.streamStatus == .notOpen { stream.open() }
+        var failed: Error?
+        let pieces = AnySequence<Data> {
+            var buf = [UInt8](repeating: 0, count: 1 << 20)
+            return AnyIterator<Data> {
+                let n = stream.read(&buf, maxLength: buf.count)
+                if n < 0 { failed = stream.streamError ?? IfcError(code: "io", message: "reading the stream failed") }
+                return n > 0 ? Data(buf[0..<n]) : nil
+            }
+        }
+        let m = try open(pieces: pieces, size: size, name: name)
+        if let e = failed {
+            m.close()
+            throw IfcError(code: "io", message: "reading the stream failed: \(e)")
+        }
+        return m
+    }
 
     /// Releases the model; safe to call twice. Later operations throw "closed".
     public override func close() { release() }

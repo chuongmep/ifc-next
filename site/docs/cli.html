@@ -28,6 +28,9 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 </table></div>
 
 <h2>Commands</h2>
+<p><code>FILE</code> may be <code>-</code> to read the model from standard input, or a gzip file
+(<code>.ifc.gz</code>), for every reading command: <code>curl -s https://…/tower.ifc.gz | ifcnext info -</code>. Both
+are read into memory instead of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.</p>
 <div class="table-wrap"><table>
 <tr><th>Command</th><th>Purpose</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>Header, schema, units and entity statistics</td></tr>

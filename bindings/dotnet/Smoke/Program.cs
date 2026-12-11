@@ -50,4 +50,29 @@ catch (IfcException e) { Check(e.Code is "io" or "ifc", "open error " + e.Code);
     Check(em.Get(slab)[0].GetProperty("args")[2].GetString() == "Floor", "renamed");
     Check(em.Count(new[] { "IfcSlab" }, new[] { "Pset_SlabCommon.IsExternal=true" }) == 1, "property");
 }
-Console.WriteLine($"PASS dotnet: edit ok, {entities} entities, elements=[{string.Join(",", ids)}]");
+// open from bytes and from streams: plain and gzip
+int ways;
+{
+    var data = System.IO.File.ReadAllBytes(file);
+    var packedStream = new System.IO.MemoryStream();
+    using (var gz = new System.IO.Compression.GZipStream(packedStream, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true)) gz.Write(data);
+    var packed = packedStream.ToArray();
+    var opened = new[] {
+        Model.OpenBytes(data, "mem://model.ifc"),
+        Model.OpenBytes(packed),
+        Model.OpenStream(System.IO.File.OpenRead(file)),
+        Model.OpenStream(new System.IO.MemoryStream(packed)),
+        Model.OpenStreamAsync(new System.IO.MemoryStream(data)).GetAwaiter().GetResult(),
+    };
+    foreach (var s in opened)
+        using (s)
+        {
+            Check(s.Count(new[] { "IfcWall" }) == 1, "stream count IfcWall");
+            Check(s.Get(100)[0].GetProperty("args")[2].GetString() == "Wall 'A'", "stream get 100");
+        }
+    Check(opened[0].Description.GetProperty("path").GetString() == "mem://model.ifc", "name");
+    try { Model.OpenBytes(packed.AsSpan(0, packed.Length / 2)); Check(false, "cut gzip opened"); }
+    catch (IfcException e) { Check(e.Code == "ifc", "cut gzip code " + e.Code); }
+    ways = opened.Length;
+}
+Console.WriteLine($"PASS dotnet: edit ok, bytes ok ({ways} ways), {entities} entities, elements=[{string.Join(",", ids)}]");

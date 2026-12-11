@@ -36,6 +36,22 @@ do {
     catch let e as IfcError { check(e.code == "io" || e.code == "ifc", "open error \(e.code)") }
     print("PASS swift: 69 entities, elements=\(ids.sorted())")
 
+    // from memory, a stream and pieces
+    let data = try Data(contentsOf: URL(fileURLWithPath: file))
+    let opened = [
+        try Model.open(bytes: data, name: "mem://model.ifc"),
+        try Model.open(stream: InputStream(data: data), size: data.count),
+        try Model.open(pieces: stride(from: 0, to: data.count, by: 7).map { data.subdata(in: $0..<min($0 + 7, data.count)) }),
+    ]
+    for s in opened {
+        check(try s.count(types: ["IfcWall"]) == 1, "stream count")
+        s.close()
+    }
+    check(String(describing: opened[0].description).contains("mem://model.ifc"), "name \(String(describing: opened[0].description))")
+    do { _ = try Model.open(bytes: Data("not an ifc".utf8)); check(false, "garbage opened") }
+    catch let e as IfcError { check(e.code == "ifc", "garbage code \(e.code)") }
+    print("PASS swift bytes: \(opened.count) ways")
+
     let tmp = FileManager.default.temporaryDirectory
     let out = tmp.appendingPathComponent("ifcnext_smoke_writer_swift.ifc").path
     let w = try Writer(path: out, units: "mm")

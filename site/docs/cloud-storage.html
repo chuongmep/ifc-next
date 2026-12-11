@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read IFC from S3, Azure Blob or HTTP · ifcnext docs</title>
+<meta name="description" content="Open IFC files from memory or any stream (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, your own server) in every SDK and the CLI, plain or gzip, without writing them to disk.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="cloud-storage" data-updated="2026-12-11">
+<main>
+<h1>Read IFC from S3, Azure Blob or HTTP <span class="tag">new</span></h1>
+<p class="lead">Keep IFC files wherever storage is cheapest: object storage (Amazon S3, Azure Blob Storage, Google Cloud
+Storage, MinIO, Cloudflare R2), a plain web server, or a database. Every SDK opens a model from bytes or from a stream,
+piece by piece, so there is no temporary file and no download step to manage. Gzip files (<code>.ifc.gz</code>) are
+unpacked as they arrive.</p>
+
+<ul>
+  <li><strong>From a stream</strong>: only one piece (1 MB) is in your program's memory at a time. The engine
+    holds the model.</li>
+  <li><strong>Plain or gzip</strong>: told by the first bytes. IFC is text, so gzip often makes it 5 to 10 times
+    smaller, and storage and transfer cost shrink with it.</li>
+  <li><strong>Same model</strong>: once opened, a model from a stream has every operation of one opened from a file:
+    <code>info</code>, <code>count</code>, <code>elements</code>, <code>group</code>, <code>get</code>,
+    <code>entities</code>.</li>
+</ul>
+
+<h2>In each SDK</h2>
+<div class="table-wrap"><table>
+<tr><th>Language</th><th>From memory</th><th>From a stream</th></tr>
+<tr><td>Python</td><td><code>ifcnext.open_bytes(data)</code></td><td><code>ifcnext.open_stream(f, size=None)</code>: anything with <code>read(n)</code>, or an iterable of bytes</td></tr>
+<tr><td>JavaScript</td><td><code>openBytes(buffer)</code></td><td><code>await openStream(stream, { size })</code>: a Node Readable, a web ReadableStream, an (async) iterable</td></tr>
+<tr><td>C# / .NET</td><td><code>Model.OpenBytes(span)</code></td><td><code>Model.OpenStream(stream)</code>, <code>await Model.OpenStreamAsync(stream)</code></td></tr>
+<tr><td>Java</td><td><code>Ifcnext.openBytes(bytes)</code></td><td><code>Ifcnext.openStream(inputStream, size, name)</code></td></tr>
+<tr><td>Kotlin</td><td><code>IfcModel.openBytes(bytes)</code></td><td><code>IfcModel.openStream(inputStream, size)</code></td></tr>
+<tr><td>Go</td><td><code>ifcnext.OpenBytes(data, name)</code></td><td><code>ifcnext.OpenReader(r, size, name)</code>: any <code>io.Reader</code></td></tr>
+<tr><td>Swift</td><td><code>Model.open(bytes:)</code></td><td><code>Model.open(stream:)</code> (<code>InputStream</code>), <code>Model.open(pieces:)</code></td></tr>
+<tr><td>Ruby</td><td><code>Ifcnext.open_bytes(data)</code></td><td><code>Ifcnext.open_stream(io, size: nil)</code>: <code>read(n)</code> or <code>each</code></td></tr>
+<tr><td>PHP</td><td><code>Model::openBytes($data)</code></td><td><code>Model::openStream($stream, $size)</code>: a stream resource, a PSR-7 stream, an iterable</td></tr>
+<tr><td>C++</td><td><code>Model::open_bytes(data, len)</code></td><td><code>Model::open_stream(istream)</code>, or <code>ModelLoader</code> for callbacks (libcurl)</td></tr>
+<tr><td>Rust</td><td><code>Model::from_bytes(vec)</code></td><td><code>Model::from_reader(reader)</code></td></tr>
+<tr><td>C</td><td colspan="2">The <code>open.stream</code> object: see <a href="#c-abi">C ABI</a> below</td></tr>
+</table></div>
+<p>Every stream function takes an optional <code>size</code> (the <code>Content-Length</code>, the object size):
+with it, memory is reserved once instead of growing as pieces arrive. An optional <code>name</code>
+(for example the object's URL) is shown as the model's <code>path</code>.</p>
+
+<h2>Amazon S3</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import boto3, ifcnext
+
+obj = boto3.client("s3").get_object(Bucket="models", Key="tower.ifc.gz")
+with ifcnext.open_stream(obj["Body"], size=obj["ContentLength"], name="s3://models/tower.ifc.gz") as m:
+    print(m.count(types=["IfcWall"]), "walls")</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
+const ifcnext = require("ifcnext");
+
+const r = await new S3Client({}).send(new GetObjectCommand({ Bucket: "models", Key: "tower.ifc.gz" }));
+const m = await ifcnext.openStream(r.Body, { size: r.ContentLength, name: "s3://models/tower.ifc.gz" });
+console.log(m.count({ types: ["IfcWall"] }), "walls");
+m.close();</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Amazon.S3;
+using Ifcnext;
+
+using var s3 = new AmazonS3Client();
+using var obj = await s3.GetObjectAsync("models", "tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(obj.ResponseStream, obj.ContentLength, "s3://models/tower.ifc.gz");
+Console.WriteLine($"{m.Count(["IfcWall"])} walls");</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>var in = S3Client.create().getObject(b -> b.bucket("models").key("tower.ifc.gz"));
+try (var m = Ifcnext.openStream(in, in.response().contentLength(), "s3://models/tower.ifc.gz")) {
+    System.out.println(m.count(List.of("IfcWall"), null) + " walls");
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>out, err := s3.NewFromConfig(cfg).GetObject(ctx, &amp;s3.GetObjectInput{Bucket: aws.String("models"), Key: aws.String("tower.ifc.gz")})
+if err != nil { return err }
+defer out.Body.Close()
+m, err := ifcnext.OpenReader(out.Body, aws.ToInt64(out.ContentLength), "s3://models/tower.ifc.gz")
+if err != nil { return err }
+defer m.Close()</code></pre>
+</div>
+<div class="panel" data-tab="PHP">
+<pre data-lang="php"><code>$obj = (new Aws\S3\S3Client(['region' =&gt; 'eu-west-1']))-&gt;getObject(['Bucket' =&gt; 'models', 'Key' =&gt; 'tower.ifc.gz']);
+$m = Ifcnext\Model::openStream($obj['Body'], $obj['ContentLength'], 's3://models/tower.ifc.gz');
+echo $m-&gt;count(types: ['IfcWall']), " walls\n";
+$m-&gt;close();</code></pre>
+</div>
+<div class="panel" data-tab="Ruby">
+<pre data-lang="rb"><code>obj = Aws::S3::Client.new.get_object(bucket: "models", key: "tower.ifc.gz")
+Ifcnext.open_stream(obj.body, size: obj.content_length, name: "s3://models/tower.ifc.gz") do |m|
+  puts "#{m.count(types: ["IfcWall"])} walls"
+end</code></pre>
+</div>
+</div>
+<p>S3-compatible storage (MinIO, Cloudflare R2, Wasabi, DigitalOcean Spaces) works the same way with an endpoint
+setting on the client.</p>
+
+<h2>Azure Blob Storage</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>from azure.storage.blob import BlobClient
+import ifcnext
+
+blob = BlobClient.from_connection_string(conn, container_name="models", blob_name="tower.ifc.gz")
+download = blob.download_blob()
+with ifcnext.open_stream(download.chunks(), size=download.size, name=blob.url) as m:
+    print(m.info()["entities"])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const { BlobClient } = require("@azure/storage-blob");
+
+const blob = new BlobClient(conn, "models", "tower.ifc.gz");
+const d = await blob.download();
+const m = await ifcnext.openStream(d.readableStreamBody, { size: d.contentLength, name: blob.url });</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>var blob = new Azure.Storage.Blobs.BlobClient(conn, "models", "tower.ifc.gz");
+await using var stream = await blob.OpenReadAsync();
+using var m = await Model.OpenStreamAsync(stream, name: blob.Uri.ToString());   // size: from the stream when it knows its length</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>BlobClient blob = new BlobClientBuilder().connectionString(conn).containerName("models").blobName("tower.ifc.gz").buildClient();
+try (var m = Ifcnext.openStream(blob.openInputStream(), blob.getProperties().getBlobSize(), blob.getBlobUrl())) {
+    System.out.println(m.info().entities());
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>resp, err := client.DownloadStream(ctx, "models", "tower.ifc.gz", nil)
+if err != nil { return err }
+defer resp.Body.Close()
+m, err := ifcnext.OpenReader(resp.Body, *resp.ContentLength, "azure://models/tower.ifc.gz")</code></pre>
+</div>
+</div>
+
+<h2>HTTP and your own server</h2>
+<p>A model on any web server, a CDN or a private server is read while it downloads:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import urllib.request, ifcnext
+
+with urllib.request.urlopen("https://files.example.com/tower.ifc.gz") as r:
+    m = ifcnext.open_stream(r, size=r.length, name=r.url)</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const r = await fetch("https://files.example.com/tower.ifc.gz");
+const m = await ifcnext.openStream(r.body, { size: Number(r.headers.get("content-length")) || undefined, name: r.url });</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using var http = new HttpClient();
+await using var body = await http.GetStreamAsync("https://files.example.com/tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(body);</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>// libcurl hands the body over in pieces: push them into a ModelLoader
+ifcnext::ModelLoader loader(-1, "https://files.example.com/tower.ifc.gz");
+curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* p, size_t, size_t n, void* l) {
+    static_cast&lt;ifcnext::ModelLoader*&gt;(l)-&gt;append(p, n);
+    return n;
+});
+curl_easy_setopt(curl, CURLOPT_WRITEDATA, &amp;loader);
+curl_easy_perform(curl);
+ifcnext::Model m = loader.finish();</code></pre>
+</div>
+</div>
+<p>When an HTTP response is already compressed for transfer (<code>Content-Encoding: gzip</code>), HTTP clients
+usually unpack it before you see it; a <code>.ifc.gz</code> file served as is is unpacked by the engine.</p>
+
+<h2>Command line</h2>
+<p>Pass <code>-</code> as the file to read it from standard input, and give <code>.ifc.gz</code> files as they are.
+Every reading command works this way (<code>info</code>, <code>validate</code>, <code>elements</code>,
+<code>query</code>, <code>tree</code>, <code>props</code>, <code>convert</code>):</p>
+<pre data-verify><code>$ cat crates/ifcnext/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
+Wall 'A'	Level 1
+Slab	Level 1</code></pre>
+<pre><code>aws s3 cp s3://models/tower.ifc.gz - | ifcnext elements - --type IfcDoor --format csv
+curl -s https://files.example.com/tower.ifc | ifcnext validate -</code></pre>
+
+<h2 id="c-abi">C ABI</h2>
+<p>No new function is needed: <code>open.stream</code> is an object made with <code>ifcnext_new</code>, fed with
+<code>ifcnext_call</code>.</p>
+<pre data-lang="c"><code>ifcnext_handle *m = NULL;
+ifcnext_new("{\"op\":\"open.stream\",\"size\":1048576,\"name\":\"s3://models/tower.ifc\"}", &amp;m, &amp;json);
+while ((n = read_some(piece, sizeof piece)) &gt; 0)
+    ifcnext_call(m, "{\"op\":\"append\"}", piece, n, &amp;json, &amp;bin);   /* each piece in order */
+ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &amp;json, &amp;bin);      /* index it: m is now a model */
+ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json, &amp;bin);</code></pre>
+<p>Model operations before <code>finish</code>, and <code>append</code> after it, fail with code
+<code>bad_request</code>. Bytes that are not IFC, or gzip data cut short, fail <code>finish</code> with code
+<code>ifc</code>. See <a href="c-abi.html">C ABI &amp; operations</a>.</p>
+
+<h2>How fast</h2>
+<p>Gzip data is unpacked on a thread of its own while your program reads the next piece, so on a network link the
+unpacking hides behind the transfer. A 1 GB model (364,000 walls) on one machine, 1 MB pieces, timed from the first
+byte until the model answers queries:</p>
+<div class="table-wrap"><table>
+<tr><th>Source</th><th>Bytes moved</th><th>Open time</th></tr>
+<tr><td>Local file by path, plain (memory-mapped)</td><td>1,033 MB</td><td>0.36 s</td></tr>
+<tr><td>Stream, plain, read from disk</td><td>1,033 MB</td><td>1.1 s</td></tr>
+<tr><td>Stream, gzip, read from disk</td><td>123 MB</td><td>1.4 s</td></tr>
+<tr><td>Stream, plain, over a 100 MB/s link</td><td>1,033 MB</td><td>12 s</td></tr>
+<tr><td>Stream, gzip, over a 100 MB/s link</td><td>123 MB</td><td>1.8 s</td></tr>
+</table></div>
+<p>When the data comes over a network, storing <code>.ifc.gz</code> is the faster choice as well as the cheaper one:
+the link carries a tenth of the bytes. Compress with <code>gzip -6</code> or any gzip library; files made of several
+gzip members (<code>cat a.gz b.gz</code>, <code>bgzip</code>) are read too.</p>
+
+<h2>Memory and limits</h2>
+<ul>
+  <li>A model read from a stream is held in memory once, at its unpacked size. It is not memory-mapped the way a
+    local file is, so a file far larger than RAM is better copied to a local disk (or a mounted volume) and opened by
+    path.</li>
+  <li>A saved index (<code>.ifcx</code>, see <a href="large-models.html">Large models</a>) is only used for files
+    opened by path. A model from a stream is indexed when <code>finish</code> runs, in parallel on every core.</li>
+  <li>Writers and editors still work with files: write or save to a local path, then upload the result.</li>
+  <li><code>.ifczip</code> (a zip archive) is not read yet; unzip it first, or store <code>.ifc.gz</code>.</li>
+</ul>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

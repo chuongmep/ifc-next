@@ -15,7 +15,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Function | Purpose |
 |---|---|
 | `ifcnext_abi_version()` | Must equal `IFCNEXT_ABI_VERSION` (1); check at load |
-| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"writer.new",...}`, `{"op":"editor.open","path":...}` |
+| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"open.stream"}`, `{"op":"writer.new",...}`, `{"op":"editor.open","path":...}` |
 | `ifcnext_call(h, req, in, len, &json, &bin)` | One operation; `h` may be NULL for stateless ops |
 | `ifcnext_stream(h, req, in, len, &s, &json)` | Start a lazy record stream |
 | `ifcnext_next(s, &json, &bin)` | `0` record, `1` end, `<0` error |
@@ -39,7 +39,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Object | Operation | Kind | Notes |
 |---|---|---|---|
 | — | `version` | call | ABI version, crate version, operation lists |
-| model | `open` | new | `{"path"}` |
+| model | `open` | new | `{"path"}`; a gzip file (`.ifc.gz`) is unpacked into memory |
+| model | `open.stream` | new | `{"size"?,"name"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
 | model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
@@ -52,6 +53,27 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `edit` | call | open, edit and save in one call: see [Editor](#editing-in-one-call) |
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
+
+### Opening from bytes
+
+A model can be read from memory or from any stream (object storage, HTTP, a pipe)
+with no file on disk. `{"op":"open.stream","size"?,"name"?}` creates an object
+that takes the file's bytes in order:
+
+| Operation | Kind | Arguments | Result |
+|---|---|---|---|
+| `append` | call | the next piece of the file, as binary input | `{"bytes": n}`: bytes received so far (as sent) |
+| `finish` | call | | the model's description (`{"kind":"model","path","schema","entities"}`); the object is now a model |
+
+- `size`: bytes expected (e.g. `Content-Length`), so memory is reserved once.
+  `name`: what the description shows as `path` (default `<stream>`).
+- Gzip data (first bytes `1f 8b`) is unpacked as it arrives, on a thread of its
+  own: `append` returns at once, so reading the next piece overlaps unpacking.
+  A damaged gzip stream fails an `append` or `finish` with `ifc`.
+- Model operations before `finish`, and `append` or `finish` after it, fail with
+  `bad_request`. Data that is not IFC, or gzip data cut short, fails `finish` with `ifc`.
+- The whole file is held in memory once (it is not memory-mapped), and a saved
+  index (`.ifcx`) is not used.
 
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.

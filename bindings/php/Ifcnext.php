@@ -95,7 +95,7 @@ final class IfcException extends \RuntimeException
  *   reply of each operation, in order).
  * - EditResult (edit): path (the file written); saved (a SaveResult without path); results.
  * - VersionInfo (call('version')): abi (C ABI version, 1); version (library version);
- *   objects (open, writer.new, editor.open); model_ops; writer_ops; editor_ops; static_ops.
+ *   objects (open, open.stream, writer.new, editor.open); model_ops; writer_ops; editor_ops; static_ops.
  *
  * Options (all keys optional; other request fields from docs/ABI.md are allowed too)
  * - ElementFields (every element): name (for a space: its number); description; object_type;
@@ -600,20 +600,31 @@ class Handle
     public readonly mixed $description;
 
     /**
-     * Opens an ABI object with $op (open, writer.new, editor.open).
+     * Opens an ABI object with $op (open, open.stream, writer.new, editor.open).
      *
      * @param string $op The opening operation.
      * @param array<string, mixed> $args Request fields.
+     * @param \Closure|null $load Runs on the new object before it is returned (e.g. sends a
+     *        model's bytes); its result becomes the description. The object is closed if it throws.
      * @throws IfcException When the object cannot be opened.
      */
-    protected function __construct(string $op, array $args)
+    protected function __construct(string $op, array $args, ?\Closure $load = null)
     {
         $f = Native::ffi();
         $out = $f->new('ifcnext_handle*');
         $j = $f->new('ifcnext_bytes');
         $st = $f->ifcnext_new(Native::request($op, $args), FFI::addr($out), FFI::addr($j));
-        $this->description = Native::check($st, Native::take($j));
+        $description = Native::check($st, Native::take($j));
         $this->h = $out;
+        if ($load !== null) {
+            try {
+                $description = $load($this);
+            } catch (\Throwable $e) {
+                $this->close();
+                throw $e;
+            }
+        }
+        $this->description = $description;
     }
 
     private function live()
@@ -786,7 +797,7 @@ final class Records implements \IteratorAggregate
 final class Model extends Handle
 {
     /**
-     * Opens an IFC file (STEP, .ifc).
+     * Opens an IFC file (STEP, .ifc, or .ifc.gz).
      *
      * @param string $path Path of the .ifc file.
      * @return self The model; close() it when done.
@@ -795,6 +806,73 @@ final class Model extends Handle
     public static function open(string $path): self
     {
         return new self('open', ['path' => $path]);
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+     *
+     * @param string $data The whole file (binary string), or the file compressed with gzip.
+     * @param string|null $name What description['path'] shows (e.g. the object's URL).
+     * @return self The model; close() it when done.
+     * @throws IfcException When the bytes are not an IFC file (ifc).
+     */
+    public static function openBytes(string $data, ?string $name = null): self
+    {
+        return self::fromPieces([$data], strlen($data), $name);
+    }
+
+    /**
+     * Opens an IFC model from a stream, read 1 MB at a time (plain or gzip): a stream resource
+     * (fopen() of a file, of https://..., of s3://... with the AWS SDK's stream wrapper), a PSR-7
+     * StreamInterface (Guzzle, the AWS and Azure SDKs' bodies), or any iterable of string pieces.
+     * Only one piece is held in PHP memory at a time.
+     *
+     * @param mixed $stream A stream resource, an object with read($n) and eof(), or an iterable of strings.
+     * @param int|null $size Bytes expected (e.g. Content-Length), so memory is reserved once.
+     * @param string|null $name What description['path'] shows (e.g. the object's URL).
+     * @return self The model; close() it when done.
+     * @throws IfcException When the data is not an IFC file (ifc), or reading fails (io).
+     */
+    public static function openStream(mixed $stream, ?int $size = null, ?string $name = null): self
+    {
+        if (is_resource($stream)) {
+            $pieces = (function () use ($stream) {
+                while (!feof($stream)) {
+                    $piece = fread($stream, 1 << 20);
+                    if ($piece === false) {
+                        throw new IfcException('io', 'reading the stream failed');
+                    }
+                    yield $piece;
+                }
+            })();
+        } elseif (is_object($stream) && method_exists($stream, 'read') && method_exists($stream, 'eof')) {
+            $pieces = (function () use ($stream) {
+                while (!$stream->eof()) {
+                    yield $stream->read(1 << 20);
+                }
+            })();
+        } elseif (is_iterable($stream)) {
+            $pieces = $stream;
+        } else {
+            throw new \InvalidArgumentException('openStream: a stream resource, a PSR-7 stream or an iterable of strings');
+        }
+        return self::fromPieces($pieces, $size, $name);
+    }
+
+    /**
+     * @param iterable<string> $pieces The file, in order.
+     * @throws IfcException
+     */
+    private static function fromPieces(iterable $pieces, ?int $size, ?string $name): self
+    {
+        return new self('open.stream', ['size' => $size, 'name' => $name], function (Handle $m) use ($pieces) {
+            foreach ($pieces as $piece) {
+                if ($piece !== '') {
+                    $m->callRaw('append', [], $piece);
+                }
+            }
+            return $m->call('finish');
+        });
     }
 
     /**

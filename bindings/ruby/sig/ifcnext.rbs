@@ -163,7 +163,7 @@ module Ifcnext
   type version_info = {
     "abi" => Integer,                     # C ABI version (1)
     "version" => String,                  # library version, e.g. "0.1.0"
-    "objects" => Array[String],           # open, writer.new, editor.open
+    "objects" => Array[String],           # open, open.stream, writer.new, editor.open
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
@@ -214,7 +214,8 @@ module Ifcnext
 
   # A read-only IFC model.
   class Model < Handle
-    def initialize: (_ToS path) -> void
+    def initialize: (?_ToS? path, ?_loading: Hash[Symbol, untyped]?) -> void
+    def self.from_pieces: (Integer? size, String? name) { (^(String) -> void) -> void } -> Model
     # Schema, entity count, file size and the number of entities of each IFC type.
     def info: () -> model_info
     # Counts elements; answered from the index when there are no filters.
@@ -418,6 +419,12 @@ module Ifcnext
   def self.edit: (_ToS path, Array[Hash[untyped, untyped]] ops, ?output: _ToS?, ?overwrite: bool) -> edit_result
   # Open a model; with a block, closes it afterwards and returns the block's value.
   def self.open: (_ToS path) -> Model
+  # Opens a model held in memory (plain or gzip).
+  def self.open_bytes: (String data, ?name: String?) -> Model
+                     | [T] (String data, ?name: String?) { (Model) -> T } -> T
+  # Opens a model from a stream (#read(n) or #each yielding Strings), plain or gzip.
+  def self.open_stream: (untyped io, ?size: Integer?, ?name: String?) -> Model
+                      | [T] (untyped io, ?size: Integer?, ?name: String?) { (Model) -> T } -> T
                | [R] (_ToS path) { (Model m) -> R } -> R
   # A stateless operation, e.g. Ifcnext.call("version").
   def self.call: (String op, **untyped args) -> untyped

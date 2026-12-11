@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub fn new_object(op: &str, req: &Json) -> OpResult<Arc<dyn Object>> {
     match op {
         "open" => model::open(req),
+        "open.stream" => model::open_stream(req),
         "writer.new" => write::new(req),
         "editor.open" => edit::open(req),
         _ => Err(unknown(op)),
@@ -27,7 +28,7 @@ pub fn call_static(op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
         "version" => Ok(Out::json(json!({
             "abi": crate::ABI_VERSION,
             "version": env!("CARGO_PKG_VERSION"),
-            "objects": ["open", "writer.new", "editor.open"],
+            "objects": ["open", "open.stream", "writer.new", "editor.open"],
             "static_ops": ["version", "create", "edit"],
             "model_ops": model::OPS,
             "writer_ops": write::OPS,

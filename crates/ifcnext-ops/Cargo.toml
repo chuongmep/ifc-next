@@ -10,3 +10,5 @@ ifcnext = { path = "../ifcnext" }
 ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
 ifcnext-edit = { path = "../ifcnext-edit" }
 serde_json = "1"
+# zlib-rs: the fastest pure-Rust inflate (no C compiler, works on wasm)
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

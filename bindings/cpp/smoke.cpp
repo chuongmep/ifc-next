@@ -1,7 +1,9 @@
 // Build (MSVC): cl /nologo /EHsc /std:c++17 /I ..\..\crates\ifcnext-ffi\include smoke.cpp ifcnext.dll.lib
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -65,6 +67,36 @@ int main(int argc, char** argv) {
             CHECK(!e.code().empty(), "open error code");
         }
         std::printf("PASS cpp: 69 entities, elements=%d\n", n);
+        {
+            // open from bytes, an istream and pushed pieces
+            std::ifstream f(argv[1], std::ios::binary);
+            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            std::ifstream in(argv[1], std::ios::binary);
+            ifcnext::ModelLoader loader(-1, "mem://pieces.ifc");
+            for (size_t i = 0; i < data.size(); i += 7) loader.append(data.data() + i, std::min<size_t>(7, data.size() - i));
+            std::vector<ifcnext::Model> opened;
+            opened.push_back(ifcnext::Model::open_bytes(data, "mem://model.ifc"));
+            opened.push_back(ifcnext::Model::open_stream(in, static_cast<int64_t>(data.size())));
+            opened.push_back(loader.finish());
+            for (const auto& s : opened) {
+                CHECK(s.count(R"(["IfcWall"])") == 1, "stream count IfcWall");
+                CHECK(s.get_entity(100)->args()[size_t{2}].as_string() == "Wall 'A'", "stream get 100");
+            }
+            CHECK(opened[0].description().find("mem://model.ifc") != std::string::npos, "name " + opened[0].description());
+            try {
+                ifcnext::Model::open_bytes("not an ifc", 10);
+                CHECK(false, "garbage opened");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "ifc", "garbage code " + e.code());
+            }
+            try {
+                loader.append("x", 1);
+                CHECK(false, "finished loader accepted a piece");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "closed", "loader code " + e.code());
+            }
+            std::printf("PASS cpp bytes: %zu ways\n", opened.size());
+        }
 
         // writer: a wall with a door and a window, a slab; reread it
         const std::string out = "ifcnext_smoke_writer_cpp.ifc";

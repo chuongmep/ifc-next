@@ -242,7 +242,7 @@ val EditResult.saved: SaveResult get() = saved()
 val VersionInfo.abi: Int get() = abi()
 /** Library version, e.g. "0.1.0". */
 val VersionInfo.version: String? get() = version()
-/** Objects that can be opened: open, writer.new, editor.open. */
+/** Objects that can be opened: open, open.stream, writer.new, editor.open. */
 val VersionInfo.objects: List<String> get() = objects()
 /** Operations on a model ([IfcModel]). */
 val VersionInfo.modelOps: List<String> get() = modelOps()
@@ -362,8 +362,22 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
     fun stream(request: String): StreamSequence<String> = m.stream(request).let { StreamSequence<String>(it, it) }
 
     companion object {
-        /** Opens an IFC file (STEP, .ifc); throws [IfcException] when it cannot be read. */
+        /** Opens an IFC file (STEP, .ifc, or .ifc.gz); throws [IfcException] when it cannot be read. */
         fun open(path: String) = IfcModel(Ifcnext.open(path))
+
+        /**
+         * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+         * [name] is what [description]'s "path" shows (e.g. the object's URL).
+         */
+        fun openBytes(data: ByteArray, name: String? = null) = IfcModel(Ifcnext.openBytes(data, name))
+
+        /**
+         * Opens an IFC model from a stream, read 1 MB at a time (plain or gzip): a file, an HTTP
+         * body, an S3 object stream, an Azure `BlobClient.openInputStream()`, ... Only one piece is
+         * held in JVM memory at a time; the stream is read to its end, not closed. [size]: bytes
+         * expected (e.g. Content-Length), so memory is reserved once; -1 if unknown.
+         */
+        fun openStream(input: java.io.InputStream, size: Long = -1, name: String? = null) = IfcModel(Ifcnext.openStream(input, size, name))
 
         /** The ABI and library versions and every operation. */
         fun version(): VersionInfo = Ifcnext.version()

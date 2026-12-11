@@ -46,6 +46,24 @@ fun main(args: Array<String>) {
         check(e.code == "io" || e.code == "ifc", "open error ${e.code}")
     }
     println("PASS kotlin: 69 entities, elements=${recs.size}")
+    // from memory and from streams: plain and gzip
+    val data = java.io.File(file).readBytes()
+    val gzipped = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(data) } }.toByteArray()
+    val opened = listOf(
+        IfcModel.openBytes(data, "mem://model.ifc"),
+        IfcModel.openBytes(gzipped),
+        IfcModel.openStream(java.io.File(file).inputStream(), data.size.toLong()),
+        IfcModel.openStream(gzipped.inputStream()),
+    )
+    for (m in opened) m.use { check(it.count(listOf("IfcWall")) == 1L, "stream count") }
+    check(opened[0].description.contains("mem://model.ifc"), "name ${opened[0].description}")
+    try {
+        IfcModel.openBytes(gzipped.copyOf(gzipped.size / 2))
+        check(false, "cut gzip opened")
+    } catch (e: IfcException) {
+        check(e.code == "ifc", "cut gzip code ${e.code}")
+    }
+    println("PASS kotlin bytes: ${opened.size} ways")
     writerCheck()
     editorCheck()
 }

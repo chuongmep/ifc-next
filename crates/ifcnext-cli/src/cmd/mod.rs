@@ -27,9 +27,18 @@ pub struct Ctx {
 
 impl Ctx {
     /// Open `p` (with its saved index unless `--no-index`); also the seconds it took.
+    /// `-` reads the model from standard input, and a gzip file (`.ifc.gz`) is
+    /// unpacked: both into memory, so `curl ... | ifcnext info -` needs no file.
     pub fn load(&self, p: &Path) -> Result<(Model, f64), Fail> {
         let t = Instant::now();
-        let m = Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?;
+        let read = |r: &mut dyn std::io::Read, what: &Path| ifcnext_ops::ops::model::read_model(r).map_err(|e| ifcnext::Error(format!("{}: {}", what.display(), e.message)));
+        let m = if p.as_os_str() == "-" {
+            read(&mut std::io::stdin().lock(), Path::new("<stdin>"))?
+        } else if ifcnext_ops::ops::model::is_gzip_file(p) {
+            read(&mut std::io::BufReader::new(std::fs::File::open(p)?), p)?
+        } else {
+            Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?
+        };
         Ok((m, t.elapsed().as_secs_f64()))
     }
 }

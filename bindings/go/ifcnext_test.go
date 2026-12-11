@@ -2,6 +2,8 @@ package ifcnext
 
 // IFCNEXT_FIXTURE=<fixture.ifc> CGO_LDFLAGS="-L<libdir> -lifcnext" go test -v
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSmoke(t *testing.T) {
@@ -64,6 +67,51 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("open missing: %v", err)
 	}
 	t.Logf("PASS go: %d entities, elements=%v", info.Entities, ids)
+}
+
+func TestOpenBytesAndReader(t *testing.T) {
+	file := os.Getenv("IFCNEXT_FIXTURE")
+	if file == "" {
+		t.Skip("IFCNEXT_FIXTURE not set")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var packed bytes.Buffer
+	gz := gzip.NewWriter(&packed)
+	gz.Write(data)
+	gz.Close()
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	type opener func() (*Model, error)
+	ways := []opener{
+		func() (*Model, error) { return OpenBytes(data, "mem://model.ifc") },
+		func() (*Model, error) { return OpenBytes(packed.Bytes(), "") },
+		func() (*Model, error) { return OpenReader(f, int64(len(data)), "") },
+		func() (*Model, error) { return OpenReader(iotest.OneByteReader(bytes.NewReader(packed.Bytes())), 0, "") },
+	}
+	for i, open := range ways {
+		m, err := open()
+		if err != nil {
+			t.Fatalf("way %d: %v", i, err)
+		}
+		if n, err := m.Count([]string{"IfcWall"}, nil); err != nil || n != 1 {
+			t.Fatalf("way %d count: %d %v", i, n, err)
+		}
+		if i == 0 && !strings.Contains(string(m.Description), "mem://model.ifc") {
+			t.Fatalf("name: %s", m.Description)
+		}
+		m.Close()
+	}
+	var e *Error
+	if _, err := OpenBytes(packed.Bytes()[:packed.Len()/2], ""); !errors.As(err, &e) || e.Code != "ifc" {
+		t.Fatalf("cut gzip: %v", err)
+	}
+	t.Logf("PASS go bytes: %d ways", len(ways))
 }
 
 func TestWriter(t *testing.T) {

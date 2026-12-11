@@ -370,9 +370,18 @@ impl Model {
         Ok(m)
     }
 
-    /// Index an in-memory STEP buffer.
+    /// Index an in-memory STEP buffer (from object storage, a download, ...).
     pub fn from_bytes(buf: Vec<u8>) -> Result<Model> {
         Model::build(Buf::Owned(buf))
+    }
+
+    /// Read a whole STEP file from `r` (an HTTP body, an S3 or Azure Blob
+    /// stream, a pipe, ...) and index it. For gzip data wrap the reader in a
+    /// gzip decoder (e.g. `flate2::read::MultiGzDecoder`).
+    pub fn from_reader(mut r: impl std::io::Read) -> Result<Model> {
+        let mut buf = Vec::new();
+        r.read_to_end(&mut buf).map_err(|e| crate::Error(format!("read failed: {e}")))?;
+        Model::from_bytes(buf)
     }
 
     fn build(buf: Buf) -> Result<Model> {

@@ -14,6 +14,7 @@
     ["Guides", [
       ["querying", "Querying elements"],
       ["large-models", "Large models (100+ GB)"],
+      ["cloud-storage", "Read from S3, Azure, HTTP", "new"],
       ["geometry", "Geometry & conversion"],
       ["create-ifc", "Create IFC files", "new"],
       ["edit-ifc", "Edit IFC files", "new"],

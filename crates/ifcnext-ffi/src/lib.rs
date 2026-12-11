@@ -234,7 +234,10 @@ mod tests {
     }
 
     fn fixture() -> String {
-        let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}.ifc", std::process::id()));
+        // one file per call: tests run in parallel
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}_{n}.ifc", std::process::id()));
         std::fs::write(&p, "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);\n#2=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,$,$);\n#3=IFCSLAB('2aS3BCk291UvhgP2a6eflL',$,'S',$,$,$,$,$,$);\nENDSEC;\nEND-ISO-10303-21;\n").unwrap();
         p.to_string_lossy().replace('\\', "/")
     }
@@ -302,6 +305,121 @@ mod tests {
             assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), ERROR);
             assert!(take(&mut j).contains("bad_request"));
             ifcnext_close(h);
+        }
+    }
+
+    unsafe fn call(h: *const Handle, req: &str, input: &[u8]) -> (i32, String) {
+        let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+        let r = CString::new(req).unwrap();
+        let st = ifcnext_call(h, r.as_ptr(), input.as_ptr(), input.len(), &mut j, &mut b);
+        take(&mut b);
+        (st, take(&mut j))
+    }
+
+    unsafe fn open_stream(req: &str) -> *mut Handle {
+        let mut j = Bytes::EMPTY;
+        let mut h: *mut Handle = std::ptr::null_mut();
+        let r = CString::new(req).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK, "{}", take(&mut j));
+        h
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn open_from_bytes_in_pieces() {
+        let data = std::fs::read(fixture()).unwrap();
+        for (bytes, piece) in [(data.clone(), 7), (data.clone(), 1 << 20), (gzip(&data), 1), (gzip(&data), 5)] {
+            unsafe {
+                let h = open_stream(&format!(r#"{{"op":"open.stream","size":{},"name":"s3://bucket/model.ifc"}}"#, bytes.len()));
+                // not usable before finish
+                let (st, js) = call(h, r#"{"op":"info"}"#, &[]);
+                assert_eq!(st, ERROR);
+                assert!(js.contains("still loading"), "{js}");
+                for p in bytes.chunks(piece) {
+                    let (st, js) = call(h, r#"{"op":"append"}"#, p);
+                    assert_eq!(st, OK, "{js}");
+                }
+                let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+                assert_eq!(st, OK, "{js}");
+                assert!(js.contains("s3://bucket/model.ifc") && js.contains("\"entities\":3"), "{js}");
+                assert_eq!(call(h, r#"{"op":"count","types":["IfcWall"]}"#, &[]), (OK, r#"{"count":2}"#.to_string()));
+                // the stream outlives the handle, as for a model opened from a file
+                let r = CString::new(r#"{"op":"entities","type":"IfcSlab"}"#).unwrap();
+                let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+                let mut s: *mut Stream = std::ptr::null_mut();
+                assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
+                let (st, js) = call(h, r#"{"op":"append"}"#, b"x");
+                assert_eq!(st, ERROR);
+                assert!(js.contains("already loaded"), "{js}");
+                ifcnext_close(h);
+                assert_eq!(ifcnext_next(s, &mut j, &mut b), OK);
+                assert!(take(&mut j).contains("IFCSLAB"));
+                assert_eq!(ifcnext_next(s, &mut j, &mut b), END);
+                ifcnext_stream_close(s);
+            }
+        }
+    }
+
+    #[test]
+    fn open_from_bad_bytes_fails_cleanly() {
+        unsafe {
+            let data = gzip(std::fs::read(fixture()).unwrap().as_slice());
+            // a gzip stream cut short
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            assert_eq!(call(h, r#"{"op":"append"}"#, &data[..data.len() / 2]).0, OK);
+            let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("gzip"), "{js}");
+            ifcnext_close(h);
+            // a damaged gzip stream (inflated on the worker thread): the error
+            // comes back from a later append or from finish, never a hang
+            let mut bad = data.clone();
+            for b in &mut bad[12..40] {
+                *b ^= 0x5a;
+            }
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            let mut st = OK;
+            for piece in bad.chunks(3) {
+                st = call(h, r#"{"op":"append"}"#, piece).0;
+                if st != OK {
+                    break;
+                }
+            }
+            if st == OK {
+                st = call(h, r#"{"op":"finish"}"#, &[]).0;
+            }
+            assert_eq!(st, ERROR);
+            ifcnext_close(h);
+            // closed while still loading: the worker is let go
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            assert_eq!(call(h, r#"{"op":"append"}"#, &data[..10]).0, OK);
+            ifcnext_close(h);
+            // not IFC at all
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            call(h, r#"{"op":"append"}"#, b"hello world");
+            let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("\"code\":\"ifc\""), "{js}");
+            ifcnext_close(h);
+        }
+    }
+
+    #[test]
+    fn open_a_gzip_file_by_path() {
+        unsafe {
+            let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}.ifc.gz", std::process::id()));
+            std::fs::write(&p, gzip(&std::fs::read(fixture()).unwrap())).unwrap();
+            let path = p.to_string_lossy().replace('\\', "/");
+            let h = open_stream(&format!(r#"{{"op":"open","path":"{path}"}}"#));
+            assert_eq!(call(h, r#"{"op":"count"}"#, &[]), (OK, r#"{"count":3}"#.to_string()));
+            ifcnext_close(h);
+            let _ = std::fs::remove_file(p);
         }
     }
 }

@@ -50,8 +50,38 @@ public class Smoke {
             check(e.code.equals("io") || e.code.equals("ifc"), "open error " + e.code);
         }
         System.out.println("PASS java: 69 entities, elements=" + recs.size());
+        bytesAndStreams(file);
         writer();
         editor();
+    }
+
+    /** openBytes / openStream: plain and gzip, from memory and from streams. */
+    static void bytesAndStreams(String file) throws Exception {
+        byte[] data = Files.readAllBytes(Path.of(file));
+        java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(packed)) {
+            gz.write(data);
+        }
+        byte[] gzipped = packed.toByteArray();
+        List<Ifcnext.Model> opened = List.of(
+                Ifcnext.openBytes(data, "mem://model.ifc"),
+                Ifcnext.openBytes(gzipped),
+                Ifcnext.openStream(Files.newInputStream(Path.of(file)), data.length, null),
+                Ifcnext.openStream(new java.io.ByteArrayInputStream(gzipped)));
+        for (Ifcnext.Model m : opened) {
+            try (m) {
+                check(m.count(List.of("IfcWall"), null) == 1, "stream count");
+                check(m.get(100).contains("Wall 'A'"), "stream get 100");
+            }
+        }
+        check(opened.get(0).description.contains("mem://model.ifc"), "name " + opened.get(0).description);
+        try {
+            Ifcnext.openBytes(java.util.Arrays.copyOf(gzipped, gzipped.length / 2));
+            check(false, "cut gzip opened");
+        } catch (IfcException e) {
+            check(e.code.equals("ifc"), "cut gzip code " + e.code);
+        }
+        System.out.println("PASS java bytes: " + opened.size() + " ways");
     }
 
     static void writer() throws Exception {

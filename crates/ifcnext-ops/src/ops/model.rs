@@ -20,8 +20,279 @@ pub struct ModelObj {
 
 pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
-    let model = Model::open(&path)?;
+    let model = if is_gzip_file(&path) {
+        // a gzip file (`.ifc.gz`) is unpacked into memory: it cannot be mapped
+        let f = std::fs::File::open(&path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
+        read_model(f).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e })?
+    } else {
+        Model::open(&path)?
+    };
     Ok(Arc::new(ModelObj { path, model }))
+}
+
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+
+/// Read a whole model from `r` (a pipe, a socket, a download, ...): plain or
+/// gzip (told by its first bytes), held in memory once.
+pub fn read_model(mut r: impl std::io::Read) -> OpResult<Model> {
+    let mut l = Loading::Empty(0);
+    let mut piece = vec![0u8; 1 << 20];
+    loop {
+        match r.read(&mut piece) {
+            Ok(0) => break,
+            Ok(n) => l.append(&piece[..n])?,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(OpError::io(format!("read failed: {e}"), &e)),
+        }
+    }
+    Ok(Model::from_bytes(l.finish()?)?)
+}
+
+/// Whether the file at `path` starts with the gzip magic bytes.
+pub fn is_gzip_file(path: impl AsRef<std::path::Path>) -> bool {
+    let mut head = [0u8; 2];
+    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && head == GZIP_MAGIC
+}
+
+/// A model read from bytes sent in pieces (`open.stream`): from memory, a
+/// network stream, object storage (S3, Azure Blob, ...) or anything else, with
+/// no file on disk. `append` adds a piece, `finish` indexes the whole and turns
+/// the object into a model; every model operation works after that. Only one
+/// piece at a time needs to be in the caller's memory. Gzip data (magic bytes
+/// 1f 8b) is unpacked as it arrives.
+pub struct StreamModelObj {
+    name: String,
+    /// Bytes received so far (as sent: compressed for gzip).
+    received: std::sync::atomic::AtomicU64,
+    loading: std::sync::Mutex<Option<Loading>>,
+    model: std::sync::OnceLock<Arc<ModelObj>>,
+}
+
+enum Loading {
+    /// Nothing yet: the first bytes tell whether the data is gzip.
+    Empty(usize),
+    /// Plain data of a known size: straight into one buffer.
+    Sized(Vec<u8>),
+    /// Plain data of unknown size.
+    Plain(Blocks),
+    Gzip(Inflater),
+}
+
+/// Bytes of unknown total size, kept in blocks and joined once at the end: a
+/// growing buffer would copy everything again at each doubling (a gigabyte
+/// arrived in pieces took 3.1 s instead of 1.9 s).
+#[derive(Default)]
+struct Blocks {
+    full: Vec<Vec<u8>>,
+    cur: Vec<u8>,
+    len: usize,
+}
+
+const BLOCK: usize = 64 << 20;
+
+impl std::io::Write for Blocks {
+    fn write(&mut self, mut b: &[u8]) -> std::io::Result<usize> {
+        let n = b.len();
+        while !b.is_empty() {
+            if self.cur.len() == self.cur.capacity() {
+                let full = std::mem::replace(&mut self.cur, Vec::with_capacity(BLOCK));
+                if !full.is_empty() {
+                    self.full.push(full);
+                }
+            }
+            let k = b.len().min(self.cur.capacity() - self.cur.len());
+            self.cur.extend_from_slice(&b[..k]);
+            b = &b[k..];
+        }
+        self.len += n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Blocks {
+    /// One buffer: each block is freed once copied, so the peak is the data plus one block.
+    fn into_vec(self) -> Vec<u8> {
+        if self.full.is_empty() {
+            return self.cur;
+        }
+        let mut v = Vec::with_capacity(self.len);
+        for b in self.full {
+            v.extend_from_slice(&b);
+        }
+        v.extend_from_slice(&self.cur);
+        v
+    }
+}
+
+/// Pieces of compressed data are unpacked on a thread of their own, so the
+/// caller goes on reading the next piece (from the network, a disk) meanwhile;
+/// where no thread can be started (single-threaded wasm) they are unpacked
+/// on the caller's.
+enum Inflater {
+    Thread { tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>, worker: Option<std::thread::JoinHandle<std::io::Result<Blocks>>> },
+    Inline(Box<flate2::write::MultiGzDecoder<Blocks>>),
+}
+
+/// Compressed pieces waiting to be unpacked, at most (about 64 MB of 1 MB pieces).
+const INFLATE_QUEUE: usize = 64;
+
+impl Inflater {
+    fn new() -> Inflater {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(INFLATE_QUEUE);
+        let work = move || -> std::io::Result<Blocks> {
+            use std::io::Write;
+            let mut d = flate2::write::MultiGzDecoder::new(Blocks::default());
+            for piece in rx {
+                d.write_all(&piece)?;
+            }
+            d.finish()
+        };
+        match std::thread::Builder::new().name("ifcnext-inflate".into()).spawn(work) {
+            Ok(worker) => Inflater::Thread { tx: Some(tx), worker: Some(worker) },
+            Err(_) => Inflater::Inline(Box::new(flate2::write::MultiGzDecoder::new(Blocks::default()))),
+        }
+    }
+
+    fn append(&mut self, piece: &[u8]) -> OpResult<()> {
+        use std::io::Write;
+        match self {
+            Inflater::Inline(d) => d.write_all(piece).map_err(bad_gzip),
+            Inflater::Thread { tx, worker } => {
+                if tx.as_ref().is_some_and(|tx| tx.send(piece.to_vec()).is_ok()) {
+                    return Ok(());
+                }
+                // the worker stopped: it found an error, which this reports
+                *tx = None;
+                match worker.take().map(|w| w.join()) {
+                    Some(Ok(Err(e))) => Err(bad_gzip(e)),
+                    Some(Err(_)) => Err(OpError::new(ErrorCode::Internal, "the gzip worker panicked")),
+                    _ => Err(OpError::new(ErrorCode::Ifc, "not a valid gzip stream")),
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> OpResult<Vec<u8>> {
+        match self {
+            Inflater::Inline(d) => d.finish().map(Blocks::into_vec).map_err(cut_gzip),
+            Inflater::Thread { tx, worker } => {
+                drop(tx); // no more pieces: the worker ends
+                match worker.map(|w| w.join()) {
+                    Some(Ok(r)) => r.map(Blocks::into_vec).map_err(cut_gzip),
+                    Some(Err(_)) => Err(OpError::new(ErrorCode::Internal, "the gzip worker panicked")),
+                    None => Err(OpError::new(ErrorCode::Ifc, "not a valid gzip stream")),
+                }
+            }
+        }
+    }
+}
+
+fn bad_gzip(e: std::io::Error) -> OpError {
+    OpError::new(ErrorCode::Ifc, format!("not a valid gzip stream: {e}"))
+}
+
+fn cut_gzip(e: std::io::Error) -> OpError {
+    OpError::new(ErrorCode::Ifc, format!("gzip stream cut short or damaged: {e}"))
+}
+
+impl Loading {
+    fn append(&mut self, piece: &[u8]) -> OpResult<()> {
+        if let Loading::Empty(size) = *self {
+            if piece.is_empty() {
+                return Ok(());
+            }
+            // a piece of one byte cannot show the magic: the first byte of a
+            // gzip stream is 1f, which never starts an IFC file (it is "ISO-")
+            *self = if piece[0] == GZIP_MAGIC[0] {
+                Loading::Gzip(Inflater::new())
+            } else if size > 0 {
+                Loading::Sized(Vec::with_capacity(size))
+            } else {
+                Loading::Plain(Blocks::default())
+            };
+        }
+        match self {
+            Loading::Sized(v) => {
+                v.extend_from_slice(piece);
+                Ok(())
+            }
+            Loading::Plain(b) => {
+                std::io::Write::write_all(b, piece).expect("writing to memory");
+                Ok(())
+            }
+            Loading::Gzip(d) => d.append(piece),
+            Loading::Empty(_) => unreachable!(),
+        }
+    }
+
+    fn finish(self) -> OpResult<Vec<u8>> {
+        match self {
+            Loading::Empty(_) => Ok(Vec::new()),
+            Loading::Sized(v) => Ok(v),
+            Loading::Plain(b) => Ok(b.into_vec()),
+            Loading::Gzip(d) => d.finish(),
+        }
+    }
+}
+
+/// `open.stream`: `{"size"?: bytes expected (reserves them), "name"?: shown as "path"}`.
+pub fn open_stream(req: &Json) -> OpResult<Arc<dyn Object>> {
+    let size = req.get("size").and_then(Json::as_u64).unwrap_or(0);
+    // reserve what was announced, within reason (a wrong size only costs a reallocation)
+    let size = size.min(1 << 34) as usize;
+    let name = req.get("name").and_then(Json::as_str).unwrap_or("<stream>").to_string();
+    Ok(Arc::new(StreamModelObj { name, received: Default::default(), loading: std::sync::Mutex::new(Some(Loading::Empty(size))), model: std::sync::OnceLock::new() }))
+}
+
+impl StreamModelObj {
+    fn model(&self) -> OpResult<&Arc<ModelObj>> {
+        self.model.get().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "the model is still loading: send its bytes with \"append\", then call \"finish\""))
+    }
+
+    fn loading(&self) -> OpResult<std::sync::MutexGuard<'_, Option<Loading>>> {
+        let g = self.loading.lock().unwrap_or_else(|p| p.into_inner());
+        if g.is_none() {
+            return Err(OpError::new(ErrorCode::BadRequest, "the model is already loaded (\"finish\" was called)"));
+        }
+        Ok(g)
+    }
+}
+
+impl Object for StreamModelObj {
+    fn describe(&self) -> Json {
+        match self.model.get() {
+            Some(m) => m.describe(),
+            None => json!({"kind": "model", "path": self.name, "loading": true, "ops": ["append", "finish"]}),
+        }
+    }
+
+    fn call(&self, op: &str, req: &Json, input: &[u8]) -> OpResult<Out> {
+        match op {
+            "append" => {
+                let mut g = self.loading()?;
+                g.as_mut().expect("checked").append(input)?;
+                let received = self.received.fetch_add(input.len() as u64, std::sync::atomic::Ordering::Relaxed) + input.len() as u64;
+                Ok(Out::json(json!({"bytes": received})))
+            }
+            "finish" => {
+                let buf = self.loading()?.take().expect("checked").finish()?;
+                let model = Model::from_bytes(buf)?;
+                let m = Arc::new(ModelObj { path: self.name.clone(), model });
+                let desc = m.describe();
+                let _ = self.model.set(m);
+                Ok(Out::json(desc))
+            }
+            _ => self.model()?.call(op, req, input),
+        }
+    }
+
+    fn stream(self: Arc<Self>, op: &str, req: &Json, input: &[u8]) -> OpResult<Records> {
+        self.model()?.clone().stream(op, req, input)
+    }
 }
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.

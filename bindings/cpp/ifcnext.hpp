@@ -42,6 +42,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <istream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -935,7 +936,7 @@ public:
     int abi() const { return static_cast<int>(int_field("abi")); }
     /// Library version, e.g. "0.1.0".
     std::string version() const { return str_field("version"); }
-    /// Objects that can be opened: open, writer.new, editor.open.
+    /// Objects that can be opened: open, open.stream, writer.new, editor.open.
     std::vector<std::string> objects() const { return strings("objects"); }
     /// Operations on a Model.
     std::vector<std::string> model_ops() const { return strings("model_ops"); }
@@ -1414,16 +1415,33 @@ public:
     /// Closes the object now (also done by the destructor).
     void close() { h_.reset(); }
 
+protected:
+    void set_description(std::string d) { description_ = std::move(d); }
+
 private:
     std::unique_ptr<ifcnext_handle, void (*)(ifcnext_handle*)> h_;
     std::string description_;
 };
 
-/// A read-only IFC model (STEP, .ifc), memory-mapped.
+/// A read-only IFC model (STEP, .ifc), memory-mapped. It can also be read from memory or
+/// from any stream (S3, Azure Blob, HTTP, ...): open_bytes, open_stream and ModelLoader.
 class Model : public Handle {
 public:
-    /// Opens an IFC file; throws Error when it cannot be read.
+    /// Opens an IFC file (.ifc, or .ifc.gz); throws Error when it cannot be read.
     explicit Model(const std::string& path) : Handle("{\"op\":\"open\",\"path\":" + detail::quote(path) + "}") {}
+
+    /// Opens an IFC model held in memory (plain or gzip), with no file on disk.
+    /// @param name What description()'s "path" shows, e.g. the object's URL.
+    static Model open_bytes(const void* data, size_t len, const std::string& name = "");
+    /// Opens an IFC model held in memory (plain or gzip).
+    static Model open_bytes(const std::vector<uint8_t>& data, const std::string& name = "") {
+        return open_bytes(data.data(), data.size(), name);
+    }
+    /// Opens an IFC model from a stream (plain or gzip), read 1 MB at a time: an std::ifstream,
+    /// the AWS SDK's GetObject body, ... For callback-style downloads (libcurl, Azure's
+    /// BodyStream) use ModelLoader.
+    /// @param size Bytes expected (e.g. Content-Length), so memory is reserved once; -1 if unknown.
+    static Model open_stream(std::istream& in, int64_t size = -1, const std::string& name = "");
 
     /// Schema, entity count, file size and the number of entities of each IFC type.
     ModelInfo info() const { return ModelInfo(call(R"({"op":"info"})")); }
@@ -1493,7 +1511,67 @@ public:
         if (!sum.empty()) r += ",\"sum\":" + detail::string_array(sum);
         return GroupResult(call(r + "}"));
     }
+private:
+    friend class ModelLoader;
+    struct Loading {};
+    Model(Loading, const std::string& request) : Handle(request) {}
 };
+
+/// Builds a Model from pieces pushed as they arrive (plain or gzip): from a download callback
+/// (libcurl's write function, Azure's BodyStream::Read, ...), a socket, a pipe. Only the
+/// engine keeps the bytes; each piece can be reused once append() returns.
+///
+///   ifcnext::ModelLoader loader(content_length, "s3://models/tower.ifc");
+///   while ((n = read_some(buf, sizeof buf)) > 0) loader.append(buf, n);
+///   ifcnext::Model m = loader.finish();
+class ModelLoader {
+public:
+    /// @param size Bytes expected (e.g. Content-Length), so memory is reserved once; -1 if unknown.
+    /// @param name What the model's description() "path" shows, e.g. the object's URL.
+    explicit ModelLoader(int64_t size = -1, const std::string& name = "")
+        : m_(Model(Model::Loading{}, request(size, name))) {}
+
+    /// Adds the next piece of the file.
+    void append(const void* data, size_t len) {
+        if (!m_) throw Error("closed", "the loader has finished");
+        if (len) m_->call_raw(R"({"op":"append"})", static_cast<const uint8_t*>(data), len);
+    }
+
+    /// Indexes the whole file and returns the model; the loader cannot be used after this.
+    Model finish() {
+        if (!m_) throw Error("closed", "the loader has finished");
+        Model m = std::move(*m_);
+        m_.reset();
+        m.set_description(m.call(R"({"op":"finish"})"));
+        return m;
+    }
+
+private:
+    static std::string request(int64_t size, const std::string& name) {
+        std::string r = "{\"op\":\"open.stream\"";
+        if (size >= 0) r += ",\"size\":" + std::to_string(size);
+        if (!name.empty()) r += ",\"name\":" + detail::quote(name);
+        return r + "}";
+    }
+    std::optional<Model> m_;
+};
+
+inline Model Model::open_bytes(const void* data, size_t len, const std::string& name) {
+    ModelLoader l(static_cast<int64_t>(len), name);
+    l.append(data, len);
+    return l.finish();
+}
+
+inline Model Model::open_stream(std::istream& in, int64_t size, const std::string& name) {
+    ModelLoader l(size, name);
+    std::vector<char> buf(1 << 20);
+    while (in) {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        l.append(buf.data(), static_cast<size_t>(in.gcount()));
+    }
+    if (in.bad()) throw Error("io", "reading the stream failed");
+    return l.finish();
+}
 
 /// The building operations shared by Writer and Editor. `fields` are extra request fields as JSON
 /// object text (name, material, type, color, psets, quantities, key, openings, ...), see docs/ABI.md

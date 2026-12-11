@@ -19,6 +19,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Ifcnext;
 
@@ -206,9 +208,9 @@ public class Handle : IDisposable
     bool _disposed;
 
     /// <summary>The reply of the open operation (kind, path, schema, operations).</summary>
-    public JsonElement Description { get; }
+    public JsonElement Description { get; private protected set; }
 
-    /// <summary>Opens an ABI object with <paramref name="op"/> (open, writer.new, editor.open).</summary>
+    /// <summary>Opens an ABI object with <paramref name="op"/> (open, open.stream, writer.new, editor.open).</summary>
     protected Handle(string op, object args)
     {
         Native.Init();
@@ -334,10 +336,68 @@ public class Handle : IDisposable
 public sealed class Model : Handle
 {
     Model(string path) : base("open", new { path }) { }
+    Model(long? size, string? name) : base("open.stream", new { size, name }) { }
 
-    /// <summary>Opens an IFC file (STEP, <c>.ifc</c>). Throws <see cref="IfcException"/> when it cannot be read.</summary>
+    /// <summary>Opens an IFC file (STEP, <c>.ifc</c>, or <c>.ifc.gz</c>). Throws <see cref="IfcException"/> when it cannot be read.</summary>
     /// <param name="path">Path of the <c>.ifc</c> file.</param>
     public static Model Open(string path) => new(path);
+
+    /// <summary>Opens an IFC model held in memory (plain or gzip), with no file on disk.</summary>
+    /// <param name="data">The whole file, or the file compressed with gzip.</param>
+    /// <param name="name">What <c>Description.path</c> shows, e.g. the object's URL.</param>
+    public static Model OpenBytes(ReadOnlySpan<byte> data, string? name = null)
+    {
+        var m = new Model(data.Length, name);
+        try
+        {
+            if (!data.IsEmpty) m.CallRaw("append", null, data);
+            return m.Finish();
+        }
+        catch { m.Dispose(); throw; }
+    }
+
+    /// <summary>Opens an IFC model from a stream, read piece by piece (plain or gzip): a
+    /// <see cref="FileStream"/>, <c>HttpClient.GetStreamAsync</c>, Azure <c>BlobClient.OpenRead</c>,
+    /// S3 <c>GetObjectResponse.ResponseStream</c>, a pipe, ... Only one piece is held in managed memory.</summary>
+    /// <param name="stream">The stream; read to its end, not closed.</param>
+    /// <param name="size">Bytes expected (e.g. Content-Length), so memory is reserved once; taken from a seekable stream when null.</param>
+    /// <param name="name">What <c>Description.path</c> shows, e.g. the object's URL.</param>
+    public static Model OpenStream(Stream stream, long? size = null, string? name = null)
+    {
+        var m = new Model(size ?? Remaining(stream), name);
+        var buf = new byte[1 << 20];
+        try
+        {
+            for (int n; (n = stream.Read(buf, 0, buf.Length)) > 0;) m.CallRaw("append", null, buf.AsSpan(0, n));
+            return m.Finish();
+        }
+        catch { m.Dispose(); throw; }
+    }
+
+    /// <summary>Like <see cref="OpenStream"/>, reading the stream asynchronously (network streams).</summary>
+    public static async Task<Model> OpenStreamAsync(Stream stream, long? size = null, string? name = null, CancellationToken cancellationToken = default)
+    {
+        var m = new Model(size ?? Remaining(stream), name);
+        var buf = new byte[1 << 20];
+        try
+        {
+            for (int n; (n = await stream.ReadAsync(buf.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0;) m.CallRaw("append", null, buf.AsSpan(0, n));
+            return m.Finish();
+        }
+        catch { m.Dispose(); throw; }
+    }
+
+    static long? Remaining(Stream s)
+    {
+        try { return s.CanSeek ? s.Length - s.Position : null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    Model Finish()
+    {
+        Description = Call("finish");
+        return this;
+    }
 
     /// <summary>Schema, entity count, file size and the number of entities of each IFC type.</summary>
     public ModelInfo Info() => new(Call("info"));
@@ -1076,7 +1136,7 @@ public sealed class VersionInfo : JsonView
     public int Abi => (int)Long("abi");
     /// <summary>Library version, e.g. "0.1.0".</summary>
     public string? Version => Str("version");
-    /// <summary>Objects that can be opened: open, writer.new, editor.open.</summary>
+    /// <summary>Objects that can be opened: open, open.stream, writer.new, editor.open.</summary>
     public IReadOnlyList<string> Objects => Strings("objects");
     /// <summary>Operations on a <see cref="Model"/>.</summary>
     public IReadOnlyList<string> ModelOps => Strings("model_ops");

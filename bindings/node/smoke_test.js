@@ -59,4 +59,33 @@ try {
   check(em.count({ types: ["IfcSlab"], where: ["Pset_SlabCommon.IsExternal=true"] }) === 1, "property");
   em.close();
 }
-console.log(`PASS ${runtime}: edit ok, ${info.entities} entities, elements=${JSON.stringify(ids)}`);
+// open from bytes and from streams: plain and gzip
+(async () => {
+  const fs = require("node:fs"), zlib = require("node:zlib"), { Readable } = require("node:stream");
+  const data = fs.readFileSync(file), packed = zlib.gzipSync(data);
+  const pieces = (b, n) => Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.subarray(i * n, i * n + n));
+  const opened = [
+    ifcnext.openBytes(data, { name: "mem://model.ifc" }),
+    ifcnext.openBytes(new Uint8Array(packed).buffer),
+    await ifcnext.openStream(fs.createReadStream(file, { highWaterMark: 7 }), { size: data.length }),
+    await ifcnext.openStream(Readable.from(pieces(packed, 3))),
+    await ifcnext.openStream(new Blob([data]).stream()),
+    await ifcnext.openStream(pieces(data, 5)),
+  ];
+  for (const s of opened) {
+    check(s.count({ types: ["IfcWall"] }) === 1, "stream count IfcWall");
+    check(s.get([100])[0].args[2] === "Wall 'A'", "stream get 100");
+  }
+  check(opened[0].description.path === "mem://model.ifc", "name " + JSON.stringify(opened[0].description));
+  opened.forEach((s) => s.close());
+  try {
+    ifcnext.openBytes(packed.subarray(0, packed.length >> 1));
+    check(false, "cut gzip opened");
+  } catch (e) {
+    check(e instanceof ifcnext.IfcError && e.code === "ifc", "cut gzip code " + e.code);
+  }
+  console.log(`PASS ${runtime}: edit ok, bytes ok (${opened.length} ways), ${info.entities} entities, elements=${JSON.stringify(ids)}`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
