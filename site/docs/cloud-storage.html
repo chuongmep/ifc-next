@@ -194,8 +194,36 @@ Every reading command works this way (<code>info</code>, <code>validate</code>, 
 <pre data-verify><code>$ cat crates/ifcnext/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
 Wall 'A'	Level 1
 Slab	Level 1</code></pre>
-<pre><code>aws s3 cp s3://models/tower.ifc.gz - | ifcnext elements - --type IfcDoor --format csv
-curl -s https://files.example.com/tower.ifc | ifcnext validate -</code></pre>
+<p>A location in object storage or on a web server works the same way, with no copy on disk and no other tool:</p>
+<pre data-lang="sh"><code>ifcnext info s3://models/tower.ifc.gz
+ifcnext elements az://acme/models/site-a/tower.ifc --type IfcDoor --format csv
+ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."   # presigned or SAS URL</code></pre>
+<p>Requests to S3 are signed (Signature Version 4) and to Azure with Shared Key or a SAS token, from the usual
+environment variables; without any, the requests are anonymous (public buckets and containers):</p>
+<div class="table-wrap"><table>
+<tr><th>Store</th><th>Location</th><th>Environment</th></tr>
+<tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
+  <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code> (a bucket in another region is found by itself)</td></tr>
+<tr><td>Cloudflare R2, MinIO, other S3-compatible</td><td><code>s3://bucket/key</code></td><td>as S3, plus
+  <code>AWS_ENDPOINT_URL</code> (R2: <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>, region
+  <code>auto</code>)</td></tr>
+<tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>,
+  or <code>AZURE_STORAGE_KEY</code> (the account key); <code>AZURE_STORAGE_BLOB_ENDPOINT</code> for Azurite</td></tr>
+<tr><td>Any web server</td><td><code>https://…</code>, <code>http://…</code></td><td>none: put a presigned or SAS
+  query in the URL; <code>HTTPS_PROXY</code> is followed</td></tr>
+</table></div>
+
+<h2 id="serve">A server next to the bucket</h2>
+<p><code>ifcnext serve</code> and <code>ifcnext mcp</code> take the same locations as <code>--root</code>. Run the server
+in the same region as the bucket: the model crosses the network once, inside the cloud, and clients receive only
+the JSON answers. Models are read into memory on first use and kept (<code>--max-models</code>); a model is checked
+for a new version (one <code>HEAD</code> request, its ETag) at most every 30 seconds.</p>
+<pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+<p>A remote root is served read-only: <code>--allow-upload</code> and <code>--allow-write</code> are refused. A web
+folder (<code>https://</code>) cannot be listed, so <code>/v1/models</code> is empty there; models are still opened by
+their path.</p>
 
 <h2 id="c-abi">C ABI</h2>
 <p>No new function is needed: <code>open.stream</code> is an object made with <code>ifcnext_new</code>, fed with

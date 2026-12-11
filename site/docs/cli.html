@@ -28,9 +28,10 @@ information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;
 </table></div>
 
 <h2>Commands</h2>
-<p><code>FILE</code> may be <code>-</code> to read the model from standard input, or a gzip file
-(<code>.ifc.gz</code>), for every reading command: <code>curl -s https://…/tower.ifc.gz | ifcnext info -</code>. Both
-are read into memory instead of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.</p>
+<p><code>FILE</code> may be <code>-</code> to read the model from standard input, a gzip file (<code>.ifc.gz</code>), or
+a location in object storage or on a web server, for every reading command: <code>ifcnext info s3://models/tower.ifc.gz</code>,
+<code>az://account/container/tower.ifc</code>, <code>https://…/tower.ifc</code>. These are read into memory instead
+of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.</p>
 <div class="table-wrap"><table>
 <tr><th>Command</th><th>Purpose</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>Header, schema, units and entity statistics</td></tr>
@@ -202,7 +203,9 @@ the file is never loaded into memory. Nothing is written if an operation fails. 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]</code></pre>
 <p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
-MCP endpoint (<code>POST /mcp</code>). A non-local <code>--bind</code> needs a token. All options are on the
+MCP endpoint (<code>POST /mcp</code>). <code>--root</code> may also be a bucket or container prefix
+(<code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>) or a web folder, served read-only. A
+non-local <code>--bind</code> needs a token. All options are on the
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
 
 <h2 id="mcp">mcp</h2>

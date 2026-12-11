@@ -17,7 +17,7 @@ argument parser, so it is always in sync with the binary.
 | Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
 | Streaming | `ndjson` / `csv` results are produced in bounded batches, so `| head` stops the work early |
 | Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
-| Any source | `FILE` may be `-` (standard input: `aws s3 cp s3://b/m.ifc - \| ifcnext info -`) or a gzip file (`.ifc.gz`), for every reading command; both are read into memory |
+| Any source | `FILE` may be `-` (standard input), a gzip file (`.ifc.gz`), or a location: `https://...`, `s3://bucket/key`, `az://account/container/blob` (credentials from `AWS_*` / `AZURE_STORAGE_*` variables, see `ifcnext --help`), for every reading command; these are read into memory |
 
 ## Commands
 
@@ -113,7 +113,9 @@ has is refused (`duplicate GlobalId`).
 
 `ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
 `/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
-`POST /mcp`. Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
+`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `az://account/container/prefix`
+or `https://host/folder`, served read-only: models are read into memory and checked
+for a new version at most every 30 s. Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
 sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.

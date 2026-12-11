@@ -41,6 +41,11 @@ curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/mod
 <p>Or without Compose:</p>
 <pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
   -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<p>To serve models straight from a bucket instead of a folder, give the location as <code>--root</code> and the
+credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, Azure, HTTP</a>):</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
 
 <div class="table-wrap"><table>
 <tr><th>Image tag</th><th>Contents</th></tr>

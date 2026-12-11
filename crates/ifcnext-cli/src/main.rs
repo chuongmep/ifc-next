@@ -23,6 +23,7 @@ mod error;
 mod http;
 mod mcp;
 mod output;
+mod remote;
 mod workspace;
 mod write;
 

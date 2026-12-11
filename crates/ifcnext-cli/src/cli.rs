@@ -7,8 +7,21 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
+/// Where a model can come from (shown under `ifcnext --help`).
+const REMOTE_HELP: &str = "Models: a FILE is a path, `-` (standard input), a .ifc.gz (unpacked as it is read),
+or a location read straight into memory (no copy on disk):
+  https://host/path/model.ifc        a web server, a presigned S3 or SAS Azure URL
+  s3://bucket/key.ifc.gz             AWS S3, or an S3-compatible store (R2, MinIO)
+  az://account/container/blob.ifc    Azure Blob Storage
+Credentials come from the environment (none: anonymous access):
+  S3     AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION,
+         AWS_ENDPOINT_URL (R2: https://<account>.r2.cloudflarestorage.com)
+  Azure  AZURE_STORAGE_SAS_TOKEN, or AZURE_STORAGE_KEY (the account key)
+`serve --root` and `mcp --root` take the same locations (a bucket prefix or
+container folder), served read-only.";
+
 #[derive(Parser)]
-#[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files")]
+#[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files", after_help = REMOTE_HELP)]
 pub struct Cli {
     /// Worker threads (default: all cores)
     #[arg(short = 'j', long, global = true)]
@@ -140,7 +153,8 @@ pub enum Cmd {
     /// unless asked), and ifc_edit, which edits a model in place or into a
     /// new file, unless --read-only is given.
     Mcp {
-        /// Folder whose IFC files are served (nothing outside it can be read)
+        /// Folder whose IFC files are served (nothing outside it can be read):
+        /// a local folder, or s3://, az://, https:// (read-only)
         #[arg(long, default_value = ".")]
         root: PathBuf,
         /// Models kept open in memory
@@ -243,7 +257,10 @@ pub struct WriteArgs {
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
-    /// Folder whose IFC files are served (nothing outside it can be read)
+    /// Folder whose IFC files are served (nothing outside it can be read):
+    /// a local folder, or s3://bucket/prefix, az://account/container/prefix,
+    /// https://host/folder (read-only; credentials from the environment, see
+    /// `ifcnext --help`)
     #[arg(long, default_value = ".")]
     pub root: PathBuf,
     /// Address to listen on (use 0.0.0.0:8080 to accept other machines)

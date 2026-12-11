@@ -28,10 +28,14 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     if let Some(bad) = cors.iter().find(|c| *c != "*" && !(c.starts_with("http://") || c.starts_with("https://"))) {
         return Err(Fail::input(format!("--cors {bad:?}: give origins as scheme://host[:port], comma separated")));
     }
+    let ws = workspace(&root, max_models)?;
+    if ws.is_remote() && (allow_upload || allow_write) {
+        return Err(Fail::input(format!("--root {}: models in object storage or on a web server are served read-only; drop --allow-upload / --allow-write (or serve a local folder)", ws.root_display())));
+    }
     if allow_upload || allow_write {
         warn_if_read_only(&root);
     }
-    let ws = workspace(&root, max_models)?.with_writes(allow_write).with_index(!no_index);
+    let ws = ws.with_writes(allow_write).with_index(!no_index);
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(DEFAULT_WORKERS)).max(2);
     let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(MB), mcp: !no_mcp, local, port: 0 };
     http::run(std::sync::Arc::new(ws), cfg)?;
@@ -44,7 +48,7 @@ pub fn mcp(root: &Path, max_models: usize, read_only: bool, no_index: bool) -> R
     Ok(ExitCode::SUCCESS)
 }
 
-/// The served folder (`--root`).
+/// The served folder (`--root`): a local folder, or `s3://`, `az://`, `https://`.
 fn workspace(root: &Path, max_models: usize) -> Result<Workspace, Fail> {
     Workspace::new(root, max_models).map_err(|e| Fail::input(format!("--root {}: {e}", root.display())))
 }

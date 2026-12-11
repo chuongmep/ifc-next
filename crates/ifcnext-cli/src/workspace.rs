@@ -2,9 +2,12 @@
 //!
 //! Clients name models by their path relative to the root; nothing outside the
 //! root can be opened. Open models are cached (and reopened when the file
-//! changes), so repeated queries cost milliseconds. Every query is one of the
+//! changes), so repeated queries cost milliseconds. The root may also be a
+//! bucket or container prefix (`s3://`, `az://`) or a web folder
+//! (`https://`): models are then read from there into memory, read-only. Every query is one of the
 //! shared operations in `ifcnext-ops`, exactly as through the C ABI.
 
+use crate::remote::{Location, Remote};
 use ifcnext_ops::{ops, ErrorCode, Object, OpError, OpResult, Records};
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
@@ -12,7 +15,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
@@ -22,15 +25,24 @@ pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "elements", "e
 const UPLOAD_BUFFER: usize = 1 << 20;
 /// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
 const UPLOAD_TAIL: usize = 256;
+/// A remote model in the cache is checked for a new version (one `HEAD`
+/// request) at most this often.
+const REMOTE_RECHECK: Duration = Duration::from_secs(30);
 
 struct Cached {
-    stamp: (SystemTime, u64),
+    /// What changes when the file does: modified time and size, or ETag.
+    stamp: String,
     used: Instant,
+    /// When the stamp was last compared with the file's.
+    checked: Instant,
     obj: Arc<dyn Object>,
 }
 
 pub struct Workspace {
+    /// The served folder (empty for a remote root).
     root: PathBuf,
+    /// A bucket or container prefix, or a web folder, instead of a folder.
+    remote: Option<(Location, Remote)>,
     max_models: usize,
     cache: Mutex<HashMap<PathBuf, Cached>>,
     /// Whether `create` may write new IFC files into the root.
@@ -41,11 +53,15 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
+        if let Some(loc) = root.to_str().and_then(Location::parse) {
+            let client = Remote::from_env().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
+            return Ok(Workspace { root: PathBuf::new(), remote: Some((loc, client)), max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: false });
+        }
         let root = fs::canonicalize(root)?;
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
         }
-        Ok(Workspace { root, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true })
+        Ok(Workspace { root, remote: None, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true })
     }
 
     /// Use (or ignore, `--no-index`) saved indexes when opening models.
@@ -54,10 +70,16 @@ impl Workspace {
         self
     }
 
-    /// Allow (or forbid) `create` to write IFC files into the root.
+    /// Allow (or forbid) `create` to write IFC files into the root (never
+    /// into a remote one).
     pub fn with_writes(mut self, on: bool) -> Workspace {
-        self.writable = on;
+        self.writable = on && self.remote.is_none();
         self
+    }
+
+    /// Whether models come from object storage or a web server.
+    pub fn is_remote(&self) -> bool {
+        self.remote.is_some()
     }
 
     pub fn is_writable(&self) -> bool {
@@ -68,6 +90,9 @@ impl Workspace {
     fn require_writable(&self, doing: &str) -> OpResult<()> {
         if self.writable {
             return Ok(());
+        }
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files needs a local --root: this server reads its models from {}", self.root_display())));
         }
         Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)")))
     }
@@ -161,6 +186,11 @@ impl Workspace {
     /// Error messages name files relative to the served folder: clients never
     /// see the server's absolute paths.
     fn hide_root(&self, mut e: OpError) -> OpError {
+        if let Some((base, _)) = &self.remote {
+            let base = base.to_string();
+            e.message = e.message.replace(&format!("{}/", base.trim_end_matches('/')), "");
+            return e;
+        }
         let root = self.root.to_string_lossy().into_owned();
         let plain = self.root_display();
         for r in [root.as_str(), plain.as_str()] {
@@ -174,6 +204,9 @@ impl Workspace {
 
     /// The served folder, for messages (without the Windows `\\?\` prefix).
     pub fn root_display(&self) -> String {
+        if let Some((base, _)) = &self.remote {
+            return base.to_string();
+        }
         let s = self.root.to_string_lossy();
         s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
     }
@@ -193,9 +226,12 @@ impl Workspace {
 
     /// The open model for a client path, from the cache when the file is unchanged.
     pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
+        if let Some((base, client)) = &self.remote {
+            return self.remote_model(base, client, rel).map_err(|e| self.hide_root(e));
+        }
         let path = self.resolve(rel)?;
         let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
-        let stamp = (md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
+        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = cache.get_mut(&path) {
             if c.stamp == stamp {
@@ -210,6 +246,12 @@ impl Workspace {
             let model = ifcnext::Model::open_with(&path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
             Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model })
         };
+        self.keep(path, stamp, obj.clone());
+        Ok(obj)
+    }
+
+    /// Cache an open model, dropping the least recently used ones beyond `max_models`.
+    fn keep(&self, key: PathBuf, stamp: String, obj: Arc<dyn Object>) {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         while cache.len() >= self.max_models {
             let oldest = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone());
@@ -218,13 +260,57 @@ impl Workspace {
                 None => break,
             };
         }
-        cache.insert(path, Cached { stamp, used: Instant::now(), obj: obj.clone() });
+        let now = Instant::now();
+        cache.insert(key, Cached { stamp, used: now, checked: now, obj });
+    }
+
+    /// A model of a remote root: from the cache while its version (ETag) is
+    /// unchanged, else read again into memory.
+    fn remote_model(&self, base: &Location, client: &Remote, rel: &str) -> OpResult<Arc<dyn Object>> {
+        let rel = client_path(&check_rel(rel)?.to_string_lossy());
+        let loc = base.join(&rel);
+        let key = PathBuf::from(&rel);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = cache.get_mut(&key) {
+            if c.checked.elapsed() < REMOTE_RECHECK {
+                c.used = Instant::now();
+                return Ok(c.obj.clone());
+            }
+        }
+        drop(cache); // the HEAD request and a download take a while: don't block other requests
+        let not_found = |e: OpError| if e.code == "not_found" { OpError::new(ErrorCode::NotFound, format!("no model {rel:?} in the served folder")) } else { e };
+        let meta = client.head(&loc).map_err(not_found)?;
+        let stamp = format!("{}:{:?}", meta.version, meta.bytes);
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = cache.get_mut(&key) {
+            if c.stamp == stamp {
+                c.used = Instant::now();
+                c.checked = c.used;
+                return Ok(c.obj.clone());
+            }
+        }
+        drop(cache);
+        let model = ops::model::read_model(client.open(&loc).map_err(not_found)?).map_err(|e| OpError { message: format!("{rel}: {}", e.message), ..e })?;
+        let obj: Arc<dyn Object> = Arc::new(ops::model::ModelObj { path: rel, model });
+        self.keep(key, stamp, obj.clone());
         Ok(obj)
     }
 
-    /// IFC files under the root (recursively), sorted by path.
-    pub fn list(&self) -> Json {
+    /// IFC files (`.ifc`, `.ifc.gz`) under the root (recursively), sorted by path.
+    pub fn list(&self) -> OpResult<Json> {
         let mut out = Vec::new();
+        if let Some((base, client)) = &self.remote {
+            if matches!(base, Location::Http(_)) {
+                return Ok(json!({"models": [], "note": "models on a web server cannot be listed: open them by their path"}));
+            }
+            for o in client.list(base).map_err(|e| self.hide_root(e))? {
+                if is_model(Path::new(&o.rel)) {
+                    out.push(json!({"path": o.rel, "bytes": o.bytes, "indexed": false}));
+                }
+            }
+            out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+            return Ok(json!({"models": out}));
+        }
         let mut dirs = vec![self.root.clone()];
         while let Some(d) = dirs.pop() {
             let Ok(rd) = fs::read_dir(&d) else { continue };
@@ -233,7 +319,7 @@ impl Workspace {
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
                     dirs.push(p);
-                } else if ft.is_file() && is_ifc(&p) {
+                } else if ft.is_file() && is_model(&p) {
                     let rel = client_path(&p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy());
                     let mut ix = p.clone().into_os_string();
                     ix.push(".ifcx");
@@ -243,13 +329,13 @@ impl Workspace {
             }
         }
         out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-        json!({"models": out})
+        Ok(json!({"models": out}))
     }
 
     /// Run a one-reply operation. `req` is the request object, `op` included.
     pub fn call(&self, op: &str, req: &Json) -> OpResult<Json> {
         let out = match op {
-            "models" => return Ok(self.list()),
+            "models" => return self.list(),
             "version" => ops::call_static(op, req, &[])?,
             "create" => return self.create(req),
             "edit" => return self.edit(req),
@@ -272,6 +358,9 @@ impl Workspace {
     /// early is refused and the existing file kept. Without one (chunked), the
     /// body must end like an IFC file (`END-ISO-10303-21;`).
     pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>) -> OpResult<Json> {
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::Forbidden, format!("uploads need a local --root: this server reads its models from {}", self.root_display())));
+        }
         let relp = check_rel(rel)?;
         require_ifc_ext(&relp, "uploads must be .ifc files")?;
         if let Some(len) = expected.filter(|&l| max_bytes > 0 && l > max_bytes) {
@@ -377,6 +466,11 @@ fn is_ifc(p: &Path) -> bool {
     p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc"))
 }
 
+/// Whether `p` names a model to list: `.ifc`, or `.ifc.gz` (opened unpacked).
+fn is_model(p: &Path) -> bool {
+    is_ifc(p) || (p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gz")) && is_ifc(Path::new(p.file_stem().unwrap_or_default())))
+}
+
 /// `bad_request` with `message` unless `p` names an .ifc file.
 fn require_ifc_ext(p: &Path, message: &str) -> OpResult<()> {
     if is_ifc(p) {
@@ -412,7 +506,10 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(ws.resolve("C:/Windows/win.ini").unwrap_err().code, "forbidden");
         assert_eq!(ws.resolve("sub/missing.ifc").unwrap_err().code, "not_found");
-        assert_eq!(ws.list()["models"][0]["path"], "sub/a.ifc");
+        fs::write(dir.join("sub/b.IFC.gz"), "x").unwrap();
+        fs::write(dir.join("sub/c.gz"), "x").unwrap();
+        let listed = ws.list().unwrap();
+        assert_eq!(listed["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect::<Vec<_>>(), ["sub/a.ifc", "sub/b.IFC.gz"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

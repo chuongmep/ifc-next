@@ -127,7 +127,7 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         Json::Object(m)
     };
     match name {
-        "ifc_list_models" => Ok(ws.list()),
+        "ifc_list_models" => ws.list(),
         "ifc_info" => ws.call("info", &req("info")),
         "ifc_count" => ws.call("count", &req("count")),
         "ifc_group" => ws.call("group", &req("group")),

@@ -263,7 +263,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <a href="self-hosting.html#docker">Docker image</a> is configured.</p>
 <div class="table-wrap"><table>
 <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
-<tr><td><code>--root DIR</code></td><td><code>.</code></td><td>The folder that is served</td></tr>
+<tr><td><code>--root DIR</code></td><td><code>.</code></td><td>The folder that is served, or <code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>, <code>https://host/folder</code>: read-only, see <a href="cloud-storage.html#serve">Read from S3, Azure, HTTP</a></td></tr>
 <tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Listen address. A non-local address needs a token or <code>--no-auth</code></td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>none</td><td>Require <code>Authorization: Bearer T</code></td></tr>
 <tr><td><code>--no-auth</code></td><td>off</td><td>Allow a non-local bind without a token, behind your own auth proxy</td></tr>
