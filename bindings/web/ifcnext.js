@@ -33,6 +33,37 @@ export class IfcError extends Error {
   }
 }
 
+/** Whether bytes start a gzip stream (1f 8b); an IFC file starts "ISO-10303-21". */
+export function isGzip(bytes) {
+  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+/**
+ * The unpacked size a gzip file records in its last 4 bytes (modulo 4 GB, and
+ * only its last part's when it was made of several), read from a Blob, or
+ * from a URL of `size` bytes with one small range request. 0 when unknown.
+ */
+export async function gzipSize(source, size) {
+  try {
+    if (!(size >= 20)) return 0;
+    let tail;
+    if (source instanceof Blob) tail = await source.slice(size - 4).arrayBuffer();
+    else {
+      // "bytes=N-" needs no CORS preflight; a server that ignores ranges is cut off
+      const stop = new AbortController();
+      const res = await fetch(source, { headers: { Range: `bytes=${size - 4}-` }, signal: stop.signal });
+      if (res.status !== 206) {
+        stop.abort();
+        return 0;
+      }
+      tail = await res.arrayBuffer();
+    }
+    return tail.byteLength === 4 ? new DataView(tail).getUint32(0, true) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Whether this environment can run the threaded module. */
 export function canUseThreads() {
   return typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated !== false;
@@ -118,53 +149,129 @@ export class Ifcnext {
     return this._open(...this._put(b));
   }
   /**
-   * Open an .ifc Blob/File (or a ReadableStream of bytes with `size`), read in
-   * pieces straight into module memory: no second copy of the file in
-   * JavaScript. A gzip file (.ifc.gz) is decompressed on the way.
+   * Open an .ifc Blob/File, read in pieces straight into module memory: no
+   * second copy of the file in JavaScript. A gzip file (.ifc.gz) is unpacked on
+   * the way; its unpacked size, kept in its last 4 bytes, reserves the memory.
    */
   async openBlob(blob) {
-    const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-    if (head[0] === 0x1f && head[1] === 0x8b) {
-      // the size is only known at the end: gather, then copy once
-      const parts = [];
-      let size = 0;
-      const reader = blob.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
-      for (let r; !(r = await reader.read()).done; ) {
-        parts.push(r.value);
-        size += r.value.length;
+    return this.openStream(blob.stream(), blob.size, null, { unpackedSize: () => gzipSize(blob, blob.size) });
+  }
+  /**
+   * Open an .ifc from a ReadableStream (e.g. a fetch body), copied into module
+   * memory as it arrives. Gzip data is told by its first bytes, not by a name,
+   * and unpacked as it arrives (DecompressionStream).
+   *
+   * - `size`: bytes the stream carries, if known (0: unknown); a stream that
+   *   ends early or runs long is an error.
+   * - `onChunk(bytes, n)`: each piece as it arrived (still packed, for gzip)
+   *   with the bytes so far; it may transfer the piece.
+   * - `unpackedSize()`: for gzip data, a guess of the unpacked size (or a
+   *   promise of one), asked for when the data turns out to be gzip; memory
+   *   then grows as needed when it is wrong or missing.
+   */
+  async openStream(stream, size = 0, onChunk = null, { unpackedSize } = {}) {
+    const input = stream.getReader();
+    let got = 0;
+    const next = async () => {
+      const r = await input.read();
+      if (r.done) {
+        if (size && got !== size) throw new Error(`read ${got} of ${size} bytes`);
+        return r;
       }
-      const ptr = this.x.ifc_alloc(size) >>> 0;
-      let at = 0;
-      for (const p of parts) {
+      got += r.value.length;
+      if (size && got > size) throw new Error(`more than ${size} bytes`);
+      return r;
+    };
+    try {
+      // the first two bytes tell plain from gzip (pieces may be smaller)
+      let first = await next();
+      while (!first.done && first.value.length < 2) {
+        const r = await next();
+        if (r.done) break;
+        const both = new Uint8Array(first.value.length + r.value.length);
+        both.set(first.value);
+        both.set(r.value, first.value.length);
+        first = { done: false, value: both };
+      }
+      if (first.done) return this._open(...this._put(new Uint8Array(0)));
+      if (!isGzip(first.value)) {
+        const pieces = (async function* () {
+          for (let r = first; !r.done; r = await next()) {
+            yield r.value;
+            onChunk?.(r.value, got);
+          }
+        })();
+        return this._open(...(await this._gather(pieces, size)));
+      }
+      // gzip: packed pieces go into the decompressor (a copy: onChunk may take
+      // the original away) while the unpacked ones are copied into the module
+      const hint = Number(await unpackedSize?.()) || 0;
+      const unpack = new DecompressionStream("gzip");
+      const w = unpack.writable.getWriter();
+      const feed = (async () => {
+        for (let r = first; !r.done; r = await next()) {
+          await w.write(r.value.slice());
+          onChunk?.(r.value, got);
+        }
+        await w.close();
+      })();
+      feed.catch((e) => w.abort(e).catch(() => {}));
+      const out = unpack.readable.getReader();
+      const pieces = (async function* () {
+        for (let r; !(r = await out.read()).done; ) yield r.value;
+      })();
+      // a hint below the packed size is wrong (IFC packs 5 to 10 times): grow from a guess instead
+      const gather = this._gather(pieces, hint > got ? hint : 4 * Math.max(size, got)).catch((e) => {
+        out.cancel(e).catch(() => {});
+        throw e;
+      });
+      const [, data] = await Promise.all([feed, gather]);
+      return this._open(...data);
+    } catch (e) {
+      input.cancel(e).catch(() => {});
+      throw e;
+    }
+  }
+  /**
+   * Copy pieces into one block of module memory: `[ptr, len]` for a call that
+   * takes it. `expect`: the expected total; the block grows past it when
+   * needed (in place where the allocator can) and is trimmed at the end.
+   */
+  async _gather(pieces, expect) {
+    let cap = Math.max(expect, 1 << 16), at = 0;
+    let ptr = this.x.ifc_alloc(cap) >>> 0;
+    try {
+      for await (const p of pieces) {
+        if (at + p.length > cap) {
+          const n = Math.min(Math.max(cap * 2, at + p.length), MAX_PAGES * PAGE - PAGE);
+          if (at + p.length > n) throw new IfcError("too_large", "the model does not fit in WebAssembly memory (4 GB)");
+          ptr = this._resize(ptr, cap, n);
+          cap = n;
+        }
         new Uint8Array(this.x.memory.buffer, ptr + at, p.length).set(p);
         at += p.length;
       }
-      return this._open(ptr, size);
-    }
-    return this.openStream(blob.stream(), blob.size);
-  }
-  /**
-   * Open an .ifc from a ReadableStream of `size` bytes (e.g. a fetch body),
-   * copied into module memory as it arrives. `onChunk(bytes, total)`: each
-   * piece once copied (it may then be transferred), and the bytes so far.
-   */
-  async openStream(stream, size, onChunk = null) {
-    const ptr = this.x.ifc_alloc(size) >>> 0;
-    let at = 0;
-    try {
-      const reader = stream.getReader();
-      for (let r; !(r = await reader.read()).done; ) {
-        if (at + r.value.length > size) throw new Error(`more than ${size} bytes`);
-        new Uint8Array(this.x.memory.buffer, ptr + at, r.value.length).set(r.value);
-        at += r.value.length;
-        onChunk?.(r.value, at);
+      if (at < cap) {
+        ptr = this._resize(ptr, cap, at);
+        cap = at;
       }
-      if (at !== size) throw new Error(`read ${at} of ${size} bytes`);
     } catch (e) {
-      this.x.ifc_free(ptr, size);
+      this.x.ifc_free(ptr, cap);
       throw e;
     }
-    return this._open(ptr, size);
+    return [ptr, at];
+  }
+  /** Resize a block from ifc_alloc, keeping its bytes; modules built before ifc_realloc copy. */
+  _resize(ptr, len, n) {
+    if (this.x.ifc_realloc) {
+      const p = this.x.ifc_realloc(ptr, len, n) >>> 0;
+      if (!p) throw new IfcError("too_large", `out of WebAssembly memory for ${n} bytes`);
+      return p;
+    }
+    const p = this.x.ifc_alloc(n) >>> 0;
+    new Uint8Array(this.x.memory.buffer, p, Math.min(len, n)).set(new Uint8Array(this.x.memory.buffer, ptr, Math.min(len, n)));
+    this.x.ifc_free(ptr, len);
+    return p;
   }
   _open(ptr, len) {
     const h = this.x.ifc_open(ptr, len);

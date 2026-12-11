@@ -23,7 +23,7 @@
 //   require-corp). It writes tiles as it goes, so an interrupted conversion
 //   resumes where it stopped. It is terminated when done, which gives all of
 //   its WebAssembly memory back at once (wasm memory never shrinks otherwise).
-import { load, decodeChunk } from "./ifcnext.js";
+import { load, decodeChunk, gzipSize } from "./ifcnext.js";
 
 /** Bump when the chunk format or layout changes: older cache entries are ignored. */
 const CACHE_FORMAT = 3;
@@ -288,20 +288,21 @@ if (inWorker) {
       if (!blob) {
         const res = await fetch(src);
         if (!res.ok) throw new Error(`cannot download ${src}: HTTP ${res.status}`);
-        const size = +res.headers.get("content-length") || 0, packed = res.headers.get("content-encoding") || /\.gz$/i.test(new URL(src, location.href).pathname);
-        if (sink && size && !packed) {
-          bytes = size;
-          // straight into the module as it arrives, each piece then onto disk (a
-          // copy for properties later): never all of it in JavaScript
-          let last = 0;
-          m = await ifc.openStream(res.body, size, (piece, n) => {
-            put("source", { part: piece }, [piece.buffer]);
-            if (n - last < 16 << 20 && n < size) return;
-            last = n;
-            emit("progress", { phase: "download", done: n, total: size });
-          });
-          put("source", { end: size });
-        } else blob = await res.blob();
+        // with Content-Encoding the browser unpacks the body: its length is not Content-Length
+        const coded = (res.headers.get("content-encoding") ?? "identity") !== "identity";
+        const size = coded ? 0 : +res.headers.get("content-length") || 0;
+        // straight into the module as it arrives (a gzip file unpacked on the way),
+        // each piece as downloaded then onto disk (a copy for properties later):
+        // never all of it in JavaScript
+        let last = 0;
+        m = await ifc.openStream(res.body, size, (piece, n) => {
+          bytes = n;
+          put("source", { part: piece }, [piece.buffer]);
+          if (n - last < 16 << 20 && n !== size) return;
+          last = n;
+          emit("progress", { phase: "download", done: n, total: size });
+        }, { unpackedSize: () => gzipSize(src, size) });
+        put("source", { end: bytes });
       }
       m ??= await ifc.openBlob(blob);
       emit("progress", { phase: "prepare" });

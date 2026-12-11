@@ -187,3 +187,65 @@ test("openBlob reads a Blob, and a gzip one", async () => {
   a.close();
   b.close();
 });
+
+// ---------------------------------------------------------------- bytes in pieces, plain or gzip
+
+const gzipOf = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+/** A stream handing `b` over in pieces of `n` bytes. */
+const piecesOf = (b, n) => new ReadableStream({
+  start(c) {
+    for (let i = 0; i < b.length; i += n) c.enqueue(b.slice(i, i + n));
+    c.close();
+  },
+});
+const walls = (m) => m.count({ types: ["IfcWall"] }).count;
+
+test("openStream and openBlob: plain or gzip, known size or not, told by the bytes", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const want = walls(ifc.open(plain));
+  const cases = [
+    ["blob plain", () => ifc.openBlob(new Blob([plain]))],
+    ["blob gzip", () => ifc.openBlob(new Blob([packed]))],
+    ["stream plain, size", () => ifc.openStream(piecesOf(plain, 7), plain.length)],
+    ["stream plain, no size", () => ifc.openStream(piecesOf(plain, 1000))],
+    ["stream gzip, size", () => ifc.openStream(piecesOf(packed, 5), packed.length)],
+    ["stream gzip, no size", () => ifc.openStream(piecesOf(packed, 1))],
+    ["gzip, hint too small", () => ifc.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: () => packed.length + 1 })],
+    ["gzip, hint too big", () => ifc.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: async () => 10 * plain.length })],
+    // two gzip members (cat a.gz b.gz): the size in the trailer is the last one's
+    ["gzip, two members", async () => {
+      const half = plain.length >> 1;
+      const two = new Uint8Array([...(await gzipOf(plain.slice(0, half))), ...(await gzipOf(plain.slice(half)))]);
+      return ifc.openBlob(new Blob([two]));
+    }],
+  ];
+  for (const [name, open] of cases) {
+    const m = await open();
+    assert.equal(walls(m), want, name);
+    m.close();
+  }
+  // onChunk sees the bytes as they came (packed), in order, and may take them away
+  const seen = [];
+  const m = await ifc.openStream(piecesOf(packed, 100), packed.length, (p, n) => {
+    seen.push(n);
+    structuredClone(p.buffer, { transfer: [p.buffer] });
+  });
+  assert.equal(seen.at(-1), packed.length);
+  assert.equal(walls(m), want);
+  m.close();
+});
+
+test("openStream: cut short, too long, damaged gzip, not IFC: errors, nothing kept", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  await assert.rejects(ifc.openStream(piecesOf(plain, 100), plain.length + 1), /read \d+ of/);
+  await assert.rejects(ifc.openStream(piecesOf(plain, 100), plain.length - 1), /more than/);
+  await assert.rejects(ifc.openStream(piecesOf(packed.slice(0, packed.length >> 1), 50)));
+  const bad = packed.slice();
+  for (let i = 12; i < 40; i++) bad[i] ^= 0x5a;
+  await assert.rejects(ifc.openStream(piecesOf(bad, 50)));
+  await assert.rejects(ifc.openStream(piecesOf(new TextEncoder().encode("not an ifc"), 3)), (e) => e.code === "ifc");
+  // memory comes back: the same failures many times do not grow the module
+  const before = ifc.x.memory.buffer.byteLength;
+  for (let i = 0; i < 50; i++) await assert.rejects(ifc.openStream(piecesOf(bad, 50)));
+  assert.equal(ifc.x.memory.buffer.byteLength, before);
+});

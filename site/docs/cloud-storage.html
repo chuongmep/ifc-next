@@ -172,6 +172,19 @@ ifcnext::Model m = loader.finish();</code></pre>
 <p>When an HTTP response is already compressed for transfer (<code>Content-Encoding: gzip</code>), HTTP clients
 usually unpack it before you see it; a <code>.ifc.gz</code> file served as is is unpacked by the engine.</p>
 
+<h2>In the browser</h2>
+<p>The <a href="../../examples/web-viewer/">web viewer</a> and <code>bindings/web</code> read a model from a
+URL or a dropped file, plain or gzip. Gzip is told by the first bytes, so a signed S3 or Azure Blob URL without
+<code>.gz</code> at the end works too. The browser's <code>DecompressionStream</code> unpacks it while it downloads,
+straight into WebAssembly memory, and the cache in the browser keeps it packed.</p>
+<pre data-lang="js"><code>import { load } from "./ifcnext.js";
+const ifc = await load();
+const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
+const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0);</code></pre>
+<p>For a URL on another origin the bucket needs a CORS rule that allows <code>GET</code> and <code>HEAD</code>
+from the page's origin, best with <code>ETag</code> exposed: the viewer sends one <code>HEAD</code> request (does
+its cache already hold this version?) and, for gzip, one small <code>Range</code> request for the unpacked size.</p>
+
 <h2>Command line</h2>
 <p>Pass <code>-</code> as the file to read it from standard input, and give <code>.ifc.gz</code> files as they are.
 Every reading command works this way (<code>info</code>, <code>validate</code>, <code>elements</code>,

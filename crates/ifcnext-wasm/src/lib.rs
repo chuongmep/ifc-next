@@ -292,6 +292,24 @@ mod exports {
         }
         Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
     }
+    /// Resize memory from `ifc_alloc` to `new_len` bytes, keeping the first
+    /// `min(len, new_len)`; bytes past `len` are not cleared. For data whose
+    /// size is only known at the end (a gzip file unpacked as it arrives): grown
+    /// as it comes, then trimmed. Returns the new address (the old one is no
+    /// longer valid), or null when memory runs out (the old one still is).
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_realloc(ptr: *mut u8, len: usize, new_len: usize) -> *mut u8 {
+        use std::alloc::{realloc, Layout};
+        if len == 0 {
+            return ifc_alloc(new_len);
+        }
+        if new_len == 0 {
+            ifc_free(ptr, len);
+            return std::ptr::NonNull::dangling().as_ptr();
+        }
+        // the layout of the Box<[u8]> that ifc_alloc made
+        realloc(ptr, Layout::array::<u8>(len).expect("allocated before"), new_len)
+    }
     /// Release memory from `ifc_alloc` that was not handed to a call.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_free(ptr: *mut u8, len: usize) {

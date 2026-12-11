@@ -258,7 +258,7 @@ async function open(source, name) {
       onProgress: ({ phase, done, total }) => {
         if (mine !== opening) return;
         if (phase === "read") status(`Reading ${name} …`);
-        else if (phase === "download") status(`Downloading ${name}: ${Math.round((100 * done) / total)} % of ${Math.round(total / 2 ** 20)} MB`);
+        else if (phase === "download") status(total ? `Downloading ${name}: ${Math.round((100 * done) / total)} % of ${Math.round(total / 2 ** 20)} MB` : `Downloading ${name}: ${Math.round(done / 2 ** 20)} MB`);
         else if (phase === "prepare") status(`Preparing ${name} …`);
         else {
           facts.done = done;

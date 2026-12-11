@@ -7,7 +7,7 @@ WebGL typed arrays it can draw directly.
 
 | File | What it is |
 |---|---|
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes)`, `openBlob(file)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes)`, `openBlob(file)`, `openStream(stream, size)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
 | `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
@@ -116,8 +116,14 @@ How it stays fast at any size:
   read again.
 - **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
   (ETag or Last-Modified, and length), so a cached model is not downloaded. A
-  URL of known length is converted while it downloads (`openStream`), and its
-  bytes are written to the cache as they arrive, for properties later. A
+  URL is converted while it downloads (`openStream`), and its bytes are
+  written to the cache as they arrive, for properties later.
+- **Gzip on the way.** A `.ifc.gz` (told by its first bytes, not by its name:
+  a signed S3 or Azure URL works too) is unpacked by the browser's
+  `DecompressionStream` while it downloads, straight into module memory. The
+  unpacked size, read from the file's last 4 bytes (one small `Range` request
+  for a URL), reserves that memory once. The cache keeps the packed bytes, so a
+  gzip model also takes a tenth of the disk. A
   conversion cut off (tab closed, page reloaded) resumes where it stopped
   (stream option `skip`): the manifest is written as tiles are made.
 - **Memory given back.** The conversion runs in a worker of its own with every
