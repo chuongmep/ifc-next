@@ -17,6 +17,56 @@ public class StatelessTests
     }
 
     [Fact]
+    public void StaticOps()
+    {
+        Assert.Equal(new[] { "version", "create", "edit", "log", "diagnostics" }, Ifc.Version().StaticOps);
+    }
+
+    [Fact]
+    public void Diagnostics()
+    {
+        var d = Ifc.Diagnostics();
+        Assert.Equal(1, d.Abi);
+        Assert.False(string.IsNullOrEmpty(d.Version));
+        Assert.Equal(JsonValueKind.Array, d["recent"].ValueKind);
+        Assert.NotNull(d.Recent);
+        Assert.Equal("c-abi", d.Host);
+        Assert.True(d.Threads >= 1);
+        Assert.True(d.Target.PointerWidth >= 32);
+        Assert.True(Ifc.Diagnostics(1).Recent.Count <= 1);
+    }
+
+    [Fact]
+    public void SetLog()
+    {
+        var before = Ifc.SetLog();
+        try
+        {
+            var c = Ifc.SetLog(level: "debug");
+            Assert.Equal("debug", c.Level);
+            Assert.Equal(before.File, c.File); // null: unchanged
+            Assert.Equal(500, c.Capacity);
+            Ifc.Version();
+            var recs = Ifc.LogRecords(c.Seq);
+            Assert.Contains(recs, r => r.Op == "version");
+            Assert.All(recs, r => Assert.True(r.Seq > c.Seq));
+            Assert.Null(Ifc.StopLogFile().File);
+        }
+        finally
+        {
+            Ifc.SetLog(before.Level, before.File, before.Stderr);
+        }
+        Assert.Equal(before.Level, Ifc.SetLog().Level);
+    }
+
+    [Fact]
+    public void SetLogBadLevel()
+    {
+        var e = Assert.Throws<IfcException>(() => Ifc.SetLog(level: "loud"));
+        Assert.Equal("bad_request", e.Code);
+    }
+
+    [Fact]
     public void UnknownOperation()
     {
         var e = Assert.Throws<IfcException>(() => Ifc.Call("no_such_op"));

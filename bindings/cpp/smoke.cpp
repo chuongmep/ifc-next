@@ -259,6 +259,33 @@ int main(int argc, char** argv) {
                   "a\nb \"q\" \\ \xc3\xa9 \xf0\x9f\x98\x80",
               "field unescape");
         std::printf("PASS cpp lifetime: closed handles, unwinding writers, escapes\n");
+
+        // logging and the diagnostics report
+        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "log", "diagnostics"}), "static ops");
+        ifcnext::DiagnosticsReport d = ifcnext::diagnostics();
+        CHECK(d.abi() == 1 && !d.version().empty() && d["recent"].is_array() && d.host() == "c-abi" && d.target().pointer_width() >= 32,
+              "diagnostics " + d);
+        CHECK(ifcnext::diagnostics(1).recent().size() <= 1, "diagnostics recent");
+        ifcnext::LogConfig before = ifcnext::set_log();
+        ifcnext::LogConfig c = ifcnext::set_log("debug");
+        CHECK(c.level() == "debug" && c.capacity() == 500 && c.file() == before.file(), "set_log " + c);
+        ifcnext::version();
+        bool seen = false;
+        for (const ifcnext::LogRecord& r : ifcnext::log_records(c.seq())) {
+            CHECK(r.seq() > c.seq(), "log_records seq " + r);
+            seen = seen || r.op() == std::optional<std::string>("version");
+        }
+        CHECK(seen, "log_records: no version record");
+        CHECK(!ifcnext::stop_log_file().file(), "stop_log_file");
+        ifcnext::set_log(before.level(), before.file(), before.to_stderr());
+        CHECK(ifcnext::set_log().level() == before.level(), "set_log restored");
+        try {
+            ifcnext::set_log("loud");
+            CHECK(false, "bad level accepted");
+        } catch (const ifcnext::Error& e) {
+            CHECK(e.code() == "bad_request", "set_log error code " + e.code());
+        }
+        std::printf("PASS cpp logging: diagnostics abi=%d\n", d.abi());
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL exception: " << e.what() << "\n";

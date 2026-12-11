@@ -53,6 +53,35 @@ public class Smoke {
         bytesAndStreams(file);
         writer();
         editor();
+        logging();
+    }
+
+    /** setLog / logRecords / diagnostics: the static log and diagnostics operations. */
+    static void logging() {
+        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "log", "diagnostics")), "static ops");
+        Ifcnext.DiagnosticsReport d = Ifcnext.diagnostics();
+        check(d.abi() == 1 && d.version() != null && !d.version().isEmpty() && d.recent() != null && d.get("recent") instanceof List<?>
+                && "c-abi".equals(d.host()) && d.target().pointerWidth() >= 32, "diagnostics " + d);
+        check(Ifcnext.diagnostics(1).recent().size() <= 1, "diagnostics recent");
+        Ifcnext.LogConfig before = Ifcnext.setLog(null, null, null);
+        try {
+            Ifcnext.LogConfig c = Ifcnext.setLog("debug", null, null);
+            check("debug".equals(c.level()) && c.capacity() == 500 && java.util.Objects.equals(c.file(), before.file()), "setLog " + c);
+            Ifcnext.version();
+            List<Ifcnext.LogRecord> recs = Ifcnext.logRecords(c.seq());
+            check(recs.stream().anyMatch(r -> "version".equals(r.op())) && recs.stream().allMatch(r -> r.seq() > c.seq()), "logRecords " + recs);
+            check(Ifcnext.stopLogFile().file() == null, "stopLogFile");
+        } finally {
+            Ifcnext.setLog(before.level(), before.file(), before.stderr());
+        }
+        check(before.level().equals(Ifcnext.setLog(null, null, null).level()), "setLog restored");
+        try {
+            Ifcnext.setLog("loud", null, null);
+            check(false, "bad level accepted");
+        } catch (IfcException e) {
+            check(e.code.equals("bad_request"), "setLog error code " + e.code);
+        }
+        System.out.println("PASS java logging: diagnostics abi=" + d.abi());
     }
 
     /** openBytes / openStream: plain and gzip, from memory and from streams. */

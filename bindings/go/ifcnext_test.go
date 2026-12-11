@@ -374,6 +374,61 @@ func TestTypedModel(t *testing.T) {
 	}
 }
 
+func TestLogAndDiagnostics(t *testing.T) {
+	v, err := Version()
+	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "log", "diagnostics"}) {
+		t.Fatalf("static ops: %v %v", v.StaticOps, err)
+	}
+	d, err := Diagnostics(0)
+	if err != nil || d.Abi != 1 || d.Version == "" || d.Recent == nil || d.Host != "c-abi" || d.Target.PointerWidth < 32 {
+		t.Fatalf("diagnostics: %+v %v", d, err)
+	}
+	if d1, err := Diagnostics(1); err != nil || len(d1.Recent) > 1 {
+		t.Fatalf("diagnostics(1): %d %v", len(d1.Recent), err)
+	}
+	before, err := SetLog(LogOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		restore := LogOptions{Level: before.Level, File: before.File, Stderr: Ptr(before.Stderr)}
+		if _, err := SetLog(restore); err != nil {
+			t.Error(err)
+		}
+		if before.File == "" {
+			if _, err := StopLogFile(); err != nil {
+				t.Error(err)
+			}
+		}
+		if c, err := SetLog(LogOptions{}); err != nil || c.Level != before.Level {
+			t.Errorf("restore: %+v %v", c, err)
+		}
+	}()
+	c, err := SetLog(LogOptions{Level: "debug"})
+	if err != nil || c.Level != "debug" || c.Capacity != 500 || c.File != before.File {
+		t.Fatalf("setLog: %+v %v", c, err)
+	}
+	if _, err := Version(); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := LogRecords(c.Seq)
+	if err != nil || !slices.ContainsFunc(recs, func(r LogRecord) bool { return r.Op == "version" }) {
+		t.Fatalf("logRecords: %+v %v", recs, err)
+	}
+	for _, r := range recs {
+		if r.Seq <= c.Seq {
+			t.Fatalf("record %d not after %d", r.Seq, c.Seq)
+		}
+	}
+	if s, err := StopLogFile(); err != nil || s.File != "" {
+		t.Fatalf("stopLogFile: %+v %v", s, err)
+	}
+	var e *Error
+	if _, err := SetLog(LogOptions{Level: "loud"}); !errors.As(err, &e) || e.Code != "bad_request" {
+		t.Fatalf("bad level: %v", err)
+	}
+}
+
 func TestOptionMap(t *testing.T) {
 	m, err := optionMap(WallOptions{
 		ElementFields: ElementFields{Name: "W1", Storey: "L1", Extra: map[string]any{"color": "#ff0000", "custom": 1}},

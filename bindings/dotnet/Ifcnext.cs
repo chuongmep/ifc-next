@@ -744,16 +744,47 @@ public static class Ifc
     public static EditResult Edit(string path, object ops, string? output = null, bool overwrite = false) => new(Call("edit", new { path, ops, output, overwrite }));
 
     /// <summary>A stateless operation by name, e.g. <c>Ifc.Call("version")</c>.</summary>
-    public static unsafe JsonElement Call(string op, object? args = null)
+    public static JsonElement Call(string op, object? args = null) => CallRequest(Native.Request(op, args));
+
+    static unsafe JsonElement CallRequest(byte[] request)
     {
         Native.Init();
-        int st = Native.ifcnext_call_stateless(IntPtr.Zero, Native.Request(op, args), null, 0, out var j, out var b);
+        int st = Native.ifcnext_call_stateless(IntPtr.Zero, request, null, 0, out var j, out var b);
         var (json, _) = Native.TakeBoth(j, b);
         return Native.Check(st, json);
     }
 
     /// <summary>ABI and library version, and every operation this library offers.</summary>
     public static VersionInfo Version() => new(Call("version"));
+
+    /// <summary>Changes where the library's log records go, for the whole process; with no argument it only
+    /// reports. An argument left null keeps its value; <see cref="StopLogFile"/> stops writing to a file.
+    /// The environment variables <c>IFCNEXT_LOG</c> and <c>IFCNEXT_LOG_FILE</c> set the same at start-up.</summary>
+    /// <param name="level">off, error, warn, info, debug or trace; null keeps the level.</param>
+    /// <param name="file">A file to append the records to; null keeps the current file.</param>
+    /// <param name="stderr">Print the records on stderr; null keeps the setting.</param>
+    /// <exception cref="IfcException">bad_request for a bad level; io when the file cannot be opened (nothing changes).</exception>
+    public static LogConfig SetLog(string? level = null, string? file = null, bool? stderr = null) => new(Call("log", new { level, file, stderr }));
+
+    /// <summary>Stops writing log records to a file (the level and stderr output are unchanged).</summary>
+    public static LogConfig StopLogFile() => new(CallRequest(Encoding.UTF8.GetBytes("{\"op\":\"log\",\"file\":null}\0")));
+
+    /// <summary>The log records after sequence number <paramref name="since"/>, oldest first (the last 500 are kept).
+    /// To follow the log, pass the <see cref="LogRecord.Seq"/> of the last record seen (or <see cref="LogConfig.Seq"/>).</summary>
+    /// <param name="since">A record's sequence number; 0 returns every record kept.</param>
+    public static IReadOnlyList<LogRecord> LogRecords(long since = 0)
+    {
+        var list = new List<LogRecord>();
+        if (Call("log", new { since }).TryGetProperty("records", out var a) && a.ValueKind == JsonValueKind.Array)
+            foreach (var r in a.EnumerateArray()) list.Add(new LogRecord(r));
+        return list;
+    }
+
+    /// <summary>The diagnostics report: version, platform, build, log configuration, names of the environment
+    /// variables set, the last log records and the last error. Attach it to bug reports: it contains no model
+    /// contents or secrets.</summary>
+    /// <param name="recent">How many of the last log records to include; null: 200 (at most 500).</param>
+    public static DiagnosticsReport Diagnostics(int? recent = null) => new(Call("diagnostics", new { recent }));
 }
 
 // ------------------------------------------------------------------ typed replies
@@ -1144,8 +1175,105 @@ public sealed class VersionInfo : JsonView
     public IReadOnlyList<string> WriterOps => Strings("writer_ops");
     /// <summary>Operations on an <see cref="Editor"/>.</summary>
     public IReadOnlyList<string> EditorOps => Strings("editor_ops");
-    /// <summary>Stateless operations (<see cref="Ifc"/>).</summary>
+    /// <summary>Stateless operations (<see cref="Ifc"/>): version, create, edit, log, diagnostics.</summary>
     public IReadOnlyList<string> StaticOps => Strings("static_ops");
+}
+
+/// <summary>One record of the library's log (<see cref="Ifc.LogRecords"/>, <see cref="Ifc.Diagnostics"/>).</summary>
+public sealed class LogRecord : JsonView
+{
+    internal LogRecord(JsonElement json) : base(json) { }
+    /// <summary>Sequence number: 1 for the first record of the process, then +1.</summary>
+    public long Seq => Long("seq");
+    /// <summary>UTC time, e.g. "2026-12-11T09:30:00.123Z" (null: no clock).</summary>
+    public string? Time => Str("time");
+    /// <summary>"error", "warn", "info", "debug" or "trace".</summary>
+    public string? Level => Str("level");
+    /// <summary>The module that logged it ("ifcnext::op", "ifcnext::model", ...).</summary>
+    public string? Target => Str("target");
+    /// <summary>The operation running when it was logged, e.g. "open" (null: none).</summary>
+    public string? Op => Str("op");
+    /// <summary>The message (never file contents, credentials or URL query strings).</summary>
+    public string? Message => Str("message");
+}
+
+/// <summary>Reply of <see cref="Ifc.SetLog"/>: where log records go.</summary>
+public sealed class LogConfig : JsonView
+{
+    internal LogConfig(JsonElement json) : base(json) { }
+    /// <summary>The level: off, error, warn, info, debug or trace.</summary>
+    public string? Level => Str("level");
+    /// <summary>The file records are appended to (null: none).</summary>
+    public string? File => Str("file");
+    /// <summary>Whether records are printed on stderr.</summary>
+    public bool Stderr => Bool("stderr");
+    /// <summary>Records kept in memory (the last 500).</summary>
+    public long Capacity => Long("capacity");
+    /// <summary>Sequence number of the last record (0: none yet); pass it to <see cref="Ifc.LogRecords"/> to follow the log.</summary>
+    public long Seq => Long("seq");
+}
+
+/// <summary>The log configuration in a <see cref="DiagnosticsReport"/>.</summary>
+public sealed class LogSettings : JsonView
+{
+    internal LogSettings(JsonElement json) : base(json) { }
+    /// <summary>The level: off, error, warn, info, debug or trace.</summary>
+    public string? Level => Str("level");
+    /// <summary>The file records are appended to (null: none).</summary>
+    public string? File => Str("file");
+    /// <summary>Whether records are printed on stderr.</summary>
+    public bool Stderr => Bool("stderr");
+    /// <summary>Whether the library's own logger is installed (false: the host application's logger was first).</summary>
+    public bool Installed => Bool("installed");
+}
+
+/// <summary>The platform the library was built for.</summary>
+public sealed class TargetInfo : JsonView
+{
+    internal TargetInfo(JsonElement json) : base(json) { }
+    /// <summary>"windows", "linux", "macos", ...</summary>
+    public string? Os => Str("os");
+    /// <summary>"x86_64", "aarch64", ...</summary>
+    public string? Arch => Str("arch");
+    /// <summary>"windows" or "unix".</summary>
+    public string? Family => Str("family");
+    /// <summary>64 or 32.</summary>
+    public int PointerWidth => (int)Long("pointer_width");
+}
+
+/// <summary>Reply of <see cref="Ifc.Diagnostics"/>: the report to attach to a bug report
+/// (it contains no model contents or secrets).</summary>
+public sealed class DiagnosticsReport : JsonView
+{
+    internal DiagnosticsReport(JsonElement json) : base(json) { }
+    /// <summary>Library version, e.g. "0.1.0".</summary>
+    public string? Version => Str("version");
+    /// <summary>C ABI version (1).</summary>
+    public int Abi => (int)Long("abi");
+    /// <summary>The front end the library runs in ("c-abi" for this binding).</summary>
+    public string? Host => Str("host");
+    /// <summary>The platform the library was built for.</summary>
+    public TargetInfo Target => new(TryGetProperty("target", out var t) ? t : default);
+    /// <summary>"debug" or "release".</summary>
+    public string? Build => Str("build");
+    /// <summary>Worker threads.</summary>
+    public int Threads => (int)Long("threads");
+    /// <summary>The log configuration.</summary>
+    public LogSettings Log => new(TryGetProperty("log", out var l) ? l : default);
+    /// <summary>Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables.</summary>
+    public IReadOnlyList<string> Env => Strings("env");
+    /// <summary>The last log records, oldest first.</summary>
+    public IReadOnlyList<LogRecord> Recent
+    {
+        get
+        {
+            var list = new List<LogRecord>();
+            foreach (var r in ArrayOf("recent")) list.Add(new LogRecord(r));
+            return list;
+        }
+    }
+    /// <summary>The last error logged, or null.</summary>
+    public LogRecord? LastError => TryGetProperty("last_error", out var e) && e.ValueKind == JsonValueKind.Object ? new LogRecord(e) : null;
 }
 
 // ------------------------------------------------------------------ typed requests

@@ -944,8 +944,105 @@ public:
     std::vector<std::string> writer_ops() const { return strings("writer_ops"); }
     /// Operations on an Editor.
     std::vector<std::string> editor_ops() const { return strings("editor_ops"); }
-    /// Stateless operations (create, edit, version).
+    /// Stateless operations (version, create, edit, log, diagnostics).
     std::vector<std::string> static_ops() const { return strings("static_ops"); }
+};
+
+/// One record of the library's log (ifcnext::log_records(), DiagnosticsReport::recent()).
+class LogRecord : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Sequence number: 1 for the first record of the process, then +1.
+    int64_t seq() const { return int_field("seq"); }
+    /// UTC time, e.g. "2026-12-11T09:30:00.123Z" (nullopt: no clock).
+    std::optional<std::string> time() const { return opt_str("time"); }
+    /// "error", "warn", "info", "debug" or "trace".
+    std::string level() const { return str_field("level"); }
+    /// The module that logged it ("ifcnext::op", "ifcnext::model", ...).
+    std::string target() const { return str_field("target"); }
+    /// The operation running when it was logged, e.g. "open" (nullopt: none).
+    std::optional<std::string> op() const { return opt_str("op"); }
+    /// The message (never file contents, credentials or URL query strings).
+    std::string message() const { return str_field("message"); }
+};
+
+/// Reply of ifcnext::set_log() and ifcnext::stop_log_file(): where log records go.
+class LogConfig : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The level: off, error, warn, info, debug or trace.
+    std::string level() const { return str_field("level"); }
+    /// The file records are appended to (nullopt: none).
+    std::optional<std::string> file() const { return opt_str("file"); }
+    /// Whether records are printed on stderr (JSON field "stderr").
+    bool to_stderr() const { return bool_field("stderr"); }
+    /// Records kept in memory (the last 500).
+    int64_t capacity() const { return int_field("capacity"); }
+    /// Sequence number of the last record (0: none yet); pass it to ifcnext::log_records() to follow the log.
+    int64_t seq() const { return int_field("seq"); }
+};
+
+/// The log configuration in a DiagnosticsReport.
+class LogSettings : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The level: off, error, warn, info, debug or trace.
+    std::string level() const { return str_field("level"); }
+    /// The file records are appended to (nullopt: none).
+    std::optional<std::string> file() const { return opt_str("file"); }
+    /// Whether records are printed on stderr (JSON field "stderr").
+    bool to_stderr() const { return bool_field("stderr"); }
+    /// Whether the library's own logger is installed (false: the host application's logger was first).
+    bool installed() const { return bool_field("installed"); }
+};
+
+/// The platform the library was built for.
+class TargetInfo : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// "windows", "linux", "macos", ...
+    std::string os() const { return str_field("os"); }
+    /// "x86_64", "aarch64", ...
+    std::string arch() const { return str_field("arch"); }
+    /// "windows" or "unix".
+    std::string family() const { return str_field("family"); }
+    /// 64 or 32.
+    int pointer_width() const { return static_cast<int>(int_field("pointer_width")); }
+};
+
+/// Reply of ifcnext::diagnostics(): the report to attach to a bug report (it contains no model
+/// contents or secrets).
+class DiagnosticsReport : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Library version, e.g. "0.1.0".
+    std::string version() const { return str_field("version"); }
+    /// C ABI version (1).
+    int abi() const { return static_cast<int>(int_field("abi")); }
+    /// The front end the library runs in ("c-abi" for this binding).
+    std::string host() const { return str_field("host"); }
+    /// The platform the library was built for.
+    TargetInfo target() const { return TargetInfo(json["target"]); }
+    /// "debug" or "release".
+    std::string build() const { return str_field("build"); }
+    /// Worker threads.
+    int64_t threads() const { return int_field("threads"); }
+    /// The log configuration.
+    LogSettings log() const { return LogSettings(json["log"]); }
+    /// Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables.
+    std::vector<std::string> env() const { return strings("env"); }
+    /// The last log records, oldest first.
+    std::vector<LogRecord> recent() const {
+        std::vector<LogRecord> out;
+        for (const Json& r : json["recent"].values()) out.emplace_back(r);
+        return out;
+    }
+    /// The last error logged, or nullopt.
+    std::optional<LogRecord> last_error() const {
+        const Json* e = json.find("last_error");
+        if (e && e->is_object()) return LogRecord(*e);
+        return std::nullopt;
+    }
 };
 
 // ------------------------------------------------------------------ typed options
@@ -1920,6 +2017,42 @@ inline std::string call_static(const std::string& request) {
 
 /// ABI and library version, and every operation this library offers.
 inline VersionInfo version() { return VersionInfo(call_static(R"({"op":"version"})")); }
+
+/// Changes where the library's log records go, for the whole process; with no argument it only
+/// reports. An argument left nullopt keeps its value; stop_log_file() stops writing to a file.
+/// The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same at start-up.
+/// @param level off, error, warn, info, debug or trace.
+/// @param file A file to append the records to.
+/// @param to_stderr Print the records on stderr.
+/// @throws Error bad_request for a bad level; io when the file cannot be opened (nothing changes).
+inline LogConfig set_log(const std::optional<std::string>& level = std::nullopt, const std::optional<std::string>& file = std::nullopt,
+                         std::optional<bool> to_stderr = std::nullopt) {
+    std::string r = "{\"op\":\"log\"";
+    if (level) r += ",\"level\":" + detail::quote(*level);
+    if (file) r += ",\"file\":" + detail::quote(*file);
+    if (to_stderr) r += std::string(",\"stderr\":") + (*to_stderr ? "true" : "false");
+    return LogConfig(call_static(r + "}"));
+}
+
+/// Stops writing log records to a file (the level and stderr output are unchanged).
+inline LogConfig stop_log_file() { return LogConfig(call_static(R"({"op":"log","file":null})")); }
+
+/// The log records after sequence number `since`, oldest first (the last 500 are kept). To follow
+/// the log, pass the seq() of the last record seen (or LogConfig::seq()); 0 returns every record kept.
+inline std::vector<LogRecord> log_records(int64_t since = 0) {
+    JsonView reply(call_static("{\"op\":\"log\",\"since\":" + std::to_string(since) + "}"));
+    std::vector<LogRecord> out;
+    for (const Json& r : reply["records"].values()) out.emplace_back(r);
+    return out;
+}
+
+/// The diagnostics report: version, platform, build, log configuration, names of the environment
+/// variables set, the last `recent` log records (nullopt: 200; at most 500) and the last error.
+/// Attach it to bug reports: it contains no model contents or secrets.
+inline DiagnosticsReport diagnostics(std::optional<int64_t> recent = std::nullopt) {
+    if (!recent) return DiagnosticsReport(call_static(R"({"op":"diagnostics"})"));
+    return DiagnosticsReport(call_static("{\"op\":\"diagnostics\",\"recent\":" + std::to_string(*recent) + "}"));
+}
 
 /// Writes a whole IFC file in one call; the file appears only if every operation succeeded.
 /// @param path Output .ifc path.

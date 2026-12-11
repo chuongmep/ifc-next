@@ -311,6 +311,41 @@ public func version() throws -> VersionInfo {
     try VersionInfo(raw: call("version") as? [String: Any] ?? [:])
 }
 
+/// Changes where the library's log records go, for the whole process; with no argument it
+/// only reports. An argument left nil keeps its value; `stopLogFile()` stops writing to a file.
+/// The environment variables `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` set the same at start-up.
+/// - Parameters:
+///   - level: "off", "error", "warn", "info", "debug" or "trace".
+///   - file: A file to append the records to.
+///   - stderr: Print the records on stderr.
+/// - Returns: Where log records go now.
+/// - Throws: `IfcError` "bad_request" for a bad level; "io" when the file cannot be opened (nothing changes).
+public func setLog(level: String? = nil, file: String? = nil, stderr: Bool? = nil) throws -> LogConfig {
+    try LogConfig(raw: call("log", ["level": level, "file": file, "stderr": stderr]) as? [String: Any] ?? [:])
+}
+
+/// Stops writing log records to a file (the level and stderr output are unchanged).
+/// - Returns: Where log records go now.
+public func stopLogFile() throws -> LogConfig {
+    try LogConfig(raw: call("log", ["file": NSNull()]) as? [String: Any] ?? [:])
+}
+
+/// The log records after sequence number `since`, oldest first (the last 500 are kept).
+/// To follow the log, pass the `seq` of the last record seen (or `LogConfig.seq`).
+/// - Parameter since: A record's sequence number; 0 returns every record kept.
+public func logRecords(since: Int64 = 0) throws -> [LogRecord] {
+    let r = try call("log", ["since": since]) as? [String: Any] ?? [:]
+    return jArray(r["records"]).compactMap { ($0 as? [String: Any]).map { LogRecord(raw: $0) } }
+}
+
+/// The diagnostics report: version, platform, build, log configuration, names of the
+/// environment variables set, the last log records and the last error. Attach it to bug
+/// reports: it contains no model contents or secrets.
+/// - Parameter recent: How many of the last log records to include (nil: 200; at most 500).
+public func diagnostics(recent: Int? = nil) throws -> DiagnosticsReport {
+    try DiagnosticsReport(raw: call("diagnostics", ["recent": recent]) as? [String: Any] ?? [:])
+}
+
 func replyID(_ r: [String: Any], _ key: String) throws -> Int64 {
     guard let n = r[key] as? NSNumber else {
         throw IfcError(code: "bad_reply", message: "\(key) is not a number")
@@ -1130,8 +1165,107 @@ public struct VersionInfo: JSONReply {
     public var writerOps: [String] { jStrings(raw["writer_ops"]) }
     /// Operations on an `Editor`.
     public var editorOps: [String] { jStrings(raw["editor_ops"]) }
-    /// Stateless operations (`create`, `edit`, `version`).
+    /// Stateless operations (`version`, `create`, `edit`, `log`, `diagnostics`).
     public var staticOps: [String] { jStrings(raw["static_ops"]) }
+}
+
+/// One record of the library's log (`logRecords(since:)`, `diagnostics(recent:)`).
+public struct LogRecord: JSONReply {
+    /// The record as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded log record.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Sequence number: 1 for the first record of the process, then +1.
+    public var seq: Int64 { jInt64(raw["seq"]) ?? 0 }
+    /// UTC time, e.g. "2026-12-11T09:30:00.123Z" (nil: no clock).
+    public var time: String? { jString(raw["time"]) }
+    /// "error", "warn", "info", "debug" or "trace".
+    public var level: String? { jString(raw["level"]) }
+    /// The module that logged it ("ifcnext::op", "ifcnext::model", ...).
+    public var target: String? { jString(raw["target"]) }
+    /// The operation running when it was logged, e.g. "open".
+    public var op: String? { jString(raw["op"]) }
+    /// The message (never file contents, credentials or URL query strings).
+    public var message: String? { jString(raw["message"]) }
+}
+
+/// Reply of `setLog(level:file:stderr:)` and `stopLogFile()`: where log records go.
+public struct LogConfig: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `log` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The level: "off", "error", "warn", "info", "debug" or "trace".
+    public var level: String? { jString(raw["level"]) }
+    /// The file records are appended to (nil: none).
+    public var file: String? { jString(raw["file"]) }
+    /// Whether records are printed on stderr.
+    public var stderr: Bool { jBool(raw["stderr"]) }
+    /// Records kept in memory (the last 500).
+    public var capacity: Int { jInt(raw["capacity"]) }
+    /// Sequence number of the last record (0: none yet); pass it to `logRecords(since:)` to follow the log.
+    public var seq: Int64 { jInt64(raw["seq"]) ?? 0 }
+}
+
+/// The log configuration in a `DiagnosticsReport`.
+public struct LogSettings: JSONReply {
+    /// The value as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps the decoded `log` object of a report.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The level: "off", "error", "warn", "info", "debug" or "trace".
+    public var level: String? { jString(raw["level"]) }
+    /// The file records are appended to (nil: none).
+    public var file: String? { jString(raw["file"]) }
+    /// Whether records are printed on stderr.
+    public var stderr: Bool { jBool(raw["stderr"]) }
+    /// Whether the library's own logger is installed (false: the host application's logger was first).
+    public var installed: Bool { jBool(raw["installed"]) }
+}
+
+/// The platform the library was built for.
+public struct TargetInfo: JSONReply {
+    /// The value as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps the decoded `target` object of a report.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// "windows", "linux", "macos", ...
+    public var os: String? { jString(raw["os"]) }
+    /// "x86_64", "aarch64", ...
+    public var arch: String? { jString(raw["arch"]) }
+    /// "windows" or "unix".
+    public var family: String? { jString(raw["family"]) }
+    /// 64 or 32.
+    public var pointerWidth: Int { jInt(raw["pointer_width"]) }
+}
+
+/// Reply of `diagnostics(recent:)`: the report to attach to a bug report (it contains no
+/// model contents or secrets).
+public struct DiagnosticsReport: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `diagnostics` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Library version, e.g. "0.1.0".
+    public var version: String? { jString(raw["version"]) }
+    /// C ABI version (1).
+    public var abi: Int { jInt(raw["abi"]) }
+    /// The front end the library runs in ("c-abi" for this binding).
+    public var host: String? { jString(raw["host"]) }
+    /// The platform the library was built for.
+    public var target: TargetInfo { TargetInfo(raw: raw["target"] as? [String: Any] ?? [:]) }
+    /// "debug" or "release".
+    public var build: String? { jString(raw["build"]) }
+    /// Worker threads.
+    public var threads: Int { jInt(raw["threads"]) }
+    /// The log configuration.
+    public var log: LogSettings { LogSettings(raw: raw["log"] as? [String: Any] ?? [:]) }
+    /// Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables.
+    public var env: [String] { jStrings(raw["env"]) }
+    /// The last log records, oldest first.
+    public var recent: [LogRecord] { jArray(raw["recent"]).compactMap { ($0 as? [String: Any]).map { LogRecord(raw: $0) } } }
+    /// The last error logged, or nil.
+    public var lastError: LogRecord? { (raw["last_error"] as? [String: Any]).map { LogRecord(raw: $0) } }
 }
 
 // ------------------------------------------------------------------ typed requests

@@ -19,6 +19,37 @@ describe("stateless", () => {
     assert.match(v.version, /^\d+\.\d+\.\d+/);
     assert.ok(v.model_ops.includes("elements (stream)"));
   });
+  test("static operations", () => {
+    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "log", "diagnostics"]);
+  });
+  test("diagnostics", () => {
+    const d = ifcnext.diagnostics();
+    assert.equal(d.abi, 1);
+    assert.ok(d.version.length > 0);
+    assert.ok(Array.isArray(d.recent));
+    assert.equal(d.host, "c-abi");
+    assert.ok(ifcnext.diagnostics(1).recent.length <= 1);
+  });
+  test("setLog", () => {
+    const before = ifcnext.setLog();
+    try {
+      const c = ifcnext.setLog({ level: "debug" });
+      assert.equal(c.level, "debug");
+      assert.equal(c.file, before.file); // left out: unchanged
+      assert.equal(c.capacity, 500);
+      ifcnext.version();
+      const recs = ifcnext.logRecords(c.seq);
+      assert.ok(recs.some((r) => r.op === "version"), JSON.stringify(recs));
+      assert.ok(recs.every((r) => r.seq > c.seq));
+      assert.equal(ifcnext.setLog({ file: null }).file, null);
+    } finally {
+      ifcnext.setLog({ level: before.level, file: before.file, stderr: before.stderr });
+    }
+    assert.equal(ifcnext.setLog().level, before.level);
+  });
+  test("setLog bad level", () => {
+    assert.throws(() => ifcnext.setLog({ level: "loud" }), (e) => e instanceof ifcnext.IfcError && e.code === "bad_request");
+  });
   test("unknown operation", () => {
     assert.throws(() => ifcnext.call("no_such_op"), (e) => e instanceof ifcnext.IfcError && e.code === "unknown_op");
   });
