@@ -19,6 +19,7 @@ export class PropertiesExtension extends PanelExtension {
       this.render();
     });
     this.listen("locale", () => this.render());
+    this.listen("units", () => this.render());
     this.panel.on("show", () => {
       this.dismissed = false;
       this.render();
@@ -42,28 +43,31 @@ export class PropertiesExtension extends PanelExtension {
       return;
     }
     if (this.product !== p || this.selection?.length > 1) return; // the selection changed while reading
-    const { entity, properties } = r;
+    const { entity, properties, units = {} } = r;
     const [guid, , name] = entity?.args ?? [];
     const sets = Object.entries(properties ?? {});
-    const table = (obj) => el("table.ifc-kv", {}, ...Object.entries(obj).map(([k, val]) => {
-      const text = typeof val === "object" && val !== null ? JSON.stringify(val) : String(val ?? "");
+    const v = this.viewer;
+    const table = (obj, unitOf = {}) => el("table.ifc-kv", {}, ...Object.entries(obj).map(([k, val]) => {
+      const unit = v.showUnits ? unitOf[k] : null;
+      const text = v.formatValue(val, { unit: unitOf[k], plain: true });
       const td = el("td", { title: text, on: { click: () => this._copy(td, text) } });
-      // yes / no as chips, the rest as text
-      const yes = val === true || /^(true|\.T\.)$/i.test(text), no = val === false || /^(false|\.F\.)$/i.test(text);
+      // yes / no as chips, numbers with their unit (muted), the rest as text
+      const yes = val === true || /^(true|\.T\.)$/i.test(String(val)), no = val === false || /^(false|\.F\.)$/i.test(String(val));
       if (yes || no) td.append(el(`span.ifc-chip.${yes ? "yes" : "no"}`, { text: this.t(yes ? "props.yes" : "props.no") }));
-      else td.textContent = text;
+      else if (unit && (typeof val === "number" || (val && typeof val === "object"))) td.append(v.formatValue(val, { unit: null }), " ", el("span.ifc-unit", { text: unit }));
+      else td.textContent = v.formatValue(val);
       return el("tr", {}, el("td", { text: k }), td);
     }));
-    const group = (title, obj, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj));
+    const group = (title, obj, open = true, unitOf) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj, unitOf));
     body.replaceChildren(
       el("div.ifc-props-head", {},
         el("div.ifc-props-name", { text: name || this.t("props.noName") }),
         el("div.ifc-props-sub", {}, el("span.ifc-chip.accent", { text: prettyType(p.type) }), el("span.ifc-chip.mono", { text: `#${p.id}` }))),
       group(this.t("props.identity"), { GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name }),
-      ...sets.map(([n, props]) => group(n, props)),
+      ...sets.map(([n, props]) => group(n, props, true, units[n])),
       sets.length ? null : el("div.ifc-empty", { text: this.t("props.noSets") }));
     this._filter();
-    this.viewer.emit("properties", { product: p, entity, properties });
+    this.viewer.emit("properties", { product: p, entity, properties, units });
   }
   // several selected (a rectangle, a tree branch): how many of each type, and the elements to pick one
   _many(list) {

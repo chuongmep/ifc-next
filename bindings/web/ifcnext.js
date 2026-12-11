@@ -444,13 +444,18 @@ export class IfcModel {
   count(q = {}) { return this._call("count", q); }
   /** Counts (and sums) grouped by attributes or properties: `{types?, where?, by, sum?}`. */
   group(q) { return this._call("group", q); }
+  /**
+   * Units: `{project: {LENGTHUNIT: "mm", ..}, fields: {"Pset.Prop": "mm", ..}}`,
+   * the project's and those of the `Pset.Property` fields asked for.
+   */
+  units(fields = []) { return this._call("units", { fields }); }
   /** Objects as flat records, one array: `{types?, where?, select?, limit?}`. */
   elements(q = {}) { return this._call("elements", q); }
   /** The spatial structure: `[{id, type, name, guid, children}]`, one root per IfcProject. */
   tree() { return this._call("tree"); }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
-  /** `{entity, properties}` of one product: its attributes and its property sets. */
+  /** `{entity, properties, units}` of one product: its attributes, its property sets, the units of its values. */
   properties(id) {
     return this._json(this.lib.x.ifc_properties(this.h, id));
   }

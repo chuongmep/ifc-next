@@ -149,3 +149,22 @@ export function writeJSON(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
   } catch { /* private mode or full */ }
 }
+
+/**
+ * A property value as text: numbers rounded to `digits` decimals and grouped
+ * for `locale` (not with `plain`), booleans as `yes` / `no`, lists joined,
+ * bounded values as `lower – upper`; `unit` appended (`4,000 mm`).
+ */
+export function formatValue(v, { unit = null, digits = 3, plain = false, locale, yes = "Yes", no = "No" } = {}) {
+  if (v == null || v === "") return "";
+  let text;
+  if (typeof v === "number") {
+    text = plain ? String(+v.toFixed(digits)) : new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v);
+  } else if (typeof v === "boolean") return v ? yes : no;
+  else if (Array.isArray(v)) return v.map((x) => formatValue(x, { unit, digits, plain, locale, yes, no })).join(", ");
+  else if (typeof v === "object") {
+    if ("upper" in v || "lower" in v) return [v.lower, v.upper].map((x) => formatValue(x, { digits, plain, locale })).join(" – ") + (unit ? ` ${unit}` : "");
+    return JSON.stringify(v);
+  } else text = String(v);
+  return unit && typeof v === "number" ? `${text} ${unit}` : text;
+}

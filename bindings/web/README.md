@@ -8,7 +8,7 @@ WebGL typed arrays it can draw directly.
 | File | What it is |
 |---|---|
 | `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [site/docs/web-viewer.html](../../site/docs/web-viewer.html) |
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `diagnostics()`, `followLog()` |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `elements()`, `units()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
 | `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
@@ -71,7 +71,8 @@ for (const b of geo.batches) {
   b.colors;    // Uint8Array    r, g, b, a per vertex (the IFC style colours)
   b.indices;   // Uint32Array   3 per triangle
 }
-model.properties(geo.products[0].id); // { entity, properties: { Pset_WallCommon: {...}, ... } }
+model.properties(geo.products[0].id); // { entity, properties: { Pset_WallCommon: {...}, ... }, units: { Qto_WallBaseQuantities: { Length: "mm" } } }
+model.units(["Qto_WallBaseQuantities.Length"]); // { project: { LENGTHUNIT: "mm", AREAUNIT: "m²", ... }, fields: { "Qto_WallBaseQuantities.Length": "mm" } }
 model.count({ types: ["IfcWall"], where: ["IsExternal=true"] });
 model.close();
 ```
@@ -174,6 +175,7 @@ const { entity, properties } = await engine.properties(p.id);
 const roots = await engine.tree();                // [{id, type, name, guid, children}]
 const rows = await engine.elements({ types: ["IfcDoor"], select: ["id", "storey", "Pset_DoorCommon.FireRating"] });
 const counts = await engine.group({ by: ["storey"] }); // {rows: [{keys, count}]}
+const units = await engine.units(["Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]); // {project, fields}
 engine.warm();                                    // when idle: the first click then answers at once
 ```
 
@@ -297,5 +299,5 @@ about 20 ms to open and 350 ms for geometry, on one thread.
   1.5 GB of IFC with geometry.
 - A panic inside the engine (a bug) breaks the instance: every later call
   throws `IfcError` `panic`. Load a new one with `load()` and report the file.
-- `elements` and `entities` (the streaming operations) are not available here.
-  Use `count`, `group` and `get`, or the HTTP API.
+- `entities` (a streaming operation) is not available here; `elements` returns
+  its records as one array. Use `count`, `group`, `get` and `elements`, or the HTTP API.

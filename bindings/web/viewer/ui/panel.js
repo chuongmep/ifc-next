@@ -159,7 +159,7 @@ export class Panel extends Emitter {
       const h = (o) => (o.collapsed ? 56 : o.h); // a folded panel is its head
       const overlaps = (x, y) => others.some((o) => x < o.x + o.w && x + r.w > o.x && y < o.y + h(o) && y + h(r) > o.y);
       let spot = null;
-      for (let col = 0; !spot && col < 4; col++) {
+      for (let col = 0; !spot && this.dock !== "bottom" && col < 4; col++) {
         const x = this.dock === "left" ? g + col * (r.w + g) : root.width - (col + 1) * (r.w + g);
         for (let y = col ? g : top; y + r.h <= root.height - g; y += 8) {
           if (!overlaps(x, y)) {
@@ -168,6 +168,8 @@ export class Panel extends Emitter {
           }
         }
       }
+      // along the bottom: centred, above the toolbar
+      if (this.dock === "bottom") spot = { x: Math.max(g, (root.width - Math.min(r.w, root.width - 2 * g)) / 2), y: Math.max(g, root.height - r.h - 88) };
       spot ??= { x: this.dock === "left" ? g : root.width - r.w - g, y: top + others.length * 28 };
       Object.assign(r, spot);
     }

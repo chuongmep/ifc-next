@@ -43,7 +43,7 @@ export class ModelTreeExtension extends PanelExtension {
     this.panel.addAction({ id: "expandAll", icon: "expandAll", tooltip: () => this.t("tree.expand"), onClick: () => this.expandAll(true) });
     this.collapseBtn = this.panel.addAction({ id: "collapseAll", icon: "collapseAll", tooltip: () => this.t("tree.collapse"), onClick: () => this.expandAll(false) });
     // group by: a menu button next to the search, and a field to type for "custom"
-    this.groupButton = el("button.ifc-btn.small.icon.ifc-tree-groupby", { type: "button", "aria-haspopup": "menu", on: { click: () => this._groupMenu() } });
+    this.groupButton = el("button.ifc-btn.small.icon.ifc-menu-button.ifc-tree-groupby", { type: "button", "aria-haspopup": "menu", on: { click: () => this._groupMenu() } });
     this.fieldInput = el("input.ifc-input", { type: "text", spellcheck: "false", list: `ifc-tree-fields-${Math.random().toString(36).slice(2)}`,
       on: { keydown: (e) => { e.stopPropagation(); if (e.key === "Enter") this._applyField(); else if (e.key === "Escape") this._showField(false); } } });
     this.fieldList = el("datalist", { id: this.fieldInput.getAttribute("list") });

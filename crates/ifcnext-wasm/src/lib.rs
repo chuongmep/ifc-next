@@ -215,11 +215,12 @@ pub struct Doc {
     streamed: bool,
     obj: Box<ModelObj>,
     psets: Option<FxMap<u64, Vec<u64>>>,
+    units: Option<ifcnext::units::Units>,
 }
 
 impl Doc {
     pub fn new(model: Model) -> Doc {
-        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None }
+        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None, units: None }
     }
     /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
     pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
@@ -250,21 +251,40 @@ impl Doc {
     pub fn model(&self) -> &Model {
         &self.obj.model
     }
+    /// `{entity, properties, units}`: `units` names the unit of each property
+    /// value that has one, by set and name (`{"Qto_WallBaseQuantities": {"Length": "mm"}}`).
     pub fn properties(&mut self, id: u64) -> String {
         let m = &self.obj.model;
         let psets = self.psets.get_or_insert_with(|| meta::pset_index(m));
-        properties(m, psets, id)
+        let units = self.units.get_or_insert_with(|| ifcnext::units::Units::of(m));
+        let p = properties(m, psets, id);
+        format!("{},\"units\":{}}}", &p[..p.len() - 1], meta::property_units_json(m, psets, units, id))
+    }
+
+    /// `{"fields": [..]}` → `{"project": {"LENGTHUNIT": "mm", ..}, "fields": {"Pset.Prop": "mm", ..}}`:
+    /// the project's units, and the unit of each `Pset.Property` field that has one.
+    pub fn units(&mut self, req: &Json) -> Result<String, OpError> {
+        let m = &self.obj.model;
+        let units = self.units.get_or_insert_with(|| ifcnext::units::Units::of(m));
+        let fields = str_list(req, "fields")?.unwrap_or_default();
+        let project: serde_json::Map<String, Json> = units.all().map(|(k, v)| (k.to_string(), json!(v))).collect();
+        let by_field: serde_json::Map<String, Json> = meta::field_units(m, units, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+        Ok(json!({"project": project, "fields": by_field}).to_string())
     }
     /// The one-reply operations of the C ABI and HTTP API: `info`, `count`,
     /// `group`, `get`, `tree`; and `elements` (`{types?, where?, select?, limit?}`
-    /// → one JSON array of the records, which the browser cannot stream).
-    pub fn call(&self, req: &Json) -> Result<String, OpError> {
+    /// → one JSON array of the records, which the browser cannot stream); and
+    /// `units` (see [`Doc::units`]).
+    pub fn call(&mut self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
         if op == "elements" {
             return ifcnext_ops::ops::model::elements_array(&self.obj.model, req);
         }
+        if op == "units" {
+            return self.units(req);
+        }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree or elements)")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree, elements or units)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
@@ -595,6 +615,9 @@ mod tests {
         assert_eq!(rows.len() as u64, c["count"].as_u64().unwrap());
         assert!(rows.iter().all(|r| r["type"].as_str().unwrap().starts_with("IFCWALL") && r["id"].is_u64()), "{e}");
         assert!(d.call(&json!({"op": "elements", "where": ["no operator"]})).is_err());
+        // units: the project's, and of the fields asked for
+        let u: Json = serde_json::from_str(&d.call(&json!({"op": "units", "fields": ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "name"]})).unwrap()).unwrap();
+        assert!(u["project"].is_object() && u["fields"].is_object(), "{u}");
     }
 
     #[test]
@@ -617,7 +640,7 @@ mod tests {
         let (s, _) = head(&meshes(&m, &json!({"types": "IfcWall"})).unwrap());
         assert_eq!(a["products"], s["products"]);
         assert_eq!(meshes(&m, &json!({"types": 5})).unwrap_err().code, "bad_request");
-        let d = Doc::new(m);
+        let mut d = Doc::new(m);
         let all: Json = serde_json::from_str(&d.call(&json!({"op": "count"})).unwrap()).unwrap();
         let walls: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": "IfcWall"})).unwrap()).unwrap();
         assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");

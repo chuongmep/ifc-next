@@ -117,7 +117,7 @@ export class IfcEngine {
     return decodeChunk(new Uint8Array(r.chunk));
   }
 
-  /** `{entity, properties}` of a product (the first call opens the IFC, in a worker of its own). */
+  /** `{entity, properties, units}` of a product (the first call opens the IFC, in a worker of its own). */
   properties(id) {
     return this._props().call("properties", { id });
   }
@@ -139,6 +139,11 @@ export class IfcEngine {
    */
   elements(query = {}) {
     return this._props().call("elements", { query });
+  }
+
+  /** The project's units and those of `Pset.Property` fields: `{project, fields}`. */
+  units(fields = []) {
+    return this._props().call("units", { fields });
   }
 
   /** Counts (and sums) grouped by fields: `{types?, where?, by, sum?}`. */
@@ -303,6 +308,9 @@ if (inWorker) {
     },
     async group({ query }) {
       return withModel((m) => m.group(query));
+    },
+    async units({ fields }) {
+      return withModel((m) => m.units(fields));
     },
     async warm() {
       return withModel(() => true);

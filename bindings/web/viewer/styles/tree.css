@@ -56,18 +56,6 @@ button.ifc-tree-caret:hover { background: color-mix(in srgb, var(--ifc-text) 9%,
 /* group by: an icon button next to the search; its menu lists the ways to group */
 .ifc-tree-head { flex-wrap: wrap; row-gap: 8px; border-bottom: 1px solid var(--ifc-border); }
 .ifc-tree-head > .ifc-search { flex: 1 1 0; min-width: 0; }
-.ifc-tree-groupby.ifc-btn {
-  width: auto; height: 34px; padding: 0 5px 0 8px; gap: 1px; flex: none;
-  border: 1px solid var(--ifc-border); background: var(--ifc-surface-solid); color: var(--ifc-text-muted);
-}
-.ifc-tree-groupby.ifc-btn:hover { color: var(--ifc-text); border-color: var(--ifc-border-strong); }
-.ifc-tree-groupby .ifc-icon:first-child { width: 17px; height: 17px; }
-.ifc-tree-groupby .ifc-icon:last-child { width: 13px; height: 13px; stroke-width: 2.2; color: var(--ifc-text-faint); }
-.ifc-tree-groupby[aria-expanded="true"], .ifc-tree-groupby.ifc-btn.active {
-  background: var(--ifc-accent-soft); color: var(--ifc-accent-ink);
-  border-color: color-mix(in srgb, var(--ifc-accent) 45%, transparent);
-}
-.ifc-tree-groupby.active .ifc-icon:last-child { color: inherit; opacity: 0.7; }
 .ifc-tree-field { flex: 1 1 100%; display: flex; gap: 6px; }
 .ifc-tree-field[hidden] { display: none; }
 .ifc-tree-field { align-items: center; gap: 4px; }

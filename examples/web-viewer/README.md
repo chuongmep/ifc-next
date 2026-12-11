@@ -11,8 +11,12 @@ itself is a header and one call to `Viewer.create`.
 - Model structure (project, site, building, storeys, spaces, elements): select,
   hide, isolate or zoom to any branch; clicking in 3D opens the tree at the element
 - Element types with counts and colours; properties of the selected element
+- A data table of every element: choose the columns (attributes, any property or
+  quantity), sort, filter by text, type or visibility, click a row to select it in 3D,
+  export CSV or copy into a spreadsheet; with or without units (Settings → Show units,
+  which also applies to the properties panel)
 - Section plane and section box; navigation cube; light and dark themes, accent
-  colours, English and Vietnamese (the settings panel)
+  colours, English (default) and Vietnamese (the settings panel)
 - Left drag orbits (around the selected element), right drag pans, the wheel zooms
   toward the surface under the mouse; **Fit** (`F`), **Home**, **Top** (`T`),
   **3D** (`I`), section box (`B`); `Esc` clears the selection

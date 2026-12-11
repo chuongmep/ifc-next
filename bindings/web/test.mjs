@@ -64,6 +64,13 @@ test("elements: flat records with the chosen fields", () => {
   assert.equal(recs[0]["Pset_WallCommon.FireRating"], "REI60");
   assert.equal(m.elements({ where: ["Pset_WallCommon.IsExternal=true"], select: ["id"] }).length, 1);
   assert.ok(m.elements({ select: ["id"] }).length >= 2);
+  // units: of the project, of a field, of a product's values
+  const u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]);
+  assert.equal(typeof u.project, "object");
+  assert.ok(!("Pset_WallCommon.FireRating" in u.fields), "a label has no unit");
+  const p = m.properties(recs[0].id);
+  assert.equal(typeof p.units, "object");
+  if (u.project.LENGTHUNIT) assert.equal(p.units.Qto_WallBaseQuantities?.Length, u.project.LENGTHUNIT);
   m.close();
 });
 

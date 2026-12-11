@@ -8,7 +8,7 @@ import { ContextMenu } from "../ui/context-menu.js";
 import { Toolbar } from "../ui/toolbar.js";
 import { Tooltip, shortcutKeys } from "../ui/tooltip.js";
 import { DEFAULTS } from "./defaults.js";
-import { cssColor, el, fmt, icon, kebab, loadCss, modelName, normalizeShortcut, pct, prettyType } from "./dom.js";
+import { cssColor, el, fmt, formatValue, icon, kebab, loadCss, modelName, normalizeShortcut, pct, prettyType } from "./dom.js";
 import { Emitter } from "./emitter.js";
 import { ICONS } from "./icons.js";
 import { Navigation } from "./navigation.js";
@@ -70,6 +70,7 @@ export class Viewer extends Emitter {
     this.container = typeof container === "string" ? document.querySelector(container) : container;
     if (!this.container) throw new Error("ifcnext viewer: no container");
     this.locale = o.locale;
+    this.showUnits = o.units !== false;
     this.extensionsLoaded = new Map();
     this.commands = new Map();
     this.panels = new Map();
@@ -151,6 +152,26 @@ export class Viewer extends Emitter {
     this.canvas.setAttribute("aria-label", this.t("a11y.view"));
     this.toolbar?.element.setAttribute("aria-label", this.t("a11y.toolbar"));
     this.emit("locale", { locale });
+  }
+
+  /**
+   * Show units next to values (`4000 mm`) in the properties, the data table
+   * and their exports (true), or the bare numbers (false). Option `units`.
+   */
+  setShowUnits(on) {
+    on = !!on;
+    if (on === this.showUnits) return;
+    this.showUnits = on;
+    this.emit("units", { show: on });
+  }
+
+  /**
+   * A property value as shown: numbers rounded to `digits` decimals (default
+   * 3) and grouped by the viewer's language (`plain`: not grouped), booleans
+   * as yes / no, lists joined; `unit` appended when units are shown.
+   */
+  formatValue(value, { unit = null, digits = 3, plain = false } = {}) {
+    return formatValue(value, { unit: this.showUnits ? unit : null, digits, plain, locale: this.locale, yes: this.t("props.yes"), no: this.t("props.no") });
   }
 
   // ------------------------------------------------------------ theme
@@ -328,7 +349,7 @@ export class Viewer extends Emitter {
     this.emit("model-unloaded", {});
   }
 
-  /** `{entity, properties}` of a product (a handle or a STEP id). */
+  /** `{entity, properties, units}` of a product (a handle or a STEP id); `units` by set and property (`{Qto_WallBaseQuantities: {Length: "mm"}}`). */
   properties(product) {
     return this.engine.properties(typeof product === "number" ? product : product.id);
   }

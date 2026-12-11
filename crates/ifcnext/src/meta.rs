@@ -183,6 +183,47 @@ pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> Stri
     format!("{{{}}}", body.join(","))
 }
 
+/// The units of a product's property values, as [`properties_json`] gives
+/// the values: `{"Qto_WallBaseQuantities":{"Length":"mm"}, ..}`; only values
+/// with a unit are listed.
+pub fn property_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> String {
+    let sets = crate::pset::merged_with_units(m, index.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), |_, u| units.resolve(m, &u));
+    let body: Vec<String> = sets
+        .iter()
+        .filter_map(|(n, p)| {
+            let p: Vec<String> = p.iter().filter_map(|(k, u)| Some(format!("{}:{}", json_str(k), json_str(u.as_deref()?)))).collect();
+            (!p.is_empty()).then(|| format!("{}:{{{}}}", json_str(n), p.join(",")))
+        })
+        .collect();
+    format!("{{{}}}", body.join(","))
+}
+
+/// The unit of each `Pset.Property` field, from the first property set in the
+/// file that has it (exact names first, then ignoring case): `{"Qto_WallBaseQuantities.Length": "mm"}`.
+/// Fields without a unit, or not found, are left out.
+pub fn field_units(m: &Model, units: &crate::units::Units, fields: &[String]) -> Vec<(String, String)> {
+    let want: Vec<(&String, &str, &str)> = fields.iter().filter_map(|f| f.split_once('.').map(|(s, p)| (f, s, p))).collect();
+    let mut found: Vec<Option<Option<String>>> = vec![None; want.len()];
+    for t in ["IFCELEMENTQUANTITY", "IFCPROPERTYSET"] {
+        for e in m.by_type(t) {
+            if found.iter().all(Option::is_some) {
+                break;
+            }
+            let Some(view) = crate::pset::read_pset(m, e.id()) else { continue };
+            for (i, (_, set, prop)) in want.iter().enumerate() {
+                if found[i].is_some() || !view.name.eq_ignore_ascii_case(set) {
+                    continue;
+                }
+                let hit = view.props.iter().find(|x| x.0 == *prop).or_else(|| view.props.iter().find(|x| x.0.eq_ignore_ascii_case(prop)));
+                if let Some((_, _, u)) = hit {
+                    found[i] = Some(units.resolve(m, u));
+                }
+            }
+        }
+    }
+    want.iter().zip(found).filter_map(|((f, _, _), u)| Some(((*f).clone(), u??))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
