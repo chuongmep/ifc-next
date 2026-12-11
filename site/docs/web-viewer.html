@@ -446,12 +446,13 @@ await Viewer.create("#app", { strings: { "model.title": "Building", "loading.tit
 <tr><td><code>Viewer.defineTheme(name, {base, tokens})</code>, <code>themes</code>, <code>accents</code></td><td>Themes; the accents offered in settings</td></tr>
 <tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>Icons, texts, default options</td></tr>
 <tr><td><code>load(source, {name, …})</code></td><td>Open a model (closes the one open). Resolves when loaded. Other options go to the engine (<code>types</code>, <code>exclude</code>, …).</td></tr>
-<tr><td><code>unload()</code></td><td>Close the model</td></tr>
+<tr><td><code>unload()</code></td><td>Close the model; what a load still running delivers is dropped</td></tr>
 <tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td>The <code>IfcTileScene</code>, its name, what is known about it (<code>schema</code>, <code>products</code>, …), the loading state</td></tr>
 <tr><td><code>types()</code></td><td>The element types: <code>[[type, count]]</code>, most first</td></tr>
 <tr><td><code>properties(product)</code></td><td><code>{entity, properties}</code> of an element (async): <code>entity.args</code> are its STEP attributes, <code>properties</code> its property sets by name</td></tr>
 <tr><td><code>hitTest(x, y)</code></td><td><code>{product, point}</code> under a point of the view, or <code>null</code></td></tr>
 <tr><td><code>select(products, {add, point})</code>, <code>selection</code></td><td>Select handles or STEP ids (<code>null</code> clears; ids of parts not loaded yet are left out); <code>point</code>: where it was picked, the orbit centre. The selection is a list of handles <code>{id, type, tile, row}</code>.</td></tr>
+<tr><td><code>shortcutLabel(command)</code></td><td>A command's shortcut as shown to users (<code>"Shift+F"</code>), from <code>options.shortcuts</code>; shortcuts may be written in any case and modifier order (<code>"Shift+Ctrl+E"</code>)</td></tr>
 <tr><td><code>selectionCenter()</code></td><td>The point orbiting turns around while something is selected</td></tr>
 <tr><td><code>selectionBox()</code></td><td>The box of the selection (a <code>Box3</code> from each element's own box), or <code>null</code></td></tr>
 <tr><td><code>selectRect(x0, y0, x1, y1, {mode, add, remove})</code></td><td>Select what is in a rectangle of the view (CSS pixels from the canvas' top left). <code>mode</code>: <code>"window"</code>, <code>"crossing"</code> or <code>"auto"</code> (by the drag direction). Returns the handles found.</td></tr>

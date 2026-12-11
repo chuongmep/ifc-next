@@ -68,6 +68,9 @@ export class Navigation {
     if (this._pointers.size === 1) {
       this._drag = { x0: x, y0: y, moved: false, button: e.button, mode: null, pivot: null };
     } else {
+      // a second finger: a pinch; a rectangle being drawn is dropped
+      if (this._marquee) this._marquee.hidden = true;
+      delete this.viewer.root.dataset.dragging;
       this._drag = { touch2: true, moved: true };
       this._pinch = null;
     }
@@ -116,7 +119,8 @@ export class Navigation {
       this.viewer.canvas.releasePointerCapture(e.pointerId);
     } catch { /* not captured */ }
     const d = this._drag;
-    if (!this._pointers.size) {
+    if (!this._pointers.size || d?.touch2) {
+      // the last finger up, or one finger of a pinch: the one left does nothing until lifted
       this._drag = null;
       delete this.viewer.root.dataset.dragging;
     }

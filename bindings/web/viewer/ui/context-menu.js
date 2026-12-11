@@ -45,13 +45,16 @@ export class ContextMenu {
     m.hidden = false;
     const root = this.viewer.root.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
     const top = context.above ? y - h - 8 : y;
-    m.style.left = `${Math.max(6, Math.min(x, root.width - w - 6))}px`;
+    const left = context.before ? x - w : x; // before: the menu ends at x
+    m.style.left = `${Math.max(6, Math.min(left, root.width - w - 6))}px`;
     m.style.top = `${Math.max(6, Math.min(top, root.height - h - 6))}px`;
     m.querySelector(".ifc-menu-item:not([disabled])")?.focus({ preventScroll: true });
     setTimeout(() => document.addEventListener("pointerdown", this._close, true));
     this.viewer.emit("context-menu", { context, items });
   }
   hide() {
+    // focus in the menu would fall to the page, and the viewer's shortcuts with it
+    if (!this.element.hidden && this.element.contains(document.activeElement)) this.viewer.root.focus({ preventScroll: true });
     this.element.hidden = true;
     document.removeEventListener("pointerdown", this._close, true);
   }

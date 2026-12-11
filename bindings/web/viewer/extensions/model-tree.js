@@ -31,9 +31,11 @@ export class ModelTreeExtension extends PanelExtension {
     this.more = new Map(); // node id -> children shown
     this.tree = null; // [{id, type, name, guid, children}]
     this._clear();
-    this.listen("model-loading", () => this._clear());
-    this.listen("model-unloaded", () => this._clear());
-    this.listen("model-loaded", () => this.panel.visible && this._read());
+    // the structure is read once the model is open (not while it loads: the engine has the last one)
+    this.listen("model-loading", () => ((this._loaded = false), this._clear()));
+    this.listen("model-unloaded", () => ((this._loaded = false), this._clear()));
+    this.listen("model-loaded", () => ((this._loaded = true), this.panel.visible && this._read()));
+    this._loaded = !!v.model && v.info?.loadedMs != null;
     this.listen("visibility", () => this.render());
     this.listen("locale", () => this.render());
     this.listen("selection", ({ selection }) => this._selected(selection));
@@ -52,14 +54,21 @@ export class ModelTreeExtension extends PanelExtension {
     this.more.clear();
     this.selected = new Set();
     this._reading = null;
+    this._readP = null;
     this.render();
   }
 
-  /** Read the structure from the engine (once per model). */
-  async _read() {
+  /** Read the structure from the engine (once per model); the same promise while a read is running. */
+  _read() {
+    if (this._readP) return this._readP;
+    const p = (this._readP = this._doRead().finally(() => this._readP === p && (this._readP = null)));
+    return p;
+  }
+
+  async _doRead() {
     const v = this.viewer;
-    if (!v.model || this.tree || this._reading) return;
-    const mine = (this._reading = v.engine.tree());
+    if (!v.model || !this._loaded || this.tree || this._reading) return;
+    const mine = (this._reading = Promise.resolve().then(() => v.engine.tree()));
     this.render();
     let tree;
     try {
@@ -192,7 +201,8 @@ export class ModelTreeExtension extends PanelExtension {
   _row(node, depth, { path = false } = {}) {
     const v = this.viewer, m = v.model;
     const kids = node.children.length, open = this.open.has(node.id);
-    const hidden = m.hiddenIds.has(node.id) || (m.isolatedIds && !m.isolatedIds.has(node.id)) || (!SPATIAL.test(node.type) && !v.isTypeVisible(node.type));
+    const byType = !SPATIAL.test(node.type) && !v.isTypeVisible(node.type);
+    const hidden = byType || m.hiddenIds.has(node.id) || (m.isolatedIds && !m.isolatedIds.has(node.id));
     const c = m.typeColor(node.type);
     const btn = (ic, tip, f) => el("button.ifc-btn.small.icon", { type: "button", "aria-label": tip, "data-tip": tip,
       on: { click: (e) => { e.stopPropagation(); f(); } } }, icon(ic));
@@ -217,7 +227,9 @@ export class ModelTreeExtension extends PanelExtension {
     el("span.ifc-row-actions", {},
       btn("target", this.t("tree.fit"), () => this.zoomTo(node)),
       btn("isolate", this.t("tree.isolate"), () => v.isolate(this.idsOf(node))),
-      btn(hidden ? "eyeOff" : "eye", this.t(hidden ? "tree.show" : "tree.hide"), () => (hidden ? v.show(this.idsOf(node)) : v.hide(this.idsOf(node))))),
+      // hidden with its type: shown again from the element types panel, not here
+      byType ? btn("eyeOff", this.t("tree.typeHidden", { type: prettyType(node.type) }), () => v.getExtension("ifc.modelBrowser")?.panel.show())
+        : btn(hidden ? "eyeOff" : "eye", this.t(hidden ? "tree.show" : "tree.hide"), () => (hidden ? v.show(this.idsOf(node)) : v.hide(this.idsOf(node))))),
     kids ? el("span.ifc-badge", { text: fmt(kids) }) : null);
   }
 

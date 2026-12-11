@@ -71,6 +71,7 @@ export class IfcEngine {
     // a URL relative to the page, not to this file (workers resolve against it)
     const src = source instanceof URL || typeof source === "string" ? new URL(source, globalThis.location?.href).href : source;
     this._stopProps(); // the last model's memory goes now
+    this._model = null; // nothing reads the last model while this one is looked up
     const look = await this.io.call("lookup", { source: src, stream });
     // what the properties worker opens: a File, the bytes, the cached copy or the URL
     this._model = { source: look.blob ?? src, key: look.key };

@@ -94,12 +94,42 @@ export let colorCtx = null;
 export function cssColor(value) {
   if (!value) return null;
   colorCtx ??= document.createElement("canvas").getContext("2d");
-  colorCtx.fillStyle = "#000";
-  colorCtx.fillStyle = value;
-  const s = colorCtx.fillStyle;
+  // a value the canvas does not take leaves fillStyle as it was: try two
+  // different starting colours, so "not a colour" is told apart from them
+  const read = (start) => {
+    colorCtx.fillStyle = start;
+    colorCtx.fillStyle = value;
+    return colorCtx.fillStyle;
+  };
+  const s = read("#010203");
+  if (s === "#010203" && read("#040506") === "#040506") return null;
   if (s.startsWith("#")) return [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
   const m = s.match(/[\d.]+/g);
   return m ? m.slice(0, 3).map(Number) : null;
+}
+
+/**
+ * One spelling for a shortcut: lower case, modifiers in the order ctrl, alt,
+ * shift, meta, then the key ("Shift+Ctrl+E" → "ctrl+shift+e").
+ */
+export function normalizeShortcut(s) {
+  const parts = String(s).toLowerCase().split("+");
+  const key = parts.pop() || "+";
+  const mods = ["ctrl", "alt", "shift", "meta"].filter((m) => parts.includes(m) || (m === "meta" && (parts.includes("cmd") || parts.includes("command"))));
+  return [...mods, key === "esc" ? "escape" : key].join("+");
+}
+
+/** A name to show for a model source: a File's name, the last part of a URL, else "model". */
+export function modelName(source) {
+  if (source?.name) return source.name;
+  const url = typeof source === "string" ? source : source instanceof URL ? source.href : null;
+  if (!url) return "model";
+  const last = url.split(/[?#]/)[0].split("/").pop() || "model";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last; // a stray % in the name
+  }
 }
 
 export function toHex(value) {

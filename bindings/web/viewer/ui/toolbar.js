@@ -14,7 +14,7 @@ export class Toolbar {
     const { position = "bottom", size = "md" } = options;
     this.viewer = viewer;
     this.groups = new Map();
-    this.element = el("div.ifc-toolbar.ifc-surface", { role: "toolbar", "aria-label": "Viewer tools" });
+    this.element = el("div.ifc-toolbar.ifc-surface", { role: "toolbar", "aria-label": viewer.t?.("a11y.toolbar") ?? "Viewer tools" });
     viewer.root.append(this.element);
     this.setPosition(position);
     this.setSize(size);
@@ -103,8 +103,9 @@ export class ToolbarGroup {
  *   strings or functions, called again when the language changes
  * - `shortcut` (e.g. "shift+b"; shown in the tooltip), `command`
  * - `toggle`, `active`, `disabled`, `badge` (a number or short text)
- * - `variant`: "default", "primary" (filled) or "danger"; `color`: the colour
- *   of this button's icon and pressed state (any CSS colour)
+ * - `variant`: "default", "primary" (filled) or "danger"; `color`: this
+ *   button's own accent: its pressed state, badge and primary fill (any CSS
+ *   colour; for the icon at rest set `--ifc-btn-color` in `style`)
  * - `className`, `style` (an object of CSS properties or `--ifc-btn-*`
  *   tokens), `onClick(event, button)`
  *
@@ -140,7 +141,11 @@ export class Button extends Emitter {
     if (tip) {
       e.dataset.tip = tip;
       e.setAttribute("aria-label", tip);
-    } else delete e.dataset.tip;
+    } else {
+      delete e.dataset.tip;
+      if (label) e.removeAttribute("aria-label");
+      else e.setAttribute("aria-label", this.id); // an icon alone still needs a name
+    }
     desc ? (e.dataset.tipDesc = desc) : delete e.dataset.tipDesc;
     if (key) {
       e.dataset.tipKey = key;

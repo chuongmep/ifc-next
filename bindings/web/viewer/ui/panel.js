@@ -38,6 +38,7 @@ export class Panel extends Emitter {
     viewer.layers.panels.append(this.element);
     viewer.panels.set(id, this);
     this._offLocale = viewer.on("locale", () => this.setTitle(this._title));
+    this._offResize = viewer.on("resize", () => this.visible && this._apply()); // stay on screen when the view shrinks
     this.setTitle(title);
     const saved = remember ? readJSON(`ifcnext-viewer:panel:${id}`) : null;
     this.rect = saved ?? { x, y, w: width, h: height };
@@ -69,7 +70,18 @@ export class Panel extends Emitter {
    * onClick}`. Returns the element.
    */
   addAction({ id, icon: ic, tooltip, onClick }) {
-    const b = el("button.ifc-btn.small.icon", { type: "button", "data-id": id, "data-tip": tooltip, "aria-label": tooltip, on: { click: (e) => onClick?.(e) } }, icon(ic));
+    const b = el("button.ifc-btn.small.icon", { type: "button", "data-id": id, on: { click: (e) => onClick?.(e) } }, icon(ic));
+    const label = () => {
+      const t = typeof tooltip === "function" ? tooltip() : tooltip;
+      if (t) b.dataset.tip = t;
+      if (t) b.setAttribute("aria-label", t);
+    };
+    label();
+    if (typeof tooltip === "function") {
+      const off = this.viewer.on("locale", label);
+      const dispose = this.dispose.bind(this);
+      this.dispose = () => (off(), dispose());
+    }
     this.actions.insertBefore(b, this.closeButton ?? null);
     return b;
   }
@@ -83,7 +95,10 @@ export class Panel extends Emitter {
   }
   hide() {
     if (!this.visible) return;
+    // focus inside would fall to the page, and the viewer's shortcuts with it
+    const hadFocus = this.element.contains(document.activeElement);
     this.element.hidden = true;
+    if (hadFocus) this.viewer.root.focus({ preventScroll: true });
     this.emit("hide");
     this.viewer.emit("panel", { id: this.id, visible: false });
   }
@@ -96,6 +111,7 @@ export class Panel extends Emitter {
   }
   dispose() {
     this._offLocale();
+    this._offResize();
     this.element.remove();
     this.viewer.panels.delete(this.id);
   }

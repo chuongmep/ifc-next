@@ -568,6 +568,8 @@ export class IfcTileScene {
     // once its arrays are on the GPU
     const p = chunk.products;
     t.products = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: p.type.slice(), ranges: p.ranges.slice(), instances: p.instances.slice() };
+    // ids and types stay when the tile is dropped: products can still be named, selected by id and boxed
+    t.index = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: t.products.type };
     // the box of each product, while the positions are still here (kept when the tile is dropped)
     t.boxes ??= this._productBoxes(chunk);
     t.drawables = [];
@@ -774,12 +776,19 @@ export class IfcTileScene {
     const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
     this._rectRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
     this._rectRT.setSize(sw, sh);
-    const list = [];
-    for (const t of this.tiles) if (t?.state === "ready") for (const d of t.drawables) list.push(d);
-    if (!list.length) return [];
     const v = camera.view?.enabled ? { ...camera.view } : null;
     const [fw, fh, ox, oy] = v ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY] : [canvas.width, canvas.height, 0, 0];
     camera.setViewOffset(fw, fh, ox + ax, oy + ay, w, h);
+    // only the tiles the rectangle sees are drawn
+    camera.updateMatrixWorld();
+    const f = this._v.f.setFromProjectionMatrix(this._v.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const list = [];
+    for (const t of this.tiles) if (t?.state === "ready" && (!t.box || f.intersectsBox(t.box))) for (const d of t.drawables) list.push(d);
+    if (!list.length) {
+      if (v) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height);
+      else camera.clearViewOffset();
+      return [];
+    }
     const others = this.group.children.filter((o) => o.visible);
     for (const o of others) o.visible = false;
     const materials = list.map((d, i) => {
@@ -1260,7 +1269,7 @@ export class IfcTileScene {
   }
 
   _handle(t, row) {
-    const p = t?.products;
+    const p = t?.products ?? t?.index;
     if (!p || row == null || row >= p.count) return null;
     return { id: p.ids[row], type: p.typeNames[p.type[row]], tile: t.i, row };
   }
@@ -1343,7 +1352,7 @@ export class IfcTileScene {
     const want = ids instanceof Set ? ids : new Set(ids ?? []), out = [];
     if (!want.size) return out;
     for (const t of this.tiles) {
-      const p = t?.products;
+      const p = t?.products ?? t?.index; // dropped tiles too
       if (!p) continue;
       for (let r = 0; r < p.count; r++) if (want.has(p.ids[r])) out.push(this._handle(t, r));
     }
@@ -1591,6 +1600,9 @@ export class IfcTileScene {
     for (const m of this.materials) m.dispose();
     this._acc?.dispose();
     this._pickRT?.dispose();
+    this._rectRT?.dispose();
+    this._pickBase?.dispose();
+    for (const m of this._pickMats ?? []) m?.dispose();
     this.tiles = [];
     this.group.removeFromParent();
   }

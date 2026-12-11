@@ -43,11 +43,15 @@ export class SectionBoxExtension extends PanelExtension {
     this.panel.on("show", () => this.set({ enabled: true }));
     this.addCommand("view.sectionBox", () => this.panel.toggle(), "b");
     this.addCommand("selection.sectionBox", () => this.fitSelection(), "shift+b");
-    this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", shortcut: "Shift+B", onClick: () => this.fitSelection() }]);
+    this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", shortcut: this.viewer.shortcutLabel("selection.sectionBox"), onClick: () => this.fitSelection() }]);
   }
 
-  /** Change `{enabled, min, max, outline}`; min and max are shares (0..1) of the model's extent. */
-  set(patch) {
+  /**
+   * Change `{enabled, min, max, outline}`; min and max are shares (0..1) of
+   * the model's extent. `render: false` only updates the sliders' values
+   * (while one moves: drawing the panel again would drop the drag).
+   */
+  set(patch, { render = true } = {}) {
     Object.assign(this.state, patch);
     const s = this.state;
     for (let i = 0; i < 3; i++) {
@@ -55,7 +59,8 @@ export class SectionBoxExtension extends PanelExtension {
       s.max[i] = Math.max(s.min[i], Math.min(1, s.max[i]));
     }
     this.apply();
-    this.render();
+    if (render) this.render();
+    else for (const r of this.panel.content.querySelectorAll("input[data-side]")) r.value = s[r.dataset.side][+r.dataset.axis];
     this.viewer.emit("section-box", { ...s, box: this.box() });
   }
 
@@ -114,19 +119,20 @@ export class SectionBoxExtension extends PanelExtension {
 
   render() {
     const s = this.state, t = (k) => this.t(k);
-    const on = el("input.ifc-switch", { type: "checkbox", checked: s.enabled, on: { change: (e) => this.set({ enabled: e.target.checked }) } });
-    const outline = el("input.ifc-switch", { type: "checkbox", checked: s.outline, on: { change: (e) => this.set({ outline: e.target.checked }) } });
+    const on = el("input.ifc-switch", { type: "checkbox", "data-key": "enabled", "aria-label": t("box.enable"), checked: s.enabled, on: { change: (e) => this.set({ enabled: e.target.checked }) } });
+    const outline = el("input.ifc-switch", { type: "checkbox", "data-key": "outline", "aria-label": t("box.outline"), checked: s.outline, on: { change: (e) => this.set({ outline: e.target.checked }) } });
     const slider = (key, i) => el("input.ifc-range", { type: "range", min: 0, max: 1, step: 0.001, value: s[key][i], "aria-label": `${AXES[i]} ${t(`box.${key}`)}`,
-      on: { input: (e) => { const arr = [...s[key]]; arr[i] = +e.target.value; this.set({ [key]: arr }); } } });
-    this.panel.content.replaceChildren(
+      "data-key": `${key}-${i}`, "data-side": key, "data-axis": i,
+      on: { input: (e) => { const arr = [...s[key]]; arr[i] = +e.target.value; this.set({ [key]: arr }, { render: false }); } } });
+    this.replaceKeepingFocus(this.panel.content,
       el("div.ifc-field", {}, el("label", { text: t("box.enable") }), on),
       ...AXES.map((a, i) => el("div.ifc-box-axis", {},
         el("span.ifc-box-axis-name", { text: t(`box.${a}`) }),
         el("div.ifc-box-sliders", {}, el("small", { text: t("box.min") }), slider("min", i), el("small", { text: t("box.max") }), slider("max", i)))),
       el("div.ifc-field", {}, el("label", { text: t("box.outline") }), outline),
       el("div.ifc-actions-row", {},
-        el("button.ifc-btn.small.outline", { type: "button", disabled: !this.viewer.selection.length, on: { click: () => this.fitSelection() } }, icon("select"), t("box.selection")),
-        el("button.ifc-btn.small.ghost", { type: "button", on: { click: () => this.reset() } }, icon("reset"), t("box.reset"))),
+        el("button.ifc-btn.small.outline", { type: "button", "data-key": "fit", disabled: !this.viewer.selection.length, on: { click: () => this.fitSelection() } }, icon("select"), t("box.selection")),
+        el("button.ifc-btn.small.ghost", { type: "button", "data-key": "reset", on: { click: () => this.reset() } }, icon("reset"), t("box.reset"))),
     );
   }
 }

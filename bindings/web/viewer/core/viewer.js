@@ -6,9 +6,9 @@ import { IfcEngine } from "../../ifcnext-worker.js";
 import { STRINGS } from "../i18n/index.js";
 import { ContextMenu } from "../ui/context-menu.js";
 import { Toolbar } from "../ui/toolbar.js";
-import { Tooltip } from "../ui/tooltip.js";
+import { Tooltip, shortcutKeys } from "../ui/tooltip.js";
 import { DEFAULTS } from "./defaults.js";
-import { cssColor, el, fmt, icon, kebab, loadCss, pct, prettyType } from "./dom.js";
+import { cssColor, el, fmt, icon, kebab, loadCss, modelName, normalizeShortcut, pct, prettyType } from "./dom.js";
 import { Emitter } from "./emitter.js";
 import { ICONS } from "./icons.js";
 import { Navigation } from "./navigation.js";
@@ -90,7 +90,7 @@ export class Viewer extends Emitter {
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, o.maxPixelRatio));
     this.canvas = this.renderer.domElement;
     this.canvas.classList.add("ifc-canvas");
-    this.canvas.setAttribute("aria-label", "3D view");
+    this.canvas.setAttribute("aria-label", "3D view"); // set again in the viewer's language by setLocale
     this.layers = {
       panels: el("div.ifc-panels"),
       progress: el("div.ifc-progress", {}, el("i")),
@@ -148,6 +148,8 @@ export class Viewer extends Emitter {
   /** Change the language; every part redraws its texts. */
   setLocale(locale) {
     this.locale = locale;
+    this.canvas.setAttribute("aria-label", this.t("a11y.view"));
+    this.toolbar?.element.setAttribute("aria-label", this.t("a11y.toolbar"));
     this.emit("locale", { locale });
   }
 
@@ -179,6 +181,9 @@ export class Viewer extends Emitter {
       if (v == null) {
         delete this._tokens[k];
         this.root.style.removeProperty(`--ifc-${kebab(k)}`);
+        // back to the theme's value, if the theme sets this token
+        const own = THEMES[this.theme]?.tokens?.[k];
+        if (own != null) this.root.style.setProperty(`--ifc-${kebab(k)}`, own);
       } else {
         this._tokens[k] = v;
         this.root.style.setProperty(`--ifc-${kebab(k)}`, v);
@@ -253,10 +258,10 @@ export class Viewer extends Emitter {
    * Other options go to the engine (`types`, `exclude`, ...).
    */
   async load(source, { name, ...stream } = {}) {
+    name ??= modelName(source);
+    this.unload(); // also stops what an earlier load still delivers
     const mine = ++this._opening;
-    name ??= source?.name ?? decodeURIComponent(String(source).split(/[?#]/)[0].split("/").pop() || "model");
-    this.unload();
-    const t0 = performance.now();
+    const t0 = (this._loadT0 = performance.now());
     const model = (this.model = new IfcTileScene(this.THREE, {
       memory: this.options.memory,
       // tiles read back from the cache; without one, nothing can be read back
@@ -311,8 +316,9 @@ export class Viewer extends Emitter {
     }
   }
 
-  /** Close the open model (its GPU memory goes at once). */
+  /** Close the open model (its GPU memory goes at once); a load still running is dropped. */
   unload() {
+    this._opening++; // tiles and events of a load in progress are ignored from now on
     if (!this.model) return;
     this.select(null);
     this.model.dispose();
@@ -359,7 +365,10 @@ export class Viewer extends Emitter {
     }
     this.selection = next;
     // where the user clicked the selection: what orbiting turns around
-    this._selectionPoint = next.length ? (point?.clone?.() ?? null) : null;
+    // (only while the element it was clicked on stays selected)
+    const kept = new Set(next.map(key)), clicked = point && list.find((h) => kept.has(key(h)));
+    if (clicked) [this._selectionPoint, this._selectionPointKey] = [point.clone?.() ?? null, key(clicked)];
+    else if (!kept.has(this._selectionPointKey)) [this._selectionPoint, this._selectionPointKey] = [null, null];
     this.emit("selection", { selection: next, product: next[next.length - 1] ?? null });
   }
 
@@ -430,7 +439,15 @@ export class Viewer extends Emitter {
   _visibility(products, visible) {
     const list = [].concat(products ?? []);
     const ids = list.filter((p) => typeof p === "number");
-    if (ids.length) this.model?.setVisibleIds(ids, visible);
+    if (ids.length && this.model) {
+      this.model.setVisibleIds(ids, visible);
+      if (visible) {
+        // also what was hidden by handle (a pick, H) and what an isolation leaves out
+        const loaded = this.model.handlesOf(ids).filter((h) => this.model.tiles[h.tile]?.products);
+        if (loaded.length) this.model.setVisible(loaded, true);
+        if (this.model.isolatedIds) this.model.isolateIds([...this.model.isolatedIds, ...ids]);
+      }
+    }
     const handles = list.filter((p) => p && typeof p === "object");
     if (handles.length) {
       // a handle hidden by id stays hidden: show its id too
@@ -539,11 +556,17 @@ export class Viewer extends Emitter {
 
   _key(e) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-    const k = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta", e.key.toLowerCase()].filter(Boolean).join("+");
-    const id = this.options.shortcuts[k];
+    const k = normalizeShortcut([e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "meta", e.key].filter(Boolean).join("+"));
+    const id = Object.entries(this.options.shortcuts).find(([s]) => normalizeShortcut(s) === k)?.[1];
     if (!id || !this.commands.has(id)) return;
     e.preventDefault();
     this.run(id);
+  }
+
+  /** The shortcut of a command as shown to users ("Shift+F"), or undefined. */
+  shortcutLabel(command) {
+    const s = Object.entries(this.options.shortcuts).find(([, id]) => id === command)?.[0];
+    return s ? shortcutKeys(s).join("+") : undefined;
   }
 
   _defaultToolbar() {
@@ -560,10 +583,13 @@ export class Viewer extends Emitter {
     const views = nav.addButton({
       id: "views", icon: "views", tooltip: () => this.t("toolbar.views"),
       onClick: () => {
-        const r = views.element.getBoundingClientRect(), root = this.root.getBoundingClientRect();
-        this.contextMenu.show(r.left - root.left, r.top - root.top, {
+        const r = views.element.getBoundingClientRect(), root = this.root.getBoundingClientRect(), side = this.toolbar.position;
+        // next to the button, on the side away from the toolbar's edge
+        const [x, y] = side === "top" ? [r.left, r.bottom + 8] : side === "left" ? [r.right + 8, r.top] : side === "right" ? [r.left - 8, r.top] : [r.left, r.top];
+        this.contextMenu.show(x - root.left, y - root.top, {
           items: Object.keys(VIEWS).map((v) => ({ label: this.t(`view.${v}`), icon: v === "iso" ? "box" : null, onClick: () => this.setView(v) })),
-          above: this.toolbar.position === "bottom",
+          above: side === "bottom",
+          before: side === "right",
         });
       },
     });
@@ -573,14 +599,14 @@ export class Viewer extends Emitter {
     this.contextMenu.addProvider(({ product }) => {
       const sel = this.selection.length > 0;
       return [
-        { id: "isolate", label: this.t("menu.isolate"), icon: "isolate", shortcut: "Shift+I", disabled: !sel, onClick: () => this.run("selection.isolate") },
-        { id: "hide", label: this.t("menu.hide"), icon: "eyeOff", shortcut: "H", disabled: !sel, onClick: () => this.run("selection.hide") },
+        { id: "isolate", label: this.t("menu.isolate"), icon: "isolate", shortcut: this.shortcutLabel("selection.isolate"), disabled: !sel, onClick: () => this.run("selection.isolate") },
+        { id: "hide", label: this.t("menu.hide"), icon: "eyeOff", shortcut: this.shortcutLabel("selection.hide"), disabled: !sel, onClick: () => this.run("selection.hide") },
         product && { id: "hideType", label: this.t("menu.hideType", { type: prettyType(product.type) }), icon: "layers", onClick: () => this.setTypeVisible(product.type, false) },
-        { id: "showAll", label: this.t("menu.showAll"), icon: "showAll", shortcut: "Shift+H", onClick: () => this.run("visibility.showAll") },
+        { id: "showAll", label: this.t("menu.showAll"), icon: "showAll", shortcut: this.shortcutLabel("visibility.showAll"), onClick: () => this.run("visibility.showAll") },
         { separator: true },
-        sel && { id: "fitSelection", label: this.t("menu.fitSelection"), icon: "target", shortcut: "Shift+F", onClick: () => this.run("view.fitSelection") },
-        { id: "fit", label: this.t("menu.fit"), icon: "fit", shortcut: "F", onClick: () => this.run("view.fit") },
-        sel && { id: "clear", label: this.t("menu.clear"), icon: "close", shortcut: "Esc", onClick: () => this.run("selection.clear") },
+        sel && { id: "fitSelection", label: this.t("menu.fitSelection"), icon: "target", shortcut: this.shortcutLabel("view.fitSelection"), onClick: () => this.run("view.fitSelection") },
+        { id: "fit", label: this.t("menu.fit"), icon: "fit", shortcut: this.shortcutLabel("view.fit"), onClick: () => this.run("view.fit") },
+        sel && { id: "clear", label: this.t("menu.clear"), icon: "close", shortcut: this.shortcutLabel("selection.clear"), onClick: () => this.run("selection.clear") },
       ];
     });
   }
@@ -638,7 +664,7 @@ export class Viewer extends Emitter {
     const p = this.model.progress();
     if (!this._shown && p.readyInView > 0) {
       this._shown = true;
-      this.emit("first-view", { ms: performance.now() });
+      this.emit("first-view", { ms: performance.now() - (this._loadT0 ?? 0) });
     }
     if (L.phase === "stream" || (this._shown && !this._converting && L.phase !== "download")) {
       const missing = p.inView - p.readyInView;
@@ -737,7 +763,7 @@ export class Viewer extends Emitter {
     await ext.unload();
     ext._cleanup();
     this.extensionsLoaded.delete(id);
-    this.emit("extension-unloaded", { id });
+    this.emit("extension-unloaded", { id, extension: ext });
     return true;
   }
 
@@ -747,14 +773,16 @@ export class Viewer extends Emitter {
 
   /** Remove the viewer and free everything (the engine too, if the viewer started it). */
   dispose() {
-    for (const id of [...this.extensionsLoaded.keys()]) this.unloadExtension(id);
+    for (const id of [...this.extensionsLoaded.keys()]) this.unloadExtension(id).catch((e) => console.error(e));
     this.renderer.setAnimationLoop(null);
+    this.contextMenu.hide();
     this.unload();
     this.navigation.dispose();
     this.tooltip.dispose();
     this._resize.disconnect();
     this._media?.removeEventListener?.("change", this._onMedia);
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // browsers allow only a few live WebGL contexts
     this.root.remove();
     if (this.options._ownEngine) this.engine.terminate();
     this.emit("dispose", {});

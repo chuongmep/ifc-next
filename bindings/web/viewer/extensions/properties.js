@@ -41,7 +41,7 @@ export class PropertiesExtension extends PanelExtension {
       if (this.product === p) body.replaceChildren(el("div.ifc-empty", { text: e.message }));
       return;
     }
-    if (this.product !== p) return;
+    if (this.product !== p || this.selection?.length > 1) return; // the selection changed while reading
     const { entity, properties } = r;
     const [guid, , name] = entity?.args ?? [];
     const sets = Object.entries(properties ?? {});

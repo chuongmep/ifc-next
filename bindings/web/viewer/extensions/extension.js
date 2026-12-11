@@ -72,6 +72,16 @@ export class Extension {
   t(key, vars) {
     return this.viewer.t(key, vars);
   }
+  /**
+   * Replace an element's children, keeping the keyboard focus on the control
+   * with the same `data-key` (a panel drawn again after a click stays usable
+   * from the keyboard).
+   */
+  replaceKeepingFocus(parent, ...kids) {
+    const key = parent.contains(document.activeElement) ? document.activeElement.dataset?.key : null;
+    parent.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+    if (key) parent.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
   _cleanup() {
     for (const f of this._owned.splice(0).reverse()) {
       try {

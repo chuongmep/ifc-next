@@ -20,11 +20,11 @@ export class SectionExtension extends PanelExtension {
       v.invalidate();
     });
   }
-  /** Change `{enabled, axis: "x"|"y"|"z", t: 0..1, flip}`. */
-  set(patch) {
+  /** Change `{enabled, axis: "x"|"y"|"z", t: 0..1, flip}`. `render: false` leaves the panel as it is (while a slider moves). */
+  set(patch, { render = true } = {}) {
     Object.assign(this.state, patch);
     this.apply();
-    this.render();
+    if (render) this.render();
     this.viewer.emit("section", { ...this.state });
   }
   apply() {
@@ -43,11 +43,11 @@ export class SectionExtension extends PanelExtension {
   }
   render() {
     const s = this.state, c = this.panel.content;
-    const seg = el("div.ifc-segmented", {}, ...["x", "y", "z"].map((a) => el("button", { type: "button", "aria-pressed": String(s.axis === a), text: a.toUpperCase(), on: { click: () => this.set({ axis: a }) } })));
-    const on = el("input.ifc-switch", { type: "checkbox", checked: s.enabled, on: { change: (e) => this.set({ enabled: e.target.checked }) } });
-    const range = el("input.ifc-range", { type: "range", min: 0, max: 1, step: 0.001, value: s.t, on: { input: (e) => this.set({ t: +e.target.value }) } });
-    const flip = el("input.ifc-switch", { type: "checkbox", checked: s.flip, on: { change: (e) => this.set({ flip: e.target.checked }) } });
-    c.replaceChildren(
+    const seg = el("div.ifc-segmented", {}, ...["x", "y", "z"].map((a) => el("button", { type: "button", "data-key": `axis-${a}`, "aria-pressed": String(s.axis === a), text: a.toUpperCase(), on: { click: () => this.set({ axis: a }) } })));
+    const on = el("input.ifc-switch", { type: "checkbox", "data-key": "enabled", "aria-label": this.t("section.enable"), checked: s.enabled, on: { change: (e) => this.set({ enabled: e.target.checked }) } });
+    const range = el("input.ifc-range", { type: "range", "data-key": "t", "aria-label": this.t("section.position"), min: 0, max: 1, step: 0.001, value: s.t, on: { input: (e) => this.set({ t: +e.target.value }, { render: false }) } });
+    const flip = el("input.ifc-switch", { type: "checkbox", "data-key": "flip", "aria-label": this.t("section.flip"), checked: s.flip, on: { change: (e) => this.set({ flip: e.target.checked }) } });
+    this.replaceKeepingFocus(c,
       el("div.ifc-field", {}, el("label", { text: this.t("section.enable") }), on),
       el("div.ifc-field", {}, el("label", { text: this.t("section.axis") }), seg),
       el("div.ifc-field", {}, el("label", { text: this.t("section.position") }), range),
