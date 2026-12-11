@@ -96,7 +96,7 @@ or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tok
 <tr><td><code>theme</code></td><td><code>"light"</code></td><td><code>"light"</code>, <code>"dark"</code>, <code>"auto"</code> (follows the system), a name from <code>Viewer.defineTheme</code>, or <code>{base, tokens}</code></td></tr>
 <tr><td><code>locale</code></td><td><code>"en"</code></td><td>Language of every text: <code>"en"</code>, <code>"vi"</code> or one you add (<a href="#languages">below</a>)</td></tr>
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>Text overrides for this viewer, by key, in any language</td></tr>
-<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> hides it); or <code>{position, size}</code> with <code>size</code> <code>"sm"</code>, <code>"md"</code> or <code>"lg"</code> (36, 44 or 52px buttons)</td></tr>
+<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> hides it); or <code>{position, size}</code> with <code>size</code> <code>"sm"</code>, <code>"md"</code> or <code>"lg"</code> (36, 44 or 52px buttons); <code>collapsible</code> (default <code>true</code>: an arrow at its end folds it down to that arrow), <code>collapsed</code> (start folded; otherwise as the user left it), <code>remember</code> (default <code>true</code>)</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>The view of the home buttons: <code>iso</code>, <code>top</code>, <code>front</code>, … or a direction <code>[x, y, z]</code></td></tr>
 <tr><td><code>extensions</code></td><td>seven built-ins</td><td>Extensions loaded at start, in order: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.section", "ifc.sectionBox", "ifc.settings"]</code>. Add <code>"ifc.stats"</code> for the statistics box; <code>[]</code> for a bare view.</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Options per extension id, e.g. <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
@@ -265,7 +265,8 @@ as usual.</p>
 <tr><td><code>tool</code></td><td><code>{tool}</code></td><td>Orbit, pan or select was chosen</td></tr>
 <tr><td><code>select-rect</code></td><td><code>{rect, crossing, found}</code></td><td>A rectangle selection ended (before it, <code>selection</code>)</td></tr>
 <tr><td><code>theme</code>, <code>locale</code></td><td><code>{theme, base}</code>, <code>{locale}</code></td><td>Theme, tokens or language changed</td></tr>
-<tr><td><code>panel</code></td><td><code>{id, visible}</code></td><td>A panel opened or closed</td></tr>
+<tr><td><code>panel</code></td><td><code>{id, visible, collapsed}</code></td><td>A panel opened, closed, folded or unfolded</td></tr>
+<tr><td><code>toolbar</code></td><td><code>{collapsed}</code></td><td>The toolbar was folded or unfolded</td></tr>
 <tr><td><code>context-menu</code></td><td><code>{context, items}</code></td><td>The menu opened</td></tr>
 <tr><td><code>section</code>, <code>section-box</code>, <code>settings</code></td><td>the new state (<code>section-box</code> also gives <code>box</code>, a world <code>Box3</code>)</td><td>From the section, section box and settings extensions</td></tr>
 <tr><td><code>extension-loaded</code>, <code>extension-unloaded</code></td><td><code>{id, extension}</code></td><td>An extension came or went</td></tr>
@@ -328,7 +329,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <div class="table-wrap"><table>
 <tr><th>Id</th><th>What</th><th>Options</th><th>Methods</th></tr>
 <tr><td><code>ifc.navCube</code></td><td>A cube that turns with the camera; click a face for that view; home button</td><td><code>position</code> (<code>top-right</code>, <code>top-left</code>, <code>bottom-right</code>, <code>bottom-left</code>), <code>home</code> (<code>false</code> hides the button)</td><td><code>setVisible(on)</code></td></tr>
-<tr><td><code>ifc.modelTree</code></td><td>The spatial structure: project, site, building, storeys, spaces and the elements in them. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; filter by name, type or <code>#id</code>; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.</td><td><code>expand</code> (levels open at first, default 3), <code>page</code> (children shown at once, default 200), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>tree</code></td></tr>
+<tr><td><code>ifc.modelTree</code></td><td>The spatial structure: project, site, building, storeys, spaces and the elements in them. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; expand all and collapse all in the head; filter by name, type or <code>#id</code>; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.</td><td><code>expand</code> (levels open at first, default 3), <code>page</code> (children shown at once, default 200), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>tree</code></td></tr>
 <tr><td><code>ifc.modelBrowser</code></td><td>The element types with colour and count; filter; show, hide and isolate a type</td><td><code>open</code>, <code>panel</code> (panel options)</td><td><code>isolateType(type)</code>, <code>panel</code></td></tr>
 <tr><td><code>ifc.properties</code></td><td>Attributes and property sets of the selected element; filter; click a value to copy it. With several selected: how many of each type and the list, click one to see it.</td><td><code>autoOpen</code> (default <code>true</code>: opens on a selection, but not after the user closed it, until they open it again), <code>open</code>, <code>panel</code></td><td><code>panel</code></td></tr>
 <tr><td><code>ifc.section</code></td><td>A section plane along X, Y or Z with a slider and flip</td><td><code>open</code>, <code>panel</code></td><td><code>set({enabled, axis, t, flip})</code>, <code>state</code></td></tr>
@@ -365,7 +366,8 @@ b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view");
 viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
 viewer.toolbar.removeGroup("export");
 viewer.toolbar.setPosition("right");
-viewer.toolbar.setSize("lg");                                   // sm, md, lg</code></pre>
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}</code></pre>
 <p>With <code>command</code> instead of <code>onClick</code>, the button runs a <a href="#commands">command</a> and its
 tooltip shows that command's shortcut: <code>{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }</code>.</p>
 <p>Icons: add or replace them before creating a viewer, <code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code> (the
@@ -394,13 +396,15 @@ const p = new Panel(viewer, {
   dock: "left",             // where it opens first: left or right
   width: 300, height: 240,  // or x, y to place it
   resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
   flush: false,             // true: no padding in the body
 });
 p.content.append(el("textarea.ifc-input", { rows: 6 }));
 p.setSubtitle("3 notes");                                  // a small second line under the title
 p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () =&gt; {} });   // a button in the head
 p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
-p.on("show", …); p.on("hide", …);
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) =&gt; …);
 p.dispose();</code></pre>
 <p>Inside a panel, the stylesheet has ready-made parts: <code>.ifc-field</code> (a label and a control on one line),
 <code>.ifc-section-title</code>, <code>.ifc-input</code>, <code>.ifc-search</code>, <code>.ifc-segmented</code>,

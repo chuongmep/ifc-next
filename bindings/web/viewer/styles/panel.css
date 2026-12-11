@@ -52,6 +52,15 @@
 .ifc-panel-actions { display: flex; align-items: center; gap: 2px; cursor: default; }
 .ifc-panel-close:hover { color: var(--ifc-text); }
 
+/* folded: the head alone */
+.ifc-panel-collapse .ifc-icon { transform: rotate(-90deg); transition: transform var(--ifc-slow) var(--ifc-ease); }
+.ifc-panel[data-collapsed="true"] .ifc-panel-collapse .ifc-icon { transform: rotate(90deg); }
+.ifc-panel[data-collapsed="true"] { min-height: 0; }
+.ifc-panel[data-collapsed="true"] .ifc-panel-head { border-bottom-color: transparent; }
+.ifc-panel[data-collapsed="true"] > .ifc-panel-body,
+.ifc-panel[data-collapsed="true"] > .ifc-panel-foot,
+.ifc-panel[data-collapsed="true"] > .ifc-panel-resize { display: none; }
+
 .ifc-panel-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 16px; user-select: text; -webkit-user-select: text; scrollbar-gutter: stable; }
 .ifc-panel-body.flush { padding: 0; }
 .ifc-panel-foot {

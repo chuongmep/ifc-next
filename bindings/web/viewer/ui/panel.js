@@ -5,11 +5,12 @@ import { Emitter } from "../core/emitter.js";
 
 /**
  * A floating window over the view: drag it by its title, resize it from its
- * corner. `content` is the element to fill. `dock`: where it opens first
- * (right, left); `remember`: keep its place and size between visits.
+ * corner, fold it down to its title (the arrow in its head, or a double click
+ * on the title). `content` is the element to fill. `dock`: where it opens
+ * first (right, left); `remember`: keep its place, size and fold between visits.
  */
 export class Panel extends Emitter {
-  constructor(viewer, { id, title, icon: ic, width, height, dock = "right", x, y, resizable = true, closable = true, remember = true, className = "", flush = false } = {}) {
+  constructor(viewer, { id, title, icon: ic, width, height, dock = "right", x, y, resizable = true, closable = true, collapsible = true, remember = true, className = "", flush = false } = {}) {
     super();
     this.viewer = viewer;
     this.id = id;
@@ -22,6 +23,11 @@ export class Panel extends Emitter {
     this.subtitleElement = el("div.ifc-panel-subtitle", { hidden: true });
     this.actions = el("div.ifc-panel-actions");
     head.append(el("div.ifc-panel-heading", {}, this.titleElement, this.subtitleElement), this.actions);
+    if (collapsible) {
+      this.collapseButton = el("button.ifc-btn.small.icon.ifc-panel-collapse", { type: "button", on: { click: () => this.collapse() } }, icon("chevron"));
+      this.actions.append(this.collapseButton);
+      head.addEventListener("dblclick", (e) => !e.target.closest("button,input,select") && this.collapse());
+    }
     if (closable) {
       this.closeButton = el("button.ifc-btn.small.icon.ifc-panel-close", { type: "button", on: { click: () => this.hide() } }, icon("close"));
       this.actions.append(this.closeButton);
@@ -43,6 +49,9 @@ export class Panel extends Emitter {
     const saved = remember ? readJSON(`ifcnext-viewer:panel:${id}`) : null;
     this.rect = saved ?? { x, y, w: width, h: height };
     this._placed = !!saved || x != null;
+    this.collapsed = false;
+    if (collapsible && saved?.collapsed) this.collapse(true, { save: false });
+    else this._collapseLabel();
   }
 
   get visible() {
@@ -54,12 +63,34 @@ export class Panel extends Emitter {
     const t = typeof title === "function" ? title() : title;
     this.titleElement.textContent = t ?? "";
     this.element.setAttribute("aria-label", t ?? "");
+    this._collapseLabel?.();
     if (this.closeButton) {
       const close = this.viewer.t("panel.close");
       this.closeButton.dataset.tip = close;
       this.closeButton.setAttribute("aria-label", close);
     }
   }
+  /** Fold the panel down to its head (true), open it (false), or switch (no argument). */
+  collapse(on = !this.collapsed, { save = true } = {}) {
+    if (!this.collapseButton) return;
+    this.collapsed = !!on;
+    this.element.dataset.collapsed = String(this.collapsed);
+    this.content.inert = this.collapsed;
+    this.rect.collapsed = this.collapsed;
+    this._collapseLabel();
+    if (this.visible) this._apply();
+    if (save && this.remember) writeJSON(`ifcnext-viewer:panel:${this.id}`, this.rect);
+    this.emit("collapse", { collapsed: this.collapsed });
+    this.viewer.emit("panel", { id: this.id, visible: this.visible, collapsed: this.collapsed });
+  }
+  _collapseLabel() {
+    if (!this.collapseButton) return;
+    const t = this.viewer.t(this.collapsed ? "panel.expand" : "panel.collapse");
+    this.collapseButton.dataset.tip = t;
+    this.collapseButton.setAttribute("aria-label", t);
+    this.collapseButton.setAttribute("aria-expanded", String(!this.collapsed));
+  }
+
   /** A short second line under the title (a count, a name); null removes it. */
   setSubtitle(text) {
     this.subtitleElement.textContent = text ?? "";
@@ -82,7 +113,7 @@ export class Panel extends Emitter {
       const dispose = this.dispose.bind(this);
       this.dispose = () => (off(), dispose());
     }
-    this.actions.insertBefore(b, this.closeButton ?? null);
+    this.actions.insertBefore(b, this.collapseButton ?? this.closeButton ?? null);
     return b;
   }
   show() {
@@ -91,7 +122,7 @@ export class Panel extends Emitter {
     this._place();
     this.bringToFront();
     this.emit("show");
-    this.viewer.emit("panel", { id: this.id, visible: true });
+    this.viewer.emit("panel", { id: this.id, visible: true, collapsed: this.collapsed });
   }
   hide() {
     if (!this.visible) return;
@@ -100,7 +131,7 @@ export class Panel extends Emitter {
     this.element.hidden = true;
     if (hadFocus) this.viewer.root.focus({ preventScroll: true });
     this.emit("hide");
-    this.viewer.emit("panel", { id: this.id, visible: false });
+    this.viewer.emit("panel", { id: this.id, visible: false, collapsed: this.collapsed });
   }
   toggle(on = !this.visible) {
     on ? this.show() : this.hide();
@@ -125,7 +156,8 @@ export class Panel extends Emitter {
       // the first free spot on its side: down a column, then the next column inward
       const others = [...this.viewer.panels.values()].filter((p) => p !== this && p.visible).map((p) => p.rect);
       const top = this.dock === "right" && this.viewer.getExtension("ifc.navCube")?.visible ? 150 : g;
-      const overlaps = (x, y) => others.some((o) => x < o.x + o.w && x + r.w > o.x && y < o.y + o.h && y + r.h > o.y);
+      const h = (o) => (o.collapsed ? 56 : o.h); // a folded panel is its head
+      const overlaps = (x, y) => others.some((o) => x < o.x + o.w && x + r.w > o.x && y < o.y + h(o) && y + h(r) > o.y);
       let spot = null;
       for (let col = 0; !spot && col < 4; col++) {
         const x = this.dock === "left" ? g + col * (r.w + g) : root.width - (col + 1) * (r.w + g);
@@ -148,7 +180,7 @@ export class Panel extends Emitter {
     r.h = Math.max(120, Math.min(r.h, root.height - 16));
     r.x = Math.max(8, Math.min(r.x, root.width - r.w - 8));
     r.y = Math.max(8, Math.min(r.y, root.height - 40));
-    Object.assign(this.element.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    Object.assign(this.element.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: this.collapsed ? "" : `${r.h}px` });
   }
 
   _dragger(handle, kind) {

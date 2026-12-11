@@ -1,7 +1,7 @@
 // Vietnamese texts.
 
 export default {
-  "toolbar.home": "Về góc nhìn ban đầu", "toolbar.orbit": "Xoay", "toolbar.pan": "Di chuyển", "panel.close": "Đóng", "tree.typeHidden": "Đang ẩn cùng mọi {type} (bảng loại phần tử)", "a11y.view": "Khung nhìn 3D", "a11y.toolbar": "Công cụ của viewer", "props.yes": "Có", "props.no": "Không", "tree.count": "{n} phần tử", "model.count": "{types} loại · {n} phần tử", "toolbar.select": "Chọn theo khung", "toolbar.orbitHint": "Kéo chuột trái để xoay", "toolbar.panHint": "Kéo chuột trái để di chuyển", "toolbar.selectHint": "Trái sang phải: nằm trọn trong khung. Phải sang trái: chạm khung.", "toolbar.views": "Góc nhìn",
+  "toolbar.home": "Về góc nhìn ban đầu", "toolbar.orbit": "Xoay", "toolbar.pan": "Di chuyển", "panel.close": "Đóng", "panel.collapse": "Thu gọn", "panel.expand": "Mở rộng", "toolbar.collapse": "Thu gọn thanh công cụ", "toolbar.expand": "Mở thanh công cụ", "tree.expand": "Mở hết", "tree.typeHidden": "Đang ẩn cùng mọi {type} (bảng loại phần tử)", "a11y.view": "Khung nhìn 3D", "a11y.toolbar": "Công cụ của viewer", "props.yes": "Có", "props.no": "Không", "tree.count": "{n} phần tử", "model.count": "{types} loại · {n} phần tử", "toolbar.select": "Chọn theo khung", "toolbar.orbitHint": "Kéo chuột trái để xoay", "toolbar.panHint": "Kéo chuột trái để di chuyển", "toolbar.selectHint": "Trái sang phải: nằm trọn trong khung. Phải sang trái: chạm khung.", "toolbar.views": "Góc nhìn",
   "toolbar.model": "Loại phần tử", "toolbar.tree": "Cấu trúc mô hình", "toolbar.box": "Hộp cắt", "toolbar.properties": "Thuộc tính", "toolbar.section": "Mặt cắt",
   "toolbar.settings": "Cài đặt", "toolbar.stats": "Thống kê",
   "view.top": "Trên", "view.bottom": "Dưới", "view.front": "Trước", "view.back": "Sau",

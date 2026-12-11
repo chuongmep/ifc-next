@@ -24,8 +24,8 @@ export class ModelTreeExtension extends PanelExtension {
     this._panelButton("model", { id: "tree", icon: "tree", tooltip: () => this.t("toolbar.tree"), title: () => this.t("tree.title"), dock: "left", flush: true, width: 340, height: 520 });
     this.search = el("input.ifc-input", { type: "search", on: { input: () => this._searchLater() } });
     this.list = el("ul.ifc-tree", { role: "tree" });
-    this.collapseBtn = el("button.ifc-btn.small.icon", { type: "button", on: { click: () => this.expandAll(false) } }, icon("tree"));
-    this.panel.actions.prepend(this.collapseBtn);
+    this.panel.addAction({ id: "expandAll", icon: "expandAll", tooltip: () => this.t("tree.expand"), onClick: () => this.expandAll(true) });
+    this.collapseBtn = this.panel.addAction({ id: "collapseAll", icon: "collapseAll", tooltip: () => this.t("tree.collapse"), onClick: () => this.expandAll(false) });
     this.panel.content.append(el("div.ifc-panel-toolbar", {}, el("div.ifc-search", {}, icon("search"), this.search)), this.list);
     this.open = new Set(); // node ids shown open
     this.more = new Map(); // node id -> children shown
@@ -161,8 +161,6 @@ export class ModelTreeExtension extends PanelExtension {
     if (!this.panel?.visible) return;
     const v = this.viewer;
     this.search.placeholder = this.t("tree.search");
-    this.collapseBtn.dataset.tip = this.t("tree.collapse");
-    this.collapseBtn.setAttribute("aria-label", this.t("tree.collapse"));
     const elements = this.tree ? [...this.nodes.values()].filter((n) => !SPATIAL.test(n.type)).length : 0;
     this.panel.setSubtitle(this.tree?.length ? this.t("tree.count", { n: fmt(elements) }) : null);
     if (!v.model) return this.list.replaceChildren(el("li.ifc-empty", {}, icon("tree"), this.t("tree.empty")));

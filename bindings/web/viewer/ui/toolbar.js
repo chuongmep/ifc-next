@@ -1,24 +1,49 @@
 // The toolbar: groups of buttons.
 
-import { el, icon } from "../core/dom.js";
+import { el, icon, readJSON, writeJSON } from "../core/dom.js";
 import { Emitter } from "../core/emitter.js";
 
 /**
  * A bar of buttons on one edge of the view. `position`: bottom, top, left or
  * right (`false` hides it); `size`: sm, md (default) or lg, the size of its
- * buttons (or set `--ifc-button-size` yourself).
+ * buttons (or set `--ifc-button-size` yourself); `collapsible` (default
+ * true): a button at its end folds it down to that button; `collapsed`: start
+ * folded (else as the user left it, when `remember` is on, the default).
  */
 export class Toolbar {
   constructor(viewer, options = {}) {
     if (typeof options === "string" || options === false) options = { position: options };
-    const { position = "bottom", size = "md" } = options;
+    const { position = "bottom", size = "md", collapsible = true, collapsed, remember = true } = options;
     this.viewer = viewer;
     this.groups = new Map();
+    this.remember = remember;
     this.element = el("div.ifc-toolbar.ifc-surface", { role: "toolbar", "aria-label": viewer.t?.("a11y.toolbar") ?? "Viewer tools" });
+    this.body = el("div.ifc-toolbar-body");
+    this.element.append(this.body);
+    if (collapsible) {
+      this.toggleButton = new Button({ id: "toolbar-toggle", icon: "chevron", className: "ifc-toolbar-toggle", onClick: () => this.setCollapsed(!this.collapsed) });
+      this.element.append(this.toggleButton.element);
+    }
     viewer.root.append(this.element);
     this.setPosition(position);
     this.setSize(size);
+    this.setCollapsed(collapsed ?? (remember && readJSON("ifcnext-viewer:toolbar")?.collapsed) ?? false, { save: false });
     viewer.on("locale", () => this.refresh());
+  }
+  /** Fold the toolbar down to its toggle button (true) or open it (false). */
+  setCollapsed(on, { save = true } = {}) {
+    on = !!on && !!this.toggleButton;
+    this.collapsed = on;
+    this.element.dataset.collapsed = String(on);
+    this.body.inert = on;
+    if (this.toggleButton) {
+      const label = () => this.viewer.t(on ? "toolbar.expand" : "toolbar.collapse");
+      this.toggleButton.setTooltip(label);
+      this.toggleButton.element.setAttribute("aria-expanded", String(!on));
+    }
+    if (save && this.remember) writeJSON("ifcnext-viewer:toolbar", { collapsed: on });
+    this.viewer.tooltip?.hide();
+    this.viewer.emit("toolbar", { collapsed: on });
   }
   /** bottom, top, left or right; `false` hides the toolbar. */
   setPosition(position) {
@@ -41,7 +66,7 @@ export class Toolbar {
     const list = [...this.groups.values()];
     this.groups.set(id, g);
     const before = index != null ? list[index] : null;
-    this.element.insertBefore(g.element, before?.element ?? null);
+    this.body.insertBefore(g.element, before?.element ?? null);
     return g;
   }
   getGroup(id) {
@@ -58,6 +83,7 @@ export class Toolbar {
   }
   refresh() {
     for (const g of this.groups.values()) for (const b of g.buttons.values()) b.refresh();
+    this.toggleButton?.refresh();
   }
 }
 
