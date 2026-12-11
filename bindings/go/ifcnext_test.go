@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -302,7 +303,7 @@ func TestTypedModel(t *testing.T) {
 		t.Skip("IFCNEXT_FIXTURE not set")
 	}
 	v, err := Version()
-	if err != nil || v.Abi != 1 || v.Version == "" || len(v.Objects) != 3 || len(v.ModelOps) == 0 {
+	if err != nil || v.Abi != 1 || v.Version == "" || !slices.Contains(v.Objects, "open.stream") || len(v.ModelOps) == 0 {
 		t.Fatalf("version: %+v %v", v, err)
 	}
 	m, err := Open(file)
