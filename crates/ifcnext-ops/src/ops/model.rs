@@ -1,13 +1,17 @@
 //! Model objects (`open`): read-only queries over an IFC file.
 
 use super::{arg_str, unknown};
-use crate::{Object, OpError, OpResult, Out, Records};
+use crate::args::str_list;
+use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::Model;
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
 pub const OPS: &[&str] = &["info", "get", "count", "group", "entities (stream)", "elements (stream)"];
+
+/// Element records queued ahead of a slow reader of an `elements` stream.
+const ELEMENTS_QUEUE: usize = 4096;
 
 pub struct ModelObj {
     pub path: String,
@@ -26,25 +30,22 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 pub fn entity_json(e: &ifcnext::Entity) -> String {
     match e.args() {
         Ok(a) => ifcnext::common::entity_json(e.id(), e.type_name(), &a),
-        Err(err) => json!({"id": e.id(), "type": e.type_name(), "args": null, "error": {"code": "ifc", "message": format!("#{}: {}", e.id(), err.0)}}).to_string(),
+        Err(err) => json!({"id": e.id(), "type": e.type_name(), "args": null, "error": {"code": ErrorCode::Ifc.as_str(), "message": format!("#{}: {}", e.id(), err.0)}}).to_string(),
     }
 }
 
-fn strs(req: &Json, k: &str) -> Vec<String> {
-    req.get(k).and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
-}
-
 /// Build an element query from `{"types":[..],"where":[..],"select":[..],"limit":n}`
-/// (shared with the CLI `elements` command).
+/// (shared with the CLI `elements` command); a list may also be one
+/// comma-separated string (see [`crate::args`]).
 pub fn element_query(req: &Json) -> OpResult<Query> {
-    let filters = strs(req, "where").iter().map(|f| Filter::parse(f).map_err(|e| OpError::new("bad_request", e.0))).collect::<OpResult<Vec<_>>>()?;
-    let select = req.get("select").and_then(Json::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-    Ok(Query { types: strs(req, "types"), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
+    let filters = str_list(req, "where")?.unwrap_or_default().iter().map(|f| Filter::parse(f).map_err(|e| OpError::new(ErrorCode::BadRequest, e.0))).collect::<OpResult<Vec<_>>>()?;
+    let select = str_list(req, "select")?;
+    Ok(Query { types: str_list(req, "types")?.unwrap_or_default(), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
 }
 
 fn ids(req: &Json) -> OpResult<Vec<u64>> {
-    let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new("bad_request", "missing array argument \"ids\""))?;
-    v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new("bad_request", "ids must be integers"))).collect()
+    let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing array argument \"ids\""))?;
+    v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "ids must be integers"))).collect()
 }
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
@@ -78,7 +79,7 @@ pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
 /// `{"by":[..],"sum":[..],"rows":[{"keys":[..],"count":n,"sums":[..]}]}`.
 pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
     let q = element_query(req)?;
-    let (keys, sums) = (strs(req, "by"), strs(req, "sum"));
+    let (keys, sums) = (str_list(req, "by")?.unwrap_or_default(), str_list(req, "sum")?.unwrap_or_default());
     let rows: Vec<Json> = query::group(m, &q, &keys, &sums)?.into_iter().map(|(k, n, s)| json!({"keys": k, "count": n, "sums": s})).collect();
     Ok(json!({"by": keys, "sum": sums, "rows": rows}))
 }
@@ -113,7 +114,7 @@ impl Object for ModelObj {
             "elements" => {
                 // records are produced in bounded batches on a worker thread
                 let q = element_query(req)?;
-                let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(4096);
+                let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(ELEMENTS_QUEUE);
                 let me = self.clone();
                 std::thread::spawn(move || {
                     let sel = q.select.clone();

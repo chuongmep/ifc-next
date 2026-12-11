@@ -7,9 +7,12 @@ WebGL typed arrays it can draw directly.
 
 | File | What it is |
 |---|---|
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes)`, `meshes()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
-| `ifcnext-three.js` | Optional three.js helper: the whole model in two draw calls, plus `pick`, `highlight` and `setVisible` per element |
-| `ifcnext.wasm` | The engine (about 0.9 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes)`, `openBlob(file)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
+| `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
+| `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
+| `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
+| `ifcnext-mt.wasm` | The engine with threads (`wasm32-wasip1-threads`), used when the page is cross-origin isolated |
+| `wasi.js`, `thread-worker.js` | What the threaded module needs: its few WASI imports and the worker threads it runs on |
 
 ## Build
 
@@ -17,8 +20,8 @@ WebGL typed arrays it can draw directly.
 bindings/web/build.ps1      # or: sh bindings/web/build.sh
 ```
 
-This needs Rust and adds the `wasm32-unknown-unknown` target. It does not need
-wasm-bindgen, wasm-pack, Emscripten or WASI.
+This needs Rust and adds the `wasm32-unknown-unknown` and `wasm32-wasip1-threads`
+targets. It does not need wasm-bindgen, wasm-pack, Emscripten or a WASI SDK.
 
 ## Use
 
@@ -69,19 +72,125 @@ says where its geometry lies in those arrays.
 Failures are thrown as `IfcError` with a `code` (`ifc`, `bad_request`, `bad_handle`),
 the same codes as the C ABI and the HTTP API.
 
+## Large models: tiles, budgets, cache
+
+For anything bigger than a few MB use `IfcEngine` and `IfcTileScene`. The page
+never blocks, the first tiles show long before the last, a model opened before
+shows at once, and no model takes more GPU memory than its budget:
+
+```js
+import * as THREE from "three";
+import { IfcEngine } from "./ifcnext-worker.js";
+import { IfcTileScene } from "./ifcnext-three.js";
+
+const engine = await IfcEngine.create();          // threads: every core when cross-origin isolated
+IfcTileScene.warm(THREE, renderer, scene, camera); // compile the shaders now, before any model
+const view = new IfcTileScene(THREE, {
+  memory: 1536 * 2 ** 20,                         // GPU bytes kept; tiles unused longest go first
+  load: (i) => engine.tile(i),                    // a tile from the cache (dropped tiles, edits)
+});
+scene.add(view.group);
+renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
+await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz is unpacked
+  onManifest: (m) => view.setManifest(m),         // every tile's box and size, before any geometry
+  onTile: (i, chunk, meta) => view.addTile(i, chunk, meta),
+});
+const p = view.pickAt(renderer, camera, x, y);    // {id, type, tile, row} or null
+const { entity, properties } = await engine.properties(p.id);
+engine.warm();                                    // when idle: the first click then answers at once
+```
+
+With `load`, the scene keeps no copy of any vertex in JavaScript: once a tile is
+on the GPU its arrays are dropped, and a tile hidden or coloured again is read
+back from the cache. Without it (no cache) the scene keeps each tile's colours and
+indices, to rebuild them.
+
+How it stays fast at any size:
+
+- **Tiles, converted once.** `streamBegin()` orders the products (structure
+  first, small items last, by position within each group); `streamNext()` cuts
+  them into tiles of about 300,000 triangles, each with its world `bounds` and
+  `rank`. A conversion worker writes them to the browser's private file system
+  (OPFS) together with a `manifest.json` that lists them. Opening the model again
+  reads the manifest (a few ms) and then only the tiles in view: the IFC is not
+  read again.
+- **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
+  (ETag or Last-Modified, and length), so a cached model is not downloaded. A
+  URL of known length is converted while it downloads (`openStream`), and its
+  bytes are written to the cache as they arrive, for properties later. A
+  conversion cut off (tab closed, page reloaded) resumes where it stopped
+  (stream option `skip`): the manifest is written as tiles are made.
+- **Memory given back.** The conversion runs in a worker of its own with every
+  thread, started only when there is something to convert; when it ends the
+  worker is terminated and all of its WebAssembly memory goes with it. A light
+  worker reads and writes tiles, so a tile is never kept waiting. `properties()`
+  has a worker of its own, which opens the IFC (about its size in memory) on first
+  use or with `engine.warm()`, and is stopped after 10 minutes unused
+  (`engine.idleMs`) or when another model opens. The scene drops every geometry
+  array once it is on the GPU and evicts tiles over `memory`, those in view last;
+  they come back from the cache when needed.
+- **Never a long frame.** `IfcTileScene.render()` draws the tiles in view
+  nearest and most important first. The triangles per frame follow the GPU time
+  frames take (a timer query where the browser has one, `frameMs` = 10 ms; else
+  the time between frames), and the bytes uploaded per frame follow the CPU time
+  they take. Frames add up in an off-screen target until the picture is complete;
+  then nothing is drawn until the camera moves. Hiding, showing or colouring
+  elements marks the tiles concerned (a few ms) and rebuilds them a few at a
+  time, those in view first, within 4 ms slices. Tiles needed by a tile in view
+  (it draws their shared geometries) are loaded first.
+- **GPU picking.** `pickAt` draws the tiles under the mouse into a 1x1 float
+  target (object and vertex index) and reads it back: no CPU raycast over
+  millions of triangles.
+- **Instancing and threads.** A representation placed by 4 or more
+  `IfcMappedItem`s is sent once, then as one matrix per use. `ifcnext-mt.wasm`
+  tessellates on every core; it needs `SharedArrayBuffer`, so the page must be
+  served with `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` (`node examples/web-viewer/serve.mjs`
+  does). Without them the engine uses one thread.
+
+`engine.clearCache()` empties the cache. The chunk format is documented at the
+top of `crates/ifcnext-wasm/src/stream.rs`; `decodeChunk(raw)` turns a raw chunk
+into typed-array views.
+
+Limits: the first conversion holds the model in WebAssembly memory, which is at
+most 4 GB (about a 1.5 GB IFC). Larger models need tiles made ahead of time, by
+the CLI or a server. There are no simplified levels of detail yet: a model far
+bigger than the GPU can draw at once is shown nearest-first and refined over a
+few frames.
+
 ## Performance
 
-On a 5.4 MB model with 8,000 elements and 604,000 triangles, in Chrome on a laptop:
+A generated 1.08 GB IFC4 model (1,456,000 products, 26.2 million triangles plus
+364,000 instanced columns), Chrome, 20-core laptop, Intel Iris Xe graphics,
+served by `examples/web-viewer/serve.mjs` over local HTTP. These runs were made
+with the CPU throttled by heat: the Node benchmark below, with the same engine,
+took 24 s instead of 8.4 s, so the conversion figures are about three times what
+the machine does cool.
 
-- open (parse and index): about 20 ms
-- geometry: about 350 ms
+| | First tile on screen | Everything loaded | Longest main-thread block |
+|---|---|---|---|
+| Before this engine version (one thread, one buffer) | out of memory | out of memory | - |
+| Tiles, first open (downloads and converts 1 GB) | 13.6-14.1 s | 32-36 s | 48 ms |
+| Tiles, opened again (from the cache, no download) | 0.03 s framed, 0.09-0.3 s drawn | 1.4-2.7 s | 10-20 ms (once 55 ms) |
 
-The engine runs on one thread in the browser. To keep a page responsive with large
-models, call it from a Web Worker and transfer the typed arrays to the page.
+Opened again, the page holds 122 MB of JavaScript heap (it held 650-720 MB when
+the scene kept a copy of every vertex). Picking an element takes 1-32 ms; hiding
+the 364,000 walls takes 6 ms on the main thread and is finished on screen within
+about 2 s. With `memory` at 60 MB the scene keeps 51-82 MB on the GPU, instead of
+575 MB, and moving the camera brings tiles back from the cache. Properties: about
+0.5 s to open the IFC from the cache in the background, then 3-8 ms a query.
+
+In Node on the same machine, cool (no download, no rendering): open 3.0 s,
+prepare 1.0 s, first tile 0.1 s, all tiles 4.3 s; 2.1 GB of WebAssembly memory.
+One thread: a 56 MB model streams in 1.9 s, 20 threads 0.7 s.
+
+On a 5.4 MB model with 8,000 elements and 604,000 triangles, `meshes()` takes
+about 20 ms to open and 350 ms for geometry, on one thread.
 
 ## Notes
 
-- The model's bytes live in WebAssembly memory, which is limited to 4 GB.
+- The model's bytes live in WebAssembly memory, which is limited to 4 GB: about
+  1.5 GB of IFC with geometry.
 - A panic inside the engine (a bug) aborts the module. Load a new one with
   `load()` and report the file.
 - `elements` and `entities` (the streaming operations) are not available here.

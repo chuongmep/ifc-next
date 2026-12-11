@@ -9,7 +9,7 @@
 //!   record field (queries).
 
 use crate::meta::{json_str, value_json};
-use crate::{Model, Value};
+use crate::{attr, Model, Value};
 
 /// One entity as a JSON record: `{"id":1,"type":"IFCWALL","args":[...]}`
 /// (references are `"#12"` strings, see [`crate::meta::value_json`]).
@@ -30,7 +30,8 @@ pub fn entity_json(id: u64, type_name: &str, args: &[Value]) -> String {
 /// material list, a layer, profile or constituent), in file order.
 ///
 /// Every slot accepts a single reference or a list, the `*WithOffsets`
-/// subtypes are followed, and the walk stops 6 levels deep.
+/// subtypes are followed, and the walk follows chains of at most 6
+/// references from `id` (7 levels, `id` included).
 pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
     let mut out = Vec::new();
     walk(m, id, 0, &mut out);
@@ -41,12 +42,15 @@ pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
 pub fn material_names(m: &Model, id: u64) -> Vec<String> {
     material_ids(m, id)
         .into_iter()
-        .filter_map(|mid| m.get(mid)?.args().ok()?.first().and_then(|v| v.as_str()).map(|s| s.into_owned()))
+        .filter_map(|mid| m.get(mid)?.args().ok()?.get(attr::MATERIAL_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()))
         .collect()
 }
 
+/// Deepest reference chain followed by [`material_ids`].
+const MAX_MATERIAL_DEPTH: usize = 6;
+
 fn walk(m: &Model, id: u64, depth: usize, out: &mut Vec<u64>) {
-    if depth > 6 {
+    if depth > MAX_MATERIAL_DEPTH {
         return;
     }
     let Some(e) = m.get(id) else { return };
@@ -57,11 +61,11 @@ fn walk(m: &Model, id: u64, depth: usize, out: &mut Vec<u64>) {
     }
     // argument holding the next level (a reference or a list of them)
     let at = match ty {
-        "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => 0,
-        "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" => 0,
-        "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => 0,
-        "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" => 2,
-        "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALCONSTITUENT" => 2,
+        "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => attr::MATERIAL_USAGE_SET,
+        "IFCMATERIALLAYERSET" | "IFCMATERIALLIST" => attr::MATERIAL_LAYERS,
+        "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => attr::MATERIAL_LAYER_MATERIAL,
+        "IFCMATERIALPROFILESET" | "IFCMATERIALCONSTITUENTSET" => attr::MATERIAL_SET_ITEMS,
+        "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALCONSTITUENT" => attr::MATERIAL_PART_MATERIAL,
         _ => return,
     };
     let Ok(a) = e.args() else { return };

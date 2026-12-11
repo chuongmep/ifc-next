@@ -5,10 +5,12 @@
 //! models far from the origin); [`Shape::placement`] positions it and
 //! [`Kernel::length_unit`] converts to metres at export time.
 
+mod boxcut;
 mod csg;
 mod curve;
 mod profile;
 mod solid;
+pub(crate) mod tol;
 
 pub use csg::{boolean, repair, trim, Op};
 pub use profile::Profile;
@@ -18,7 +20,9 @@ use crate::math::{frame, v3, Tf, V3};
 use crate::mesh::Mesh;
 use crate::{bail, FxMap, Model, Result, Value};
 use rayon::prelude::*;
-use std::sync::{Arc, RwLock};
+use std::f64::consts::PI;
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// RGBA colour, components in 0..1.
 pub type Rgba = [f32; 4];
@@ -36,6 +40,10 @@ pub struct Settings {
     pub exclude: Vec<String>,
     /// Weld vertices and drop degenerate triangles.
     pub weld: bool,
+    /// Share the geometry of a mapped representation (IfcRepresentationMap)
+    /// that at least this many IfcMappedItems place: its parts come out as
+    /// [`Part::instance`] instead of a copied mesh. 0 (the default) never shares.
+    pub instancing: usize,
 }
 
 impl Default for Settings {
@@ -46,6 +54,7 @@ impl Default for Settings {
             include: vec![],
             exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
             weld: true,
+            instancing: 0,
         }
     }
 }
@@ -53,10 +62,50 @@ impl Default for Settings {
 /// A piece of a shape with a single colour.
 #[derive(Clone, Debug, Default)]
 pub struct Part {
-    /// Triangles of this part, in object coordinates (model units).
+    /// Triangles of this part, in object coordinates (model units). Empty
+    /// when the part is an [`instance`](Part::instance).
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
+    /// Geometry shared with other products (see [`Settings::instancing`]).
+    pub instance: Option<Instance>,
+}
+
+/// A part drawn from a shared mesh: the mesh of a mapped representation,
+/// built once, placed by `transform`.
+#[derive(Clone, Debug)]
+pub struct Instance {
+    /// Same key, same `mesh`: lets a renderer upload it once.
+    pub key: u64,
+    /// The shared triangles, in the mapped representation's coordinates.
+    pub mesh: Arc<Mesh>,
+    /// Shared coordinates to the product's object coordinates.
+    pub transform: Tf,
+}
+
+impl Part {
+    /// The part's triangles in object coordinates (an instance is placed here).
+    pub fn resolved(&self) -> Cow<'_, Mesh> {
+        match &self.instance {
+            Some(i) => Cow::Owned(i.mesh.as_ref().clone().transformed(&i.transform)),
+            None => Cow::Borrowed(&self.mesh),
+        }
+    }
+    /// Number of triangles, shared ones included.
+    pub fn triangle_count(&self) -> usize {
+        self.instance.as_ref().map_or(self.mesh.tri.len(), |i| i.mesh.tri.len())
+    }
+    /// Whether the part has no triangles.
+    pub fn is_empty(&self) -> bool {
+        self.triangle_count() == 0
+    }
+    /// The same part with its own copy of the triangles (no `instance`).
+    pub fn materialized(self) -> Part {
+        match self.instance {
+            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None },
+            None => self,
+        }
+    }
 }
 
 /// Tessellated product.
@@ -81,14 +130,14 @@ pub struct Shape {
 impl Shape {
     /// Total number of triangles over all parts.
     pub fn triangle_count(&self) -> usize {
-        self.parts.iter().map(|p| p.mesh.tri.len()).sum()
+        self.parts.iter().map(Part::triangle_count).sum()
     }
     /// Product geometry merged into one mesh in world coordinates.
     pub fn world_mesh(&self, scale: f64) -> Mesh {
         let tf = Tf::scale(scale).mul(&self.placement);
         let mut m = Mesh::default();
         for p in &self.parts {
-            m.append(&p.mesh);
+            m.append(&p.resolved());
         }
         m.transformed(&tf)
     }
@@ -149,12 +198,50 @@ pub struct Kernel<'m> {
     pub angle_unit: f64,
     /// Geometric tolerance in model units.
     pub eps: f64,
-    placements: FxMap<u64, Tf>,
+    placements: Placements,
     styles: FxMap<u64, Rgba>,
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
-    map_cache: RwLock<FxMap<u64, Arc<Vec<Part>>>>,
+    map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
+    /// Mapped representations shared as [`Instance`]s (see [`Settings::instancing`]).
+    shared_reps: crate::FxSet<u64>,
 }
+
+/// World transforms of all object placements, read once by [`Kernel::new`].
+#[derive(Default)]
+struct Placements {
+    tf: FxMap<u64, Tf>,
+    /// Placements that fell back to identity (unsupported, like
+    /// IfcGridPlacement, or broken), or that sit on one that did; reported
+    /// as a warning of the products placed by them.
+    issues: FxMap<u64, String>,
+}
+
+/// A mapped representation (IfcRepresentationMap), tessellated once and
+/// shared by all the mapped items that place it.
+struct MappedRep {
+    parts: Vec<Part>,
+    /// Problems met while building it, repeated for every product using it.
+    warnings: Vec<String>,
+    /// The parts' meshes cleaned up once, when the representation is shared.
+    shared: OnceLock<Vec<Arc<Mesh>>>,
+}
+
+/// A part while its product is being built.
+struct WorkPart {
+    part: Part,
+    /// Touched by an opening: boolean output needs [`repair`], not welding.
+    cut: bool,
+    /// Whether the welded mesh was closed, decided by the first opening that
+    /// reaches it (an open surface is trimmed instead of subtracted from).
+    closed: Option<bool>,
+}
+
+/// Entities per parallel piece of the kernel's preparation.
+const PREP_CHUNK: usize = 4096;
+
+/// Parts per shared representation (instance keys keep the part index in 16 bits).
+const SHARED_PARTS_MAX: usize = 1 << 16;
 
 /// Small accessor helpers over decoded argument lists.
 pub(crate) trait ArgsExt<'a> {
@@ -189,46 +276,71 @@ impl<'a> ArgsExt<'a> for [Value<'a>] {
     }
 }
 
+/// Zero-based position of a one-based IFC index (`CoordIndex`, `PnIndex`,
+/// `IfcLineIndex`, ...), or `None` when it is below 1. Never overflows.
+pub(crate) fn index1(i: i64) -> Option<usize> {
+    if i >= 1 {
+        usize::try_from(i - 1).ok()
+    } else {
+        None
+    }
+}
+
+/// The coordinates of an IfcCartesianPoint / IfcDirection list (or one
+/// entry of an IfcCartesianPointList): missing components are 0.
+pub(crate) fn v3_from(v: &Value) -> V3 {
+    let c = v.as_f64s().unwrap_or_default();
+    v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0))
+}
+
 impl<'m> Kernel<'m> {
-    /// Prepare a kernel: reads units, object placements, styles and opening relationships.
-    pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
-        let mut k = Kernel {
+    /// A kernel with default units and nothing read from the model yet.
+    fn bare(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        Kernel {
             model,
             settings,
             length_unit: 1.0,
             angle_unit: 1.0,
-            eps: 1e-6,
-            placements: FxMap::default(),
+            eps: tol::EPS_M,
+            placements: Placements::default(),
             styles: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             map_cache: RwLock::new(FxMap::default()),
-        };
+            shared_reps: crate::FxSet::default(),
+        }
+    }
+
+    /// Prepare a kernel: reads units, object placements, styles and opening relationships.
+    pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        let mut k = Kernel::bare(model, settings);
         k.read_units();
-        k.eps = 1e-6 / k.length_unit;
+        k.eps = tol::model_eps(k.length_unit);
         k.read_placements();
         k.read_styles();
         k.read_openings();
+        k.read_shared_reps();
         k
     }
 
     /// `(length unit in metres, plane angle unit in radians)` without the
     /// whole-model preparation [`Kernel::new`] does (cheap on huge files).
     pub fn units(model: &'m Model) -> (f64, f64) {
-        let mut k = Kernel {
-            model,
-            settings: Settings::default(),
-            length_unit: 1.0,
-            angle_unit: 1.0,
-            eps: 1e-6,
-            placements: FxMap::default(),
-            styles: FxMap::default(),
-            product_colors: FxMap::default(),
-            openings: FxMap::default(),
-            map_cache: RwLock::new(FxMap::default()),
-        };
+        let mut k = Kernel::bare(model, Settings::default());
         k.read_units();
         (k.length_unit, k.angle_unit)
+    }
+
+    /// Factor converting the plane angles `values` to radians. Some
+    /// exporters write degrees in radian models: a value beyond a full turn
+    /// there means the whole set is in degrees.
+    pub(crate) fn angle_factor(&self, values: impl IntoIterator<Item = f64>) -> f64 {
+        let radian_model = (self.angle_unit - 1.0).abs() < tol::RADIAN_UNIT_EPS;
+        if radian_model && values.into_iter().any(|v| v.abs() > tol::MAX_RADIANS) {
+            PI / 180.0
+        } else {
+            self.angle_unit
+        }
     }
 
     /// Decode `#id` into (type, args).
@@ -285,14 +397,12 @@ impl<'m> Kernel<'m> {
             None => bail!("expected point reference"),
         };
         let (_, a) = self.ent(id)?;
-        let c = a.at(0).as_f64s().unwrap_or_default();
-        Ok(v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)))
+        Ok(v3_from(a.at(0)))
     }
 
     pub(crate) fn direction(&self, v: &Value) -> Option<V3> {
         let (_, a) = self.ent(v.as_ref()?).ok()?;
-        let c = a.at(0).as_f64s()?;
-        v3(c.first().copied().unwrap_or(0.0), c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)).norm()
+        v3_from(a.at(0)).norm()
     }
 
     /// IfcAxis2Placement2D/3D, IfcAxis1Placement (or `$` → identity).
@@ -340,49 +450,77 @@ impl<'m> Kernel<'m> {
         Ok(Tf { x: x * s, y: y * s2, z: z * s3, t: o })
     }
 
-    fn object_placement(&self, id: u64, depth: usize, memo: &mut FxMap<u64, Tf>) -> Tf {
-        if let Some(t) = memo.get(&id) {
+    fn object_placement(&self, id: u64, depth: usize, memo: &mut Placements) -> Tf {
+        if let Some(t) = memo.tf.get(&id) {
             return *t;
         }
-        let tf = (|| -> Result<Tf> {
-            let (ty, a) = self.ent(id)?;
-            Ok(match ty {
-                "IFCLOCALPLACEMENT" => {
-                    let parent = match a.ro(0) {
-                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
-                        _ => Tf::IDENTITY,
-                    };
-                    parent.mul(&self.placement(a.at(1))?)
-                }
-                // IFC4X3: the derived Cartesian position is stored explicitly
-                "IFCLINEARPLACEMENT" => {
-                    let parent = match a.ro(0) {
-                        Some(p) if depth < 64 => self.object_placement(p, depth + 1, memo),
-                        _ => Tf::IDENTITY,
-                    };
-                    parent.mul(&self.placement(a.at(2))?)
-                }
-                _ => Tf::IDENTITY,
-            })
-        })()
-        .unwrap_or(Tf::IDENTITY);
-        memo.insert(id, tf);
+        let tf = match self.object_placement_uncached(id, depth, memo) {
+            Ok(tf) => tf,
+            Err(e) => {
+                memo.issues.insert(id, format!("placement #{id}: {e}; identity used"));
+                Tf::IDENTITY
+            }
+        };
+        memo.tf.insert(id, tf);
         tf
     }
 
-    fn read_placements(&mut self) {
-        let mut memo = FxMap::default();
-        for ty in ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"] {
-            for e in self.model.by_type(ty) {
-                self.object_placement(e.id(), 0, &mut memo);
+    /// World transform of object placement `id`: its parent's (`PlacementRelTo`) times its own.
+    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut Placements) -> Result<Tf> {
+        let (ty, a) = self.ent(id)?;
+        let local = match ty {
+            "IFCLOCALPLACEMENT" => 1, // RelativePlacement
+            "IFCLINEARPLACEMENT" => 2, // IFC4X3: the derived CartesianPosition is stored explicitly
+            _ => bail!("{ty} is not supported"),
+        };
+        let parent = match a.ro(0) {
+            Some(p) if depth < 64 => {
+                let tf = self.object_placement(p, depth + 1, memo);
+                // a placement on a broken parent is misplaced as well
+                if let Some(issue) = memo.issues.get(&p).cloned() {
+                    memo.issues.insert(id, issue);
+                }
+                tf
             }
+            Some(p) => {
+                memo.issues.insert(id, format!("placement #{id}: chain too deep, parent #{p} ignored"));
+                Tf::IDENTITY
+            }
+            None => Tf::IDENTITY,
+        };
+        Ok(parent.mul(&self.placement(a.at(local))?))
+    }
+
+    fn read_placements(&mut self) {
+        let ids: Vec<u64> = ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"].iter().flat_map(|ty| self.model.by_type(ty).map(|e| e.id())).collect();
+        // in parallel, each piece with its own memo (shared parents are read once per piece)
+        let pieces: Vec<Placements> = ids
+            .par_chunks(PREP_CHUNK)
+            .map(|c| {
+                let mut memo = Placements::default();
+                for &id in c {
+                    self.object_placement(id, 0, &mut memo);
+                }
+                memo
+            })
+            .collect();
+        let mut all = Placements::default();
+        all.tf.reserve(ids.len());
+        for p in pieces {
+            all.tf.extend(p.tf);
+            all.issues.extend(p.issues);
         }
-        self.placements = memo;
+        self.placements = all;
     }
 
     /// World transform of an `IfcObjectPlacement`.
     pub fn object_transform(&self, id: u64) -> Tf {
-        self.placements.get(&id).copied().unwrap_or(Tf::IDENTITY)
+        self.placements.tf.get(&id).copied().unwrap_or(Tf::IDENTITY)
+    }
+
+    /// Why object placement `id` (or one it is relative to) fell back to identity.
+    fn placement_issue(&self, id: Option<u64>) -> Option<&String> {
+        self.placements.issues.get(&id?)
     }
 
     // ------------------------------------------------------------ styles
@@ -450,13 +588,33 @@ impl<'m> Kernel<'m> {
     }
 
     fn read_openings(&mut self) {
-        for e in self.model.by_type("IFCRELVOIDSELEMENT") {
-            if let Ok(a) = e.args() {
-                if let (Some(host), Some(op)) = (a.ro(4), a.ro(5)) {
-                    self.openings.entry(host).or_default().push(op);
-                }
-            }
+        let rels: Vec<_> = self.model.by_type("IFCRELVOIDSELEMENT").collect();
+        let pairs: Vec<(u64, u64)> = rels
+            .par_iter()
+            .filter_map(|e| {
+                let a = e.args().ok()?;
+                Some((a.ro(4)?, a.ro(5)?))
+            })
+            .collect();
+        // in file order, as before
+        for (host, op) in pairs {
+            self.openings.entry(host).or_default().push(op);
         }
+    }
+
+    /// Mapped representations placed at least `settings.instancing` times.
+    fn read_shared_reps(&mut self) {
+        let min = self.settings.instancing;
+        if min == 0 {
+            return;
+        }
+        let items: Vec<_> = self.model.by_type("IFCMAPPEDITEM").collect();
+        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.ro(0).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.ro(1))).collect();
+        let mut uses: FxMap<u64, usize> = FxMap::default();
+        for rep in reps {
+            *uses.entry(rep).or_default() += 1;
+        }
+        self.shared_reps = uses.into_iter().filter(|&(_, n)| n >= min).map(|(r, _)| r).collect();
     }
 
     // ------------------------------------------------------------ products
@@ -470,21 +628,18 @@ impl<'m> Kernel<'m> {
             if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (exc.iter().any(|t| t == name) && !inc.iter().any(|t| t == name)) {
                 continue;
             }
-            let mut is_product = None;
-            for e in self.model.by_type(name) {
-                let Ok(a) = e.args() else { continue };
-                // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
-                let shaped = a.len() >= 7
-                    && matches!(a[0].as_str(), Some(ref g) if g.len() == 22)
-                    && (a[5].is_null() || a[5].as_ref().is_some())
-                    && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"));
-                if shaped {
-                    is_product = Some(true);
-                    out.push(e.id());
-                } else if is_product.is_none() && !(a.len() >= 7 && a[0].as_str().is_some_and(|g| g.len() == 22)) {
-                    break; // structurally not a product type: skip remaining instances
-                }
+            // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
+            let rooted = |a: &[Value]| a.len() >= 7 && a[0].as_str().is_some_and(|g| g.len() == 22);
+            let shaped = |a: &[Value]| {
+                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"))
+            };
+            let ents: Vec<_> = self.model.by_type(name).collect();
+            // the first readable instance tells whether the type is structurally a product
+            let Some((first, a)) = ents.iter().enumerate().find_map(|(i, e)| e.args().ok().map(|a| (i, a))) else { continue };
+            if !rooted(&a) {
+                continue;
             }
+            out.par_extend(ents[first..].par_iter().filter(|e| e.args().is_ok_and(|a| shaped(&a))).map(|e| e.id()));
         }
         out.sort_unstable();
         out
@@ -530,13 +685,21 @@ impl<'m> Kernel<'m> {
         Ok(out)
     }
 
-    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<Vec<Part>>> {
-        if let Some(p) = self.map_cache.read().unwrap().get(&rep) {
-            return Ok(p.clone());
-        }
-        let p = Arc::new(self.rep_parts(rep, warnings, depth)?);
-        self.map_cache.write().unwrap().insert(rep, p.clone());
-        Ok(p)
+    /// Parts of a mapped representation, built once per kernel. Its warnings
+    /// are cached with it and reported to every product that uses it.
+    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<MappedRep>> {
+        let cached = self.map_cache.read().unwrap().get(&rep).cloned();
+        let m = match cached {
+            Some(m) => m,
+            None => {
+                let mut w = vec![];
+                let m = Arc::new(MappedRep { parts: self.rep_parts(rep, &mut w, depth)?, warnings: w, shared: OnceLock::new() });
+                self.map_cache.write().unwrap().insert(rep, m.clone());
+                m
+            }
+        };
+        warnings.extend(m.warnings.iter().cloned());
+        Ok(m)
     }
 
     /// Tessellate one representation item into `out` (transformed by `tf`).
@@ -551,8 +714,21 @@ impl<'m> Kernel<'m> {
             let origin = self.placement(ma.at(0))?;
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);
-            for p in self.mapped_parts(ma.r(1)?, warnings, depth + 1)?.iter() {
-                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color) });
+            let rep = ma.r(1)?;
+            let m = self.mapped_parts(rep, warnings, depth + 1)?;
+            // only a product's own items are shared: nested maps are part of their parent's mesh
+            if depth == 0 && self.shared_reps.contains(&rep) && m.parts.len() <= SHARED_PARTS_MAX {
+                let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
+                for (i, (p, mesh)) in m.parts.iter().zip(meshes).enumerate() {
+                    if !mesh.tri.is_empty() {
+                        let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
+                        out.push(Part { mesh: Mesh::default(), color: p.color.or(color), instance: Some(instance) });
+                    }
+                }
+                return Ok(());
+            }
+            for p in &m.parts {
+                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None });
             }
             return Ok(());
         }
@@ -561,7 +737,7 @@ impl<'m> Kernel<'m> {
             return Ok(());
         }
         m.transform(tf);
-        out.push(Part { mesh: m, color });
+        out.push(Part { mesh: m, color, instance: None });
         Ok(())
     }
 
@@ -571,7 +747,7 @@ impl<'m> Kernel<'m> {
         let mut w = vec![];
         self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0)?;
         let mut m = Mesh::default();
-        parts.iter().for_each(|p| m.append(&p.mesh));
+        parts.iter().for_each(|p| m.append(&p.resolved()));
         Ok(m)
     }
 
@@ -593,72 +769,22 @@ impl<'m> Kernel<'m> {
         };
         let a = e.args()?;
         let placement = a.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
-        let mut warnings = vec![];
-        let mut parts = self.body_parts(&a, &mut warnings)?;
+        let mut warnings: Vec<String> = self.placement_issue(a.ro(5)).cloned().into_iter().collect();
+        let mut body = self.body_parts(&a, &mut warnings)?;
+        if self.settings.openings && self.openings.contains_key(&id) {
+            // an opening cuts this product's copy: it cannot share the mesh
+            body = body.into_iter().map(Part::materialized).collect();
+        }
+        let mut parts: Vec<WorkPart> = body.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
         if parts.is_empty() {
             return Ok(None);
         }
-        let weld_eps = 1e-5 / self.length_unit;
-        // parts touched by a boolean need T-junction repair after welding
-        let mut cut = vec![false; parts.len()];
-        let mut closed: Vec<Option<bool>> = vec![None; parts.len()];
+        let weld_eps = tol::part_weld_eps(self.length_unit);
         if self.settings.openings {
-            if let Some(ops) = self.openings.get(&id) {
-                let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
-                for &op in ops {
-                    let r = (|| -> Result<()> {
-                        let oa = self.ent(op)?.1;
-                        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
-                        for p in self.body_parts(&oa, &mut warnings)? {
-                            let mut cutter = p.mesh.transformed(&rel);
-                            cutter.weld(weld_eps);
-                            if !cutter.is_closed() {
-                                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-                                continue;
-                            }
-                            cutter.orient_outward();
-                            for ((part, was_cut), closed) in parts.iter_mut().zip(cut.iter_mut()).zip(closed.iter_mut()) {
-                                if !*was_cut {
-                                    // weld once up front: welding boolean output again
-                                    // would collapse slivers and reopen the mesh
-                                    part.mesh.weld(weld_eps);
-                                }
-                                // an open surface (e.g. a TIN terrain) has no inside:
-                                // it is trimmed, never closed with the cutter's faces
-                                let solid = *closed.get_or_insert_with(|| part.mesh.is_closed());
-                                let res = if solid { boolean(&part.mesh, &cutter, Op::Difference) } else { trim(&part.mesh, &cutter) };
-                                if res != part.mesh {
-                                    part.mesh = res;
-                                    *was_cut = true;
-                                }
-                            }
-                        }
-                        Ok(())
-                    })();
-                    if let Err(er) = r {
-                        warnings.push(format!("opening #{op}: {er}"));
-                    }
-                }
-            }
+            self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
-        let ty = e.type_name().to_string();
         let fallback = self.product_colors.get(&id).copied();
-        for (p, was_cut) in parts.iter_mut().zip(&cut) {
-            // boolean results are already cleaned at rounding tolerance;
-            // re-welding them coarsely would collapse slivers and open them
-            if *was_cut {
-                repair(&mut p.mesh);
-            } else if self.settings.weld {
-                p.mesh.weld(weld_eps);
-                // sew T-junctions present in the source data (faceted breps
-                // and face sets exported with split edges)
-                if !p.mesh.is_closed() {
-                    p.mesh.fix_t_junctions(weld_eps);
-                }
-            }
-            p.color = p.color.or(fallback);
-        }
-        parts.retain(|p| !p.mesh.is_empty());
+        let parts: Vec<Part> = parts.into_iter().map(|w| self.finalize_part(w, weld_eps, fallback)).filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -666,11 +792,87 @@ impl<'m> Kernel<'m> {
             id,
             guid: a.at(0).as_str().map(|s| s.into_owned()).unwrap_or_default(),
             name: a.at(2).as_str().map(|s| s.into_owned()).unwrap_or_default(),
-            ty,
+            ty: e.type_name().to_string(),
             placement,
             parts,
             warnings,
         }))
+    }
+
+    /// Subtract the openings voiding product `id` (placed at `placement`) from its parts.
+    fn subtract_openings(&self, id: u64, placement: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
+        let Some(ops) = self.openings.get(&id) else { return };
+        let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+        // all cutters first, so that each part can take the exact box path
+        let mut cutters = vec![];
+        for &op in ops {
+            if let Err(er) = self.opening_cutters(op, &inv, weld_eps, &mut cutters, warnings) {
+                warnings.push(format!("opening #{op}: {er}"));
+            }
+        }
+        if cutters.is_empty() {
+            return;
+        }
+        for w in parts.iter_mut() {
+            subtract_cutters(w, &cutters, weld_eps);
+        }
+    }
+
+    /// Push the body parts of opening `op` to `cutters`, in the host's
+    /// object coordinates (`inv` maps world coordinates to them).
+    fn opening_cutters(&self, op: u64, inv: &Tf, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
+        let oa = self.ent(op)?.1;
+        if let Some(issue) = self.placement_issue(oa.ro(5)) {
+            warnings.push(format!("opening #{op}: {issue}"));
+        }
+        let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        for p in self.body_parts(&oa, warnings)? {
+            let mut cutter = p.mesh.transformed(&rel);
+            cutter.weld(weld_eps);
+            if !cutter.is_closed() {
+                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+                continue;
+            }
+            cutter.orient_outward();
+            cutters.push(boxcut::Cutter::new(cutter, weld_eps));
+        }
+        Ok(())
+    }
+
+    /// Final clean-up of a part and its fallback (material) colour.
+    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<Rgba>) -> Part {
+        let mut p = w.part;
+        if p.instance.is_some() {
+            // the shared mesh was cleaned once, in `clean`
+            p.color = p.color.or(fallback);
+            return p;
+        }
+        // boolean results are already cleaned at rounding tolerance;
+        // re-welding them coarsely would collapse slivers and open them
+        if w.cut {
+            repair(&mut p.mesh);
+        } else if self.settings.weld {
+            p.mesh.weld(weld_eps);
+            // sew T-junctions present in the source data (faceted breps
+            // and face sets exported with split edges)
+            if !p.mesh.is_closed() {
+                p.mesh.fix_t_junctions(weld_eps);
+            }
+        }
+        p.color = p.color.or(fallback);
+        p
+    }
+
+    /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.
+    fn clean(&self, mut m: Mesh) -> Mesh {
+        if self.settings.weld {
+            let eps = tol::part_weld_eps(self.length_unit);
+            m.weld(eps);
+            if !m.is_closed() {
+                m.fix_t_junctions(eps);
+            }
+        }
+        m
     }
 
     /// Tessellate all products in parallel. Returns shapes (sorted by id)
@@ -701,5 +903,36 @@ impl<'m> Kernel<'m> {
             }
         }
         (shapes, errors)
+    }
+}
+
+/// Subtract the (non-empty) `cutters` of a product from one of its parts:
+/// exactly with [`boxcut`] when it applies, else one BSP boolean each.
+fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
+    let mesh = &mut w.part.mesh;
+    // weld once up front: welding boolean output again would collapse
+    // slivers and reopen the mesh
+    mesh.weld(weld_eps);
+    // an open surface (e.g. a TIN terrain) has no inside: it is trimmed,
+    // never closed with the cutter's faces
+    let solid = *w.closed.get_or_insert_with(|| mesh.is_closed());
+    if solid {
+        match boxcut::subtract(mesh, cutters, weld_eps) {
+            boxcut::Cut::Unchanged => return,
+            boxcut::Cut::Mesh(res) => {
+                // exact and watertight: the repair in finalize_part keeps it
+                *mesh = res;
+                w.cut = true;
+                return;
+            }
+            boxcut::Cut::Fallback => {}
+        }
+    }
+    for c in cutters {
+        let res = if solid { boolean(mesh, &c.mesh, Op::Difference) } else { trim(mesh, &c.mesh) };
+        if res != *mesh {
+            *mesh = res;
+            w.cut = true;
+        }
     }
 }

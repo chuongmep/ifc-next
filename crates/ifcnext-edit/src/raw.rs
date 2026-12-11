@@ -57,6 +57,17 @@ pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
     Ok(out)
 }
 
+/// The items of an argument list (see [`split`]) as owned bytes, to be
+/// edited and joined again: an error, not a panic later, when the list has
+/// fewer than `min_len` items (a malformed entity of the file).
+pub fn split_owned_n(list: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
+    let items = split(list)?;
+    if items.len() < min_len {
+        return Err(Error(format!("expected at least {min_len} arguments, found {}", items.len())));
+    }
+    Ok(items.into_iter().map(<[u8]>::to_vec).collect())
+}
+
 /// `s` without leading and trailing ASCII whitespace.
 pub fn trim(s: &[u8]) -> &[u8] {
     let a = s.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(s.len());
@@ -87,6 +98,13 @@ pub fn set_arg(args: &[u8], index: usize, value: &str) -> Result<String> {
     let mut v: Vec<&[u8]> = items;
     v[index] = value.as_bytes();
     Ok(join(&v))
+}
+
+/// The GlobalId of an `IfcRoot` from its raw arguments: the 22 characters
+/// when the first argument is a 22-character string (`('2XiFkWF...',#5,...`),
+/// else `None` (the entity is not rooted).
+pub fn guid_of(args: &[u8]) -> Option<&[u8]> {
+    (args.len() > 25 && args[1] == b'\'' && args[24] == b'\'').then(|| &args[2..24])
 }
 
 /// The id of a bare reference `#12`.
@@ -185,6 +203,13 @@ mod tests {
         assert_eq!(r, [1, 22, 3]);
         assert_eq!(as_ref(b" #12 "), Some(12));
         assert_eq!(as_ref(b"$"), None);
+    }
+
+    #[test]
+    fn guid_of_rooted_arguments() {
+        assert_eq!(guid_of(b"('2XiFkWFuXTUBRCLPUq1M3r',#5,'P')"), Some(&b"2XiFkWFuXTUBRCLPUq1M3r"[..]));
+        assert_eq!(guid_of(b"('short',#5,'P',$,$,$,$,$,$,$,$)"), None);
+        assert_eq!(guid_of(b"($,'Model',3,1.E-5,#16,#19)"), None);
     }
 
     #[test]

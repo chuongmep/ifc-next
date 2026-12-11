@@ -14,3 +14,4 @@ bench/compare/plans.json
 __pycache__/
 # built by bindings/web/build.ps1 / build.sh
 bindings/web/ifcnext.wasm
+bindings/web/ifcnext-mt.wasm

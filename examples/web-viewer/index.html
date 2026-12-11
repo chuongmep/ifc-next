@@ -92,7 +92,7 @@
     ifcnext <small>web viewer</small>
   </div>
   <label class="btn primary" for="file">Open .ifc</label>
-  <input id="file" type="file" accept=".ifc,.IFC">
+  <input id="file" type="file" accept=".ifc,.IFC,.gz">
   <span id="name"></span>
   <div id="stats"></div>
 </header>
@@ -102,7 +102,7 @@
 
 <div id="drop"><div class="card">
   <h1>Drop an .ifc file here</h1>
-  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.</p>
+  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
   <button class="primary" id="sample">Open the sample apartment</button>
 </div></div>
 
@@ -117,8 +117,8 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { load } from "../../bindings/web/ifcnext.js";
-import { IfcScene } from "../../bindings/web/ifcnext-three.js";
+import { IfcEngine } from "../../bindings/web/ifcnext-worker.js";
+import { IfcTileScene } from "../../bindings/web/ifcnext-three.js";
 
 // IFC colours are authored as plain RGB: show them as they are
 THREE.ColorManagement.enabled = false;
@@ -160,10 +160,6 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
-renderer.setAnimationLoop(() => {
-  controls.update();
-  renderer.render(scene, camera);
-});
 
 function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
   if (!view) return;
@@ -183,74 +179,143 @@ function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
 }
 
 // ---------------------------------------------------------------- model
-const ifc = await load();
-let model = null, view = null, selected = null;
+// the engine runs in workers (conversions on all cores when the page is cross-origin isolated)
+const engine = await IfcEngine.create();
+let view = null, selected = null, opening = 0, moved = false, shown = 0, openedAt = 0, lastTypes = 0;
+// a model is framed as soon as its tiles are known, unless the user took the camera
+controls.addEventListener("start", () => (moved = true));
+// shaders compiled now, while nothing is open: the first tiles never wait for them
+IfcTileScene.warm(THREE, renderer, scene, camera);
+renderer.domElement.addEventListener("pointerdown", () => view && engine.warm().catch(() => {}));
+
+// the tiled view draws within a time budget, and nothing at all once the picture is complete
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (view) {
+    view.render(renderer, scene, camera);
+  } else renderer.render(scene, camera);
+});
 
 function status(text, kind = "") {
   const s = $("#status");
   s.textContent = text;
   s.className = text ? `show ${kind}` : "";
 }
-const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const fmt = (n) => n.toLocaleString("en-US");
+const ms = (t) => (t < 10000 ? `${Math.round(t)} ms` : `${(t / 1000).toFixed(1)} s`);
+let facts = {};
+function stats() {
+  if (!view) return;
+  const tris = view.triangles(), f = facts;
+  const rows = [
+    f.schema && ["schema", esc(f.schema)],
+    ["elements", f.done != null && f.done < f.products ? `${fmt(f.done)} / ${fmt(f.products)}` : fmt(f.products ?? 0)],
+    ["triangles", fmt(tris.all)],
+    ["tiles", `${view.tiles.filter((t) => t?.state === "ready").length} / ${view.tiles.length}`],
+    ["GPU", `${Math.round(view.bytes / 1e6)} MB`],
+    shown && ["first view", ms(shown)],
+    f.loaded && ["loaded", ms(f.loaded)],
+    f.cached && ["source", f.resumed ? "cache + resumed" : "cache"],
+    ["threads", engine.threads],
+  ];
+  $("#stats").innerHTML = rows.filter(Boolean).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
+}
+setInterval(stats, 500);
 
-async function openBytes(bytes, name) {
+/** Open a File/Blob or URL: tiles from the cache, or converted as they come. */
+async function open(source, name) {
+  const mine = ++opening;
+  openedAt = performance.now();
+  shown = 0;
+  facts = {};
+  let bytes = 0;
+  const types = () => {
+    if (performance.now() - lastTypes < 1000) return;
+    lastTypes = performance.now();
+    renderTypes();
+  };
+  view?.dispose();
+  view = new IfcTileScene(THREE, {
+    // tiles read back from the cache; without one, nothing can be read back
+    load: engine.cache ? (i) => engine.tile(i).then((c) => {
+      if (mine === opening) {
+        shown ||= performance.now() - openedAt;
+        setTimeout(types); // swatch colours come with the first tiles
+      }
+      return c;
+    }) : null,
+  });
+  scene.add(view.group);
+  selected = null;
+  renderProps(null);
+  $("#name").textContent = name;
+  $("#name").title = name;
+  moved = false;
+  lastTypes = 0;
   try {
-    status(`Reading ${name} …`);
-    await nextFrame();
-    const t0 = performance.now();
-    const next = ifc.open(bytes);
-    const t1 = performance.now();
-    status(`Building geometry for ${name} …`);
-    await nextFrame();
-    const geo = next.meshes();
-    const t2 = performance.now();
-
-    view?.dispose();
-    model?.close();
-    model = next;
-    view = new IfcScene(THREE, geo);
-    scene.add(view.group);
-    selected = null;
-
-    const info = model.info();
-    const tris = geo.batches.reduce((a, b) => a + b.indices.length / 3, 0);
-    $("#name").textContent = name;
-    $("#name").title = name;
-    $("#stats").innerHTML = [
-      ["schema", info.schema],
-      ["elements", fmt(geo.products.length)],
-      ["triangles", fmt(tris)],
-      ["parse", `${Math.round(t1 - t0)} ms`],
-      ["geometry", `${Math.round(t2 - t1)} ms`],
-    ].map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
-    document.body.classList.add("loaded");
-    renderTypes(geo);
-    renderProps(null);
-    frame();
-    status(geo.errors.length ? `${geo.errors.length} element(s) had no usable geometry` : "");
-    if (geo.errors.length) setTimeout(() => status(""), 4000);
+    status(`Opening ${name} …`);
+    const r = await engine.open(source, {
+      onProgress: ({ phase, done, total }) => {
+        if (mine !== opening) return;
+        if (phase === "read") status(`Reading ${name} …`);
+        else if (phase === "download") status(`Downloading ${name}: ${Math.round((100 * done) / total)} % of ${Math.round(total / 2 ** 20)} MB`);
+        else if (phase === "prepare") status(`Preparing ${name} …`);
+        else {
+          facts.done = done;
+          status(`Building geometry: ${Math.round((100 * done) / total)} %`);
+        }
+      },
+      onManifest: (m) => {
+        if (mine !== opening) return;
+        view.setManifest(m);
+        facts.products = m.info.products;
+        facts.schema = m.info.schema;
+        bytes = m.info.bytes;
+        facts.done = m.complete ? undefined : m.done;
+        facts.cached = m.cached;
+        document.body.classList.add("loaded");
+        if (!moved) frame();
+        // plan and ask for the tiles in view now, not at the next frame
+        view.render(renderer, scene, camera);
+        renderTypes();
+      },
+      onTile: (i, chunk, meta) => {
+        if (mine !== opening) return;
+        view.addTile(i, chunk, meta);
+        shown ||= performance.now() - openedAt;
+        if (i === 0 && !moved) frame();
+        types();
+      },
+    });
+    if (mine !== opening) return;
+    facts.loaded = performance.now() - openedAt;
+    facts.done = undefined;
+    facts.resumed = r.resumed;
+    if (!r.cached && !moved) frame();
+    renderTypes();
+    status("");
+    // open the IFC for properties while the user looks, so the first click is
+    // instant (the engine closes it again after a while unused, and the next
+    // touch of the view opens it again)
+    (globalThis.requestIdleCallback ?? setTimeout)(() => mine === opening && engine.warm().catch(() => {}));
   } catch (e) {
+    if (mine !== opening || e.message === "cancelled") return;
     status(`Could not open ${name}: ${e.message}`, "error");
     console.error(e);
   }
 }
 
 // ---------------------------------------------------------------- types panel
-function renderTypes(geo) {
-  const groups = new Map();
-  for (const p of geo.products) groups.set(p.type, (groups.get(p.type) ?? 0) + 1);
-  const rows = [...groups].sort((a, b) => b[1] - a[1]);
+function renderTypes() {
+  const rows = [...view.types()].sort((a, b) => b[1] - a[1]);
   const el = $("#types");
   el.innerHTML = "<h2>Types</h2>";
   for (const [type, n] of rows) {
-    const first = view.byType(type)[0];
-    const b = geo.batches[first.ranges[0][0]];
-    const c = b.colors.subarray(first.ranges[0][1] * 4, first.ranges[0][1] * 4 + 3);
+    const c = view.typeColor(type) ?? [200, 200, 200];
     const row = document.createElement("label");
     row.className = "type";
-    row.innerHTML = `<input type="checkbox" checked><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
-    row.querySelector("input").addEventListener("change", (e) => view.setVisible(view.byType(type), e.target.checked));
+    row.innerHTML = `<input type="checkbox" data-type="${type}" ${view.hiddenTypes.has(type) ? "" : "checked"}><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
+    row.querySelector("input").addEventListener("change", (e) => view.setTypeVisible(type, e.target.checked));
     el.appendChild(row);
   }
 }
@@ -263,17 +328,26 @@ function table(obj) {
   return `<table>${Object.entries(obj).map(([k, v]) =>
     `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" && v !== null ? JSON.stringify(v) : v)}</td></tr>`).join("")}</table>`;
 }
-function renderProps(p) {
+async function renderProps(p) {
   const el = $("#props");
   if (!p) {
     el.innerHTML = `<h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div>`;
     return;
   }
-  const { properties } = model.properties(p.id);
+  el.innerHTML = `<h2>Properties</h2><div class="empty">Reading #${p.id} …</div>`;
+  let entity, properties;
+  try {
+    ({ entity, properties } = await engine.properties(p.id));
+  } catch (e) {
+    el.innerHTML = `<h2>Properties</h2><div class="empty">${esc(e.message)}</div>`;
+    return;
+  }
+  if (selected !== p) return;
+  const [guid, , name] = entity?.args ?? [];
   const sets = Object.entries(properties ?? {});
   el.innerHTML = `<h2>Properties</h2>
-    <div class="head"><div class="t">${esc(p.name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
-    <details open><summary>Identity</summary>${table({ GlobalId: p.guid, "STEP id": `#${p.id}`, Type: p.type, Name: p.name })}</details>
+    <div class="head"><div class="t">${esc(name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
+    <details open><summary>Identity</summary>${table({ GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name })}</details>
     ${sets.map(([name, props]) => `<details open><summary>${esc(name)}</summary>${table(props)}</details>`).join("")}
     ${sets.length ? "" : `<div class="empty">No property sets.</div>`}`;
 }
@@ -285,28 +359,24 @@ function select(p) {
   renderProps(p);
 }
 
-// click (not drag) picks
-const ray = new THREE.Raycaster();
+// click (not drag) picks: one pixel of an id pass on the GPU
 let down = null;
 renderer.domElement.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
 renderer.domElement.addEventListener("pointerup", (e) => {
   if (!view || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
   const r = renderer.domElement.getBoundingClientRect();
-  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  select(view.pick(ray.intersectObject(view.group, true)[0]));
+  select(view.pickAt(renderer, camera, e.clientX - r.left, e.clientY - r.top));
 });
 
 // ---------------------------------------------------------------- inputs
 $("#file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
-  if (f) await openBytes(await f.arrayBuffer(), f.name);
   e.target.value = "";
+  if (f) await open(f, f.name);
 });
 async function openUrl(url) {
   status(`Downloading ${url} …`);
-  const res = await fetch(url);
-  if (!res.ok) return status(`Could not download ${url}: HTTP ${res.status}`, "error");
-  await openBytes(await res.arrayBuffer(), decodeURIComponent(url.split("/").pop()));
+  await open(new URL(url, location.href), decodeURIComponent(url.split("/").pop()));
 }
 $("#sample").addEventListener("click", () => openUrl("samples/apartment.ifc"));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
@@ -315,14 +385,14 @@ addEventListener("drop", async (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
   const f = e.dataTransfer.files[0];
-  if (f) await openBytes(await f.arrayBuffer(), f.name);
+  if (f) await open(f, f.name);
 });
 $("#fit").onclick = () => frame();
 $("#top").onclick = () => frame(new THREE.Vector3(0, 1, 0.0001));
 $("#iso").onclick = () => frame();
 $("#showall").onclick = () => {
   if (!view) return;
-  view.setVisible(view.products, true);
+  for (const t of [...view.hiddenTypes]) view.setTypeVisible(t, true);
   document.querySelectorAll("#types input").forEach((i) => (i.checked = true));
 };
 addEventListener("keydown", (e) => {
@@ -336,7 +406,7 @@ addEventListener("keydown", (e) => {
 // ?file=<url> opens a model at start
 const q = new URLSearchParams(location.search).get("file");
 if (q) openUrl(q);
-window.ifcViewer = { get model() { return model; }, get view() { return view; }, openUrl };
+window.ifcViewer = { engine, get view() { return view; }, open, openUrl, three: { renderer, scene, camera, controls } };
 </script>
 </body>
 </html>

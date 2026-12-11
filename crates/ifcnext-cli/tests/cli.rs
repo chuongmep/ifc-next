@@ -79,6 +79,8 @@ fn convert_all_formats() {
     assert_eq!(run(&["convert", &data("geometry.ifc"), "x.dae"]).status.code(), Some(2));
     // missing file
     assert_eq!(run(&["info", "does-not-exist.ifc"]).status.code(), Some(2));
+    // ... also when its name contains "pipe" (it used to pass for a closed stdout)
+    assert_eq!(run(&["info", "no-pipeline.ifc"]).status.code(), Some(2));
 }
 
 fn json(o: &Output) -> serde_json::Value {

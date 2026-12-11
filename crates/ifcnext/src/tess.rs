@@ -314,14 +314,8 @@ pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
         let s = [p[0] + u[0] * t, p[1] + u[1] * t];
         let e = [p[0] + w[0] * t, p[1] + w[1] * t];
         let a0 = (s[1] - c[1]).atan2(s[0] - c[0]);
-        let mut a1 = (e[1] - c[1]).atan2(e[0] - c[0]);
         // take the short way round
-        while a1 - a0 > std::f64::consts::PI {
-            a1 -= std::f64::consts::TAU;
-        }
-        while a0 - a1 > std::f64::consts::PI {
-            a1 += std::f64::consts::TAU;
-        }
+        let a1 = crate::math::unwrap_angle((e[1] - c[1]).atan2(e[0] - c[0]), a0);
         out.extend(arc(c, r, a0, a1, segs));
     }
     out

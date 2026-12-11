@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, IfcError } from "./ifcnext.js";
+import { existsSync } from "node:fs";
+import { load, IfcError, decodeChunk } from "./ifcnext.js";
 
 const here = new URL(".", import.meta.url);
 const ifc = await load(readFileSync(new URL("ifcnext.wasm", here)));
@@ -29,6 +30,10 @@ test("types filter, properties, queries", () => {
   const p = m.properties(g.products[0].id);
   assert.equal(p.entity.id, g.products[0].id);
   assert.ok(m.count({ types: ["IfcWall"] }).count >= 1);
+  // a list may be one comma-separated string; other types are refused
+  assert.deepEqual(m.meshes({ types: "IfcWall" }).products, g.products);
+  assert.ok(m.count({ types: "IfcWall" }).count < m.count().count);
+  assert.throws(() => m.meshes({ types: 5 }), (e) => e instanceof IfcError && e.code === "bad_request");
   assert.equal(m.info().schema, "IFC4");
   m.close();
 });
@@ -39,4 +44,146 @@ test("errors are IfcError with a code", () => {
   assert.throws(() => m._call("elements"), (e) => e.code === "bad_request");
   m.close();
   assert.throws(() => m.info(), (e) => e.code === "bad_handle");
+});
+
+/** Every chunk of a stream, decoded, checked for consistency. */
+function streamAll(m, opts = {}, budget = 50) {
+  const info = m.streamBegin(opts);
+  const ids = [], keys = new Set();
+  let triangles = 0, instances = 0;
+  for (let raw; (raw = m.streamNext(budget)); ) {
+    const c = decodeChunk(raw), p = c.products;
+    for (const [bi, b] of c.batches.entries()) {
+      const nv = b.positions.length / 3;
+      assert.equal(b.colors.length, nv * 4);
+      for (const k of b.indices) assert.ok(k < nv, "index inside its batch");
+      // product ranges tile the batch
+      let tn = 0;
+      for (let r = 0; r < p.count; r++) tn += p.ranges[r * 8 + bi * 4 + 3];
+      assert.equal(tn, b.indices.length / 3);
+      triangles += tn;
+    }
+    for (const g of c.geometries) {
+      assert.ok(!keys.has(g.key), "a shared geometry is sent once");
+      keys.add(g.key);
+    }
+    for (let i = 0; i < c.instances.count; i++) {
+      assert.ok(keys.has(c.instances.keys[i]), "an instance draws a geometry already sent");
+      assert.ok(c.instances.products[i] < p.count);
+    }
+    instances += c.instances.count;
+    for (let r = 0; r < p.count; r++) {
+      ids.push(p.ids[r]);
+      assert.ok(p.typeNames[p.type[r]].startsWith("IFC"));
+    }
+    assert.ok(c.progress[0] <= c.progress[1]);
+  }
+  return { info, ids: ids.sort((a, b) => a - b), triangles, instances, geometries: keys.size };
+}
+
+test("stream: chunks cover the products of meshes(), once each", () => {
+  const m = ifc.open(bytes("geometry.ifc"));
+  const whole = m.meshes();
+  const s = streamAll(m, { instancing: 0 });
+  assert.deepEqual(s.ids, whole.products.map((p) => p.id).sort((a, b) => a - b));
+  assert.equal(s.triangles, whole.batches.reduce((a, b) => a + b.indices.length / 3, 0));
+  assert.equal(s.instances, 0);
+  assert.equal(s.info.products, s.ids.length);
+  // sharing every mapped representation draws some products as instances
+  const shared = streamAll(m, { instancing: 1 });
+  assert.deepEqual(shared.ids, s.ids);
+  assert.ok(shared.instances > 0 && shared.geometries > 0);
+  assert.equal(m.streamNext(), null, "the stream ends");
+  m.close();
+});
+
+test("stream: skip resumes after the products already done; bounds hold every vertex", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  // the products in stream order; skip leaves out the first ones
+  const order = (opts) => {
+    m.streamBegin(opts);
+    const ids = [];
+    for (let raw; (raw = m.streamNext(1)); ) {
+      const p = decodeChunk(raw).products;
+      for (let r = 0; r < p.count; r++) ids.push(p.ids[r]);
+    }
+    return ids;
+  };
+  const all = order({ instancing: 1 });
+  assert.ok(all.length > 5);
+  assert.deepEqual(order({ instancing: 1, skip: 5 }), all.slice(5));
+  assert.deepEqual(order({ instancing: 1, skip: all.length + 3 }), []);
+  m.streamBegin({ instancing: 1 });
+  const shared = new Map();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const c = decodeChunk(raw), meta = chunkMeta(raw.slice().buffer);
+    assert.equal(typeof c.rank, "number");
+    assert.deepEqual(meta.bounds, c.bounds);
+    const [lo, hi] = c.bounds;
+    const inside = (x, y, z) => [x, y, z].every((v, k) => v >= lo[k] - 1e-3 && v <= hi[k] + 1e-3);
+    for (const b of c.batches) {
+      if (b.quant) continue;
+      for (let i = 0; i < b.positions.length; i += 3) assert.ok(inside(...b.positions.subarray(i, i + 3)), "a vertex inside the bounds");
+    }
+    for (const g of c.geometries) shared.set(g.key, g);
+    for (let i = 0; i < c.instances.count; i++) {
+      const g = shared.get(c.instances.keys[i]), mx = c.instances.matrices.subarray(i * 16, i * 16 + 16);
+      if (g.quant) continue;
+      for (let v = 0; v < g.positions.length; v += 3) {
+        const [x, y, z] = g.positions.subarray(v, v + 3);
+        assert.ok(inside(mx[0] * x + mx[4] * y + mx[8] * z + mx[12], mx[1] * x + mx[5] * y + mx[9] * z + mx[13], mx[2] * x + mx[6] * y + mx[10] * z + mx[14]), "an instance inside the bounds");
+      }
+    }
+  }
+  m.close();
+});
+
+test("openStream reads a stream of known size, and refuses a wrong size", async () => {
+  const b = new Blob([bytes("geometry.ifc")]);
+  const m = await ifc.openStream(b.stream(), b.size, () => {});
+  assert.equal(m.info().schema, ifc.open(bytes("geometry.ifc")).info().schema);
+  m.close();
+  await assert.rejects(ifc.openStream(b.stream(), b.size + 1));
+  await assert.rejects(ifc.openStream(b.stream(), b.size - 1));
+});
+
+test("chunkMeta: shared geometries a tile uses but does not define", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  m.streamBegin({ instancing: 1 });
+  const defined = new Set();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const meta = chunkMeta(raw.slice().buffer), c = decodeChunk(raw);
+    for (const k of meta.uses) assert.ok(defined.has(k) && !meta.defines.includes(k), "used from an earlier tile");
+    for (const k of meta.defines) defined.add(k);
+    for (let i = 0; i < c.instances.count; i++) assert.ok(defined.has(c.instances.keys[i]));
+  }
+  m.close();
+});
+
+const mt = new URL("ifcnext-mt.wasm", here);
+test("threaded module: same stream as the plain one", { skip: !existsSync(mt) && "ifcnext-mt.wasm not built" }, async () => {
+  const ifc4 = await load(readFileSync(mt), { threads: 4 });
+  assert.equal(ifc4.threads, 4);
+  for (const name of ["geometry.ifc", "wall_opening.ifc"]) {
+    const a = ifc.open(bytes(name)), b = ifc4.open(bytes(name));
+    const sa = streamAll(a, { instancing: 1 }), sb = streamAll(b, { instancing: 1 });
+    assert.deepEqual(sb.ids, sa.ids, name);
+    assert.equal(sb.triangles, sa.triangles, name);
+    assert.equal(sb.instances, sa.instances, name);
+    assert.deepEqual(b.properties(sa.ids[0]), a.properties(sa.ids[0]));
+    a.close();
+    b.close();
+  }
+});
+
+test("openBlob reads a Blob, and a gzip one", async () => {
+  const raw = bytes("wall_opening.ifc");
+  const a = await ifc.openBlob(new Blob([raw]));
+  const gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  const b = await ifc.openBlob(gz);
+  assert.deepEqual(b.info(), a.info());
+  a.close();
+  b.close();
 });

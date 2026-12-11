@@ -7,7 +7,7 @@
 <meta name="description" content="How ifcnext handles IFC files of tens or hundreds of gigabytes: memory mapping, the saved index, memory sizing and limits.">
 <link rel="stylesheet" href="../assets/style.css">
 </head>
-<body class="docs" data-root="../" data-page="large-models" data-updated="2026-12-08">
+<body class="docs" data-root="../" data-page="large-models" data-updated="2026-12-11">
 <main>
 <h1>Large models (100+ GB)</h1>
 <p class="lead">ifcnext is built so that file size stops mattering. The file is never loaded into RAM. Indexing runs
@@ -82,6 +82,28 @@ the same size and modification time.</p>
 the number of placements. That is fine for the 1–10 GB models we measured. For bigger models, convert subsets with
 <code>--include</code> (for example, one discipline at a time). This is on the <a href="roadmap.html">roadmap</a>.
 </div>
+
+<h2>In the browser</h2>
+<p>The WebAssembly build opens large models in the browser too, within WebAssembly's 4 GB of memory (about 1.5 GB of
+IFC with geometry). The viewer in <code>examples/web-viewer</code> converts a model once, in a worker that uses every
+core when the page is cross-origin isolated, into tiles of about 300,000 triangles (structure first, then by
+position, each repeated <code>IfcMappedItem</code> representation sent once with a matrix per use). The tiles and a
+manifest go to the browser's private file system: opening the model again reads only the tiles in view, does not
+download the IFC (the cache key comes from a <code>HEAD</code> request), and a conversion cut off resumes where it
+stopped. A URL is converted while it downloads. The page draws the tiles nearest first within a GPU time budget per
+frame, stops drawing once the picture is complete, keeps no copy of the geometry in JavaScript, keeps GPU memory
+under a budget by dropping the tiles unused longest, and picks elements on the GPU. Properties are read in a worker
+that is stopped after 10 minutes unused, which gives its memory (about the size of the IFC) back.</p>
+<div class="table-wrap"><table>
+<tr><th>1.08 GB model, Chrome, 20 cores (CPU throttled by heat)</th><th>First tile on screen</th><th>Fully loaded</th></tr>
+<tr><td>First open (downloads and converts 1 GB over local HTTP)</td><td>13.6-14.1 s</td><td>32-36 s</td></tr>
+<tr><td>Opened again, from the cache</td><td>0.09-0.3 s</td><td>1.4-2.7 s</td></tr>
+</table></div>
+<p>On these runs the CPU was throttled: the same engine took three times as long as on a cool machine in Node, so the
+first open would be about a third of this. The main thread was never blocked for more than 48 ms.</p>
+<p>Picking an element takes 12-32 ms. Models over about 1.5 GB of IFC need their tiles made ahead of time, outside the
+browser; there are no simplified levels of detail yet.</p>
+<p>Setup and API: <code>bindings/web/README.md</code>.</p>
 
 <h2>Best practices</h2>
 <ul>

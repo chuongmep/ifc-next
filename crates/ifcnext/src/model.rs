@@ -646,6 +646,126 @@ const MAGIC: &[u8; 8] = b"IFCNXIDX";
 const INDEX_VERSION: u64 = 2;
 /// Words in the index file header after [`MAGIC`].
 const HEAD_WORDS: usize = 12;
+/// [`IndexHeader::kind`] of a [`Table::Dense`].
+const KIND_DENSE: u64 = 0;
+/// [`IndexHeader::kind`] of a [`Table::Sparse`].
+const KIND_SPARSE: u64 = 1;
+/// [`IndexHeader::width`] of [`Positions::U32`].
+const WIDTH_U32: u64 = 4;
+/// [`IndexHeader::width`] of [`Positions::U64`].
+const WIDTH_U64: u64 = 8;
+
+/// The header of a saved index: [`HEAD_WORDS`] little-endian `u64`s after
+/// [`MAGIC`], in field order. The sections follow, each padded to 8 bytes:
+/// type names (`u32` length + bytes each), the table (dense: slots; sparse:
+/// ids then slots), the per-type offsets, the positions and the duplicates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct IndexHeader {
+    /// [`INDEX_VERSION`].
+    version: u64,
+    /// [`Stamp::len`] of the indexed file.
+    len: u64,
+    /// [`Stamp::mtime`] of the indexed file.
+    mtime: u64,
+    /// [`KIND_DENSE`] or [`KIND_SPARSE`].
+    kind: u64,
+    /// First id of a dense table (0 when sparse).
+    base: u64,
+    /// Number of table slots.
+    table_len: u64,
+    /// Number of entities.
+    count: u64,
+    /// Number of type names.
+    ntypes: u64,
+    /// Bytes per position: [`WIDTH_U32`] or [`WIDTH_U64`].
+    width: u64,
+    /// Number of duplicate ids.
+    ndup: u64,
+    /// Bytes of the type name section (unpadded).
+    names_len: u64,
+    /// [`fingerprint`] of the indexed file.
+    fingerprint: u64,
+}
+
+impl IndexHeader {
+    fn to_words(self) -> [u64; HEAD_WORDS] {
+        [self.version, self.len, self.mtime, self.kind, self.base, self.table_len, self.count, self.ntypes, self.width, self.ndup, self.names_len, self.fingerprint]
+    }
+    fn from_words(w: [u64; HEAD_WORDS]) -> IndexHeader {
+        let [version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint] = w;
+        IndexHeader { version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint }
+    }
+    /// The header of an index file (`None` without [`MAGIC`] or when too short).
+    fn read(file: &[u8]) -> Option<IndexHeader> {
+        if file.get(..MAGIC.len())? != MAGIC {
+            return None;
+        }
+        let mut w = [0u64; HEAD_WORDS];
+        for (i, x) in w.iter_mut().enumerate() {
+            let at = MAGIC.len() + i * 8;
+            *x = u64::from_le_bytes(file.get(at..at + 8)?.try_into().ok()?);
+        }
+        Some(IndexHeader::from_words(w))
+    }
+}
+
+/// Bytes before the first section of an index file.
+const HEAD_BYTES: usize = MAGIC.len() + HEAD_WORDS * 8;
+
+/// Type names section: `count` names, each a `u32` length and UTF-8 bytes,
+/// filling `bytes` exactly.
+fn decode_type_names(bytes: &[u8], count: usize) -> Option<Vec<String>> {
+    // each name takes at least its 4-byte length
+    if count > bytes.len() / 4 || count as u64 > TY_MASK + 1 {
+        return None;
+    }
+    let mut names = Vec::with_capacity(count);
+    let mut q = 0usize;
+    for _ in 0..count {
+        let l = u32::from_le_bytes(bytes.get(q..q.checked_add(4)?)?.try_into().ok()?) as usize;
+        let s = q.checked_add(4)?;
+        names.push(std::str::from_utf8(bytes.get(s..s.checked_add(l)?)?).ok()?.to_string());
+        q = s + l;
+    }
+    (q == bytes.len()).then_some(names)
+}
+
+/// Reads consecutive 8-byte aligned sections of a mapped index file.
+struct SectionReader {
+    map: Arc<Mmap>,
+    at: usize,
+}
+
+impl SectionReader {
+    /// The next `n` items of `w` bytes: their offset (bounds checked).
+    fn take(&mut self, n: usize, w: usize) -> Option<usize> {
+        let bytes = n.checked_mul(w)?;
+        let start = self.at;
+        if start.checked_add(bytes)? > self.map.len() {
+            return None;
+        }
+        self.at += bytes.next_multiple_of(8);
+        Some(start)
+    }
+    /// The next `n` raw bytes.
+    fn bytes(&mut self, n: usize) -> Option<&[u8]> {
+        let at = self.take(n, 1)?;
+        self.map.get(at..at + n)
+    }
+    fn u64s(&mut self, n: usize) -> Option<Store<u64>> {
+        let at = self.take(n, 8)?;
+        Some(Store::Map { map: self.map.clone(), at, len: n })
+    }
+    fn u32s(&mut self, n: usize) -> Option<Store<u32>> {
+        let at = self.take(n, 4)?;
+        Some(Store::Map { map: self.map.clone(), at, len: n })
+    }
+    /// Whether every byte of the file was consumed (catches truncation and
+    /// trailing garbage).
+    fn at_end(&self) -> bool {
+        self.at == self.map.len()
+    }
+}
 
 /// Cheap content fingerprint of an indexed file: its length, first and last
 /// 64 KiB and 64 evenly spaced 4 KiB blocks. Catches same-size edits that
@@ -750,35 +870,34 @@ impl Model {
     fn write_index(&self, f: std::fs::File, stamp: Stamp) -> std::io::Result<()> {
         let mut w = std::io::BufWriter::with_capacity(8 << 20, f);
         let (kind, base) = match &self.table {
-            Table::Dense { base, .. } => (0u64, *base),
-            Table::Sparse { .. } => (1, 0),
+            Table::Dense { base, .. } => (KIND_DENSE, *base),
+            Table::Sparse { .. } => (KIND_SPARSE, 0),
         };
         let width = match &self.pos {
-            Positions::U32(_) => 4u64,
-            Positions::U64(_) => 8,
+            Positions::U32(_) => WIDTH_U32,
+            Positions::U64(_) => WIDTH_U64,
         };
         let mut names = Vec::new();
         for n in &self.type_names {
             names.extend_from_slice(&(n.len() as u32).to_le_bytes());
             names.extend_from_slice(n.as_bytes());
         }
-        let head = [
-            INDEX_VERSION,
-            stamp.len,
-            stamp.mtime,
+        let head = IndexHeader {
+            version: INDEX_VERSION,
+            len: stamp.len,
+            mtime: stamp.mtime,
             kind,
             base,
-            self.table.len() as u64,
-            self.count as u64,
-            self.type_names.len() as u64,
+            table_len: self.table.len() as u64,
+            count: self.count as u64,
+            ntypes: self.type_names.len() as u64,
             width,
-            self.duplicates.len() as u64,
-            names.len() as u64,
-            fingerprint(&self.buf),
-        ];
-        debug_assert_eq!(head.len(), HEAD_WORDS);
+            ndup: self.duplicates.len() as u64,
+            names_len: names.len() as u64,
+            fingerprint: fingerprint(&self.buf),
+        };
         w.write_all(MAGIC)?;
-        write_words(&mut w, &head)?;
+        write_words(&mut w, &head.to_words())?;
         w.write_all(&names)?;
         pad8(&mut w, names.len())?;
         match &self.table {
@@ -813,148 +932,119 @@ impl Model {
         // SAFETY: index files are written atomically (rename) and never
         // modified in place; their contents are validated below.
         let map = Arc::new(unsafe { Mmap::map(&f) }.ok()?);
-        let word = |i: usize| -> Option<u64> { Some(u64::from_le_bytes(map.get(8 + i * 8..16 + i * 8)?.try_into().ok()?)) };
-        let size = |i: usize| -> Option<usize> { usize::try_from(word(i)?).ok() };
-        if map.get(..8)? != MAGIC || word(0)? != INDEX_VERSION || word(1)? != stamp.len || word(2)? != stamp.mtime || stamp.len != buf.len() as u64 {
+        let h = IndexHeader::read(&map)?;
+        if h.version != INDEX_VERSION || h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
             return None;
         }
-        let (kind, base, tlen, count, ntypes, width, ndup, nlen) = (word(3)?, word(4)?, size(5)?, size(6)?, size(7)?, word(8)?, size(9)?, size(10)?);
-        if word(11)? != fingerprint(buf) {
+        let size = |w: u64| usize::try_from(w).ok();
+        let (tlen, count, ntypes, ndup, nlen) = (size(h.table_len)?, size(h.count)?, size(h.ntypes)?, size(h.ndup)?, size(h.names_len)?);
+        if h.fingerprint != fingerprint(buf) {
             return None;
         }
-        let mut at: usize = 8 + HEAD_WORDS * 8;
-        let names_bytes = map.get(at..at.checked_add(nlen)?)?;
-        // each name takes at least its 4-byte length
-        if ntypes > nlen / 4 || ntypes as u64 > TY_MASK + 1 {
-            return None;
-        }
-        let mut type_names = Vec::with_capacity(ntypes);
-        let mut q = 0usize;
-        for _ in 0..ntypes {
-            let l = u32::from_le_bytes(names_bytes.get(q..q.checked_add(4)?)?.try_into().ok()?) as usize;
-            let s = q.checked_add(4)?;
-            type_names.push(std::str::from_utf8(names_bytes.get(s..s.checked_add(l)?)?).ok()?.to_string());
-            q = s + l;
-        }
-        if q != nlen {
-            return None;
-        }
-        at += nlen.next_multiple_of(8);
-        let mut take = |n: usize, w: usize| -> Option<(usize, usize)> {
-            let bytes = n.checked_mul(w)?;
-            let start = at;
-            if start.checked_add(bytes)? > map.len() {
-                return None;
-            }
-            at += bytes.next_multiple_of(8);
-            Some((start, n))
-        };
-        let st64 = |(a, n): (usize, usize)| Store::<u64>::Map { map: map.clone(), at: a, len: n };
-        let table = match kind {
-            0 => Table::Dense { base, slots: st64(take(tlen, 8)?) },
-            1 => {
-                let ids = st64(take(tlen, 8)?);
-                Table::Sparse { ids, slots: st64(take(tlen, 8)?) }
+        let mut r = SectionReader { map, at: HEAD_BYTES };
+        let type_names = decode_type_names(r.bytes(nlen)?, ntypes)?;
+        let table = match h.kind {
+            KIND_DENSE => Table::Dense { base: h.base, slots: r.u64s(tlen)? },
+            KIND_SPARSE => {
+                let ids = r.u64s(tlen)?;
+                Table::Sparse { ids, slots: r.u64s(tlen)? }
             }
             _ => return None,
         };
-        let type_off = st64(take(ntypes.checked_add(1)?, 8)?);
+        let type_off = r.u64s(ntypes.checked_add(1)?)?;
         let npos = usize::try_from(*type_off.last()?).ok()?;
-        let pos = match width {
-            4 => {
-                let (a, n) = take(npos, 4)?;
-                Positions::U32(Store::Map { map: map.clone(), at: a, len: n })
-            }
-            8 => Positions::U64(st64(take(npos, 8)?)),
+        let pos = match h.width {
+            WIDTH_U32 => Positions::U32(r.u32s(npos)?),
+            WIDTH_U64 => Positions::U64(r.u64s(npos)?),
             _ => return None,
         };
-        let duplicates = st64(take(ndup, 8)?).to_vec();
-        // the sections must fill the file exactly (catches truncation and
-        // trailing garbage)
-        if at != map.len() {
+        let duplicates = r.u64s(ndup)?.to_vec();
+        if !r.at_end() {
             return None;
         }
         let type_ids: FxMap<String, u32> = type_names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32)).collect();
         if type_ids.len() != ntypes {
             return None;
         }
-        if !index_is_consistent(buf, &table, count, &type_names, &type_off, &pos) {
-            return None;
-        }
-        Some(Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates })
+        // the file buffer is attached by the caller
+        let m = Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates };
+        m.index_is_consistent(buf).then_some(m)
     }
-}
 
-/// Check the invariants that [`Model`]'s accessors rely on for an index
-/// read from disk: packed slots point inside the file and at known types,
-/// sparse ids are strictly increasing, `count` matches the occupied slots,
-/// and the per-type lists exactly partition the occupied slots by type.
-/// A sample of entries is also checked against the file itself (`#id` at
-/// the recorded offset) without paging in the whole file.
-fn index_is_consistent(buf: &[u8], table: &Table, count: usize, type_names: &[String], type_off: &[u64], pos: &Positions) -> bool {
-    let ntypes = type_names.len();
-    let valid = |p: u64| {
-        let (off, t) = unpack(p);
-        p != EMPTY && off < buf.len() && (t as usize) < ntypes
-    };
-    let tlen = table.len();
-    let occupied = match table {
-        Table::Dense { base, slots } => {
-            if base.checked_add(tlen as u64).is_none() {
-                return false;
-            }
-            let mut n = 0usize;
-            for &p in slots.iter() {
-                if p != EMPTY {
-                    if !valid(p) {
-                        return false;
+    /// Check the invariants that [`Model`]'s accessors rely on for an index
+    /// read from disk: packed slots point inside the file and at known types,
+    /// sparse ids are strictly increasing, `count` matches the occupied slots,
+    /// and the per-type lists exactly partition the occupied slots by type.
+    /// A sample of entries is also checked against the file itself (`#id` at
+    /// the recorded offset) without paging in the whole file.
+    ///
+    /// `self` comes from [`Model::load_index`] and has no file buffer yet:
+    /// `buf` is the file.
+    fn index_is_consistent(&self, buf: &[u8]) -> bool {
+        let Model { table, type_names, pos, .. } = self;
+        let (count, type_off): (usize, &[u64]) = (self.count, &self.type_off);
+        let ntypes = type_names.len();
+        let valid = |p: u64| {
+            let (off, t) = unpack(p);
+            p != EMPTY && off < buf.len() && (t as usize) < ntypes
+        };
+        let tlen = table.len();
+        let occupied = match table {
+            Table::Dense { base, slots } => {
+                if base.checked_add(tlen as u64).is_none() {
+                    return false;
+                }
+                let mut n = 0usize;
+                for &p in slots.iter() {
+                    if p != EMPTY {
+                        if !valid(p) {
+                            return false;
+                        }
+                        n += 1;
                     }
-                    n += 1;
+                }
+                n
+            }
+            Table::Sparse { ids, slots } => {
+                if ids.windows(2).any(|w| w[0] >= w[1]) || !slots.iter().all(|&p| valid(p)) {
+                    return false;
+                }
+                tlen
+            }
+        };
+        if occupied != count {
+            return false;
+        }
+        // CSR per-type lists: monotonic offsets covering every entity once, each
+        // position pointing at an occupied slot of that type
+        if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
+            return false;
+        }
+        let npos = match pos {
+            Positions::U32(s) => s.len(),
+            Positions::U64(s) => s.len(),
+        };
+        if npos != count {
+            return false;
+        }
+        for t in 0..ntypes {
+            for i in type_off[t] as usize..type_off[t + 1] as usize {
+                let p = pos.get(i);
+                match (p < tlen).then(|| table.at(p)).flatten() {
+                    Some((_, packed)) if unpack(packed).1 as usize == t => {}
+                    _ => return false,
                 }
             }
-            n
         }
-        Table::Sparse { ids, slots } => {
-            if ids.windows(2).any(|w| w[0] >= w[1]) || !slots.iter().all(|&p| valid(p)) {
-                return false;
-            }
-            tlen
-        }
-    };
-    if occupied != count {
-        return false;
+        // spot-check that offsets really point at the statements of those ids
+        // and types (size + mtime alone do not prove the file is unchanged)
+        const SAMPLES: usize = 64;
+        let stride = (tlen / SAMPLES).max(1);
+        (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
+            let (off, t) = unpack(p);
+            step::stmt_head(buf, off, buf.len()).is_ok_and(|h| h.id == id && buf[h.ty.0..h.ty.1].eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
+        })
     }
-    // CSR per-type lists: monotonic offsets covering every entity once, each
-    // position pointing at an occupied slot of that type
-    if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
-        return false;
-    }
-    let npos = match pos {
-        Positions::U32(s) => s.len(),
-        Positions::U64(s) => s.len(),
-    };
-    if npos != count {
-        return false;
-    }
-    for t in 0..ntypes {
-        for i in type_off[t] as usize..type_off[t + 1] as usize {
-            let p = pos.get(i);
-            match (p < tlen).then(|| table.at(p)).flatten() {
-                Some((_, packed)) if unpack(packed).1 as usize == t => {}
-                _ => return false,
-            }
-        }
-    }
-    // spot-check that offsets really point at the statements of those ids
-    // and types (size + mtime alone do not prove the file is unchanged)
-    const SAMPLES: usize = 64;
-    let stride = (tlen / SAMPLES).max(1);
-    (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
-        let (off, t) = unpack(p);
-        buf[off] == b'#'
-            && step::entity_id(buf, off, buf.len()).is_some_and(|(n, j)| n == id && j > off + 1)
-            && step::type_at(buf, off).is_some_and(|ty| ty.eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
-    })
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! operand's bounding box bypass clipping entirely, which makes the common
 //! "wall minus small opening" case cheap.
 
+use super::tol;
 use crate::math::V3;
 use crate::mesh::Mesh;
 
@@ -42,61 +43,116 @@ const FRONT: u8 = 1;
 const BACK: u8 = 2;
 const SPANNING: u8 = 3;
 
-/// Split `p` by plane (n, w) into (front, back, coplanar-same, coplanar-opposite).
-#[allow(clippy::too_many_arguments)]
-fn split(p: Poly, n: V3, w: f64, eps: f64, f: &mut Vec<Poly>, b: &mut Vec<Poly>, cs: &mut Vec<Poly>, co: &mut Vec<Poly>) {
-    let mut kind = 0u8;
-    let mut types = [0u8; 16];
-    let mut tv: Vec<u8> = Vec::new();
-    let big = p.v.len() > 16;
-    for (i, v) in p.v.iter().enumerate() {
-        let t = n.dot(*v) - w;
-        let k = if t < -eps { BACK } else if t > eps { FRONT } else { COPLANAR };
-        kind |= k;
-        if big {
-            tv.push(k);
-        } else {
-            types[i] = k;
+/// Polygons sorted against one plane by [`Split::add`].
+#[derive(Default)]
+struct Split {
+    front: Vec<Poly>,
+    back: Vec<Poly>,
+    /// Coplanar, facing the same way as the plane.
+    same: Vec<Poly>,
+    /// Coplanar, facing the opposite way.
+    opposite: Vec<Poly>,
+}
+
+impl Split {
+    /// Sort `polys` against the plane `n·x = w`.
+    fn new(polys: Vec<Poly>, n: V3, w: f64, eps: f64) -> Split {
+        let mut s = Split::default();
+        for p in polys {
+            s.add(p, n, w, eps);
+        }
+        s
+    }
+
+    /// Sort `p` against the plane `n·x = w`, cutting it in two if it spans the plane.
+    fn add(&mut self, p: Poly, n: V3, w: f64, eps: f64) {
+        let Split { front: f, back: b, same: cs, opposite: co } = self;
+        let mut kind = 0u8;
+        let mut types = [0u8; 16];
+        let mut tv: Vec<u8> = Vec::new();
+        let big = p.v.len() > 16;
+        for (i, v) in p.v.iter().enumerate() {
+            let t = n.dot(*v) - w;
+            let k = if t < -eps { BACK } else if t > eps { FRONT } else { COPLANAR };
+            kind |= k;
+            if big {
+                tv.push(k);
+            } else {
+                types[i] = k;
+            }
+        }
+        let ty = |i: usize| if big { tv[i] } else { types[i] };
+        match kind {
+            COPLANAR => {
+                if n.dot(p.n) > 0.0 {
+                    cs.push(p)
+                } else {
+                    co.push(p)
+                }
+            }
+            FRONT => f.push(p),
+            BACK => b.push(p),
+            _ => {
+                let (mut fv, mut bv) = (Vec::with_capacity(p.v.len() + 1), Vec::with_capacity(p.v.len() + 1));
+                let m = p.v.len();
+                for i in 0..m {
+                    let j = (i + 1) % m;
+                    let (ti, tj) = (ty(i), ty(j));
+                    let (vi, vj) = (p.v[i], p.v[j]);
+                    if ti != BACK {
+                        fv.push(vi);
+                    }
+                    if ti != FRONT {
+                        bv.push(vi);
+                    }
+                    if (ti | tj) == SPANNING {
+                        let t = (w - n.dot(vi)) / n.dot(vj - vi);
+                        let x = vi.lerp(vj, t);
+                        fv.push(x);
+                        bv.push(x);
+                    }
+                }
+                if fv.len() >= 3 {
+                    f.push(Poly { v: fv, n: p.n, w: p.w });
+                }
+                if bv.len() >= 3 {
+                    b.push(Poly { v: bv, n: p.n, w: p.w });
+                }
+            }
         }
     }
-    let ty = |i: usize| if big { tv[i] } else { types[i] };
-    match kind {
-        COPLANAR => {
-            if n.dot(p.n) > 0.0 {
-                cs.push(p)
-            } else {
-                co.push(p)
-            }
-        }
-        FRONT => f.push(p),
-        BACK => b.push(p),
-        _ => {
-            let (mut fv, mut bv) = (Vec::with_capacity(p.v.len() + 1), Vec::with_capacity(p.v.len() + 1));
-            let m = p.v.len();
-            for i in 0..m {
-                let j = (i + 1) % m;
-                let (ti, tj) = (ty(i), ty(j));
-                let (vi, vj) = (p.v[i], p.v[j]);
-                if ti != BACK {
-                    fv.push(vi);
-                }
-                if ti != FRONT {
-                    bv.push(vi);
-                }
-                if (ti | tj) == SPANNING {
-                    let t = (w - n.dot(vi)) / n.dot(vj - vi);
-                    let x = vi.lerp(vj, t);
-                    fv.push(x);
-                    bv.push(x);
-                }
-            }
-            if fv.len() >= 3 {
-                f.push(Poly { v: fv, n: p.n, w: p.w });
-            }
-            if bv.len() >= 3 {
-                b.push(Poly { v: bv, n: p.n, w: p.w });
-            }
-        }
+}
+
+/// Where [`Bsp::clip`] sends polygons: the kept side, and the side each kind
+/// of coplanar fragment joins (it is kept only if that is the kept side).
+#[derive(Clone, Copy)]
+struct ClipMode {
+    keep_inside: bool,
+    same_front: bool,
+    opposite_front: bool,
+}
+
+impl ClipMode {
+    /// Keep what is outside; coplanar fragments only where they face the
+    /// opposite way to the solid's face (A in A − B; trimming).
+    fn outside_keep_opposite() -> ClipMode {
+        ClipMode { keep_inside: false, same_front: false, opposite_front: true }
+    }
+    /// Keep what is outside; coplanar faces where they face the same way (A in A ∪ B).
+    fn outside_keep_same() -> ClipMode {
+        ClipMode { keep_inside: false, same_front: true, opposite_front: false }
+    }
+    /// Keep what is strictly outside, no coplanar faces (B in A ∪ B).
+    fn outside_strict() -> ClipMode {
+        ClipMode { keep_inside: false, same_front: false, opposite_front: false }
+    }
+    /// Keep what is inside; coplanar faces where they face the same way (A in A ∩ B).
+    fn inside_keep_same() -> ClipMode {
+        ClipMode { keep_inside: true, same_front: false, opposite_front: true }
+    }
+    /// Keep what is strictly inside, no coplanar faces (B in A − B and A ∩ B).
+    fn inside_strict() -> ClipMode {
+        ClipMode { keep_inside: true, same_front: true, opposite_front: true }
     }
 }
 
@@ -109,10 +165,7 @@ impl Bsp {
         let mut stack: Vec<(u32, Vec<Poly>)> = vec![(t.push(&polys[0]), polys)];
         while let Some((id, list)) = stack.pop() {
             let (n, w) = (t.nodes[id as usize].n, t.nodes[id as usize].w);
-            let (mut f, mut b, mut cs, mut co) = (vec![], vec![], vec![], vec![]);
-            for p in list {
-                split(p, n, w, eps, &mut f, &mut b, &mut cs, &mut co);
-            }
+            let Split { front: f, back: b, .. } = Split::new(list, n, w, eps);
             if !f.is_empty() {
                 let c = t.push(&f[0]);
                 t.nodes[id as usize].front = c;
@@ -130,9 +183,10 @@ impl Bsp {
         self.nodes.push(Node { n: p.n, w: p.w, front: NONE, back: NONE });
         self.nodes.len() as u32 - 1
     }
-    /// Keep the parts of `polys` that are inside (or outside) this solid.
-    /// `same_front` / `opp_front` decide where coplanar fragments go.
-    fn clip(&self, polys: Vec<Poly>, keep_inside: bool, same_front: bool, opp_front: bool, eps: f64, out: &mut Vec<Poly>) {
+    /// Keep the parts of `polys` that are inside (or outside) this solid,
+    /// as `mode` says.
+    fn clip(&self, polys: Vec<Poly>, mode: ClipMode, eps: f64, out: &mut Vec<Poly>) {
+        let keep_inside = mode.keep_inside;
         if self.nodes.is_empty() {
             if !keep_inside {
                 out.extend(polys);
@@ -142,12 +196,9 @@ impl Bsp {
         let mut stack = vec![(0u32, polys)];
         while let Some((id, list)) = stack.pop() {
             let node = &self.nodes[id as usize];
-            let (mut f, mut b, mut cs, mut co) = (vec![], vec![], vec![], vec![]);
-            for p in list {
-                split(p, node.n, node.w, eps, &mut f, &mut b, &mut cs, &mut co);
-            }
-            if same_front { f.append(&mut cs) } else { b.append(&mut cs) }
-            if opp_front { f.append(&mut co) } else { b.append(&mut co) }
+            let Split { front: mut f, back: mut b, same: mut cs, opposite: mut co } = Split::new(list, node.n, node.w, eps);
+            if mode.same_front { f.append(&mut cs) } else { b.append(&mut cs) }
+            if mode.opposite_front { f.append(&mut co) } else { b.append(&mut co) }
             if !f.is_empty() {
                 if node.front != NONE {
                     stack.push((node.front, f));
@@ -201,31 +252,26 @@ fn overlaps(a: (V3, V3), b: (V3, V3), eps: f64) -> bool {
     a.0.x <= b.1.x + eps && b.0.x <= a.1.x + eps && a.0.y <= b.1.y + eps && b.0.y <= a.1.y + eps && a.0.z <= b.1.z + eps && b.0.z <= a.1.z + eps
 }
 
+/// Result of a boolean whose operands do not overlap (or one is empty).
+fn disjoint(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
+    match op {
+        Op::Union => {
+            let mut m = a.clone();
+            m.append(b);
+            m
+        }
+        Op::Difference => a.clone(),
+        Op::Intersection => Mesh::default(),
+    }
+}
+
 /// Boolean of two closed, outward-oriented meshes.
 pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
-    let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else {
-        return match op {
-            Op::Union => {
-                let mut m = a.clone();
-                m.append(b);
-                m
-            }
-            Op::Difference => a.clone(),
-            Op::Intersection => Mesh::default(),
-        };
-    };
+    let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return disjoint(a, b, op) };
     let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
-    let eps = 1e-7 * diag.max(1e-3);
+    let eps = tol::bsp_eps(diag);
     if !overlaps(ba, bb, eps) {
-        return match op {
-            Op::Union => {
-                let mut m = a.clone();
-                m.append(b);
-                m
-            }
-            Op::Difference => a.clone(),
-            Op::Intersection => Mesh::default(),
-        };
+        return disjoint(a, b, op);
     }
     // Polygons of A away from B's box are unaffected by B.
     let (mut near, mut far) = (Vec::new(), Vec::new());
@@ -238,38 +284,29 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
         all.extend(far.iter().cloned());
         all
     };
+    let pb = polys(b);
     let ta = Bsp::build(pa, eps);
-    let tb = Bsp::build(polys(b), eps);
+    let tb = Bsp::build(pb.clone(), eps);
+    let (mode_a, mode_b, keep_far, flip_b) = match op {
+        Op::Difference => (ClipMode::outside_keep_opposite(), ClipMode::inside_strict(), true, true),
+        Op::Union => (ClipMode::outside_keep_same(), ClipMode::outside_strict(), true, false),
+        Op::Intersection => (ClipMode::inside_keep_same(), ClipMode::inside_strict(), false, false),
+    };
     let mut out_a = Vec::new();
     let mut out_b = Vec::new();
-    let mut res = Mesh::default();
-    match op {
-        Op::Difference => {
-            tb.clip(near, false, false, true, eps, &mut out_a);
-            ta.clip(polys(b), true, true, true, eps, &mut out_b);
-            out_a.extend(far);
-            to_mesh(out_a, false, &mut res);
-            to_mesh(out_b, true, &mut res);
-        }
-        Op::Union => {
-            tb.clip(near, false, true, false, eps, &mut out_a);
-            ta.clip(polys(b), false, false, false, eps, &mut out_b);
-            out_a.extend(far);
-            to_mesh(out_a, false, &mut res);
-            to_mesh(out_b, false, &mut res);
-        }
-        Op::Intersection => {
-            tb.clip(near, true, false, true, eps, &mut out_a);
-            ta.clip(polys(b), true, true, true, eps, &mut out_b);
-            to_mesh(out_a, false, &mut res);
-            to_mesh(out_b, false, &mut res);
-        }
+    tb.clip(near, mode_a, eps, &mut out_a);
+    ta.clip(pb, mode_b, eps, &mut out_b);
+    if keep_far {
+        out_a.extend(far);
     }
+    let mut res = Mesh::default();
+    to_mesh(out_a, false, &mut res);
+    to_mesh(out_b, flip_b, &mut res);
     // Only merge rounding-level duplicates: a coarser weld would collapse
     // sliver fragments. T-junctions are left for [`repair`], which should run
     // once after a chain of booleans (repairing in between multiplies slivers
     // that make the next BSP explode).
-    res.weld(eps * 1e-2);
+    res.weld(tol::bsp_weld_eps(eps));
     res
 }
 
@@ -279,16 +316,16 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
 pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
     let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return a.clone() };
     let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
-    let eps = 1e-7 * diag.max(1e-3);
+    let eps = tol::bsp_eps(diag);
     if !overlaps(ba, bb, eps) {
         return a.clone();
     }
     let tb = Bsp::build(polys(b), eps);
     let mut out = Vec::new();
-    tb.clip(polys(a), false, false, true, eps, &mut out);
+    tb.clip(polys(a), ClipMode::outside_keep_opposite(), eps, &mut out);
     let mut res = Mesh::default();
     to_mesh(out, false, &mut res);
-    res.weld(eps * 1e-2);
+    res.weld(tol::bsp_weld_eps(eps));
     res
 }
 
@@ -296,7 +333,7 @@ pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
 /// split edges at T-junctions.
 pub fn repair(m: &mut Mesh) {
     let Some((lo, hi)) = m.bbox() else { return };
-    let tiny = 1e-9 * (hi - lo).len().max(1e-3);
+    let tiny = tol::repair_eps((hi - lo).len());
     m.weld(tiny);
     m.fix_t_junctions(tiny);
 }

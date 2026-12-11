@@ -1,8 +1,8 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
-use crate::{FxHasher, FxMap, Model, Value};
+use crate::pset::PropValue;
+use crate::{attr, FxMap, FxSet, Model, Value};
 
-type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 use std::fmt::Write;
 
 /// JSON string literal.
@@ -62,17 +62,19 @@ pub struct Node {
 
 fn rel_children(m: &Model) -> FxMap<u64, Vec<u64>> {
     let mut map: FxMap<u64, Vec<u64>> = FxMap::default();
-    // (type, parent index, children index)
-    for (ty, p, c) in [("IFCRELAGGREGATES", 4, 5), ("IFCRELNESTS", 4, 5), ("IFCRELCONTAINEDINSPATIALSTRUCTURE", 5, 4)] {
-        for e in m.by_type(ty) {
+    for rel in attr::SPATIAL_RELS {
+        for e in m.by_type(rel.ty) {
             let Ok(a) = e.args() else { continue };
-            if let Some(parent) = a.get(p).and_then(|v| v.as_ref()) {
-                map.entry(parent).or_default().extend(a.get(c).map(|v| v.as_refs()).unwrap_or_default());
+            if let Some(parent) = a.get(rel.parent).and_then(|v| v.as_ref()) {
+                map.entry(parent).or_default().extend(a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default());
             }
         }
     }
     map
 }
+
+/// Maximum depth of the spatial tree (deeper children are left out).
+const MAX_TREE_DEPTH: usize = 64;
 
 /// Builds the node for `id`. Every id is expanded at most once across the whole
 /// walk (`seen`), so cyclic or shared aggregation relations stay linear in size
@@ -82,7 +84,7 @@ fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mu
     let a = e.and_then(|e| e.args().ok()).unwrap_or_default();
     let s = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
     let mut children: Vec<Node> = Vec::new();
-    if depth < 64 {
+    if depth < MAX_TREE_DEPTH {
         if let Some(c) = kids.get(&id) {
             for &k in c {
                 if seen.insert(k) {
@@ -92,7 +94,7 @@ fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mu
         }
     }
     children.sort_by_key(|n| n.id);
-    Node { id, ty: e.map(|e| e.type_name().to_string()).unwrap_or_default(), name: s(2), guid: s(0), children }
+    Node { id, ty: e.map(|e| e.type_name().to_string()).unwrap_or_default(), name: s(attr::NAME), guid: s(attr::GLOBAL_ID), children }
 }
 
 /// Spatial trees rooted at each `IfcProject`. Each object appears at most once.
@@ -128,47 +130,15 @@ impl Node {
     }
 }
 
-/// Properties of a property set / element quantity as `(name, json value)`.
-fn pset_props(m: &Model, id: u64) -> Option<(String, Vec<(String, String)>)> {
-    let e = m.get(id)?;
-    let a = e.args().ok()?;
-    let name = a.get(2)?.as_str()?.into_owned();
-    let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(4),
-        "IFCELEMENTQUANTITY" => a.get(5),
-        _ => return None,
-    }?;
-    let mut props = vec![];
-    for p in list.as_refs() {
-        let Some(pe) = m.get(p) else { continue };
-        let Ok(pa) = pe.args() else { continue };
-        let pname = pa.first().and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => pa.get(2).map(value_json),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => pa.get(2).map(value_json),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(format!(
-                r#"{{"upper":{},"lower":{}}}"#,
-                pa.get(2).map(value_json).unwrap_or("null".into()),
-                pa.get(3).map(value_json).unwrap_or("null".into())
-            )),
-            t if t.starts_with("IFCQUANTITY") => pa.get(3).map(value_json),
-            _ => None,
-        };
-        if let Some(v) = val {
-            props.push((pname, v));
-        }
-    }
-    Some((name, props))
-}
-
 /// Object id → property set ids (occurrence and type-inherited).
 pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
     let mut map: FxMap<u64, Vec<u64>> = FxMap::default();
-    for e in m.by_type("IFCRELDEFINESBYPROPERTIES") {
+    let rel = attr::DEFINES_BY_PROPERTIES;
+    for e in m.by_type(rel.ty) {
         let Ok(a) = e.args() else { continue };
         // RelatingPropertyDefinition: one set, or in IFC4 a set of sets
         // (IfcPropertySetDefinitionSet)
-        let defs = match a.get(5) {
+        let defs = match a.get(rel.parent) {
             Some(v) if v.as_list().is_some() => v.as_refs(),
             Some(v) => v.as_ref().into_iter().collect(),
             None => continue,
@@ -176,15 +146,16 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
         if defs.is_empty() {
             continue;
         }
-        for o in a.get(4).map(|v| v.as_refs()).unwrap_or_default() {
+        for o in a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default() {
             map.entry(o).or_default().extend_from_slice(&defs);
         }
     }
-    for e in m.by_type("IFCRELDEFINESBYTYPE") {
+    let rel = attr::DEFINES_BY_TYPE;
+    for e in m.by_type(rel.ty) {
         let Ok(a) = e.args() else { continue };
-        let Some(t) = a.get(5).and_then(|v| v.as_ref()) else { continue };
-        let tps = m.get(t).and_then(|te| te.args().ok()).and_then(|ta| ta.get(5).map(|v| v.as_refs())).unwrap_or_default();
-        for o in a.get(4).map(|v| v.as_refs()).unwrap_or_default() {
+        let Some(t) = a.get(rel.parent).and_then(|v| v.as_ref()) else { continue };
+        let tps = m.get(t).and_then(|te| te.args().ok()).and_then(|ta| ta.get(attr::TYPE_PSETS).map(|v| v.as_refs())).unwrap_or_default();
+        for o in a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default() {
             // occurrence values override type values: put type psets first
             let entry = map.entry(o).or_default();
             let mut merged = tps.clone();
@@ -197,22 +168,14 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
 
 /// JSON object `{"Pset": {"Prop": value}}` for one object.
 pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> String {
-    let mut sets: Vec<(String, Vec<(String, String)>)> = Vec::new();
-    for &p in index.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
-        if let Some((name, props)) = pset_props(m, p) {
-            match sets.iter_mut().find(|s| s.0 == name) {
-                Some(s) => {
-                    for (k, v) in props {
-                        match s.1.iter_mut().find(|x| x.0 == k) {
-                            Some(x) => x.1 = v,
-                            None => s.1.push((k, v)),
-                        }
-                    }
-                }
-                None => sets.push((name, props)),
-            }
-        }
-    }
+    let sets = crate::pset::merged(m, index.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), |v| match v {
+        PropValue::One(v) => value_json(&v),
+        PropValue::Bounded { upper, lower } => format!(
+            r#"{{"upper":{},"lower":{}}}"#,
+            upper.as_ref().map(value_json).unwrap_or("null".into()),
+            lower.as_ref().map(value_json).unwrap_or("null".into())
+        ),
+    });
     let body: Vec<String> = sets
         .iter()
         .map(|(n, p)| format!("{}:{{{}}}", json_str(n), p.iter().map(|(k, v)| format!("{}:{}", json_str(k), v)).collect::<Vec<_>>().join(",")))

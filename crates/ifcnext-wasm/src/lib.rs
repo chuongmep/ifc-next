@@ -18,26 +18,37 @@
 //! contiguous in each batch, so a picked triangle maps back to its product
 //! and a product can be recoloured or hidden in place.
 
-use ifcnext::export::{color_of, ExportOptions};
+mod alloc;
+mod stream;
+pub use stream::MeshStream;
+
+use ifcnext::export::{center as center_of, color_of, ExportOptions};
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::{Tf, V3};
+use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
+use ifcnext_ops::args::str_list;
 use ifcnext_ops::ops::model::ModelObj;
-use ifcnext_ops::Object;
+use ifcnext_ops::{ErrorCode, Object, OpError};
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
-pub fn open(bytes: Vec<u8>) -> Result<Model, String> {
-    Model::from_bytes(bytes).map_err(|e| e.to_string())
+pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
+    Ok(Model::from_bytes(bytes)?)
 }
 
-fn strings(opts: &Json, key: &str) -> Option<Vec<String>> {
-    match opts.get(key)? {
-        Json::Array(a) => Some(a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
-        Json::String(s) => Some(s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()),
-        _ => None,
-    }
+/// Colours with a lower alpha go to the transparent batch (1), the others to the opaque one (0).
+const OPAQUE_ALPHA: f32 = 0.999;
+/// Bytes per vertex position (`f32 x3`), per vertex colour (`u8 x4`), per triangle (`u32 x3`).
+const POSITION_BYTES: usize = 12;
+const COLOR_BYTES: usize = 4;
+const TRIANGLE_BYTES: usize = 12;
+/// The `u32` length of the JSON at the start of the buffer.
+const HEAD_LEN_BYTES: usize = 4;
+
+/// `n` rounded up to a multiple of 4 (the data sections are 4-byte aligned).
+fn align4(n: usize) -> usize {
+    (n + 3) & !3
 }
 
 #[derive(Default)]
@@ -49,13 +60,14 @@ struct Batch {
 
 /// Tessellate every product into the geometry buffer described in the crate docs.
 ///
-/// `opts`: `{"types"?: [..], "exclude"?: [..], "center"?: bool}`. `types` keeps
+/// `opts`: `{"types"?: [..], "exclude"?: [..], "center"?: bool}` (a list may
+/// also be one comma-separated string; anything else is `bad_request`). `types` keeps
 /// only those entity types, `exclude` replaces the default exclusions (openings
 /// and spaces), `center` (default true) moves the model's centre to the origin,
 /// which keeps georeferenced models precise in float32.
-pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
-    let mut settings = Settings { include: strings(opts, "types").unwrap_or_default(), ..Settings::default() };
-    if let Some(ex) = strings(opts, "exclude") {
+pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
+    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
+    if let Some(ex) = str_list(opts, "exclude")? {
         settings.exclude = ex;
     }
     let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
@@ -71,22 +83,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
     }
     let mut o = ExportOptions { scale: k.length_unit, y_up: true, offset: V3::ZERO };
     if center {
-        let (mut lo, mut hi) = (None::<V3>, None::<V3>);
-        for s in &shapes {
-            let tf = Tf::scale(k.length_unit).mul(&s.placement);
-            for p in &s.parts {
-                if let Some((a, b)) = p.mesh.bbox() {
-                    for q in [a, b] {
-                        let w = tf.point(q);
-                        lo = Some(lo.map_or(w, |l| l.min(w)));
-                        hi = Some(hi.map_or(w, |h| h.max(w)));
-                    }
-                }
-            }
-        }
-        if let (Some(l), Some(h)) = (lo, hi) {
-            o.offset = (l + h) * 0.5;
-        }
+        o.offset = center_of(&shapes, k.length_unit);
     }
 
     let mut batches = [Batch::default(), Batch::default()];
@@ -99,7 +96,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
                 continue;
             }
             let c = color_of(p.color, &s.ty);
-            let b = &mut batches[usize::from(c[3] < 0.999)];
+            let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
             let v0 = (b.pos.len() / 3) as u32;
             let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
             for &q in &p.mesh.pos {
@@ -131,11 +128,11 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
     for b in &batches {
         let (nv, nt) = (b.pos.len() / 3, b.idx.len() / 3);
         let position = data_len;
-        data_len += nv * 12;
+        data_len += nv * POSITION_BYTES;
         let color = data_len;
-        data_len += (nv * 4 + 3) & !3;
+        data_len += align4(nv * COLOR_BYTES);
         let index = data_len;
-        data_len += nt * 12;
+        data_len += nt * TRIANGLE_BYTES;
         info.push(json!({"vertices": nv, "triangles": nt, "position": position, "color": color, "index": index}));
     }
     let c = o.offset;
@@ -146,7 +143,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
         "errors": errors,
     })
     .to_string();
-    let data_start = (4 + head.len() + 3) & !3;
+    let data_start = align4(HEAD_LEN_BYTES + head.len());
     let mut out = Vec::with_capacity(data_start + data_len);
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(head.as_bytes());
@@ -156,12 +153,12 @@ pub fn meshes(m: &Model, opts: &Json) -> Vec<u8> {
             out.extend_from_slice(&f.to_le_bytes());
         }
         out.extend_from_slice(&b.col);
-        out.resize((out.len() + 3) & !3, 0);
+        out.resize(align4(out.len()), 0);
         for i in &b.idx {
             out.extend_from_slice(&i.to_le_bytes());
         }
     }
-    out
+    Ok(out)
 }
 
 /// One product's attributes and property sets:
@@ -173,13 +170,44 @@ pub fn properties(m: &Model, psets: &FxMap<u64, Vec<u64>>, id: u64) -> String {
 
 /// An open model and what the browser asks of it.
 pub struct Doc {
-    obj: ModelObj,
+    // `stream` borrows the model in `obj`: it is declared (so dropped) first,
+    // and `obj` is boxed so the model never moves while the stream exists
+    stream: Option<MeshStream<'static>>,
+    /// A stream ran to its end (and was dropped, freeing the kernel's caches).
+    streamed: bool,
+    obj: Box<ModelObj>,
     psets: Option<FxMap<u64, Vec<u64>>>,
 }
 
 impl Doc {
     pub fn new(model: Model) -> Doc {
-        Doc { obj: ModelObj { path: String::new(), model }, psets: None }
+        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None }
+    }
+    /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
+    pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
+        self.stream = None;
+        // SAFETY: the model is boxed, never replaced or mutated while the Doc
+        // lives, and `stream` is dropped before `obj` (field order) and here
+        // before any new stream: the reference never outlives the model
+        let model: &'static Model = unsafe { &*(&self.obj.model as *const Model) };
+        let (s, info) = MeshStream::begin(model, opts)?;
+        self.stream = Some(s);
+        self.streamed = false;
+        Ok(info)
+    }
+    /// The next chunk of the running stream: `None` when it is finished (the
+    /// stream is then dropped; later calls keep returning `None`).
+    pub fn stream_next(&mut self, max_triangles: usize) -> Result<Option<Vec<u8>>, OpError> {
+        if self.stream.is_none() && self.streamed {
+            return Ok(None);
+        }
+        let s = self.stream.as_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "no geometry stream: call stream_begin first"))?;
+        let chunk = s.next(max_triangles);
+        if chunk.is_none() {
+            self.stream = None;
+            self.streamed = true;
+        }
+        Ok(chunk)
     }
     pub fn model(&self) -> &Model {
         &self.obj.model
@@ -190,12 +218,12 @@ impl Doc {
         properties(m, psets, id)
     }
     /// The one-reply operations of the C ABI and HTTP API: `info`, `count`, `group`, `get`.
-    pub fn call(&self, req: &Json) -> Result<String, String> {
-        let op = req.get("op").and_then(Json::as_str).ok_or("missing \"op\"")?;
+    pub fn call(&self, req: &Json) -> Result<String, OpError> {
+        let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
         if !matches!(op, "info" | "count" | "group" | "get") {
-            return Err(format!("operation {op:?} is not available in the browser (use info, count, group or get)"));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group or get)")));
         }
-        let out = self.obj.call(op, req, &[]).map_err(|e| e.to_json().to_string())?;
+        let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
 }
@@ -217,8 +245,8 @@ mod exports {
     fn set_result(b: Vec<u8>) {
         RESULT.with(|r| *r.borrow_mut() = b);
     }
-    fn fail(code: &str, msg: &str) -> u32 {
-        set_result(json!({"error": {"code": code, "message": msg}}).to_string().into_bytes());
+    fn fail(e: OpError) -> u32 {
+        set_result(e.to_json().to_string().into_bytes());
         0
     }
     /// Take back a buffer the host filled after `ifc_alloc`.
@@ -228,22 +256,34 @@ mod exports {
         }
         Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)).into_vec()
     }
-    fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, String>) -> u32 {
+    fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, OpError>) -> u32 {
         let r = DOCS.with(|d| d.borrow_mut().get_mut(&h).map(f));
         match r {
-            None => fail("bad_handle", "no open model with this handle"),
+            None => fail(OpError::new(ErrorCode::BadHandle, "no open model with this handle")),
             Some(Ok(b)) => {
                 set_result(b);
                 1
             }
-            Some(Err(e)) if e.starts_with("{\"error\"") => {
-                set_result(e.into_bytes());
-                0
-            }
-            Some(Err(e)) => fail("bad_request", &e),
+            Some(Err(e)) => fail(e),
         }
     }
 
+    /// Set up the main thread of the threaded build (`wasm32-wasip1-threads`):
+    /// its thread pointer and the constructors, which wasi-libc's reactor
+    /// entry would do. Call once, on the main instance only, before anything
+    /// else; worker threads start through `wasi_thread_start` instead.
+    #[cfg(target_os = "wasi")]
+    #[no_mangle]
+    pub extern "C" fn ifc_init() {
+        extern "C" {
+            fn __wasi_init_tp();
+            fn __wasm_call_ctors();
+        }
+        unsafe {
+            __wasi_init_tp();
+            __wasm_call_ctors();
+        }
+    }
     /// Memory for `len` bytes the host writes into, handed back by the next call.
     #[no_mangle]
     pub extern "C" fn ifc_alloc(len: usize) -> *mut u8 {
@@ -279,7 +319,7 @@ mod exports {
                 set_result(Vec::new());
                 h
             }
-            Err(e) => fail("ifc", &e),
+            Err(e) => fail(e),
         }
     }
     #[no_mangle]
@@ -291,7 +331,30 @@ mod exports {
     pub unsafe extern "C" fn ifc_meshes(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
         let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, |d| Ok(meshes(d.model(), &opts)))
+        with_doc(h, |d| meshes(d.model(), &opts))
+    }
+    /// Start a geometry stream with the options JSON in `ptr[..len]`: `{"products","offset"}`, or 0.
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_stream_begin(h: u32, ptr: *mut u8, len: usize) -> u32 {
+        let req = take(ptr, len);
+        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
+        with_doc(h, |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
+    }
+    /// The next chunk buffer (see `stream`), empty when the stream is finished.
+    #[no_mangle]
+    pub extern "C" fn ifc_stream_next(h: u32, max_triangles: u32) -> u32 {
+        with_doc(h, |d| d.stream_next(max_triangles as usize).map(Option::unwrap_or_default))
+    }
+    /// Stack of each worker thread (the boolean code recurses).
+    const THREAD_STACK: usize = 4 << 20;
+    /// Size rayon's pool (threaded builds; a no-op otherwise). The number of threads, or 0.
+    #[no_mangle]
+    pub extern "C" fn ifc_threads(n: u32) -> u32 {
+        let n = n.max(1) as usize;
+        match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(THREAD_STACK).build_global() {
+            Ok(()) => n as u32,
+            Err(_) => rayon::current_num_threads() as u32,
+        }
     }
     /// `{"entity","properties"}` JSON of one product (`id` is a STEP id).
     #[no_mangle]
@@ -304,7 +367,7 @@ mod exports {
         let req = take(ptr, len);
         let req: Json = match serde_json::from_slice(&req) {
             Ok(v) => v,
-            Err(e) => return fail("bad_request", &format!("request is not JSON: {e}")),
+            Err(e) => return fail(OpError::new(ErrorCode::BadRequest, format!("request is not JSON: {e}"))),
         };
         with_doc(h, |d| d.call(&req).map(String::into_bytes))
     }
@@ -322,13 +385,13 @@ mod tests {
     fn head(buf: &[u8]) -> (Json, usize) {
         let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
         let j: Json = serde_json::from_slice(&buf[4..4 + n]).unwrap();
-        (j, (4 + n + 3) & !3)
+        (j, align4(HEAD_LEN_BYTES + n))
     }
 
     #[test]
     fn mesh_buffer_is_consistent() {
         let m = sample();
-        let buf = meshes(&m, &json!({}));
+        let buf = meshes(&m, &json!({})).unwrap();
         let (j, data) = head(&buf);
         assert_eq!(data % 4, 0);
         let products = j["products"].as_array().unwrap();
@@ -356,7 +419,7 @@ mod tests {
     #[test]
     fn types_filter_and_properties() {
         let m = sample();
-        let (j, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})));
+        let (j, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})).unwrap());
         let products = j["products"].as_array().unwrap();
         assert!(products.iter().all(|p| p["type"].as_str().unwrap().starts_with("IFCWALL")), "{j}");
         let id = products[0]["id"].as_u64().unwrap();
@@ -366,5 +429,19 @@ mod tests {
         let c: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": ["IfcWall"]})).unwrap()).unwrap();
         assert!(c["count"].as_u64().unwrap() >= 1);
         assert!(d.call(&json!({"op": "elements"})).is_err());
+    }
+
+    #[test]
+    fn lists_may_be_strings_and_nothing_else() {
+        let m = sample();
+        let (a, _) = head(&meshes(&m, &json!({"types": ["IfcWall"]})).unwrap());
+        let (s, _) = head(&meshes(&m, &json!({"types": "IfcWall"})).unwrap());
+        assert_eq!(a["products"], s["products"]);
+        assert_eq!(meshes(&m, &json!({"types": 5})).unwrap_err().code, "bad_request");
+        let d = Doc::new(m);
+        let all: Json = serde_json::from_str(&d.call(&json!({"op": "count"})).unwrap()).unwrap();
+        let walls: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": "IfcWall"})).unwrap()).unwrap();
+        assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");
+        assert_eq!(d.call(&json!({"op": "count", "types": {"x": 1}})).unwrap_err().code, "bad_request");
     }
 }

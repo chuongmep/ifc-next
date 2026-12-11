@@ -3,7 +3,11 @@
 //! and the MCP server (`ifcnext serve`, `ifcnext mcp`) all run these same operations,
 //! so a feature added here is available everywhere at once.
 
+mod error;
+pub mod args;
 pub mod ops;
+
+pub use error::{panic_message, ErrorCode, OpError};
 
 use serde_json::Value as Json;
 use std::sync::Arc;
@@ -27,27 +31,6 @@ impl Out {
     }
 }
 
-#[derive(Debug)]
-pub struct OpError {
-    pub code: &'static str,
-    pub message: String,
-}
-
-impl OpError {
-    pub fn new(code: &'static str, message: impl Into<String>) -> OpError {
-        OpError { code, message: message.into() }
-    }
-    pub fn to_json(&self) -> Json {
-        serde_json::json!({"error": {"code": self.code, "message": self.message}})
-    }
-}
-
-impl From<ifcnext::Error> for OpError {
-    fn from(e: ifcnext::Error) -> Self {
-        OpError::new("ifc", e.to_string())
-    }
-}
-
 pub type OpResult<T> = Result<T, OpError>;
 pub type Records = Box<dyn Iterator<Item = OpResult<Out>> + Send>;
 
@@ -60,7 +43,7 @@ pub trait Object: Send + Sync {
 
 /// Parse the request and return (op, request).
 pub fn parse_request(s: &str) -> OpResult<(String, Json)> {
-    let v: Json = serde_json::from_str(s).map_err(|e| OpError::new("bad_request", format!("request is not JSON: {e}")))?;
-    let op = v.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing \"op\""))?.to_string();
+    let v: Json = serde_json::from_str(s).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("request is not JSON: {e}")))?;
+    let op = v.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?.to_string();
     Ok((op, v))
 }

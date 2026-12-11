@@ -1,0 +1,4 @@
+# The threaded browser build (bindings/web/ifcnext-mt.wasm): let its shared
+# memory grow to wasm32's 4 GB (the target's default cap is 1 GB).
+[target.wasm32-wasip1-threads]
+rustflags = ["-C", "link-arg=--max-memory=4294967296"]

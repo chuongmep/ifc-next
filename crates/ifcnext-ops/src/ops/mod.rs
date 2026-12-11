@@ -5,7 +5,7 @@ pub mod edit;
 pub mod model;
 pub mod write;
 
-use crate::{Object, OpError, OpResult, Out};
+use crate::{ErrorCode, Object, OpError, OpResult, Out};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
@@ -38,10 +38,10 @@ pub fn call_static(op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
 }
 
 pub fn unknown(op: &str) -> OpError {
-    OpError::new("unknown_op", format!("unknown operation {op:?}"))
+    OpError::new(ErrorCode::UnknownOp, format!("unknown operation {op:?}"))
 }
 
 /// Required string argument.
 pub fn arg_str<'a>(req: &'a Json, k: &str) -> OpResult<&'a str> {
-    req.get(k).and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", format!("missing string argument {k:?}")))
+    req.get(k).and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("missing string argument {k:?}")))
 }

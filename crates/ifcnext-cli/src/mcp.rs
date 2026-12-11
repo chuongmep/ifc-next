@@ -6,7 +6,7 @@
 //! the HTTP API and the language SDKs.
 
 use crate::workspace::{in_use, Workspace};
-use ifcnext_ops::OpError;
+use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
 
@@ -148,13 +148,13 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
             let mut records = Vec::new();
             for rec in ws.stream("elements", &r)? {
                 let out = rec?;
-                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new("internal", e.to_string()))?);
+                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
             }
             let truncated = records.len() as u64 > limit;
             records.truncate(limit as usize);
             Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
         }
-        _ => Err(OpError::new("unknown_tool", format!("unknown tool {name:?}"))),
+        _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
 }
 
@@ -208,7 +208,7 @@ pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
             let args = params.get("arguments").and_then(Json::as_object).unwrap_or(&empty);
             match call_tool(ws, name, args) {
                 Ok(v) => reply(&id, json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false})),
-                Err(e) if e.code == "unknown_tool" => rpc_error(&id, -32602, e.message),
+                Err(e) if e.code == ErrorCode::UnknownTool => rpc_error(&id, -32602, e.message),
                 Err(e) => reply(&id, json!({"content": [{"type": "text", "text": e.to_json().to_string()}], "isError": true})),
             }
         }

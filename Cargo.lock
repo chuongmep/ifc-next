@@ -212,6 +212,7 @@ version = "0.1.0"
 dependencies = [
  "ifcnext",
  "ifcnext-ops",
+ "rayon",
  "serde_json",
 ]
 

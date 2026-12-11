@@ -3,7 +3,7 @@
 //! atomically in place). See docs/ABI.md, "Editor".
 
 use super::{arg_str, unknown};
-use crate::{Object, OpError, OpResult, Out, Records};
+use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext_edit::Editor;
 use serde_json::{json, Value as Json};
 use std::path::Path;
@@ -16,17 +16,19 @@ pub struct EditorObj {
     editor: Mutex<Editor>,
 }
 
+/// The code of an editor error. `ifcnext_edit::Error` is text only (no
+/// `io::ErrorKind`), so the code is read from its message.
 pub fn op_err(e: ifcnext_edit::Error) -> OpError {
     let code = if e.0.starts_with("io:") || e.0.starts_with("cannot ") {
-        "io"
+        ErrorCode::Io
     } else if e.0.contains("does not exist") || e.0.starts_with("no object") {
-        "not_found"
+        ErrorCode::NotFound
     } else if e.0.contains("exists (pass") {
-        "exists"
+        ErrorCode::Exists
     } else if e.0.starts_with("conflict:") {
-        "conflict"
+        ErrorCode::Conflict
     } else {
-        "bad_request"
+        ErrorCode::BadRequest
     };
     OpError::new(code, e.0)
 }
@@ -34,7 +36,7 @@ pub fn op_err(e: ifcnext_edit::Error) -> OpError {
 /// `{"op":"editor.open","path":"model.ifc"}`
 pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
-    let editor = Editor::open(&path).map_err(|e| OpError::new("ifc", e.0))?;
+    let editor = Editor::open(&path).map_err(|e| OpError::new(ErrorCode::Ifc, e.0))?;
     Ok(Arc::new(EditorObj { path, editor: Mutex::new(editor) }))
 }
 
@@ -49,7 +51,7 @@ impl Object for EditorObj {
             return Err(unknown(op));
         }
         // a panic inside the editor poisons the lock; the edits are lost then
-        let mut ed = self.editor.lock().map_err(|_| OpError::new("panic", "the editor failed earlier; open the file again"))?;
+        let mut ed = self.editor.lock().map_err(|_| OpError::new(ErrorCode::Panic, "the editor failed earlier; open the file again"))?;
         ed.call(op, req, input).map(Out::json).map_err(op_err)
     }
 
@@ -71,7 +73,7 @@ pub fn edit(req: &Json) -> OpResult<Json> {
 pub fn edit_at(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool) -> OpResult<Json> {
     if let Some(o) = output {
         if o.exists() && !overwrite && !same(o, input) {
-            return Err(OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", o.display())));
+            return Err(OpError::new(ErrorCode::Exists, format!("{} exists (pass \"overwrite\": true to replace it)", o.display())));
         }
     }
     // checked again, atomically, when the output is created

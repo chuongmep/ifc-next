@@ -4,8 +4,15 @@ use serde_json::{json, Value as Json};
 use std::path::PathBuf;
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ifcnext_edit_{}", std::process::id()));
-    std::fs::create_dir_all(&d).unwrap();
+    // Windows reuses process ids: start from an empty folder, or files left by
+    // an earlier run (stray .tmp files, existing outputs) fail the checks
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let d = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("ifcnext_edit_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    });
     d.join(name)
 }
 

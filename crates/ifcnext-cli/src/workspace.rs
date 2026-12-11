@@ -5,7 +5,7 @@
 //! changes), so repeated queries cost milliseconds. Every query is one of the
 //! shared operations in `ifcnext-ops`, exactly as through the C ABI.
 
-use ifcnext_ops::{ops, Object, OpError, OpResult, Records};
+use ifcnext_ops::{ops, ErrorCode, Object, OpError, OpResult, Records};
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
 use std::fs;
@@ -18,6 +18,10 @@ use std::time::{Instant, SystemTime};
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
 pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "elements", "entities"];
+/// Bytes read from an upload at a time.
+const UPLOAD_BUFFER: usize = 1 << 20;
+/// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
+const UPLOAD_TAIL: usize = 256;
 
 struct Cached {
     stamp: (SystemTime, u64),
@@ -60,14 +64,20 @@ impl Workspace {
         self.writable
     }
 
+    /// `forbidden` unless writes are on; `doing` names the refused action.
+    fn require_writable(&self, doing: &str) -> OpResult<()> {
+        if self.writable {
+            return Ok(());
+        }
+        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)")))
+    }
+
     /// Write a new IFC file at `path` (relative to the root) from writer
     /// options plus `ops` (see `ifcnext_write::json::build`). Existing files
     /// are kept unless `"overwrite": true`. The file appears atomically.
     pub fn create(&self, args: &Json) -> OpResult<Json> {
-        if !self.writable {
-            return Err(OpError::new("forbidden", "creating files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
-        }
-        let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
+        self.require_writable("creating")?;
+        let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let dest = self.new_file(rel)?;
         self.forget(&dest);
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
@@ -78,7 +88,7 @@ impl Workspace {
             }
         }
         let mut out = ops::write::create_at(&dest, &spec, overwrite).map_err(|e| self.hide_root(e))?;
-        let rel = rel.replace('\\', "/");
+        let rel = client_path(rel);
         out["path"] = json!(rel);
         out["model"] = json!(rel);
         Ok(out)
@@ -88,9 +98,7 @@ impl Workspace {
     /// folders are created).
     fn new_file(&self, rel: &str) -> OpResult<PathBuf> {
         let relp = check_rel(rel)?;
-        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-            return Err(OpError::new("bad_request", "the path must end in .ifc"));
-        }
+        require_ifc_ext(&relp, "the path must end in .ifc")?;
         let dest = self.root.join(&relp);
         let real_parent = self.make_parent(rel, &dest)?;
         Ok(real_parent.join(dest.file_name().unwrap_or_default()))
@@ -100,8 +108,8 @@ impl Workspace {
     /// real parent. Nothing is created unless the deepest existing ancestor is
     /// inside the root: a link (junction, symlink) out of it is refused first.
     fn make_parent(&self, rel: &str, dest: &Path) -> OpResult<PathBuf> {
-        let outside = || OpError::new("forbidden", format!("{rel:?} is outside the served folder"));
-        let parent = dest.parent().ok_or_else(|| OpError::new("bad_request", "bad path"))?;
+        let outside = || OpError::new(ErrorCode::Forbidden, format!("{rel:?} is outside the served folder"));
+        let parent = dest.parent().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "bad path"))?;
         let mut existing = parent;
         while fs::symlink_metadata(existing).is_err() {
             existing = existing.parent().ok_or_else(outside)?;
@@ -110,8 +118,8 @@ impl Workspace {
         if !real.starts_with(&self.root) {
             return Err(outside());
         }
-        fs::create_dir_all(parent).map_err(|e| OpError::new("io", e.to_string()))?;
-        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::new("io", e.to_string()))?;
+        fs::create_dir_all(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
+        let real_parent = fs::canonicalize(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
         if !real_parent.starts_with(&self.root) {
             return Err(outside());
         }
@@ -132,9 +140,7 @@ impl Workspace {
     /// are kept unless `"overwrite": true`) or, without `output`, in place.
     /// The result appears atomically; a failing operation writes nothing.
     pub fn edit(&self, args: &Json) -> OpResult<Json> {
-        if !self.writable {
-            return Err(OpError::new("forbidden", "editing files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)"));
-        }
+        self.require_writable("editing")?;
         let rel = model_arg(args)?;
         let input = self.resolve(rel)?;
         let out_rel = args.get("output").and_then(Json::as_str);
@@ -146,7 +152,7 @@ impl Workspace {
             self.forget(o);
         }
         let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite).map_err(|e| self.hide_root(e))?;
-        let model = out_rel.unwrap_or(rel).replace('\\', "/");
+        let model = client_path(out_rel.unwrap_or(rel));
         out["path"] = json!(model);
         out["model"] = json!(model);
         Ok(out)
@@ -175,12 +181,12 @@ impl Workspace {
     /// A client path (relative to the root) to an existing file inside the root.
     pub fn resolve(&self, rel: &str) -> OpResult<PathBuf> {
         let p = self.root.join(check_rel(rel)?);
-        let real = fs::canonicalize(&p).map_err(|_| OpError::new("not_found", format!("no model {rel:?} in the served folder")))?;
+        let real = fs::canonicalize(&p).map_err(|_| OpError::new(ErrorCode::NotFound, format!("no model {rel:?} in the served folder")))?;
         if !real.starts_with(&self.root) {
-            return Err(OpError::new("forbidden", format!("{rel:?} is outside the served folder")));
+            return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?} is outside the served folder")));
         }
         if !real.is_file() {
-            return Err(OpError::new("not_found", format!("{rel:?} is not a file")));
+            return Err(OpError::new(ErrorCode::NotFound, format!("{rel:?} is not a file")));
         }
         Ok(real)
     }
@@ -188,7 +194,7 @@ impl Workspace {
     /// The open model for a client path, from the cache when the file is unchanged.
     pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
         let path = self.resolve(rel)?;
-        let md = fs::metadata(&path).map_err(|e| OpError::new("io", e.to_string()))?;
+        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
         let stamp = (md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = cache.get_mut(&path) {
@@ -227,8 +233,8 @@ impl Workspace {
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
                     dirs.push(p);
-                } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-                    let rel = p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                } else if ft.is_file() && is_ifc(&p) {
+                    let rel = client_path(&p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy());
                     let mut ix = p.clone().into_os_string();
                     ix.push(".ifcx");
                     let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -250,7 +256,7 @@ impl Workspace {
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };
-        serde_json::from_slice(&out.json).map_err(|e| OpError::new("internal", e.to_string()))
+        serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
     }
 
     /// Start a streaming operation (`elements`, `entities`).
@@ -267,39 +273,37 @@ impl Workspace {
     /// body must end like an IFC file (`END-ISO-10303-21;`).
     pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>) -> OpResult<Json> {
         let relp = check_rel(rel)?;
-        if !relp.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc")) {
-            return Err(OpError::new("bad_request", "uploads must be .ifc files"));
-        }
+        require_ifc_ext(&relp, "uploads must be .ifc files")?;
         if let Some(len) = expected.filter(|&l| max_bytes > 0 && l > max_bytes) {
-            return Err(OpError::new("too_large", format!("upload of {len} bytes is larger than {max_bytes} bytes")));
+            return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max_bytes} bytes")));
         }
         let dest = self.root.join(&relp);
         let dest = self.make_parent(rel, &dest)?.join(dest.file_name().unwrap_or_default());
         let tmp = ifcnext_write::atomic::temp_path(&dest);
         let res = (|| -> OpResult<u64> {
-            let mut f = fs::File::create(&tmp).map_err(|e| OpError::new("io", e.to_string()))?;
-            let mut buf = vec![0u8; 1 << 20];
+            let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
+            let mut buf = vec![0u8; UPLOAD_BUFFER];
             let mut n: u64 = 0;
             let mut tail: Vec<u8> = Vec::new();
             loop {
-                let k = body.read(&mut buf).map_err(|e| OpError::new("bad_request", format!("upload interrupted ({e}); the file was not changed")))?;
+                let k = body.read(&mut buf).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); the file was not changed")))?;
                 if k == 0 {
                     break;
                 }
                 n += k as u64;
                 if max_bytes > 0 && n > max_bytes {
-                    return Err(OpError::new("too_large", format!("upload larger than {max_bytes} bytes")));
+                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max_bytes} bytes")));
                 }
-                f.write_all(&buf[..k]).map_err(|e| OpError::new("io", e.to_string()))?;
+                f.write_all(&buf[..k]).map_err(|e| OpError::io(e.to_string(), &e))?;
                 tail.extend_from_slice(&buf[..k]);
-                if tail.len() > 256 {
-                    tail.drain(..tail.len() - 256);
+                if tail.len() > UPLOAD_TAIL {
+                    tail.drain(..tail.len() - UPLOAD_TAIL);
                 }
             }
             match expected {
-                Some(len) if n != len => Err(OpError::new("bad_request", format!("upload incomplete: received {n} of {len} bytes; the file was not changed"))),
+                Some(len) if n != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {n} of {len} bytes; the file was not changed"))),
                 None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
-                    Err(OpError::new("bad_request", "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; the file was not changed"))
+                    Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; the file was not changed"))
                 }
                 _ => Ok(n),
             }
@@ -313,8 +317,8 @@ impl Workspace {
         };
         // a cached (memory-mapped) copy must let go of the file it replaces
         self.forget(&dest);
-        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::new("io", e.to_string())))?;
-        Ok(json!({"path": rel.replace('\\', "/"), "bytes": n}))
+        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::io(e.to_string(), &e)))?;
+        Ok(json!({"path": client_path(rel), "bytes": n}))
     }
 }
 
@@ -324,36 +328,43 @@ impl Workspace {
 fn check_rel(rel: &str) -> OpResult<PathBuf> {
     let p = Path::new(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(OpError::new("forbidden", format!("model paths are relative to the served folder, without '..': {rel:?}")));
+        return Err(OpError::new(ErrorCode::Forbidden, format!("model paths are relative to the served folder, without '..': {rel:?}")));
     }
     if let Some(c) = rel.chars().find(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*') || c.is_control()) {
-        return Err(OpError::new("bad_request", format!("{rel:?}: file names cannot contain {c:?}")));
+        return Err(OpError::new(ErrorCode::BadRequest, format!("{rel:?}: file names cannot contain {c:?}")));
     }
     for c in p.components() {
         let Component::Normal(name) = c else { continue };
         let name = name.to_string_lossy();
         if name.ends_with(['.', ' ']) {
-            return Err(OpError::new("bad_request", format!("{rel:?}: file and folder names cannot end in '.' or a space")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("{rel:?}: file and folder names cannot end in '.' or a space")));
         }
         let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
         let numbered = |d: &str| stem.strip_prefix(d).is_some_and(|n| n.chars().count() == 1 &&matches!(n.chars().next(), Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')));
         if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT") {
-            return Err(OpError::new("bad_request", format!("{rel:?}: {name:?} is a reserved device name on Windows")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("{rel:?}: {name:?} is a reserved device name on Windows")));
         }
     }
     Ok(p.to_path_buf())
 }
 
+/// OS errors of a write refused because another request still has the file
+/// open (Windows does not replace it): `ERROR_ACCESS_DENIED`,
+/// `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`.
+const IN_USE_OS_ERRORS: [i32; 3] = [5, 32, 33];
+/// `EACCES` on Unix: the folder belongs to another user.
+const NO_PERMISSION_OS_ERROR: i32 = 13;
+
 /// A write that failed because Windows does not replace a file that another
 /// request still has open (a model being streamed): a retryable conflict.
 pub fn in_use(e: OpError) -> OpError {
-    let busy = e.code == "io" && ["os error 5)", "os error 32)", "os error 33)"].iter().any(|m| e.message.contains(m));
-    if busy {
-        OpError::new("conflict", format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
-    } else if e.code == "io" && e.message.contains("os error 13)") {
+    let os = e.os_errors();
+    if os.iter().any(|n| IN_USE_OS_ERRORS.contains(n)) {
+        OpError::new(ErrorCode::Conflict, format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
+    } else if os.contains(&NO_PERMISSION_OS_ERROR) {
         // EACCES on Unix: the folder belongs to another user (typical with a Docker bind mount)
         OpError::new(
-            "forbidden",
+            ErrorCode::Forbidden,
             format!("the server has no permission to write in the served folder: make it writable by the server's user (Docker: set IFCNEXT_USER to the folder owner's uid:gid) ({})", e.message),
         )
     } else {
@@ -361,8 +372,27 @@ pub fn in_use(e: OpError) -> OpError {
     }
 }
 
+/// Whether `p` names an .ifc file (any case).
+fn is_ifc(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc"))
+}
+
+/// `bad_request` with `message` unless `p` names an .ifc file.
+fn require_ifc_ext(p: &Path, message: &str) -> OpResult<()> {
+    if is_ifc(p) {
+        Ok(())
+    } else {
+        Err(OpError::new(ErrorCode::BadRequest, message))
+    }
+}
+
+/// A path as clients see it: relative to the root, with `/` separators.
+fn client_path(rel: &str) -> String {
+    rel.replace('\\', "/")
+}
+
 fn model_arg(req: &Json) -> OpResult<&str> {
-    req.get("model").and_then(Json::as_str).ok_or_else(|| OpError::new("bad_request", "missing string argument \"model\" (a path from /v1/models)"))
+    req.get("model").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"model\" (a path from /v1/models)"))
 }
 
 #[cfg(test)]
@@ -394,11 +424,11 @@ mod tests {
         for bad in ["a.ifc:evil.ifc", "CON", "con.ifc", "NUL.tar.ifc", "sub/aux/x.ifc", "Com1.ifc", "lpt9.ifc", "COM\u{b9}.ifc", "conin$.ifc", "nul .ifc", "x.ifc.", "x.ifc ", "dir./x.ifc", "dir /x.ifc", "a?.ifc", "a*.ifc", "a|b.ifc", "a\u{1}.ifc"] {
             assert_eq!(check_rel(bad).unwrap_err().code, "bad_request", "{bad}");
         }
-        assert_eq!(in_use(OpError::new("io", "Access is denied. (os error 5)")).code, "conflict");
-        assert_eq!(in_use(OpError::new("io", "disk full (os error 112)")).code, "io");
-        let denied = in_use(OpError::new("io", "Permission denied (os error 13)"));
+        assert_eq!(in_use(OpError::new(ErrorCode::Io, "Access is denied. (os error 5)")).code, "conflict");
+        assert_eq!(in_use(OpError::new(ErrorCode::Io, "disk full (os error 112)")).code, "io");
+        let denied = in_use(OpError::new(ErrorCode::Io, "Permission denied (os error 13)"));
         assert_eq!(denied.code, "forbidden");
         assert!(denied.message.contains("IFCNEXT_USER"), "{}", denied.message);
-        assert_eq!(in_use(OpError::new("bad_request", "(os error 5)")).code, "bad_request");
+        assert_eq!(in_use(OpError::new(ErrorCode::BadRequest, "(os error 5)")).code, "bad_request");
     }
 }

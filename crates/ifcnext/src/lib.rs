@@ -13,6 +13,7 @@
 
 #![warn(missing_docs)]
 
+mod attr;
 pub mod common;
 pub mod export;
 pub mod geom;
@@ -21,6 +22,7 @@ pub mod mesh;
 pub mod query;
 pub mod meta;
 mod model;
+mod pset;
 mod step;
 pub mod tess;
 
@@ -97,3 +99,5 @@ impl FxHasher {
 
 /// `HashMap` using [`FxHasher`].
 pub type FxMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+/// `HashSet` using [`FxHasher`].
+pub type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;

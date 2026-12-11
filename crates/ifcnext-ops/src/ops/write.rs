@@ -9,7 +9,7 @@
 //! writing part of its entities), leaves nothing at `path`.
 
 use super::{arg_str, unknown};
-use crate::{Object, OpError, OpResult, Out, Records};
+use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext_write::atomic;
 use ifcnext_write::json::{self, Session};
 use serde_json::{json, Value as Json};
@@ -34,13 +34,15 @@ struct State {
     done: Option<Json>,
     /// `finish` completed the output but could not move it into place: every
     /// later `finish` returns this error again.
-    commit_error: Option<(&'static str, String)>,
+    commit_error: Option<OpError>,
     /// Whether `finish` may replace an existing file at `target`.
     overwrite: bool,
 }
 
+/// The code of a writer error. `ifcnext_write::Error` is text only, so the
+/// code is read from its message (io errors start with `io:`).
 fn op_err(e: ifcnext_write::Error) -> OpError {
-    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create") { "io" } else { "bad_request" };
+    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create") { ErrorCode::Io } else { ErrorCode::BadRequest };
     OpError::new(code, e.0)
 }
 
@@ -51,7 +53,7 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
     let overwrite = match req.get("overwrite") {
         None | Some(Json::Null) => true,
-        Some(v) => v.as_bool().ok_or_else(|| OpError::new("bad_request", "overwrite must be true or false"))?,
+        Some(v) => v.as_bool().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "overwrite must be true or false"))?,
     };
     let mut opts = json::options(req).map_err(op_err)?;
     if opts.file_name.is_empty() {
@@ -60,7 +62,7 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let schema = opts.schema.name();
     let target = PathBuf::from(&path);
     let tmp = atomic::temp_path(&target);
-    let f = File::create(&tmp).map_err(|e| OpError::new("io", format!("cannot create {path}: {e}")))?;
+    let f = File::create(&tmp).map_err(|e| OpError::io(format!("cannot create {path}: {e}"), &e))?;
     let session = match Session::new(f, opts) {
         Ok(s) => s,
         Err(e) => {
@@ -78,21 +80,21 @@ impl State {
         if let Some(d) = &self.done {
             return Ok(d.clone());
         }
-        if let Some((code, msg)) = &self.commit_error {
-            return Err(OpError::new(code, msg.clone()));
+        if let Some(e) = &self.commit_error {
+            return Err(e.clone());
         }
         let summary = self.session.call("finish", &json!({}), &[]).map_err(op_err)?;
         let res = if self.overwrite { atomic::commit(&self.tmp, &self.target) } else { atomic::commit_new(&self.tmp, &self.target) };
         if let Err(e) = res {
             // the output was completed but is not in place (its temporary file is gone): the writer failed
-            let (code, msg) = if e.kind() == std::io::ErrorKind::AlreadyExists {
-                ("exists", format!("{} exists (the writer was opened with \"overwrite\": false)", self.target.display()))
+            let err = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                OpError::new(ErrorCode::Exists, format!("{} exists (the writer was opened with \"overwrite\": false)", self.target.display()))
             } else {
-                ("io", format!("cannot write {}: {e}", self.target.display()))
+                OpError::io(format!("cannot write {}: {e}", self.target.display()), &e)
             };
-            self.session.fail(format!("finish: {msg}"));
-            self.commit_error = Some((code, msg.clone()));
-            return Err(OpError::new(code, msg));
+            self.session.fail(format!("finish: {}", err.message));
+            self.commit_error = Some(err.clone());
+            return Err(err);
         }
         self.done = Some(summary.clone());
         Ok(summary)
@@ -109,7 +111,7 @@ impl Object for WriterObj {
             return Err(unknown(op));
         }
         // a panic inside the writer poisons the lock; the file is unusable then
-        let mut st = self.state.lock().map_err(|_| OpError::new("panic", "the writer failed earlier; start a new one"))?;
+        let mut st = self.state.lock().map_err(|_| OpError::new(ErrorCode::Panic, "the writer failed earlier; start a new one"))?;
         if op == "finish" {
             return st.finish().map(Out::json);
         }
@@ -146,13 +148,13 @@ pub fn create(req: &Json) -> OpResult<Json> {
 pub fn overwrite_arg(req: &Json) -> OpResult<bool> {
     match req.get("overwrite") {
         None | Some(Json::Null) => Ok(false),
-        Some(v) => v.as_bool().ok_or_else(|| OpError::new("bad_request", "overwrite must be true or false")),
+        Some(v) => v.as_bool().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "overwrite must be true or false")),
     }
 }
 
 /// Shared by the ABI `create` op, the CLI and the served folder (MCP / HTTP).
 pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
-    let exists = || OpError::new("exists", format!("{} exists (pass \"overwrite\": true to replace it)", path.display()));
+    let exists = || OpError::new(ErrorCode::Exists, format!("{} exists (pass \"overwrite\": true to replace it)", path.display()));
     if !overwrite && path.exists() {
         return Err(exists());
     }
@@ -164,12 +166,12 @@ pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
     }
     // removed on every error (and when unwinding); gone once committed
     let tmp = atomic::TempFile::new(path);
-    let f = File::create(tmp.path()).map_err(|e| OpError::new("io", format!("cannot create {}: {e}", tmp.path().display())))?;
+    let f = File::create(tmp.path()).map_err(|e| OpError::io(format!("cannot create {}: {e}", tmp.path().display()), &e))?;
     let mut out = json::build(f, &spec).map_err(op_err)?;
     // another request (or process) may have created it meanwhile: without
     // overwrite the file is created without replacing anything
     let res = if overwrite { atomic::commit(tmp.path(), path) } else { atomic::commit_new(tmp.path(), path) };
-    res.map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists() } else { OpError::new("io", format!("cannot write {}: {e}", path.display())) })?;
+    res.map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists() } else { OpError::io(format!("cannot write {}: {e}", path.display()), &e) })?;
     out["path"] = json!(path.to_string_lossy());
     Ok(out)
 }
