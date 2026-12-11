@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(site, "..");
-const UPDATED = "2026-12-08";
+const UPDATED = "2026-12-11";
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const read = (p) => readFileSync(join(repo, p), "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
@@ -56,6 +56,82 @@ ${ENV_LIB}`;
 const LINKED = (extra) => `<p>This binding links the library at build time (${c("-lifcnext")}), so there is no
 ${c("IFCNEXT_LIB")}. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to ${c("PATH")} (Windows), ${c("LD_LIBRARY_PATH")} (Linux) or ${c("DYLD_LIBRARY_PATH")} (macOS).${extra || ""}</p>`;
+
+// Logging and bug reports: the static log and diagnostics helpers of each binding --------
+const LOGGING = {
+  rust: [null, `Rust programs see the library's records through the ${c("log")} crate: install any logger
+(${c("env_logger")}, ${c("tracing-subscriber")}'s log bridge, …) and filter the ${c("ifcnext::")} targets. For a bug
+report, attach ${c("ifcnext doctor --json model.ifc")}.`],
+  c: [`ifcnext_bytes json = {0}, bin = {0};
+/* static operations: no model handle */
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_LOG "\\",\\"level\\":\\"debug\\"}", NULL, 0, &json, &bin);
+ifcnext_free(json);
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_DIAGNOSTICS "\\",\\"recent\\":200}", NULL, 0, &json, &bin);
+fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
+ifcnext_free(json);`, `C has no helper layer: send the ${c("log")} and ${c("diagnostics")} operations with a
+${c("NULL")} handle.`],
+  cpp: [`ifcnext::set_log("debug", "ifcnext.log");          // level, file, to_stderr; nullopt keeps a value
+for (const auto& r : ifcnext::log_records(0))          // the records kept in memory
+    std::cout << r.level() << " " << r.message() << "\n";
+ifcnext::stop_log_file();
+std::cout << ifcnext::diagnostics(200) << "\n";       // attach this to bug reports`, `The stderr setting is
+called ${c("to_stderr")}: ${c("stderr")} is a macro on some compilers.`],
+  python: [`import json, ifcnext
+
+ifcnext.set_log("debug", file="ifcnext.log")   # file=None stops writing to a file
+for r in ifcnext.log_records(since=0):         # the records kept in memory
+    print(r["level"], r["message"])
+report = ifcnext.diagnostics(recent=200)       # attach this to bug reports
+print(json.dumps(report, indent=2))`, `Leaving ${c("file")} out keeps the current file (${c("ifcnext.KEEP")}).`],
+  javascript: [`ifcnext.setLog({ level: "debug", file: "ifcnext.log" }); // file: null stops writing to a file
+for (const r of ifcnext.logRecords(0)) console.log(r.level, r.message);
+const report = ifcnext.diagnostics(200);                 // attach this to bug reports
+console.log(JSON.stringify(report, null, 2));`, null],
+  csharp: [`Ifc.SetLog(level: "debug", file: "ifcnext.log");   // null keeps a value
+foreach (var r in Ifc.LogRecords(0)) Console.WriteLine($"{r.Level} {r.Message}");
+Ifc.StopLogFile();
+var report = Ifc.Diagnostics(200);                 // attach this to bug reports
+Console.WriteLine(report.Json.GetRawText());`, null],
+  java: [`Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports`, null],
+  kotlin: [`IfcModel.setLog(level = "debug", file = "ifcnext.log")  // null keeps a value
+IfcModel.logRecords(since = 0).forEach { println("\${it.level} \${it.message}") }
+IfcModel.stopLogFile()
+println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug reports`, null],
+  go: [`ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports`, null],
+  swift: [`_ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
+for r in try logRecords(since: 0) { print(r.level ?? "", r.message ?? "") }
+_ = try stopLogFile()
+print(try diagnostics(recent: 200))                 // attach this to bug reports`, null],
+  ruby: [`Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)`, `Leaving ${c("file")} out keeps the current file (${c("Ifcnext::KEEP")}).`],
+  php: [`Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";`, null],
+};
+const logging = (l) => {
+  const [snippet, note] = LOGGING[l.slug] ?? [null, null];
+  return `<h3 id="logging">Logging and bug reports</h3>
+<p>The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the
+whole process; it never logs model contents or secrets. The ${c("IFCNEXT_LOG")} and ${c("IFCNEXT_LOG_FILE")}
+environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent
+records, last error) is what to attach to a bug report. Details on <a href="logging.html">Logging and diagnostics</a>.</p>
+${snippet ? code(l.hl, snippet) : ""}
+${note ? `<p>${note}</p>` : ""}`;
+};
 
 // Packages ------------------------------------------------------------------------------
 // What users install. packaging/build.py builds these from the CI natives and
@@ -660,6 +736,7 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 <p>${l.errors}</p>
 <p>Codes are the same in every language: ${c("bad_request")}, ${c("io")}, ${c("ifc")}, ${c("unknown_op")}, … See the
 <a href="errors.html">error reference</a>.</p>
+${logging(l)}
 
 <h2>6. API reference</h2>
 ${table(["Call", "Returns", "Notes"], l.api.map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}

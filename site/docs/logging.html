@@ -46,7 +46,7 @@ records from memory, and attach one JSON report to a bug. The log never contains
 <code>IFCNEXT_LOG</code> says otherwise, and nothing goes to stderr.</td></tr>
 <tr><td>CLI</td><td><code>-v</code> (info), <code>-vv</code> (debug), <code>-vvv</code> (trace) to stderr; <code>--log-level LEVEL</code>;
 <code>--log-file PATH</code>. Standard output does not change. See the <a href="cli.html#logging">CLI reference</a>.</td></tr>
-<tr><td>SDKs and the C ABI</td><td>The <code>log</code> operation, at run time (below)</td></tr>
+<tr><td>SDKs and the C ABI</td><td>The <code>log</code> operation, at run time (below), or each SDK's <code>set_log</code> / <code>setLog</code> helper</td></tr>
 <tr><td>Browser</td><td><code>load(src, { log: "debug", onLog })</code>, or <code>lib.followLog()</code> (<a href="#in-the-browser">below</a>)</td></tr>
 </table></div>
 <pre data-lang="sh"><code>IFCNEXT_LOG=debug python my_script.py              # any SDK: the environment variable
@@ -54,8 +54,11 @@ ifcnext -vv elements model.ifc -t IfcWall -l 3       # CLI: debug lines on stder
 ifcnext --log-file ifcnext.log convert model.ifc model.glb</code></pre>
 
 <h3>The <code>log</code> operation</h3>
-<p>A static operation: in the C ABI, <code>ifcnext_call</code> with a <code>NULL</code> handle. Every SDK can send it through
-its generic call; per-language helpers will follow.</p>
+<p>A static operation: in the C ABI, <code>ifcnext_call</code> with a <code>NULL</code> handle. Every SDK but Rust wraps it
+and <code>diagnostics</code> in helpers (<code>set_log</code>/<code>setLog</code>, <code>log_records</code>/<code>logRecords</code>,
+<code>diagnostics</code>): see the "Logging and bug reports" section of each guide, for example
+<a href="sdk-python.html#logging">Python</a>, <a href="sdk-javascript.html#logging">Node</a>,
+<a href="sdk-csharp.html#logging">.NET</a> or <a href="sdk-cpp.html#logging">C++</a>.</p>
 <pre data-lang="json"><code>{"op":"log","level":"debug","file":"ifcnext.log","stderr":false}
 → {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}</code></pre>
 <ul>
