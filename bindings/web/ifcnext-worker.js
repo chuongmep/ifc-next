@@ -30,6 +30,8 @@ const CACHE_FORMAT = 3;
 const CACHE_DIR = "ifcnext-tiles";
 /** Triangles per tile: small enough to cull, upload and evict one at a time. */
 const TILE_TRIANGLES = 300_000;
+/** The first tile's size: small, so that something shows at once; each next one twice as big, up to TILE_TRIANGLES. */
+const TILE_FIRST = 25_000;
 
 // ------------------------------------------------------------------ page side
 
@@ -352,7 +354,8 @@ if (inWorker) {
       // the manifest names every tile so far: written after its tiles (never one
       // not written), at most a few times a second (it grows with the model)
       let saved = 0;
-      for (let c; (c = m.streamNext(TILE_TRIANGLES)); ) {
+      let size = manifest.tiles.length ? TILE_TRIANGLES : TILE_FIRST;
+      for (let c; (c = m.streamNext(size)); size = Math.min(TILE_TRIANGLES, size * 2)) {
         const i = manifest.tiles.length, meta = chunkMeta(c.buffer);
         manifest.tiles.push(meta);
         manifest.done = meta.progress[0];

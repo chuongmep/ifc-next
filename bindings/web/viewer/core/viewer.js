@@ -738,8 +738,8 @@ export class Viewer extends Emitter {
     bar.classList.toggle("show", active);
     bar.classList.toggle("indeterminate", active && L.fraction == null);
     bar.firstChild.style.width = L.fraction == null ? "" : pct(L.fraction);
-    // the card in the middle: until the first geometry shows, or on error
-    const splashOn = o.splash && (L.error || (active && !this._shown));
+    // the card in the middle: on error; with the `splash` option also until the first geometry shows
+    const splashOn = (L.error && (o.splash || o.status)) || (o.splash && active && !this._shown);
     splash.classList.toggle("show", !!splashOn);
     splash.classList.toggle("error", !!L.error);
     if (splashOn) {
@@ -758,8 +758,8 @@ export class Viewer extends Emitter {
       btn.hidden = !L.error;
       btn.textContent = this.t("loading.dismiss");
     }
-    // the pill at the bottom left: once something shows and loading goes on
-    const statusOn = o.status && active && this._shown && !L.error;
+    // the pill at the bottom left: from the start, while the view is already there to use
+    const statusOn = o.status && active && !L.error && !splashOn;
     status.classList.toggle("show", !!statusOn);
     if (statusOn) {
       if (!status.firstChild) status.append(el("div.ifc-spinner.small"), el("span.ifc-status-text"), el("span.ifc-status-pct"));

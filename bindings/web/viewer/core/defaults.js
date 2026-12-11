@@ -17,7 +17,7 @@ export const DEFAULTS = {
   maxPixelRatio: 2,
   memory: 1536 * 2 ** 20,
   contextMenu: true,
-  splash: true,
+  splash: false,
   status: true,
   units: true,
   ghost: false,

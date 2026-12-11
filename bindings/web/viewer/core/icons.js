@@ -5,7 +5,6 @@ export const ICONS = {
   home: '<path d="M4 11 12 4l8 7"/><path d="M6 10v9h4v-5h4v5h4v-9"/>',
   orbit: '<circle cx="12" cy="12" r="3"/><path d="M3.5 12a8.5 4 0 0 0 17 0"/><path d="M20.5 12a8.5 4 0 0 0-14.5-2.8"/><polyline points="4 6 6 9.2 9.2 8"/>',
   pan: '<path d="M12 3v18M3 12h18"/><polyline points="9 6 12 3 15 6"/><polyline points="9 18 12 21 15 18"/><polyline points="6 9 3 12 6 15"/><polyline points="18 9 21 12 18 15"/>',
-  navcube: '<circle cx="12" cy="12" r="9.5"/><path d="M12 6.8 16.5 9.3v5.4L12 17.2l-4.5-2.5V9.3z"/><path d="M7.5 9.3 12 11.8l4.5-2.5M12 11.8v5.4"/>',
   views: '<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
   fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8.5" y="8.5" width="7" height="7" rx="1"/>',
   layers: '<path d="M12 3 21 8l-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
