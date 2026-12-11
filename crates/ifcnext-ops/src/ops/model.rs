@@ -18,24 +18,77 @@ pub struct ModelObj {
     pub model: Model,
 }
 
+/// `open`: `{"path", "max_bytes"?}`.
 pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
-    let model = if is_gzip_file(&path) {
-        // a gzip file (`.ifc.gz`) is unpacked into memory: it cannot be mapped
-        let f = std::fs::File::open(&path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
-        read_model(f).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e })?
-    } else {
-        Model::open(&path)?
-    };
+    let model = open_model(&path, max_bytes(req)?)?;
     Ok(Arc::new(ModelObj { path, model }))
+}
+
+/// The model of the file at `path`: mapped, or unpacked into memory when it
+/// is gzip (`.ifc.gz`, told by its first bytes). With `max_bytes`, a model
+/// larger than that (the file, or the data unpacked from it) fails with
+/// [`ErrorCode::TooLarge`] before much more than that is held in memory: a
+/// small gzip file can unpack to many gigabytes.
+pub fn open_model(path: &str, max_bytes: Option<u64>) -> OpResult<Model> {
+    if is_gzip_file(path) {
+        let f = std::fs::File::open(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
+        return read_model_max(f, max_bytes).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e });
+    }
+    if let Some(max) = max_bytes {
+        let len = std::fs::metadata(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?.len();
+        if len > max {
+            let e = too_large(max);
+            return Err(OpError { message: format!("{path}: {}", e.message), ..e });
+        }
+    }
+    Ok(Model::open(path)?)
+}
+
+/// The optional `max_bytes` of a request: the largest model (in bytes, after
+/// unpacking gzip) to load. Absent, `null` or 0: no limit.
+pub fn max_bytes(req: &Json) -> OpResult<Option<u64>> {
+    match req.get("max_bytes") {
+        None | Some(Json::Null) => Ok(None),
+        Some(v) => v.as_u64().map(|n| Some(n).filter(|&n| n > 0)).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "max_bytes must be a non-negative integer")),
+    }
+}
+
+fn too_large(max: u64) -> OpError {
+    OpError::new(ErrorCode::TooLarge, format!("the model is larger than max_bytes ({max} bytes)"))
+}
+
+/// The error a [`Blocks`] writer returns past its limit, carried through the
+/// gzip decoder as an `io::Error`.
+#[derive(Debug)]
+struct OverLimit(u64);
+
+impl std::fmt::Display for OverLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "more than {} bytes", self.0)
+    }
+}
+
+impl std::error::Error for OverLimit {}
+
+/// The limit `e` reports, when it is an [`OverLimit`].
+fn over_limit(e: &std::io::Error) -> Option<u64> {
+    e.get_ref().and_then(|x| x.downcast_ref::<OverLimit>()).map(|o| o.0)
 }
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 /// Read a whole model from `r` (a pipe, a socket, a download, ...): plain or
 /// gzip (told by its first bytes), held in memory once.
-pub fn read_model(mut r: impl std::io::Read) -> OpResult<Model> {
-    let mut l = Loading::Empty(0);
+pub fn read_model(r: impl std::io::Read) -> OpResult<Model> {
+    read_model_max(r, None)
+}
+
+/// [`read_model`], failing with [`ErrorCode::TooLarge`] as soon as the model
+/// (the bytes read, or the data unpacked from them when gzip) grows past
+/// `max_bytes`: for an upload or a download from an untrusted source.
+pub fn read_model_max(mut r: impl std::io::Read, max_bytes: Option<u64>) -> OpResult<Model> {
+    let mut l = Loading::Empty { size: 0, max: max_bytes };
     let mut piece = vec![0u8; 1 << 20];
     loop {
         match r.read(&mut piece) {
@@ -71,10 +124,12 @@ pub struct StreamModelObj {
 }
 
 enum Loading {
-    /// Nothing yet: the first bytes tell whether the data is gzip.
-    Empty(usize),
-    /// Plain data of a known size: straight into one buffer.
-    Sized(Vec<u8>, Box<Indexer>),
+    /// Nothing yet: the first bytes tell whether the data is gzip. `size`:
+    /// bytes announced; `max`: the largest model to accept.
+    Empty { size: usize, max: Option<u64> },
+    /// Plain data of a known size: straight into one buffer (at most the
+    /// third field's bytes).
+    Sized(Vec<u8>, Box<Indexer>, Option<u64>),
     /// Plain data of unknown size.
     Plain(Blocks),
     Gzip(Inflater),
@@ -91,6 +146,8 @@ struct Blocks {
     cur_at: usize,
     len: usize,
     ix: Box<Indexer>,
+    /// More bytes than this fail the write with [`OverLimit`].
+    max: Option<u64>,
 }
 
 const BLOCK: usize = 64 << 20;
@@ -109,6 +166,9 @@ fn feed(ix: &mut Indexer, buf: &[u8], at: usize, min: usize) {
 impl std::io::Write for Blocks {
     fn write(&mut self, mut b: &[u8]) -> std::io::Result<usize> {
         let n = b.len();
+        if let Some(max) = self.max.filter(|&m| (self.len + n) as u64 > m) {
+            return Err(std::io::Error::other(OverLimit(max)));
+        }
         while !b.is_empty() {
             if self.cur.len() == self.cur.capacity() {
                 feed(&mut self.ix, &self.cur, self.cur_at, 0);
@@ -163,11 +223,12 @@ enum Inflater {
 const INFLATE_QUEUE: usize = 64;
 
 impl Inflater {
-    fn new() -> Inflater {
+    /// `max`: the most bytes to unpack.
+    fn new(max: Option<u64>) -> Inflater {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(INFLATE_QUEUE);
         let work = move || -> std::io::Result<Blocks> {
             use std::io::Write;
-            let mut d = flate2::write::MultiGzDecoder::new(Blocks::default());
+            let mut d = flate2::write::MultiGzDecoder::new(Blocks { max, ..Blocks::default() });
             for piece in rx {
                 d.write_all(&piece)?;
             }
@@ -175,7 +236,7 @@ impl Inflater {
         };
         match std::thread::Builder::new().name("ifcnext-inflate".into()).spawn(work) {
             Ok(worker) => Inflater::Thread { tx: Some(tx), worker: Some(worker) },
-            Err(_) => Inflater::Inline(Box::new(flate2::write::MultiGzDecoder::new(Blocks::default()))),
+            Err(_) => Inflater::Inline(Box::new(flate2::write::MultiGzDecoder::new(Blocks { max, ..Blocks::default() }))),
         }
     }
 
@@ -214,49 +275,65 @@ impl Inflater {
 }
 
 fn bad_gzip(e: std::io::Error) -> OpError {
-    OpError::new(ErrorCode::Ifc, format!("not a valid gzip stream: {e}"))
+    match over_limit(&e) {
+        Some(max) => too_large(max),
+        None => OpError::new(ErrorCode::Ifc, format!("not a valid gzip stream: {e}")),
+    }
 }
 
 fn cut_gzip(e: std::io::Error) -> OpError {
-    OpError::new(ErrorCode::Ifc, format!("gzip stream cut short or damaged: {e}"))
+    match over_limit(&e) {
+        Some(max) => too_large(max),
+        None => OpError::new(ErrorCode::Ifc, format!("gzip stream cut short or damaged: {e}")),
+    }
 }
 
 impl Loading {
     fn append(&mut self, piece: &[u8]) -> OpResult<()> {
-        if let Loading::Empty(size) = *self {
+        if let Loading::Empty { size, max } = *self {
             if piece.is_empty() {
                 return Ok(());
             }
             // a piece of one byte cannot show the magic: the first byte of a
             // gzip stream is 1f, which never starts an IFC file (it is "ISO-")
             *self = if piece[0] == GZIP_MAGIC[0] {
-                Loading::Gzip(Inflater::new())
-            } else if size > 0 {
-                Loading::Sized(Vec::with_capacity(size), Box::default())
+                Loading::Gzip(Inflater::new(max))
             } else {
-                Loading::Plain(Blocks::default())
+                // reserve what was announced (never more than the limit); a
+                // size that cannot be reserved is not an error: the bytes are
+                // then kept in blocks as they come, like those of unknown size
+                let size = max.map_or(size, |m| size.min(usize::try_from(m).unwrap_or(usize::MAX)));
+                let mut v = Vec::new();
+                if size > 0 && v.try_reserve_exact(size).is_ok() {
+                    Loading::Sized(v, Box::default(), max)
+                } else {
+                    Loading::Plain(Blocks { max, ..Blocks::default() })
+                }
             };
         }
         match self {
-            Loading::Sized(v, ix) => {
+            Loading::Sized(v, ix, max) => {
+                if let Some(m) = max.filter(|&m| (v.len() + piece.len()) as u64 > m) {
+                    return Err(too_large(m));
+                }
                 v.extend_from_slice(piece);
                 feed(ix, v, 0, FEED);
                 Ok(())
             }
-            Loading::Plain(b) => {
-                std::io::Write::write_all(b, piece).expect("writing to memory");
-                Ok(())
-            }
+            Loading::Plain(b) => std::io::Write::write_all(b, piece).map_err(|e| match over_limit(&e) {
+                Some(max) => too_large(max),
+                None => OpError::new(ErrorCode::Internal, format!("writing to memory failed: {e}")),
+            }),
             Loading::Gzip(d) => d.append(piece),
-            Loading::Empty(_) => unreachable!(),
+            Loading::Empty { .. } => unreachable!(),
         }
     }
 
     /// The whole file, and its indexer (fed all of it).
     fn finish(self) -> OpResult<(Vec<u8>, Box<Indexer>)> {
         match self {
-            Loading::Empty(_) => Ok((Vec::new(), Box::default())),
-            Loading::Sized(v, mut ix) => {
+            Loading::Empty { .. } => Ok((Vec::new(), Box::default())),
+            Loading::Sized(v, mut ix, _) => {
                 feed(&mut ix, &v, 0, 0);
                 Ok((v, ix))
             }
@@ -266,13 +343,16 @@ impl Loading {
     }
 }
 
-/// `open.stream`: `{"size"?: bytes expected (reserves them), "name"?: shown as "path"}`.
+/// `open.stream`: `{"size"?: bytes expected (reserves them), "name"?: shown
+/// as "path", "max_bytes"?: the largest model to accept (after unpacking gzip)}`.
 pub fn open_stream(req: &Json) -> OpResult<Arc<dyn Object>> {
     let size = req.get("size").and_then(Json::as_u64).unwrap_or(0);
-    // reserve what was announced, within reason (a wrong size only costs a reallocation)
-    let size = size.min(1 << 34) as usize;
+    // reserve what was announced, within reason (a wrong size only costs a
+    // reallocation, and a size that cannot be reserved is not an error)
+    let size = usize::try_from(size.min(1 << 34)).unwrap_or(usize::MAX);
     let name = req.get("name").and_then(Json::as_str).unwrap_or("<stream>").to_string();
-    Ok(Arc::new(StreamModelObj { name, received: Default::default(), loading: std::sync::Mutex::new(Some(Loading::Empty(size))), model: std::sync::OnceLock::new() }))
+    let loading = Loading::Empty { size, max: max_bytes(req)? };
+    Ok(Arc::new(StreamModelObj { name, received: Default::default(), loading: std::sync::Mutex::new(Some(loading)), model: std::sync::OnceLock::new() }))
 }
 
 impl StreamModelObj {
@@ -410,19 +490,151 @@ impl Object for ModelObj {
                 Ok(Box::new(ids.into_iter().filter_map(move |id| me.model.get(id).map(|e| Ok(Out::raw(entity_json(&e)))))))
             }
             "elements" => {
-                // records are produced in bounded batches on a worker thread
                 let q = element_query(req)?;
-                let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(ELEMENTS_QUEUE);
                 let me = self.clone();
-                std::thread::spawn(move || {
+                worker_records("elements", move |emit| {
                     let sel = q.select.clone();
-                    if let Err(e) = q.run(&me.model, |r| tx.send(Ok(Out::raw(r.to_json(sel.as_deref())))).is_ok()) {
-                        let _ = tx.send(Err(e.into()));
-                    }
-                });
-                Ok(Box::new(rx.into_iter()))
+                    q.run(&me.model, |r| emit(Out::raw(r.to_json(sel.as_deref()))))?;
+                    Ok(())
+                })
             }
             _ => Err(unknown(op)),
         }
+    }
+}
+
+/// Records produced by `produce` on a worker thread, in bounded batches:
+/// `emit` queues one and says whether the reader still wants more. An error
+/// `produce` returns, or a panic in it, ends the records with an error record,
+/// never with a plain end (which a reader would take for the whole result).
+fn worker_records(op: &'static str, produce: impl FnOnce(&mut dyn FnMut(Out) -> bool) -> OpResult<()> + Send + 'static) -> OpResult<Records> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<OpResult<Out>>(ELEMENTS_QUEUE);
+    let work = move || {
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| produce(&mut |o| tx.send(Ok(o)).is_ok())));
+        let err = match run {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e,
+            Err(p) => OpError::new(ErrorCode::Panic, format!("{op} failed: {}", crate::panic_message(p.as_ref()))),
+        };
+        let _ = tx.send(Err(err));
+    };
+    std::thread::Builder::new().name(format!("ifcnext-{op}")).spawn(work).map_err(|e| OpError::new(ErrorCode::Internal, format!("cannot start a thread for {op}: {e}")))?;
+    Ok(Box::new(rx.into_iter()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file that packs well (as real ones do).
+    fn sample() -> Vec<u8> {
+        let mut s = String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n");
+        for i in 1..5000 {
+            s.push_str(&format!("#{i}=IFCCARTESIANPOINT((0.,0.,{i}.));\n"));
+        }
+        s.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+        s.into_bytes()
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    /// Send `bytes` to an `open.stream` object made from `req`, in pieces of
+    /// `piece`; the first error, or the description `finish` returns.
+    fn streamed(req: Json, bytes: &[u8], piece: usize) -> OpResult<Json> {
+        let o = open_stream(&req)?;
+        for p in bytes.chunks(piece) {
+            o.call("append", &json!({}), p)?;
+        }
+        Ok(serde_json::from_slice(&o.call("finish", &json!({}), &[])?.json).unwrap())
+    }
+
+    #[test]
+    fn max_bytes_caps_the_model_plain_or_unpacked() {
+        let data = sample();
+        let n = data.len() as u64;
+        let packed = gzip(&data);
+        assert!((packed.len() as u64) < n / 2);
+        for bytes in [&data, &packed] {
+            for piece in [7, 4096, usize::MAX] {
+                for size in [None, Some(n), Some(1u64 << 40)] {
+                    let req = |max: Json| {
+                        let mut r = json!({"max_bytes": max});
+                        if let Some(s) = size {
+                            r["size"] = json!(s);
+                        }
+                        r
+                    };
+                    // the exact size, no limit, and 0 (no limit) are accepted
+                    for max in [json!(n), json!(null), json!(0)] {
+                        let d = streamed(req(max.clone()), bytes, piece).unwrap_or_else(|e| panic!("max {max}: {e}"));
+                        assert!(d["entities"].as_u64().unwrap() > 0);
+                    }
+                    // one byte less is refused, even when the compressed data is far smaller
+                    let e = streamed(req(json!(n - 1)), bytes, piece).unwrap_err();
+                    assert_eq!(e.code, ErrorCode::TooLarge, "{e}");
+                    assert!(e.message.contains(&format!("{}", n - 1)), "{e}");
+                }
+            }
+            let e = read_model_max(bytes.as_slice(), Some(100)).err().unwrap();
+            assert_eq!(e.code, ErrorCode::TooLarge, "{e}");
+            assert!(read_model_max(bytes.as_slice(), Some(n)).is_ok());
+        }
+        for bad in [json!(-1), json!("10"), json!(1.5)] {
+            assert_eq!(open_stream(&json!({"max_bytes": bad})).err().unwrap().code, ErrorCode::BadRequest);
+        }
+    }
+
+    #[test]
+    fn max_bytes_in_open_counts_the_file_or_the_unpacked_data() {
+        let dir = std::env::temp_dir().join(format!("ifcnext_ops_max_bytes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = sample();
+        let n = data.len() as u64;
+        let (plain, packed) = (dir.join("m.ifc"), dir.join("m.ifc.gz"));
+        std::fs::write(&plain, &data).unwrap();
+        std::fs::write(&packed, gzip(&data)).unwrap();
+        for p in [&plain, &packed] {
+            let path = p.to_string_lossy();
+            assert!(open(&json!({"path": path})).is_ok());
+            assert!(open(&json!({"path": path, "max_bytes": n})).is_ok());
+            let e = open(&json!({"path": path, "max_bytes": n - 1})).err().unwrap();
+            assert_eq!(e.code, ErrorCode::TooLarge, "{e}");
+            assert!(e.message.starts_with(path.as_ref()), "{e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_huge_announced_size_is_not_reserved_up_front() {
+        // more than any machine can reserve: kept in blocks instead of aborting
+        for size in [u64::MAX, 1 << 34, (1 << 34) + 1] {
+            let d = streamed(json!({"size": size}), &sample(), 4096).unwrap();
+            assert!(d["entities"].as_u64().unwrap() > 0);
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_stream_worker_is_an_error_record() {
+        let recs: Vec<OpResult<Out>> = worker_records("test", |emit| {
+            assert!(emit(Out::raw("1".into())));
+            panic!("boom");
+        })
+        .unwrap()
+        .collect();
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].as_ref().unwrap().json, b"1");
+        let e = recs[1].as_ref().err().unwrap();
+        assert_eq!(e.code, ErrorCode::Panic);
+        assert!(e.message.contains("boom"), "{e}");
+        // an error is a record too; a plain end is only a full result
+        let recs: Vec<_> = worker_records("test", |_| Err(OpError::new(ErrorCode::Ifc, "bad"))).unwrap().collect();
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].as_ref().err().unwrap().code, ErrorCode::Ifc);
+        assert_eq!(worker_records("test", |_| Ok(())).unwrap().count(), 0);
     }
 }
