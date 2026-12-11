@@ -17,7 +17,7 @@ services:
       IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env (openssl rand -hex 32)}
       IFCNEXT_ALLOW_UPLOAD: ${IFCNEXT_ALLOW_UPLOAD:-false}
       IFCNEXT_ALLOW_WRITE: ${IFCNEXT_ALLOW_WRITE:-false}
-      IFCNEXT_MAX_UPLOAD_MB: ${IFCNEXT_MAX_UPLOAD_MB:-0}
+      IFCNEXT_MAX_UPLOAD_MB: ${IFCNEXT_MAX_UPLOAD_MB:-1024}
       IFCNEXT_CORS: ${IFCNEXT_CORS:-}
     # The models folder must be writable by this user when uploads or writes are on.
     # On Linux set IFCNEXT_USER to the folder owner: IFCNEXT_USER=$(id -u):$(id -g)
