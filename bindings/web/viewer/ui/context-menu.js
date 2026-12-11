@@ -4,9 +4,11 @@ import { el, icon } from "../core/dom.js";
 
 /**
  * The right-click menu. Providers return items for a context `{product,
- * point}`: `{id, label, icon, shortcut, onClick, disabled, danger}` or
- * `{separator: true}`; falsy items are skipped. `show(x, y, {items})` opens
- * any list of items at a point (toolbar menus use it).
+ * point}`: `{id, label, icon, shortcut, onClick, disabled, danger, checked}`,
+ * `{separator: true}` or `{heading: "text"}`; falsy items are skipped.
+ * `checked` (true or false) makes a choice with a tick. `show(x, y, {items})`
+ * opens any list of items at a point (toolbar menus use it); `{below: element}`
+ * opens it under an element instead, aligned with its end.
  */
 export class ContextMenu {
   constructor(viewer) {
@@ -38,17 +40,25 @@ export class ContextMenu {
     items = items.filter(Boolean).filter((it, i, a) => !(it.separator && (i === 0 || a[i - 1]?.separator || i === a.length - 1)));
     if (!items.length) return;
     const m = this.element;
-    m.replaceChildren(...items.map((it) => it.separator ? el("div.ifc-menu-sep") : el(`button.ifc-menu-item${it.danger ? ".danger" : ""}`, {
-      type: "button", role: "menuitem", disabled: !!it.disabled,
-      on: { click: () => { this.hide(); it.onClick?.(context); } },
-    }, it.icon ? icon(it.icon) : el("span", { style: { width: "16px" } }), el("span.ifc-menu-label", { text: it.label }), it.shortcut ? el("kbd", { text: it.shortcut }) : null)));
+    const choice = items.some((it) => it.checked != null);
+    m.replaceChildren(...items.map((it) => it.separator ? el("div.ifc-menu-sep") : it.heading ? el("div.ifc-menu-heading", { role: "presentation", text: it.heading })
+      : el(`button.ifc-menu-item${it.danger ? ".danger" : ""}`, {
+        type: "button", role: it.checked != null ? "menuitemradio" : "menuitem", "aria-checked": it.checked != null ? String(!!it.checked) : null, disabled: !!it.disabled,
+        on: { click: () => { this.hide(); it.onClick?.(context); } },
+      }, it.icon ? icon(it.icon) : el("span", { style: { width: "16px" } }), el("span.ifc-menu-label", { text: it.label }), it.shortcut ? el("kbd", { text: it.shortcut }) : null,
+      choice ? el("span.ifc-menu-check", {}, it.checked ? icon("check") : null) : null)));
     m.hidden = false;
     const root = this.viewer.root.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    if (context.below) {
+      const b = context.below.getBoundingClientRect();
+      [x, y] = [b.right - root.left - w, b.bottom - root.top + 6];
+      if (y + h > root.height - 6) y = b.top - root.top - h - 6; // no room below: above it
+    }
     const top = context.above ? y - h - 8 : y;
     const left = context.before ? x - w : x; // before: the menu ends at x
     m.style.left = `${Math.max(6, Math.min(left, root.width - w - 6))}px`;
     m.style.top = `${Math.max(6, Math.min(top, root.height - h - 6))}px`;
-    m.querySelector(".ifc-menu-item:not([disabled])")?.focus({ preventScroll: true });
+    (m.querySelector('.ifc-menu-item[aria-checked="true"]:not([disabled])') ?? m.querySelector(".ifc-menu-item:not([disabled])"))?.focus({ preventScroll: true });
     setTimeout(() => document.addEventListener("pointerdown", this._close, true));
     this.viewer.emit("context-menu", { context, items });
   }

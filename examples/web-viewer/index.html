@@ -80,7 +80,8 @@ const viewer = await Viewer.create($("#app"), {
   theme: "light",                       // light, dark, auto, or a theme from Viewer.defineTheme
   locale: navigator.language.startsWith("vi") ? "vi" : "en",
   toolbar: "bottom",                    // bottom, top, left, right
-  extensions: [...Viewer.defaults.extensions, "ifc.stats"], // the built-ins, plus statistics
+  // statistics (frame, memory, load time) are off by default; to show them:
+  // extensions: [...Viewer.defaults.extensions, "ifc.stats"],
   extensionOptions: {
     "ifc.properties": { autoOpen: true },
   },

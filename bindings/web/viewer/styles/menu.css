@@ -24,3 +24,14 @@
 .ifc-menu-item:hover kbd, .ifc-menu-item:focus-visible kbd { background: rgba(255, 255, 255, 0.2); color: inherit; }
 .ifc-menu-item > .ifc-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ifc-menu-sep { height: 1px; margin: 5px 8px; background: var(--ifc-border); }
+
+/* a heading over a group of items, and the tick of a choice */
+.ifc-menu-heading {
+  padding: 6px 10px 4px; color: var(--ifc-text-faint);
+  font-size: var(--ifc-font-size-xs); font-weight: 600; letter-spacing: 0.02em;
+}
+.ifc-menu-check { width: 16px; height: 16px; flex: none; display: grid; place-items: center; margin-left: 4px; }
+.ifc-menu-check .ifc-icon { width: 15px; height: 15px; stroke-width: 2.4; color: var(--ifc-accent-ink); }
+.ifc-menu-item[aria-checked="true"] { font-weight: 600; }
+.ifc-menu-item[aria-checked="true"] > .ifc-icon { color: var(--ifc-accent-ink); }
+.ifc-menu-item:hover .ifc-menu-check .ifc-icon, .ifc-menu-item:focus-visible .ifc-menu-check .ifc-icon { color: inherit; }

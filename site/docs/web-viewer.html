@@ -330,20 +330,20 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <div class="table-wrap"><table>
 <tr><th>Id</th><th>What</th><th>Options</th><th>Methods</th></tr>
 <tr><td><code>ifc.navCube</code></td><td>A cube that turns with the camera; click a face for that view; home button</td><td><code>position</code> (<code>top-right</code>, <code>top-left</code>, <code>bottom-right</code>, <code>bottom-left</code>), <code>home</code> (<code>false</code> hides the button)</td><td><code>setVisible(on)</code></td></tr>
-<tr><td><code>ifc.modelTree</code></td><td>The model as a tree. By default its spatial structure: project, site, building, storeys, spaces and the elements in them. Chips under the search group it another way: by level (then category), by category, by type, by material, or by any field or property typed in (<code>object_type</code>, <code>Pset_WallCommon.FireRating</code>, …, with suggestions from the model). The user's choice is remembered. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; expand all and collapse all in the head; filter by name, type or <code>#id</code>; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.</td><td><code>group</code> (the first grouping: <code>"structure"</code> (default), <code>"level"</code>, <code>"category"</code> or a field such as <code>"type_name"</code>, <code>"material"</code>, <code>"Pset_WallCommon.IsExternal"</code>), <code>groups</code> (the chips: those values, <code>"custom"</code> for a field to type, or <code>{value, label}</code>), <code>remember</code> (default <code>true</code>), <code>expand</code> (levels open at first, default 3), <code>page</code> (children shown at once, default 200), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>setGroup(group)</code>, <code>group</code>, <code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>tree</code></td></tr>
+<tr><td><code>ifc.modelTree</code></td><td>The model as a tree. By default its spatial structure: project, site, building, storeys, spaces and the elements in them. The button next to the search (its icon shows the current grouping) opens a menu to group it another way: by level (then category), by category, by type, by material, or by any field or property typed in (<code>object_type</code>, <code>Pset_WallCommon.FireRating</code>, …, with suggestions from the model). The user's choice is remembered. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; expand all and collapse all in the head; filter by name, type or <code>#id</code>; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.</td><td><code>group</code> (the first grouping: <code>"structure"</code> (default), <code>"level"</code>, <code>"category"</code> or a field such as <code>"type_name"</code>, <code>"material"</code>, <code>"Pset_WallCommon.IsExternal"</code>), <code>groups</code> (the menu's entries: those values, <code>"custom"</code> for a field to type, or <code>{value, label, icon}</code>), <code>remember</code> (default <code>true</code>), <code>expand</code> (levels open at first, default 3), <code>page</code> (children shown at once, default 200), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>setGroup(group)</code>, <code>group</code>, <code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>tree</code></td></tr>
 <tr><td><code>ifc.modelBrowser</code></td><td>The element types with colour and count; filter; show, hide and isolate a type</td><td><code>open</code>, <code>panel</code> (panel options)</td><td><code>isolateType(type)</code>, <code>panel</code></td></tr>
 <tr><td><code>ifc.properties</code></td><td>Attributes and property sets of the selected element; filter; click a value to copy it. With several selected: how many of each type and the list, click one to see it.</td><td><code>autoOpen</code> (default <code>true</code>: opens on a selection, but not after the user closed it, until they open it again), <code>open</code>, <code>panel</code></td><td><code>panel</code></td></tr>
 <tr><td><code>ifc.section</code></td><td>A section plane along X, Y or Z with a slider and flip</td><td><code>open</code>, <code>panel</code></td><td><code>set({enabled, axis, t, flip})</code>, <code>state</code></td></tr>
 <tr><td><code>ifc.sectionBox</code></td><td>A section box (crop box): only what is inside is drawn. Two sliders per axis, an outline, “around the selection” (also in the menu); key <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> fits it around the selection (e.g. after a rectangle selection). Works together with the section plane.</td><td><code>outline</code> (default <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>set({enabled, min, max, outline})</code> (shares 0..1), <code>setBox(box3)</code>, <code>box()</code>, <code>fitSelection()</code>, <code>reset()</code></td></tr>
 <tr><td><code>ifc.settings</code></td><td>Theme, accent, background, selection colour, language, navigation, display</td><td><code>persist</code> (default <code>true</code>), <code>storageKey</code>, <code>locales</code>, <code>open</code>, <code>panel</code></td><td><code>set(patch)</code>, <code>reset()</code>, <code>values</code></td></tr>
-<tr><td><code>ifc.stats</code></td><td>Schema, elements, triangles, tiles, GPU memory, load time, threads</td><td></td><td></td></tr>
+<tr><td><code>ifc.stats</code></td><td>Schema, elements, triangles, tiles, GPU memory, load time, threads, in a corner. Not loaded by default: add it to <code>extensions</code>, or <code>viewer.loadExtension("ifc.stats")</code> later (users can also switch it on in Settings)</td><td></td><td></td></tr>
 </table></div>
 <p>The structure tree grouped by level at first, with its own chips:</p>
 <pre><code>Viewer.create(el, {
   extensionOptions: {
     "ifc.modelTree": {
       group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
-      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating" }, "custom"],
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
     },
   },
 });
@@ -440,7 +440,13 @@ order. Falsy items are skipped, so <code>cond &amp;&amp; item</code> works.</p>
   { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
 ]);
 // open any list of items at a point (the Views button does this)
-viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });</code></pre>
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });</code></pre>
 
 <h2 id="languages">Languages</h2>
 <p>English and Vietnamese are included. Every text has a key; a missing key falls back to English.</p>

@@ -8,6 +8,8 @@ const SPATIAL = /^IFC(PROJECT|SITE|BUILDING|BUILDINGSTOREY|SPACE|FACILITY|FACILI
 
 /** The ways to group offered by default; "custom" asks for any field or `Pset.Property`. */
 export const TREE_GROUPS = ["structure", "level", "category", "type_name", "material", "custom"];
+/** The icon of each way to group (any other field: "property"). */
+const GROUP_ICONS = { structure: "tree", level: "levels", category: "category", type_name: "tag", object_type: "tag", material: "material", custom: "property" };
 /** Groupings the tree makes itself; any other value is a field of the `elements` operation. */
 const OWN = new Set(["structure", "level", "category"]);
 /** Fields offered when typing a custom one (property names of the model are added). */
@@ -18,14 +20,14 @@ const FIELDS = ["name", "type_name", "object_type", "material", "storey", "conta
  * building, storeys, spaces and the elements in them (`IfcRelAggregates`,
  * `IfcRelNests`, `IfcRelContainedInSpatialStructure`). It can also group the
  * elements by level (then category), by category, or by the value of any
- * field or property (type, material, `Pset_WallCommon.FireRating`, ..): chips
- * at the top switch, `group` sets the first one. Click a node to select
+ * field or property (type, material, `Pset_WallCommon.FireRating`, ..): the
+ * button next to the search switches, `group` sets the first one. Click a node to select
  * everything in it, double click to zoom to it; the eye hides or shows it, the
  * target shows only it. Selecting in the 3D view opens the tree at the element.
  *
  * Options: `open` (show the panel at start), `group` ("structure" (default),
- * "level", "category" or a field), `groups` (the chips: values of `group`,
- * "custom", or `{value, label}`; default `TREE_GROUPS`), `remember` (keep the
+ * "level", "category" or a field), `groups` (the entries of the menu: values
+ * of `group`, "custom", or `{value, label, icon}`; default `TREE_GROUPS`), `remember` (keep the
  * user's choice, default true), `expand` (levels open at first, default: down
  * to the building), `page` (children shown at once, default 200),
  * `label(node)` (the text of a node), `panel` (panel options).
@@ -40,14 +42,15 @@ export class ModelTreeExtension extends PanelExtension {
     this.list = el("ul.ifc-tree", { role: "tree" });
     this.panel.addAction({ id: "expandAll", icon: "expandAll", tooltip: () => this.t("tree.expand"), onClick: () => this.expandAll(true) });
     this.collapseBtn = this.panel.addAction({ id: "collapseAll", icon: "collapseAll", tooltip: () => this.t("tree.collapse"), onClick: () => this.expandAll(false) });
-    // group by: chips, and a field to type for "custom"
-    this.chips = el("div.ifc-tree-groups", { role: "group" });
+    // group by: a menu button next to the search, and a field to type for "custom"
+    this.groupButton = el("button.ifc-btn.small.icon.ifc-tree-groupby", { type: "button", "aria-haspopup": "menu", on: { click: () => this._groupMenu() } });
     this.fieldInput = el("input.ifc-input", { type: "text", spellcheck: "false", list: `ifc-tree-fields-${Math.random().toString(36).slice(2)}`,
       on: { keydown: (e) => { e.stopPropagation(); if (e.key === "Enter") this._applyField(); else if (e.key === "Escape") this._showField(false); } } });
     this.fieldList = el("datalist", { id: this.fieldInput.getAttribute("list") });
-    this.fieldApply = el("button.ifc-btn.small", { type: "button", on: { click: () => this._applyField() } });
-    this.fieldRow = el("div.ifc-tree-field", { hidden: true }, this.fieldInput, this.fieldList, this.fieldApply);
-    this.panel.content.append(el("div.ifc-panel-toolbar.ifc-tree-head", {}, el("div.ifc-search", {}, icon("search"), this.search), this.chips, this.fieldRow), this.list);
+    this.fieldApply = el("button.ifc-btn.small.icon.primary", { type: "button", on: { click: () => this._applyField() } }, icon("check"));
+    this.fieldCancel = el("button.ifc-btn.small.icon.ghost", { type: "button", on: { click: () => this._showField(false) } }, icon("close"));
+    this.fieldRow = el("div.ifc-tree-field", { hidden: true }, el("div.ifc-search", {}, icon("property"), this.fieldInput), this.fieldList, this.fieldApply, this.fieldCancel);
+    this.panel.content.append(el("div.ifc-panel-toolbar.ifc-tree-head", {}, el("div.ifc-search", {}, icon("search"), this.search), this.groupButton, this.fieldRow), this.list);
     const saved = this.options.remember !== false ? readJSON("ifcnext-viewer:tree-group") : null;
     this.mode = saved?.group ?? this.options.group ?? "structure";
     this.open = new Set(); // node ids shown open
@@ -60,8 +63,8 @@ export class ModelTreeExtension extends PanelExtension {
     this.listen("model-loaded", () => ((this._loaded = true), this.panel.visible && this._read()));
     this._loaded = !!v.model && v.info?.loadedMs != null;
     this.listen("visibility", () => this.render());
-    this.listen("locale", () => (this._chips(), this.render()));
-    this._chips();
+    this.listen("locale", () => (this._groupLabel(), this.render()));
+    this._groupLabel();
     this.listen("selection", ({ selection }) => this._selected(selection));
     this.panel.on("show", () => (this.source ? this.render() : this._read()));
     this.addMenuItems(({ product }) => [product && { id: "reveal", label: this.t("menu.reveal"), icon: "tree", onClick: () => this.reveal(product.id) }]);
@@ -85,28 +88,51 @@ export class ModelTreeExtension extends PanelExtension {
       this.viewer.emit("tree-group", { group });
       if (this.source) this._build();
     }
-    this._chips();
+    this._groupLabel();
   }
 
   _choices() {
     return (this.options.groups ?? TREE_GROUPS).map((g) => (typeof g === "string" ? { value: g } : g));
   }
 
-  // the chips: one per way to group, the current one pressed; a custom field shows in the last one
-  _chips() {
-    const choices = this._choices(), known = choices.some((c) => c.value === this.mode && c.value !== "custom");
-    const label = (c) => c.label ?? (TREE_GROUPS.includes(c.value) ? this.t(`tree.group.${c.value}`) : c.value);
-    this.chips.setAttribute("aria-label", this.t("tree.groupBy"));
-    this.replaceKeepingFocus(this.chips,
-      el("span.ifc-tree-groups-label", { text: this.t("tree.groupBy") }),
-      choices.map((c) => {
-        const custom = c.value === "custom", on = custom ? !known || !this.fieldRow.hidden : c.value === this.mode;
-        return el("button.ifc-tree-group", { type: "button", "data-key": `group-${c.value}`, "aria-pressed": String(on),
-          title: custom && !known ? this.mode : null, on: { click: () => this.setGroup(c.value) } },
-        custom ? icon("filter") : null, custom && !known ? this.mode.replace(/^.*\./, "") : label(c));
-      }));
+  /** The name of a way to group, as shown. */
+  groupLabel(group = this.mode) {
+    const c = this._choices().find((c) => c.value === group);
+    return c?.label ?? (TREE_GROUPS.includes(group) ? this.t(`tree.group.${group}`) : group);
+  }
+
+  _groupIcon(group = this.mode) {
+    return this._choices().find((c) => c.value === group)?.icon ?? GROUP_ICONS[group] ?? "property";
+  }
+
+  // the button shows the icon of the current grouping; its tooltip names it
+  _groupLabel() {
+    const tip = `${this.t("tree.groupBy")}: ${this.groupLabel()}`;
+    this.groupButton.replaceChildren(icon(this._groupIcon()), icon("caretDown"));
+    this.groupButton.dataset.tip = tip;
+    this.groupButton.setAttribute("aria-label", tip);
+    this.groupButton.classList.toggle("active", this.mode !== "structure");
     this.fieldInput.placeholder = this.t("tree.field");
-    this.fieldApply.textContent = this.t("tree.apply");
+    for (const [b, k] of [[this.fieldApply, "tree.apply"], [this.fieldCancel, "panel.close"]]) {
+      b.dataset.tip = this.t(k);
+      b.setAttribute("aria-label", this.t(k));
+    }
+  }
+
+  // the menu of ways to group, the current one ticked; a custom field shows as an entry of its own
+  _groupMenu() {
+    const choices = this._choices(), known = choices.some((c) => c.value === this.mode);
+    const item = (value, label, ic, checked) => ({ id: `group-${value}`, label, icon: ic, checked,
+      onClick: () => this.setGroup(value) });
+    const items = [{ heading: this.t("tree.groupBy") }];
+    for (const c of choices) {
+      if (c.value === "custom") {
+        items.push({ separator: true });
+        if (!known) items.push(item(this.mode, this.mode, this._groupIcon(), true));
+        items.push({ id: "group-custom", label: this.t("tree.group.custom"), icon: "property", onClick: () => this._showField(true) });
+      } else items.push(item(c.value, this.groupLabel(c.value), this._groupIcon(c.value), c.value === this.mode));
+    }
+    this.viewer.contextMenu.show(0, 0, { items, below: this.groupButton });
   }
 
   _showField(on) {
@@ -118,7 +144,7 @@ export class ModelTreeExtension extends PanelExtension {
       this.fieldInput.focus();
       this.fieldInput.select();
     }
-    this._chips();
+    this._groupLabel();
   }
 
   _applyField() {
@@ -351,7 +377,8 @@ export class ModelTreeExtension extends PanelExtension {
     const v = this.viewer;
     this.search.placeholder = this.t("tree.search");
     const elements = this.tree ? [...this.nodes.values()].filter((n) => !n.group && !SPATIAL.test(n.type)).length : 0;
-    this.panel.setSubtitle(this.tree?.length ? this.t("tree.count", { n: fmt(elements) }) : null);
+    const by = this.mode === "structure" ? "" : ` · ${this.groupLabel()}`;
+    this.panel.setSubtitle(this.tree?.length ? this.t("tree.count", { n: fmt(elements) }) + by : null);
     if (!v.model) return this.list.replaceChildren(el("li.ifc-empty", {}, icon("tree"), this.t("tree.empty")));
     if (!this.tree) return this.list.replaceChildren(el("li.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }),
       this._grouping ? this.t("tree.grouping", { field: this._grouping }) : this.t("tree.reading")));
@@ -412,8 +439,8 @@ export class ModelTreeExtension extends PanelExtension {
       on: { click: (e) => this.select(node, { add: e.ctrlKey || e.metaKey || e.shiftKey }), dblclick: () => this.zoomTo(node) },
     },
     caret,
-    g === "level" ? icon("layers") : g === "value" ? icon("filter")
-      : SPATIAL.test(node.type) ? icon(node.type === "IFCBUILDINGSTOREY" ? "layers" : node.type === "IFCPROJECT" ? "file" : "box")
+    g === "level" ? icon("levels") : g === "value" ? icon(this._groupIcon())
+      : SPATIAL.test(node.type) ? icon(node.type === "IFCBUILDINGSTOREY" ? "levels" : node.type === "IFCPROJECT" ? "file" : "box")
         : el("i.ifc-dot", { style: { background: c ? `rgb(${c[0]},${c[1]},${c[2]})` : "var(--ifc-border-strong)" } }),
     el("span.ifc-row-label", {}, el("span", { text: g ? node.name : this.label(node) }), (node.name || path) && sub ? el("small", { text: sub }) : null),
     el("span.ifc-row-actions", {},
