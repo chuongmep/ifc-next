@@ -3,10 +3,19 @@
 A complete IFC viewer in one HTML file. It opens an `.ifc` directly in the
 browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 
+Built on the viewer framework of `bindings/web` (`ifcnext-viewer.js`): the page
+itself is a header and one call to `Viewer.create`.
+
 - Drag and drop a file, use **Open .ifc**, or pass `?file=<url>`
-- Element types with counts and colours; untick a type to hide it
-- Click an element to see its GlobalId, attributes and property sets
-- **Fit** (`F`), **Top** (`T`), **3D** (`I`); `Esc` clears the selection
+- A loading card, a progress bar and a status pill while the geometry streams in
+- Model structure (project, site, building, storeys, spaces, elements): select,
+  hide, isolate or zoom to any branch; clicking in 3D opens the tree at the element
+- Element types with counts and colours; properties of the selected element
+- Section plane and section box; navigation cube; light and dark themes, accent
+  colours, English and Vietnamese (the settings panel)
+- Left drag orbits (around the selected element), right drag pans, the wheel zooms
+  toward the surface under the mouse; **Fit** (`F`), **Home**, **Top** (`T`),
+  **3D** (`I`), section box (`B`); `Esc` clears the selection
 - Large models come in as tiles: converted once in a worker (on every core when the
   page is cross-origin isolated), kept in the browser's cache, then loaded, drawn
   and dropped within time and memory budgets, so the page never stalls. A 1 GB model
@@ -38,8 +47,19 @@ change the import map at the top of `index.html`.
 
 ## In your own app
 
-Copy the files of `bindings/web` (the `.js` files, `ifcnext.wasm` and
-`ifcnext-mt.wasm`) next to your code, then:
+Copy the files of `bindings/web` (the `.js` and `.css` files, the `viewer/`
+folder, `ifcnext.wasm` and `ifcnext-mt.wasm`) next to your code, then:
+
+```js
+import { Viewer } from "./ifcnext-viewer.js";
+const viewer = await Viewer.create(document.getElementById("app"), { theme: "dark", locale: "vi" });
+await viewer.load(file);
+```
+
+Themes, texts, the toolbar, panels, the context menu and your own extensions:
+see the [web viewer guide](../../site/docs/web-viewer.html).
+
+Or, with your own UI, use the engine and the tile scene directly:
 
 ```js
 import * as THREE from "three";
@@ -57,10 +77,10 @@ await engine.open(file, {
 });
 ```
 
-`index.html` shows the rest: framing the camera, near and far planes that
-follow it (`fitClipPlanes`), zooming toward the surface under the mouse
-(`view.hitAt`), picking on the GPU with `view.pickAt`, the type list and the
-properties panel. The API is documented in
+`bindings/web/viewer/core/viewer.js` and `navigation.js` show the rest:
+framing the camera, near and far planes that follow it (`fitClipPlanes`),
+zooming toward the surface under the mouse (`view.hitAt`) and picking on the GPU
+(`view.pickAt`). The API is documented in
 [`bindings/web/README.md`](../../bindings/web/README.md).
 
 `samples/apartment.ifc` is a one-bedroom apartment built with the ifcnext Python SDK.

@@ -255,11 +255,11 @@ impl Doc {
         let psets = self.psets.get_or_insert_with(|| meta::pset_index(m));
         properties(m, psets, id)
     }
-    /// The one-reply operations of the C ABI and HTTP API: `info`, `count`, `group`, `get`.
+    /// The one-reply operations of the C ABI and HTTP API: `info`, `count`, `group`, `get`, `tree`.
     pub fn call(&self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
-        if !matches!(op, "info" | "count" | "group" | "get") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group or get)")));
+        if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get or tree)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
@@ -505,7 +505,7 @@ mod exports {
             }
         }
     }
-    /// Run `{"op": "info" | "count" | "group" | "get", ..}` from `ptr[..len]`; JSON reply.
+    /// Run `{"op": "info" | "count" | "group" | "get" | "tree", ..}` from `ptr[..len]`; JSON reply.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_call(h: u32, ptr: *mut u8, len: usize) -> u32 {
         match request(ptr, len) {

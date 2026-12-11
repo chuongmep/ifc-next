@@ -1,0 +1,62 @@
+/* ifcnext viewer: Glass surfaces and buttons. */
+
+.ifc-surface {
+  background: var(--ifc-surface);
+  backdrop-filter: blur(var(--ifc-blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--ifc-blur)) saturate(1.4);
+  border: 1px solid var(--ifc-border);
+  box-shadow: var(--ifc-shadow);
+}
+
+/* -------------------------------------------------------------- buttons */
+.ifc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--ifc-button-size);
+  height: var(--ifc-button-size);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ifc-radius-sm);
+  background: transparent;
+  color: var(--ifc-text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--ifc-fast) var(--ifc-ease), color var(--ifc-fast) var(--ifc-ease), transform var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-btn.icon { padding: 0; width: var(--ifc-button-size); }
+.ifc-btn:hover { background: var(--ifc-hover); color: var(--ifc-text); }
+.ifc-btn:active { transform: scale(0.96); }
+.ifc-btn[aria-pressed="true"] { background: var(--ifc-accent-soft); color: var(--ifc-accent); }
+.ifc-btn[disabled] { opacity: 0.4; pointer-events: none; }
+.ifc-btn.primary { background: var(--ifc-accent); color: var(--ifc-on-accent); font-weight: 600; }
+.ifc-btn.primary:hover { background: var(--ifc-accent-hover); }
+.ifc-btn.small { height: 28px; min-width: 28px; padding: 0 8px; font-size: var(--ifc-font-size-sm); }
+.ifc-btn.small.icon { width: 28px; padding: 0; }
+.ifc-btn.small .ifc-icon { width: 15px; height: 15px; }
+
+/* tooltips: any element with data-tip */
+.ifc-viewer [data-tip]:hover::after,
+.ifc-viewer [data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  padding: 5px 9px;
+  border-radius: var(--ifc-radius-xs);
+  background: var(--ifc-text);
+  color: var(--ifc-surface-solid);
+  font-size: var(--ifc-font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: var(--ifc-z-menu);
+  animation: ifc-fade var(--ifc-fast) var(--ifc-ease) 250ms both;
+}
+.ifc-toolbar[data-position="top"] [data-tip]:hover::after { bottom: auto; top: calc(100% + 10px); }
+.ifc-toolbar[data-position="left"] [data-tip]:hover::after { bottom: auto; top: 50%; left: calc(100% + 10px); transform: translateY(-50%); }
+.ifc-toolbar[data-position="right"] [data-tip]:hover::after { bottom: auto; top: 50%; left: auto; right: calc(100% + 10px); transform: translateY(-50%); }
+.ifc-viewer [data-tip-side="left"]:hover::after { bottom: auto; top: 50%; left: auto; right: calc(100% + 8px); transform: translateY(-50%); }

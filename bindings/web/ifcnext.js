@@ -444,6 +444,8 @@ export class IfcModel {
   count(q = {}) { return this._call("count", q); }
   /** Counts (and sums) grouped by attributes or properties: `{types?, where?, by, sum?}`. */
   group(q) { return this._call("group", q); }
+  /** The spatial structure: `[{id, type, name, guid, children}]`, one root per IfcProject. */
+  tree() { return this._call("tree"); }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
   /** `{entity, properties}` of one product: its attributes and its property sets. */

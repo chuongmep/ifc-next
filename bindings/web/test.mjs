@@ -38,6 +38,23 @@ test("types filter, properties, queries", () => {
   m.close();
 });
 
+test("tree: the spatial structure, the walls inside it", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const roots = m.tree();
+  assert.equal(roots.length, 1);
+  assert.equal(roots[0].type, "IFCPROJECT");
+  const all = [];
+  const walk = (n) => {
+    for (const k of ["id", "type", "name", "guid", "children"]) assert.ok(k in n, k);
+    all.push(n);
+    n.children.forEach(walk);
+  };
+  walk(roots[0]);
+  const walls = m.meshes({ types: ["IfcWall"] }).products.map((p) => p.id);
+  for (const id of walls) assert.ok(all.some((n) => n.id === id), `wall #${id} in the tree`);
+  m.close();
+});
+
 test("errors are IfcError with a code", () => {
   assert.throws(() => ifc.open(new TextEncoder().encode("not an ifc")), (e) => e instanceof IfcError && e.code === "ifc");
   const m = ifc.open(bytes("geometry.ifc"));

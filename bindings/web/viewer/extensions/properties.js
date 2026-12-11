@@ -1,0 +1,82 @@
+// ifc.properties
+
+import { el, icon, prettyType } from "../core/dom.js";
+import { PanelExtension } from "./extension.js";
+
+/** Attributes and property sets of the selected element. Options: `open`, `autoOpen` (on selection, default true). */
+export class PropertiesExtension extends PanelExtension {
+  load() {
+    const v = this.viewer;
+    this._panelButton("settings", { id: "properties", icon: "info", tooltip: () => this.t("toolbar.properties"), title: () => this.t("props.title") });
+    this.filter = el("input.ifc-input", { type: "search", on: { input: () => this._filter() } });
+    this.body = el("div");
+    this.panel.content.append(el("div.ifc-search", { style: { marginBottom: "10px" } }, icon("search"), this.filter), this.body);
+    this.listen("selection", ({ product }) => {
+      this.product = product;
+      // opens by itself on a selection, unless the user closed it (until they open it again)
+      if (product && this.options.autoOpen !== false && !this.dismissed) this.panel.show();
+      this.render();
+    });
+    this.listen("locale", () => this.render());
+    this.panel.on("show", () => {
+      this.dismissed = false;
+      this.render();
+    });
+    this.panel.on("hide", () => (this.dismissed = true));
+    this.addMenuItems(({ product }) => [product && { id: "properties", label: this.t("menu.properties"), icon: "info", onClick: () => this.panel.show() }]);
+    this.render();
+  }
+  async render() {
+    if (!this.panel.visible) return;
+    const p = this.product, body = this.body;
+    this.filter.placeholder = this.t("props.search");
+    if (!p) return body.replaceChildren(el("div.ifc-empty", {}, icon("select"), this.t("props.empty")));
+    body.replaceChildren(el("div.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("props.reading", { id: p.id })));
+    let r;
+    try {
+      r = await this.viewer.properties(p);
+    } catch (e) {
+      if (this.product === p) body.replaceChildren(el("div.ifc-empty", { text: e.message }));
+      return;
+    }
+    if (this.product !== p) return;
+    const { entity, properties } = r;
+    const [guid, , name] = entity?.args ?? [];
+    const sets = Object.entries(properties ?? {});
+    const table = (obj) => el("table.ifc-kv", {}, ...Object.entries(obj).map(([k, val]) => {
+      const text = typeof val === "object" && val !== null ? JSON.stringify(val) : String(val ?? "");
+      const td = el("td", { text, title: text, on: { click: () => this._copy(td, text) } });
+      return el("tr", {}, el("td", { text: k }), td);
+    }));
+    const group = (title, obj, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: Object.keys(obj).length })), table(obj));
+    body.replaceChildren(
+      el("div.ifc-props-head", {},
+        el("div.ifc-props-name", { text: name || this.t("props.noName") }),
+        el("div.ifc-props-sub", {}, el("span", { text: prettyType(p.type) }), el("span.ifc-mono", { text: `#${p.id}` }))),
+      group(this.t("props.identity"), { GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name }),
+      ...sets.map(([n, props]) => group(n, props)),
+      sets.length ? null : el("div.ifc-empty", { text: this.t("props.noSets") }));
+    this._filter();
+    this.viewer.emit("properties", { product: p, entity, properties });
+  }
+  _filter() {
+    const q = this.filter.value.trim().toLowerCase();
+    for (const g of this.body.querySelectorAll(".ifc-group")) {
+      let any = false;
+      for (const tr of g.querySelectorAll("tr")) {
+        const hit = !q || tr.textContent.toLowerCase().includes(q) || g.querySelector("summary").textContent.toLowerCase().includes(q);
+        tr.hidden = !hit;
+        any ||= hit;
+      }
+      g.hidden = !any;
+      if (q && any) g.open = true;
+    }
+  }
+  _copy(td, text) {
+    navigator.clipboard?.writeText(text).then(() => {
+      td.classList.add("copied");
+      this.viewer.toast(this.t("props.copied"), { ms: 1200 });
+      setTimeout(() => td.classList.remove("copied"), 900);
+    }).catch(() => {});
+  }
+}

@@ -7,12 +7,46 @@ WebGL typed arrays it can draw directly.
 
 | File | What it is |
 |---|---|
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()`, `diagnostics()`, `followLog()` |
+| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [site/docs/web-viewer.html](../../site/docs/web-viewer.html) |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
 | `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
 | `ifcnext-mt.wasm` | The engine with threads (`wasm32-wasip1-threads`), used when the page is cross-origin isolated |
 | `wasi.js`, `thread-worker.js` | What the threaded module needs: its few WASI imports and the worker threads it runs on |
+
+## The viewer
+
+```js
+import { Viewer } from "./ifcnext-viewer.js";   // three.js comes from an import map ("three")
+const viewer = await Viewer.create("#app");
+await viewer.load("model.ifc");
+```
+
+Everything is replaceable: colours and sizes are CSS tokens (`--ifc-accent`,
+`viewer.setTokens(...)`), texts are tables (`Viewer.strings`), and each feature
+is an extension you can leave out, configure or write. The code is split into
+one module per part:
+
+```
+ifcnext-viewer.js        re-exports viewer/index.js (the short import path)
+ifcnext-viewer.css       @imports viewer/styles/*.css
+viewer/
+  index.js               registers the built-in extensions, exports everything
+  core/                  viewer.js (Viewer), navigation.js, defaults.js, themes.js,
+                         views.js, icons.js, dom.js, emitter.js, registry.js
+  ui/                    toolbar.js, panel.js, context-menu.js
+  extensions/            extension.js (base class), nav-cube.js, model-tree.js,
+                         model-browser.js, properties.js, section.js,
+                         section-box.js, settings.js, stats.js
+  i18n/                  en.js, vi.js
+  styles/                tokens.css, base.css, controls.css, toolbar.css, panel.css,
+                         forms.css, lists.css, tree.css, loading.css, navcube.css,
+                         menu.css, hud.css, motion.css
+```
+
+The full guide (options, tokens, events, commands, extension, toolbar, panel and
+menu APIs): [site/docs/web-viewer.html](../../site/docs/web-viewer.html).
 
 ## Build
 
@@ -187,6 +221,10 @@ How it stays fast at any size:
   elements marks the tiles concerned (a few ms) and rebuilds them a few at a
   time, those in view first, within 4 ms slices. Tiles needed by a tile in view
   (it draws their shared geometries) are loaded first.
+- **Visibility by id.** `setVisibleIds(ids, visible)` and `isolateIds(ids)` hide or
+  show products by STEP id, in tiles loaded or not (a tile applies it when it
+  arrives); `handlesOf(ids)` gives the handles of the loaded ones and
+  `tilesBox(handles)` a coarse box around them. A spatial tree uses these.
 - **GPU picking.** `pickAt` draws the tiles under the mouse into a 1x1 float
   target (object, vertex index and depth) and reads it back: no CPU raycast over
   millions of triangles. `hitAt` gives the world point of the surface there as

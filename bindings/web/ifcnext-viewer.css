@@ -1,0 +1,27 @@
+/*
+ * ifcnext viewer: styles of every component, driven by design tokens.
+ *
+ * Every colour, size and font is a custom property on `.ifc-viewer`. Change
+ * one in your own CSS, or from JavaScript with `viewer.setTokens({...})`:
+ *
+ *   .ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; }
+ *
+ * The light theme is the default; `[data-theme="dark"]` holds the dark one.
+ * Class names are stable (they are part of the API): style any part with them.
+ * The rules are in viewer/styles/, one file per part; link single files to
+ * take only some of them.
+ */
+
+@import "./viewer/styles/tokens.css";
+@import "./viewer/styles/base.css";
+@import "./viewer/styles/controls.css";
+@import "./viewer/styles/toolbar.css";
+@import "./viewer/styles/panel.css";
+@import "./viewer/styles/forms.css";
+@import "./viewer/styles/lists.css";
+@import "./viewer/styles/tree.css";
+@import "./viewer/styles/loading.css";
+@import "./viewer/styles/navcube.css";
+@import "./viewer/styles/menu.css";
+@import "./viewer/styles/hud.css";
+@import "./viewer/styles/motion.css";

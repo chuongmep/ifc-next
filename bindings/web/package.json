@@ -4,8 +4,8 @@
   "description": "ifcnext in the browser: open .ifc files and render them with WebAssembly, no conversion and no server",
   "type": "module",
   "main": "ifcnext.js",
-  "exports": { ".": "./ifcnext.js", "./three": "./ifcnext-three.js", "./worker": "./ifcnext-worker.js" },
-  "files": ["ifcnext.js", "ifcnext-three.js", "ifcnext-worker.js", "wasi.js", "thread-worker.js", "ifcnext.wasm", "ifcnext-mt.wasm", "README.md"],
+  "exports": { ".": "./ifcnext.js", "./three": "./ifcnext-three.js", "./worker": "./ifcnext-worker.js", "./viewer": "./ifcnext-viewer.js", "./viewer.css": "./ifcnext-viewer.css" },
+  "files": ["ifcnext.js", "ifcnext-three.js", "ifcnext-worker.js", "ifcnext-viewer.js", "ifcnext-viewer.css", "viewer/", "wasi.js", "thread-worker.js", "ifcnext.wasm", "ifcnext-mt.wasm", "README.md"],
   "license": "LGPL-3.0-or-later",
   "private": true
 }

@@ -1,0 +1,56 @@
+/* ifcnext viewer: The loading UI: top bar, splash card, status pill, spinner. */
+
+.ifc-progress {
+  position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  z-index: var(--ifc-z-overlay); overflow: hidden; pointer-events: none;
+  opacity: 0; transition: opacity var(--ifc-slow) var(--ifc-ease);
+}
+.ifc-progress.show { opacity: 1; }
+.ifc-progress > i {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: var(--ifc-accent);
+  box-shadow: 0 0 10px var(--ifc-accent);
+  transition: width var(--ifc-slow) var(--ifc-ease);
+}
+.ifc-progress.indeterminate > i { width: 35% !important; animation: ifc-indeterminate 1.2s var(--ifc-ease) infinite; }
+
+.ifc-splash {
+  position: absolute; inset: 0; z-index: var(--ifc-z-overlay);
+  display: grid; place-items: center;
+  background: var(--ifc-scrim);
+  opacity: 0; visibility: hidden; transition: opacity var(--ifc-slow) var(--ifc-ease), visibility var(--ifc-slow);
+}
+.ifc-splash.show { opacity: 1; visibility: visible; }
+.ifc-splash-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: min(340px, 86%); padding: 26px 24px 22px; border-radius: var(--ifc-radius); text-align: center;
+}
+.ifc-splash-title { font-size: 15px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ifc-splash-phase { color: var(--ifc-text-muted); min-height: 1.45em; }
+.ifc-splash-bar { width: 100%; height: 6px; border-radius: 6px; background: var(--ifc-surface-2); overflow: hidden; }
+.ifc-splash-bar > i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--ifc-accent); transition: width var(--ifc-slow) var(--ifc-ease); }
+.ifc-splash-bar.indeterminate > i { width: 35%; animation: ifc-indeterminate 1.2s var(--ifc-ease) infinite; }
+.ifc-splash.error .ifc-spinner { display: none; }
+.ifc-splash.error .ifc-splash-phase { color: var(--ifc-danger); user-select: text; }
+.ifc-splash.error .ifc-splash-bar { display: none; }
+
+.ifc-spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid var(--ifc-accent-soft);
+  border-top-color: var(--ifc-accent);
+  animation: ifc-spin 0.8s linear infinite;
+}
+.ifc-spinner.small { width: 14px; height: 14px; border-width: 2px; }
+
+.ifc-status {
+  position: absolute; left: var(--ifc-gap); bottom: var(--ifc-gap); z-index: var(--ifc-z-hud);
+  display: flex; align-items: center; gap: 9px;
+  max-width: min(420px, calc(100% - 2 * var(--ifc-gap)));
+  padding: 7px 12px 7px 10px; border-radius: 30px;
+  font-size: var(--ifc-font-size-sm); font-variant-numeric: tabular-nums;
+  opacity: 0; transform: translateY(6px); pointer-events: none;
+  transition: opacity var(--ifc-slow) var(--ifc-ease), transform var(--ifc-slow) var(--ifc-ease);
+}
+.ifc-status.show { opacity: 1; transform: none; }
+.ifc-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ifc-status-pct { color: var(--ifc-accent); font-weight: 650; }

@@ -1,0 +1,26 @@
+/* ifcnext viewer: The root, the canvas and icons. */
+
+.ifc-viewer *,
+.ifc-viewer *::before,
+.ifc-viewer *::after { box-sizing: border-box; }
+
+.ifc-viewer :focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 1px; }
+.ifc-viewer [hidden] { display: none !important; }
+
+.ifc-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: default;
+}
+.ifc-viewer[data-dragging="orbit"] .ifc-canvas { cursor: grabbing; }
+.ifc-viewer[data-dragging="pan"] .ifc-canvas,
+.ifc-viewer[data-tool="pan"] .ifc-canvas { cursor: move; }
+
+.ifc-icon { width: var(--ifc-icon-size); height: var(--ifc-icon-size); flex: none; display: block; }
+.ifc-icon path, .ifc-icon circle, .ifc-icon rect, .ifc-icon line, .ifc-icon polyline {
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}

@@ -467,6 +467,10 @@ export class IfcTileScene {
     this.geometries = new Map(); // shared geometry key -> BufferGeometry
     this.geomTile = new Map(); // shared geometry key -> tile that defines it
     this.hiddenTypes = new Set();
+    this.hiddenRows = new Map(); // tile -> rows hidden one by one
+    this.isolated = null; // tile -> rows shown, the rest hidden; null: none isolated
+    this.hiddenIds = new Set(); // STEP ids hidden, in tiles loaded or not
+    this.isolatedIds = null; // STEP ids shown, the rest hidden; null: none isolated
     this.bytes = 0;
     this.loading = 0;
     this.frame = 0;
@@ -567,9 +571,8 @@ export class IfcTileScene {
     t.bytes = 0;
     t.hidden.clear();
     t.typesStale = false;
-    if (this.hiddenTypes.size) {
-      for (let r = 0; r < p.count; r++) if (this.hiddenTypes.has(p.typeNames[p.type[r]])) t.hidden.add(r);
-    }
+    const hide = this._hides(t);
+    for (let r = 0; r < p.count; r++) if (hide(r)) t.hidden.add(r);
     this._typeColors(chunk);
     // without `load` nothing can be read again: keep the original colours and indices
     t.keep = this.load ? null : chunk.batches.map((b) => ({ colors: b.colors.slice(), indices: b.indices.slice() }));
@@ -1045,16 +1048,19 @@ export class IfcTileScene {
     const THREE = this.THREE;
     this._pickBase ??= new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      clipping: true, // a section cut away is not picked
       uniforms: { objectId: { value: 0 } },
       vertexShader: `
         flat varying int vId;
         varying float vDepth;
         #include <common>
         #include <logdepthbuf_pars_vertex>
+        #include <clipping_planes_pars_vertex>
         void main() {
           #include <begin_vertex>
           #include <project_vertex>
           #include <logdepthbuf_vertex>
+          #include <clipping_planes_vertex>
           vDepth = -mvPosition.z;
           #ifdef USE_INSTANCING
             vId = gl_InstanceID;
@@ -1067,7 +1073,9 @@ export class IfcTileScene {
         flat varying int vId;
         varying float vDepth;
         #include <logdepthbuf_pars_fragment>
+        #include <clipping_planes_pars_fragment>
         void main() {
+          #include <clipping_planes_fragment>
           #include <logdepthbuf_fragment>
           gl_FragColor = vec4(objectId, float(vId), vDepth, 1.0);
         }`,
@@ -1113,6 +1121,126 @@ export class IfcTileScene {
     this.dirty = true;
   }
 
+  /** Show or hide products (handles from `pickAt`), loaded or not. */
+  setVisible(handles, visible) {
+    for (const h of [].concat(handles ?? [])) {
+      if (!h) continue;
+      const rows = this.hiddenRows.get(h.tile) ?? this.hiddenRows.set(h.tile, new Set()).get(h.tile);
+      if (visible) rows.delete(h.row);
+      else rows.add(h.row);
+      if (!rows.size) this.hiddenRows.delete(h.tile);
+      this._stale(this.tiles[h.tile]);
+    }
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Show only these products (handles); an empty list or null shows every product again. */
+  isolate(handles) {
+    const list = [].concat(handles ?? []).filter(Boolean);
+    this.isolated = list.length ? new Map() : null;
+    for (const h of list) (this.isolated.get(h.tile) ?? this.isolated.set(h.tile, new Set()).get(h.tile)).add(h.row);
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /**
+   * Show or hide products by STEP id, in tiles loaded or not (a tile applies
+   * it when it arrives): what a spatial tree, with no handles, uses.
+   */
+  setVisibleIds(ids, visible) {
+    for (const id of ids ?? []) visible ? this.hiddenIds.delete(id) : this.hiddenIds.add(id);
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Show only the products with these STEP ids (loaded or not); null or [] shows every product again. */
+  isolateIds(ids) {
+    const list = [...(ids ?? [])];
+    this.isolatedIds = list.length ? new Set(list) : null;
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Handles of the products with these STEP ids, among the tiles loaded so far. */
+  handlesOf(ids) {
+    const want = ids instanceof Set ? ids : new Set(ids ?? []), out = [];
+    if (!want.size) return out;
+    for (const t of this.tiles) {
+      const p = t?.products;
+      if (!p) continue;
+      for (let r = 0; r < p.count; r++) if (want.has(p.ids[r])) out.push(this._handle(t, r));
+    }
+    return out;
+  }
+
+  /** The union of the boxes of the tiles that hold these handles (a coarse box of the products). */
+  tilesBox(handles) {
+    const box = new this.THREE.Box3();
+    for (const h of [].concat(handles ?? [])) {
+      const b = h && this.tiles[h.tile]?.box;
+      if (b) box.union(b);
+    }
+    return box;
+  }
+
+  /** Show every product: no hidden type, no hidden product, nothing isolated. */
+  showAll() {
+    this.hiddenTypes.clear();
+    this.hiddenRows.clear();
+    this.hiddenIds.clear();
+    this.isolated = null;
+    this.isolatedIds = null;
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Whether a product (handle) is hidden, by its type, by itself or by an isolation. */
+  isHidden(h) {
+    const t = h && this.tiles[h.tile];
+    if (!t?.products) return !!this.hiddenRows.get(h?.tile)?.has(h?.row);
+    return this._hides(t)(h.row);
+  }
+
+  /**
+   * How far loading and drawing are: `tiles` known and `ready` (on the GPU),
+   * `inView` and `readyInView` (those the camera sees), `loading` (being read),
+   * `drawn` (0..1, the share of the current picture drawn so far).
+   */
+  progress() {
+    let tiles = 0, ready = 0, inView = 0, readyInView = 0;
+    for (const t of this.tiles) {
+      if (!t) continue;
+      tiles++;
+      if (t.state === "ready") ready++;
+    }
+    for (const t of this._seen ?? []) {
+      inView++;
+      if (t.state === "ready") readyInView++;
+    }
+    return { tiles, ready, inView, readyInView, loading: this.loading, drawn: this._plan.length ? this._cursor / this._plan.length : 1 };
+  }
+
+  /** A tile's hidden products to be worked out again (at once when it is on the GPU). */
+  _stale(t) {
+    if (!t) return;
+    t.typesStale = true;
+    if (t.state === "ready") this._rebuild.add(t);
+  }
+
+  /** Whether row `r` of tile `t` is hidden, as a function (the tile's products must be known). */
+  _hides(t) {
+    const p = t.products, types = p.typeNames.map((n) => this.hiddenTypes.has(n));
+    const rows = this.hiddenRows.get(t.i), iso = this.isolated, mine = iso?.get(t.i);
+    const ids = this.hiddenIds.size ? this.hiddenIds : null, only = this.isolatedIds;
+    return (r) => types[p.type[r]] || !!rows?.has(r) || (!!iso && !mine?.has(r)) ||
+      (!!ids && ids.has(p.ids[r])) || (!!only && !only.has(p.ids[r]));
+  }
+
   /** The colour (0-255 x3) a type is drawn in, once a tile with it was loaded; else null. */
   typeColor(type) {
     return this.typeColors.get(type) ?? null;
@@ -1136,16 +1264,17 @@ export class IfcTileScene {
   }
 
   /**
-   * A tile's hidden products again from the hidden types; its instances
+   * A tile's hidden products again (types, products, isolation); its instances
    * updated. Whether any product with merged geometry changed.
    */
   _hiddenFromTypes(t) {
     t.typesStale = false;
-    const p = t.products, hide = p.typeNames.map((n) => this.hiddenTypes.has(n));
+    const p = t.products, hide = this._hides(t);
     let merged = false;
     for (let r = 0; r < p.count; r++) {
-      if (hide[p.type[r]] === t.hidden.has(r)) continue;
-      if (hide[p.type[r]]) t.hidden.add(r);
+      const h = hide(r);
+      if (h === t.hidden.has(r)) continue;
+      if (h) t.hidden.add(r);
       else t.hidden.delete(r);
       merged ||= this._merged(t, r);
     }

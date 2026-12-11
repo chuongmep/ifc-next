@@ -1,0 +1,17 @@
+/* ifcnext viewer: Animations, reduced motion and small screens. */
+
+@keyframes ifc-spin { to { transform: rotate(360deg); } }
+@keyframes ifc-fade { from { opacity: 0; } }
+@keyframes ifc-pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes ifc-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ifc-viewer *, .ifc-viewer *::before, .ifc-viewer *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  .ifc-spinner, .ifc-progress.indeterminate > i, .ifc-splash-bar.indeterminate > i { animation-duration: 2.4s !important; }
+}
+
+@media (max-width: 640px) {
+  .ifc-viewer { --ifc-button-size: 40px; --ifc-navcube-size: 62px; --ifc-gap: 8px; }
+  .ifc-panel { left: var(--ifc-gap) !important; right: var(--ifc-gap); width: auto !important; top: auto !important; bottom: calc(var(--ifc-button-size) + 3 * var(--ifc-gap)); max-height: 55%; }
+  .ifc-panel-resize { display: none; }
+}

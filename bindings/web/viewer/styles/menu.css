@@ -1,0 +1,21 @@
+/* ifcnext viewer: Menus (the context menu and the views menu). */
+
+.ifc-menu {
+  position: absolute; z-index: var(--ifc-z-menu);
+  min-width: 200px; padding: 5px; border-radius: var(--ifc-radius-sm);
+  animation: ifc-pop var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-menu[hidden] { display: none; }
+.ifc-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  height: 32px; padding: 0 10px; border: 0; border-radius: var(--ifc-radius-xs);
+  background: transparent; color: var(--ifc-text); font: inherit; text-align: left; cursor: pointer;
+}
+.ifc-menu-item .ifc-icon { width: 16px; height: 16px; color: var(--ifc-text-muted); }
+.ifc-menu-item:hover, .ifc-menu-item:focus-visible { background: var(--ifc-accent); color: var(--ifc-on-accent); outline: none; }
+.ifc-menu-item:hover .ifc-icon, .ifc-menu-item:focus-visible .ifc-icon { color: inherit; }
+.ifc-menu-item[disabled] { opacity: 0.4; pointer-events: none; }
+.ifc-menu-item.danger { color: var(--ifc-danger); }
+.ifc-menu-item kbd { margin-left: auto; padding-left: 16px; color: var(--ifc-text-faint); font: 11px var(--ifc-font-mono); }
+.ifc-menu-item:hover kbd { color: inherit; opacity: 0.8; }
+.ifc-menu-sep { height: 1px; margin: 4px 6px; background: var(--ifc-border); }

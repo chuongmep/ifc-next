@@ -16,6 +16,7 @@
       ["large-models", "Large models (100+ GB)"],
       ["cloud-storage", "Read from S3, Azure, HTTP", "new"],
       ["geometry", "Geometry & conversion"],
+      ["web-viewer", "Web viewer & UI framework", "new"],
       ["create-ifc", "Create IFC files", "new"],
       ["edit-ifc", "Edit IFC files", "new"],
       ["agents", "AI agents & automation"],

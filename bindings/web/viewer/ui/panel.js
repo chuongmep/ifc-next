@@ -1,0 +1,145 @@
+// Floating panels.
+
+import { el, icon, readJSON, writeJSON } from "../core/dom.js";
+import { Emitter } from "../core/emitter.js";
+
+/**
+ * A floating window over the view: drag it by its title, resize it from its
+ * corner. `content` is the element to fill. `dock`: where it opens first
+ * (right, left); `remember`: keep its place and size between visits.
+ */
+export class Panel extends Emitter {
+  constructor(viewer, { id, title, icon: ic, width, height, dock = "right", x, y, resizable = true, closable = true, remember = true, className = "", flush = false } = {}) {
+    super();
+    this.viewer = viewer;
+    this.id = id;
+    this.dock = dock;
+    this.remember = remember;
+    this._title = title;
+    const head = el("div.ifc-panel-head");
+    if (ic) head.append(icon(ic));
+    this.titleElement = el("div.ifc-panel-title");
+    this.actions = el("div.ifc-panel-actions");
+    head.append(this.titleElement, this.actions);
+    if (closable) {
+      this.actions.append(el("button.ifc-btn.small.icon", { type: "button", "aria-label": "Close", on: { click: () => this.hide() } }, icon("close")));
+    }
+    this.content = el(`div.ifc-panel-body${flush ? ".flush" : ""}`);
+    this.element = el(`section.ifc-panel.ifc-surface${className ? "." + className : ""}`, { hidden: true, "data-panel": id, role: "dialog", "aria-label": "" }, head, this.content);
+    if (resizable) {
+      const grip = el("div.ifc-panel-resize");
+      this.element.append(grip);
+      this._dragger(grip, "resize");
+    }
+    this._dragger(head, "move");
+    this.element.addEventListener("pointerdown", () => this.bringToFront());
+    viewer.layers.panels.append(this.element);
+    viewer.panels.set(id, this);
+    this._offLocale = viewer.on("locale", () => this.setTitle(this._title));
+    this.setTitle(title);
+    const saved = remember ? readJSON(`ifcnext-viewer:panel:${id}`) : null;
+    this.rect = saved ?? { x, y, w: width, h: height };
+    this._placed = !!saved || x != null;
+  }
+
+  get visible() {
+    return !this.element.hidden;
+  }
+  /** `title` may be a function (called again when the language changes). */
+  setTitle(title) {
+    this._title = title;
+    const t = typeof title === "function" ? title() : title;
+    this.titleElement.textContent = t ?? "";
+    this.element.setAttribute("aria-label", t ?? "");
+  }
+  show() {
+    if (this.visible) return this.bringToFront();
+    this.element.hidden = false;
+    this._place();
+    this.bringToFront();
+    this.emit("show");
+    this.viewer.emit("panel", { id: this.id, visible: true });
+  }
+  hide() {
+    if (!this.visible) return;
+    this.element.hidden = true;
+    this.emit("hide");
+    this.viewer.emit("panel", { id: this.id, visible: false });
+  }
+  toggle(on = !this.visible) {
+    on ? this.show() : this.hide();
+  }
+  bringToFront() {
+    Panel._z = (Panel._z ?? 1) + 1;
+    this.element.style.zIndex = Panel._z;
+  }
+  dispose() {
+    this._offLocale();
+    this.element.remove();
+    this.viewer.panels.delete(this.id);
+  }
+
+  _place() {
+    const root = this.viewer.root.getBoundingClientRect(), g = 12, css = getComputedStyle(this.viewer.root);
+    const r = this.rect;
+    r.w ??= parseFloat(css.getPropertyValue("--ifc-panel-width")) || 320;
+    r.h ??= Math.min(parseFloat(css.getPropertyValue("--ifc-panel-height")) || 440, root.height - 2 * g - 60);
+    if (!this._placed) {
+      // the first free spot on its side: down a column, then the next column inward
+      const others = [...this.viewer.panels.values()].filter((p) => p !== this && p.visible).map((p) => p.rect);
+      const top = this.dock === "right" && this.viewer.getExtension("ifc.navCube")?.visible ? 150 : g;
+      const overlaps = (x, y) => others.some((o) => x < o.x + o.w && x + r.w > o.x && y < o.y + o.h && y + r.h > o.y);
+      let spot = null;
+      for (let col = 0; !spot && col < 4; col++) {
+        const x = this.dock === "left" ? g + col * (r.w + g) : root.width - (col + 1) * (r.w + g);
+        for (let y = col ? g : top; y + r.h <= root.height - g; y += 8) {
+          if (!overlaps(x, y)) {
+            spot = { x, y };
+            break;
+          }
+        }
+      }
+      spot ??= { x: this.dock === "left" ? g : root.width - r.w - g, y: top + others.length * 28 };
+      Object.assign(r, spot);
+    }
+    this._apply();
+  }
+
+  _apply() {
+    const root = this.viewer.root.getBoundingClientRect(), r = this.rect;
+    r.w = Math.max(220, Math.min(r.w, root.width - 16));
+    r.h = Math.max(120, Math.min(r.h, root.height - 16));
+    r.x = Math.max(8, Math.min(r.x, root.width - r.w - 8));
+    r.y = Math.max(8, Math.min(r.y, root.height - 40));
+    Object.assign(this.element.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+  }
+
+  _dragger(handle, kind) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button,input,select")) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const start = { px: e.clientX, py: e.clientY, ...this.rect };
+      const move = (ev) => {
+        const dx = ev.clientX - start.px, dy = ev.clientY - start.py;
+        if (kind === "move") {
+          this.rect.x = start.x + dx;
+          this.rect.y = start.y + dy;
+        } else {
+          this.rect.w = start.w + dx;
+          this.rect.h = start.h + dy;
+        }
+        this._placed = true;
+        this._apply();
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        if (this.remember) writeJSON(`ifcnext-viewer:panel:${this.id}`, this.rect);
+        this.emit(kind === "move" ? "move" : "resize", { ...this.rect });
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    });
+  }
+}

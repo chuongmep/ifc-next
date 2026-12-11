@@ -8,7 +8,7 @@ use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
-pub const OPS: &[&str] = &["info", "get", "count", "group", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;
@@ -450,6 +450,15 @@ pub fn info(m: &Model, req: &Json) -> Json {
     })
 }
 
+/// `tree`: the spatial structure, one root per `IfcProject`: `[{id, type, name,
+/// guid, children}]` (aggregated, nested and contained objects, each once).
+pub fn tree(m: &Model) -> Json {
+    fn node(n: &ifcnext::meta::Node) -> Json {
+        json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid, "children": n.children.iter().map(node).collect::<Vec<_>>()})
+    }
+    Json::Array(ifcnext::meta::spatial_tree(m).iter().map(node).collect())
+}
+
 /// `get`: `{"ids":[..]}` → `[record or null, ...]` (pre-serialised).
 pub fn get(m: &Model, req: &Json) -> OpResult<String> {
     let recs: Vec<String> = ids(req)?.into_iter().map(|id| m.get(id).map(|e| entity_json(&e)).unwrap_or_else(|| "null".into())).collect();
@@ -482,6 +491,7 @@ impl Object for ModelObj {
             "get" => Ok(Out::raw(get(m, req)?)),
             "count" => Ok(Out::json(count(m, req)?)),
             "group" => Ok(Out::json(group(m, req)?)),
+            "tree" => Ok(Out::json(tree(m))),
             _ => Err(unknown(op)),
         }
     }
@@ -565,6 +575,27 @@ mod tests {
             o.call("append", &json!({}), p)?;
         }
         Ok(serde_json::from_slice(&o.call("finish", &json!({}), &[])?.json).unwrap())
+    }
+
+    #[test]
+    fn tree_is_the_spatial_structure() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc");
+        let m = Model::from_bytes(std::fs::read(path).unwrap()).unwrap();
+        let t = tree(&m);
+        let roots = t.as_array().unwrap();
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0]["type"], "IFCPROJECT");
+        // every node has the same fields, and the walls sit somewhere below the project
+        fn walk<'a>(n: &'a Json, out: &mut Vec<&'a Json>) {
+            for k in ["id", "type", "name", "guid", "children"] {
+                assert!(n.get(k).is_some(), "{k} missing in {n}");
+            }
+            out.push(n);
+            n["children"].as_array().unwrap().iter().for_each(|c| walk(c, out));
+        }
+        let mut all = Vec::new();
+        walk(&roots[0], &mut all);
+        assert!(all.iter().any(|n| n["type"].as_str().unwrap().starts_with("IFCWALL")), "{t}");
     }
 
     #[test]

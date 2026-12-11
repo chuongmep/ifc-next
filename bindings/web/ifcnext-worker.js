@@ -121,6 +121,11 @@ export class IfcEngine {
     return this._props().call("properties", { id });
   }
 
+  /** The spatial structure of the open model: `[{id, type, name, guid, children}]`. */
+  tree() {
+    return this._props().call("tree");
+  }
+
   /** Schema, header and entity counts of the open model. */
   info() {
     return this._props().call("info");
@@ -274,6 +279,9 @@ if (inWorker) {
     },
     async info() {
       return withModel((m) => m.info());
+    },
+    async tree() {
+      return withModel((m) => m.tree());
     },
     async warm() {
       return withModel(() => true);
