@@ -27,12 +27,41 @@ mod remote;
 mod workspace;
 mod write;
 
+/// The logging the flags ask for: `--log-level` (or `IFCNEXT_LOG`) and `-v`
+/// (the more verbose of the two), printed on stderr when `-v` or a level is
+/// given (a level with `--log-file` goes to the file only), appended to
+/// `--log-file`. Nothing is printed otherwise; the warnings are kept for
+/// `ifcnext doctor` either way.
+fn setup_logging(cli: &Cli) -> Result<(), Fail> {
+    use log::LevelFilter;
+    ifcnext_ops::log::set_host("cli");
+    ifcnext_ops::log::init();
+    let named = cli.log_level.as_deref().and_then(ifcnext_ops::log::parse_level);
+    let by_v = match cli.verbose {
+        0 => None,
+        1 => Some(LevelFilter::Info),
+        2 => Some(LevelFilter::Debug),
+        _ => Some(LevelFilter::Trace),
+    };
+    let default = if cli.log_file.is_some() { LevelFilter::Info } else { LevelFilter::Warn };
+    let level = match (named, by_v) {
+        (Some(a), Some(b)) => a.max(b),
+        (a, b) => a.or(b).unwrap_or(default),
+    };
+    let stderr = by_v.is_some() || (named.is_some_and(|l| l != LevelFilter::Off) && cli.log_file.is_none());
+    let c = ifcnext_ops::log::Config { level, stderr, file: cli.log_file.clone() };
+    ifcnext_ops::log::configure(c).map_err(|e| Fail::io(format!("--log-file {}: {e}", cli.log_file.as_deref().unwrap_or(std::path::Path::new("")).display()), &e))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     if let Some(n) = cli.threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
-    let cx = Ctx { fmt: cli.format, no_index: cli.no_index };
+    let cx = Ctx { fmt: cli.format, no_index: cli.no_index, verbose: cli.verbose };
+    if let Err(f) = setup_logging(&cli) {
+        return fail(cx.fmt, f);
+    }
     let threads = cli.threads;
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
         Cmd::Info { file, top } => cmd::info::run(&cx, &file, top),
@@ -49,20 +78,28 @@ fn main() -> ExitCode {
         Cmd::Edit { file, spec, output, overwrite } => cmd::create_edit::edit(&cx, &file, &spec, output, overwrite),
         Cmd::Mcp { root, max_models, read_only, max_model_mb } => cmd::serve::mcp(&root, max_models, max_model_mb, read_only, cx.no_index),
         Cmd::Describe => cmd::describe::run(),
+        Cmd::Doctor { file, geometry, json } => cmd::doctor::run(&cx, file.as_deref(), geometry, json),
     }));
-    let r = r.unwrap_or_else(|p| Err(Fail::internal(ifcnext_ops::panic_message(p.as_ref()))));
+    let r = r.unwrap_or_else(|p| {
+        let msg = ifcnext_ops::panic_message(p.as_ref());
+        ifcnext_ops::log::panicked("the command", &msg);
+        Err(Fail::internal(msg))
+    });
     match r {
         Ok(c) => c,
         Err(f) if f.is_broken_pipe() => ExitCode::SUCCESS,
-        Err(f) => {
-            if cx.fmt == Format::Text {
-                eprintln!("error: {}", f.message);
-            } else {
-                eprintln!("{}", json!({"error": {"code": f.code.as_str(), "message": f.message}}));
-            }
-            ExitCode::from(f.exit)
-        }
+        Err(f) => fail(cx.fmt, f),
     }
+}
+
+/// Report a failure on stderr (text, or JSON in the machine formats).
+fn fail(fmt: Format, f: Fail) -> ExitCode {
+    if fmt == Format::Text {
+        eprintln!("error: {}", f.message);
+    } else {
+        eprintln!("{}", json!({"error": {"code": f.code.as_str(), "message": f.message}}));
+    }
+    ExitCode::from(f.exit)
 }
 
 #[cfg(test)]

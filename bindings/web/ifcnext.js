@@ -18,6 +18,12 @@
 //   model.streamBegin();
 //   for (let c; (c = model.streamNext(1_000_000)); ) draw(decodeChunk(c));
 //
+// Something wrong? The module keeps a log of what it did (warnings and errors;
+// more with a level); attach its report to a bug report:
+//
+//   const ifc = await load(undefined, { log: "debug" }); // also print the log on the console
+//   ifc.diagnostics();                              // version, platform, recent log records
+//
 // Build ifcnext.wasm and ifcnext-mt.wasm with ./build.ps1 or ./build.sh. Works
 // in browsers, Deno, Bun and Node 18+ (pass the bytes: load(fs.readFileSync("ifcnext.wasm"))).
 import { startThreads, threadImports } from "./wasi.js";
@@ -87,13 +93,28 @@ async function compile(source) {
   return WebAssembly.compile(await res.arrayBuffer());
 }
 
+/** Print a log record of the module on the console (the default of `followLog`). */
+export function logToConsole(r) {
+  const print = { error: console.error, warn: console.warn, info: console.info }[r.level] ?? console.debug;
+  print(`[ifcnext] ${r.level.toUpperCase()} ${r.target}${r.op ? ` [${r.op}]` : ""} ${r.message}`);
+}
+
 /**
  * Load the module. `source`: URL, Response, ArrayBuffer/Uint8Array, or
  * WebAssembly.Module (default: ./ifcnext.wasm, or ./ifcnext-mt.wasm with
  * threads). `threads`: worker threads for the threaded module (default 1:
- * the plain one); ignored where shared memory is unavailable.
+ * the plain one); ignored where shared memory is unavailable. `log`: a level
+ * ("error", "warn", "info", "debug" or "trace") to follow the module's log
+ * from: after each call its new records go to `onLog` (default: the console;
+ * see `followLog`).
  */
-export async function load(source, { threads = 1 } = {}) {
+export async function load(source, { threads = 1, log, onLog } = {}) {
+  const lib = await instantiate(source, threads);
+  if (log) lib.followLog(log, onLog);
+  return lib;
+}
+
+async function instantiate(source, threads) {
   const mt = threads > 1 && canUseThreads();
   source ??= new URL(mt ? "./ifcnext-mt.wasm" : "./ifcnext.wasm", import.meta.url);
   const module = await compile(source);
@@ -137,10 +158,16 @@ export class Ifcnext {
     this.broken = null;
     /** Threads working on a call (1 with the plain module). */
     this.threads = 1;
+    // the plain module has no clock: it is given the time before each call, for its log records
+    this._now = typeof exports.ifc_now === "function" ? exports.ifc_now : null;
+    this._onLog = null;
+    this._logSeq = 0;
+    this._following = false;
   }
   _run(f, args) {
     if (this.broken) throw this._brokenError();
     try {
+      this._now?.(Date.now());
       return f(...args);
     } catch (e) {
       this.broken = e;
@@ -172,11 +199,69 @@ export class Ifcnext {
   }
   _check(ok) {
     const out = this._result();
+    if (this._onLog && !this._following) this._followLog();
     if (!ok) {
       const e = JSON.parse(utf8.decode(out)).error;
       throw new IfcError(e.code, e.message);
     }
     return out;
+  }
+  /** Run an operation that needs no model: `version`, `log` or `diagnostics`. */
+  _static(op, args = {}) {
+    if (!this.x.ifc_static) throw new IfcError("unknown_op", `this ifcnext.wasm was built before "${op}": build it again`);
+    return JSON.parse(utf8.decode(this._check(this.x.ifc_static(...this._put(encode(JSON.stringify({ ...args, op })))))));
+  }
+  /** `{abi, version, objects, static_ops, model_ops, ...}` of the module. */
+  version() {
+    return this._static("version");
+  }
+  /**
+   * The report to attach to a bug report: `{version, abi, host, target, build,
+   * threads, log, env, recent, last_error}`, where `recent` holds the last log
+   * records (`{seq, time, level, target, op?, message}`; `opts.recent`: how
+   * many, default 200, at most 500) and `last_error` the last error record.
+   * It holds no model contents.
+   */
+  diagnostics(opts = {}) {
+    return this._static("diagnostics", opts);
+  }
+  /**
+   * What the module's log keeps: `{level}`, one of "off", "error", "warn"
+   * (the default; warnings and errors are kept whatever the level), "info",
+   * "debug", "trace". Returns `{level, file, stderr, capacity, seq}`.
+   */
+  setLog(opts = {}) {
+    return this._static("log", opts);
+  }
+  /**
+   * Hand the module's log records, from `level` on, to `onLog(record)`
+   * (default: the console) after each call; `followLog(null)` stops.
+   * Records already kept are handed over first.
+   */
+  followLog(level = "info", onLog = logToConsole) {
+    if (!level) {
+      this._onLog = null;
+      return this.setLog({ level: "warn" });
+    }
+    const c = this.setLog({ level });
+    this._onLog = onLog;
+    this._followLog();
+    return c;
+  }
+  /** Hand the records logged since the last time to `_onLog`. Never throws: logging must not break a call. */
+  _followLog() {
+    this._following = true;
+    try {
+      const ok = this.x.ifc_static(...this._put(encode(JSON.stringify({ op: "log", since: this._logSeq }))));
+      if (!ok) return;
+      const r = JSON.parse(utf8.decode(this._result()));
+      this._logSeq = r.seq;
+      for (const rec of r.records ?? []) this._onLog(rec);
+    } catch {
+      // a module built before the log, or a broken instance: nothing to follow
+    } finally {
+      this._following = false;
+    }
   }
   /**
    * Open an .ifc from its bytes (ArrayBuffer or Uint8Array). `maxBytes`: as

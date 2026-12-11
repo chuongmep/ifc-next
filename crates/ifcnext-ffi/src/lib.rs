@@ -4,6 +4,10 @@
 //! created with `ifcnext_new`, and everything else is a JSON operation run
 //! with `ifcnext_call` / `ifcnext_stream`. New features are new operation
 //! names in [`ops`], so no binding ever has to change.
+//!
+//! Logging: the shared logger of `ifcnext_ops::log` is installed on the first
+//! call (configured by `IFCNEXT_LOG` / `IFCNEXT_LOG_FILE`, quiet without
+//! them); the static operations `log` and `diagnostics` reach it.
 
 #[cfg(test)]
 mod write_tests;
@@ -84,9 +88,31 @@ fn pin_library() {
 #[cfg(not(windows))]
 fn pin_library() {}
 
+/// Install the shared logger (once) on the first entry into the library.
+fn init_logging() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        ifcnext_ops::log::set_host("c-abi");
+        ifcnext_ops::log::init();
+    });
+}
+
+/// Parse `request` and run `f` on it as operation `op`, logged (see `ifcnext_ops::log::traced`).
+unsafe fn run<T>(request: *const c_char, f: impl FnOnce(&str, &serde_json::Value) -> OpResult<T>) -> OpResult<T> {
+    let (op, req) = match req_str(request).and_then(parse_request) {
+        Ok(x) => x,
+        Err(e) => {
+            ifcnext_ops::log::op_failed("request", &e);
+            return Err(e);
+        }
+    };
+    ifcnext_ops::log::traced(&op, || f(&op, &req))
+}
+
 /// Run `f` at the boundary: panics and errors become status codes + JSON.
 unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> OpResult<Out>) -> i32 {
     pin_library();
+    init_logging();
     put(out_json, Vec::new());
     put(out_bin, Vec::new());
     match catch_unwind(AssertUnwindSafe(f)) {
@@ -100,7 +126,11 @@ unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> O
             ERROR
         }
         Err(p) => {
-            put(out_json, OpError::new(ErrorCode::Panic, ifcnext_ops::panic_message(p.as_ref())).to_json().to_string().into_bytes());
+            let msg = ifcnext_ops::panic_message(p.as_ref());
+            if !ifcnext_ops::log::take_panic_logged() {
+                ifcnext_ops::log::panicked("a call", &msg);
+            }
+            put(out_json, OpError::new(ErrorCode::Panic, msg).to_json().to_string().into_bytes());
             PANIC
         }
     }
@@ -119,8 +149,7 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
         *out = std::ptr::null_mut();
     }
     guard(out_json, std::ptr::null_mut(), || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let obj = ops::new_object(&op, &req)?;
+        let obj = run(request, ops::new_object)?;
         let desc = obj.describe();
         if out.is_null() {
             return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
@@ -135,12 +164,13 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_call(handle: *const Handle, request: *const c_char, inp: *const u8, in_len: usize, out_json: *mut Bytes, out_bin: *mut Bytes) -> i32 {
     guard(out_json, out_bin, || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let data = input(inp, in_len);
-        match handle.as_ref() {
-            Some(h) => h.0.call(&op, &req, data),
-            None => ops::call_static(&op, &req, data),
-        }
+        run(request, |op, req| {
+            let data = input(inp, in_len);
+            match handle.as_ref() {
+                Some(h) => h.0.call(op, req, data),
+                None => ops::call_static(op, req, data),
+            }
+        })
     })
 }
 
@@ -152,14 +182,15 @@ pub unsafe extern "C" fn ifcnext_stream(handle: *const Handle, request: *const c
         *out = std::ptr::null_mut();
     }
     guard(out_json, std::ptr::null_mut(), || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
-        if out.is_null() {
-            return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
-        }
-        let records = h.0.clone().stream(&op, &req, input(inp, in_len))?;
-        *out = Box::into_raw(Box::new(Stream(records)));
-        Ok(Out::default())
+        run(request, |op, req| {
+            let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
+            if out.is_null() {
+                return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
+            }
+            let records = h.0.clone().stream(op, req, input(inp, in_len))?;
+            *out = Box::into_raw(Box::new(Stream(ifcnext_ops::log::traced_records(op, records))));
+            Ok(Out::default())
+        })
     })
 }
 
@@ -407,6 +438,46 @@ mod tests {
             assert_eq!(st, ERROR);
             assert!(js.contains("\"code\":\"ifc\""), "{js}");
             ifcnext_close(h);
+        }
+    }
+
+    #[test]
+    fn logging_and_diagnostics_through_the_c_abi() {
+        unsafe {
+            // the two static operations are listed
+            let (st, js) = call(std::ptr::null(), r#"{"op":"version"}"#, &[]);
+            assert_eq!(st, OK);
+            let v: Json = serde_json::from_str(&js).unwrap();
+            for op in ["log", "diagnostics"] {
+                assert!(v["static_ops"].as_array().unwrap().iter().any(|o| o == op), "{v}");
+            }
+            // keep debug records; a failed open is then in the report, with its operation
+            let (st, js) = call(std::ptr::null(), r#"{"op":"log","level":"debug"}"#, &[]);
+            assert_eq!(st, OK, "{js}");
+            let seq = serde_json::from_str::<Json>(&js).unwrap()["seq"].as_u64().unwrap();
+            let mut j = Bytes::EMPTY;
+            let mut h: *mut Handle = std::ptr::null_mut();
+            let r = CString::new(r#"{"op":"open","path":"does/not/exist-ffi.ifc"}"#).unwrap();
+            assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), ERROR);
+            take(&mut j);
+            let (st, js) = call(std::ptr::null(), &format!(r#"{{"op":"log","since":{seq}}}"#), &[]);
+            assert_eq!(st, OK);
+            let recs = serde_json::from_str::<Json>(&js).unwrap()["records"].clone();
+            // (other tests run meanwhile: their records are in too)
+            let failed = recs.as_array().unwrap().iter().find(|r| r["target"] == "ifcnext::op" && r["op"] == "open" && r["message"].as_str().unwrap().contains("exist-ffi.ifc")).unwrap_or_else(|| panic!("{recs}"));
+            assert_eq!(failed["level"], "error", "{failed}");
+            assert!(recs.as_array().unwrap().iter().any(|r| r["op"] == "open" && r["message"] == "open started"), "{recs}");
+            let (st, js) = call(std::ptr::null(), r#"{"op":"diagnostics","recent":50}"#, &[]);
+            assert_eq!(st, OK, "{js}");
+            let d: Json = serde_json::from_str(&js).unwrap();
+            assert_eq!(d["host"], "c-abi");
+            assert_eq!(d["abi"], ABI_VERSION);
+            assert!(d["recent"].as_array().unwrap().len() <= 50 && d["last_error"]["level"] == "error", "{d}");
+            // bad values are bad requests
+            let (st, js) = call(std::ptr::null(), r#"{"op":"log","level":"loud"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("bad_request"), "{js}");
+            assert_eq!(call(std::ptr::null(), r#"{"op":"log","level":"warn"}"#, &[]).0, OK);
         }
     }
 

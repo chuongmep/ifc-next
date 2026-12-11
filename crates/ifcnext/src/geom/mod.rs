@@ -279,6 +279,7 @@ impl Cx {
     pub(crate) fn add_points(&mut self, n: usize) -> Result<()> {
         self.points = self.points.saturating_add(n);
         if self.points > POINTS_MAX {
+            log::warn!(target: "ifcnext::geom", "curves and profiles of a representation item exceed POINTS_MAX ({POINTS_MAX} points): the item fails");
             bail!("curves and profiles exceed the limit of {POINTS_MAX} points");
         }
         Ok(())
@@ -309,6 +310,9 @@ impl Budget {
     }
 
     fn exceed(&mut self) -> crate::Error {
+        if !self.exceeded {
+            log::warn!(target: "ifcnext::geom", "geometry exceeds TRIANGLES_MAX ({TRIANGLES_MAX} triangles): the representation fails");
+        }
         self.exceeded = true;
         crate::Error(format!("geometry exceeds the limit of {TRIANGLES_MAX} triangles"))
     }
@@ -324,6 +328,7 @@ fn extend_warnings(warnings: &mut Vec<String>, more: &[String]) {
     }
     warnings.extend_from_slice(&more[..room]);
     if warnings.len() == WARNINGS_MAX {
+        log::warn!(target: "ifcnext::geom", "more than WARNINGS_MAX ({WARNINGS_MAX}) warnings for one product: the rest are dropped");
         warnings.push(format!("more than {WARNINGS_MAX} warnings; the rest are not reported"));
     }
 }
@@ -398,6 +403,7 @@ impl<'m> Kernel<'m> {
 
     /// Prepare a kernel: reads units, object placements, styles and opening relationships.
     pub fn new(model: &'m Model, settings: Settings) -> Kernel<'m> {
+        let t = crate::trace::Timer::start();
         let mut k = Kernel::bare(model, settings);
         k.read_units();
         k.eps = tol::model_eps(k.length_unit);
@@ -405,6 +411,7 @@ impl<'m> Kernel<'m> {
         k.read_styles();
         k.read_openings();
         k.read_shared_reps();
+        log::debug!(target: "ifcnext::geom", "geometry kernel ready: length unit {} m, {} products with openings, {} shared representations, {t}", k.length_unit, k.openings.len(), k.shared_reps.len());
         k
     }
 
@@ -873,6 +880,22 @@ impl<'m> Kernel<'m> {
 
     /// Tessellate one product.
     pub fn shape(&self, id: u64) -> Result<Option<Shape>> {
+        let r = self.shape_of(id);
+        if log::log_enabled!(target: "ifcnext::geom", log::Level::Warn) {
+            let ty = || self.model.type_of(id).unwrap_or("?");
+            match &r {
+                Err(e) => log::warn!(target: "ifcnext::geom", "#{id} {}: no geometry: {}", ty(), crate::trace::redact(&e.0)),
+                Ok(None) => log::debug!(target: "ifcnext::geom", "#{id} {}: skipped: no body geometry", ty()),
+                Ok(Some(s)) if !s.warnings.is_empty() => {
+                    log::debug!(target: "ifcnext::geom", "#{id} {}: {} warnings, the first: {}", ty(), s.warnings.len(), crate::trace::redact(&s.warnings[0]))
+                }
+                Ok(Some(_)) => {}
+            }
+        }
+        r
+    }
+
+    fn shape_of(&self, id: u64) -> Result<Option<Shape>> {
         let e = match self.model.get(id) {
             Some(e) => e,
             None => bail!("#{id} does not exist"),
@@ -998,7 +1021,11 @@ impl<'m> Kernel<'m> {
                     match r {
                         Ok(Ok(s)) => Ok(s),
                         Ok(Err(e)) => Err(e.0),
-                        Err(_) => Err("internal panic while meshing".into()),
+                        Err(p) => {
+                            let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+                            log::error!(target: "ifcnext::geom", "#{id}: panic while meshing: {msg}");
+                            Err("internal panic while meshing".into())
+                        }
                     },
                 )
             })

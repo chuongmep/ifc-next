@@ -17,6 +17,13 @@
 //! indices `u32 x3` per triangle. A product's vertices and triangles are
 //! contiguous in each batch, so a picked triangle maps back to its product
 //! and a product can be recoloured or hidden in place.
+//!
+//! # Logging
+//!
+//! The shared logger of `ifcnext_ops::log` runs with its ring buffer only
+//! (the module has no imports: nothing is printed). `ifc_static` runs the
+//! operations that need no model, `log` and `diagnostics` among them, which
+//! read it; `ifc_now` gives the module the time for its records.
 
 mod alloc;
 mod stream;
@@ -168,6 +175,37 @@ pub fn properties(m: &Model, psets: &FxMap<u64, Vec<u64>>, id: u64) -> String {
     format!(r#"{{"entity":{},"properties":{}}}"#, entity, meta::properties_json(m, psets, id))
 }
 
+/// The operations `ifc_static` runs (they need no model).
+pub const STATIC_OPS: &[&str] = &["version", "log", "diagnostics"];
+
+/// Run `{"op": "version" | "log" | "diagnostics", ..}`, which need no model.
+pub fn call_static(req: &Json) -> Result<String, OpError> {
+    let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
+    if !STATIC_OPS.contains(&op) {
+        return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} needs a model (without one: {})", STATIC_OPS.join(", "))));
+    }
+    // not `ops::call_static`: that would link `create` and `edit`, which write files
+    let out = match op {
+        "log" => ifcnext_ops::ops::diag::log(req)?,
+        "diagnostics" => ifcnext_ops::ops::diag::diagnostics(req)?,
+        _ => {
+            let mut v = ifcnext_ops::ops::version();
+            v["static_ops"] = serde_json::json!(STATIC_OPS);
+            v
+        }
+    };
+    Ok(out.to_string())
+}
+
+/// Install the shared logger (ring buffer only; once).
+pub fn init_logging() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        ifcnext_ops::log::set_host("wasm");
+        ifcnext_ops::log::init();
+    });
+}
+
 /// An open model and what the browser asks of it.
 pub struct Doc {
     // `stream` borrows the model in `obj`: it is declared (so dropped) first,
@@ -243,6 +281,11 @@ mod exports {
         static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
 
+    /// Run operation `op`, logged (see `ifcnext_ops::log::traced`).
+    fn traced<T>(op: &str, f: impl FnOnce() -> Result<T, OpError>) -> Result<T, OpError> {
+        init_logging();
+        ifcnext_ops::log::traced(op, f)
+    }
     fn set_result(b: Vec<u8>) {
         RESULT.with(|r| *r.borrow_mut() = b);
     }
@@ -262,11 +305,11 @@ mod exports {
     /// across `f`: a wasm panic does not unwind, it traps, and a borrow held
     /// then would stay held and fail every later call on every model. After
     /// a trap only that model is lost (its handle is then `bad_handle`).
-    fn with_doc(h: u32, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, OpError>) -> u32 {
+    fn with_doc(h: u32, op: &str, f: impl FnOnce(&mut Doc) -> Result<Vec<u8>, OpError>) -> u32 {
         let Some(mut doc) = DOCS.with(|d| d.borrow_mut().remove(&h)) else {
-            return fail(OpError::new(ErrorCode::BadHandle, "no open model with this handle"));
+            return fail(traced::<()>(op, || Err(OpError::new(ErrorCode::BadHandle, "no open model with this handle"))).unwrap_err());
         };
-        let r = f(&mut doc);
+        let r = traced(op, || f(&mut doc));
         DOCS.with(|d| d.borrow_mut().insert(h, doc));
         match r {
             Ok(b) => {
@@ -292,6 +335,12 @@ mod exports {
             __wasi_init_tp();
             __wasm_call_ctors();
         }
+    }
+    /// The time, in milliseconds since 1970-01-01 UTC, for the log records
+    /// (the plain module has no clock); the host calls it before its calls.
+    #[no_mangle]
+    pub extern "C" fn ifc_now(unix_ms: f64) {
+        ifcnext_ops::log::set_clock(unix_ms.max(0.0) as u64);
     }
     /// Memory for `len` bytes the host writes into, handed back by the next
     /// call; null when memory runs out (a failed allocation would otherwise
@@ -342,7 +391,8 @@ mod exports {
     /// Open the `.ifc` in `ptr[..len]` (ownership passes to the model): a handle, or 0.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_open(ptr: *mut u8, len: usize) -> u32 {
-        adopt(open(take(ptr, len)))
+        let bytes = take(ptr, len);
+        adopt(traced("open", || open(bytes)))
     }
     /// Start indexing a file while its bytes arrive: an indexer handle for
     /// `ifc_index_push` and `ifc_index_open`.
@@ -375,10 +425,11 @@ mod exports {
     #[no_mangle]
     pub unsafe extern "C" fn ifc_index_open(ix: u32, ptr: *mut u8, len: usize) -> u32 {
         let buf = take(ptr, len);
-        match INDEXERS.with(|x| x.borrow_mut().remove(&ix)) {
-            Some(i) => adopt(i.finish(buf).map_err(OpError::from)),
-            None => adopt(open(buf)),
-        }
+        let indexer = INDEXERS.with(|x| x.borrow_mut().remove(&ix));
+        adopt(traced("open", || match indexer {
+            Some(i) => i.finish(buf).map_err(OpError::from),
+            None => open(buf),
+        }))
     }
     /// Drop an indexer that will not be opened (the download failed).
     #[no_mangle]
@@ -411,19 +462,19 @@ mod exports {
     pub unsafe extern "C" fn ifc_meshes(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
         let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, |d| meshes(d.model(), &opts))
+        with_doc(h, "meshes", |d| meshes(d.model(), &opts))
     }
     /// Start a geometry stream with the options JSON in `ptr[..len]`: `{"products","offset"}`, or 0.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_stream_begin(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
         let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
+        with_doc(h, "stream_begin", |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
     }
     /// The next chunk buffer (see `stream`), empty when the stream is finished.
     #[no_mangle]
     pub extern "C" fn ifc_stream_next(h: u32, max_triangles: u32) -> u32 {
-        with_doc(h, |d| d.stream_next(max_triangles as usize).map(Option::unwrap_or_default))
+        with_doc(h, "stream_next", |d| d.stream_next(max_triangles as usize).map(Option::unwrap_or_default))
     }
     /// Stack of each worker thread (the boolean code recurses).
     const THREAD_STACK: usize = 4 << 20;
@@ -439,17 +490,41 @@ mod exports {
     /// `{"entity","properties"}` JSON of one product (`id` is a STEP id).
     #[no_mangle]
     pub extern "C" fn ifc_properties(h: u32, id: f64) -> u32 {
-        with_doc(h, |d| Ok(d.properties(id as u64).into_bytes()))
+        with_doc(h, "properties", |d| Ok(d.properties(id as u64).into_bytes()))
+    }
+    /// The request JSON in `ptr[..len]` (taken), and its operation name.
+    unsafe fn request(ptr: *mut u8, len: usize) -> Result<(String, Json), OpError> {
+        init_logging();
+        let req = take(ptr, len);
+        match serde_json::from_slice::<Json>(&req) {
+            Ok(v) => Ok((v.get("op").and_then(Json::as_str).unwrap_or("?").to_string(), v)),
+            Err(e) => {
+                let e = OpError::new(ErrorCode::BadRequest, format!("request is not JSON: {e}"));
+                ifcnext_ops::log::op_failed("request", &e);
+                Err(e)
+            }
+        }
     }
     /// Run `{"op": "info" | "count" | "group" | "get", ..}` from `ptr[..len]`; JSON reply.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_call(h: u32, ptr: *mut u8, len: usize) -> u32 {
-        let req = take(ptr, len);
-        let req: Json = match serde_json::from_slice(&req) {
-            Ok(v) => v,
-            Err(e) => return fail(OpError::new(ErrorCode::BadRequest, format!("request is not JSON: {e}"))),
-        };
-        with_doc(h, |d| d.call(&req).map(String::into_bytes))
+        match request(ptr, len) {
+            Ok((op, req)) => with_doc(h, &op, |d| d.call(&req).map(String::into_bytes)),
+            Err(e) => fail(e),
+        }
+    }
+    /// Run `{"op": "version" | "log" | "diagnostics", ..}` (see [`STATIC_OPS`])
+    /// from `ptr[..len]`; JSON reply.
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_static(ptr: *mut u8, len: usize) -> u32 {
+        let r = request(ptr, len).and_then(|(op, req)| traced(&op, || call_static(&req)));
+        match r {
+            Ok(s) => {
+                set_result(s.into_bytes());
+                1
+            }
+            Err(e) => fail(e),
+        }
     }
 }
 
@@ -509,6 +584,19 @@ mod tests {
         let c: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": ["IfcWall"]})).unwrap()).unwrap();
         assert!(c["count"].as_u64().unwrap() >= 1);
         assert!(d.call(&json!({"op": "elements"})).is_err());
+    }
+
+    #[test]
+    fn static_operations_without_a_model() {
+        init_logging();
+        let v: Json = serde_json::from_str(&call_static(&json!({"op": "version"})).unwrap()).unwrap();
+        assert_eq!(v["abi"], 1);
+        let d: Json = serde_json::from_str(&call_static(&json!({"op": "diagnostics", "recent": 5})).unwrap()).unwrap();
+        assert!(d["recent"].as_array().unwrap().len() <= 5 && d["target"]["os"].is_string(), "{d}");
+        let l: Json = serde_json::from_str(&call_static(&json!({"op": "log"})).unwrap()).unwrap();
+        assert_eq!(l["capacity"], 500);
+        assert_eq!(call_static(&json!({"op": "info"})).unwrap_err().code, "bad_request");
+        assert_eq!(call_static(&json!({"op": "log", "level": "x"})).unwrap_err().code, "bad_request");
     }
 
     #[test]

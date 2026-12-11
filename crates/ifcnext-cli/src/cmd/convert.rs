@@ -36,7 +36,10 @@ fn shapes(k: &Kernel, ids: &[u64]) -> Batch {
             let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id))) {
                 Ok(Ok(s)) => Ok(s),
                 Ok(Err(e)) => Err(e.0),
-                Err(_) => Err("internal error".into()),
+                Err(p) => {
+                    ifcnext_ops::log::record(log::Level::Error, "ifcnext::geom", format_args!("#{id}: panic while meshing: {}", ifcnext_ops::panic_message(p.as_ref())));
+                    Err("internal error".into())
+                }
             };
             (id, r)
         })
@@ -180,7 +183,8 @@ struct Times {
 }
 
 pub fn run(cx: &Ctx, a: ConvertArgs) -> R {
-    let ConvertArgs { input, output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb, verbose } = a;
+    let ConvertArgs { input, output, include, exclude, no_openings, segments, y_up, z_up, center, glb_split_mb } = a;
+    let verbose = cx.verbose > 0;
     let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if !matches!(ext.as_str(), "obj" | "stl" | "glb") {
         return Err(Fail::input(format!("unsupported output format '.{ext}' (use .obj, .stl or .glb)")));

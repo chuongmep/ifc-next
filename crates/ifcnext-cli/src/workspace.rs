@@ -342,7 +342,12 @@ impl Workspace {
     }
 
     /// Run a one-reply operation. `req` is the request object, `op` included.
+    /// Logged (see `ifcnext_ops::log::traced`).
     pub fn call(&self, op: &str, req: &Json) -> OpResult<Json> {
+        ifcnext_ops::log::traced(op, || self.call_untraced(op, req))
+    }
+
+    fn call_untraced(&self, op: &str, req: &Json) -> OpResult<Json> {
         let out = match op {
             "models" => return self.list(),
             "version" => ops::call_static(op, req, &[])?,
@@ -354,12 +359,15 @@ impl Workspace {
         serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
     }
 
-    /// Start a streaming operation (`elements`, `entities`).
+    /// Start a streaming operation (`elements`, `entities`). Logged, as are its records.
     pub fn stream(&self, op: &str, req: &Json) -> OpResult<Records> {
-        if !STREAM_OPS.contains(&op) {
-            return Err(ops::unknown(op));
-        }
-        self.model(model_arg(req)?)?.stream(op, req, &[])
+        let recs = ifcnext_ops::log::traced(op, || {
+            if !STREAM_OPS.contains(&op) {
+                return Err(ops::unknown(op));
+            }
+            self.model(model_arg(req)?)?.stream(op, req, &[])
+        })?;
+        Ok(ifcnext_ops::log::traced_records(op, recs))
     }
 
     /// Store an uploaded IFC file at `rel` (atomically: temp file, then rename).
