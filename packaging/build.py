@@ -18,6 +18,8 @@ Packages (each skipped when its tool is missing, unless --strict):
   php     zip: Ifcnext.php + composer.json + native/          composer / require
   c       zip per platform: headers + libraries               C and C++
 The binding sources in bindings/ are copied as they are: one source of truth.
+Every package carries COPYING, COPYING.LESSER and THIRD-PARTY-LICENSES.txt (wheel:
+.dist-info/licenses/, jars: META-INF/, the others: the package root).
 """
 from __future__ import annotations
 
@@ -38,9 +40,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 B = ROOT / "bindings"
-REPO_URL = "https://github.com/chuongmep/ifc-open-next"
+REPO_URL = "https://github.com/chuongmep/ifc-next"
 SUMMARY = "Fast IFC (BIM) queries: open multi-GB models in milliseconds, filter, group and stream elements"
 LICENSE = "LGPL-3.0-or-later"
+# In every package: the LGPL (COPYING.LESSER) with the GPL it builds on (COPYING), and the
+# licenses of the Rust crates compiled into the native library (packaging/third_party.py).
+LICENSE_FILES = ("COPYING", "COPYING.LESSER", "THIRD-PARTY-LICENSES.txt")
+
+
+def license_files() -> list[Path]:
+    paths = [ROOT / n for n in LICENSE_FILES]
+    for p in paths:
+        if not p.is_file():
+            sys.exit(f"{p} is missing (THIRD-PARTY-LICENSES.txt: python packaging/third_party.py)")
+    return paths
 
 SHARED = {"win": "ifcnext.dll", "linux": "libifcnext.so", "osx": "libifcnext.dylib"}
 WHEEL_TAG = {
@@ -93,7 +106,10 @@ def readme(lang: str, install: str, usage: str) -> str:
 {usage}
 ```
 
-Documentation: {REPO_URL} (site/docs/sdk-*.html). License: {LICENSE}.
+Documentation: {REPO_URL} (site/docs/sdk-*.html).
+
+License: {LICENSE} (COPYING.LESSER and COPYING). The licenses of the third-party
+code in the native library are in THIRD-PARTY-LICENSES.txt.
 """
 
 
@@ -118,17 +134,21 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
         "ifcnext/py.typed": b"",  # PEP 561: the package ships its own type hints
         f"ifcnext/native/{rid}/{lib.name}": lib.read_bytes(),
     }
+    # PEP 639: license files in .dist-info/licenses/, named by License-File
+    for p in license_files():
+        files[f"{di}/licenses/{p.name}"] = p.read_bytes()
     usage = 'import ifcnext\n\nwith ifcnext.open("model.ifc") as m:\n    print(m.count(types=["IfcWall"]))\n    for rec in m.elements(types=["IfcDoor"], select=["id", "name", "storey"]):\n        print(rec)'
     meta = "\n".join([
-        "Metadata-Version: 2.1",
+        "Metadata-Version: 2.4",
         "Name: ifcnext",
         f"Version: {ver}",
         f"Summary: {SUMMARY}",
         f"Home-page: {REPO_URL}",
-        f"License: {LICENSE}",
-        "Keywords: ifc,bim,step,ifcopenshell,building",
+        # PEP 639: an SPDX expression replaces License: and the license classifiers
+        f"License-Expression: {LICENSE}",
+        *(f"License-File: {n}" for n in LICENSE_FILES),
+        "Keywords: ifc,bim,step,building",
         "Classifier: Programming Language :: Python :: 3",
-        "Classifier: License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)",
         "Classifier: Topic :: Scientific/Engineering",
         "Requires-Python: >=3.9",
         "Description-Content-Type: text/markdown",
@@ -168,7 +188,9 @@ def build_npm(natives: Path, out: Path, ver: str) -> list[Path]:
         pkg = json.loads((B / "node" / "package.json").read_text())
         pkg["version"] = ver
         pkg.pop("scripts", None)
-        pkg["files"] = ["ifcnext.js", "ifcnext.d.ts", "native/", "README.md"]
+        for p in license_files():
+            shutil.copy(p, st / p.name)
+        pkg["files"] = ["ifcnext.js", "ifcnext.d.ts", "native/", "README.md", *LICENSE_FILES]
         (st / "package.json").write_text(json.dumps(pkg, indent=2) + "\n")
         usage = 'const ifcnext = require("ifcnext");\nconst m = ifcnext.open("model.ifc");\nconsole.log(m.count({ types: ["IfcWall"] }));\nfor (const rec of m.elements({ types: ["IfcDoor"], select: ["id", "name"] })) console.log(rec);\nm.close();'
         (st / "README.md").write_text(readme("Node.js and Bun", "npm install ifcnext", usage))
@@ -190,6 +212,8 @@ def build_nuget(natives: Path, out: Path, ver: str) -> list[Path]:
         items = []
         for r in rids(natives):
             items.append(f'    <None Include="{shared_lib(natives, r)}" Pack="true" PackagePath="runtimes/{r}/native/" />')
+        for p in license_files():  # beside PackageLicenseExpression, at the package root
+            items.append(f'    <None Include="{p}" Pack="true" PackagePath="/" />')
         (st / "Ifcnext.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -202,7 +226,7 @@ def build_nuget(natives: Path, out: Path, ver: str) -> list[Path]:
     <Version>{ver}</Version>
     <Authors>ifcnext contributors</Authors>
     <Description>{SUMMARY}. The native library for Windows, Linux and macOS is included.</Description>
-    <PackageTags>ifc;bim;step;ifcopenshell;revit;building</PackageTags>
+    <PackageTags>ifc;bim;step;revit;building</PackageTags>
     <PackageLicenseExpression>{LICENSE}</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>{REPO_URL}</RepositoryUrl>
@@ -263,15 +287,18 @@ def javadoc_dir(dest: Path, sources: list[Path]) -> Path | None:
 def maven_artifact(out: Path, artifact: str, ver: str, classes: Path, sources: dict[str, bytes], javadoc: Path | None, deps: str, manifest: str) -> list[Path]:
     base = out / f"{artifact}-{ver}"
     jar, src, doc, pom_file = (Path(f"{base}{s}") for s in (".jar", "-sources.jar", "-javadoc.jar", ".pom"))
-    zip_dir(classes, jar, {"META-INF/MANIFEST.MF": manifest.encode()})
+    licenses = {f"META-INF/{p.name}": p.read_bytes() for p in license_files()}  # in every jar
+    zip_dir(classes, jar, {"META-INF/MANIFEST.MF": manifest.encode(), **licenses})
     with zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, data in sources.items():
+        for name, data in {**sources, **licenses}.items():
             z.writestr(name, data)
     if javadoc:
-        zip_dir(javadoc, doc, {})
+        zip_dir(javadoc, doc, licenses)
     else:  # Central accepts a placeholder when there is no generated documentation
         with zipfile.ZipFile(doc, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("README.md", f"API documentation: {REPO_URL} (site/docs/sdk-*.html)\n")
+            for name, data in licenses.items():
+                z.writestr(name, data)
     pom_file.write_text(pom(artifact, ver, "jar", deps), encoding="utf-8")
     return [jar, src, doc, pom_file]
 
@@ -324,6 +351,8 @@ def build_gem(natives: Path, out: Path, ver: str) -> list[Path]:
             shutil.copy(shared_lib(natives, r), d)
         usage = 'require "ifcnext"\nIfcnext.open("model.ifc") { |m| puts m.count(types: ["IfcWall"]) }'
         (st / "README.md").write_text(readme("Ruby", "gem install ifcnext", usage))
+        for p in license_files():
+            shutil.copy(p, st / p.name)
         (st / "ifcnext.gemspec").write_text(f"""Gem::Specification.new do |s|
   s.name = "ifcnext"
   s.version = "{ver}"
@@ -333,7 +362,7 @@ def build_gem(natives: Path, out: Path, ver: str) -> list[Path]:
   s.homepage = "{REPO_URL}"
   s.license = "{LICENSE}"
   s.required_ruby_version = ">= 3.1"
-  s.files = Dir["lib/**/*", "sig/**/*.rbs", "README.md"]
+  s.files = Dir["lib/**/*", "sig/**/*.rbs", "README.md"] + {json.dumps(list(LICENSE_FILES))}
   s.require_paths = ["lib"]
 end
 """)
@@ -362,6 +391,8 @@ def build_php(natives: Path, out: Path, ver: str) -> list[Path]:
         z.write(B / "php" / "Ifcnext.php", "Ifcnext.php")
         z.writestr("composer.json", json.dumps(composer, indent=2) + "\n")
         z.writestr("README.md", readme("PHP", "composer require ifcnext/ifcnext   (needs ffi.enable=1)", usage))
+        for p in license_files():
+            z.write(p, p.name)
         for r in rids_with_musl(natives):
             z.write(shared_lib(natives, r), f"native/{r}/{shared_lib(natives, r).name}")
     return [dest]
@@ -379,6 +410,8 @@ def build_c(natives: Path, out: Path, ver: str) -> list[Path]:
             for f in sorted((natives / r).iterdir()):
                 if f.is_file():
                     z.write(f, f"lib/{f.name}")
+            for p in license_files():
+                z.write(p, p.name)
             z.writestr("README.md", readme("C and C++", f"unzip ifcnext-c-{ver}-{r}.zip", "cc -I include app.c -L lib -lifcnext      # MSVC: cl /I include app.c lib\\ifcnext.dll.lib"))
         made.append(dest)
     return made

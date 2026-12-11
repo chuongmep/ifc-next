@@ -1,5 +1,6 @@
 # CI for every push and pull request:
-#   checks       version consistency, packaging unit tests, generated docs up to date
+#   checks       version consistency, packaging unit tests, third-party licenses and
+#                generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
 #   bindings     each language's unit tests + smoke tests + documented examples, from source
 #   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
@@ -43,8 +44,13 @@ jobs:
           bad=$(grep -rnE '^[[:space:]]+toolchain: ' .github/workflows | grep -vF "toolchain: \"$want\"" || true)
           [ -z "$bad" ] || { echo "::error::workflows must use Rust $want (rust-toolchain.toml):"; echo "$bad"; exit 1; }
           if grep -rnE 'uses:[[:space:]]+dtolnay/rust-toolchain@stable' .github/workflows; then echo "::error::use the pinned toolchain, not @stable"; exit 1; fi
-      - name: packaging unit tests
+      - name: packaging unit tests (and the vendored copies of ifcnext.h and the license files are current)
         run: python -m unittest discover -s packaging/tests -v
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - name: THIRD-PARTY-LICENSES.txt matches Cargo.lock
+        run: python packaging/third_party.py --check
       - name: generated SDK pages are committed
         run: |
           node site/tools/gen-sdk.mjs > /dev/null

@@ -42,13 +42,21 @@
 // Replies are typed structs (ElementResult, WriteSummary, ...); each keeps the
 // reply JSON in Raw, and Get(key) reads any field of it.
 //
-// Build: CGO_LDFLAGS="-L<dir with the library> -lifcnext" go build
-// (on Windows cgo needs MinGW gcc; it can link ifcnext.dll directly).
+// Build: the module carries the C header (ifcnext.h, a copy of
+// crates/ifcnext-ffi/include/ifcnext.h) but not the native library. Take the library
+// from your platform's C package of a release (ifcnext-c-<version>-<platform>.zip,
+// lib/) or build it (cargo build --release -p ifcnext-ffi), then
+//
+//	CGO_LDFLAGS="-L<dir with the library>" go build
+//
+// and let the program find it at run time (LD_LIBRARY_PATH on Linux, DYLD_LIBRARY_PATH
+// on macOS, PATH or next to the .exe on Windows). On Windows cgo needs MinGW gcc; it
+// can link ifcnext.dll directly.
 // Every feature is a JSON op: h.Call(op, args) / h.Stream(op, args).
 package ifcnext
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../crates/ifcnext-ffi/include
+#cgo CFLAGS: -I${SRCDIR}
 #include <stdlib.h>
 #include "ifcnext.h"
 #cgo LDFLAGS: -lifcnext
