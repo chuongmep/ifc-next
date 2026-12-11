@@ -221,6 +221,10 @@ struct Placements {
 /// shared by all the mapped items that place it.
 struct MappedRep {
     parts: Vec<Part>,
+    /// Triangles over all parts.
+    triangles: usize,
+    /// It went past [`TRIANGLES_MAX`]: `parts` is empty and every use fails.
+    over_budget: bool,
     /// Problems met while building it, repeated for every product using it.
     warnings: Vec<String>,
     /// The parts' meshes cleaned up once, when the representation is shared.
@@ -242,6 +246,87 @@ const PREP_CHUNK: usize = 4096;
 
 /// Parts per shared representation (instance keys keep the part index in 16 bits).
 const SHARED_PARTS_MAX: usize = 1 << 16;
+
+/// Triangles one product, one mapped representation or one solid may have
+/// (about 16.8 million, several hundred MB of mesh). Far beyond real products,
+/// it stops a few lines of nested mapped items, each placing the level
+/// below several times, from multiplying a mesh without bound.
+pub const TRIANGLES_MAX: usize = 1 << 24;
+
+/// Points the curves and profiles of one representation item may produce,
+/// nested segments and repeated uses counted each time (about 4.2 million).
+/// It stops nested composite curves and composite profiles that use the
+/// level below several times from growing without bound.
+pub const POINTS_MAX: usize = 1 << 22;
+
+/// Warnings kept per product: a broken mapped representation repeats its
+/// warnings for every use, and nested uses would multiply them.
+pub const WARNINGS_MAX: usize = 1000;
+
+/// State of one representation item's evaluation: sub-results memoised by
+/// entity id (an operand, curve or profile used twice is built once; they do
+/// not depend on where they are used) and the points produced so far.
+#[derive(Default)]
+pub(crate) struct Cx {
+    solids: FxMap<u64, (Mesh, solid::PostProcess)>,
+    curves: FxMap<u64, Vec<V3>>,
+    profiles: FxMap<u64, Vec<Profile>>,
+    points: usize,
+}
+
+impl Cx {
+    /// Count `n` more curve or profile points: an error past [`POINTS_MAX`].
+    pub(crate) fn add_points(&mut self, n: usize) -> Result<()> {
+        self.points = self.points.saturating_add(n);
+        if self.points > POINTS_MAX {
+            bail!("curves and profiles exceed the limit of {POINTS_MAX} points");
+        }
+        Ok(())
+    }
+}
+
+/// Triangles a product (or a mapped representation) may still take, see
+/// [`TRIANGLES_MAX`].
+struct Budget {
+    room: usize,
+    /// Set once the budget is exceeded: the whole representation fails
+    /// instead of losing the offending item with a warning.
+    exceeded: bool,
+}
+
+impl Budget {
+    fn new() -> Budget {
+        Budget { room: TRIANGLES_MAX, exceeded: false }
+    }
+
+    /// Take `n` triangles, or fail and mark the budget exceeded.
+    fn take(&mut self, n: usize) -> Result<()> {
+        if n > self.room {
+            return Err(self.exceed());
+        }
+        self.room -= n;
+        Ok(())
+    }
+
+    fn exceed(&mut self) -> crate::Error {
+        self.exceeded = true;
+        crate::Error(format!("geometry exceeds the limit of {TRIANGLES_MAX} triangles"))
+    }
+}
+
+/// Append `more` to `warnings`, keeping at most [`WARNINGS_MAX`] of them
+/// (plus one note that the rest were dropped).
+fn extend_warnings(warnings: &mut Vec<String>, more: &[String]) {
+    let room = WARNINGS_MAX.saturating_sub(warnings.len());
+    if more.len() <= room {
+        warnings.extend_from_slice(more);
+        return;
+    }
+    warnings.extend_from_slice(&more[..room]);
+    if warnings.len() == WARNINGS_MAX {
+        warnings.push(format!("more than {WARNINGS_MAX} warnings; the rest are not reported"));
+    }
+}
 
 /// Small accessor helpers over decoded argument lists.
 pub(crate) trait ArgsExt<'a> {
@@ -674,36 +759,53 @@ impl<'m> Kernel<'m> {
         Ok(if !body.is_empty() { body } else if !facet.is_empty() { facet } else { other })
     }
 
-    fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Vec<Part>> {
+    /// Parts of representation `rep`, taken from `budget`. An item that fails
+    /// is skipped with a warning; going past the budget fails the whole
+    /// representation.
+    fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<Part>> {
         let (_, a) = self.ent(rep)?;
         let mut out = vec![];
         for it in a.at(3).as_refs() {
-            if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth) {
+            if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth, budget) {
+                if budget.exceeded {
+                    return Err(e);
+                }
                 warnings.push(format!("#{it}: {e}"));
             }
         }
         Ok(out)
     }
 
-    /// Parts of a mapped representation, built once per kernel. Its warnings
-    /// are cached with it and reported to every product that uses it.
+    /// Parts of a mapped representation, built once per kernel (with a
+    /// budget of its own, so that it does not depend on its first user). Its
+    /// warnings are cached with it and reported to every product that uses it.
     fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<MappedRep>> {
         let cached = self.map_cache.read().unwrap().get(&rep).cloned();
         let m = match cached {
             Some(m) => m,
             None => {
                 let mut w = vec![];
-                let m = Arc::new(MappedRep { parts: self.rep_parts(rep, &mut w, depth)?, warnings: w, shared: OnceLock::new() });
+                let mut budget = Budget::new();
+                let (parts, over_budget) = match self.rep_parts(rep, &mut w, depth, &mut budget) {
+                    Ok(parts) => (parts, false),
+                    // cached as well: every later use fails at once
+                    Err(_) if budget.exceeded => (vec![], true),
+                    Err(e) => return Err(e),
+                };
+                let triangles = parts.iter().map(Part::triangle_count).sum();
+                let m = Arc::new(MappedRep { parts, triangles, over_budget, warnings: w, shared: OnceLock::new() });
                 self.map_cache.write().unwrap().insert(rep, m.clone());
                 m
             }
         };
-        warnings.extend(m.warnings.iter().cloned());
+        extend_warnings(warnings, &m.warnings);
         Ok(m)
     }
 
-    /// Tessellate one representation item into `out` (transformed by `tf`).
-    fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize) -> Result<()> {
+    /// Tessellate one representation item into `out` (transformed by `tf`),
+    /// taking its triangles from `budget`.
+    #[allow(clippy::too_many_arguments)]
+    fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
             bail!("mapped item nesting too deep");
         }
@@ -716,6 +818,11 @@ impl<'m> Kernel<'m> {
             let t = tf.mul(&target).mul(&origin);
             let rep = ma.r(1)?;
             let m = self.mapped_parts(rep, warnings, depth + 1)?;
+            if m.over_budget {
+                return Err(budget.exceed());
+            }
+            // checked before copying: nested maps would copy the limit again at every level
+            budget.take(m.triangles)?;
             // only a product's own items are shared: nested maps are part of their parent's mesh
             if depth == 0 && self.shared_reps.contains(&rep) && m.parts.len() <= SHARED_PARTS_MAX {
                 let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
@@ -736,6 +843,7 @@ impl<'m> Kernel<'m> {
         if m.is_empty() {
             return Ok(());
         }
+        budget.take(m.tri.len())?;
         m.transform(tf);
         out.push(Part { mesh: m, color, instance: None });
         Ok(())
@@ -745,18 +853,20 @@ impl<'m> Kernel<'m> {
     pub fn item_mesh(&self, id: u64) -> Result<Mesh> {
         let mut parts = vec![];
         let mut w = vec![];
-        self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0)?;
+        self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
         let mut m = Mesh::default();
         parts.iter().for_each(|p| m.append(&p.resolved()));
         Ok(m)
     }
 
     /// Body geometry of a product (or opening), merged, in object coordinates.
+    /// Fails when it has more than [`TRIANGLES_MAX`] triangles.
     fn body_parts(&self, a: &[Value], warnings: &mut Vec<String>) -> Result<Vec<Part>> {
         let Some(pds) = a.ro(6) else { return Ok(vec![]) };
         let mut parts = vec![];
+        let mut budget = Budget::new();
         for rep in self.select_reps(pds)? {
-            parts.extend(self.rep_parts(rep, warnings, 0)?);
+            parts.extend(self.rep_parts(rep, warnings, 0, &mut budget)?);
         }
         Ok(parts)
     }
