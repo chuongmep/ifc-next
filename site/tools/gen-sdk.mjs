@@ -446,17 +446,22 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
     needs: "Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)",
     binding: "bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>)",
     lead: "An idiomatic Go package: <code>(value, error)</code> returns, a <code>Next()/Decode()</code> iterator like <code>database/sql</code>, and <code>errors.As</code> for error codes.",
-    install: `<p>The package is not published yet. Use the folder with a ${c("replace")} directive:</p>
+    install: `<p>Each release tags the module (${c("bindings/go/vX.Y.Z")}), so you add it with:</p>
+${code("sh", `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z`)}
+<p>The module is not published yet: no release has been tagged. Until then, use the folder with a ${c("replace")}
+directive:</p>
 ${code("sh", `go mod edit -require=github.com/chuongmep/ifc-next/bindings/go@v0.0.0 \\
   -replace=github.com/chuongmep/ifc-next/bindings/go=../ifc-next/bindings/go`)}
-<p>The cgo header path points into this repository (${c("crates/ifcnext-ffi/include")}), so keep the repository layout.</p>`,
+<p>The module carries the C header (${c("ifcnext.h")}) but not the native library. Unzip
+${c("ifcnext-c-<version>-<platform>.zip")} from the release (folder ${c("lib/")}), or build it with
+${c("cargo build --release -p ifcnext-ffi")}, then build with ${c('CGO_LDFLAGS="-L<lib dir>" go build')}.</p>`,
     load: LINKED(` Tell the Go linker where the library is with ${c("CGO_LDFLAGS")}.`),
     run: shell(
       `$env:CGO_ENABLED = "1"
-$env:CGO_LDFLAGS = "-LC:\\ifc-next\\target\\release -lifcnext"
+$env:CGO_LDFLAGS = "-LC:\\ifc-next\\target\\release"
 $env:PATH = "C:\\ifc-next\\target\\release;$env:PATH"
 cd bindings\\go; go run ./example C:\\models\\model.ifc`,
-      `export CGO_LDFLAGS="-L$PWD/target/release -lifcnext"
+      `export CGO_LDFLAGS="-L$PWD/target/release"
 export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
 cd bindings/go && go run ./example ./model.ifc`),
     api: [

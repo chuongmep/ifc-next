@@ -57,6 +57,9 @@ into <code>model.part1.glb</code>, <code>model.part2.glb</code>, and so on, each
 <code>-v</code>), and the rest of the model is written. With <code>-f json</code>, the summary is a JSON object on stdout
 with <code>products</code>, <code>triangles</code>, <code>failed</code>, <code>warnings</code>, <code>errors</code>,
 <code>files</code> and <code>seconds</code>.</p>
+<p>Shared boolean operands, curves and profiles are built once per representation item, however often they are used. A
+product is limited to about 16.8 million triangles, and one representation item to about 4.2 million curve and profile
+points (see <a href="large-models.html#limits">limits</a>), so a small file cannot make a conversion run out of memory.</p>
 
 <h2>Geometry coverage</h2>
 <div class="table-wrap"><table>

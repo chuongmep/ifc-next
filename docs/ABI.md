@@ -41,8 +41,12 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Response: UTF-8 JSON; bulk data (vertices, indices, GLB, Arrow) goes in the
   binary buffer, described by the JSON (`{"bin": {"layout": ..., "offsets": ...}}`).
 - Errors: status `-1` and `{"error":{"code":"...","message":"..."}}`. Codes:
-  `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`, `panic` (`-2`).
+  `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`,
+  `too_large` (a model over `max_bytes`), `panic` (`-2`).
 - Panics never cross the boundary.
+- Streams: a stream that fails part-way ends with an error record (`ifcnext_next` returns
+  `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
+  (`1`) always means the result is complete.
 - Threads: read operations on one handle may run concurrently; one stream per thread.
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations,
   so bindings and agents can feature-detect.
@@ -52,8 +56,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Object | Operation | Kind | Notes |
 |---|---|---|---|
 | — | `version` | call | ABI version, crate version, operation lists |
-| model | `open` | new | `{"path"}`; a gzip file (`.ifc.gz`) is unpacked into memory |
-| model | `open.stream` | new | `{"size"?,"name"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
+| model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
+| model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
 | model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
@@ -67,6 +71,11 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
+`max_bytes` (`open`, `open.stream`): the largest model to accept, in bytes. For gzip it counts
+the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
+bytes are in; for a plain file it is the file size. A larger model fails with `too_large`.
+Absent, `null` or `0`: no limit. Use it for models from untrusted sources.
+
 ### Opening from bytes
 
 A model can be read from memory or from any stream (object storage, HTTP, a pipe)
@@ -78,8 +87,10 @@ that takes the file's bytes in order:
 | `append` | call | the next piece of the file, as binary input | `{"bytes": n}`: bytes received so far (as sent) |
 | `finish` | call | | the model's description (`{"kind":"model","path","schema","entities"}`); the object is now a model |
 
-- `size`: bytes expected (e.g. `Content-Length`), so memory is reserved once.
+- `size`: bytes expected (e.g. `Content-Length`), so memory is reserved once. A size that
+  cannot be reserved is not an error: the bytes are then kept as they arrive.
   `name`: what the description shows as `path` (default `<stream>`).
+- `max_bytes`: as for `open`; once the model passes it, `append` (or `finish`) fails with `too_large`.
 - Gzip data (first bytes `1f 8b`) is unpacked as it arrives, on a thread of its
   own: `append` returns at once, so reading the next piece overlaps unpacking.
   A damaged gzip stream fails an `append` or `finish` with `ifc`.

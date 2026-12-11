@@ -69,6 +69,9 @@ supported.
 | T-junctions after booleans | Repaired, so results are watertight |
 | Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
 | Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |
+| Shared boolean operands, nested curves and profiles | Built once per representation item |
+| Nested mapped items / composite curves that multiply output | At most 2^24 triangles per product, mapped representation and solid (over it: the product fails, later uses of that mapped representation fail at once); at most 2^22 curve/profile points per representation item (over it: the item is dropped with a warning) |
+| Thousands of repeated warnings | At most 1000 per product, plus one line saying the rest were dropped |
 
 ## Performance
 

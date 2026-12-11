@@ -19,6 +19,12 @@ argument parser, so it is always in sync with the binary.
 | Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
 | Any source | `FILE` may be `-` (standard input), a gzip file (`.ifc.gz`), or a location: `https://...`, `s3://bucket/key`, `az://account/container/blob` (credentials from `AWS_*` / `AZURE_STORAGE_*` variables, see `ifcnext --help`), for every reading command; these are read into memory |
 
+S3 and Azure requests follow no redirect, so their signature headers never go to another
+host: a redirect is an error (HTTP 3xx). For S3, set `AWS_REGION` to the bucket's region
+(ifcnext also follows the region S3 names itself). `https://` locations do follow redirects.
+Error messages and logs show URLs without their query string, and never include SAS tokens,
+session tokens or presigned signatures.
+
 ## Commands
 
 | Command | What it does |
@@ -115,13 +121,23 @@ has is refused (`duplicate GlobalId`).
 `/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
 `POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `az://account/container/prefix`
 or `https://host/folder`, served read-only: models are read into memory and checked
-for a new version at most every 30 s. Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
+for a new version at most every 30 s; paths under a remote root cannot reach other paths on
+the host, other buckets or other containers (see below). Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
 sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
-`IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODELS`
-and `IFCNEXT_CORS`. `create` answers 201.
+`IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
+`IFCNEXT_MAX_MODELS` and `IFCNEXT_CORS`. `create` answers 201.
+
+| Limit | Default | |
+|---|---|---|
+| `--max-upload-mb N` (`serve`) | 1024 | Largest upload in MB; `0` = no limit |
+| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model held in memory in MB: a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`, `https://`; `0` = no limit. Plain local files are memory-mapped and not limited. Over it: `too_large` |
+| `--max-models N` (`serve`, `mcp`) | 16 | Models kept open; the least recently used closes first |
+
+Model paths are relative to `--root` and `/`-separated (`\` is accepted and read as `/`).
+Empty, `.` and `..` parts are refused with `forbidden`, so `./x.ifc` is refused: write `x.ifc`.
 
 Each request runs on its own thread; `-j N` limits how many work on models at
 once, so a client that stalls while sending a body or reading a reply never
@@ -129,8 +145,11 @@ blocks `/health` or other requests (over 512 requests in progress get
 `503 busy`).
 
 To expose the server beyond localhost, put it behind a reverse proxy (nginx,
-Caddy) that terminates TLS and limits header size, body size and timeouts, and
-always set a token. See `site/docs/self-hosting.html`.
+Caddy) that terminates TLS and limits header size, body size and timeouts,
+let only the proxy reach ifcnext's port, and always set a token. `serve` prints
+a warning when `--bind` is not a loopback address: the built-in server limits
+neither the size of request headers nor the time a client takes to send them.
+See `site/docs/self-hosting.html`.
 
 Uploads are atomic: the file is replaced only by a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length

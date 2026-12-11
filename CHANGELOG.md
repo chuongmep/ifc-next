@@ -41,7 +41,45 @@ The first public release. Nothing has been published to the package registries y
 - The CLI and `ifcnext serve` read models from `https://`, `s3://` and `az://` locations.
 - Project files: `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, this changelog, issue and
   pull request templates, and the license texts `COPYING` and `COPYING.LESSER`.
+- `max_bytes` on the `open` and `open.stream` operations, and `maxBytes` on `open`, `openBlob`
+  and `openStream` in the browser: the largest model to accept (for gzip, once unpacked); over it,
+  `too_large`.
+- `ifcnext serve` and `ifcnext mcp`: `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`, default 4096), the
+  largest model held in memory (a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`,
+  `https://`).
+- Every package ships `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` (the licenses
+  of the Rust crates in the binaries, made by `packaging/third_party.py` and checked by CI); the
+  Docker image has them in `/usr/share/licenses/ifcnext/`.
+- The Go module carries its C header and the license texts, and each release tags it as
+  `bindings/go/vX.Y.Z`, so `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` works.
 
 ### Security
 
-<!-- Filled in by the security fixes of this release. -->
+- Geometry: shared boolean operands, curves and profiles are built once, and expansion is capped:
+  at most 2^24 triangles per product, mapped representation and solid (over it the product
+  fails), at most 2^22 curve and profile points per representation item (over it the item is
+  dropped with a warning), at most 1000 warnings per product. A small file could make a conversion
+  run for minutes or out of memory.
+- `ifcnext serve`: uploads are limited to 1024 MB by default (`--max-upload-mb`, `0` = no limit);
+  before, there was no limit.
+- `ifcnext serve` / `mcp`: a `.ifc.gz` of a few MB could unpack to many GB in memory; models held
+  in memory are now capped by `--max-model-mb`.
+- `ifcnext serve` / `mcp`: model paths with an empty, `.` or `..` part are refused with
+  `forbidden`, and `\` is read as `/` on every platform, so `..\..\x.ifc` can no longer leave a
+  remote root. `./x.ifc`, accepted before, is now refused.
+- S3 and Azure requests follow no redirect, so signature headers never reach another host; a
+  redirect is an error. Error messages and logs no longer contain URL queries, SAS tokens,
+  session tokens or presigned signatures.
+- `ifcnext serve` prints a warning when `--bind` is not a loopback address: the built-in server
+  limits neither header size nor request time, so put a reverse proxy in front of it.
+- WebAssembly: after a trap the instance refuses every later call (`IfcError` `panic`) instead of
+  running on half-changed state; an allocation that cannot be satisfied throws `too_large`.
+
+### Fixed
+
+- A stream (`elements`) that fails part-way, including by a panic in its worker, ends with an
+  error record, never with a plain end, so a plain end always means a complete result.
+- `open.stream`: a `size` that cannot be reserved is no longer fatal; the bytes are kept as they
+  arrive.
+- Go test: `open.stream` is checked in the `version` reply's operation list.
+- `compose.yaml` and `.env.example`: the upload limit defaults to 1024 MB, like the CLI.

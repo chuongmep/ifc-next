@@ -7,7 +7,7 @@ WebGL typed arrays it can draw directly.
 
 | File | What it is |
 |---|---|
-| `ifcnext.js` | Loader and API: `load()`, `open(bytes)`, `openBlob(file)`, `openStream(stream, size)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
+| `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `info()`, `count()`, `group()`, `get()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
 | `ifcnext.wasm` | The engine, one thread (about 1 MB, no imports). Built by `build.ps1` / `build.sh`, not committed |
@@ -69,8 +69,25 @@ says where its geometry lies in those arrays.
 | `exclude` | `["IfcOpeningElement", "IfcSpace"]` | Types to leave out; replaces the default list |
 | `center` | `true` | Move the model's centre to the origin. Georeferenced models lose precision in float32 far from it; `offset` says what was subtracted |
 
-Failures are thrown as `IfcError` with a `code` (`ifc`, `bad_request`, `bad_handle`),
-the same codes as the C ABI and the HTTP API.
+Failures are thrown as `IfcError` with a `code` (`ifc`, `bad_request`, `bad_handle`,
+`too_large`, `panic`), the same codes as the C ABI and the HTTP API.
+
+### Untrusted files: `maxBytes`
+
+```js
+const model = await ifc.openBlob(file, { maxBytes: 512 * 2 ** 20 }); // also open(bytes, opts), openStream(stream, size, onChunk, opts)
+```
+
+`maxBytes` is the largest model to accept, in bytes; for gzip it counts the
+unpacked data. A larger model fails with `IfcError` `too_large` as soon as that
+many bytes are in, so a small `.ifc.gz` that unpacks to gigabytes, or a stream
+that never ends, costs no more memory than that. `0` (the default): no limit.
+Set it for files users drop and URLs you do not control.
+
+An allocation the module cannot satisfy (WebAssembly memory is full) also throws
+`too_large`. A WebAssembly trap (a panic, a stack overflow) leaves the module half
+changed, so the instance is then broken: that call and every later one throw
+`IfcError` `panic` ("load it again"). Call `load()` for a new instance.
 
 ## Large models: tiles, budgets, cache
 
@@ -200,7 +217,7 @@ about 20 ms to open and 350 ms for geometry, on one thread.
 
 - The model's bytes live in WebAssembly memory, which is limited to 4 GB: about
   1.5 GB of IFC with geometry.
-- A panic inside the engine (a bug) aborts the module. Load a new one with
-  `load()` and report the file.
+- A panic inside the engine (a bug) breaks the instance: every later call
+  throws `IfcError` `panic`. Load a new one with `load()` and report the file.
 - `elements` and `entities` (the streaming operations) are not available here.
   Use `count`, `group` and `get`, or the HTTP API.

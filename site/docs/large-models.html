@@ -74,6 +74,9 @@ the same size and modification time.</p>
 <tr><td>File size</td><td>1 TiB</td><td>Offsets are stored in 40 bits</td></tr>
 <tr><td>Distinct entity type names</td><td>16 million</td><td>Type ids are stored in 24 bits</td></tr>
 <tr><td>Entities</td><td>No practical limit</td><td>Per-type positions switch to 64-bit beyond 4 billion</td></tr>
+<tr><td>Triangles per product</td><td>2<sup>24</sup> (about 16.8 million)</td><td>Also per mapped representation and per solid. Stops nested mapped items from multiplying a mesh without bound. Over it the product fails with an error, and later uses of the same mapped representation fail at once</td></tr>
+<tr><td>Curve and profile points per representation item</td><td>2<sup>22</sup> (about 4.2 million)</td><td>Stops nested composite curves and profiles from growing without bound. Over it the item is dropped with a warning; the rest of the product is kept</td></tr>
+<tr><td>Warnings per product</td><td>1,000</td><td>Plus one line saying the rest were dropped</td></tr>
 <tr><td>Largest file measured</td><td>35.8 GB</td><td>Disk space on the test machine. Larger sizes are projected from the linear scaling above.</td></tr>
 </table></div>
 <div class="callout warn">
@@ -103,7 +106,9 @@ that is stopped after 10 minutes unused, which gives its memory (about the size 
 first open would be about a third of this. The main thread was never blocked for more than 48 ms.</p>
 <p>Picking an element takes 12-32 ms. Models over about 1.5 GB of IFC need their tiles made ahead of time, outside the
 browser; there are no simplified levels of detail yet.</p>
-<p>Setup and API: <code>bindings/web/README.md</code>.</p>
+<p>To bound the memory a dropped file or a URL can take, open it with <code>maxBytes</code> (for gzip, the unpacked
+size); a larger model fails with <code>too_large</code> (see <a href="cloud-storage.html#in-the-browser">In the browser</a>).
+Setup and API: <code>bindings/web/README.md</code>.</p>
 
 <h2>Best practices</h2>
 <ul>

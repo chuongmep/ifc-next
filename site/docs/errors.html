@@ -61,6 +61,7 @@ text, with usage help, and exit with code 2, even with <code>-f json</code>. Age
 <tr><td><code>not_implemented</code></td><td>The operation is planned but not available in this build</td></tr>
 <tr><td><code>ifc</code></td><td>Problem in the IFC data</td></tr>
 <tr><td><code>io</code></td><td>File system problem</td></tr>
+<tr><td><code>too_large</code></td><td>The model is larger than the <code>max_bytes</code> the request gave (for gzip, once unpacked)</td></tr>
 <tr><td><code>panic</code></td><td>Internal error, with status <code>-2</code></td></tr>
 </table></div>
 
@@ -71,6 +72,7 @@ text, with usage help, and exit with code 2, even with <code>-f json</code>. Age
 <tr><td>Output is empty and the exit code is 1</td><td>Nothing matched. Check type names with <code>ifcnext info FILE --top 0</code> and property names with one full record (<code>-l 1</code>).</td></tr>
 <tr><td>A <code>.ifcx</code> index is not used</td><td>The IFC file changed after indexing (size or time), or <code>--no-index</code> was given. Run <code>ifcnext index</code> again.</td></tr>
 <tr><td><code>convert</code> reports <code>failed</code> &gt; 0</td><td>Some products had unusable geometry. Run with <code>-v</code> to see which ones and why. The rest of the model is still written.</td></tr>
+<tr><td><code>geometry exceeds the limit of 16777216 triangles</code></td><td>The product (or a mapped representation it uses) would make more than 2<sup>24</sup> triangles, usually because nested mapped items multiply it. The product is skipped; see <a href="large-models.html#limits">limits</a>.</td></tr>
 </table></div>
 </main>
 <script src="../assets/search-index.js"></script>

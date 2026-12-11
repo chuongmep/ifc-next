@@ -182,7 +182,13 @@ download took 5 to 6 s.</p>
 <pre data-lang="js"><code>import { load } from "./ifcnext.js";
 const ifc = await load();
 const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
-const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0);</code></pre>
+const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0, null,
+                                   { maxBytes: 1024 * 2 ** 20 });   // optional: refuse models over 1 GB</code></pre>
+<p><code>maxBytes</code> (also on <code>open</code> and <code>openBlob</code>) counts the unpacked bytes of a gzip
+file: a larger model fails with <code>IfcError</code> <code>too_large</code> as soon as that many bytes are in, so a
+small file that unpacks to gigabytes costs no more memory than that. An allocation WebAssembly memory cannot satisfy
+throws <code>too_large</code> too. After a WebAssembly trap the instance is broken: every later call throws
+<code>IfcError</code> <code>panic</code>, and <code>load()</code> gives a new one.</p>
 <p>For a URL on another origin the bucket needs a CORS rule that allows <code>GET</code> and <code>HEAD</code>
 from the page's origin, best with <code>ETag</code> exposed: the viewer sends one <code>HEAD</code> request (does
 its cache already hold this version?) and, for gzip, one small <code>Range</code> request for the unpacked size.</p>
@@ -203,7 +209,7 @@ environment variables; without any, the requests are anonymous (public buckets a
 <div class="table-wrap"><table>
 <tr><th>Store</th><th>Location</th><th>Environment</th></tr>
 <tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
-  <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code> (a bucket in another region is found by itself)</td></tr>
+  <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code> (set it to the bucket's region; ifcnext also follows the region S3 names itself)</td></tr>
 <tr><td>Cloudflare R2, MinIO, other S3-compatible</td><td><code>s3://bucket/key</code></td><td>as S3, plus
   <code>AWS_ENDPOINT_URL</code> (R2: <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>, region
   <code>auto</code>)</td></tr>
@@ -212,6 +218,13 @@ environment variables; without any, the requests are anonymous (public buckets a
 <tr><td>Any web server</td><td><code>https://…</code>, <code>http://…</code></td><td>none: put a presigned or SAS
   query in the URL; <code>HTTPS_PROXY</code> is followed</td></tr>
 </table></div>
+<ul>
+  <li><b>No redirects to S3 and Azure.</b> Their requests follow no redirect, so the signature headers never go to
+    another host; a redirect is an error (HTTP 3xx). <code>https://</code> locations do follow redirects (they send no
+    secret header).</li>
+  <li><b>No secrets in messages.</b> Error messages and logs show URLs without their query string, and never include
+    SAS tokens, session tokens or presigned signatures.</li>
+</ul>
 
 <h2 id="serve">A server next to the bucket</h2>
 <p><code>ifcnext serve</code> and <code>ifcnext mcp</code> take the same locations as <code>--root</code>. Run the server
@@ -221,6 +234,10 @@ for a new version (one <code>HEAD</code> request, its ETag) at most every 30 sec
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
 curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
 curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+<p>Model paths under a remote root cannot contain <code>..</code>, <code>.</code> or empty parts (<code>403
+forbidden</code>), so clients cannot reach other paths on the host, other buckets or other containers. A model is held
+in memory up to <code>--max-model-mb</code> (default 4096 MB, <code>0</code>: no limit); a larger one fails with
+<code>too_large</code>.</p>
 <p>A remote root is served read-only: <code>--allow-upload</code> and <code>--allow-write</code> are refused. A web
 folder (<code>https://</code>) cannot be listed, so <code>/v1/models</code> is empty there; models are still opened by
 their path.</p>
@@ -234,7 +251,9 @@ while ((n = read_some(piece, sizeof piece)) &gt; 0)
     ifcnext_call(m, "{\"op\":\"append\"}", piece, n, &amp;json, &amp;bin);   /* each piece in order */
 ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &amp;json, &amp;bin);      /* index it: m is now a model */
 ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json, &amp;bin);</code></pre>
-<p>Model operations before <code>finish</code>, and <code>append</code> after it, fail with code
+<p>Add <code>"max_bytes":N</code> to the <code>open.stream</code> request to refuse a model larger than N bytes
+(unpacked) with code <code>too_large</code>. A <code>size</code> that cannot be reserved is not an error: the bytes are
+then kept as they arrive. Model operations before <code>finish</code>, and <code>append</code> after it, fail with code
 <code>bad_request</code>. Bytes that are not IFC, or gzip data cut short, fail <code>finish</code> with code
 <code>ifc</code>. See <a href="c-abi.html">C ABI &amp; operations</a>.</p>
 
@@ -260,6 +279,10 @@ gzip members (<code>cat a.gz b.gz</code>, <code>bgzip</code>) are read too.</p>
   <li>A model read from a stream is held in memory once, at its unpacked size. It is not memory-mapped the way a
     local file is, so a file far larger than RAM is better copied to a local disk (or a mounted volume) and opened by
     path.</li>
+  <li>To bound that memory for data you do not control, pass <code>max_bytes</code> to <code>open.stream</code> (in
+    the browser, <code>maxBytes</code>); <code>ifcnext serve</code> and <code>ifcnext mcp</code> use
+    <code>--max-model-mb</code>. For gzip the unpacked bytes count, so a small file that unpacks to gigabytes fails with
+    <code>too_large</code> as soon as the limit is reached.</li>
   <li>A saved index (<code>.ifcx</code>, see <a href="large-models.html">Large models</a>) is only used for files
     opened by path. A model from a stream is indexed as its bytes arrive, in parallel on every core, and
     <code>finish</code> only indexes the last few megabytes.</li>
