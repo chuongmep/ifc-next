@@ -15,3 +15,6 @@ __pycache__/
 # built by bindings/web/build.ps1 / build.sh
 bindings/web/ifcnext.wasm
 bindings/web/ifcnext-mt.wasm
+
+# local Claude Code settings
+.claude/
