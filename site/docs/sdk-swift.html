@@ -32,10 +32,10 @@ PASS only if the output matches the expected output below exactly.
 
 <h2>1. Install</h2>
 <p>Swift has no package yet: use the binding from the repository and the native library from the
-C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
+C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
 <a href="#from-source">build it</a>.</p>
 <p>Add the package as a local dependency in <code>Package.swift</code>:</p>
-<pre data-lang="swift"><code>.package(path: "../ifc-open-next/bindings/swift"),
+<pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>
 <h3>Load the library</h3>
@@ -84,7 +84,7 @@ do {
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
 <pre data-lang="ps1"><code>cd bindings\swift
-swift run -Xlinker -LC:\ifc-open-next\target\release Example C:\models\model.ifc</code></pre>
+swift run -Xlinker -LC:\ifc-next\target\release Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
 <pre data-lang="sh"><code>cd bindings/swift
@@ -152,7 +152,7 @@ door and a window plus a slab and reads it back. The Swift code and the operatio
 itself. The packages above already contain everything.</p>
 <h3>Build the native library</h3>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>

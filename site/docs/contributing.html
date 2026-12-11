@@ -34,7 +34,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   <li><b>New CLI options</b> show up automatically in <code>ifcnext describe</code>. Add a CLI test in
   <code>crates/ifcnext-cli/tests/cli.rs</code> and document the option on this site.</li>
   <li><b>New ABI operations</b> are added in <code>crates/ifcnext-ffi/src/ops/</code>, listed in <code>docs/ABI.md</code>, and
-  covered by the ABI round-trip test. The 8 C functions never change.</li>
+  covered by the ABI round-trip test. The 8 C functions stay stable (see <a href="c-abi.html#compatibility">compatibility</a>).</li>
   <li><b>Bindings</b> report PASS from <code>bindings/test_all.ps1</code> on a real toolchain before they are called "tested".</li>
   <li>Clippy is clean with <code>-D warnings</code>.</li>
 </ul>
@@ -84,6 +84,13 @@ IFCPROJECT #1 "Demo École"
 $ node site/tools/check.mjs
 # 22 pages, 21 in sidebar, … search entries, … examples run
 # OK</code></pre>
+
+<h2>Licensing of contributions</h2>
+<p>ifcnext is licensed under LGPL-3.0-or-later, and contributions are accepted under the same licence (inbound = outbound).
+Every commit must be signed off (<code>git commit -s</code> adds <code>Signed-off-by: Your Name &lt;you@example.com&gt;</code>) to
+certify the <a href="https://developercertificate.org/">Developer Certificate of Origin</a>: you wrote the change or
+otherwise have the right to submit it under this licence. Security problems are reported privately, not in issues: see
+<code>SECURITY.md</code> at the root of the repository.</p>
 </main>
 <script src="../assets/search-index.js"></script>
 <script src="../assets/app.js"></script>

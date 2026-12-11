@@ -31,7 +31,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 </table></div>
 
 <h2>1. Install</h2>
-<p>Use the same archive as C: <code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> contains
+<p>Use the same archive as C: <code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> contains
 <code>include/ifcnext.hpp</code>, a header-only C++17 wrapper.</p>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
@@ -153,7 +153,7 @@ door and a window plus a slab and reads it back. The C++ code and the operation 
 itself. The packages above already contain everything.</p>
 <h3>Build the native library</h3>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
@@ -172,14 +172,14 @@ folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <
 <h3>Run the example from the repository</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>cl /EHsc /std:c++17 /W4 /I ifc-open-next\crates\ifcnext-ffi\include /I ifc-open-next\bindings\cpp example.cpp ifc-open-next\target\release\ifcnext.dll.lib
-copy ifc-open-next\target\release\ifcnext.dll .
+<pre data-lang="ps1"><code>cl /EHsc /std:c++17 /W4 /I ifc-next\crates\ifcnext-ffi\include /I ifc-next\bindings\cpp example.cpp ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
 .\example.exe C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>c++ -std=c++17 -Wall -I ifc-open-next/crates/ifcnext-ffi/include -I ifc-open-next/bindings/cpp \
-    example.cpp -L ifc-open-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc</code></pre>
 </div>
 </div>
 

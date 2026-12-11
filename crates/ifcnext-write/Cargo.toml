@@ -4,6 +4,12 @@ description = "Streaming IFC4 / IFC2X3 STEP writer fed by host geometry (meshes,
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["ifc", "bim", "step", "writer", "openbim"]
+categories = ["encoding", "science::geo"]
 
 [dependencies]
 serde_json = { version = "1", optional = true }

@@ -23,7 +23,7 @@ You do not need to build anything: install the package for your language (<code>
 <h2>Requirements</h2>
 <div class="table-wrap"><table>
 <tr><th>Component</th><th>Version</th><th>Notes</th></tr>
-<tr><td>Rust toolchain</td><td>1.75 or newer</td><td>Install with <a href="https://rustup.rs">rustup</a>. Stable channel.</td></tr>
+<tr><td>Rust toolchain</td><td>1.87 or newer</td><td>Install with <a href="https://rustup.rs">rustup</a>. Stable channel.</td></tr>
 <tr><td>C compiler / linker</td><td>Platform default</td><td>MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway.</td></tr>
 <tr><td>Disk</td><td>~1.5 GB</td><td>For the <code>target/</code> build directory</td></tr>
 <tr><td>Everything else</td><td>—</td><td>No OpenCASCADE, CGAL, Boost or Python. No code generation step.</td></tr>
@@ -32,22 +32,22 @@ You do not need to build anything: install the package for your language (<code>
 <h2>Build</h2>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps"><code>$ git clone &lt;repository url&gt; ifc-open-next
-$ cd ifc-open-next
+<pre data-lang="ps"><code>$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
 $ cargo build --release
 # CLI:     target\release\ifcnext.exe
 # library: target\release\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)</code></pre>
 </div>
 <div class="panel" data-tab="Linux">
-<pre data-lang="sh"><code>$ git clone &lt;repository url&gt; ifc-open-next
-$ cd ifc-open-next
+<pre data-lang="sh"><code>$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
 $ cargo build --release
 # CLI:     target/release/ifcnext
 # library: target/release/libifcnext.so (+ libifcnext.a static)</code></pre>
 </div>
 <div class="panel" data-tab="macOS">
-<pre data-lang="sh"><code>$ git clone &lt;repository url&gt; ifc-open-next
-$ cd ifc-open-next
+<pre data-lang="sh"><code>$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
 $ cargo build --release
 # CLI:     target/release/ifcnext
 # library: target/release/libifcnext.dylib (+ libifcnext.a static)</code></pre>

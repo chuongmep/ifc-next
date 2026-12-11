@@ -726,7 +726,7 @@ fn expected(kind: Kind) -> &'static str {
     }
 }
 
-/// JSON â†’ STEP parameter text for an attribute.
+/// JSON → STEP parameter text for an attribute.
 fn step_value(v: &Json, kind: Kind) -> Result<String> {
     Ok(match v {
         Json::Null => "$".into(),

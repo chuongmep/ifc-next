@@ -128,6 +128,10 @@ once, so a client that stalls while sending a body or reading a reply never
 blocks `/health` or other requests (over 512 requests in progress get
 `503 busy`).
 
+To expose the server beyond localhost, put it behind a reverse proxy (nginx,
+Caddy) that terminates TLS and limits header size, body size and timeouts, and
+always set a token. See `site/docs/self-hosting.html`.
+
 Uploads are atomic: the file is replaced only by a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length
 the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and the old

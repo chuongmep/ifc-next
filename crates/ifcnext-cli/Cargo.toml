@@ -4,6 +4,9 @@ description = "Native command line for ifcnext (info, validate, query, tree, pro
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
 
 [[bin]]
 name = "ifcnext"

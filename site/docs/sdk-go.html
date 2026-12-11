@@ -23,7 +23,7 @@ PASS only if the output matches the expected output below exactly.
 <div class="table-wrap"><table>
 
 <tr><td>Package</td><td>none yet: from source</td></tr>
-<tr><td>Binding source</td><td>bindings/go (module <code>github.com/ifc-open-next/ifcnext-go</code>)</td></tr>
+<tr><td>Binding source</td><td>bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>)</td></tr>
 <tr><td>Mechanism</td><td>cgo</td></tr>
 <tr><td>Requirements</td><td>Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)</td></tr>
 <tr><td>Complete example</td><td><code>bindings/go/example/main.go</code></td></tr>
@@ -32,11 +32,11 @@ PASS only if the output matches the expected output below exactly.
 
 <h2>1. Install</h2>
 <p>Go has no package yet: use the binding from the repository and the native library from the
-C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
+C archive (<code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
 <a href="#from-source">build it</a>.</p>
 <p>The package is not published yet. Use the folder with a <code>replace</code> directive:</p>
-<pre data-lang="sh"><code>go mod edit -require=github.com/ifc-open-next/ifcnext-go@v0.0.0 \
-  -replace=github.com/ifc-open-next/ifcnext-go=../ifc-open-next/bindings/go</code></pre>
+<pre data-lang="sh"><code>go mod edit -require=github.com/chuongmep/ifc-next/bindings/go@v0.0.0 \
+  -replace=github.com/chuongmep/ifc-next/bindings/go=../ifc-next/bindings/go</code></pre>
 <p>The cgo header path points into this repository (<code>crates/ifcnext-ffi/include</code>), so keep the repository layout.</p>
 <h3>Load the library</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
@@ -125,8 +125,8 @@ func main() {
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
 <pre data-lang="ps1"><code>$env:CGO_ENABLED = "1"
-$env:CGO_LDFLAGS = "-LC:\ifc-open-next\target\release -lifcnext"
-$env:PATH = "C:\ifc-open-next\target\release;$env:PATH"
+$env:CGO_LDFLAGS = "-LC:\ifc-next\target\release -lifcnext"
+$env:PATH = "C:\ifc-next\target\release;$env:PATH"
 cd bindings\go; go run ./example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
@@ -195,7 +195,7 @@ door and a window plus a slab and reads it back. The Go code and the operation l
 itself. The packages above already contain everything.</p>
 <h3>Build the native library</h3>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>

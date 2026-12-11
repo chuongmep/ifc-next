@@ -17,7 +17,7 @@ feature automatically.</p>
 <pre><code> your code (Python, C#, Java, Go, JS, …)
         │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
         ▼
- ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, never change
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
         │
         ▼
  operation registry (Rust)  →  model · query · geometry · writer
@@ -191,14 +191,20 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 1 match
 {"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
 <pre data-title="Cargo.toml"><code>[dependencies]
-ifcnext = { path = "path/to/ifc-open-next/crates/ifcnext" }</code></pre>
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }</code></pre>
 
-<h2>Versioning policy</h2>
+<h2 id="compatibility">Compatibility</h2>
 <ul>
-  <li>The 8 functions and their signatures are frozen for ABI version 1. A breaking change would ship as version 2,
-  side by side, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they do not understand.</li>
-  <li>New features are new operations or new optional fields. Old bindings keep working and can discover new operations through <code>version</code>.</li>
-  <li>Removing or renaming an operation or a result field counts as a breaking change.</li>
+  <li><b>0.x releases.</b> Breaking changes happen only when the minor version goes up (0.1 to 0.2), and each one is
+  listed in the <a href="https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md">changelog</a>. Patch releases never break anything.</li>
+  <li><b>The C functions are stable.</b> The 8 functions, their signatures and ABI version 1 do not change. A breaking
+  change to them would ship as ABI version 2, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they
+  do not understand.</li>
+  <li><b>JSON operations only grow within a minor version.</b> New features are new operations, new optional request
+  fields or new result fields. Old bindings keep working and can discover new operations through <code>version</code>.
+  Removing or renaming an operation or a field counts as a breaking change.</li>
+  <li><b>Ignore what you do not know.</b> Clients must ignore result fields they do not recognise, and the library
+  ignores unknown request fields.</li>
 </ul>
 </main>
 <script src="../assets/search-index.js"></script>

@@ -23,8 +23,10 @@ entities also open. <code>.ifczip</code> and <code>.ifcxml</code> are not read d
 <p>No. ifcnext opens IFC files read-only. The only file it writes on its own is the <code>.ifcx</code> index, and only when
 you run <code>ifcnext index</code>.</p>
 <h3>Can I use it in a commercial, closed-source product?</h3>
-<p>Yes. It is licensed under LGPL-3.0-or-later. You may link it into closed-source software. If you modify ifcnext itself,
-you must publish those modifications under the same licence.</p>
+<p>Yes, with the usual LGPL-3.0-or-later conditions. Using the SDK packages, which load ifcnext as a shared library, is
+fine. Changes you make to ifcnext itself and distribute must be shared under the LGPL. If you link it statically (the
+Rust crates, WebAssembly, the static C library), users must be able to relink your program with a modified ifcnext. Ship
+the license notices either way. See <a href="introduction.html#licence">Licence</a> for details (not legal advice).</p>
 
 <h2>Querying</h2>
 <h3>My query returns nothing, but I know the elements exist.</h3>

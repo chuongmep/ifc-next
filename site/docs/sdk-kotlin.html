@@ -37,7 +37,7 @@ PASS only if the output matches the expected output below exactly.
 <div class="callout warn">
 <strong>Before the first release</strong>
 The package is built and tested on every commit, but it is not on Maven Central yet: CI publishes it when version
-<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
+<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
 install it the same way:
 <pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.1.0.jar", "libs/ifcnext-kotlin-0.1.0.jar"))</code></pre>
 </div>
@@ -74,7 +74,7 @@ fun main(args: Array&lt;String&gt;) {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-open-next\target\release\ifcnext.dll"
+<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
 javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
 kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
 java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc</code></pre>
@@ -145,7 +145,7 @@ door and a window plus a slab and reads it back. The Kotlin code and the operati
 itself. The packages above already contain everything.</p>
 <h3>Build the native library</h3>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
@@ -165,16 +165,16 @@ system loader path (<code>PATH</code> on Windows,
 <code>LD_LIBRARY_PATH</code> on Linux, <code>DYLD_LIBRARY_PATH</code> on macOS).</p>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-open-next\target\release\ifcnext.dll"</code></pre>
+<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-open-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
+<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
 </div>
 </div>
 <h3>Run the example from the repository</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-open-next\target\release\ifcnext.dll"
+<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
 javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
 kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
 java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc</code></pre>

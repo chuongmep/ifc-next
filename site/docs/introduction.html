@@ -67,8 +67,9 @@ flipped extrusions, open shells, rings with the wrong orientation, and units in 
 
 <h2>How it relates to IfcOpenShell</h2>
 <p><a href="https://github.com/IfcOpenShell/IfcOpenShell">IfcOpenShell</a> is the reference open-source IFC toolkit,
-built in C++ on OpenCASCADE and CGAL, with a rich Python API. ifcnext reimplements its core reading, geometry and
-conversion functions (the parts behind <code>IfcConvert</code>) in pure Rust. Its main dependencies are
+built in C++ on OpenCASCADE and CGAL, with a rich Python API. ifcnext is an independent implementation, written from
+scratch in pure Rust, that covers similar ground for reading, geometry and conversion (what <code>IfcConvert</code> does).
+It shares no code with IfcOpenShell and is not affiliated with it. Its main dependencies are
 <code>memchr</code>, <code>rayon</code>, <code>memmap2</code>, <code>clap</code> and <code>serde_json</code>. ifcnext
 is not a drop-in replacement for the IfcOpenShell Python API. It is a fast engine for reading, querying, converting and
 exporting, designed for automation and for very large files.</p>
@@ -81,8 +82,16 @@ tool, the check fails.
 </div>
 
 <h2>Licence</h2>
-<p>ifcnext is licensed under <b>LGPL-3.0-or-later</b>, the same family of licence as IfcOpenShell. You can link it
-into closed-source applications. If you modify ifcnext itself, you must share those modifications.</p>
+<p>ifcnext is licensed under <b>LGPL-3.0-or-later</b>. In short, and not as legal advice:</p>
+<ul>
+<li><b>Closed-source apps may use it.</b> The SDK packages load ifcnext as a separate shared library (<code>.dll</code>,
+<code>.so</code>, <code>.dylib</code>), and that use is allowed in proprietary software.</li>
+<li><b>Changes to ifcnext itself</b> that you distribute must be made available under the LGPL.</li>
+<li><b>Static linking</b> (the Rust crates, the WebAssembly module, the static C library) is allowed too, but then you must
+let users relink your program with a modified ifcnext (LGPL-3.0 section 4d), for example by offering your object files.</li>
+<li><b>Ship the notices</b> with your program: <code>COPYING</code>, <code>COPYING.LESSER</code> and
+<code>THIRD-PARTY-LICENSES.txt</code>.</li>
+</ul>
 </main>
 <script src="../assets/search-index.js"></script>
 <script src="../assets/app.js"></script>

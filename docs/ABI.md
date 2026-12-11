@@ -10,6 +10,19 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
                                      ◀─JSON + binary──  (ops registry in Rust)
 ```
 
+## Compatibility
+
+- **0.x releases.** Breaking changes happen only when the minor version goes up (0.1 to 0.2),
+  and each one is listed in [CHANGELOG.md](../CHANGELOG.md). Patch releases never break anything.
+- **The C functions are stable.** The 8 functions, their signatures and ABI version 1 do not
+  change. A breaking change to them would ship as ABI version 2, and `ifcnext_abi_version()`
+  lets bindings refuse a library they do not understand.
+- **JSON operations only grow within a minor version.** New features are new operations, new
+  optional request fields or new result fields. Removing or renaming an operation or a field
+  counts as a breaking change.
+- **Ignore what you do not know.** Clients must ignore result fields they do not recognise;
+  the library ignores unknown request fields.
+
 ## Functions
 
 | Function | Purpose |

@@ -32,7 +32,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 
 <h2>1. Install</h2>
 <p>Download <code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
-<code>linux-x64</code>, <code>linux-arm64</code>, <code>osx-x64</code>, <code>osx-arm64</code>) from <a href="https://github.com/chuongmep/ifc-open-next/releases">GitHub Releases</a> and unzip it:</p>
+<code>linux-x64</code>, <code>linux-arm64</code>, <code>osx-x64</code>, <code>osx-arm64</code>) from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and unzip it:</p>
 <pre data-lang="text"><code>include/ifcnext.h      the C API
 include/ifcnext.hpp    the C++ wrapper (header-only)
 lib/                   shared library, import library (Windows) and static library</code></pre>
@@ -197,7 +197,7 @@ door and a window plus a slab and reads it back. The C code and the operation la
 itself. The packages above already contain everything.</p>
 <h3>Build the native library</h3>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
@@ -217,14 +217,14 @@ folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
 <pre data-lang="ps1"><code># from a "x64 Native Tools" prompt (MSVC)
-cl /W4 /I ifc-open-next\crates\ifcnext-ffi\include example.c ifc-open-next\target\release\ifcnext.dll.lib
-copy ifc-open-next\target\release\ifcnext.dll .
+cl /W4 /I ifc-next\crates\ifcnext-ffi\include example.c ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
 .\example.exe C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>cc -Wall -I ifc-open-next/crates/ifcnext-ffi/include example.c \
-   -L ifc-open-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc</code></pre>
 </div>
 </div>
 
