@@ -144,6 +144,11 @@ pub enum Cmd {
     /// (info, count, group, get, elements, entities) on `model=<path>`;
     /// elements and entities stream NDJSON. Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
+    ///
+    /// Reachable from other machines, run it behind a reverse proxy (nginx,
+    /// Caddy) that limits request header sizes and request times: the
+    /// built-in server limits neither, and both apply before the token is
+    /// checked (a warning is printed at start-up for a non-local --bind).
     Serve(ServeArgs),
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
@@ -254,6 +259,11 @@ pub struct WriteArgs {
     pub class: Option<String>,
 }
 
+/// `--max-upload-mb` when not given: 1 GiB, larger than most IFC files; 0
+/// (no limit) must be asked for.
+pub const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
+const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must not be 0 (no limit)");
+
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
@@ -279,8 +289,8 @@ pub struct ServeArgs {
     /// Accept PUT /v1/files/{path} uploads into the folder
     #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
     pub allow_upload: bool,
-    /// Largest upload in MB (0 = no limit)
-    #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = 0)]
+    /// Largest upload in MB; 0 = no limit
+    #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = DEFAULT_MAX_UPLOAD_MB)]
     pub max_upload_mb: u64,
     /// Models kept open in memory
     #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
@@ -291,4 +301,27 @@ pub struct ServeArgs {
     /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn serve_args(extra: &[&str]) -> ServeArgs {
+        let args = ["ifcnext", "serve"].iter().chain(extra).copied();
+        match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Serve(a) => a,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Uploads are capped unless the limit is lifted explicitly (0).
+    #[test]
+    fn uploads_are_limited_by_default() {
+        if std::env::var_os("IFCNEXT_MAX_UPLOAD_MB").is_none() {
+            assert_eq!(serve_args(&[]).max_upload_mb, DEFAULT_MAX_UPLOAD_MB);
+        }
+        assert_eq!(serve_args(&["--max-upload-mb", "0"]).max_upload_mb, 0);
+        assert_eq!(serve_args(&["--max-upload-mb", "5"]).max_upload_mb, 5);
+    }
 }

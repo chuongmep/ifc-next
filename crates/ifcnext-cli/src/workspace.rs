@@ -187,7 +187,9 @@ impl Workspace {
     /// see the server's absolute paths.
     fn hide_root(&self, mut e: OpError) -> OpError {
         if let Some((base, _)) = &self.remote {
+            // a URL's redacted query (`?...`) follows the whole path, not the root's
             let base = base.to_string();
+            let base = base.strip_suffix("?...").unwrap_or(&base);
             e.message = e.message.replace(&format!("{}/", base.trim_end_matches('/')), "");
             return e;
         }
@@ -240,12 +242,7 @@ impl Workspace {
             }
         }
         drop(cache); // opening a large file without an index takes a while: don't block other requests
-        let obj: Arc<dyn Object> = if self.use_index {
-            ops::new_object("open", &json!({"path": path.to_string_lossy()}))?
-        } else {
-            let model = ifcnext::Model::open_with(&path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
-            Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model })
-        };
+        let obj = load_model(Source::File { path: &path, use_index: self.use_index })?;
         self.keep(path, stamp, obj.clone());
         Ok(obj)
     }
@@ -268,7 +265,7 @@ impl Workspace {
     /// unchanged, else read again into memory.
     fn remote_model(&self, base: &Location, client: &Remote, rel: &str) -> OpResult<Arc<dyn Object>> {
         let rel = client_path(&check_rel(rel)?.to_string_lossy());
-        let loc = base.join(&rel);
+        let loc = base.join(&rel)?;
         let key = PathBuf::from(&rel);
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = cache.get_mut(&key) {
@@ -290,8 +287,8 @@ impl Workspace {
             }
         }
         drop(cache);
-        let model = ops::model::read_model(client.open(&loc).map_err(not_found)?).map_err(|e| OpError { message: format!("{rel}: {}", e.message), ..e })?;
-        let obj: Arc<dyn Object> = Arc::new(ops::model::ModelObj { path: rel, model });
+        let body = client.open(&loc).map_err(not_found)?;
+        let obj = load_model(Source::Stream { rel, body })?;
         self.keep(key, stamp, obj.clone());
         Ok(obj)
     }
@@ -411,13 +408,49 @@ impl Workspace {
     }
 }
 
-/// A relative path with no `..`, root or drive parts, and no names Windows
-/// treats specially: `:` (alternate data streams), device names (`CON`,
-/// `NUL`, `COM1`, ... with any extension) and names ending in `.` or a space.
+/// Where a model's bytes come from (see [`load_model`]).
+enum Source<'a> {
+    /// A file under a local root: mapped, or unpacked into memory (`.ifc.gz`).
+    File { path: &'a Path, use_index: bool },
+    /// The body of a remote object; `rel` is its client path.
+    Stream { rel: String, body: Box<dyn Read + Send> },
+}
+
+/// Load a model for the cache. Every model the workspace serves (local or
+/// remote root, HTTP or MCP) is opened here and nowhere else.
+///
+/// DECOMPRESSED-SIZE CAP: not applied yet. A `.ifc.gz` of a few MB can
+/// unpack to many GB (a gzip bomb), in memory. When `ifcnext-ops` has its
+/// `max_bytes` open option, pass the server's cap here, in all three arms:
+/// `"max_bytes"` in the `open` request, the matching field of
+/// `ifcnext::OpenOptions`, and the stream reader (`read_model`), so that a
+/// model larger than the cap once unpacked fails with `too_large`.
+fn load_model(src: Source) -> OpResult<Arc<dyn Object>> {
+    match src {
+        Source::File { path, use_index: true } => ops::new_object("open", &json!({"path": path.to_string_lossy()})),
+        Source::File { path, use_index: false } => {
+            let model = ifcnext::Model::open_with(path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
+            Ok(Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model }))
+        }
+        Source::Stream { rel, body } => {
+            let model = ops::model::read_model(body).map_err(|e| OpError { message: format!("{rel}: {}", e.message), ..e })?;
+            Ok(Arc::new(ops::model::ModelObj { path: rel, model }))
+        }
+    }
+}
+
+/// A client path made safe, the same on every platform: `\` is read as `/`
+/// (a Windows client's separator; on Unix it would otherwise be part of a
+/// name, and become a separator again in a remote root's URL); the path is
+/// relative, with no empty, `.` or `..` part and no root or drive, and has
+/// no names Windows treats specially: `:` (alternate data streams), device
+/// names (`CON`, `NUL`, `COM1`, ... with any extension) and names ending in
+/// `.` or a space. The result is `/`-separated.
 fn check_rel(rel: &str) -> OpResult<PathBuf> {
-    let p = Path::new(rel);
-    if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(OpError::new(ErrorCode::Forbidden, format!("model paths are relative to the served folder, without '..': {rel:?}")));
+    let norm = client_path(rel);
+    let p = Path::new(&norm);
+    if norm.split('/').any(|s| matches!(s, "" | "." | "..")) || !p.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(OpError::new(ErrorCode::Forbidden, format!("model paths are relative to the served folder, without '..', '.' or empty parts: {rel:?}")));
     }
     if let Some(c) = rel.chars().find(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*') || c.is_control()) {
         return Err(OpError::new(ErrorCode::BadRequest, format!("{rel:?}: file names cannot contain {c:?}")));
@@ -434,7 +467,7 @@ fn check_rel(rel: &str) -> OpResult<PathBuf> {
             return Err(OpError::new(ErrorCode::BadRequest, format!("{rel:?}: {name:?} is a reserved device name on Windows")));
         }
     }
-    Ok(p.to_path_buf())
+    Ok(PathBuf::from(norm))
 }
 
 /// OS errors of a write refused because another request still has the file
@@ -506,11 +539,60 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(ws.resolve("C:/Windows/win.ini").unwrap_err().code, "forbidden");
         assert_eq!(ws.resolve("sub/missing.ifc").unwrap_err().code, "not_found");
+        // `\` is a separator on every platform (on Unix it used to pass as part of a name)
+        assert_eq!(ws.resolve("sub\\a.ifc").unwrap(), ws.resolve("sub/a.ifc").unwrap());
+        assert_eq!(check_rel("sub\\a.ifc").unwrap(), Path::new("sub/a.ifc"));
+        for bad in ["..\\a.ifc", "..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "./sub/a.ifc", "sub/./a.ifc", "sub//a.ifc", "sub\\\\a.ifc", "sub/", "\\a.ifc", "."] {
+            assert_eq!(ws.resolve(bad).unwrap_err().code, "forbidden", "{bad}");
+        }
+        let writable = Workspace::new(&dir, 2).unwrap().with_writes(true);
+        assert_eq!(writable.upload("..\\..\\x.ifc", &mut &b"ISO-10303-21;END-ISO-10303-21;"[..], 0, None).unwrap_err().code, "forbidden");
+        assert_eq!(writable.create(&json!({"path": "sub\\..\\..\\x.ifc"})).unwrap_err().code, "forbidden");
         fs::write(dir.join("sub/b.IFC.gz"), "x").unwrap();
         fs::write(dir.join("sub/c.gz"), "x").unwrap();
         let listed = ws.list().unwrap();
         assert_eq!(listed["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect::<Vec<_>>(), ["sub/a.ifc", "sub/b.IFC.gz"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A remote root joins the client path into a URL or key: `..` (also
+    /// spelled with `\`), `.` and empty parts are refused before any request,
+    /// so nothing outside the root can be fetched (another path on the host,
+    /// another bucket or container).
+    #[test]
+    fn remote_paths_stay_inside_the_root() {
+        let model = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc")).unwrap();
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for req in server.incoming_requests() {
+                let url = req.url().to_string();
+                log.lock().unwrap().push(format!("{} {url}", req.method()));
+                let r = match url.split('?').next().unwrap() {
+                    "/m/sub/a.ifc" => tiny_http::Response::from_data(model.clone()).with_header(tiny_http::Header::from_bytes("ETag", "\"1\"").unwrap()),
+                    _ => tiny_http::Response::from_data(b"secret".to_vec()),
+                };
+                let _ = req.respond(r);
+            }
+        });
+        let ws = Workspace::new(Path::new(&format!("http://{addr}/m/?sig=SECRETSIGNATURE")), 2).unwrap();
+        assert!(ws.model("sub\\a.ifc").is_ok());
+        for bad in ["..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "../x.ifc", "./sub/a.ifc", "sub//a.ifc", "..%2Fx.ifc/..", "/x.ifc"] {
+            let e = ws.model(bad).err().unwrap();
+            assert_eq!(e.code, "forbidden", "{bad}");
+            assert!(!e.message.contains("SECRET"), "{}", e.message);
+        }
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty() && seen.iter().all(|s| s.ends_with(" /m/sub/a.ifc?sig=SECRETSIGNATURE")), "{seen:?}");
+        // object storage roots: refused before any request is made
+        for root in ["s3://bkt/p", "az://acc/models/p"] {
+            let ws = Workspace::new(Path::new(root), 2).unwrap();
+            for bad in ["..\\other\\x.ifc", "..\\..\\x.ifc", "sub/../../x.ifc"] {
+                assert_eq!(ws.model(bad).err().unwrap().code, "forbidden", "{root} {bad}");
+            }
+        }
     }
 
     #[test]

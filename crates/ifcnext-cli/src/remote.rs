@@ -12,7 +12,11 @@
 //!
 //! Without credentials the requests are anonymous (public buckets and
 //! containers). Requests to S3 are signed with Signature Version 4, to Azure
-//! with Shared Key; nothing secret goes into a URL or a message.
+//! with Shared Key; nothing secret goes into a message: errors name a location
+//! by its redacted form (no query string) and never quote the client's own
+//! error text unfiltered. Redirects of S3 and Azure requests are not followed
+//! (they would carry signature headers to another host); a plain `https://`
+//! location follows them (it sends no secret header).
 
 use hmac::{Hmac, Mac};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
@@ -21,7 +25,7 @@ use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A model's location outside the local file system.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Location {
     /// `http://` or `https://`, as given (a presigned or SAS URL included).
     Http(String),
@@ -51,10 +55,16 @@ impl Location {
     }
 
     /// The location of `rel` (a `/`-separated relative path) under this one,
-    /// taken as a folder.
-    pub fn join(&self, rel: &str) -> Location {
+    /// taken as a folder. A path with an empty, `.` or `..` part (split at `/`
+    /// or `\`) is refused: a URL or a path-style S3 request would resolve it
+    /// to somewhere outside the folder (another path on the host, another
+    /// bucket or container).
+    pub fn join(&self, rel: &str) -> OpResult<Location> {
+        if rel.split(['/', '\\']).any(|s| matches!(s, "" | "." | "..")) {
+            return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?}: paths under {self} cannot have empty, '.' or '..' parts")));
+        }
         let under = |base: &str| if base.is_empty() || base.ends_with('/') { format!("{base}{rel}") } else { format!("{base}/{rel}") };
-        match self {
+        Ok(match self {
             Location::Http(url) => {
                 let (path, query) = url.split_once('?').map_or((url.as_str(), None), |(p, q)| (p, Some(q)));
                 let rel = rel.split('/').map(|s| encode(s, false)).collect::<Vec<_>>().join("/");
@@ -66,7 +76,7 @@ impl Location {
             }
             Location::S3 { bucket, key } => Location::S3 { bucket: bucket.clone(), key: under(key) },
             Location::Azure { account, container, blob } => Location::Azure { account: account.clone(), container: container.clone(), blob: under(blob) },
-        }
+        })
     }
 
     /// The key, blob name or URL.
@@ -90,6 +100,13 @@ impl std::fmt::Display for Location {
             Location::S3 { bucket, key } => write!(f, "s3://{bucket}/{key}"),
             Location::Azure { account, container, blob } => write!(f, "az://{account}/{container}/{blob}"),
         }
+    }
+}
+
+impl std::fmt::Debug for Location {
+    /// As [`Display`](std::fmt::Display): a URL's query is never printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Location({self})")
     }
 }
 
@@ -126,7 +143,12 @@ struct AzCfg {
 
 /// An HTTP client for remote models, set up from the environment.
 pub struct Remote {
+    /// For `https://` locations: follows redirects (presigned and download
+    /// URLs often redirect; no secret header is sent).
     agent: ureq::Agent,
+    /// For S3 and Azure: follows no redirect, which would forward the
+    /// signature headers (`x-amz-security-token`, `x-ms-*`) to another host.
+    store: ureq::Agent,
     s3: Option<S3Cfg>,
     s3_region: String,
     s3_endpoint: Option<String>,
@@ -136,6 +158,12 @@ pub struct Remote {
 /// Seconds to connect, and between two reads of a response.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The two clients of a [`Remote`]: for web servers, and for S3 and Azure.
+fn agents(proxy_from_env: bool) -> (ureq::Agent, ureq::Agent) {
+    let base = || ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).timeout_read(READ_TIMEOUT).try_proxy_from_env(proxy_from_env);
+    (base().build(), base().redirects(0).build())
+}
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
@@ -155,8 +183,8 @@ impl Remote {
             None => None,
         };
         let az = AzCfg { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
-        let agent = ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).timeout_read(READ_TIMEOUT).try_proxy_from_env(true).build();
-        Ok(Remote { agent, s3, s3_region: region, s3_endpoint: endpoint, az })
+        let (agent, store) = agents(true);
+        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, az })
     }
 
     /// The object's bytes, read as they arrive. A body that ends before its
@@ -166,7 +194,7 @@ impl Remote {
         // a body the server compressed on the way is unpacked by the client:
         // its length is no longer the one announced
         let expect = if r.header("content-encoding").is_some_and(|e| !e.eq_ignore_ascii_case("identity")) { None } else { r.header("content-length").and_then(|n| n.parse().ok()) };
-        Ok(Box::new(Exact { inner: r.into_reader(), got: 0, expect }))
+        Ok(Box::new(Exact { inner: r.into_reader(), got: 0, expect, secrets: self.secrets(loc) }))
     }
 
     /// Size and version of the object, without its bytes.
@@ -195,11 +223,11 @@ impl Remote {
                     if let Some(t) = &next {
                         q.push(("continuation-token", t.clone()));
                     }
-                    let xml = self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new() }, &q)?.into_string().map_err(|e| io(dir, e))?;
+                    let xml = self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new() }, &q)?.into_string().map_err(|e| self.io(dir, e))?;
                     for c in tags(&xml, "Contents") {
                         let key = text(tags(c, "Key").next().unwrap_or(""));
                         let bytes = tags(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.push(Listed { rel: key[prefix.len().min(key.len())..].to_string(), bytes });
+                        out.extend(below(&key, &prefix).map(|rel| Listed { rel, bytes }));
                     }
                     let more = tags(&xml, "IsTruncated").next().is_some_and(|t| t.trim() == "true");
                     let token = tags(&xml, "NextContinuationToken").next().map(text).filter(|_| more);
@@ -211,11 +239,11 @@ impl Remote {
                         q.push(("marker", m.clone()));
                     }
                     let base = Location::Azure { account: account.clone(), container: container.clone(), blob: String::new() };
-                    let xml = self.send("GET", &base, &q)?.into_string().map_err(|e| io(dir, e))?;
+                    let xml = self.send("GET", &base, &q)?.into_string().map_err(|e| self.io(dir, e))?;
                     for b in tags(&xml, "Blob") {
                         let name = text(tags(b, "Name").next().unwrap_or(""));
                         let bytes = tags(b, "Content-Length").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.push(Listed { rel: name[prefix.len().min(name.len())..].to_string(), bytes });
+                        out.extend(below(&name, &prefix).map(|rel| Listed { rel, bytes }));
                     }
                     let marker = tags(&xml, "NextMarker").next().map(text).filter(|m| !m.is_empty());
                     marker
@@ -230,32 +258,79 @@ impl Remote {
         Ok(out)
     }
 
-    /// Send a request for `loc`, signed for its store; an error status is an error.
+    /// Send a request for `loc`, signed for its store; an error status is an
+    /// error, and so is a redirect from S3 or Azure (not followed).
     fn send(&self, method: &str, loc: &Location, query: &[(&str, String)]) -> OpResult<ureq::Response> {
         let mut region = None;
+        let store = !matches!(loc, Location::Http(_));
         loop {
             let (url, headers) = self.prepare(method, loc, query, region.as_deref())?;
-            let mut req = self.agent.request(method, &url);
+            let mut req = if store { &self.store } else { &self.agent }.request(method, &url);
             for (k, v) in &headers {
                 req = req.set(k, v);
             }
-            match req.call() {
+            let (code, r) = match req.call() {
+                Ok(r) if store && (300..400).contains(&r.status()) => (r.status(), r),
                 Ok(r) => return Ok(r),
-                Err(ureq::Error::Status(code, r)) => {
-                    // S3 tells the bucket's region when it was asked in another one
-                    let moved = r.header("x-amz-bucket-region").map(str::to_string);
-                    if let (Location::S3 { .. }, Some(m), None) = (loc, moved, &region) {
-                        if self.s3_endpoint.is_none() && m != self.s3_region {
-                            region = Some(m);
-                            continue;
-                        }
-                    }
-                    let body = if method == "HEAD" { String::new() } else { r.into_string().unwrap_or_default() };
-                    return Err(status_error(loc, code, &body));
+                Err(ureq::Error::Status(code, r)) => (code, r),
+                // ureq's own message starts with the URL, query (signature, SAS token) included
+                Err(e) => return Err(self.transport_error(loc, &e)),
+            };
+            // S3 tells the bucket's region when it was asked in another one
+            let moved = r.header("x-amz-bucket-region").map(str::to_string);
+            if let (Location::S3 { .. }, Some(m), None) = (loc, moved, &region) {
+                if self.s3_endpoint.is_none() && m != self.s3_region {
+                    region = Some(m);
+                    continue;
                 }
-                Err(e) => return Err(OpError::new(ErrorCode::Io, format!("{loc}: {e}"))),
+            }
+            let body = if method == "HEAD" { String::new() } else { r.into_string().unwrap_or_default() };
+            let mut e = status_error(loc, code, &body);
+            e.message = self.scrub(loc, &e.message);
+            return Err(e);
+        }
+    }
+
+    /// A request that got no answer, as an error naming the location (its
+    /// redacted form), the kind of failure and its cause: never the URL.
+    fn transport_error(&self, loc: &Location, e: &ureq::Error) -> OpError {
+        let cause = std::error::Error::source(e).map(|s| format!(": {s}")).unwrap_or_default();
+        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {}{cause}", e.kind())))
+    }
+
+    fn io(&self, loc: &Location, e: std::io::Error) -> OpError {
+        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {e}")))
+    }
+
+    /// The secret values a message about `loc` must not show: the SAS token
+    /// and its values, the session token, the query values of an `https://` URL.
+    fn secrets(&self, loc: &Location) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut query = |q: &str| {
+            out.push(q.to_string());
+            out.extend(q.split('&').filter_map(|kv| kv.split_once('=')).map(|(_, v)| v.to_string()));
+        };
+        if let Location::Http(url) = loc {
+            if let Some((_, q)) = url.split_once('?') {
+                query(q);
             }
         }
+        if let Some(sas) = &self.az.sas {
+            query(sas);
+        }
+        if let Some(c) = &self.s3 {
+            out.extend(c.token.iter().cloned());
+            out.push(c.secret.clone());
+        }
+        // short values ("1", "r", a version) are not secrets and would garble the message
+        out.retain(|s| s.len() >= MIN_SECRET);
+        out.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        out
+    }
+
+    /// `msg` with URL queries cut and every secret of `loc` masked.
+    fn scrub(&self, loc: &Location, msg: &str) -> String {
+        mask(&redact_queries(msg), &self.secrets(loc))
     }
 
     /// URL and headers (signature included) of a request.
@@ -324,8 +399,40 @@ impl Remote {
     }
 }
 
-fn io(loc: &Location, e: std::io::Error) -> OpError {
-    OpError::new(ErrorCode::Io, format!("{loc}: {e}"))
+/// Secret values shorter than this are not masked (see [`Remote::secrets`]).
+const MIN_SECRET: usize = 8;
+
+/// The path of a listed `key` below `prefix`; `None` for a key outside it
+/// (a store that answers with other keys) and for the folder itself.
+fn below(key: &str, prefix: &str) -> Option<String> {
+    key.strip_prefix(prefix).filter(|rel| !rel.is_empty()).map(str::to_string)
+}
+
+/// `s` with the query of every URL in it replaced by `?...`.
+fn redact_queries(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("://") {
+        let end = rest[i..].find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ')')).map_or(rest.len(), |e| i + e);
+        let url = &rest[..end];
+        match url[i..].find('?') {
+            // already redacted (a location's own form, as in `loc: ...`)
+            Some(q) if matches!(&url[i + q..], "?..." | "?...:") => out.push_str(url),
+            Some(q) => {
+                out.push_str(&url[..i + q]);
+                out.push_str("?...");
+            }
+            None => out.push_str(url),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `s` with each of `secrets` (longest first) replaced by `***`.
+fn mask(s: &str, secrets: &[String]) -> String {
+    secrets.iter().fold(s.to_string(), |s, x| if s.contains(x.as_str()) { s.replace(x.as_str(), "***") } else { s })
 }
 
 /// An error status as an error: the store's own code and message when it sent one.
@@ -348,16 +455,18 @@ fn status_error(loc: &Location, code: u16, body: &str) -> OpError {
     OpError::new(kind, format!("{loc}: HTTP {code}{said}{hint}"))
 }
 
-/// A body that must be exactly `expect` bytes long.
+/// A body that must be exactly `expect` bytes long. Its read errors are
+/// scrubbed of URL queries and `secrets`, like the request's own errors.
 struct Exact {
     inner: Box<dyn Read + Send + Sync>,
     got: u64,
     expect: Option<u64>,
+    secrets: Vec<String>,
 }
 
 impl Read for Exact {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
+        let n = self.inner.read(buf).map_err(|e| std::io::Error::new(e.kind(), mask(&redact_queries(&e.to_string()), &self.secrets)))?;
         self.got += n as u64;
         match self.expect {
             Some(e) if n == 0 && self.got < e => Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, format!("the connection ended after {} of {e} bytes", self.got))),
@@ -519,7 +628,11 @@ fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
     })
 }
 
-/// XML text with its entities replaced.
+/// Bytes an entity takes at most, `&` and `;` included (`&#x10FFFF;`).
+const ENTITY_MAX: usize = 10;
+
+/// XML text with its entities replaced, in one pass (a `;` is looked for only
+/// in the few bytes an entity can take).
 fn text(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
@@ -529,7 +642,12 @@ fn text(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(semi) = rest.find(';') else { break };
+        let window = &rest.as_bytes()[..rest.len().min(ENTITY_MAX)];
+        let Some(semi) = window.iter().position(|&b| b == b';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
         let ent = &rest[1..semi];
         let c = match ent {
             "amp" => Some('&'),
@@ -568,10 +686,59 @@ mod tests {
         assert_eq!(Location::parse("az://acc"), None);
         assert_eq!(Location::parse("ftp://x/y"), None);
         let root = Location::parse("https://h/m?sv=1&sig=SECRET").unwrap();
-        assert_eq!(root.join("a b/c.ifc"), Location::Http("https://h/m/a%20b/c.ifc?sv=1&sig=SECRET".into()));
+        assert_eq!(root.join("a b/c.ifc").unwrap(), Location::Http("https://h/m/a%20b/c.ifc?sv=1&sig=SECRET".into()));
         assert_eq!(root.to_string(), "https://h/m?...");
-        assert_eq!(Location::parse("s3://b/p").unwrap().join("x.ifc").to_string(), "s3://b/p/x.ifc");
-        assert_eq!(Location::parse("s3://b/").unwrap().join("x.ifc").to_string(), "s3://b/x.ifc");
+        assert_eq!(Location::parse("s3://b/p").unwrap().join("x.ifc").unwrap().to_string(), "s3://b/p/x.ifc");
+        assert_eq!(Location::parse("s3://b/").unwrap().join("x.ifc").unwrap().to_string(), "s3://b/x.ifc");
+        assert_eq!(format!("{root:?}"), "Location(https://h/m?...)");
+    }
+
+    /// `..`, `.` and empty parts would leave the folder once the URL (or a
+    /// path-style S3 request) is resolved: another path on the host, another
+    /// bucket or container.
+    #[test]
+    fn joined_paths_stay_under_the_folder() {
+        for root in ["https://h/m/?sig=SECRET", "s3://b/p", "az://acc/models/x"] {
+            let root = Location::parse(root).unwrap();
+            assert!(root.join("sub/a.ifc").is_ok());
+            for bad in ["../x.ifc", "sub/../../x.ifc", "..\\..\\x.ifc", "./a.ifc", "sub//a.ifc", "/a.ifc", "", "sub/.", "a\\..\\..\\b.ifc"] {
+                let e = root.join(bad).unwrap_err();
+                assert_eq!(e.code, "forbidden", "{bad}");
+                assert!(!e.message.contains("SECRET"), "{}", e.message);
+            }
+        }
+    }
+
+    #[test]
+    fn messages_hide_queries_and_secrets() {
+        assert_eq!(redact_queries("https://h/a.ifc?sig=X&se=1: Connection Failed"), "https://h/a.ifc?... Connection Failed");
+        assert_eq!(redact_queries("x (redirected from http://h/b?t=1) and s3://b/k"), "x (redirected from http://h/b?...) and s3://b/k");
+        assert_eq!(redact_queries("https://h/m?...: HTTP 403"), "https://h/m?...: HTTP 403");
+        assert_eq!(mask("token LONGSECRETVALUE here", &["LONGSECRETVALUE".into()]), "token *** here");
+    }
+
+    /// A key outside the listed prefix (a hostile or broken store) is skipped,
+    /// never sliced: no panic on a multi-byte name.
+    #[test]
+    fn listed_keys_outside_the_prefix_are_skipped() {
+        assert_eq!(below("p/a.ifc", "p/"), Some("a.ifc".into()));
+        assert_eq!(below("p/", "p/"), None);
+        assert_eq!(below("q/a.ifc", "p/"), None);
+        assert_eq!(below("é", "p/"), None);
+        assert_eq!(below("pé/x.ifc", "pé/"), Some("x.ifc".into()));
+        assert_eq!(below("x", "longer/prefix/"), None);
+    }
+
+    /// Entities are replaced in one pass: a long run of `&` with a `;` at
+    /// the end is not rescanned for each `&`.
+    #[test]
+    fn entity_unescape_is_linear() {
+        let hostile = format!("{};", "&".repeat(2_000_000));
+        let t = std::time::Instant::now();
+        assert_eq!(text(&hostile), hostile);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+        assert_eq!(text("a&amp;b&#x1F600;&#128512;&"), "a&b\u{1F600}\u{1F600}&");
+        assert_eq!(text("&é;&amp;"), "&é;&");
     }
 
     /// The examples of the S3 documentation ("Signature Calculations for the
@@ -668,8 +835,10 @@ mod served {
     }
 
     fn client(s3_endpoint: Option<String>, az: AzCfg) -> Remote {
+        let (agent, store) = agents(false);
         Remote {
-            agent: ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).build(),
+            agent,
+            store,
             s3: Some(S3Cfg { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
             s3_region: "eu-west-1".into(),
             s3_endpoint,
@@ -693,10 +862,10 @@ mod served {
         let dir = Location::parse("s3://bkt/p").unwrap();
         let listed = r.list(&dir).unwrap();
         assert_eq!(listed, [Listed { rel: "a.ifc".into(), bytes: 10 }, Listed { rel: "sub/b.ifc.gz".into(), bytes: 7 }]);
-        assert_eq!(r.head(&dir.join("a.ifc")).unwrap().version, "\"v1\"");
-        let m = ifcnext_ops::ops::model::read_model(r.open(&dir.join("a.ifc")).unwrap()).unwrap();
+        assert_eq!(r.head(&dir.join("a.ifc").unwrap()).unwrap().version, "\"v1\"");
+        let m = ifcnext_ops::ops::model::read_model(r.open(&dir.join("a.ifc").unwrap()).unwrap()).unwrap();
         assert!(m.len() > 10);
-        let e = r.open(&dir.join("missing.ifc")).err().unwrap();
+        let e = r.open(&dir.join("missing.ifc").unwrap()).err().unwrap();
         assert_eq!(e.code, "not_found");
         assert!(e.message.contains("NoSuchKey"), "{}", e.message);
         let seen = seen.lock().unwrap();
@@ -721,8 +890,8 @@ mod served {
         let listed = keyed.list(&dir).unwrap();
         assert_eq!(listed, [Listed { rel: "a.ifc".into(), bytes: 5 }, Listed { rel: "b&c.ifc".into(), bytes: 6 }]);
         let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S%2B".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
-        assert!(ifcnext_ops::ops::model::read_model(sas.open(&dir.join("a.ifc")).unwrap()).unwrap().len() > 10);
-        let e = sas.open(&dir.join("other.ifc")).err().unwrap();
+        assert!(ifcnext_ops::ops::model::read_model(sas.open(&dir.join("a.ifc").unwrap()).unwrap()).unwrap().len() > 10);
+        let e = sas.open(&dir.join("other.ifc").unwrap()).err().unwrap();
         assert_eq!(e.code, "forbidden");
         assert!(e.message.contains("AuthenticationFailed: bad") && !e.message.contains("sig="), "{}", e.message);
         let seen = seen.lock().unwrap();
@@ -733,11 +902,65 @@ mod served {
 
     #[test]
     fn a_body_cut_short_is_an_error() {
-        let mut r = Exact { inner: Box::new(&b"abc"[..]), got: 0, expect: Some(5) };
+        let mut r = Exact { inner: Box::new(&b"abc"[..]), got: 0, expect: Some(5), secrets: Vec::new() };
         let mut v = Vec::new();
         let e = r.read_to_end(&mut v).unwrap_err();
         assert!(e.to_string().contains("after 3 of 5 bytes"), "{e}");
-        let mut whole = Exact { inner: Box::new(&b"abc"[..]), got: 0, expect: Some(3) };
+        let mut whole = Exact { inner: Box::new(&b"abc"[..]), got: 0, expect: Some(3), secrets: Vec::new() };
         assert_eq!(whole.read_to_end(&mut v).unwrap(), 3);
+    }
+
+    /// A port where nothing listens: connecting fails at once.
+    fn closed_port() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        drop(l);
+        format!("http://{addr}")
+    }
+
+    /// A request that gets no answer names its location, never the URL with
+    /// its query: ureq's own message would show a presigned signature or the
+    /// SAS token.
+    #[test]
+    fn transport_errors_do_not_show_tokens() {
+        let addr = closed_port();
+        let r = client(None, AzCfg { sas: Some("sv=2022-11-02&ss=b&sig=SASSIGNATUREVALUE%3D".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
+        let e = r.open(&Location::parse("az://acc/models/a.ifc").unwrap()).err().unwrap();
+        assert_eq!(e.code, "io");
+        assert!(e.message.starts_with("az://acc/models/a.ifc: "), "{}", e.message);
+        assert!(!e.message.contains("SASSIGNATURE") && !e.message.contains("sig=") && !e.message.contains("sv="), "{}", e.message);
+        let presigned = Location::parse(&format!("{addr}/m/a.ifc?X-Amz-Signature=PRESIGNEDSIG&X-Amz-Security-Token=SESSIONTOKEN1")).unwrap();
+        for e in [r.open(&presigned).err().unwrap(), r.head(&presigned).err().unwrap()] {
+            assert!(!e.message.contains("PRESIGNEDSIG") && !e.message.contains("SESSIONTOKEN1") && !e.message.contains("X-Amz"), "{}", e.message);
+            assert!(e.message.contains("/m/a.ifc?..."), "{}", e.message);
+        }
+    }
+
+    /// A redirect from S3 or Azure is not followed: it would take the
+    /// signature headers (x-amz-security-token, x-ms-*) to another host. A
+    /// web server's redirect is followed (presigned downloads redirect).
+    #[test]
+    fn store_redirects_are_not_followed() {
+        let model = std::fs::read(MODEL).unwrap();
+        let (elsewhere, stolen) = serve(|_, _| (200, vec![], b"ISO-10303-21;".to_vec()));
+        let target = format!("{elsewhere}/loot");
+        let (addr, seen) = serve(move |_, url| match url.split('?').next().unwrap() {
+            "/web/a.ifc" => (302, vec![("Location", "/web/b.ifc".to_string())], vec![]),
+            "/web/b.ifc" => (200, vec![], model.clone()),
+            _ => (307, vec![("Location", target.clone())], vec![]),
+        });
+        let s3 = client(Some(addr.clone()), AzCfg { sas: None, key: None, endpoint: None });
+        let e = s3.open(&Location::parse("s3://bkt/p/a.ifc").unwrap()).err().unwrap();
+        assert!(e.message.contains("HTTP 307"), "{}", e.message);
+        assert!(s3.head(&Location::parse("s3://bkt/p/a.ifc").unwrap()).is_err());
+        let az = client(None, AzCfg { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
+        assert!(az.open(&Location::parse("az://acc/models/a.ifc").unwrap()).is_err());
+        let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
+        assert!(sas.list(&Location::parse("az://acc/models").unwrap()).is_err());
+        assert!(stolen.lock().unwrap().is_empty(), "{:?}", stolen.lock().unwrap());
+        // a plain web location follows its redirect
+        let web = s3.open(&Location::parse(&format!("{addr}/web/a.ifc")).unwrap()).unwrap();
+        assert!(ifcnext_ops::ops::model::read_model(web).unwrap().len() > 10);
+        assert!(seen.lock().unwrap().iter().any(|s| s.starts_with("GET /web/b.ifc")));
     }
 }
