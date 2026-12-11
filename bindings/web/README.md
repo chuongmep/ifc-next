@@ -84,9 +84,10 @@ import { IfcEngine } from "./ifcnext-worker.js";
 import { IfcTileScene } from "./ifcnext-three.js";
 
 const engine = await IfcEngine.create();          // threads: every core when cross-origin isolated
+IfcTileScene.warm(THREE, renderer, scene, camera); // compile the shaders now, before any model
 const view = new IfcTileScene(THREE, {
   memory: 1536 * 2 ** 20,                         // GPU bytes kept; tiles unused longest go first
-  onNeed: (i) => engine.tile(i).then((c) => view.addTile(i, c)),   // a dropped tile, from the cache
+  load: (i) => engine.tile(i),                    // a tile from the cache (dropped tiles, edits)
 });
 scene.add(view.group);
 renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
@@ -96,7 +97,13 @@ await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or 
 });
 const p = view.pickAt(renderer, camera, x, y);    // {id, type, tile, row} or null
 const { entity, properties } = await engine.properties(p.id);
+engine.warm();                                    // when idle: the first click then answers at once
 ```
+
+With `load`, the scene keeps no copy of any vertex in JavaScript: once a tile is
+on the GPU its arrays are dropped, and a tile hidden or coloured again is read
+back from the cache. Without it (no cache) the scene keeps each tile's colours and
+indices, to rebuild them.
 
 How it stays fast at any size:
 
@@ -109,19 +116,28 @@ How it stays fast at any size:
   read again.
 - **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
   (ETag or Last-Modified, and length), so a cached model is not downloaded. A
+  URL of known length is converted while it downloads (`openStream`), and its
+  bytes are written to the cache as they arrive, for properties later. A
   conversion cut off (tab closed, page reloaded) resumes where it stopped
-  (stream option `skip`): the manifest is written after every tile.
+  (stream option `skip`): the manifest is written as tiles are made.
 - **Memory given back.** The conversion runs in a worker of its own with every
-  thread; when it ends the worker is terminated and all of its WebAssembly memory
-  goes with it. A light worker reads tiles and answers `properties()` (it opens
-  the IFC on first use, or ahead with `engine.warm()`). The scene drops vertex
-  positions once they are on the GPU and evicts tiles over `memory`, those in
-  view last; they come back from OPFS when needed.
+  thread, started only when there is something to convert; when it ends the
+  worker is terminated and all of its WebAssembly memory goes with it. A light
+  worker reads and writes tiles, so a tile is never kept waiting. `properties()`
+  has a worker of its own, which opens the IFC (about its size in memory) on first
+  use or with `engine.warm()`, and is stopped after 10 minutes unused
+  (`engine.idleMs`) or when another model opens. The scene drops every geometry
+  array once it is on the GPU and evicts tiles over `memory`, those in view last;
+  they come back from the cache when needed.
 - **Never a long frame.** `IfcTileScene.render()` draws the tiles in view
-  nearest and most important first, within a triangle budget per frame that it
-  adapts to the time frames take, and a 48 MB upload budget. Frames add up in an
-  off-screen target until the picture is complete; then nothing is drawn until
-  the camera moves. Hiding a type rebuilds a few tiles per frame.
+  nearest and most important first. The triangles per frame follow the GPU time
+  frames take (a timer query where the browser has one, `frameMs` = 10 ms; else
+  the time between frames), and the bytes uploaded per frame follow the CPU time
+  they take. Frames add up in an off-screen target until the picture is complete;
+  then nothing is drawn until the camera moves. Hiding, showing or colouring
+  elements marks the tiles concerned (a few ms) and rebuilds them a few at a
+  time, those in view first, within 4 ms slices. Tiles needed by a tile in view
+  (it draws their shared geometries) are loaded first.
 - **GPU picking.** `pickAt` draws the tiles under the mouse into a 1x1 float
   target (object and vertex index) and reads it back: no CPU raycast over
   millions of triangles.
@@ -146,24 +162,27 @@ few frames.
 
 A generated 1.08 GB IFC4 model (1,456,000 products, 26.2 million triangles plus
 364,000 instanced columns), Chrome, 20-core laptop, Intel Iris Xe graphics,
-served over local HTTP:
+served by `examples/web-viewer/serve.mjs` over local HTTP. These runs were made
+with the CPU throttled by heat: the Node benchmark below, with the same engine,
+took 24 s instead of 8.4 s, so the conversion figures are about three times what
+the machine does cool.
 
-| | First tile on screen | Everything loaded | Longest main-thread task |
+| | First tile on screen | Everything loaded | Longest main-thread block |
 |---|---|---|---|
 | Before this engine version (one thread, one buffer) | out of memory | out of memory | - |
-| Streamed chunks, first open | 5.1 s | 11.0 s | 234 ms |
-| Tiles, first open (reads 1 GB over HTTP) | 4.6 s | 9.3 s | none over 50 ms |
-| Tiles, opened again (OPFS, no download) | 0.02 s framed, 0.35 s drawn | 0.6-1.0 s | 31-80 ms (once 278 ms) |
-| Tiles, conversion cut off after 60 of 88 tiles, opened again | 0.04 s | 6.3 s | none over 50 ms |
+| Tiles, first open (downloads and converts 1 GB) | 13.6-14.1 s | 32-36 s | 48 ms |
+| Tiles, opened again (from the cache, no download) | 0.03 s framed, 0.09-0.3 s drawn | 1.4-2.7 s | 10-20 ms (once 55 ms) |
 
-Picking an element takes 12-32 ms (a CPU raycast took 419 ms). Hiding the
-364,000 walls takes 14 ms on the main thread and finishes over the next
-frames. With `memory` at 150 MB the scene keeps 132-152 MB on the GPU, instead
-of 575 MB, and turning the camera brings tiles back from the cache.
+Opened again, the page holds 122 MB of JavaScript heap (it held 650-720 MB when
+the scene kept a copy of every vertex). Picking an element takes 1-32 ms; hiding
+the 364,000 walls takes 6 ms on the main thread and is finished on screen within
+about 2 s. With `memory` at 60 MB the scene keeps 51-82 MB on the GPU, instead of
+575 MB, and moving the camera brings tiles back from the cache. Properties: about
+0.5 s to open the IFC from the cache in the background, then 3-8 ms a query.
 
-In Node on the same machine (no download, no rendering): open 3.0 s, prepare
-1.0 s, first tile 0.1 s, all tiles 4.3 s; 2.1 GB of WebAssembly memory. One
-thread: a 56 MB model streams in 1.9 s, 20 threads 0.7 s.
+In Node on the same machine, cool (no download, no rendering): open 3.0 s,
+prepare 1.0 s, first tile 0.1 s, all tiles 4.3 s; 2.1 GB of WebAssembly memory.
+One thread: a 56 MB model streams in 1.9 s, 20 threads 0.7 s.
 
 On a 5.4 MB model with 8,000 elements and 604,000 triangles, `meshes()` takes
 about 20 ms to open and 350 ms for geometry, on one thread.

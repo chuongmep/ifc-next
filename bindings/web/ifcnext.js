@@ -141,20 +141,30 @@ export class Ifcnext {
       }
       return this._open(ptr, size);
     }
-    const ptr = this.x.ifc_alloc(blob.size) >>> 0;
+    return this.openStream(blob.stream(), blob.size);
+  }
+  /**
+   * Open an .ifc from a ReadableStream of `size` bytes (e.g. a fetch body),
+   * copied into module memory as it arrives. `onChunk(bytes, total)`: each
+   * piece once copied (it may then be transferred), and the bytes so far.
+   */
+  async openStream(stream, size, onChunk = null) {
+    const ptr = this.x.ifc_alloc(size) >>> 0;
     let at = 0;
     try {
-      const reader = blob.stream().getReader();
+      const reader = stream.getReader();
       for (let r; !(r = await reader.read()).done; ) {
+        if (at + r.value.length > size) throw new Error(`more than ${size} bytes`);
         new Uint8Array(this.x.memory.buffer, ptr + at, r.value.length).set(r.value);
         at += r.value.length;
+        onChunk?.(r.value, at);
       }
-      if (at !== blob.size) throw new Error(`read ${at} of ${blob.size} bytes`);
+      if (at !== size) throw new Error(`read ${at} of ${size} bytes`);
     } catch (e) {
-      this.x.ifc_free(ptr, blob.size);
+      this.x.ifc_free(ptr, size);
       throw e;
     }
-    return this._open(ptr, blob.size);
+    return this._open(ptr, size);
   }
   _open(ptr, len) {
     const h = this.x.ifc_open(ptr, len);

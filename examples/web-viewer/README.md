@@ -10,8 +10,8 @@ browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 - Large models come in as tiles: converted once in a worker (on every core when the
   page is cross-origin isolated), kept in the browser's cache, then loaded, drawn
   and dropped within time and memory budgets, so the page never stalls. A 1 GB model
-  shows its first tile in about 4.6 s; opened again it is framed at once and drawn
-  in 0.35 s, without downloading it. A conversion cut off resumes where it stopped.
+  is converted while it downloads; opened again it is framed at once and drawn in
+  about 0.1-0.3 s, without downloading it. A conversion cut off resumes where it stopped.
 
 ## Run it
 
@@ -47,7 +47,8 @@ import { IfcEngine } from "./ifcnext-worker.js";
 import { IfcTileScene } from "./ifcnext-three.js";
 
 const engine = await IfcEngine.create();
-const view = new IfcTileScene(THREE, { onNeed: (i) => engine.tile(i).then((c) => view.addTile(i, c)) });
+IfcTileScene.warm(THREE, renderer, scene, camera);
+const view = new IfcTileScene(THREE, { load: (i) => engine.tile(i) });
 scene.add(view.group);
 renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
 await engine.open(file, {

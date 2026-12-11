@@ -139,6 +139,29 @@ test("stream: skip resumes after the products already done; bounds hold every ve
   m.close();
 });
 
+test("openStream reads a stream of known size, and refuses a wrong size", async () => {
+  const b = new Blob([bytes("geometry.ifc")]);
+  const m = await ifc.openStream(b.stream(), b.size, () => {});
+  assert.equal(m.info().schema, ifc.open(bytes("geometry.ifc")).info().schema);
+  m.close();
+  await assert.rejects(ifc.openStream(b.stream(), b.size + 1));
+  await assert.rejects(ifc.openStream(b.stream(), b.size - 1));
+});
+
+test("chunkMeta: shared geometries a tile uses but does not define", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  m.streamBegin({ instancing: 1 });
+  const defined = new Set();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const meta = chunkMeta(raw.slice().buffer), c = decodeChunk(raw);
+    for (const k of meta.uses) assert.ok(defined.has(k) && !meta.defines.includes(k), "used from an earlier tile");
+    for (const k of meta.defines) defined.add(k);
+    for (let i = 0; i < c.instances.count; i++) assert.ok(defined.has(c.instances.keys[i]));
+  }
+  m.close();
+});
+
 const mt = new URL("ifcnext-mt.wasm", here);
 test("threaded module: same stream as the plain one", { skip: !existsSync(mt) && "ifcnext-mt.wasm not built" }, async () => {
   const ifc4 = await load(readFileSync(mt), { threads: 4 });

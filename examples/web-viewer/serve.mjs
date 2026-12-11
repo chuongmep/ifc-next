@@ -43,7 +43,7 @@ createServer((req, res) => {
       "Last-Modified": mtime.toUTCString(), ETag: `"${size.toString(16)}-${mtime.getTime().toString(16)}"`, ...isolation,
     });
     if (req.method === "HEAD") return res.end();
-    createReadStream(file).pipe(res);
+    createReadStream(file, { highWaterMark: 1 << 20 }).pipe(res); // big reads: several times faster for large models
   } catch {
     res.writeHead(404, isolation);
     res.end("not found");

@@ -423,17 +423,18 @@ export class IfcStreamScene {
 //
 // * Tiles are known before they are loaded (bounds, triangles, types: the
 //   engine's manifest), so the model is framed and listed at once, and only
-//   the tiles in view are asked for (`onNeed`), nearest and most important first.
+//   the tiles in view are asked for (`load`), nearest and most important first.
 // * Rendering keeps a time budget. A frame draws as many triangles as the GPU
-//   managed in the last frames' 16 ms, important tiles first, into an
+//   draws in `frameMs` (timed on the GPU where it can be), important tiles first, into an
 //   accumulation buffer; while the camera rests, the next frames add the rest
 //   on top until the picture is complete, then drawing stops altogether.
 // * Memory has a budget: tiles out of view the longest are dropped from the
-//   GPU (`onNeed` brings them back), and positions are not kept in JavaScript
+//   GPU (`load` brings them back), and no geometry is kept in JavaScript
 //   once uploaded.
 // * Picking reads one pixel of an id pass on the GPU, at any model size.
 //
-//   const view = new IfcTileScene(THREE, { onNeed: (i) => engine.tile(i).then((c) => view.addTile(i, c)) });
+//   IfcTileScene.warm(THREE, renderer, scene, camera);  // once, at start-up
+//   const view = new IfcTileScene(THREE, { load: (i) => engine.tile(i) });
 //   scene.add(view.group);
 //   view.setManifest(manifest);                         // from IfcEngine.open's onManifest
 //   renderer.setAnimationLoop(() => view.render(renderer, scene, camera));
@@ -443,15 +444,21 @@ const MB = 1 << 20;
 
 export class IfcTileScene {
   /**
-   * `onNeed(i)`: load tile `i` (call `addTile` with it); a promise. `memory`:
-   * bytes of geometry to keep (default 1.5 GB). `reloadable`: tiles can be
-   * loaded again, so they may be dropped (default true).
+   * `load(i)`: tile `i` read back (a promise of a decoded chunk, e.g.
+   * `engine.tile`). With it, tiles out of view are dropped over `memory` and
+   * brought back, and no geometry stays in JavaScript once it is on the GPU:
+   * hiding and painting read the tile again. `memory`: bytes of geometry to
+   * keep (default 1.5 GB). `onNeed(i)` (older): load tile `i` and call
+   * `addTile` with it.
    */
-  constructor(THREE, { side = THREE.DoubleSide, onNeed = null, memory = 1536 * MB, reloadable = true, loads = 4 } = {}) {
+  constructor(THREE, { side = THREE.DoubleSide, load = null, onNeed = null, memory = 1536 * MB, reloadable = !!(load || onNeed), loads = 4 } = {}) {
     this.THREE = THREE;
-    this.onNeed = onNeed;
+    this.load = load;
+    this.onNeed = onNeed ?? (load && ((i) => load(i).then((c) => this.addTile(i, c))));
     this.memory = memory;
-    this._hideQueue = new Set();
+    this._rebuild = new Set(); // tiles whose hidden or painted products changed
+    this._rebuilding = 0;
+    this.typeColors = new Map(); // type -> [r, g, b], as first seen
     this.reloadable = reloadable;
     this.maxLoads = loads;
     this.group = new THREE.Group();
@@ -465,7 +472,9 @@ export class IfcTileScene {
     this.frame = 0;
     // triangles per frame, adapted to what the GPU draws in a frame
     this.budget = 3e6;
-    this.uploadBudget = 48 * MB;
+    this.frameMs = 10; // GPU time a frame may take
+    // bytes sent to the GPU per frame, adapted to the time it takes
+    this.uploadBudget = 16 * MB;
     this.dirty = true;
     const material = (transparent, vertexColors) => new THREE.MeshLambertMaterial({
       vertexColors, flatShading: true, side, transparent, depthWrite: !transparent,
@@ -522,7 +531,9 @@ export class IfcTileScene {
 
   /** Add tile `i` (a decoded chunk); `meta` when it was not in the manifest. */
   addTile(i, chunk, meta = null) {
-    const THREE = this.THREE, t = this._tile(i, meta);
+    const THREE = this.THREE;
+    if (this.disposed) return;
+    const t = this._tile(i, meta);
     if (t.state === "ready") return;
     for (const g of chunk.geometries) {
       this.geomTile.set(g.key, i);
@@ -548,16 +559,27 @@ export class IfcTileScene {
       return;
     }
     t.chunk = null;
+    // the product tables are copied: nothing else of the chunk's buffer is kept
+    // once its arrays are on the GPU
     const p = chunk.products;
-    t.products = p;
+    t.products = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: p.type.slice(), ranges: p.ranges.slice(), instances: p.instances.slice() };
     t.drawables = [];
     t.bytes = 0;
+    t.hidden.clear();
+    t.typesStale = false;
+    if (this.hiddenTypes.size) {
+      for (let r = 0; r < p.count; r++) if (this.hiddenTypes.has(p.typeNames[p.type[r]])) t.hidden.add(r);
+    }
+    this._typeColors(chunk);
+    // without `load` nothing can be read again: keep the original colours and indices
+    t.keep = this.load ? null : chunk.batches.map((b) => ({ colors: b.colors.slice(), indices: b.indices.slice() }));
     chunk.batches.forEach((b, bi) => {
       if (!b.indices.length) return;
+      this._bake(t, bi, b);
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(b.positions, 3, !!b.quant).onUpload(dropArray));
-      g.setAttribute("color", new THREE.BufferAttribute(b.colors, 4, true));
-      g.setIndex(new THREE.BufferAttribute(b.indices, 1));
+      g.setAttribute("color", new THREE.BufferAttribute(b.colors, 4, true).onUpload(dropArray));
+      g.setIndex(new THREE.BufferAttribute(b.indices, 1).onUpload(dropArray));
       const mesh = new THREE.Mesh(g, this.materials[bi]);
       if (b.quant) {
         mesh.position.fromArray(b.quant.center);
@@ -566,7 +588,12 @@ export class IfcTileScene {
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       mesh.updateMatrixWorld();
-      g.computeBoundingSphere();
+      // culled by tile, not by mesh; three still wants a sphere (to sort
+      // objects): the tile's, with no pass over the vertices
+      mesh.frustumCulled = false;
+      if (b.quant) g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.sqrt(3)); // normalised -1..1
+      else if (t.box) g.boundingSphere = t.box.getBoundingSphere(new THREE.Sphere());
+      else g.computeBoundingSphere();
       // vertex -> row: rows come in vertex order within a batch
       const vstarts = [], rows = [];
       for (let r = 0; r < p.count; r++) {
@@ -597,7 +624,7 @@ export class IfcTileScene {
         mesh.setColorAt(n, c.setRGB(it.colors[k * 4] / 255, it.colors[k * 4 + 1] / 255, it.colors[k * 4 + 2] / 255));
         rows[n] = it.products[k];
       });
-      mesh.computeBoundingSphere();
+      mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       const d = this._addDrawable(t, { mesh, instanced: true, transparent, triangles: list.length * geo.userData.triangles, bytes: list.length * 76, rows });
       list.forEach((k, n) => {
@@ -608,15 +635,18 @@ export class IfcTileScene {
     t.state = "ready";
     t.used = this.frame;
     this.bytes += t.bytes;
-    // hidden types and the product's own state
-    if (this.hiddenTypes.size) {
-      for (let r = 0; r < p.count; r++) if (this.hiddenTypes.has(p.typeNames[p.type[r]])) t.hidden.add(r);
-    }
-    if (t.hidden.size) this._syncHidden(t);
-    for (const [r, rgba] of t.paint) this._applyPaint(t, r, rgba);
+    this._rebuild.delete(t); // baked in above
+    this._syncInstances(t);
     this.dirty = true;
-    // tiles that waited for a geometry of this one
-    for (const w of this.tiles) if (w?.state === "waiting" && w.chunk) this.addTile(w.i, w.chunk);
+    // tiles that waited for a geometry of this one: one per task, not all now
+    const waiting = this.tiles.filter((w) => w?.state === "waiting" && w.chunk);
+    const next = () => {
+      const w = waiting.shift();
+      if (!w) return;
+      if (w.state === "waiting" && w.chunk) this.addTile(w.i, w.chunk);
+      setTimeout(next);
+    };
+    if (waiting.length) setTimeout(next);
   }
 
   _addDrawable(t, d) {
@@ -631,6 +661,7 @@ export class IfcTileScene {
   }
 
   _evict(t) {
+    t.keep = null;
     for (const d of t.drawables) {
       d.mesh.removeFromParent();
       if (d.instanced) d.mesh.dispose();
@@ -652,6 +683,7 @@ export class IfcTileScene {
       .catch((e) => {
         console.warn(`tile ${t.i}:`, e);
         t.state = "failed";
+        t.retry = performance.now() + 2000;
       })
       .finally(() => {
         this.loading--;
@@ -668,10 +700,17 @@ export class IfcTileScene {
    */
   _pump() {
     if (!this.onNeed) return;
-    const want = (t) => t && (t.state === "none" || t.state === "evicted");
+    const now = performance.now();
+    const want = (t) => t && (t.state === "none" || t.state === "evicted" || (t.state === "failed" && now > t.retry));
     for (const t of this._seen ?? []) {
       if (this.loading >= this.maxLoads) return;
-      if (want(t)) this._request(t);
+      if (!want(t)) continue;
+      // the tiles defining its shared geometries first: it waits for them anyway
+      for (const k of t.meta?.uses ?? []) {
+        const d = this.geomTile.get(k);
+        if (d != null && !this.geometries.has(k) && want(this.tiles[d]) && this.loading < this.maxLoads) this._request(this.tiles[d]);
+      }
+      if (this.loading < this.maxLoads && want(t)) this._request(t);
     }
     if (this.bytes > this.memory * 0.8 || !this._eye) return;
     const rest = this.tiles.filter((t) => want(t) && !this._seenSet?.has(t) && t.box);
@@ -738,16 +777,10 @@ export class IfcTileScene {
     const THREE = this.THREE, now = performance.now();
     this.frame++;
     camera.updateMatrixWorld();
-    this._syncSome(now);
+    this._renderer = renderer;
+    if (!this._warmed) this._warm(renderer, scene, camera);
     const changed = this._viewChanged(renderer, camera);
-    // adapt the budget to the time the last full-budget frames took
-    if (this._last && this._drewFull) {
-      const dt = now - this._last;
-      if (dt > 24) this.budget = Math.max(2e5, this.budget * 0.8);
-      else if (dt < 19) this.budget = Math.min(5e8, this.budget * 1.1);
-    }
-    this._last = now;
-    this._drewFull = false;
+    this._adapt(renderer, now);
     if (changed) {
       this.dirty = false;
       this._replan(camera);
@@ -791,17 +824,127 @@ export class IfcTileScene {
     // other objects of the scene are drawn once per view
     const others = scene.children.filter((o) => o !== this.group && o.visible && !o.isLight);
     if (!changed) others.forEach((o) => (o.visible = false));
+    const T = this._timer, q = T.ext && !T.pending.length && tris > this.budget * 0.5 ? T.gl.createQuery() : null;
+    if (q) T.gl.beginQuery(T.ext.TIME_ELAPSED_EXT, q);
     renderer.render(scene, camera);
+    if (q) {
+      T.gl.endQuery(T.ext.TIME_ELAPSED_EXT);
+      T.pending.push({ q, tris });
+    }
     others.forEach((o) => (o.visible = true));
     scene.background = bg;
     renderer.autoClear = autoClear;
     renderer.setRenderTarget(null);
     this._blit(renderer);
+    // uploads are the frame's main CPU cost: keep it near 8 ms
+    if (upload) {
+      const cpu = performance.now() - now;
+      if (cpu > 12) this.uploadBudget = Math.max(2 * MB, this.uploadBudget * 0.7);
+      else if (cpu < 6) this.uploadBudget = Math.min(64 * MB, this.uploadBudget * 1.2);
+    }
     this._evictOld();
     return this._cursor >= this._plan.length;
   }
 
+  /**
+   * Compile every shader this scene uses ahead, in the background (parallel
+   * compilation where the browser has it): the first tile, the first click and
+   * the first hidden type then never wait for a compiler.
+   */
+  _warm(renderer, scene, camera) {
+    const THREE = this.THREE;
+    this._warmed = true;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+    g.setIndex([0, 1, 2]);
+    const inst = (m) => {
+      const x = new THREE.InstancedMesh(g, m, 1);
+      x.setColorAt(0, new THREE.Color());
+      return x;
+    };
+    this._uploadMat ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
+    const group = new THREE.Group();
+    group.add(
+      new THREE.Mesh(g, this.materials[0]), new THREE.Mesh(g, this.materials[1]),
+      inst(this.materials[2]), inst(this.materials[3]),
+      new THREE.Mesh(g, this._pickMaterial(false, 0)), inst(this._pickMaterial(false, 0)),
+      new THREE.Mesh(g, this._uploadMat),
+    );
+    group.traverse((o) => (o.frustumCulled = false));
+    this._blitQuad();
+    // a shader depends on where it draws: the model is drawn into render
+    // targets (linear colour), the finished picture onto the canvas
+    const rt = new THREE.WebGLRenderTarget(1, 1), target = renderer.getRenderTarget();
+    const compile = (what, into) => {
+      renderer.setRenderTarget(into);
+      const p = renderer.compileAsync?.(what, camera, scene) ?? Promise.resolve(renderer.compile(what, camera, scene));
+      renderer.setRenderTarget(target);
+      return p;
+    };
+    const done = () => {
+      g.dispose();
+      rt.dispose();
+    };
+    Promise.all([compile(group, rt), compile(this._quad, null)]).then(done, done);
+  }
+
+  /**
+   * Compile the shaders of tiled scenes on `renderer` now, before any model:
+   * call once at start-up so the first tiles show without waiting for the GPU
+   * to compile them (a second or more on some systems). Shaders are shared by
+   * every scene drawn on that renderer.
+   */
+  static warm(THREE, renderer, scene, camera) {
+    // its materials are not disposed: that would delete the programs again
+    new IfcTileScene(THREE)._warm(renderer, scene, camera);
+  }
+
+  /**
+   * Triangles per frame: as many as the GPU draws in `frameMs` (10 ms), from
+   * GPU timer queries where the browser has them; else from the time between
+   * frames (missed frames lower it, quick ones raise it).
+   */
+  _adapt(renderer, now) {
+    const T = (this._timer ??= (() => {
+      const gl = renderer.getContext();
+      return { gl, ext: gl.getExtension("EXT_disjoint_timer_query_webgl2"), pending: [] };
+    })());
+    const clamp = (b) => Math.min(5e8, Math.max(2e5, b));
+    if (T.ext) {
+      const job = T.pending[0];
+      if (job && T.gl.getQueryParameter(job.q, T.gl.QUERY_RESULT_AVAILABLE)) {
+        T.pending.shift();
+        const ms = T.gl.getQueryParameter(job.q, T.gl.QUERY_RESULT) / 1e6;
+        T.gl.deleteQuery(job.q);
+        if (!T.gl.getParameter(T.ext.GPU_DISJOINT_EXT) && ms > 0.5) {
+          // a third of the way to the rate measured, never more than doubling
+          const want = clamp((job.tris / ms) * this.frameMs);
+          this.budget = clamp(Math.min(this.budget * 2, this.budget + (want - this.budget) / 3));
+        }
+      }
+    } else if (this._last && this._drewFull) {
+      const dt = now - this._last;
+      // a long gap is the tab in the background, not the GPU
+      if (dt < 100) {
+        if (dt > 24) this.budget = clamp(this.budget * 0.8);
+        else if (dt < 19) this.budget = clamp(this.budget * 1.1);
+      }
+    }
+    this._last = now;
+    this._drewFull = false;
+  }
+
   _blit(renderer) {
+    this._blitQuad();
+    this._quad.material.uniforms.map.value = this._acc.texture;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this._quad, this._quadCam);
+    renderer.autoClear = autoClear;
+  }
+
+  _blitQuad() {
     const THREE = this.THREE;
     if (!this._quad) {
       const m = new THREE.ShaderMaterial({
@@ -813,11 +956,6 @@ export class IfcTileScene {
       this._quad.frustumCulled = false;
       this._quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     }
-    this._quad.material.uniforms.map.value = this._acc.texture;
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.render(this._quad, this._quadCam);
-    renderer.autoClear = autoClear;
   }
 
   /** Over the memory budget: drop the tiles unused the longest. */
@@ -935,8 +1073,11 @@ export class IfcTileScene {
       if (!t) continue;
       if (rgba) t.paint.set(h.row, rgba);
       else t.paint.delete(h.row);
-      if (t.state === "ready") this._applyPaint(t, h.row, rgba);
+      if (t.state !== "ready") continue;
+      this._eachInstance(t, h.row, (d, n) => this._instanceState(t, d, n));
+      if (this._merged(t, h.row)) this._rebuild.add(t);
     }
+    this._rebuildSome();
     this.dirty = true;
   }
 
@@ -944,110 +1085,167 @@ export class IfcTileScene {
   setTypeVisible(type, visible) {
     if (visible) this.hiddenTypes.delete(type);
     else this.hiddenTypes.add(type);
-    for (const t of this.tiles) {
-      if (t?.state !== "ready") continue;
-      const p = t.products, ti = p.typeNames.indexOf(type);
-      if (ti < 0) continue;
-      for (let r = 0; r < p.count; r++) {
-        if (p.type[r] !== ti) continue;
-        if (visible) t.hidden.delete(r);
-        else t.hidden.add(r);
-      }
-      this._hideQueue.add(t);
-    }
-    if (visible) for (const t of this.tiles) if (t && t.state !== "ready") t.hidden.clear();
+    // each tile with the type is updated in its turn, those in view first: the
+    // call itself takes no time whatever the model's size
+    for (const t of this.tiles) if (t?.meta?.types?.[type] || t?.products?.typeNames.includes(type)) t.typesStale = true;
+    for (const t of this.tiles) if (t?.typesStale && t.state === "ready") this._rebuild.add(t);
+    this._rebuildSome();
     this.dirty = true;
   }
 
-  /** The colour (0-255 x3) a type is drawn in, from a loaded tile; null when none is loaded. */
+  /** The colour (0-255 x3) a type is drawn in, once a tile with it was loaded; else null. */
   typeColor(type) {
-    for (const t of this.tiles) {
-      if (t?.state !== "ready") continue;
-      const p = t.products, ti = p.typeNames.indexOf(type), r = ti < 0 ? -1 : p.type.indexOf(ti);
-      if (r < 0) continue;
-      for (const d of t.drawables) {
-        if (d.instanced) {
-          const n = d.rows.indexOf(r);
-          if (n >= 0) return [0, 1, 2].map((a) => Math.round(d.mesh.instanceColor.array[n * 3 + a] * 255));
-        } else {
-          const v = p.ranges[r * 8 + d.batch * 4];
-          if (p.ranges[r * 8 + d.batch * 4 + 3]) return [...(d.orig?.get(r) ?? d.mesh.geometry.attributes.color.array.subarray(v * 4, v * 4 + 3))].slice(0, 3);
-        }
-      }
-    }
-    return null;
+    return this.typeColors.get(type) ?? null;
   }
 
-  _applyPaint(t, r, rgba) {
-    const p = t.products;
-    for (const d of t.drawables) {
-      if (d.instanced) continue;
-      const at = r * 8 + d.batch * 4, [v0, vn] = [p.ranges[at], p.ranges[at + 1]];
-      if (!p.ranges[at + 3]) continue;
-      const attr = d.mesh.geometry.attributes.color;
-      d.orig ??= new Map();
-      if (rgba) {
-        if (!d.orig.has(r)) d.orig.set(r, attr.array.slice(v0 * 4, (v0 + vn) * 4));
-        for (let v = v0; v < v0 + vn; v++) attr.array.set(rgba, v * 4);
-      } else if (d.orig.has(r)) {
-        attr.array.set(d.orig.get(r), v0 * 4);
-        d.orig.delete(r);
+  _typeColors(chunk) {
+    const p = chunk.products, it = chunk.instances;
+    for (let r = 0; r < p.count; r++) {
+      const type = p.typeNames[p.type[r]];
+      if (this.typeColors.has(type)) continue;
+      for (let b = 0; b < 2; b++) {
+        const at = r * 8 + b * 4;
+        if (!p.ranges[at + 3]) continue;
+        const c = chunk.batches[b].colors, v = p.ranges[at];
+        this.typeColors.set(type, [c[v * 4], c[v * 4 + 1], c[v * 4 + 2]]);
+        break;
       }
-      attr.needsUpdate = true;
+      const [first, n] = [p.instances[r * 2], p.instances[r * 2 + 1]];
+      if (!this.typeColors.has(type) && n) this.typeColors.set(type, [...it.colors.subarray(first * 4, first * 4 + 3)]);
     }
-    this._eachInstance(t, r, (d, n) => {
-      const col = d.mesh.instanceColor;
-      d.origColor ??= new Map();
-      if (rgba) {
-        if (!d.origColor.has(n)) d.origColor.set(n, col.array.slice(n * 3, n * 3 + 3));
-        col.array.set([rgba[0] / 255, rgba[1] / 255, rgba[2] / 255], n * 3);
-      } else if (d.origColor.has(n)) {
-        col.array.set(d.origColor.get(n), n * 3);
-        d.origColor.delete(n);
-      }
-      col.needsUpdate = true;
-    });
   }
 
   /**
-   * A few tiles' hidden state into their buffers, a few milliseconds a frame:
-   * hiding a type of hundreds of thousands of products never holds a frame up.
+   * A tile's hidden products again from the hidden types; its instances
+   * updated. Whether any product with merged geometry changed.
    */
-  _syncSome(now) {
-    if (!this._hideQueue.size) return;
-    const order = [...(this._seen ?? []).filter((t) => this._hideQueue.has(t)), ...this._hideQueue];
-    for (const t of order) {
-      if (!this._hideQueue.delete(t)) continue;
-      if (t.state === "ready") this._syncHidden(t);
-      if (performance.now() - now > 4) break;
+  _hiddenFromTypes(t) {
+    t.typesStale = false;
+    const p = t.products, hide = p.typeNames.map((n) => this.hiddenTypes.has(n));
+    let merged = false;
+    for (let r = 0; r < p.count; r++) {
+      if (hide[p.type[r]] === t.hidden.has(r)) continue;
+      if (hide[p.type[r]]) t.hidden.add(r);
+      else t.hidden.delete(r);
+      merged ||= this._merged(t, r);
     }
+    this._syncInstances(t);
     this.dirty = true;
+    return merged;
   }
 
-  /** Rebuild a tile's index and instance buffers from its hidden set. */
-  _syncHidden(t) {
-    const p = t.products, none = !t.hidden.size;
-    for (const d of t.drawables) {
-      if (d.instanced) {
-        const m = d.mesh.instanceMatrix;
-        if (!d.fullMat && none) continue;
-        d.fullMat ??= m.array.slice();
-        m.array.set(d.fullMat);
-        d.rows.forEach((r, n) => t.hidden.has(r) && m.array.fill(0, n * 16, n * 16 + 16));
-        m.needsUpdate = true;
-        if (none) d.fullMat = null;
-        continue;
+  /** Whether row `r` has merged (not instanced) geometry. */
+  _merged(t, r) {
+    return !!(t.products.ranges[r * 8 + 3] || t.products.ranges[r * 8 + 7]);
+  }
+
+  /** Hidden products out of a batch's indices, painted ones into its colours (in place). */
+  _bake(t, bi, { colors, indices }) {
+    const p = t.products;
+    for (const r of t.hidden) {
+      const at = r * 8 + bi * 4, t0 = p.ranges[at + 2], tn = p.ranges[at + 3];
+      if (tn) indices.fill(0, t0 * 3, (t0 + tn) * 3);
+    }
+    for (const [r, rgba] of t.paint) {
+      const at = r * 8 + bi * 4, v0 = p.ranges[at], vn = p.ranges[at + 1];
+      if (!p.ranges[at + 3]) continue;
+      for (let v = v0; v < v0 + vn; v++) colors.set(rgba, v * 4);
+    }
+  }
+
+  /**
+   * Tiles whose hidden or painted products changed: their merged geometry is
+   * read again (it is not kept in JavaScript), baked and sent to the GPU, the
+   * tiles in view first, two at a time; frames go on meanwhile.
+   */
+  _rebuildSome() {
+    const start = performance.now();
+    while (this._rebuilding < 3 && this._rebuild.size) {
+      // a few milliseconds at a time: the rest after the next frame
+      if (performance.now() - start > 4) {
+        this._rebuildLater ??= setTimeout(() => {
+          this._rebuildLater = null;
+          this._rebuildSome();
+        });
+        return;
       }
-      const idx = d.mesh.geometry.index;
-      if (!d.fullIdx && none) continue;
-      d.fullIdx ??= idx.array.slice();
-      idx.array.set(d.fullIdx);
-      for (const r of t.hidden) {
-        const at = r * 8 + d.batch * 4, t0 = p.ranges[at + 2], tn = p.ranges[at + 3];
-        if (tn) idx.array.fill(0, t0 * 3, (t0 + tn) * 3);
-      }
-      idx.needsUpdate = true;
-      if (none) d.fullIdx = null;
+      const t = (this._seen ?? []).find((x) => this._rebuild.has(x)) ?? this._rebuild.values().next().value;
+      this._rebuild.delete(t);
+      if (t.state !== "ready") continue;
+      if (t.typesStale && !this._hiddenFromTypes(t)) continue; // only instances changed
+      this._rebuilding++;
+      const src = t.keep ? Promise.resolve(t.keep.map((b) => ({ colors: b.colors.slice(), indices: b.indices.slice() }))) : this.load?.(t.i).then((c) => c.batches);
+      Promise.resolve(src)
+        .then((batches) => {
+          if (!batches || t.state !== "ready") return;
+          for (const d of t.drawables) {
+            if (d.instanced) continue;
+            const b = batches[d.batch], g = d.mesh.geometry;
+            this._bake(t, d.batch, b);
+            g.index.array = b.indices;
+            g.index.needsUpdate = true;
+            g.attributes.color.array = b.colors;
+            g.attributes.color.needsUpdate = true;
+            this._upload(d.mesh);
+          }
+          this.dirty = true;
+        })
+        .catch((e) => console.warn(`tile ${t.i}:`, e))
+        .finally(() => {
+          this._rebuilding--;
+          this._rebuildSome();
+        });
+    }
+  }
+
+  /**
+   * Send a mesh's changed buffers to the GPU now (one triangle drawn into a
+   * 1x1 target), so their arrays are dropped at once and not when the mesh is
+   * next in view.
+   */
+  _upload(mesh) {
+    const renderer = this._renderer, THREE = this.THREE;
+    if (!renderer) return;
+    this._pickRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
+    this._uploadMat ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
+    this._uploadCam ??= new THREE.OrthographicCamera();
+    const { material, visible, frustumCulled } = mesh, range = mesh.geometry.drawRange.count, target = renderer.getRenderTarget();
+    Object.assign(mesh, { material: this._uploadMat, visible: true, frustumCulled: false });
+    mesh.geometry.setDrawRange(0, 3);
+    renderer.setRenderTarget(this._pickRT);
+    renderer.render(mesh, this._uploadCam);
+    renderer.setRenderTarget(target);
+    mesh.geometry.setDrawRange(0, range);
+    Object.assign(mesh, { material, visible, frustumCulled });
+  }
+
+  /** Instances' hidden and painted state (their arrays are small and kept). */
+  _syncInstances(t) {
+    for (const d of t.drawables) if (d.instanced) d.rows.forEach((r, n) => this._instanceState(t, d, n));
+  }
+
+  _instanceState(t, d, n) {
+    const r = d.rows[n], m = d.mesh.instanceMatrix, col = d.mesh.instanceColor;
+    d.fullMat ??= new Map();
+    d.origColor ??= new Map();
+    if (t.hidden.has(r)) {
+      if (!d.fullMat.has(n)) d.fullMat.set(n, m.array.slice(n * 16, n * 16 + 16));
+      m.array.fill(0, n * 16, n * 16 + 16);
+      m.needsUpdate = true;
+    } else if (d.fullMat.has(n)) {
+      m.array.set(d.fullMat.get(n), n * 16);
+      d.fullMat.delete(n);
+      m.needsUpdate = true;
+    }
+    const rgba = t.paint.get(r);
+    if (rgba) {
+      if (!d.origColor.has(n)) d.origColor.set(n, col.array.slice(n * 3, n * 3 + 3));
+      col.array.set([rgba[0] / 255, rgba[1] / 255, rgba[2] / 255], n * 3);
+      col.needsUpdate = true;
+    } else if (d.origColor.has(n)) {
+      col.array.set(d.origColor.get(n), n * 3);
+      d.origColor.delete(n);
+      col.needsUpdate = true;
     }
   }
 
@@ -1064,6 +1262,8 @@ export class IfcTileScene {
   }
 
   dispose() {
+    this.disposed = true;
+    for (const job of this._timer?.pending ?? []) this._timer.gl.deleteQuery(job.q);
     for (const t of this.tiles) if (t?.state === "ready") this._evict(t);
     for (const g of this.geometries.values()) g.dispose();
     for (const m of this.materials) m.dispose();

@@ -184,6 +184,9 @@ const engine = await IfcEngine.create();
 let view = null, selected = null, opening = 0, moved = false, shown = 0, openedAt = 0, lastTypes = 0;
 // a model is framed as soon as its tiles are known, unless the user took the camera
 controls.addEventListener("start", () => (moved = true));
+// shaders compiled now, while nothing is open: the first tiles never wait for them
+IfcTileScene.warm(THREE, renderer, scene, camera);
+renderer.domElement.addEventListener("pointerdown", () => view && engine.warm().catch(() => {}));
 
 // the tiled view draws within a time budget, and nothing at all once the picture is complete
 renderer.setAnimationLoop(() => {
@@ -225,6 +228,7 @@ async function open(source, name) {
   openedAt = performance.now();
   shown = 0;
   facts = {};
+  let bytes = 0;
   const types = () => {
     if (performance.now() - lastTypes < 1000) return;
     lastTypes = performance.now();
@@ -232,13 +236,14 @@ async function open(source, name) {
   };
   view?.dispose();
   view = new IfcTileScene(THREE, {
-    reloadable: engine.cache,
-    onNeed: (i) => engine.tile(i).then((c) => {
-      if (mine !== opening) return;
-      view.addTile(i, c);
-      shown ||= performance.now() - openedAt;
-      types(); // swatch colours come with the first tiles
-    }),
+    // tiles read back from the cache; without one, nothing can be read back
+    load: engine.cache ? (i) => engine.tile(i).then((c) => {
+      if (mine === opening) {
+        shown ||= performance.now() - openedAt;
+        setTimeout(types); // swatch colours come with the first tiles
+      }
+      return c;
+    }) : null,
   });
   scene.add(view.group);
   selected = null;
@@ -253,6 +258,7 @@ async function open(source, name) {
       onProgress: ({ phase, done, total }) => {
         if (mine !== opening) return;
         if (phase === "read") status(`Reading ${name} …`);
+        else if (phase === "download") status(`Downloading ${name}: ${Math.round((100 * done) / total)} % of ${Math.round(total / 2 ** 20)} MB`);
         else if (phase === "prepare") status(`Preparing ${name} …`);
         else {
           facts.done = done;
@@ -263,10 +269,14 @@ async function open(source, name) {
         if (mine !== opening) return;
         view.setManifest(m);
         facts.products = m.info.products;
+        facts.schema = m.info.schema;
+        bytes = m.info.bytes;
         facts.done = m.complete ? undefined : m.done;
         facts.cached = m.cached;
         document.body.classList.add("loaded");
         if (!moved) frame();
+        // plan and ask for the tiles in view now, not at the next frame
+        view.render(renderer, scene, camera);
         renderTypes();
       },
       onTile: (i, chunk, meta) => {
@@ -284,10 +294,10 @@ async function open(source, name) {
     if (!r.cached && !moved) frame();
     renderTypes();
     status("");
-    // open the IFC for properties while the user looks: the first click is then instant
-    (globalThis.requestIdleCallback ?? setTimeout)(() => mine === opening && engine.warm().then(() => engine.info()).then((info) => {
-      if (mine === opening) facts.schema = info.schema;
-    }).catch(() => {}));
+    // open the IFC for properties while the user looks, so the first click is
+    // instant (the engine closes it again after a while unused, and the next
+    // touch of the view opens it again)
+    (globalThis.requestIdleCallback ?? setTimeout)(() => mine === opening && engine.warm().catch(() => {}));
   } catch (e) {
     if (mine !== opening || e.message === "cancelled") return;
     status(`Could not open ${name}: ${e.message}`, "error");
