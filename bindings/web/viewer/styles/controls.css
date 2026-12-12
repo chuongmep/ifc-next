@@ -134,9 +134,9 @@
 @keyframes ifc-tip { from { opacity: 0; } }
 
 /* the section box's cones (one per side) and gizmo (at its centre), over the view */
-.ifc-box-grips { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
-.ifc-box-grips[hidden] { display: none; }
-.ifc-box-grips { --ifc-axis-x: #e5484d; --ifc-axis-y: #2f9e5d; --ifc-axis-z: #3e63dd; }
+:is(.ifc-box-grips, .ifc-section-grips) { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+:is(.ifc-box-grips, .ifc-section-grips)[hidden] { display: none; }
+:is(.ifc-box-grips, .ifc-section-grips) { --ifc-axis-x: #e5484d; --ifc-axis-y: #2f9e5d; --ifc-axis-z: #3e63dd; }
 .axis-x { --axis: var(--ifc-axis-x); }
 .axis-y { --axis: var(--ifc-axis-y); }
 .axis-z { --axis: var(--ifc-axis-z); }
@@ -154,15 +154,26 @@
 .ifc-box-grip[hidden] { display: none; }
 
 .ifc-box-gizmo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.ifc-box-gizmo .arrow, .ifc-box-gizmo .plane { pointer-events: auto; cursor: grab; touch-action: none; }
-.ifc-box-gizmo .arrow .hit { stroke: transparent; stroke-width: 16; stroke-linecap: round; }
-.ifc-box-gizmo .arrow .shaft { stroke: var(--axis); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
-.ifc-box-gizmo .arrow .head { fill: var(--axis); stroke: color-mix(in srgb, var(--axis) 70%, #000); stroke-width: 1; stroke-linejoin: round; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow, :is(.ifc-box-gizmo, .ifc-section-gizmo) .plane { pointer-events: auto; cursor: grab; touch-action: none; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .hit { stroke: transparent; stroke-width: 16; stroke-linecap: round; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .shaft { stroke: var(--axis); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .head { fill: var(--axis); stroke: color-mix(in srgb, var(--axis) 70%, #000); stroke-width: 1; stroke-linejoin: round; }
 .ifc-box-gizmo .plane { fill: color-mix(in srgb, var(--axis) 55%, transparent); stroke: var(--axis); stroke-width: 1.5; stroke-linejoin: round; }
-.ifc-box-gizmo .arrow:hover .shaft, .ifc-box-gizmo .arrow.dragging .shaft { stroke-width: 4.5; }
-.ifc-box-gizmo .arrow:hover .head, .ifc-box-gizmo .arrow.dragging .head { filter: brightness(1.15); }
-.ifc-box-gizmo .plane:hover, .ifc-box-gizmo .plane.dragging { fill: color-mix(in srgb, var(--axis) 85%, transparent); }
-.ifc-box-gizmo .dot { fill: var(--ifc-surface-solid); stroke: var(--ifc-text-muted); stroke-width: 1.5; }
-.ifc-box-gizmo .dragging { cursor: grabbing; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow:hover .shaft, :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow.dragging .shaft { stroke-width: 4.5; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow:hover .head, :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow.dragging .head { filter: brightness(1.15); }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .plane:hover, :is(.ifc-box-gizmo, .ifc-section-gizmo) .plane.dragging { fill: color-mix(in srgb, var(--axis) 85%, transparent); }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .dot { fill: var(--ifc-surface-solid); stroke: var(--ifc-text-muted); stroke-width: 1.5; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .dragging { cursor: grabbing; }
 .ifc-box-grips.dragging .ifc-box-grip:not(.dragging), .ifc-box-grips.dragging .ifc-box-gizmo :is(.arrow, .plane):not(.dragging) { opacity: 0.3; }
-@media (pointer: coarse) { .ifc-box-cone { scale: 1.25; } .ifc-box-gizmo .arrow .hit { stroke-width: 26; } }
+/* the section plane's handles: its outline, a double arrow to slide it, a ring per axis to turn it */
+.ifc-section-gizmo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ifc-section-gizmo .outline { fill: color-mix(in srgb, var(--ifc-accent) 10%, transparent); stroke: var(--ifc-accent); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+.ifc-section-gizmo .slide { --axis: var(--ifc-accent); }
+.ifc-section-gizmo .ring { pointer-events: auto; cursor: grab; touch-action: none; }
+.ifc-section-gizmo .ring polyline { fill: none; stroke-linejoin: round; }
+.ifc-section-gizmo .ring .hit { stroke: transparent; stroke-width: 14; }
+.ifc-section-gizmo .ring .line { stroke: var(--axis); stroke-width: 2.5; pointer-events: none; }
+.ifc-section-gizmo .ring:hover .line, .ifc-section-gizmo .ring.dragging .line { stroke-width: 4; }
+.ifc-section-grips.dragging .ifc-section-gizmo :is(.arrow, .ring):not(.dragging) { opacity: 0.3; }
+@media (pointer: coarse) { .ifc-section-gizmo .ring .hit { stroke-width: 24; } }
+@media (pointer: coarse) { .ifc-box-cone { scale: 1.25; } :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .hit { stroke-width: 26; } }
