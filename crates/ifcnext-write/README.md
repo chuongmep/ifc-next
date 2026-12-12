@@ -1,5 +1,7 @@
 # ifcnext-write
 
+[![crates.io](https://img.shields.io/crates/v/ifcnext-write.svg)](https://crates.io/crates/ifcnext-write) [![docs.rs](https://img.shields.io/docsrs/ifcnext-write)](https://docs.rs/ifcnext-write) [![license](https://img.shields.io/crates/l/ifcnext-write.svg)](https://github.com/chuongmep/ifc-next/blob/main/COPYING.LESSER) [![MSRV](https://img.shields.io/crates/msrv/ifcnext-write.svg)](https://crates.io/crates/ifcnext-write)
+
 A streaming IFC4 / IFC2X3 STEP writer in pure Rust. Host applications hand over what they know
 (storeys, elements with placements, triangle meshes or profile extrusions, types, materials,
 property sets and quantities) and every entity is written as soon as it is added, so memory stays

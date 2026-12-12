@@ -60,6 +60,16 @@ The first public release. Nothing has been published to the package registries y
   tokens or URL queries.
 - The Go module carries its C header and the license texts, and each release tags it as
   `bindings/go/vX.Y.Z`, so `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` works.
+- **Faster geometry.** Point lists, indexed faces, face bounds and poly loops are read straight
+  from the file text, polygonal face sets share the point list's vertices, and a mapped
+  representation placed without scaling is cleaned up once for every product that places it.
+- `ifcnext serve --bind 127.0.0.1:0` picks a free port; the start-up line names the address
+  actually bound.
+- Python: `ifcnext.__version__`; the wheel lists its documentation, source, issues and changelog
+  links, the supported Python versions (3.9 to 3.14, the oldest and newest tested in CI) and
+  `Typing :: Typed`.
+- Rust: the `ifcnext` and `ifcnext-write` crates link to docs.rs. Releases publish to crates.io
+  with a token or with trusted publishing.
 
 ### Security
 
@@ -91,3 +101,5 @@ The first public release. Nothing has been published to the package registries y
   arrive.
 - Go test: `open.stream` is checked in the `version` reply's operation list.
 - `compose.yaml` and `.env.example`: the upload limit defaults to 1024 MB, like the CLI.
+- CLI tests no longer pick a port and hand it to the server: another test could take it in
+  between, or a TCP self-connect could pass for a started server (flaky `http_create_needs_allow_write`).

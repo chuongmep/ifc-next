@@ -1,5 +1,7 @@
 # ifcnext
 
+[![crates.io](https://img.shields.io/crates/v/ifcnext.svg)](https://crates.io/crates/ifcnext) [![docs.rs](https://img.shields.io/docsrs/ifcnext)](https://docs.rs/ifcnext) [![license](https://img.shields.io/crates/l/ifcnext.svg)](https://github.com/chuongmep/ifc-next/blob/main/COPYING.LESSER) [![MSRV](https://img.shields.io/crates/msrv/ifcnext.svg)](https://crates.io/crates/ifcnext)
+
 A fast IFC (ISO 10303-21 / STEP) parser and geometry kernel in pure Rust. It reads IFC2X3, IFC4 and
 IFC4X3 files, queries elements, properties, quantities and the spatial tree, and turns products into
 triangle meshes (GLB, OBJ, STL).
