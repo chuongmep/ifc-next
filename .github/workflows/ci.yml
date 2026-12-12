@@ -114,6 +114,29 @@ jobs:
         run: node -e "const m=new WebAssembly.Module(require('fs').readFileSync('bindings/web/ifcnext.wasm'));const i=WebAssembly.Module.imports(m);if(i.length){console.error(i);process.exit(1)}"
       - run: node --test bindings/web/test.mjs
 
+  # The wheel says Requires-Python >=3.9 and lists 3.9 to 3.14 (PY_VERSIONS in
+  # packaging/build.py): test the oldest and the newest. Other jobs use one Python.
+  python-versions:
+    name: python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with: { python-version: "${{ matrix.python }}" }
+      - run: cargo build -p ifcnext-ffi
+      - name: unit tests
+        env:
+          IFCNEXT_LIB: ${{ github.workspace }}/target/debug/libifcnext.so
+        run: python -m unittest discover -s bindings/python -p "test_*.py" -v
+
   bindings:
     name: bindings (${{ matrix.os }})
     strategy:

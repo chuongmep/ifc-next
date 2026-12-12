@@ -1866,6 +1866,14 @@ def version() -> VersionInfo:
     return call("version")
 
 
+def __getattr__(name: str) -> Any:
+    # `ifcnext.__version__`, read from the loaded library (so it always names the
+    # build in use) and only when asked: importing the module stays free of I/O
+    if name == "__version__":
+        return version()["version"]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 class _Keep:
     """Type of `KEEP`."""
 

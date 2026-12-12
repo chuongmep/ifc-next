@@ -24,6 +24,9 @@ class Stateless(unittest.TestCase):
         self.assertEqual(v["abi"], ifcnext.ABI_VERSION)
         self.assertIn("elements (stream)", v["model_ops"])
         self.assertRegex(v["version"], r"^\d+\.\d+\.\d+")
+        self.assertEqual(ifcnext.__version__, v["version"])
+        with self.assertRaises(AttributeError):
+            ifcnext.no_such_attribute  # noqa: B018
 
     def test_static_ops(self):
         self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "log", "diagnostics"])
