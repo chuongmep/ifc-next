@@ -24,3 +24,7 @@ path = "smoke.rs"
 [[bin]]
 name = "example"
 path = "example.rs"
+
+[[bin]]
+name = "clash_test"
+path = "clash_test.rs"

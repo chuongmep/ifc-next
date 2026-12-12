@@ -6,6 +6,8 @@
   Each binding opens crates/ifcnext/tests/data/wall_opening.ifc and checks: the ABI
   version, the stateless "version" op, info, count, get, the "elements" stream, and
   that errors arrive as {"error":{"code",...}} (bad filter, missing file).
+  Then each language's clash tests run on crates/ifcnext/tests/data/clash.ifc
+  (bindings/<lang>/clash_test.* or the language's test folder; Go's are part of go test).
   Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
   Build outputs go to target/bindings (inside the workspace target dir).
 
@@ -54,6 +56,7 @@ $B = Join-Path $Root 'bindings'
 $Out = Join-Path $Root 'target\bindings'
 $LibDir = Join-Path $Root 'target\debug'
 $Fixture = Join-Path $Root 'crates\ifcnext\tests\data\wall_opening.ifc'
+$ClashFixture = Join-Path $Root 'crates\ifcnext\tests\data\clash.ifc'
 $Win = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
 $LibName = if ($Win) { 'ifcnext.dll' } elseif ($IsMacOS) { 'libifcnext.dylib' } else { 'libifcnext.so' }
 $Lib = Join-Path $LibDir $LibName
@@ -84,6 +87,7 @@ if (-not $NoBuild) {
 if (-not (Test-Path $Lib)) { throw "library not found: $Lib" }
 $env:IFCNEXT_LIB = $Lib
 $env:IFCNEXT_FIXTURE = $Fixture
+$env:IFCNEXT_CLASH_FIXTURE = $ClashFixture
 $env:PATH = "$LibDir$([IO.Path]::PathSeparator)$env:PATH"
 if (-not $Win) { $env:LD_LIBRARY_PATH = "${LibDir}:$env:LD_LIBRARY_PATH"; $env:DYLD_LIBRARY_PATH = "${LibDir}:$env:DYLD_LIBRARY_PATH" }
 
@@ -93,11 +97,14 @@ function S([string]$smoke, [string]$example) { if ($Examples) { $example } else 
 
 
 # A C/C++ compiler: cl via vcvars (MSVC), else gcc/clang on PATH.
-function Get-CCommand([string]$lang) {
-    $src = Join-Path $B ("$lang\" + (S 'smoke' 'example') + $(if ($lang -eq 'c') { '.c' } else { '.cpp' }))
+# $name: the program (default: the smoke test or the example); clash_test runs on clash.ifc
+function Get-CCommand([string]$lang, [string]$name = '') {
+    $base = if ($name) { $name } else { S 'smoke' 'example' }
+    $fix = if ($name -eq 'clash_test') { $ClashFixture } else { $Fixture }
+    $src = Join-Path $B ("$lang\" + $base + $(if ($lang -eq 'c') { '.c' } else { '.cpp' }))
     $dir = Join-Path $Out $lang
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $exe = Join-Path $dir ((S 'smoke' 'example') + $(if ($Win) { '.exe' } else { '' }))
+    $exe = Join-Path $dir ($base + $(if ($Win) { '.exe' } else { '' }))
     if ($Win) {
         $vcvars = $null
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -110,14 +117,14 @@ function Get-CCommand([string]$lang) {
         if ($pre -ne $null -and ((Has 'cl') -or $vcvars)) {
             $std = if ($lang -eq 'cpp') { '/EHsc /std:c++17' } else { '' }
             $import = Join-Path $LibDir 'ifcnext.dll.lib'
-            return "${pre}cl /nologo /W3 $std /I $(Q $Inc) /Fe:$(Q $exe) $(Q $src) $(Q $import) && $(Q $exe) $(Q $Fixture)"
+            return "${pre}cl /nologo /W3 $std /I $(Q $Inc) /Fe:$(Q $exe) $(Q $src) $(Q $import) && $(Q $exe) $(Q $fix)"
         }
     }
     $cc = if ($lang -eq 'c') { @('gcc', 'clang', 'cc') } else { @('g++', 'clang++', 'c++') }
     foreach ($c in $cc) {
         if (Has $c) {
             $std = if ($lang -eq 'cpp') { '-std=c++17' } else { '' }
-            return "$c $std -I $(Q $Inc) $(Q $src) -L $(Q $LibDir) -lifcnext -o $(Q $exe) && $(Q $exe) $(Q $Fixture)"
+            return "$c $std -I $(Q $Inc) $(Q $src) -L $(Q $LibDir) -lifcnext -o $(Q $exe) && $(Q $exe) $(Q $fix)"
         }
     }
     return $null
@@ -213,6 +220,26 @@ $tests = [ordered]@{
     }
 }
 
+# Clash tests (not with -Examples), run after a language's smoke test passes; same plan shape.
+$CF = Q $ClashFixture
+$clashTests = @{
+    'rust'   = { @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $B 'rust\Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) --bin clash_test -- $CF" } }
+    'c'      = { @{ Line = (Get-CCommand 'c' 'clash_test'); Cwd = (Join-Path $Out 'c') } }
+    'cpp'    = { @{ Line = (Get-CCommand 'cpp' 'clash_test'); Cwd = (Join-Path $Out 'cpp') } }
+    'python' = { @{ Line = "$(Get-Python) -m unittest -v $(Q (Join-Path $B 'python\test_clash.py'))" } }
+    'node'   = { @{ Line = 'node --test test/clash.test.js'; Cwd = (Join-Path $B 'node') } }
+    'node (bun)' = { @{ Line = 'bun test ./test/clash.test.js'; Cwd = (Join-Path $B 'node') } }
+    'dotnet' = { @{ Line = "dotnet test $(Q (Join-Path $B 'dotnet\Tests')) --filter FullyQualifiedName~Clash -v q -nologo" } }
+    'java'   = { @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B 'java\src\ClashTest.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) ClashTest $CF" } }
+    'kotlin' = {
+        $jar = Join-Path $Out 'kotlin\clash_test.jar'
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B 'kotlin\src\ClashTest.kt')) -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) ClashTestKt $CF" }
+    }
+    'swift'  = { @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) ClashTest $CF"; Cwd = (Join-Path $B 'swift') } }
+    'ruby'   = { @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $B 'ruby\test\clash_test.rb'))" } }
+    'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\clash_test.php')) $CF" } }
+}
+
 # -Require: "bun" is the short name of "node (bun)"; unknown names are a usage error
 function Get-ShortName([string]$name) { if ($name -match '\((\w+)\)$') { $Matches[1] } else { $name } }
 $known = @($tests.Keys | ForEach-Object { Get-ShortName $_ }) + @($tests.Keys) + @('all')
@@ -245,6 +272,13 @@ foreach ($name in $tests.Keys) {
             $results[$name] = if ($same) { 'PASS (output matches ' + (Split-Path -Leaf $f) + ')' } else { "FAIL (exit $($r.Code), output differs from $(Split-Path -Leaf $f))" }
         } else {
             $results[$name] = if ($r.Code -eq 0 -and $r.Text -match 'PASS') { 'PASS' } else { "FAIL (exit $($r.Code))" }
+            if ($results[$name] -eq 'PASS' -and $clashTests.Contains($name)) {
+                Write-Host "== $name clash tests"
+                $cp = & $clashTests[$name]
+                $c = Invoke-Line $cp.Line $(if ($cp.Cwd) { $cp.Cwd } else { $Root })
+                if ($c.Text) { Write-Host $c.Text }
+                $results[$name] = if ($c.Code -eq 0) { 'PASS (smoke + clash tests)' } else { "FAIL (clash tests, exit $($c.Code))" }
+            }
         }
     }
     Write-Host "-> $($results[$name])"
