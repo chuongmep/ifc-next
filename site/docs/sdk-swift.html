@@ -40,9 +40,9 @@ PASS only if the output matches the expected output below exactly.
 
 <h2>1. Install</h2>
 <p>Swift has no package on a registry yet: the binding comes with the release and the native
-library from the C archive (<code>ifcnext-c-0.2.1-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>).</p>
+library from the C archive (<code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>).</p>
 <p>SwiftPM cannot take a package from a subfolder of a repository, so download the release's source
-(<code>git clone --depth 1 --branch v0.2.1 https://github.com/chuongmep/ifc-next</code>, or the source archive on
+(<code>git clone --depth 1 --branch v0.2.2 https://github.com/chuongmep/ifc-next</code>, or the source archive on
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) and add <code>bindings/swift</code> as a local dependency in <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -92,12 +92,12 @@ do {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.2.1-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.2.2-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.2.1-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.2.2-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>

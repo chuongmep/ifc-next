@@ -320,10 +320,10 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>Binding source: bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>). Build the native library first (above).</p>
 <h3>Use the binding from the repository</h3>
-<p>Each release tags the module (<code>bindings/go/v0.2.1</code>):</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.2.1</code></pre>
+<p>Each release tags the module (<code>bindings/go/v0.2.2</code>):</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.2.2</code></pre>
 <p>The module carries the C header (<code>ifcnext.h</code>) but not the native library: unzip
-<code>ifcnext-c-0.2.1-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
+<code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
 (<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>), as in the example below.</p>
 <h3>How the library is found</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
@@ -348,7 +348,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <p>Binding source: bindings/swift (package with the <code>Ifcnext</code> library product). Build the native library first (above).</p>
 <h3>Use the binding from the repository</h3>
 <p>SwiftPM cannot take a package from a subfolder of a repository, so download the release's source
-(<code>git clone --depth 1 --branch v0.2.1 https://github.com/chuongmep/ifc-next</code>, or the source archive on
+(<code>git clone --depth 1 --branch v0.2.2 https://github.com/chuongmep/ifc-next</code>, or the source archive on
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) and add <code>bindings/swift</code> as a local dependency in <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
