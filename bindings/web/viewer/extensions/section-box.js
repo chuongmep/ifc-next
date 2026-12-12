@@ -68,7 +68,8 @@ export class SectionBoxExtension extends PanelExtension {
     this.listen("model-unloaded", () => this.reset());
     this.listen("selection", () => this.panel.visible && this.render());
     this.panel.on("show", () => this.set({ enabled: true }));
-    this.panel.on("hide", () => this.state.enabled && this.set({ enabled: false }));
+    // closing the panel keeps the cut (and its outline); only the grips go, until it opens again
+    this.panel.on("hide", () => this._placeGrips());
     this.addCommand("view.sectionBox", () => this.panel.toggle(), "b");
     this.addCommand("selection.sectionBox", () => this.fitSelection(), "shift+b");
     this.addMenuItems(({ product }) => [product && { id: "sectionBox", label: this.t("box.selection"), icon: "cropBox", shortcut: this.viewer.shortcutLabel("selection.sectionBox"), onClick: () => this.fitSelection() }]);
@@ -295,7 +296,7 @@ export class SectionBoxExtension extends PanelExtension {
   }
 
   _placeGrips() {
-    const v = this.viewer, s = this.state, box = s.enabled && this.options.grips !== false ? this._frame() : null;
+    const v = this.viewer, s = this.state, box = s.enabled && this.panel.visible && this.options.grips !== false ? this._frame() : null;
     if (!box && this.gripLayer.contains(document.activeElement)) this.viewer.root.focus({ preventScroll: true });
     this.gripLayer.hidden = !box;
     if (!box) return;
