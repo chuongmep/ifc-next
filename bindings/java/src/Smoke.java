@@ -36,6 +36,9 @@ public class Smoke {
             Ifcnext.GroupResult g = m.group(List.of("storey"), List.of("IfcWall", "IfcSlab"));
             check(g.by().equals(List.of("storey")) && g.rows().size() == 1 && g.rows().get(0).count() == 2
                     && g.rows().get(0).keys().equals(List.of("Level 1")), "group " + g);
+            Ifcnext.ClashReport hard = m.clash(List.of(Map.of("kind", "hard")));
+            check("m".equals(hard.units()) && hard.models().equals(List.of("wall_opening")) && hard.elements() == 2
+                    && hard.tests().size() == 1 && hard.tests().get(0).count() == 0, "clash hard " + hard);
             try {
                 m.elements(null, List.of("bad"), null);
                 check(false, "bad filter accepted");
@@ -49,6 +52,14 @@ public class Smoke {
         } catch (IfcException e) {
             check(e.code.equals("io") || e.code.equals("ifc"), "open error " + e.code);
         }
+        Ifcnext.ClashReport dup = Ifcnext.clash(List.of(Map.of("path", file, "name", "a"), Map.of("path", file, "name", "b")),
+                List.of(Map.of("kind", "duplicate")));
+        check(dup.models().equals(List.of("a", "b")) && dup.elements() == 4 && dup.tests().get(0).count() == 2
+                && "duplicate".equals(dup.tests().get(0).test().get("kind")), "clash duplicate " + dup);
+        Ifcnext.Clash first = dup.tests().get(0).clashes().get(0);
+        check("a".equals(first.a().model()) && "b".equals(first.b().model()) && "0aS3BCk291UvhgP2a6eflL".equals(first.a().guid())
+                && "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL".equals(first.key()) && first.distance() == 0
+                && first.point().length == 3 && first.box().length == 2, "clash first " + first);
         System.out.println("PASS java: 69 entities, elements=" + recs.size());
         bytesAndStreams(file);
         writer();
@@ -58,7 +69,7 @@ public class Smoke {
 
     /** setLog / logRecords / diagnostics: the static log and diagnostics operations. */
     static void logging() {
-        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "log", "diagnostics")), "static ops");
+        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "clash", "log", "diagnostics")), "static ops");
         Ifcnext.DiagnosticsReport d = Ifcnext.diagnostics();
         check(d.abi() == 1 && d.version() != null && !d.version().isEmpty() && d.recent() != null && d.get("recent") instanceof List<?>
                 && "c-abi".equals(d.host()) && d.target().pointerWidth() >= 32, "diagnostics " + d);

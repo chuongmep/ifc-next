@@ -1,6 +1,7 @@
 // Types for ifcnext-wasm.mjs. Replies have the same shapes as the Node binding's (bindings/node/ifcnext.d.ts).
 import type {
-  ElementRecord, ElementsQuery, EntityRecord, GroupQuery, GroupResult, ModelInfo, Query, VersionInfo,
+  ClashModel, ClashReport, ClashTest, ElementRecord, ElementsQuery, EntityRecord, GroupQuery, GroupResult, ModelInfo,
+  Query, VersionInfo,
 } from "../node/ifcnext";
 export type * from "../node/ifcnext";
 
@@ -26,6 +27,11 @@ export interface Runtime {
   open(path: string): Model;
   /** Library version and the operations it supports. */
   version(): VersionInfo;
+  /**
+   * Clash detection across files (WASI paths inside a preopened directory, or `{ path, name }`): opens `models` and
+   * runs `tests` on them together. Give names when the same file is passed twice.
+   */
+  clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
 }
 
 /** A read-only IFC model. */
@@ -50,6 +56,8 @@ export interface Model {
   entities(type?: string): Generator<EntityRecord, void, undefined>;
   /** Counts (and sums) elements grouped by fields, like SQL `GROUP BY`. */
   group(q: GroupQuery): GroupResult;
+  /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
+  clash(tests: ClashTest[], name?: string | null): ClashReport;
   /** Frees the native object. */
   close(): void;
 }

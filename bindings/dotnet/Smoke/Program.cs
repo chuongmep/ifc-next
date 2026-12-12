@@ -23,6 +23,16 @@ using (var m = Model.Open(file))
     Check(ids.SequenceEqual(new long[] { 100, 300 }), "elements");
     try { m.Elements(where: new[] { "bad" }); Check(false, "bad filter accepted"); }
     catch (IfcException e) { Check(e.Code == "bad_request", "error code " + e.Code); }
+    var hard = m.Clash(new[] { new { kind = "hard" } });
+    Check(hard.Units == "m" && hard.Models.SequenceEqual(new[] { "wall_opening" }) && hard.Elements == 2
+          && hard.Tests.Count == 1 && hard.Tests[0].Count == 0, "clash hard");
+}
+{
+    var r = Ifc.Clash(new[] { new { path = file, name = "a" }, new { path = file, name = "b" } }, new[] { new { kind = "duplicate" } });
+    Check(r.Models.SequenceEqual(new[] { "a", "b" }) && r.Elements == 4 && r.Tests[0].Count == 2, "clash duplicate");
+    var c = r.Tests[0].Clashes[0];
+    Check(c.A.Model == "a" && c.B.Model == "b" && c.A.Guid == "0aS3BCk291UvhgP2a6eflL"
+          && c.Key == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" && c.Distance == 0, "clash first");
 }
 try { Model.Open(file + ".missing"); Check(false, "missing file opened"); }
 catch (IfcException e) { Check(e.Code is "io" or "ifc", "open error " + e.Code); }

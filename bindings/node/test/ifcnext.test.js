@@ -20,7 +20,7 @@ describe("stateless", () => {
     assert.ok(v.model_ops.includes("elements (stream)"));
   });
   test("static operations", () => {
-    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "log", "diagnostics"]);
+    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "clash", "log", "diagnostics"]);
   });
   test("diagnostics", () => {
     const d = ifcnext.diagnostics();
@@ -49,6 +49,19 @@ describe("stateless", () => {
   });
   test("setLog bad level", () => {
     assert.throws(() => ifcnext.setLog({ level: "loud" }), (e) => e instanceof ifcnext.IfcError && e.code === "bad_request");
+  });
+  test("clash across models", () => {
+    const r = ifcnext.clash([{ path: FIXTURE, name: "a" }, { path: FIXTURE, name: "b" }], [{ kind: "duplicate" }]);
+    assert.deepEqual(r.models, ["a", "b"]);
+    assert.equal(r.elements, 4);
+    assert.equal(r.tests[0].count, 2);
+    const c = r.tests[0].clashes[0];
+    assert.equal(c.a.model, "a");
+    assert.equal(c.b.model, "b");
+    assert.equal(c.a.guid, "0aS3BCk291UvhgP2a6eflL");
+    assert.equal(c.key, "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL");
+    assert.equal(c.distance, 0);
+    assert.throws(() => ifcnext.clash([FIXTURE, FIXTURE], [{ kind: "duplicate" }]), (e) => e.code === "bad_request");
   });
   test("unknown operation", () => {
     assert.throws(() => ifcnext.call("no_such_op"), (e) => e instanceof ifcnext.IfcError && e.code === "unknown_op");
@@ -84,6 +97,15 @@ describe("model", () => {
     assert.deepEqual(g.rows[0].keys, ["Level 1"]);
     assert.equal(g.rows[0].count, 1);
     assert.equal(g.rows[0].sums.length, 1);
+  });
+  test("clash", () => {
+    const r = m.clash([{ kind: "hard" }]);
+    assert.equal(r.units, "m");
+    assert.deepEqual(r.models, ["wall_opening"]);
+    assert.equal(r.elements, 2);
+    assert.equal(r.tests.length, 1);
+    assert.equal(r.tests[0].count, 0);
+    assert.deepEqual(m.clash([{ kind: "hard" }], "mine").models, ["mine"]);
   });
   test("count: exact, case-insensitive types", () => {
     assert.equal(m.count({ types: ["IfcWall"] }), 1);

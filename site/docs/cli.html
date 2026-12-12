@@ -218,8 +218,10 @@ duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
 <p><code>-f json</code> gives each clash with both elements (model, id, GlobalId, type, name, storey), the distance, a
 point and the region's box, and a stable <code>key</code> to follow a clash from one run to the next. The exit code is
 1 when no clash is found. The same tests run in the browser: the <a href="web-viewer.html#built-in">web viewer</a>'s
-Clash detection tool (<kbd>C</kbd>). From an SDK it is the <code>clash</code> operation on an open model:
-<code>m.call("clash", {"tests": [...]})</code>.</p>
+Clash detection tool (<kbd>C</kbd>). Every SDK has it too: <code>m.clash(tests)</code> checks an open model, and
+<code>clash(models, tests)</code> (static, e.g. <code>ifcnext.clash</code>, <code>Ifcnext.Clash</code>) opens several files and checks
+them together. Both return this JSON report as a typed object; see the <code>clash</code> operation in the
+<a href="c-abi.html#operations-abi-v1">operation reference</a>.</p>
 
 <h2 id="create">create</h2>
 <pre data-lang="sh"><code>ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc</code></pre>

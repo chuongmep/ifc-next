@@ -46,6 +46,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(Model::from_bytes(b"not an ifc".to_vec()).is_err());
     println!("PASS rust bytes: from_bytes, from_reader");
 
+    // clash detection (the `clash` op): the model on its own, then two copies together
+    let tests = ifcnext_clash::tests_from_json(&serde_json::json!([{"kind": "hard"}]))?;
+    let r = ifcnext_clash::run(&[("wall_opening", &m)], &tests);
+    assert_eq!((r.items.len(), r.tests.len(), r.tests[0].clashes.len()), (2, 1, 0));
+    let tests = ifcnext_clash::tests_from_json(&serde_json::json!([{"kind": "duplicate"}]))?;
+    let j = ifcnext_clash::run(&[("a", &m), ("b", &from_bytes)], &tests).to_json();
+    assert_eq!(j["models"], serde_json::json!(["a", "b"]));
+    assert_eq!(j["tests"][0]["count"], 2);
+    assert_eq!(j["tests"][0]["clashes"][0]["key"], "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL");
+    println!("PASS rust clash: hard 0, duplicate 2");
+
     // writer: build an IFC from JSON operations (the same language as the
     // `create` op, `ifcnext create` and the MCP ifc_create tool), then reread it
     let out = std::env::temp_dir().join("ifcnext_smoke_writer_rust.ifc");

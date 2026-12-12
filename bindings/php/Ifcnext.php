@@ -94,6 +94,18 @@ final class IfcException extends \RuntimeException
  * - CreateResult (create): path (the file written); summary (a WriteSummary); results (the
  *   reply of each operation, in order).
  * - EditResult (edit): path (the file written); saved (a SaveResult without path); results.
+ * - ClashReport (Model::clash, clash): units (length unit of distances, points and boxes: "m");
+ *   models (the model names, in order); elements (elements meshed); triangles (triangles
+ *   meshed); mesh_ms (time spent meshing, ms); errors (ClashError: elements that could not be
+ *   meshed); tests (one ClashTestResult per test, in order).
+ * - ClashTestResult: test (the test as it was run, normalized); count (clashes found); listed
+ *   (clashes in "clashes", capped by the test's "limit"); candidates (element pairs whose boxes
+ *   touch); checked (pairs whose geometry was checked); ms (time the test took); clashes (Clash).
+ * - Clash: key (stable key of the pair, "guidA|guidB"); a, b (ClashItem); distance (metres:
+ *   negative = overlap depth, positive = gap); point ([x, y, z]); box ([[x, y, z], [x, y, z]]).
+ * - ClashItem: model (name of the model); id (STEP id); guid; type (IFC type, upper-case); name
+ *   (the element's Name, or null); storey (or null).
+ * - ClashError: model; id; error (what went wrong).
  * - VersionInfo (call('version')): abi (C ABI version, 1); version (library version);
  *   objects (open, open.stream, writer.new, editor.open); model_ops; writer_ops; editor_ops; static_ops.
  *
@@ -151,6 +163,27 @@ final class IfcException extends \RuntimeException
  * }
  * @psalm-type GroupRow = array{keys: list<string>, count: int, sums: list<float|int>}
  * @psalm-type GroupResult = array{by: list<string>, sum: list<string>, rows: list<GroupRow>}
+ * @psalm-type ClashItem = array{model: string, id: int, guid: string, type: string, name: string|null, storey: string|null}
+ * @psalm-type Clash = array{key: string, a: ClashItem, b: ClashItem, distance: float|int, point: list<float|int>, box: list<list<float|int>>}
+ * @psalm-type ClashTestResult = array{
+ *     test: array<string, mixed>,
+ *     count: int,
+ *     listed: int,
+ *     candidates: int,
+ *     checked: int,
+ *     ms: float|int,
+ *     clashes: list<Clash>
+ * }
+ * @psalm-type ClashError = array{model: string, id: int, error: string}
+ * @psalm-type ClashReport = array{
+ *     units: string,
+ *     models: list<string>,
+ *     elements: int,
+ *     triangles: int,
+ *     mesh_ms: float|int,
+ *     errors: list<ClashError>,
+ *     tests: list<ClashTestResult>
+ * }
  * @psalm-type ElementRef = array{id: int, guid: string}
  * @psalm-type OpeningRef = array{id: int, fill?: ElementRef}
  * @psalm-type ElementResult = array{id: int, guid: string, openings?: list<OpeningRef>}
@@ -808,6 +841,7 @@ final class Records implements \IteratorAggregate
  * @psalm-import-type EntityRecord from Types
  * @psalm-import-type ElementRecord from Types
  * @psalm-import-type GroupResult from Types
+ * @psalm-import-type ClashReport from Types
  */
 final class Model extends Handle
 {
@@ -981,6 +1015,23 @@ final class Model extends Handle
     public function group(array $by, ?array $types = null, ?array $where = null, ?array $sum = null): array
     {
         return $this->call('group', ['by' => $by, 'types' => $types, 'where' => $where, 'sum' => $sum]);
+    }
+
+    /**
+     * Clash detection inside this model: hard clashes, clearance, duplicates.
+     *
+     *   $m->clash([['kind' => 'clearance', 'tolerance' => 0.05, 'a' => ['types' => ['IfcPipeSegment']]]]);
+     *
+     * @param list<array<string, mixed>> $tests The tests, each ['kind' => 'hard'|'clearance'|'duplicate',
+     *     'name'?, 'tolerance'? (m), 'a'?/'b'? => ['models'?, 'types'?, 'where'?], 'ignore'? => ['same'?,
+     *     'related'?, 'same_model'?], 'limit'?] (see docs/ABI.md).
+     * @param string|null $name The model's name in the report; null uses the file name without .ifc.
+     * @return ClashReport
+     * @throws IfcException When a test is invalid (bad_request) or the model is closed.
+     */
+    public function clash(array $tests, ?string $name = null): array
+    {
+        return $this->call('clash', ['tests' => array_values($tests), 'name' => $name]);
     }
 }
 
@@ -1581,11 +1632,52 @@ function edit(string $path, array $ops, ?string $output = null, bool $overwrite 
 }
 
 /**
+ * Clash detection across several IFC files: opens them and checks them together.
+ *
+ *   Ifcnext\clash([['path' => 'arch.ifc', 'name' => 'arch'], 'mep.ifc'],
+ *                 [['kind' => 'hard', 'a' => ['models' => ['arch']], 'b' => ['models' => ['mep']]]]);
+ *
+ * @param list<string|array{path: string, name?: string}> $models The files: paths, or
+ *     ['path' => ..., 'name' => ...] (names must differ, so name them when the same file is passed
+ *     twice; a path's name is its file name without .ifc).
+ * @param list<array<string, mixed>> $tests The tests, as for Model::clash().
+ * @return array{
+ *     units: string,
+ *     models: list<string>,
+ *     elements: int,
+ *     triangles: int,
+ *     mesh_ms: float|int,
+ *     errors: list<array{model: string, id: int, error: string}>,
+ *     tests: list<array{
+ *         test: array<string, mixed>,
+ *         count: int,
+ *         listed: int,
+ *         candidates: int,
+ *         checked: int,
+ *         ms: float|int,
+ *         clashes: list<array{
+ *             key: string,
+ *             a: array{model: string, id: int, guid: string, type: string, name: string|null, storey: string|null},
+ *             b: array{model: string, id: int, guid: string, type: string, name: string|null, storey: string|null},
+ *             distance: float|int,
+ *             point: list<float|int>,
+ *             box: list<list<float|int>>
+ *         }>
+ *     }>
+ * } A clash report (see Types: ClashReport).
+ * @throws IfcException When a file cannot be opened or a test is invalid (bad_request, also for duplicate names).
+ */
+function clash(array $models, array $tests): array
+{
+    return call('clash', ['models' => array_values($models), 'tests' => array_values($tests)]);
+}
+
+/**
  * A stateless operation by name, e.g. call('version') (ABI and library version, and every
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit, log, diagnostics.
+ * @param string $op Operation name: version, create, edit, clash, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.

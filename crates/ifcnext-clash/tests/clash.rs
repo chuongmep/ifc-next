@@ -322,7 +322,13 @@ fn prepare_meshes_ahead_and_the_run_only_checks() {
     assert_eq!(prepare(&m, &mut cache), 0);
     let tests = [test(json!({"kind": "hard"}))];
     let warm = run_cached(&mut [("m", &m, Some(&mut cache))], &tests);
-    assert_eq!(warm.to_json()["tests"], run(&[("m", &m)], &tests).to_json()["tests"]);
+    // (timings aside: "ms" can differ by a rounding step between two runs)
+    let found = |r: &ifcnext_clash::Report| {
+        let mut t = r.to_json()["tests"].clone();
+        t.as_array_mut().unwrap().iter_mut().for_each(|t| _ = t.as_object_mut().unwrap().remove("ms"));
+        t
+    };
+    assert_eq!(found(&warm), found(&run(&[("m", &m)], &tests)));
     // a full cache stops it at once
     let mut tiny = Cache::with_budget(0);
     assert_eq!(prepare(&m, &mut tiny), 0);

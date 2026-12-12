@@ -29,6 +29,16 @@ do {
     check(ids.sorted() == [100, 300], "elements \(ids)")
     let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
     check(g.by == ["storey"] && g.rows.count == 1 && g.rows[0].count == 2 && g.rows[0].keys == ["Level 1"], "group \(g)")
+    let cr = try m.clash(tests: [["kind": "hard"]])
+    check(cr.units == "m" && cr.models == ["wall_opening"] && cr.elements == 2 && cr.tests.count == 1 && cr.tests[0].count == 0,
+          "clash \(cr)")
+    let pair = try Ifcnext.clash(models: [["path": file, "name": "a"], ["path": file, "name": "b"]], tests: [["kind": "duplicate"]])
+    check(pair.models == ["a", "b"] && pair.elements == 4 && pair.tests.count == 1 && pair.tests[0].count == 2
+          && !pair.tests[0].clashes.isEmpty, "static clash \(pair)")
+    if let c = pair.tests[0].clashes.first {
+        check(c.a.model == "a" && c.b.model == "b" && c.a.guid == "0aS3BCk291UvhgP2a6eflL"
+              && c.key == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" && c.distance == 0, "static clash pair \(c)")
+    }
     do { _ = try m.elements(where: ["bad"]); check(false, "bad filter accepted") }
     catch let e as IfcError { check(e.code == "bad_request", "error code \(e.code)") }
     m.close()
@@ -132,7 +142,7 @@ do {
     print("PASS swift editor: edit round trip ok")
 
     // logging and the diagnostics report
-    check(try Ifcnext.version().staticOps == ["version", "create", "edit", "log", "diagnostics"], "static ops")
+    check(try Ifcnext.version().staticOps == ["version", "create", "edit", "clash", "log", "diagnostics"], "static ops")
     let d = try Ifcnext.diagnostics()
     check(d.abi == 1 && !(d.version ?? "").isEmpty && d["recent"] is [Any] && d.host == "c-abi" && d.target.pointerWidth >= 32,
           "diagnostics \(d)")

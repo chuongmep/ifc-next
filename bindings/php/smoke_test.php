@@ -41,7 +41,16 @@ try {
 } catch (IfcException $e) {
     check($e->errorCode === 'bad_request', "error code {$e->errorCode}");
 }
+$rep = $m->clash([['kind' => 'hard']]);
+check($rep['units'] === 'm' && $rep['models'] === ['wall_opening'] && $rep['elements'] === 2, 'clash ' . json_encode($rep));
+check(count($rep['tests']) === 1 && $rep['tests'][0]['count'] === 0, 'clash tests ' . json_encode($rep['tests']));
 $m->close();
+$rep = Ifcnext\clash([['path' => $file, 'name' => 'a'], ['path' => $file, 'name' => 'b']], [['kind' => 'duplicate']]);
+check($rep['models'] === ['a', 'b'] && $rep['elements'] === 4, 'static clash ' . json_encode($rep));
+check($rep['tests'][0]['count'] === 2, 'duplicates ' . json_encode($rep['tests'][0]['count']));
+$c = $rep['tests'][0]['clashes'][0];
+check($c['a']['model'] === 'a' && $c['b']['model'] === 'b' && $c['a']['guid'] === '0aS3BCk291UvhgP2a6eflL', 'clash ' . json_encode($c));
+check($c['key'] === '0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL' && $c['distance'] == 0, 'clash key ' . json_encode($c));
 try {
     Model::open($file . '.missing');
     check(false, 'missing file opened');
@@ -153,7 +162,7 @@ check(isset($r['saved']), 'edit ' . json_encode($r));
 echo "PASS php editor: edit round trip ok\n";
 
 // logging and the diagnostics report
-check(Ifcnext\call('version')['static_ops'] === ['version', 'create', 'edit', 'log', 'diagnostics'], 'static ops');
+check(Ifcnext\call('version')['static_ops'] === ['version', 'create', 'edit', 'clash', 'log', 'diagnostics'], 'static ops');
 $d = Ifcnext\diagnostics();
 check($d['abi'] === 1 && $d['version'] !== '' && is_array($d['recent']) && $d['host'] === 'c-abi', 'diagnostics ' . json_encode($d));
 check(count(Ifcnext\diagnostics(1)['recent']) <= 1, 'diagnostics recent');

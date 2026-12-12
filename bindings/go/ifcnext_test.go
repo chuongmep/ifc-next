@@ -372,11 +372,27 @@ func TestTypedModel(t *testing.T) {
 	if row := g.Rows[0]; len(row.Keys) != 1 || row.Keys[0] != "Level 1" || row.Count != 2 || len(row.Sums) != 0 {
 		t.Fatalf("group row: %+v", row)
 	}
+
+	cr, err := m.Clash([]map[string]any{{"kind": "hard"}}, "")
+	if err != nil || cr.Units != "m" || !slices.Equal(cr.Models, []string{"wall_opening"}) || cr.Elements != 2 ||
+		len(cr.Tests) != 1 || cr.Tests[0].Count != 0 {
+		t.Fatalf("clash: %+v %v", cr, err)
+	}
+	cr, err = Clash([]any{map[string]any{"path": file, "name": "a"}, map[string]any{"path": file, "name": "b"}},
+		[]map[string]any{{"kind": "duplicate"}})
+	if err != nil || !slices.Equal(cr.Models, []string{"a", "b"}) || cr.Elements != 4 || len(cr.Tests) != 1 ||
+		cr.Tests[0].Count != 2 || len(cr.Tests[0].Clashes) == 0 {
+		t.Fatalf("static clash: %+v %v", cr, err)
+	}
+	if c := cr.Tests[0].Clashes[0]; c.A.Model != "a" || c.B.Model != "b" || c.A.GUID != "0aS3BCk291UvhgP2a6eflL" ||
+		c.Key != "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" || c.Distance != 0 {
+		t.Fatalf("static clash pair: %+v", c)
+	}
 }
 
 func TestLogAndDiagnostics(t *testing.T) {
 	v, err := Version()
-	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "log", "diagnostics"}) {
+	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "clash", "log", "diagnostics"}) {
 		t.Fatalf("static ops: %v %v", v.StaticOps, err)
 	}
 	d, err := Diagnostics(0)

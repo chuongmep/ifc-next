@@ -50,6 +50,21 @@ typealias GroupResult = Ifcnext.GroupResult
 /** One group of [GroupResult]. */
 typealias GroupRow = Ifcnext.GroupRow
 
+/** Reply of [IfcModel.clash] (one model, or several files with the static `IfcModel.clash`). */
+typealias ClashReport = Ifcnext.ClashReport
+
+/** One test of a [ClashReport]. */
+typealias ClashTestResult = Ifcnext.ClashTestResult
+
+/** One clash of a [ClashTestResult]. */
+typealias Clash = Ifcnext.Clash
+
+/** An element of a [Clash]. */
+typealias ClashItem = Ifcnext.ClashItem
+
+/** An element that could not be meshed for a [ClashReport]. */
+typealias ClashError = Ifcnext.ClashError
+
 /** An element (door, window, ...) that was written: its id and GlobalId. */
 typealias ElementRef = Ifcnext.ElementRef
 
@@ -149,6 +164,69 @@ val GroupRow.keys: List<String?> get() = keys()
 val GroupRow.count: Long get() = count()
 /** Sums of the [GroupResult.sum] properties (empty when none). */
 val GroupRow.sums: List<Double> get() = sums()
+
+/** Length unit of distances, points and boxes ("m"). */
+val ClashReport.units: String? get() = units()
+/** The models' names, as used in [ClashItem.model]. */
+val ClashReport.models: List<String> get() = models()
+/** Elements meshed. */
+val ClashReport.elements: Long get() = elements()
+/** Triangles meshed. */
+val ClashReport.triangles: Long get() = triangles()
+/** Time spent meshing, in milliseconds. */
+val ClashReport.meshMs: Double get() = meshMs()
+/** Elements that could not be meshed (left out of the tests). */
+val ClashReport.errors: List<ClashError> get() = errors()
+/** One result per test, in request order. */
+val ClashReport.tests: List<ClashTestResult> get() = tests()
+
+/** The test as run (normalized, with defaults filled in), as plain values. */
+val ClashTestResult.test: Map<String, Any?> get() = test()
+/** All clashes found. */
+val ClashTestResult.count: Long get() = count()
+/** How many are listed in [ClashTestResult.clashes] (capped by the test's limit). */
+val ClashTestResult.listed: Long get() = listed()
+/** Element pairs whose boxes overlapped. */
+val ClashTestResult.candidates: Long get() = candidates()
+/** Element pairs checked exactly. */
+val ClashTestResult.checked: Long get() = checked()
+/** Time spent, in milliseconds. */
+val ClashTestResult.ms: Double get() = ms()
+/** The clashes listed. */
+val ClashTestResult.clashes: List<Clash> get() = clashes()
+
+/** Stable key, "guidA|guidB". */
+val Clash.key: String? get() = key()
+/** The first element. */
+val Clash.a: ClashItem get() = a()
+/** The second element. */
+val Clash.b: ClashItem get() = b()
+/** In metres: negative is the overlap depth, positive the gap (clearance). */
+val Clash.distance: Double get() = distance()
+/** A point of the clash, [x, y, z]. */
+val Clash.point: List<Double> get() = point().toList()
+/** Box around the clash: [min, max], each [x, y, z]. */
+val Clash.box: List<List<Double>> get() = box().map { it.toList() }
+
+/** The model's name (see [ClashReport.models]). */
+val ClashItem.model: String? get() = model()
+/** STEP id. */
+val ClashItem.id: Long get() = id()
+/** IFC GlobalId, or null. */
+val ClashItem.guid: String? get() = guid()
+/** IFC type, upper-case (e.g. "IFCWALL"), or null. */
+val ClashItem.type: String? get() = type()
+/** The element's Name, or null. */
+val ClashItem.name: String? get() = name()
+/** The storey the element is on, or null. */
+val ClashItem.storey: String? get() = storey()
+
+/** The model's name. */
+val ClashError.model: String? get() = model()
+/** STEP id. */
+val ClashError.id: Long get() = id()
+/** What went wrong, or null. */
+val ClashError.error: String? get() = error()
 
 /** STEP id. */
 val ElementRef.id: Long get() = id()
@@ -433,6 +511,15 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
         sum: List<String>? = null,
     ): GroupResult = m.group(by, types, where, sum)
 
+    /**
+     * Clash detection inside this model: hard clashes, clearance and duplicates (the static
+     * `IfcModel.clash(models, tests)` checks several files together).
+     * @param tests the tests, e.g. `listOf(mapOf("kind" to "hard"))`: name, kind (hard, clearance, duplicate),
+     *   tolerance (m), a/b selections (models, types, where), ignore (same, related, same_model) and limit.
+     * @param name the model's name in the report; null: the file name without .ifc.
+     */
+    fun clash(tests: List<Map<String, Any?>>, name: String? = null): ClashReport = m.clash(tests, name)
+
     /** Generic escape hatch: any operation by JSON request; returns the JSON reply text. */
     fun call(request: String): String = m.call(request)
 
@@ -459,6 +546,13 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
 
         /** The ABI and library versions and every operation. */
         fun version(): VersionInfo = Ifcnext.version()
+
+        /**
+         * Clash detection across files: opens [models] and runs [tests] on them together.
+         * @param models paths, or maps `mapOf("path" to p, "name" to "a")` (give names when the same file is passed twice).
+         * @param tests the tests, as for the instance [clash].
+         */
+        fun clash(models: List<Any>, tests: List<Map<String, Any?>>): ClashReport = Ifcnext.clash(models, tests)
 
         /**
          * Changes where the library's log records go, for the whole process; with no argument it

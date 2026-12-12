@@ -35,7 +35,11 @@ runs:
             echo "::error::kotlin-compiler-$VER.zip: sha256 $got, expected '$want'"; exit 1
           fi
           echo "kotlin-compiler-$VER.zip sha256 $got OK"
-          mkdir -p "$dir" && unzip -q "$zip" -d "$dir"
+          mkdir -p "$dir"
+          if command -v unzip > /dev/null; then unzip -q "$zip" -d "$dir"
+          else  # Windows runners' Git Bash no longer ships unzip
+            pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$zip")' -DestinationPath '$(cygpath -w "$dir")'"
+          fi
         fi
         bin="$dir/kotlinc/bin"
         if [ "$RUNNER_OS" = "Windows" ]; then bin="$(cygpath -w "$bin")"; fi

@@ -424,6 +424,20 @@ module Ifcnext
     #   "sums" => Array<Float> (in the order of "sum")}, ...]}.
     # @raise [Error] when a field or filter is invalid (bad_request) or the model is closed.
     def group(by:, types: nil, where: nil, sum: nil) = call("group", by: by, types: types, where: where, sum: sum)
+
+    # Clash detection inside this model: hard clashes, clearance, duplicates.
+    #   m.clash([{ "kind" => "clearance", "tolerance" => 0.05, "a" => { "types" => ["IfcPipeSegment"] } }])
+    # @param tests [Array<Hash>] the tests, each { "kind" => "hard" | "clearance" | "duplicate", "name",
+    #   "tolerance" (m), "a"/"b" => {"models", "types", "where"}, "ignore" => {"same", "related", "same_model"},
+    #   "limit" } (see docs/ABI.md).
+    # @param name [String, nil] the model's name in the report; nil uses the file name without .ifc.
+    # @return [Hash{String=>Object}] a clash report: {"units" => "m", "models" => Array<String>, "elements",
+    #   "triangles" => Integer, "mesh_ms" => Float, "errors" => [{"model", "id", "error"}], "tests" => [{"test" => Hash
+    #   (the test as run), "count", "listed", "candidates", "checked" => Integer, "ms" => Float, "clashes" => [{"key"
+    #   => "guidA|guidB", "a", "b" => {"model", "id", "guid", "type", "name", "storey"}, "distance" => Float (m:
+    #   negative = overlap depth, positive = gap), "point" => [x, y, z], "box" => [[x, y, z], [x, y, z]]}]}]}.
+    # @raise [Error] when a test is invalid (bad_request) or the model is closed.
+    def clash(tests, name: nil) = call("clash", tests: tests.to_a, name: name)
   end
 
   # Request fields from a Hash / keyword args: string keys, +ifc_class+ sent as "class".
@@ -1027,6 +1041,19 @@ module Ifcnext
     call_raw(nil, "edit", nil, { "path" => path.to_s, "ops" => ops.to_a, "output" => output&.to_s, "overwrite" => overwrite || nil })[0]
   end
 
+  # Clash detection across several IFC files: opens them and checks them together.
+  #   Ifcnext.clash([{ "path" => "arch.ifc", "name" => "arch" }, "mep.ifc"],
+  #                 [{ "kind" => "hard", "a" => { "models" => ["arch"] }, "b" => { "models" => ["mep"] } }])
+  # @param models [Array<String, #to_s, Hash>] the files: paths, or { "path" => ..., "name" => ... } (names must
+  #   differ, so name them when the same file is passed twice; a path's name is its file name without .ifc).
+  # @param tests [Array<Hash>] the tests, as for Model#clash.
+  # @return [Hash{String=>Object}] a clash report, as Model#clash.
+  # @raise [Error] when a file cannot be opened or a test is invalid (bad_request, also for duplicate names).
+  def self.clash(models, tests)
+    ms = models.to_a.map { |m| m.is_a?(Hash) ? m : m.to_s }
+    call_raw(nil, "clash", nil, { "models" => ms, "tests" => tests.to_a })[0]
+  end
+
   # Open a model; with a block, closes it afterwards.
   # @param path [String, #to_s] path of the .ifc file.
   # @yieldparam m [Model] the model.
@@ -1091,7 +1118,7 @@ module Ifcnext
   private_class_method :with_model
 
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit, log, diagnostics.
+  # @param op [String] operation name: version, create, edit, clash, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.

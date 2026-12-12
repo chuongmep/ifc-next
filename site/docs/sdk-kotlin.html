@@ -145,6 +145,8 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 <tr><td><code>m.count(types = , where = )</code></td><td>Long</td><td></td></tr>
 <tr><td><code>m.get(vararg ids)</code></td><td>String (JSON)</td><td></td></tr>
 <tr><td><code>m.elements(types = , where = , select = , limit = )</code></td><td>Sequence&lt;String&gt;</td><td>Lazy</td></tr>
+<tr><td><code>m.clash(tests, name = null)</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>IfcModel.clash(models, tests)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request), m.stream(request)</code></td><td>String, Sequence&lt;String&gt;</td><td>Any operation</td></tr>
 <tr><td><code>IfcModel.version()</code></td><td>String</td><td></td></tr>
 <tr><td><code>IfcException</code></td><td>typealias of the Java exception</td><td><code>.code</code></td></tr>

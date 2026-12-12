@@ -112,6 +112,116 @@ export interface GroupResult {
   rows: GroupRow[];
 }
 
+/** Elements a clash test checks (side `a` or `b`). */
+export interface ClashSet {
+  /** Model names to take elements from. All models when omitted. */
+  models?: string[];
+  /** IFC classes, e.g. `["IfcWall"]`. All elements when omitted. */
+  types?: string[];
+  /** Filters, all must match (same syntax as {@link Query.where}). */
+  where?: string[];
+}
+
+/** One test of {@link Model.clash} / {@link clash}. */
+export interface ClashTest {
+  /** Test name, echoed in the report. */
+  name?: string;
+  /** `"hard"` (overlap), `"clearance"` (closer than `tolerance`) or `"duplicate"` (same element twice). */
+  kind: "hard" | "clearance" | "duplicate";
+  /** Tolerance in metres. */
+  tolerance?: number;
+  /** First set of elements. */
+  a?: ClashSet;
+  /** Second set of elements (defaults to `a`). */
+  b?: ClashSet;
+  /** Pairs to skip: same values of `same` fields, related elements, or elements of the same model. */
+  ignore?: { same?: string[]; related?: boolean; same_model?: boolean };
+  /** At most this many clashes are listed (all are counted). */
+  limit?: number;
+  [field: string]: unknown;
+}
+
+/** A model of the static {@link clash}: a path, or a path with the name used in the report. */
+export type ClashModel = string | { path: string; name?: string };
+
+/** One element of a {@link Clash}. */
+export interface ClashItem {
+  /** Name of the model the element is in. */
+  model: string;
+  /** STEP id. */
+  id: number;
+  /** IFC GlobalId. */
+  guid: string;
+  /** IFC type, upper-case (e.g. `"IFCWALL"`). */
+  type: string;
+  /** The element's Name. */
+  name: string | null;
+  /** The storey the element is on. */
+  storey: string | null;
+}
+
+/** One clash found by a test. */
+export interface Clash {
+  /** `"guidA|guidB"`: stable across runs. */
+  key: string;
+  /** First element. */
+  a: ClashItem;
+  /** Second element. */
+  b: ClashItem;
+  /** In metres: negative = overlap depth, positive = gap (clearance). */
+  distance: number;
+  /** A point of the clash. */
+  point: [number, number, number];
+  /** Bounding box of the clash: `[min, max]`. */
+  box: [[number, number, number], [number, number, number]];
+}
+
+/** The result of one test of a {@link ClashReport}. */
+export interface ClashTestResult {
+  /** The test, normalized. */
+  test: Record<string, unknown>;
+  /** Number of clashes found. */
+  count: number;
+  /** Number of clashes in `clashes` (capped by the test's `limit`). */
+  listed: number;
+  /** Pairs whose boxes overlap. */
+  candidates: number;
+  /** Pairs checked exactly. */
+  checked: number;
+  /** Time taken, in milliseconds. */
+  ms: number;
+  /** The clashes listed. */
+  clashes: Clash[];
+}
+
+/** An element whose geometry could not be meshed. */
+export interface ClashError {
+  /** Model name. */
+  model: string;
+  /** STEP id. */
+  id: number;
+  /** What went wrong. */
+  error: string;
+}
+
+/** Reply of {@link Model.clash} and {@link clash}. */
+export interface ClashReport {
+  /** Length unit of the report (`"m"`). */
+  units: string;
+  /** Names of the models checked. */
+  models: string[];
+  /** Number of elements meshed. */
+  elements: number;
+  /** Number of triangles meshed. */
+  triangles: number;
+  /** Time spent meshing, in milliseconds. */
+  mesh_ms: number;
+  /** Elements that could not be meshed. */
+  errors: ClashError[];
+  /** One result per test, in order. */
+  tests: ClashTestResult[];
+}
+
 /** An element (or opening, door, window) that was written: its id and GlobalId. */
 export interface ElementRef {
   /** STEP id. */
@@ -637,6 +747,8 @@ export declare class Model extends Handle {
   entities(type?: string): RecordIterator<EntityRecord>;
   /** Counts (and sums) elements grouped by fields, like SQL `GROUP BY`. */
   group(q: GroupQuery): GroupResult;
+  /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
+  clash(tests: ClashTest[], name?: string | null): ClashReport;
 }
 
 /**
@@ -763,6 +875,11 @@ export declare function openStream(
 export declare function edit(path: string, ops: EditOp[], options?: { output?: string; overwrite?: boolean }): EditResult;
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */
 export declare function create(path: string, ops: WriterOp[], options?: WriterOptions): CreateResult;
+/**
+ * Clash detection across files: opens `models` and runs `tests` on them together. Give names when the same file
+ * is passed twice (two models with the same name throw `IfcError("bad_request")`).
+ */
+export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
 /** A stateless operation by name, e.g. `call("version")`. */
 export declare function call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
 /** Library version and the operations it supports. */

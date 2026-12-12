@@ -154,6 +154,7 @@ report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>q.count(&amp;m)</code></td><td>Result&lt;u64&gt;</td><td>Answered from the index when possible</td></tr>
 <tr><td><code>q.run(&amp;m, |r| -&gt; bool)</code></td><td>Result&lt;()&gt;</td><td>Streams records to a closure; return <code>false</code> to stop</td></tr>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Group and aggregate</td></tr>
+<tr><td><code>ifcnext_clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Clash detection in one model or several (crate <code>ifcnext-clash</code>); <code>tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report</td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>The same filter syntax as the CLI <code>--where</code></td></tr>
 </table></div>
 

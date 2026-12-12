@@ -27,7 +27,17 @@ Ifcnext.open(file) do |m|
   rescue Ifcnext::Error => e
     check e.code == "bad_request", "error code #{e.code}"
   end
+  rep = m.clash([{ "kind" => "hard" }])
+  check rep["units"] == "m" && rep["models"] == ["wall_opening"] && rep["elements"] == 2, "clash #{rep}"
+  check rep["tests"].size == 1 && rep["tests"][0]["count"].zero?, "clash tests #{rep['tests']}"
 end
+rep = Ifcnext.clash([{ "path" => file, "name" => "a" }, { "path" => file, "name" => "b" }], [{ "kind" => "duplicate" }])
+check rep["models"] == %w[a b] && rep["elements"] == 4, "static clash #{rep}"
+t = rep["tests"][0]
+check t["count"] == 2, "duplicates #{t['count']}"
+c = t["clashes"][0]
+check c["a"]["model"] == "a" && c["b"]["model"] == "b" && c["a"]["guid"] == "0aS3BCk291UvhgP2a6eflL", "clash #{c}"
+check c["key"] == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" && c["distance"].zero?, "clash key #{c}"
 begin
   Ifcnext.open(file + ".missing")
   check false, "missing file opened"
@@ -132,7 +142,7 @@ FileUtils.rm_f([src, dst])
 puts "PASS ruby editor: edit round trip ok"
 
 # logging and the diagnostics report
-check Ifcnext.version["static_ops"] == %w[version create edit log diagnostics], "static ops"
+check Ifcnext.version["static_ops"] == %w[version create edit clash log diagnostics], "static ops"
 d = Ifcnext.diagnostics
 check d["abi"] == 1 && !d["version"].to_s.empty? && d["recent"].is_a?(Array) && d["host"] == "c-abi", "diagnostics #{d}"
 check Ifcnext.diagnostics(recent: 1)["recent"].size <= 1, "diagnostics recent"

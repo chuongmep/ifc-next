@@ -150,6 +150,8 @@ print(json.dumps(report, indent=2))</code></pre>
 <tr><td><code>m.get(ids)</code></td><td>list[dict | None]</td><td>Raw entities by step id</td></tr>
 <tr><td><code>m.elements(types=None, where=None, select=None, limit=None)</code></td><td>iterator of dict</td><td>Flat element records</td></tr>
 <tr><td><code>m.entities(type=None)</code></td><td>iterator of dict</td><td>Raw entities</td></tr>
+<tr><td><code>m.clash(tests, name=None)</code></td><td>ClashReport (dict)</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>ifcnext.clash(models, tests)</code></td><td>ClashReport (dict)</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Any, iterator</td><td>Any operation, e.g. <code>m.call("group", by=["storey"])</code></td></tr>
 <tr><td><code>ifcnext.version(), ifcnext.call(op, **args)</code></td><td>dict, Any</td><td>Stateless operations</td></tr>
 <tr><td><code>ifcnext.Error</code></td><td>exception</td><td><code>.code</code>, <code>.message</code></td></tr>

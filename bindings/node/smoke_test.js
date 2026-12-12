@@ -19,6 +19,16 @@ check(wall.type === "IFCWALL" && wall.args[2] === "Wall 'A'", "get 100 " + JSON.
 const recs = [...m.elements({ types: ["IfcWall", "IfcSlab"], select: ["id", "name"] })];
 const ids = recs.map((r) => r.id).sort((a, b) => a - b);
 check(JSON.stringify(ids) === "[100,300]", "elements " + JSON.stringify(recs));
+const cr = m.clash([{ kind: "hard" }]);
+check(cr.units === "m" && JSON.stringify(cr.models) === '["wall_opening"]' && cr.elements === 2, "clash " + JSON.stringify(cr));
+check(cr.tests.length === 1 && cr.tests[0].count === 0, "clash tests");
+{
+  const sr = ifcnext.clash([{ path: file, name: "a" }, { path: file, name: "b" }], [{ kind: "duplicate" }]);
+  check(JSON.stringify(sr.models) === '["a","b"]' && sr.elements === 4 && sr.tests[0].count === 2, "static clash");
+  const c = sr.tests[0].clashes[0];
+  check(c.a.model === "a" && c.b.model === "b" && c.a.guid === "0aS3BCk291UvhgP2a6eflL" && c.distance === 0, "clash item");
+  check(c.key === "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL", "clash key");
+}
 // break out of a stream early: return() frees it
 for (const _ of m.entities()) break;
 try {

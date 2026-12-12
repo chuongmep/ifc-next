@@ -31,6 +31,12 @@ fun main(args: Array<String>) {
         )
         val g = m.group(by = listOf("storey"), types = listOf("IfcWall", "IfcSlab"))
         check(g.by == listOf("storey") && g.rows.size == 1 && g.rows[0].count == 2L && g.rows[0].keys == listOf("Level 1"), "group $g")
+        val hard = m.clash(listOf(mapOf("kind" to "hard")))
+        check(
+            hard.units == "m" && hard.models == listOf("wall_opening") && hard.elements == 2L &&
+                hard.tests.size == 1 && hard.tests[0].count == 0L,
+            "clash hard $hard",
+        )
         try {
             m.elements(where = listOf("bad"))
             check(false, "bad filter accepted")
@@ -45,6 +51,21 @@ fun main(args: Array<String>) {
     } catch (e: IfcException) {
         check(e.code == "io" || e.code == "ifc", "open error ${e.code}")
     }
+    val dup = IfcModel.clash(
+        listOf(mapOf("path" to file, "name" to "a"), mapOf("path" to file, "name" to "b")),
+        listOf(mapOf("kind" to "duplicate")),
+    )
+    check(
+        dup.models == listOf("a", "b") && dup.elements == 4L && dup.tests[0].count == 2L && dup.tests[0].test["kind"] == "duplicate",
+        "clash duplicate $dup",
+    )
+    val first = dup.tests[0].clashes[0]
+    check(
+        first.a.model == "a" && first.b.model == "b" && first.a.guid == "0aS3BCk291UvhgP2a6eflL" &&
+            first.key == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" && first.distance == 0.0 &&
+            first.point.size == 3 && first.box.size == 2,
+        "clash first $first",
+    )
     println("PASS kotlin: 69 entities, elements=${recs.size}")
     // from memory and from streams: plain and gzip
     val data = java.io.File(file).readBytes()
@@ -70,7 +91,7 @@ fun main(args: Array<String>) {
 }
 
 fun loggingCheck() {
-    check(IfcModel.version().staticOps == listOf("version", "create", "edit", "log", "diagnostics"), "static ops")
+    check(IfcModel.version().staticOps == listOf("version", "create", "edit", "clash", "log", "diagnostics"), "static ops")
     val d = IfcModel.diagnostics()
     check(d.abi == 1 && !d.version.isNullOrEmpty() && d["recent"] is List<*> && d.host == "c-abi" && d.target.pointerWidth >= 32, "diagnostics $d")
     check(IfcModel.diagnostics(recent = 1).recent.size <= 1, "diagnostics recent")

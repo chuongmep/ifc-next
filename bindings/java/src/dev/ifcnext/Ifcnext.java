@@ -1116,6 +1116,30 @@ public final class Ifcnext {
             return group(by, null, null, null);
         }
 
+        /**
+         * Clash detection inside this model: hard clashes, clearance and duplicates
+         * ({@link Ifcnext#clash(List, List)} checks several files together).
+         *
+         * @param tests the tests, each a map, e.g. Map.of("kind", "hard"): name, kind (hard, clearance,
+         *              duplicate), tolerance (m), a/b selections (models, types, where), ignore (same,
+         *              related, same_model) and limit (see docs/ABI.md)
+         * @param name  the model's name in the report; null: the file name without .ifc
+         * @return the report
+         */
+        public ClashReport clash(List<?> tests, String name) {
+            return new ClashReport(call(request("clash", fields(null, "tests", tests, "name", name))));
+        }
+
+        /**
+         * Clash detection inside this model, named after its file.
+         *
+         * @param tests the tests, each a map, e.g. Map.of("kind", "hard")
+         * @return the report
+         */
+        public ClashReport clash(List<?> tests) {
+            return clash(tests, null);
+        }
+
         static String query(String op, List<String> types, List<String> where, List<String> select, Integer limit) {
             StringBuilder b = new StringBuilder("{\"op\":").append(quote(op));
             if (types != null) b.append(",\"types\":").append(array(types));
@@ -1864,6 +1888,17 @@ public final class Ifcnext {
     }
 
     /**
+     * Clash detection across files: opens {@code models} and runs {@code tests} on them together.
+     *
+     * @param models path strings, or maps {"path": ..., "name": ...} (give names when the same file is passed twice)
+     * @param tests  the tests, each a map, as for {@link Model#clash(List, String)}
+     * @return the report
+     */
+    public static ClashReport clash(List<?> models, List<?> tests) {
+        return new ClashReport(call(request("clash", fields(null, "models", models, "tests", tests))));
+    }
+
+    /**
      * A stateless operation, e.g. call("{\"op\":\"version\"}").
      *
      * @param request JSON request
@@ -2236,6 +2271,204 @@ public final class Ifcnext {
             List<Double> s = new ArrayList<>();
             for (Object x : items("sums")) s.add(x instanceof Number n ? n.doubleValue() : 0.0);
             return Collections.unmodifiableList(s);
+        }
+    }
+
+    /** Reply of {@link Model#clash(List, String)} and {@link Ifcnext#clash(List, List)}. */
+    public static final class ClashReport extends JsonView {
+        ClashReport(Object json) {
+            super(json);
+        }
+
+        /** @return length unit of distances, points and boxes ("m") */
+        public String units() {
+            return str("units");
+        }
+
+        /** @return the models' names, as used in {@link ClashItem#model()} */
+        public List<String> models() {
+            return strings("models");
+        }
+
+        /** @return elements meshed */
+        public long elements() {
+            return lng("elements");
+        }
+
+        /** @return triangles meshed */
+        public long triangles() {
+            return lng("triangles");
+        }
+
+        /** @return time spent meshing, in milliseconds */
+        public double meshMs() {
+            return get("mesh_ms") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+
+        /** @return elements that could not be meshed (left out of the tests) */
+        public List<ClashError> errors() {
+            List<ClashError> e = new ArrayList<>();
+            for (Object x : items("errors")) e.add(new ClashError(x));
+            return Collections.unmodifiableList(e);
+        }
+
+        /** @return one result per test, in request order */
+        public List<ClashTestResult> tests() {
+            List<ClashTestResult> t = new ArrayList<>();
+            for (Object x : items("tests")) t.add(new ClashTestResult(x));
+            return Collections.unmodifiableList(t);
+        }
+
+        /** A JSON array of numbers as doubles (other values as 0), or empty. */
+        static double[] point(Object v) {
+            if (!(v instanceof List<?> l)) return new double[0];
+            double[] p = new double[l.size()];
+            for (int i = 0; i < p.length; i++) p[i] = l.get(i) instanceof Number n ? n.doubleValue() : 0.0;
+            return p;
+        }
+    }
+
+    /** One test of a {@link ClashReport}. */
+    public static final class ClashTestResult extends JsonView {
+        ClashTestResult(Object json) {
+            super(json);
+        }
+
+        /** @return the test as run (normalized, with defaults filled in), as plain values; empty when absent */
+        @SuppressWarnings("unchecked")
+        public Map<String, Object> test() {
+            return get("test") instanceof Map<?, ?> m ? Collections.unmodifiableMap((Map<String, Object>) m) : Map.of();
+        }
+
+        /** @return all clashes found */
+        public long count() {
+            return lng("count");
+        }
+
+        /** @return how many are listed in {@link #clashes()} (capped by the test's limit) */
+        public long listed() {
+            return lng("listed");
+        }
+
+        /** @return element pairs whose boxes overlapped */
+        public long candidates() {
+            return lng("candidates");
+        }
+
+        /** @return element pairs checked exactly */
+        public long checked() {
+            return lng("checked");
+        }
+
+        /** @return time spent, in milliseconds */
+        public double ms() {
+            return get("ms") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+
+        /** @return the clashes listed */
+        public List<Clash> clashes() {
+            List<Clash> c = new ArrayList<>();
+            for (Object x : items("clashes")) c.add(new Clash(x));
+            return Collections.unmodifiableList(c);
+        }
+    }
+
+    /** One clash of a {@link ClashTestResult}. */
+    public static final class Clash extends JsonView {
+        Clash(Object json) {
+            super(json);
+        }
+
+        /** @return stable key, "guidA|guidB" */
+        public String key() {
+            return str("key");
+        }
+
+        /** @return the first element */
+        public ClashItem a() {
+            return new ClashItem(get("a"));
+        }
+
+        /** @return the second element */
+        public ClashItem b() {
+            return new ClashItem(get("b"));
+        }
+
+        /** @return in metres: negative is the overlap depth, positive the gap (clearance) */
+        public double distance() {
+            return get("distance") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+
+        /** @return a point of the clash, {x, y, z} */
+        public double[] point() {
+            return ClashReport.point(get("point"));
+        }
+
+        /** @return box around the clash: {min, max}, each {x, y, z} */
+        public double[][] box() {
+            List<Object> b = items("box");
+            double[][] out = new double[b.size()][];
+            for (int i = 0; i < out.length; i++) out[i] = ClashReport.point(b.get(i));
+            return out;
+        }
+    }
+
+    /** An element of a {@link Clash}. */
+    public static final class ClashItem extends JsonView {
+        ClashItem(Object json) {
+            super(json);
+        }
+
+        /** @return the model's name (see {@link ClashReport#models()}) */
+        public String model() {
+            return str("model");
+        }
+
+        /** @return STEP id */
+        public long id() {
+            return lng("id");
+        }
+
+        /** @return IFC GlobalId, or null */
+        public String guid() {
+            return str("guid");
+        }
+
+        /** @return IFC type, upper-case (e.g. "IFCWALL"), or null */
+        public String type() {
+            return str("type");
+        }
+
+        /** @return the element's Name, or null */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return the storey the element is on, or null */
+        public String storey() {
+            return str("storey");
+        }
+    }
+
+    /** An element that could not be meshed for a {@link ClashReport}. */
+    public static final class ClashError extends JsonView {
+        ClashError(Object json) {
+            super(json);
+        }
+
+        /** @return the model's name */
+        public String model() {
+            return str("model");
+        }
+
+        /** @return STEP id */
+        public long id() {
+            return lng("id");
+        }
+
+        /** @return what went wrong, or null */
+        public String error() {
+            return str("error");
         }
     }
 
