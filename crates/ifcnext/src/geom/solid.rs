@@ -5,6 +5,7 @@ use super::{boolean, index1, repair, tol, v3_from, ArgsExt, Cx, Kernel, Op, Prof
 use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Tf, V3};
 use crate::mesh::Mesh;
 use crate::tess::{self, area2, triangulate, P2};
+use crate::step::{Scan, Tok};
 use crate::{bail, FxMap, Result, Value};
 use std::f64::consts::{PI, TAU};
 
@@ -309,6 +310,62 @@ fn coord_list(v: &[Value]) -> Vec<V3> {
     v.iter().map(v3_from).collect()
 }
 
+/// One point `x, y, z)` after its `(`: missing components are 0, as in
+/// [`v3_from`]; `None` when anything but a number is in it.
+fn point_scan(s: &mut Scan) -> Option<V3> {
+    let (mut c, mut k) = ([0.0; 3], 0);
+    loop {
+        let x = match s.next()? {
+            Tok::Int(i) => i as f64,
+            Tok::Real(r) => r,
+            Tok::Close => return Some(v3(c[0], c[1], c[2])),
+            _ => return None,
+        };
+        if k < 3 {
+            c[k] = x;
+        }
+        k += 1;
+    }
+}
+
+/// The points of a list written `(((x, y, z), ..), ..)` (the first attribute
+/// of an IfcCartesianPointList), read from the text. `None` when it is
+/// written any other way: [`parse_args`](crate::parse_args) then decides.
+fn coords_scan(raw: &[u8]) -> Option<Vec<V3>> {
+    let mut s = Scan::new(raw);
+    if s.next()? != Tok::Open || s.next()? != Tok::Open {
+        return None;
+    }
+    let mut out = Vec::new();
+    loop {
+        match s.next()? {
+            Tok::Open => out.push(point_scan(&mut s)?),
+            Tok::Close => return Some(out),
+            _ => return None,
+        }
+    }
+}
+
+/// The coordinates of an IfcCartesianPoint written `((x, y, z))`, read from
+/// the text; `None` when it is written any other way.
+fn point_coords_scan(raw: &[u8]) -> Option<V3> {
+    let mut s = Scan::new(raw);
+    if s.next()? != Tok::Open || s.next()? != Tok::Open {
+        return None;
+    }
+    let p = point_scan(&mut s)?;
+    (s.next()? == Tok::Close && s.next().is_none()).then_some(p)
+}
+
+/// Drop repeated points and an explicit closing point of a loop.
+fn close_loop(mut out: Vec<V3>) -> Vec<V3> {
+    out.dedup_by(|a, b| (*a - *b).len() <= tol::COINCIDENT);
+    while out.len() > 1 && (out[0] - *out.last().unwrap()).len() <= tol::COINCIDENT {
+        out.pop();
+    }
+    out
+}
+
 fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
 }
@@ -420,10 +477,8 @@ impl Kernel<'_> {
         // wrong) and closed solids are made outward-facing
         if post == PostProcess::Orient && !m.is_empty() {
             m.weld(tol::item_weld_eps(self.eps));
-            if !m.is_closed() {
-                m.orient_consistently();
-            }
-            if m.is_closed() {
+            // closed as it is, or once its faces are wound consistently
+            if m.is_closed() || (m.orient_consistently() && m.is_closed()) {
                 m.orient_outward();
             }
         }
@@ -628,21 +683,90 @@ impl Kernel<'_> {
 
     /// IfcPolygonalFaceSet.
     fn polygonal_face_set(&self, a: &[Value]) -> Result<(Mesh, PostProcess)> {
-        let (_, c) = self.ent(a.r(0)?)?;
-        let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
+        let pts = self.coords(a.r(0)?)?;
         let pn = ints(a.at(3));
-        let get = |i: i64| -> Option<V3> {
+        // index of a point of the list, from a 1-based index of the face set
+        let at = |i: i64| -> Option<u32> {
             let i = if pn.is_empty() { i } else { *pn.get(index1(i)?)? };
-            pts.get(index1(i)?).copied()
+            let k = index1(i)?;
+            (k < pts.len()).then_some(k as u32)
         };
-        let ring = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(get).collect() };
-        let mut m = Mesh::default();
+        // the faces index the list's points: these are the mesh's vertices as
+        // they are (the unused ones go when the mesh is welded)
+        let mut m = Mesh { pos: pts.clone(), tri: Vec::new() };
+        let (mut idx, mut ring) = (Vec::new(), Vec::new());
         for f in a.at(2).as_refs() {
+            // a plain face: its ring, read straight from its text
+            if self.face_ring(f, &mut idx).is_some() {
+                ring.clear();
+                ring.extend(idx.iter().filter_map(|&i| at(i)));
+                tess::face_indexed(&m.pos, &ring, &mut m.tri);
+                continue;
+            }
             let (_, fa) = self.ent(f)?;
-            let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(ring).collect();
-            tess::face(&ring(fa.at(0)), &holes, &mut m);
+            let points = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(|i| at(i).map(|k| pts[k as usize])).collect() };
+            let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(points).collect();
+            tess::face(&points(fa.at(0)), &holes, &mut m);
         }
         Ok((m, PostProcess::Orient))
+    }
+
+    /// The points of an IfcCartesianPointList (attribute 0).
+    fn coords(&self, id: u64) -> Result<Vec<V3>> {
+        if let Some(pts) = self.model.get(id).and_then(|e| coords_scan(e.raw_args())) {
+            return Ok(pts);
+        }
+        let (_, c) = self.ent(id)?;
+        Ok(coord_list(c.at(0).as_list().unwrap_or(&[])))
+    }
+
+    /// The indices of a face `((i, j, k, ..))` (an IfcIndexedPolygonalFace
+    /// without voids) into `out`, read from its text; `None` when the face
+    /// is written any other way.
+    fn face_ring(&self, id: u64, out: &mut Vec<i64>) -> Option<()> {
+        let mut s = Scan::new(self.model.get(id)?.raw_args());
+        out.clear();
+        if s.next()? != Tok::Open || s.next()? != Tok::Open {
+            return None;
+        }
+        loop {
+            match s.next()? {
+                Tok::Int(i) => out.push(i),
+                Tok::Close => break,
+                _ => return None,
+            }
+        }
+        (s.next()? == Tok::Close && s.next().is_none()).then_some(())
+    }
+
+    /// The references of an entity written `((#a, #b, ..))` (an IfcFace's
+    /// bounds, an IfcPolyLoop's points) into `out`; `None` when it is
+    /// written any other way.
+    fn ref_list(&self, id: u64, out: &mut Vec<u64>) -> Option<()> {
+        let mut s = Scan::new(self.model.get(id)?.raw_args());
+        out.clear();
+        if s.next()? != Tok::Open || s.next()? != Tok::Open {
+            return None;
+        }
+        loop {
+            match s.next()? {
+                Tok::Ref(r) => out.push(r),
+                Tok::Close => break,
+                _ => return None,
+            }
+        }
+        (s.next()? == Tok::Close && s.next().is_none()).then_some(())
+    }
+
+    /// An IfcFaceBound written `(#loop, .T.)`: its loop and orientation.
+    fn bound(&self, id: u64) -> Option<(u64, bool)> {
+        let mut s = Scan::new(self.model.get(id)?.raw_args());
+        let (Tok::Open, Tok::Ref(l), Tok::Enum(o), Tok::Close, None) = (s.next()?, s.next()?, s.next()?, s.next()?, s.next()) else { return None };
+        match o {
+            b"T" | b"TRUE" => Some((l, true)),
+            b"F" | b"FALSE" => Some((l, false)),
+            _ => None,
+        }
     }
 
     /// Half space as a large solid covering `bb` (in the operand's
@@ -691,7 +815,11 @@ impl Kernel<'_> {
         if let Some(p) = cache.get(&id) {
             return Ok(*p);
         }
-        let p = self.point(&Value::Ref(id))?;
+        // `((x, y, z))`, read straight from the point's text when it is written so
+        let p = match self.model.get(id).and_then(|e| point_coords_scan(e.raw_args())) {
+            Some(p) => p,
+            None => self.point(&Value::Ref(id))?,
+        };
         cache.insert(id, p);
         Ok(p)
     }
@@ -702,8 +830,15 @@ impl Kernel<'_> {
     }
 
     fn loop_points(&self, id: u64, cache: &mut FxMap<u64, V3>, cx: &mut Cx) -> Result<Vec<V3>> {
-        let (ty, a) = self.ent(id)?;
         let mut out: Vec<V3> = Vec::new();
+        let mut refs = Vec::new();
+        if self.model.type_of(id) == Some("IFCPOLYLOOP") && self.ref_list(id, &mut refs).is_some() {
+            for &p in &refs {
+                out.push(self.cached_point(p, cache)?);
+            }
+            return Ok(close_loop(out));
+        }
+        let (ty, a) = self.ent(id)?;
         match ty {
             "IFCPOLYLOOP" => {
                 for p in a.at(0).as_refs() {
@@ -726,27 +861,43 @@ impl Kernel<'_> {
             }
             _ => bail!("unsupported loop {ty}"),
         }
-        // drop repeated points and an explicit closing point
-        out.dedup_by(|a, b| (*a - *b).len() <= tol::COINCIDENT);
-        while out.len() > 1 && (out[0] - *out.last().unwrap()).len() <= tol::COINCIDENT {
-            out.pop();
-        }
-        Ok(out)
+        Ok(close_loop(out))
     }
 
-    fn face(&self, id: u64, out: &mut Mesh, cache: &mut FxMap<u64, V3>, cx: &mut Cx) -> Result<()> {
-        let (ty, a) = self.ent(id)?;
+    /// The loops of a face's bounds `bounds` as `(points, is the outer bound)`.
+    fn bound_loops(&self, bounds: &[u64], cache: &mut FxMap<u64, V3>, cx: &mut Cx) -> Result<Vec<(Vec<V3>, bool)>> {
         let mut loops: Vec<(Vec<V3>, bool)> = Vec::new();
-        for b in a.at(0).as_refs() {
-            let (bty, ba) = self.ent(b)?;
-            let mut pts = self.loop_points(ba.r(0)?, cache, cx)?;
-            if ba.at(1).as_bool() == Some(false) {
+        for &b in bounds {
+            let (bty, lp, same) = match self.bound(b) {
+                Some((lp, same)) => (self.model.type_of(b).unwrap_or(""), lp, same),
+                None => {
+                    let (bty, ba) = self.ent(b)?;
+                    (bty, ba.r(0)?, ba.at(1).as_bool() != Some(false))
+                }
+            };
+            let mut pts = self.loop_points(lp, cache, cx)?;
+            if !same {
                 pts.reverse();
             }
             if pts.len() >= 3 {
                 loops.push((pts, bty == "IFCFACEOUTERBOUND"));
             }
         }
+        Ok(loops)
+    }
+
+    fn face(&self, id: u64, out: &mut Mesh, cache: &mut FxMap<u64, V3>, cx: &mut Cx) -> Result<()> {
+        // a plain IfcFace `((#bound, ..))` is read straight from its text
+        let mut bounds = Vec::new();
+        let (ty, a) = match self.model.type_of(id) {
+            Some("IFCFACE") if self.ref_list(id, &mut bounds).is_some() => ("IFCFACE", Vec::new()),
+            _ => {
+                let (ty, a) = self.ent(id)?;
+                bounds = a.at(0).as_refs();
+                (ty, a)
+            }
+        };
+        let mut loops = self.bound_loops(&bounds, cache, cx)?;
         if loops.is_empty() {
             return Ok(());
         }
@@ -1001,6 +1152,100 @@ END-ISO-10303-21;
         let bb = (v3(-1., -1., -1.), v3(2., 2., 2.));
         assert_eq!(k.half_space(45, bb, &mut Cx::default()).unwrap().1, None);
         assert_eq!(k.half_space(47, bb, &mut Cx::default()).unwrap().1, Repair);
+    }
+
+    #[test]
+    fn faces_read_from_text_match_decoded_faces() {
+        // a unit tetrahedron four times: a brep and a face set written plainly (read
+        // straight from the text), and both written so that the entities are decoded
+        // (a `$` in a loop, a bound without `.T.`, real indices, a point with a comment)
+        let data = "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('t.ifc','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#80=IFCCARTESIANPOINT((0.,0.,0.));
+#81=IFCCARTESIANPOINT((1.,0.,0.));
+#82=IFCCARTESIANPOINT((0.,1.,0.));
+#83=IFCCARTESIANPOINT( ( 0 , 0. , 1. ) );
+#84=IFCFACE((#88));
+#85=IFCFACE((#89));
+#86=IFCFACE((#90));
+#87=IFCFACE((#91));
+#88=IFCFACEOUTERBOUND(#92,.F.);
+#89=IFCFACEOUTERBOUND(#93,.T.);
+#90=IFCFACEOUTERBOUND(#94,.T.);
+#91=IFCFACEBOUND(#95,.T.);
+#92=IFCPOLYLOOP((#80,#81,#82));
+#93=IFCPOLYLOOP((#80,#81,#83));
+#94=IFCPOLYLOOP((#80,#83,#82));
+#95=IFCPOLYLOOP((#81,#82,#83,#81));
+#60=IFCCLOSEDSHELL((#84,#85,#86,#87));
+#63=IFCFACETEDBREP(#60);
+#184=IFCFACE((#188),$);
+#185=IFCFACE((#189));
+#186=IFCFACE((#190));
+#187=IFCFACE((#191));
+#188=IFCFACEOUTERBOUND(#192,.FALSE.);
+#189=IFCFACEOUTERBOUND(#193,$);
+#190=IFCFACEOUTERBOUND(#194,.T.);
+#191=IFCFACEBOUND(#195,.T.);
+#192=IFCPOLYLOOP((#80,#81,$,#82));
+#193=IFCPOLYLOOP((#80,#81,#183));
+#194=IFCPOLYLOOP((#80,#183,#82));
+#195=IFCPOLYLOOP((#81,#82,#183,#81));
+#183=IFCCARTESIANPOINT((0.,0.,IFCLENGTHMEASURE(1.)));
+#160=IFCCLOSEDSHELL((#184,#185,#186,#187));
+#163=IFCFACETEDBREP(#160);
+#71=IFCCARTESIANPOINTLIST3D(((9.,9.,9.),(0.,0.,0.),(1.,0.,0.),(1.,1.,0.),(0.,1.,0.),(0.,0.,1.)),$);
+#73=IFCPOLYGONALFACESET(#71,.T.,(#74,#75,#76,#77,#78),$);
+#74=IFCINDEXEDPOLYGONALFACE((2,5,4,3));
+#75=IFCINDEXEDPOLYGONALFACE((2,3,6));
+#76=IFCINDEXEDPOLYGONALFACE((3,4,6));
+#77=IFCINDEXEDPOLYGONALFACE((4,5,6));
+#78=IFCINDEXEDPOLYGONALFACE( ( 5 , 2 , /* back to the start */ 6 ) );
+#171=IFCCARTESIANPOINTLIST3D(((9.,9.,9.),(0.,0.,0.),(1.,0.,0.),(1.,1.,0.),(0.,1.,0.),(0.,0.,1.)),('a','b','c','d','e','f'));
+#173=IFCPOLYGONALFACESET(#171,.T.,(#174,#175,#176,#177,#178),$);
+#174=IFCINDEXEDPOLYGONALFACEWITHVOIDS((2,5,4,3),());
+#175=IFCINDEXEDPOLYGONALFACE((2.,3.,6.));
+#176=IFCINDEXEDPOLYGONALFACE((3,4,6));
+#177=IFCINDEXEDPOLYGONALFACE((4,5,6));
+#178=IFCINDEXEDPOLYGONALFACE((5,2,6));
+#271=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,IFCLENGTHMEASURE(1.))));
+#273=IFCPOLYGONALFACESET(#271,$,(#274,#275,#276,#277),(4,3,2,1));
+#274=IFCINDEXEDPOLYGONALFACE((4,2,3));
+#275=IFCINDEXEDPOLYGONALFACE((4,3,1));
+#276=IFCINDEXEDPOLYGONALFACE((4,1,2));
+#277=IFCINDEXEDPOLYGONALFACE((3,2,1,7));
+ENDSEC;
+END-ISO-10303-21;
+";
+        let m = crate::Model::from_bytes(data.as_bytes().to_vec()).unwrap();
+        let k = Kernel::new(&m, super::super::Settings::default());
+        let solid = |id: u64| k.solid_d(id, 0, &mut Cx::default()).unwrap_or_else(|e| panic!("#{id}: {e}")).0;
+        // the tetrahedron, as a brep: faces wound outward whatever the bounds say
+        let (plain, decoded) = (solid(63), solid(163));
+        for t in [&plain, &decoded] {
+            assert!(t.is_closed());
+            assert!((t.volume() - 1.0 / 6.0).abs() < 1e-12, "{}", t.volume());
+        }
+        assert_eq!((plain.pos.len(), plain.tri.len()), (4, 4));
+        assert_eq!((&plain.pos, &plain.tri), (&decoded.pos, &decoded.tri));
+        // a pyramid on the unit square, as a face set: the unused first point is dropped
+        let (plain, decoded) = (solid(73), solid(173));
+        for p in [&plain, &decoded] {
+            assert!(p.is_closed());
+            assert!((p.volume() - 1.0 / 3.0).abs() < 1e-12, "{}", p.volume());
+            assert_eq!((p.pos.len(), p.tri.len()), (5, 6));
+        }
+        assert_eq!(plain.tri, decoded.tri);
+        assert_eq!(plain.pos, decoded.pos);
+        // a list that is decoded, a PnIndex, an index outside the list (dropped from its face)
+        let t = solid(273);
+        assert!(t.is_closed());
+        assert!((t.volume() - 1.0 / 6.0).abs() < 1e-12, "{}", t.volume());
     }
 
     #[test]

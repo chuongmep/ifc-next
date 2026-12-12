@@ -96,3 +96,27 @@ fn one_mesh_for_all_uses_except_cut_ones() {
     // below the threshold nothing is shared
     assert!(kernel(&m, 4).shape(101).unwrap().unwrap().parts[0].instance.is_none());
 }
+
+/// An opening whose body is a mapped item cuts its host like any other,
+/// also when its representation is shared: the cutter is the placed mesh.
+#[test]
+fn an_opening_placed_as_a_mapped_item_cuts() {
+    let direct = "#116=IFCOPENINGELEMENT('0000000000000000000116',$,$,$,$,#73,#115,$,.OPENING.);";
+    let mapped = "#120=IFCREPRESENTATIONMAP(#21,#114);
+#121=IFCMAPPEDITEM(#120,#44);
+#122=IFCSHAPEREPRESENTATION(#25,'Body','MappedRepresentation',(#121));
+#123=IFCPRODUCTDEFINITIONSHAPE($,$,(#122));
+#124=IFCMAPPEDITEM(#120,#44);
+#116=IFCOPENINGELEMENT('0000000000000000000116',$,$,$,$,#73,#123,$,.OPENING.);";
+    assert!(IFC.contains(direct));
+    let (a, b) = (Model::from_bytes(IFC.as_bytes().to_vec()).unwrap(), Model::from_bytes(IFC.replace(direct, mapped).into_bytes()).unwrap());
+    let cut = kernel(&a, 0).shape(103).unwrap().unwrap().world_mesh(0.001).volume();
+    let whole = kernel(&a, 0).shape(101).unwrap().unwrap().world_mesh(0.001).volume();
+    assert!(cut < whole - 1e-6, "{cut} {whole}");
+    // shared (placed twice, threshold 2) or not, the mapped opening cuts the same
+    for instancing in [0, 2] {
+        let s = kernel(&b, instancing).shape(103).unwrap().unwrap();
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        assert!((s.world_mesh(0.001).volume() - cut).abs() < 1e-9, "instancing {instancing}");
+    }
+}

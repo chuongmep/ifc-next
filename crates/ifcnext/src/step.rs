@@ -272,6 +272,119 @@ pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
     }
 }
 
+/// One token of an argument list read by [`Scan`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Tok<'a> {
+    /// `(`
+    Open,
+    /// `)`
+    Close,
+    /// Integer.
+    Int(i64),
+    /// Real number.
+    Real(f64),
+    /// Entity reference `#id`.
+    Ref(u64),
+    /// `$`
+    Null,
+    /// `.ENUM.` without the dots.
+    Enum(&'a [u8]),
+    /// Anything else (a string, a typed value, `*`, a syntax error): the
+    /// scan cannot go on, the caller decodes the entity with [`parse_args`].
+    Other,
+}
+
+/// Reads the tokens of an argument list (`raw_args` of an entity) one by one,
+/// without building [`Value`]s: for the long lists of numbers and references
+/// that geometry is made of (face sets, breps), where a `Vec` per list costs
+/// more than the numbers. Commas, whitespace and comments are skipped.
+pub(crate) struct Scan<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Scan<'a> {
+    pub(crate) fn new(raw: &'a [u8]) -> Scan<'a> {
+        Scan { s: raw, i: 0 }
+    }
+
+    /// The next token; `None` at the end of the text.
+    #[inline]
+    pub(crate) fn next(&mut self) -> Option<Tok<'a>> {
+        let s = self.s;
+        let mut i = self.i;
+        loop {
+            i = skip_ws(s, i, s.len());
+            if s.get(i) == Some(&b',') {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let start = i;
+        let tok = match *s.get(i)? {
+            b'(' => {
+                i += 1;
+                Tok::Open
+            }
+            b')' => {
+                i += 1;
+                Tok::Close
+            }
+            b'$' => {
+                i += 1;
+                Tok::Null
+            }
+            b'#' => {
+                i += 1;
+                let mut v: u64 = 0;
+                while i < s.len() && s[i].is_ascii_digit() {
+                    match v.checked_mul(10).and_then(|v| v.checked_add((s[i] - b'0') as u64)) {
+                        Some(x) => v = x,
+                        None => return Some(Tok::Other),
+                    }
+                    i += 1;
+                }
+                if i == start + 1 {
+                    return Some(Tok::Other);
+                }
+                Tok::Ref(v)
+            }
+            b'.' if s.get(i + 1).is_some_and(|c| !c.is_ascii_digit()) => match memchr(b'.', &s[i + 1..]) {
+                Some(r) => {
+                    i += r + 2;
+                    Tok::Enum(&s[start + 1..i - 1])
+                }
+                None => return Some(Tok::Other),
+            },
+            b'-' | b'+' | b'0'..=b'9' => {
+                i += 1;
+                let mut real = false;
+                while i < s.len() {
+                    match s[i] {
+                        b'0'..=b'9' | b'+' | b'-' => {}
+                        b'.' | b'e' | b'E' => real = true,
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                // SAFETY: only ASCII number characters were accepted above.
+                let txt = unsafe { std::str::from_utf8_unchecked(&s[start..i]) };
+                match (real, txt.parse::<i64>()) {
+                    (false, Ok(v)) => Tok::Int(v),
+                    _ => match txt.parse::<f64>() {
+                        Ok(v) => Tok::Real(v),
+                        Err(_) => return Some(Tok::Other),
+                    },
+                }
+            }
+            _ => return Some(Tok::Other),
+        };
+        self.i = i;
+        Some(tok)
+    }
+}
+
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
@@ -743,6 +856,25 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_reads_tokens_without_values() {
+        let mut s = Scan::new(b"( (1, -2.5 ,3.E-2), #12 ,$, .T. , /* c */ ( ) )");
+        let mut toks = vec![];
+        while let Some(t) = s.next() {
+            toks.push(t);
+        }
+        use Tok::*;
+        assert_eq!(toks, [Open, Open, Int(1), Real(-2.5), Real(0.03), Close, Ref(12), Null, Enum(b"T"), Open, Close, Close]);
+        // what it does not read stops the scan: the caller decodes the entity instead
+        for raw in [&b"('a')"[..], b"(IFCLABEL('x'))", b"(*)", b"(#)", b"(.T)", b"(1.2.3)"] {
+            let mut s = Scan::new(raw);
+            assert_eq!(s.next(), Some(Open));
+            assert_eq!(s.next(), Some(Other), "{}", String::from_utf8_lossy(raw));
+            assert_eq!(s.next(), Some(Other), "it stays there");
+        }
+        assert_eq!(Scan::new(b"  ").next(), None);
+    }
 
     #[test]
     fn values() {
