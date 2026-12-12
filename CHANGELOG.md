@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
 ### Added
 
 - **Command line downloads**: every release attaches `ifcnext-cli-<version>-<platform>.zip`
