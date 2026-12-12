@@ -7,12 +7,13 @@ libraries gave the same answer (last column). Regenerate with `python bench/comp
 - **Machine:** Windows 11, Intel64 Family 6 Model 186 Stepping 2, GenuineIntel, 14 cores / 20 threads, 64 GB RAM, NVMe SSD
 - **Versions:** ifcnext 0.1.0 · IfcOpenShell 0.9.0.post1 (Python 3.12.7) · IFClite `@ifc-lite/sdk` 11.2.0, `@ifc-lite/geometry` 10.1.0, `@ifc-lite/create` 6.3.0 (Node v24.14.0)
 - **Runs:** median of 3 (IfcOpenShell geometry: 1 run, it takes minutes)
+- **Sessions:** the times of IfcOpenShell and IFClite varied by up to 3× from one session to another on this machine, while those of ifcnext did not, so each of their numbers is their fastest over 3 (IfcOpenShell) and 2 (IFClite) sessions. That favours them: the ratios are the smallest measured. Their 2026-12-08 session measured a synthetic_20000.ifc made by an earlier generator (880,015 entities, the same products and triangles); the answers compared are those on the file above.
 
 | Model | Size | Entities | Kind |
 |---|---:|---:|---|
 | MyHouseRCP.ifc | 17.8 MB | 202,026 | Revit architecture sample |
 | RME_basic_sample_project.ifc | 33.6 MB | 376,473 | Revit MEP sample (ducts, pipes, fittings) |
-| synthetic_20000.ifc | 53.5 MB | 880,015 | generated: 20,000 cells, 40,000 openings (`cargo run --release --example gen`) |
+| synthetic_20000.ifc | 54.2 MB | 920,015 | generated: 20,000 cells, 40,000 openings (`cargo run --release --example gen`) |
 
 The two Revit models are Autodesk Revit sample projects exported to IFC. They are not redistributed in this repository, so `bench/compare/` needs your own copies of them.
 
@@ -24,31 +25,31 @@ Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak pri
 
 | Task | Model | IfcOpenShell | ifcnext | ifcnext is | Same answer |
 |---|---|---:|---:|---:|:---:|
-| Open + parse | MyHouseRCP.ifc | 544 ms · 89 MB | 19 ms · 8 MB | **29× faster** | yes |
-| ↳ ifcnext 1 thread | | | 30 ms | | |
-| Count 12 classes | MyHouseRCP.ifc | 538 ms · 89 MB | 15 ms · 8 MB | **37× faster** | yes |
-| All properties of every element | MyHouseRCP.ifc | 573 ms · 89 MB | 18 ms · 8 MB | **32× faster** | yes, +2 predefined ¹ |
-| Filtered query (container + property) | MyHouseRCP.ifc | 547 ms · 89 MB | 18 ms · 8 MB | **31× faster** | yes |
-| Triangulate every product | MyHouseRCP.ifc | 47.26 s · 1,212 MB | 1.02 s · 36 MB | **46× faster** | yes (products) |
-| ↳ ifcnext 1 thread | | | 1.14 s | | |
-| ↳ ifcopenshell 1 thread | | | 50.83 s | | |
-| Open + parse | RME_basic_sample_project.ifc | 1.27 s · 212 MB | 25 ms · 11 MB | **51× faster** | yes |
-| ↳ ifcnext 1 thread | | | 59 ms | | |
-| Count 12 classes | RME_basic_sample_project.ifc | 1.32 s · 212 MB | 24 ms · 11 MB | **55× faster** | yes |
-| All properties of every element | RME_basic_sample_project.ifc | 5.01 s · 212 MB | 212 ms · 71 MB | **24× faster** | yes, +248 predefined ¹ |
-| Filtered query (container + property) | RME_basic_sample_project.ifc | 2.00 s · 212 MB | 76 ms · 18 MB | **26× faster** | yes |
-| Triangulate every product | RME_basic_sample_project.ifc | 25.17 s · 529 MB | 188 ms · 65 MB | **134× faster** | yes (products) |
-| ↳ ifcnext 1 thread | | | 433 ms | | |
+| Open + parse | MyHouseRCP.ifc | 516 ms · 89 MB | 13 ms · 8 MB | **39× faster** | yes |
+| ↳ ifcnext 1 thread | | | 25 ms | | |
+| Count 12 classes | MyHouseRCP.ifc | 503 ms · 89 MB | 13 ms · 8 MB | **37× faster** | yes |
+| All properties of every element | MyHouseRCP.ifc | 474 ms · 89 MB | 19 ms · 8 MB | **25× faster** | yes, +2 predefined ¹ |
+| Filtered query (container + property) | MyHouseRCP.ifc | 487 ms · 89 MB | 23 ms · 8 MB | **21× faster** | yes |
+| Triangulate every product | MyHouseRCP.ifc | 47.26 s · 1,212 MB | 246 ms · 35 MB | **192× faster** | yes (products) |
+| ↳ ifcnext 1 thread | | | 248 ms | | |
+| ↳ ifcopenshell 1 thread | | | 47.18 s | | |
+| Open + parse | RME_basic_sample_project.ifc | 1.24 s · 212 MB | 24 ms · 11 MB | **51× faster** | yes |
+| ↳ ifcnext 1 thread | | | 53 ms | | |
+| Count 12 classes | RME_basic_sample_project.ifc | 1.22 s · 212 MB | 23 ms · 11 MB | **52× faster** | yes |
+| All properties of every element | RME_basic_sample_project.ifc | 4.74 s · 212 MB | 208 ms · 74 MB | **23× faster** | yes, +248 predefined ¹ |
+| Filtered query (container + property) | RME_basic_sample_project.ifc | 1.90 s · 212 MB | 67 ms · 18 MB | **28× faster** | yes |
+| Triangulate every product | RME_basic_sample_project.ifc | 25.17 s · 529 MB | 159 ms · 67 MB | **158× faster** | yes (products) |
+| ↳ ifcnext 1 thread | | | 293 ms | | |
 | ↳ ifcopenshell 1 thread | | | 62.92 s | | |
-| Open + parse | synthetic_20000.ifc | 2.68 s · 374 MB | 41 ms · 29 MB | **66× faster** | yes |
-| ↳ ifcnext 1 thread | | | 107 ms | | |
-| Count 12 classes | synthetic_20000.ifc | 2.61 s · 374 MB | 41 ms · 29 MB | **63× faster** | yes |
-| All properties of every element | synthetic_20000.ifc | 6.24 s · 373 MB | 531 ms · 60 MB | **12× faster** | yes |
-| Filtered query (container + property) | synthetic_20000.ifc | 2.94 s · 373 MB | 164 ms · 37 MB | **18× faster** | yes |
-| Triangulate every product | synthetic_20000.ifc | 140.51 s · 1,258 MB | 875 ms · 330 MB | **161× faster** | yes (products) |
-| ↳ ifcnext 1 thread | | | 3.37 s | | |
+| Open + parse | synthetic_20000.ifc | 2.60 s · 377 MB | 41 ms · 29 MB | **64× faster** | yes |
+| ↳ ifcnext 1 thread | | | 102 ms | | |
+| Count 12 classes | synthetic_20000.ifc | 2.39 s · 377 MB | 36 ms · 28 MB | **66× faster** | yes |
+| All properties of every element | synthetic_20000.ifc | 5.83 s · 377 MB | 519 ms · 61 MB | **11× faster** | yes |
+| Filtered query (container + property) | synthetic_20000.ifc | 2.65 s · 377 MB | 164 ms · 37 MB | **16× faster** | yes |
+| Triangulate every product | synthetic_20000.ifc | 140.51 s · 1,258 MB | 591 ms · 327 MB | **238× faster** | yes (products) |
+| ↳ ifcnext 1 thread | | | 1.72 s | | |
 | ↳ ifcopenshell 1 thread | | | 445.99 s | | |
-| Write 20,000 walls with property sets | 20000 walls | 10.45 s · 115 MB | 516 ms · 3 MB | **20× faster** | yes |
+| Write 20,000 walls with property sets | 20000 walls | 9.50 s · 115 MB | 551 ms · 12 MB | **17× faster** | yes |
 
 ## In Node.js: ifcnext vs IFClite
 
@@ -56,22 +57,22 @@ Both from Node.js (`@ifc-lite/sdk` headless + `@ifc-lite/geometry` + `@ifc-lite/
 
 | Task | Model | IFClite | ifcnext | ifcnext is | Same answer |
 |---|---|---:|---:|---:|:---:|
-| Open + parse | MyHouseRCP.ifc | 930 ms · 74 MB | 15 ms · 2 MB | **63× faster** | yes |
-| Count 12 classes | MyHouseRCP.ifc | 850 ms · 71 MB | 15 ms · 2 MB | **56× faster** | yes |
-| All properties of every element | MyHouseRCP.ifc | 885 ms · 78 MB | 19 ms · 3 MB | **47× faster** | yes |
-| Filtered query (container + property) | MyHouseRCP.ifc | 861 ms · 74 MB | 18 ms · 2 MB | **48× faster** | yes |
-| Triangulate every product | MyHouseRCP.ifc | 963 ms · 221 MB | 1.02 s · - | 1.1× slower | yes (products) |
-| Open + parse | RME_basic_sample_project.ifc | 1.71 s · 241 MB | 26 ms · 2 MB | **67× faster** | yes |
-| Count 12 classes | RME_basic_sample_project.ifc | 1.80 s · 244 MB | 29 ms · 2 MB | **61× faster** | yes |
-| All properties of every element | RME_basic_sample_project.ifc | 3.02 s · 272 MB | 171 ms · 15 MB | **18× faster** | yes |
-| Filtered query (container + property) | RME_basic_sample_project.ifc | 2.27 s · 271 MB | 68 ms · 7 MB | **34× faster** | yes |
-| Triangulate every product | RME_basic_sample_project.ifc | 3.26 s · 314 MB | 184 ms · - | **18× faster** | yes (products) |
-| Open + parse | synthetic_20000.ifc | 3.63 s · 435 MB | 49 ms · 2 MB | **74× faster** | yes |
-| Count 12 classes | synthetic_20000.ifc | 4.04 s · 421 MB | 38 ms · 2 MB | **106× faster** | yes |
-| All properties of every element | synthetic_20000.ifc | 4.22 s · 426 MB | 330 ms · 10 MB | **13× faster** | yes |
-| Filtered query (container + property) | synthetic_20000.ifc | 3.86 s · 414 MB | 133 ms · 15 MB | **29× faster** | yes |
-| Triangulate every product | synthetic_20000.ifc | 81.14 s · 1,396 MB | 878 ms · - | **92× faster** | no: 60,000 vs 80,000 products ² |
-| Write 20,000 walls with property sets | 20000 walls | 1.02 s · 291 MB | 358 ms · 5 MB | **2.9× faster** | yes |
+| Open + parse | MyHouseRCP.ifc | 739 ms · 69 MB | 14 ms · 2 MB | **53× faster** | yes |
+| Count 12 classes | MyHouseRCP.ifc | 742 ms · 65 MB | 15 ms · 2 MB | **51× faster** | yes |
+| All properties of every element | MyHouseRCP.ifc | 772 ms · 78 MB | 18 ms · 3 MB | **44× faster** | yes |
+| Filtered query (container + property) | MyHouseRCP.ifc | 676 ms · 73 MB | 16 ms · 3 MB | **43× faster** | yes |
+| Triangulate every product | MyHouseRCP.ifc | 963 ms · 221 MB | 235 ms · - | **4.1× faster** | yes (products) |
+| Open + parse | RME_basic_sample_project.ifc | 1.71 s · 241 MB | 23 ms · 2 MB | **74× faster** | yes |
+| Count 12 classes | RME_basic_sample_project.ifc | 1.80 s · 244 MB | 35 ms · 2 MB | **52× faster** | yes |
+| All properties of every element | RME_basic_sample_project.ifc | 3.02 s · 272 MB | 178 ms · 15 MB | **17× faster** | yes |
+| Filtered query (container + property) | RME_basic_sample_project.ifc | 2.27 s · 271 MB | 70 ms · 8 MB | **33× faster** | yes |
+| Triangulate every product | RME_basic_sample_project.ifc | 3.26 s · 314 MB | 160 ms · - | **20× faster** | yes (products) |
+| Open + parse | synthetic_20000.ifc | 3.63 s · 435 MB | 36 ms · 3 MB | **101× faster** | yes |
+| Count 12 classes | synthetic_20000.ifc | 4.04 s · 421 MB | 38 ms · 3 MB | **106× faster** | yes |
+| All properties of every element | synthetic_20000.ifc | 4.22 s · 426 MB | 320 ms · 10 MB | **13× faster** | yes |
+| Filtered query (container + property) | synthetic_20000.ifc | 3.86 s · 414 MB | 126 ms · 16 MB | **31× faster** | yes |
+| Triangulate every product | synthetic_20000.ifc | 81.14 s · 1,396 MB | 581 ms · - | **140× faster** | no: 60,000 vs 80,000 products ² |
+| Write 20,000 walls with property sets | 20000 walls | 969 ms · 289 MB | 413 ms · 7 MB | **2.3× faster** | yes |
 
 ## How each task is done
 
@@ -120,14 +121,14 @@ From each project's documentation (December 2026) and, where marked, from these 
 | **Create new IFC** | yes (full schema, `ifcopenshell.api`) | yes (`@ifc-lite/create`, 29 element types) | yes (writer: elements from meshes / extrusions, psets, quantities) |
 | **Edit an existing IFC** | yes (full) | yes (properties, attributes) | yes (attributes, properties, quantities, deleting elements, adding elements to existing storeys; out-of-core, untouched entities copied byte for byte) |
 | **Validation** | EXPRESS rules, where-rules | structural checks, IDS | syntax, duplicate ids, dangling references |
-| **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | no |
-| **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | `ifcnext` (info, validate, elements, props, convert, write) |
+| **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | clash (hard, clearance, duplicates); no IDS, BCF, diff or merge |
+| **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | `ifcnext` (info, validate, query, elements, tree, props, convert, clash, write, create, edit, serve, mcp) |
 | **HTTP API** | no | yes (server) | yes (`ifcnext serve`, token auth) |
 | **MCP server for AI agents** | no official one | yes | yes |
-| **Viewer** | Blender add-on (Bonsai) | WebGPU browser viewer | no (exports GLB) |
+| **Viewer** | Blender add-on (Bonsai) | WebGPU browser viewer | WebGL browser viewer (`bindings/web`, WASM) |
 | **License** | LGPL-3.0 | MPL-2.0 | LGPL-3.0-or-later |
 
 In short: **IfcOpenShell** is the most complete toolkit (editing, validation, drawings, every schema);
 **IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);
 **ifcnext** focuses on speed, very large files and reaching every language and AI agent
-through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, but does not validate IDS or draw plans.
+through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, and finds clashes, but does not validate IDS or draw plans.
