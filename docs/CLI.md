@@ -8,6 +8,21 @@ Run `ifcnext describe` to get this whole interface as JSON: commands, arguments,
 record fields, filter syntax, formats and exit codes. It is generated from the
 argument parser, so it is always in sync with the binary.
 
+## Install
+
+One self-contained executable for Windows, Linux and macOS (x64 and ARM64). The script downloads
+the latest release, checks it against `SHA256SUMS.txt` and puts it on your `PATH`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh     # Linux, macOS: ~/.local/bin
+irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex          # Windows: %LOCALAPPDATA%\Programs\ifcnext
+```
+
+Run it again to update; `IFCNEXT_VERSION=X.Y.Z` picks a version, `IFCNEXT_INSTALL=<dir>` the folder.
+Or download `ifcnext-cli-<version>-<platform>` from
+[Releases](https://github.com/chuongmep/ifc-next/releases), `docker pull ghcr.io/chuongmep/ifc-next`,
+or `cargo install ifcnext-cli`.
+
 ## Contract
 
 | | |

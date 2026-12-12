@@ -30,7 +30,7 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Package</td><td>none yet: from source</td></tr>
+<tr><td>Package</td><td>the release's <code>bindings/swift</code> + the C archive</td></tr>
 <tr><td>Binding source</td><td>bindings/swift (package with the <code>Ifcnext</code> library product)</td></tr>
 <tr><td>Mechanism</td><td>SwiftPM system library target over <code>ifcnext.h</code></td></tr>
 <tr><td>Requirements</td><td>Swift 5.9+ (macOS, Linux, Windows)</td></tr>
@@ -39,10 +39,11 @@ PASS only if the output matches the expected output below exactly.
 </table></div>
 
 <h2>1. Install</h2>
-<p>Swift has no package yet: use the binding from the repository and the native library from the
-C archive (<code>ifcnext-c-0.2.1-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>) or
-<a href="#from-source">build it</a>.</p>
-<p>Add the package as a local dependency in <code>Package.swift</code>:</p>
+<p>Swift has no package on a registry yet: the binding comes with the release and the native
+library from the C archive (<code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>).</p>
+<p>SwiftPM cannot take a package from a subfolder of a repository, so download the release's source
+(<code>git clone --depth 1 --branch v0.2.2 https://github.com/chuongmep/ifc-next</code>, or the source archive on
+<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) and add <code>bindings/swift</code> as a local dependency in <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>
@@ -91,13 +92,14 @@ do {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>cd bindings\swift
-swift run -Xlinker -LC:\ifc-next\target\release Example C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code># ifcnext-c-0.2.2-win-x64.zip unzipped to C:\ifcnext-c
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>cd bindings/swift
-export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
-swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc</code></pre>
+<pre data-lang="sh"><code># ifcnext-c-0.2.2-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>
 </div>
 
@@ -167,21 +169,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The Swift code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-<h3>Build the native library</h3>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#swift">Build from source: Swift</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">

@@ -29,7 +29,8 @@ DOC_VERSIONS = [
     ("site/docs/installation.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)(</code>)")),
     ("site/docs/mcp.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)( MCP server on stdio)")),
     ("site/docs/mcp.html", re.compile(r'("title":"ifcnext IFC query server","version":")(\d+\.\d+\.\d+)(")')),
-    ("site/docs/bindings.html", re.compile(r"(\./ifcnext-)(\d+\.\d+\.\d+)(-py3-none)")),
+    ("site/docs/installation.html", re.compile(r"(<code>IFCNEXT_VERSION=)(\d+\.\d+\.\d+)(</code>)")),
+    ("site/docs/self-hosting.html", re.compile(r"(tagged with the version \(such as <code>)(\d+\.\d+\.\d+)(</code>)")),
 ]
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)

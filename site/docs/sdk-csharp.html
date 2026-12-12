@@ -43,14 +43,6 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 <p>The package holds the <code>Ifcnext</code> assembly and the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64
 (<code>runtimes/&lt;rid&gt;/native/</code>); .NET copies the right one to your output. .NET 8+, no unsafe code in your
 project.</p>
-<div class="callout warn">
-<strong>Before the first release</strong>
-The package is built and tested on every commit, but it is not on nuget.org yet: CI publishes it when version
-<code>0.2.1</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
-install it the same way:
-<pre data-lang="sh"><code>dotnet nuget add source ./packages --name local     # the folder with Ifcnext.0.2.1.nupkg
-dotnet add package Ifcnext</code></pre>
-</div>
 
 <h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
@@ -157,60 +149,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The C# / .NET code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-<h3>Build the native library</h3>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-<h3>Use the binding from the repository</h3>
-<p>Add <code>bindings/dotnet/Ifcnext.cs</code> to your project and allow unsafe code. The example project is the whole setup:</p>
-<pre data-lang="xml"><code>&lt;Project Sdk="Microsoft.NET.Sdk"&gt;
-  &lt;PropertyGroup&gt;
-    &lt;OutputType&gt;Exe&lt;/OutputType&gt;
-    &lt;TargetFramework&gt;net8.0&lt;/TargetFramework&gt;
-    &lt;RollForward&gt;Major&lt;/RollForward&gt;
-    &lt;Nullable&gt;enable&lt;/Nullable&gt;
-    &lt;AllowUnsafeBlocks&gt;true&lt;/AllowUnsafeBlocks&gt;
-    &lt;ImplicitUsings&gt;disable&lt;/ImplicitUsings&gt;
-  &lt;/PropertyGroup&gt;
-  &lt;ItemGroup&gt;
-    &lt;!-- The binding is one source file: add it to your project. --&gt;
-    &lt;Compile Include="..\Ifcnext.cs" /&gt;
-  &lt;/ItemGroup&gt;
-&lt;/Project&gt;</code></pre>
-<h3>How the library is found</h3>
-<p>The binding looks for the library in this order: the <code>IFCNEXT_LIB</code> environment variable (a full
-path), then the copy bundled in the package (<code>native/&lt;os&gt;-&lt;arch&gt;/</code>), then the binding's own folder, then the
-system loader path (<code>PATH</code> on Windows,
-<code>LD_LIBRARY_PATH</code> on Linux, <code>DYLD_LIBRARY_PATH</code> on macOS).</p>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
-</div>
-</div><p>For an add-in, copy <code>ifcnext.dll</code> next to your add-in assembly.</p>
-<h3>Run the example from the repository</h3>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
-dotnet run --project bindings\dotnet\Example -- C:\models\model.ifc</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
-dotnet run --project bindings/dotnet/Example -- ./model.ifc</code></pre>
-</div>
-</div>
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#csharp">Build from source: C# / .NET</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">

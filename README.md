@@ -42,17 +42,26 @@ What that gets you in practice:
 
 ## Install
 
+The command line, one self-contained executable (Windows, Linux, macOS; x64 and ARM64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh       # Linux, macOS
+irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex            # Windows PowerShell
+```
+
+Or download `ifcnext-cli-<version>-<platform>` from [Releases](https://github.com/chuongmep/ifc-next/releases),
+or `docker pull ghcr.io/chuongmep/ifc-next`. The library for your language:
+
 ```sh
 pip install ifcnext            # Python
 npm install @chuongmep/ifcnext # Node.js / Bun / TypeScript
 dotnet add package Ifcnext     # .NET
 cargo add ifcnext              # Rust
+gem install ifcnext            # Ruby
 ```
 
-> [!NOTE]
-> **Not released yet.** CI builds every package and tests a clean install of each one, but nothing
-> is on the public registries until the first tagged release. Until then, take a package from a CI
-> run or [build from source](#build-from-source).
+Java, Kotlin, C, C++, Go, PHP and Swift: see [Installation](https://ifc-next.pages.dev/docs/installation.html).
+Every package contains the native library: nothing to compile.
 
 ## Quick start
 
@@ -102,9 +111,8 @@ Now you can ask things like *"How many fire-rated doors are on level 2?"* or *"S
 on every external wall"*.
 
 To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
-a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image (built from the
-[`Dockerfile`](Dockerfile) for now, published with the first release) that you start with
-`docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
+a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image,
+`ghcr.io/chuongmep/ifc-next`, that you start with `docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
 
 ## SDKs
 
@@ -162,12 +170,14 @@ and does it quickly. If you need drawings, IDS checks or BCF, use IfcOpenShell.
 - **Guide:** open [`site/index.html`](site/index.html) or run `node site/tools/serve.mjs`.
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
-## Build from source
+## Contributing and building from source
+
+You only need this to work on ifcnext itself: [Build from source](https://ifc-next.pages.dev/docs/build-from-source.html)
+and [Contributing](https://ifc-next.pages.dev/docs/contributing.html).
 
 ```sh
 cargo build --release                    # CLI + native library
 cargo test --workspace
-powershell -File bindings/test_all.ps1   # every SDK whose toolchain is installed
 ```
 
 To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI

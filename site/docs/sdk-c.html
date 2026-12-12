@@ -30,7 +30,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 
 <div class="table-wrap"><table>
 
-<tr><td>Package</td><td><code>ifcnext-c-0.2.1-&lt;platform&gt;.zip</code></td></tr>
+<tr><td>Package</td><td><code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code></td></tr>
 <tr><td>Binding source</td><td><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
 <tr><td>Mechanism</td><td><code>ifcnext.h</code>: the 8-function C ABI</td></tr>
 <tr><td>Requirements</td><td>Any C99 compiler (MSVC, gcc, clang)</td></tr>
@@ -39,7 +39,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 </table></div>
 
 <h2>1. Install</h2>
-<p>Download <code>ifcnext-c-0.2.1-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
+<p>Download <code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
 <code>linux-x64</code>, <code>linux-arm64</code>, <code>osx-x64</code>, <code>osx-arm64</code>) from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and unzip it:</p>
 <pre data-lang="text"><code>include/ifcnext.h      the C API
 include/ifcnext.hpp    the C++ wrapper (header-only)
@@ -214,41 +214,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The C code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-<h3>Build the native library</h3>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-<h3>Use the binding from the repository</h3>
-<p>Add <code>crates/ifcnext-ffi/include</code> to your include path and link the library. Results are JSON text:
-parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p>
-<h3>How the library is found</h3>
-<p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
-<code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
-folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS).</p>
-<h3>Run the example from the repository</h3>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># from a "x64 Native Tools" prompt (MSVC)
-cl /W4 /I ifc-next\crates\ifcnext-ffi\include example.c ifc-next\target\release\ifcnext.dll.lib
-copy ifc-next\target\release\ifcnext.dll .
-.\example.exe C:\models\model.ifc</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \
-   -L ifc-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc</code></pre>
-</div>
-</div>
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#c">Build from source: C</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">

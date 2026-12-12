@@ -8,6 +8,7 @@ import hashlib
 import json
 import shutil
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -117,6 +118,32 @@ class Archives(Fixture):
             names = set(z.namelist())
         self.assertTrue({"include/ifcnext.h", "include/ifcnext.hpp", "lib/ifcnext.dll", "lib/ifcnext.dll.lib", "README.md"} <= names)
         self.assertTrue(set(build.LICENSE_FILES) <= names, "license files at the top level")
+
+    def test_cli_archives(self):
+        cli = self.tmp / "cli"
+        for rid, exe in [("win-x64", "ifcnext.exe"), ("linux-arm64", "ifcnext"), ("osx-arm64", "ifcnext")]:
+            (cli / rid).mkdir(parents=True)
+            (cli / rid / exe).write_bytes(f"fake {rid}".encode())
+        old, build.CLI_DIR = build.CLI_DIR, cli
+        try:
+            made = build.build_cli(self.natives, self.out, "1.0.0")
+        finally:
+            build.CLI_DIR = old
+        self.assertEqual(sorted(p.name for p in made), ["ifcnext-cli-1.0.0-linux-arm64.tar.gz", "ifcnext-cli-1.0.0-osx-arm64.tar.gz", "ifcnext-cli-1.0.0-win-x64.zip"])
+        with zipfile.ZipFile(self.out / "ifcnext-cli-1.0.0-win-x64.zip") as z:
+            self.assertEqual(set(z.namelist()), {"ifcnext.exe", "README.md", *build.LICENSE_FILES})
+            self.assertEqual(z.read("ifcnext.exe"), b"fake win-x64")
+        with tarfile.open(self.out / "ifcnext-cli-1.0.0-linux-arm64.tar.gz") as t:
+            self.assertEqual(set(t.getnames()), {"ifcnext", "README.md", *build.LICENSE_FILES})
+            self.assertEqual(t.getmember("ifcnext").mode & 0o777, 0o755, "the executable keeps its exec bit")
+            self.assertNotIn(b"natives", t.extractfile("README.md").read())
+
+    def test_cli_without_folder_is_skipped(self):
+        old, build.CLI_DIR = build.CLI_DIR, None
+        try:
+            self.assertEqual(build.build_cli(self.natives, self.out, "1.0.0"), [])
+        finally:
+            build.CLI_DIR = old
 
     def test_php_package_carries_the_licenses(self):
         [z_path] = build.build_php(self.natives, self.out, "1.0.0")

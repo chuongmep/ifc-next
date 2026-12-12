@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Installation · ifcnext docs</title>
-<meta name="description" content="Build and install the ifcnext CLI and native library on Windows, Linux and macOS.">
+<meta name="description" content="Install the ifcnext command line and the package for your language on Windows, Linux and macOS: no compiler, nothing to build.">
 <link rel="stylesheet" href="../assets/style.css">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <meta property="og:title" content="Installation · ifcnext docs">
-<meta property="og:description" content="Build and install the ifcnext CLI and native library on Windows, Linux and macOS.">
+<meta property="og:description" content="Install the ifcnext command line and the package for your language on Windows, Linux and macOS: no compiler, nothing to build.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
@@ -18,91 +18,68 @@
 <body class="docs" data-root="../" data-page="installation" data-updated="2026-12-08">
 <main>
 <h1>Installation</h1>
-<p class="lead">ifcnext is built from source with Cargo. The result is one self-contained executable (<code>ifcnext</code>)
-and one native library (<code>ifcnext.dll</code>, <code>libifcnext.so</code> or <code>libifcnext.dylib</code>) for use from other languages.</p>
+<p class="lead">Install the command line, or the package for your programming language. Every download contains the
+native library for your platform: no compiler, no Rust, nothing to build.</p>
 
-<div class="callout">
-<strong>Using ifcnext from a programming language?</strong>
-You do not need to build anything: install the package for your language (<code>pip install ifcnext</code>,
-<code>npm install @chuongmep/ifcnext</code>, <code>dotnet add package Ifcnext</code>, …). It contains the native library. See
-<a href="bindings.html#packaging">SDK packages</a>. This page is for building the CLI and the library yourself.
+<h2 id="cli">Command line</h2>
+<p>One self-contained executable for Windows, Linux and macOS (x64 and ARM64). The install script downloads it from the
+latest <a href="https://github.com/chuongmep/ifc-next/releases">GitHub release</a>, checks it against the release's
+<code>SHA256SUMS.txt</code> and puts it on your <code>PATH</code>; no administrator rights needed.</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex
+# installs %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe and adds it to your user PATH</code></pre>
 </div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh
+# installs ~/.local/bin/ifcnext</code></pre>
+</div>
+</div>
+<p>Options, as environment variables: <code>IFCNEXT_VERSION=0.2.2</code> installs that version,
+<code>IFCNEXT_INSTALL=&lt;folder&gt;</code> another folder. Running the script again updates ifcnext.</p>
 
-<h2>Requirements</h2>
+<h3>Other ways</h3>
 <div class="table-wrap"><table>
-<tr><th>Component</th><th>Version</th><th>Notes</th></tr>
-<tr><td>Rust toolchain</td><td>1.87 or newer</td><td>Install with <a href="https://rustup.rs">rustup</a>. Stable channel.</td></tr>
-<tr><td>C compiler / linker</td><td>Platform default</td><td>MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway.</td></tr>
-<tr><td>Disk</td><td>~1.5 GB</td><td>For the <code>target/</code> build directory</td></tr>
-<tr><td>Everything else</td><td>—</td><td>No OpenCASCADE, CGAL, Boost or Python. No code generation step.</td></tr>
+<tr><th>Way</th><th>How</th></tr>
+<tr><td>Download</td><td><code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;.zip</code> (Windows) or <code>.tar.gz</code> (Linux, macOS) from
+<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>; put <code>ifcnext</code> on your <code>PATH</code>. On macOS, a file
+downloaded with a browser needs <code>xattr -d com.apple.quarantine ifcnext</code> once.</td></tr>
+<tr><td>Docker</td><td><code>docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc</code>; the image's
+default command is the HTTP server (see <a href="self-hosting.html#docker">Self-hosting</a>)</td></tr>
+<tr><td>Cargo</td><td><code>cargo install ifcnext-cli</code> compiles it from crates.io, for Rust users</td></tr>
 </table></div>
 
-<h2>Build</h2>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps"><code>$ git clone https://github.com/chuongmep/ifc-next
-$ cd ifc-next
-$ cargo build --release
-# CLI:     target\release\ifcnext.exe
-# library: target\release\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)</code></pre>
-</div>
-<div class="panel" data-tab="Linux">
-<pre data-lang="sh"><code>$ git clone https://github.com/chuongmep/ifc-next
-$ cd ifc-next
-$ cargo build --release
-# CLI:     target/release/ifcnext
-# library: target/release/libifcnext.so (+ libifcnext.a static)</code></pre>
-</div>
-<div class="panel" data-tab="macOS">
-<pre data-lang="sh"><code>$ git clone https://github.com/chuongmep/ifc-next
-$ cd ifc-next
-$ cargo build --release
-# CLI:     target/release/ifcnext
-# library: target/release/libifcnext.dylib (+ libifcnext.a static)</code></pre>
-</div>
-</div>
-<p>To build only the command line tool, run <code>cargo build --release -p ifcnext-cli</code>. To build only the
-native library, run <code>cargo build --release -p ifcnext-ffi</code>.</p>
+<h2 id="packages">Libraries for each language</h2>
+<div class="table-wrap"><table>
+<tr><th>Language</th><th>Install</th><th>Guide</th></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td><td><a href="sdk-python.html">Python</a></td></tr>
+<tr><td>JavaScript / TypeScript (Node.js, Bun)</td><td><code>npm install @chuongmep/ifcnext</code> or <code>bun add @chuongmep/ifcnext</code></td><td><a href="sdk-javascript.html">JavaScript</a></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td><td><a href="sdk-csharp.html">C#</a></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td><td><a href="sdk-rust.html">Rust</a></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td><td><a href="sdk-ruby.html">Ruby</a></td></tr>
+<tr><td>Java, Kotlin</td><td>the jars from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (Maven Central to come)</td><td><a href="sdk-java.html">Java</a>, <a href="sdk-kotlin.html">Kotlin</a></td></tr>
+<tr><td>C, C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code> from GitHub Releases: headers and library</td><td><a href="sdk-c.html">C</a>, <a href="sdk-cpp.html">C++</a></td></tr>
+<tr><td>Go</td><td><code>go get github.com/chuongmep/ifc-next/bindings/go</code> + the C archive</td><td><a href="sdk-go.html">Go</a></td></tr>
+<tr><td>PHP</td><td><code>ifcnext-php-&lt;version&gt;.zip</code> from GitHub Releases (Composer)</td><td><a href="sdk-php.html">PHP</a></td></tr>
+<tr><td>Swift</td><td>the release's <code>bindings/swift</code> + the C archive</td><td><a href="sdk-swift.html">Swift</a></td></tr>
+</table></div>
 
-<h3>Optimised for your CPU</h3>
-<p>For the last few percent on a machine you control, build for the local CPU. Do not ship such a binary to other machines:</p>
-<pre data-lang="sh"><code>$ RUSTFLAGS="-C target-cpu=native" cargo build --release</code></pre>
-
-<h2>Put it on your PATH</h2>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps"><code># current session
-$ $env:Path = "$PWD\target\release;$env:Path"
-# permanently, for your user
-$ [Environment]::SetEnvironmentVariable("Path", "$PWD\target\release;" + [Environment]::GetEnvironmentVariable("Path","User"), "User")</code></pre>
-</div>
-<div class="panel" data-tab="Linux">
-<pre data-lang="sh"><code>$ install -m 755 target/release/ifcnext ~/.local/bin/</code></pre>
-</div>
-<div class="panel" data-tab="macOS">
-<pre data-lang="sh"><code>$ install -m 755 target/release/ifcnext /usr/local/bin/</code></pre>
-</div>
-</div>
-
-<h2>Verify the installation</h2>
+<h2 id="verify">Verify the installation</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext --version
-ifcnext 0.2.1</code></pre>
-<p>Run the full test suite to confirm that everything works on your platform. It contains unit, integration, CLI and C ABI tests:</p>
-<pre data-lang="sh"><code>$ cargo test --workspace --release</code></pre>
-
-<h2>Redistributing a build</h2>
-<p>A binary or library you build includes ifcnext and the Rust crates it depends on. Ship it with
-<code>COPYING</code>, <code>COPYING.LESSER</code> and <code>THIRD-PARTY-LICENSES.txt</code> from the root of the
-repository, as every official package does (see <a href="introduction.html#licence">Licence</a>).</p>
+ifcnext 0.2.2</code></pre>
 
 <h2>Shell completion and help</h2>
 <p>Each command documents itself with <code>ifcnext &lt;command&gt; --help</code>. For tools and agents,
 <code>ifcnext describe</code> prints the complete interface as JSON. See <a href="agents.html">AI agents</a>.</p>
 
 <h2>Uninstall</h2>
-<p>ifcnext writes nothing outside the folders you give it. The only files it creates on its own are
-<code>&lt;model&gt;.ifcx</code> index files, which <code>ifcnext index</code> writes next to your models. Delete the
-binary and any <code>.ifcx</code> files you no longer need.</p>
+<p>Delete the executable (<code>~/.local/bin/ifcnext</code>, or the folder <code>%LOCALAPPDATA%\Programs\ifcnext</code> and its
+entry in your user <code>PATH</code> on Windows). ifcnext writes nothing outside the folders you give it; the only files it
+creates on its own are <code>&lt;model&gt;.ifcx</code> index files next to your models, which you can delete.</p>
+
+<h2>Building it yourself</h2>
+<p>To work on ifcnext or to target a platform without a prebuilt package, see <a href="build-from-source.html">Build from
+source</a>.</p>
 </main>
 <script src="../assets/search-index.js"></script>
 <script src="../assets/app.js"></script>

@@ -18,18 +18,24 @@
 <body class="docs" data-root="../" data-page="quickstart" data-updated="2026-12-08">
 <main>
 <h1>Quickstart</h1>
-<p class="lead">Build the binary, open a model, and answer real questions about it, all in about five minutes. Every
-command on this page is run against the sample file that ships with the repository, so the output you see here is the
+<p class="lead">Install the command line, open a model, and answer real questions about it, all in about five minutes. Every
+command on this page is run against a small sample file from the repository, so the output you see here is the
 output you will get.</p>
 
-<h2>1. Build</h2>
-<p>You need a Rust toolchain (1.87 or newer, from <a href="https://rustup.rs">rustup.rs</a>). There are no other dependencies.</p>
-<pre data-lang="sh"><code>$ git clone https://github.com/chuongmep/ifc-next
-$ cd ifc-next
-$ cargo build --release
-# the binary is target/release/ifcnext (ifcnext.exe on Windows)</code></pre>
-<p>Put <code>target/release</code> on your <code>PATH</code>, or copy the binary anywhere. It is self-contained. The
-<a href="installation.html">installation guide</a> has platform-specific notes.</p>
+<h2>1. Install</h2>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh</code></pre>
+</div>
+</div>
+<p>One self-contained executable, no runtime. Other ways (download, Docker, Cargo) are on
+<a href="installation.html">Installation</a>. To follow along with the same file, download the sample model:</p>
+<pre data-lang="sh"><code>$ mkdir -p crates/ifcnext-core/tests/data
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
+    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc</code></pre>
 
 <h2>2. Look inside a model</h2>
 <p>The repository contains a small IFC4 model with a wall, an opening and a slab. Start by printing its header and statistics:</p>

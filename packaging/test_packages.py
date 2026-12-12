@@ -17,6 +17,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import venv
 import zipfile
@@ -34,6 +35,8 @@ def rid() -> str:
 
 
 def expected(lang: str) -> list[str]:
+    if lang == "cli":  # t_cli checks the output itself
+        return ["cli ok"]
     f = B / lang / "example.out"
     if not f.exists():
         f = B / "example_output.txt"
@@ -207,10 +210,36 @@ def t_cpp(dist: Path, tmp: Path):
     return t_c(dist, tmp, "cpp")
 
 
+def t_cli(dist: Path, tmp: Path):
+    """The command line archive of this platform: unpacked on its own, it runs."""
+    a = one(dist, f"ifcnext-cli-*-{rid()}.zip" if WIN else f"ifcnext-cli-*-{rid()}.tar.gz")
+    if not a:
+        return None, f"no command line archive for {rid()}"
+    ver = a.name.removeprefix("ifcnext-cli-").removesuffix(f"-{rid()}.zip").removesuffix(f"-{rid()}.tar.gz")
+    if WIN:
+        zipfile.ZipFile(a).extractall(tmp)
+    else:
+        with tarfile.open(a) as t:
+            t.extractall(tmp, filter="tar") if hasattr(tarfile, "data_filter") else t.extractall(tmp)
+    exe = tmp / ("ifcnext.exe" if WIN else "ifcnext")
+    if not WIN and not os.access(exe, os.X_OK):
+        return 1, f"{exe.name} in {a.name} is not executable"
+    v = must([exe, "--version"], tmp).strip()
+    if v != f"ifcnext {ver}":
+        return 1, f"--version printed {v!r}, expected 'ifcnext {ver}'"
+    info = must([exe, "info", FIXTURE], tmp)
+    if "IFC4" not in info:
+        return 1, info
+    missing = [n for n in ("COPYING", "COPYING.LESSER", "THIRD-PARTY-LICENSES.txt", "README.md") if not (tmp / n).is_file()]
+    if missing:
+        return 1, f"missing in {a.name}: {missing}"
+    return 0, "cli ok"
+
+
 TESTS = {
     "python": ("python", t_python), "node": ("node", t_npm), "bun": ("node", t_bun), "nuget": ("dotnet", t_nuget),
     "java": ("java", t_maven), "kotlin": ("kotlin", t_kotlin), "ruby": ("ruby", t_gem), "php": ("php", t_php),
-    "c": ("c", t_c), "cpp": ("cpp", t_cpp),
+    "c": ("c", t_c), "cpp": ("cpp", t_cpp), "cli": ("cli", t_cli),
 }
 
 

@@ -17,6 +17,7 @@ Packages (each skipped when its tool is missing, unless --strict):
   gem     one gem with every platform (needs gem)             gem install ifcnext
   php     zip: Ifcnext.php + composer.json + native/          composer / require
   c       zip per platform: headers + libraries               C and C++
+  cli     the ifcnext executable per platform (--cli DIR)      zip (Windows) / tar.gz
 The binding sources in bindings/ are copied as they are: one source of truth.
 Every package carries COPYING, COPYING.LESSER and THIRD-PARTY-LICENSES.txt (wheel:
 .dist-info/licenses/, jars: META-INF/, the others: the package root).
@@ -34,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
@@ -448,6 +450,66 @@ def build_c(natives: Path, out: Path, ver: str) -> list[Path]:
     return made
 
 
+# The command line binaries: <cli dir>/<rid>/ifcnext(.exe), set by --cli (kept apart from the
+# natives, whose folders go whole into the C archives).
+CLI_DIR: Path | None = None
+CLI_README = """# ifcnext command line
+
+{summary}. One self-contained executable: no runtime, no other file needed.
+
+```
+ifcnext info model.ifc
+ifcnext elements model.ifc -t IfcWall -s name,storey,Qto_WallBaseQuantities.Length
+ifcnext convert model.ifc model.glb
+ifcnext mcp --root ./models        # MCP server for AI agents
+ifcnext serve --root ./models      # HTTP API
+```
+
+Put `{exe}` on your PATH. The install scripts do it for you:
+
+```
+curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh     # Linux, macOS
+irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex          # Windows
+```
+
+Documentation: {docs}/docs/cli.html
+
+License: {license} (COPYING.LESSER and COPYING). The licenses of the third-party
+code in the executable are in THIRD-PARTY-LICENSES.txt.
+"""
+
+
+def build_cli(natives: Path, out: Path, ver: str) -> list[Path]:
+    """ifcnext-cli-<ver>-<rid>.zip (Windows) or .tar.gz (Linux, macOS: keeps the exec bit),
+    flat: the executable, the licenses and a README."""
+    if CLI_DIR is None:
+        print("  no --cli folder: skipped")
+        return []
+    made = []
+    for r in sorted(d.name for d in CLI_DIR.iterdir() if d.is_dir()):
+        win = r.startswith("win")
+        exe = CLI_DIR / r / ("ifcnext.exe" if win else "ifcnext")
+        if not exe.is_file():
+            sys.exit(f"cli: no {exe.name} in {CLI_DIR / r}")
+        readme_text = CLI_README.format(summary=SUMMARY, exe=exe.name, docs=DOCS_URL, license=LICENSE).encode()
+        files = [(exe.name, exe.read_bytes(), 0o755), ("README.md", readme_text, 0o644)]
+        files += [(p.name, p.read_bytes(), 0o644) for p in license_files()]
+        if win:
+            dest = out / f"ifcnext-cli-{ver}-{r}.zip"
+            with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+                for name, data, _ in files:
+                    z.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+        else:
+            dest = out / f"ifcnext-cli-{ver}-{r}.tar.gz"
+            with tarfile.open(dest, "w:gz") as t:
+                for name, data, mode in files:
+                    info = tarfile.TarInfo(name)
+                    info.size, info.mode, info.mtime = len(data), mode, 1767225600
+                    t.addfile(info, io.BytesIO(data))
+        made.append(dest)
+    return made
+
+
 BUILDERS = {
     "python": (build_python, None),
     "npm": (build_npm, "npm"),
@@ -456,6 +518,7 @@ BUILDERS = {
     "gem": (build_gem, "gem"),
     "php": (build_php, None),
     "c": (build_c, None),
+    "cli": (build_cli, None),
 }
 
 
@@ -474,6 +537,18 @@ def natives_from_target() -> Path:
     return d.parent
 
 
+def cli_from_target() -> Path | None:
+    """This machine's target/release/ifcnext(.exe) as a one-platform cli folder."""
+    exe = ROOT / "target" / "release" / ("ifcnext.exe" if os.name == "nt" else "ifcnext")
+    if not exe.is_file():
+        return None
+    rid = next(iter(natives_from_target().iterdir())).name
+    d = Path(tempfile.mkdtemp(prefix="ifcnext-cli-")) / rid
+    d.mkdir(parents=True)
+    shutil.copy(exe, d / exe.name)
+    return d.parent
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--natives", type=Path)
@@ -481,7 +556,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--only", default="", help="comma-separated: " + ",".join(BUILDERS))
     ap.add_argument("--strict", action="store_true", help="fail when a package's tool is missing")
+    ap.add_argument("--cli", type=Path, help="command line executables: DIR/<rid>/ifcnext(.exe)")
     a = ap.parse_args()
+    global CLI_DIR
+    CLI_DIR = a.cli.resolve() if a.cli else (cli_from_target() if a.natives_from_target else None)
     natives = natives_from_target() if a.natives_from_target else a.natives
     if natives is None:
         sys.exit("give --natives DIR or --natives-from-target")
