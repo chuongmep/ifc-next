@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD &amp; releasing · ifcnext docs</title>
-<meta name="description" content="How ifcnext is tested on every commit, how packages for every language are built and published, and how the docs reach GitHub Pages.">
+<meta name="description" content="How ifcnext is tested on every commit, how packages for every language are built and published, and how the docs reach Cloudflare Pages.">
 <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body class="docs" data-root="../" data-page="releasing" data-updated="2026-12-08">
@@ -27,7 +27,7 @@ the first release (tag <code>v0.1.0</code>) has not been made yet.
 <tr><td><code>.github/workflows/build.yml</code></td><td>called by ci and release</td><td>Native library for 6 platforms, every package, <code>twine check</code>, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture</td></tr>
 <tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code> (semver, e.g. <code>v0.2.0</code>, <code>v0.2.0-rc.1</code>), or by hand as a dry run</td><td>Tag must match the version; <code>build.yml</code>; GitHub Release with <code>SHA256SUMS.txt</code>; one job per registry</td></tr>
 <tr><td><code>.github/workflows/docker.yml</code></td><td>pushes to <code>main</code>, tags <code>vX.Y.Z</code>; pull requests build only</td><td>Server image for amd64 and arm64 on GitHub Container Registry: <code>edge</code> from <code>main</code>, <code>X.Y.Z</code>, <code>X.Y</code> and <code>latest</code> from a tag</td></tr>
-<tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code></td><td>Builds the CLI, checks every link, anchor and example on the site, deploys <code>site/</code> to GitHub Pages from <code>main</code></td></tr>
+<tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code></td><td>Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below)</td></tr>
 <tr><td><code>.github/dependabot.yml</code></td><td>weekly</td><td>Update pull requests for actions, Cargo, npm and NuGet. CI tests each one.</td></tr>
 </table></div>
 
@@ -108,14 +108,31 @@ image push, make it public once: the package's Package settings &gt; Change visi
 <code>docker pull ghcr.io/chuongmep/ifc-next</code> needs a login. The image carries the licenses in
 <code>/usr/share/licenses/ifcnext/</code>.</p>
 
-<h2>Docs on GitHub Pages</h2>
-<ol class="steps">
-<li>Settings &gt; Pages &gt; Build and deployment &gt; Source: <b>GitHub Actions</b> (once).</li>
-<li>Push to <code>main</code>. <code>docs.yml</code> checks the site and deploys it. A pull request only runs the check,
-so a broken link or a stale example never reaches the site.</li>
-</ol>
-<p>GitHub Pages on a private repository needs a paid plan (Pro, Team or Enterprise). Pages sites are public unless the
-organisation is on Enterprise Cloud.</p>
+<h2 id="docs-site">Docs on Cloudflare Pages</h2>
+<p>The site in <code>site/</code> is static. Cloudflare Pages is connected to the GitHub repository: it fetches every push
+itself, so publishing needs no GitHub Actions minutes and works for a private repository.</p>
+<div class="table-wrap"><table>
+<tr><th>Push to</th><th>Result</th></tr>
+<tr><td><code>main</code> (a merged pull request)</td><td>The live site is built and replaced within a minute or two</td></tr>
+<tr><td>any other branch</td><td>A preview at its own address (<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>); the live site does not change</td></tr>
+</table></div>
+<p>The build runs <code>node site/tools/check.mjs --no-run</code> first: a broken link, a missing anchor or a page left out
+of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the
+<code>ifcnext</code> binary); run <code>node site/tools/check.mjs</code> locally, or let <code>docs.yml</code> run it, before
+merging.</p>
+<p>Set up once, in the Cloudflare dashboard: Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
+repository</b>, pick the repository (Cloudflare's GitHub app needs access to it), then:</p>
+<div class="table-wrap"><table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Production branch</td><td><code>main</code></td></tr>
+<tr><td>Framework preset</td><td>None</td></tr>
+<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
+<tr><td>Build output directory</td><td><code>site</code></td></tr>
+<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+</table></div>
+<p><code>site/_headers</code> sets the security headers of every page and <code>site/404.html</code> is the page for a
+missing address. To roll back, open the project's Deployments in the dashboard and choose <b>Rollback</b> on an earlier
+one. A custom domain is added under the project's Custom domains. The project is <code>ifc-next</code>: the live site is <a href="https://ifc-next.pages.dev">ifc-next.pages.dev</a>.</p>
 
 <h2>Protect main (recommended)</h2>
 <p>Settings &gt; Branches &gt; add a rule for <code>main</code>: require a pull request and require the <code>ci</code> and
