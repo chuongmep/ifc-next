@@ -47,6 +47,20 @@ int main(int argc, char** argv) {
             CHECK(!m.get_entity(999999), "get_entity missing");
             auto groups = m.group({"storey"}, {"IfcWall", "IfcSlab"});
             CHECK(groups.by().size() == 1 && groups.rows().size() == 1 && groups.rows()[0].count() == 2, "group " + groups);
+            auto cr = m.clash(R"([{"kind":"hard"}])");
+            CHECK((cr.units() == "m" && cr.models() == std::vector<std::string>{"wall_opening"} && cr.elements() == 2 &&
+                      cr.tests().size() == 1 && cr.tests()[0].count() == 0),
+                  "clash " + cr);
+            std::string f = ifcnext::detail::quote(argv[1]);
+            auto pair = ifcnext::clash("[{\"path\":" + f + ",\"name\":\"a\"},{\"path\":" + f + ",\"name\":\"b\"}]",
+                                       R"([{"kind":"duplicate"}])");
+            CHECK((pair.models() == std::vector<std::string>{"a", "b"} && pair.elements() == 4 && pair.tests().size() == 1 &&
+                      pair.tests()[0].count() == 2 && !pair.tests()[0].clashes().empty()),
+                  "static clash " + pair);
+            auto c = pair.tests()[0].clashes()[0];
+            CHECK(c.a().model() == "a" && c.b().model() == "b" && c.a().guid() == "0aS3BCk291UvhgP2a6eflL" &&
+                      c.key() == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" && c.distance() == 0,
+                  "static clash pair " + c);
             int typed_n = 0;
             for (const ifcnext::ElementRecord& rec : m.elements(R"(["IfcWall"])", "", R"(["id","name"])")) {
                 CHECK(rec.id() == 100 && rec.name() && rec.name()->find("Wall") == 0, "typed element " + rec);
@@ -261,7 +275,7 @@ int main(int argc, char** argv) {
         std::printf("PASS cpp lifetime: closed handles, unwinding writers, escapes\n");
 
         // logging and the diagnostics report
-        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "log", "diagnostics"}), "static ops");
+        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "clash", "log", "diagnostics"}), "static ops");
         ifcnext::DiagnosticsReport d = ifcnext::diagnostics();
         CHECK(d.abi() == 1 && !d.version().empty() && d["recent"].is_array() && d.host() == "c-abi" && d.target().pointer_width() >= 32,
               "diagnostics " + d);

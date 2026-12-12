@@ -26,7 +26,7 @@ class Stateless(unittest.TestCase):
         self.assertRegex(v["version"], r"^\d+\.\d+\.\d+")
 
     def test_static_ops(self):
-        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "log", "diagnostics"])
+        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "log", "diagnostics"])
 
     def test_diagnostics(self):
         d = ifcnext.diagnostics()
@@ -152,6 +152,32 @@ class ModelTests(unittest.TestCase):
     def test_group_bad_request(self):
         with self.assertRaises(ifcnext.Error) as cm:
             self.m.group(["type"], where=["bad"])
+        self.assertEqual(cm.exception.code, "bad_request")
+
+    def test_clash(self):
+        r = self.m.clash([{"kind": "hard"}])
+        self.assertIsInstance(r, dict)  # typed as ClashReport, still a plain dict
+        self.assertEqual(r["units"], "m")
+        self.assertEqual(r["models"], ["wall_opening"])
+        self.assertEqual(r["elements"], 2)
+        self.assertEqual(len(r["tests"]), 1)
+        self.assertEqual(r["tests"][0]["count"], 0)
+        self.assertEqual(self.m.clash([{"kind": "hard"}], name="x")["models"], ["x"])
+
+    def test_clash_static(self):
+        r = ifcnext.clash([{"path": FIXTURE, "name": "a"}, {"path": FIXTURE, "name": "b"}], [{"kind": "duplicate"}])
+        self.assertEqual(r["models"], ["a", "b"])
+        self.assertEqual(r["elements"], 4)
+        t = r["tests"][0]
+        self.assertEqual(t["count"], 2)
+        c = t["clashes"][0]
+        self.assertEqual((c["a"]["model"], c["b"]["model"]), ("a", "b"))
+        self.assertEqual(c["a"]["guid"], "0aS3BCk291UvhgP2a6eflL")
+        self.assertEqual(c["key"], "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL")
+        self.assertEqual(c["distance"], 0)
+        # the same file twice without names: duplicate model names
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.clash([FIXTURE, FIXTURE], [{"kind": "duplicate"}])
         self.assertEqual(cm.exception.code, "bad_request")
 
     def test_get_entity(self):

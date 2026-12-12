@@ -6,6 +6,14 @@
 <title>Go SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from Go: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Go SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from Go: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-go" data-updated="2026-12-11">
 <main>
@@ -197,6 +205,8 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Count(types, where []string)</code></td><td>(int64, error)</td><td><code>nil</code> to omit</td></tr>
 <tr><td><code>m.Get(ids ...uint64)</code></td><td>([]*Entity, error)</td><td></td></tr>
 <tr><td><code>m.Elements(Query{Types, Where, Select, Limit})</code></td><td>(*Records, error)</td><td><code>Next</code>, <code>Decode</code>, <code>JSON</code>, <code>Err</code>, <code>Close</code></td></tr>
+<tr><td><code>m.Clash(tests, name)</code></td><td>(ClashReport, error)</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a>; <code>""</code> for no name</td></tr>
+<tr><td><code>ifcnext.Clash(models, tests)</code></td><td>(ClashReport, error)</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>Any operation; <code>out</code> is decoded with encoding/json</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>*ifcnext.Error</code></td><td>error</td><td><code>.Code</code>, <code>.Message</code></td></tr>

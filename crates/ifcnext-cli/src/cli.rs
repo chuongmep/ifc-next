@@ -112,6 +112,18 @@ pub enum Cmd {
     },
     /// Convert geometry to .obj, .stl, .glb (streamed in batches)
     Convert(ConvertArgs),
+    /// Find clashes in one model or between several (hard, clearance, duplicates).
+    ///
+    /// Each FILE is a model named after its file (`arch.ifc` is `arch`; give
+    /// `NAME=FILE` to choose). A quick test comes from the flags
+    /// (`-k clearance -t 0.05 -a IfcWall -b 'IfcPipe*,IfcDuct*'`); --rules
+    /// reads a JSON list of tests instead, each
+    /// {"name","kind":"hard|clearance|duplicate","tolerance":m,
+    /// "a":{"models","types","where"},"b":{..},
+    /// "ignore":{"same":["storey"],"related":true,"same_model":false},"limit"}.
+    /// Distances are metres: negative is how deep elements overlap, positive
+    /// the gap left (clearance). Exit code 1 when no clash is found.
+    Clash(ClashArgs),
     /// Write IFC from glTF / GLB / OBJ geometry plus a JSON metadata sidecar.
     ///
     /// Each glTF node with a mesh (each OBJ object or group) becomes one
@@ -169,7 +181,8 @@ pub enum Cmd {
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
     /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
-    /// ifc_get over the IFC files in --root, plus ifc_create, which writes new
+    /// ifc_clash (clash detection), ifc_get over the IFC files in --root, plus
+    /// ifc_create, which writes new
     /// IFC files into --root (never outside it; never over an existing file
     /// unless asked), and ifc_edit, which edits a model in place or into a
     /// new file, unless --read-only is given.
@@ -235,6 +248,44 @@ pub struct ElementsArgs {
     /// Only print the number of matches
     #[arg(long)]
     pub count: bool,
+}
+
+// `ifcnext clash` (help: on `Cmd::Clash`)
+#[derive(Args)]
+pub struct ClashArgs {
+    /// Models: FILE or NAME=FILE
+    #[arg(required = true)]
+    pub files: Vec<String>,
+    /// JSON file of tests (a list, or {"tests": [..]}); `-` reads stdin
+    #[arg(short, long, conflicts_with_all = ["kind", "tolerance", "a", "b", "a_where", "b_where", "ignore_same", "cross", "limit"])]
+    pub rules: Option<PathBuf>,
+    /// What the quick test looks for: hard, clearance or duplicate
+    #[arg(short, long, value_parser = ["hard", "clearance", "duplicate"])]
+    pub kind: Option<String>,
+    /// Metres: overlap ignored (hard), distance to keep (clearance), box difference (duplicate)
+    #[arg(short, long)]
+    pub tolerance: Option<f64>,
+    /// Types of side A (globs, comma separated; default: every element)
+    #[arg(short, long, value_delimiter = ',')]
+    pub a: Vec<String>,
+    /// Types of side B (default: the same elements as A)
+    #[arg(short, long, value_delimiter = ',')]
+    pub b: Vec<String>,
+    /// Filter on side A (repeatable), as in `elements -w`
+    #[arg(long)]
+    pub a_where: Vec<String>,
+    /// Filter on side B (repeatable)
+    #[arg(long)]
+    pub b_where: Vec<String>,
+    /// Skip pairs with the same value of these fields (e.g. storey, Pset_X.System)
+    #[arg(long, value_delimiter = ',')]
+    pub ignore_same: Vec<String>,
+    /// Only pairs from different models
+    #[arg(long)]
+    pub cross: bool,
+    /// Most clashes listed per test (deepest first)
+    #[arg(short, long)]
+    pub limit: Option<usize>,
 }
 
 // `ifcnext convert` (help: on `Cmd::Convert`)

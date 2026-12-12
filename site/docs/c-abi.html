@@ -6,6 +6,14 @@
 <title>C ABI &amp; operations · ifcnext docs</title>
 <meta name="description" content="The frozen 8-function C ABI of ifcnext and the JSON operation protocol used by every language binding.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="C ABI &amp; operations · ifcnext docs">
+<meta property="og:description" content="The frozen 8-function C ABI of ifcnext and the JSON operation protocol used by every language binding.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="c-abi" data-updated="2026-12-08">
 <main>
@@ -98,6 +106,7 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
 <tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists (<code>static_ops</code>: those called with a <code>NULL</code> handle)</td></tr>
 <tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>: change the log, read the in-memory log. See <a href="logging.html">Logging &amp; bug reports</a></td></tr>
 <tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → version, platform, threads, log settings, names of set variables, recent records, last error. For bug reports; see <a href="logging.html#reporting-a-bug">Reporting a bug</a></td></tr>
+<tr><td>—</td><td><code>clash</code></td><td>call</td><td><code>{"models":[path | {"path","name"?}],"tests":[…]}</code> → the same report, the models checked together; each test's <code>a</code> / <code>b</code> choose models by name</td></tr>
 <tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
 <tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>: a model fed piece by piece with <code>append</code>, then <code>finish</code>. See <a href="cloud-storage.html#c-abi">Read from S3, Azure, HTTP</a></td></tr>
 <tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema, entity count, bytes, per-type counts</td></tr>
@@ -105,6 +114,7 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
 <tr><td>model</td><td><code>entities</code></td><td>stream</td><td><code>{"type"?}</code> → one raw entity per record</td></tr>
 <tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>. Index only when there are no filters.</td></tr>
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
+<tr><td>model</td><td><code>clash</code></td><td>call</td><td><code>{"tests":[…],"name"?}</code> → a clash report: <code>{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}</code>. Tests as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → the spatial structure, one root per <code>IfcProject</code>: <code>[{"id","type","name","guid","children":[…]}]</code> (as <a href="cli.html">ifcnext tree</a>)</td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → element records (see <a href="concepts.html#element-records-objects-as-rows">fields</a>)</td></tr>
 <tr><td>writer</td><td><code>writer.new</code>, <code>writer.*</code></td><td>new / call</td><td>IFC writing. See <a href="ifc-export.html">Export IFC</a> <span class="tag">beta</span></td></tr>

@@ -21,6 +21,7 @@
 @import "./viewer/styles/lists.css";
 @import "./viewer/styles/tree.css";
 @import "./viewer/styles/table.css";
+@import "./viewer/styles/clash.css";
 @import "./viewer/styles/loading.css";
 @import "./viewer/styles/navcube.css";
 @import "./viewer/styles/menu.css";

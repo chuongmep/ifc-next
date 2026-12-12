@@ -19,7 +19,7 @@ public class StatelessTests
     [Fact]
     public void StaticOps()
     {
-        Assert.Equal(new[] { "version", "create", "edit", "log", "diagnostics" }, Ifc.Version().StaticOps);
+        Assert.Equal(new[] { "version", "create", "edit", "clash", "log", "diagnostics" }, Ifc.Version().StaticOps);
     }
 
     [Fact]
@@ -200,6 +200,36 @@ public class ModelTests : IDisposable
             .ToDictionary(r => r.GetProperty("keys")[0].GetString()!, r => r.GetProperty("count").GetInt32());
         Assert.Equal(1, rows["IFCWALL"]);
         Assert.Equal(1, rows["IFCSLAB"]);
+    }
+
+    [Fact]
+    public void Clash()
+    {
+        var r = m.Clash(new[] { new { kind = "hard" } });
+        Assert.Equal("m", r.Units);
+        Assert.Equal(["wall_opening"], r.Models);
+        Assert.Equal(2, r.Elements);
+        Assert.Equal(0, Assert.Single(r.Tests).Count);
+    }
+
+    [Fact]
+    public void StaticClash()
+    {
+        var r = Ifc.Clash(new[] { new { path = Fixture.Path, name = "a" }, new { path = Fixture.Path, name = "b" } },
+            new[] { new { kind = "duplicate" } });
+        Assert.Equal(["a", "b"], r.Models);
+        Assert.Equal(4, r.Elements);
+        var t = Assert.Single(r.Tests);
+        Assert.Equal(2, t.Count);
+        Assert.Equal("duplicate", t.Test.GetProperty("kind").GetString());
+        var c = t.Clashes[0];
+        Assert.Equal("a", c.A.Model);
+        Assert.Equal("b", c.B.Model);
+        Assert.Equal("0aS3BCk291UvhgP2a6eflL", c.A.Guid);
+        Assert.Equal("0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL", c.Key);
+        Assert.Equal(0, c.Distance);
+        Assert.Equal(3, c.Point.Length);
+        Assert.Equal(2, c.Box.Length);
     }
 
     [Fact]

@@ -51,6 +51,55 @@ module Ifcnext
     "rows" => Array[group_row]            # one row per group
   }
 
+  # One element of a clash.
+  type clash_item = {
+    "model" => String,                    # name of the model the element is in
+    "id" => Integer,                      # STEP id
+    "guid" => String,                     # IFC GlobalId
+    "type" => String,                     # IFC type, upper-case (e.g. "IFCWALL")
+    "name" => String?,                    # the element's Name
+    "storey" => String?                   # the storey the element is on
+  }
+
+  # One clash: two elements that overlap, are too close, or duplicate.
+  type clash = {
+    "key" => String,                      # stable key of the pair, "guidA|guidB"
+    "a" => clash_item,
+    "b" => clash_item,
+    "distance" => Float,                  # metres: negative = overlap depth, positive = gap (clearance)
+    "point" => Array[Float],              # a point of the clash [x, y, z] (m)
+    "box" => Array[Array[Float]]          # bounding box of the clash [[x, y, z], [x, y, z]] (m)
+  }
+
+  # The result of one clash test.
+  type clash_test_result = {
+    "test" => Hash[String, untyped],      # the test as it was run (normalized)
+    "count" => Integer,                   # clashes found
+    "listed" => Integer,                  # clashes in "clashes" (capped by the test's "limit")
+    "candidates" => Integer,              # element pairs whose boxes touch
+    "checked" => Integer,                 # element pairs whose geometry was checked
+    "ms" => Float,                        # time the test took (ms)
+    "clashes" => Array[clash]
+  }
+
+  # An element whose geometry could not be meshed (left out of the tests).
+  type clash_error = {
+    "model" => String,
+    "id" => Integer,
+    "error" => String
+  }
+
+  # Reply of Model#clash and Ifcnext.clash.
+  type clash_report = {
+    "units" => String,                    # length unit of distances, points and boxes: "m"
+    "models" => Array[String],            # the model names, in order
+    "elements" => Integer,                # elements meshed
+    "triangles" => Integer,               # triangles meshed
+    "mesh_ms" => Float,                   # time spent meshing (ms)
+    "errors" => Array[clash_error],
+    "tests" => Array[clash_test_result]   # one result per test, in order
+  }
+
   # An element that was written: its id and GlobalId.
   type element_ref = {
     "id" => Integer,                      # STEP id
@@ -167,7 +216,7 @@ module Ifcnext
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
-    "static_ops" => Array[String]         # version, create, edit, log, diagnostics
+    "static_ops" => Array[String]         # version, create, edit, clash, log, diagnostics
   }
 
   # A log level: records of this level and above are kept ("off": none).
@@ -266,6 +315,8 @@ module Ifcnext
     def entities: (?type: String?) -> Records[entity_record]
     # Counts (and sums) elements grouped by fields, like SQL GROUP BY.
     def group: (by: Array[String], ?types: Array[String]?, ?where: Array[String]?, ?sum: Array[String]?) -> group_result
+    # Clash detection inside this model: hard clashes, clearance, duplicates.
+    def clash: (Array[Hash[untyped, untyped]] tests, ?name: String?) -> clash_report
   end
 
   # Request fields from a Hash: string keys, ifc_class sent as "class".
@@ -453,6 +504,8 @@ module Ifcnext
     ) -> create_result
   # Edit an IFC file in one call.
   def self.edit: (_ToS path, Array[Hash[untyped, untyped]] ops, ?output: _ToS?, ?overwrite: bool) -> edit_result
+  # Clash detection across several IFC files (paths or {"path", "name"} hashes).
+  def self.clash: (Array[_ToS | Hash[untyped, untyped]] models, Array[Hash[untyped, untyped]] tests) -> clash_report
   # Open a model; with a block, closes it afterwards and returns the block's value.
   def self.open: (_ToS path) -> Model
   # Opens a model held in memory (plain or gzip).

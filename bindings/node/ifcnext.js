@@ -235,6 +235,9 @@ class Model extends Handle {
   getEntity(id) { return this.get([id])[0]; }
   /** Count (and sum) elements grouped by fields, like SQL GROUP BY. */
   group({ by, types, where, sum } = {}) { return this.call("group", { by, types, where, sum }); }
+  /** Clash detection in this model: `tests` = [{ kind: "hard" | "clearance" | "duplicate", ... }];
+   *  `name` is the model's name in the report (default: the file name without .ifc). */
+  clash(tests, name = null) { return this.call("clash", { tests, name }); }
 }
 
 /** Building operations shared by Writer and Editor (storey, wall, slab, ...). */
@@ -350,6 +353,11 @@ function create(file, ops, options = {}) {
   return call("create", { path: String(file), ops, ...options });
 }
 
+/** Clash detection across files: `models` = paths or { path, name }, `tests` as in Model.clash. */
+function clash(models, tests) {
+  return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests });
+}
+
 /** A stateless operation, e.g. call("version"). */
 function call(op, args, data) {
   return callStatic(request(op, args), data);
@@ -423,7 +431,7 @@ async function openStream(source, { size, name } = {}) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, openBytes, openStream,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
   setLog, logRecords, diagnostics,

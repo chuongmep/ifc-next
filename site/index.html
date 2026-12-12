@@ -6,6 +6,14 @@
 <title>ifcnext — query, validate and convert IFC at any size</title>
 <meta name="description" content="ifcnext is a fast, dependency-light Rust toolkit for IFC (BIM) files: open a 36 GB model in 0.07 s, query it like a database, convert geometry, and use it from any language or AI agent.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="ifcnext — query, validate and convert IFC at any size">
+<meta property="og:description" content="ifcnext is a fast, dependency-light Rust toolkit for IFC (BIM) files: open a 36 GB model in 0.07 s, query it like a database, convert geometry, and use it from any language or AI agent.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body data-root="" data-page="home">
 <main>
@@ -32,6 +40,13 @@ $ ifcnext index tower.ifc
 $ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
 $ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
 $ ifcnext convert tower.ifc tower.glb</code></pre>
+</section>
+
+<section class="section overview">
+  <h2>One engine, every way in</h2>
+  <p class="sub">An IFC model goes into one Rust engine that parses, queries, meshes and writes it. You use it from
+  AI agents (MCP), SDKs in 12 languages, an HTTP API, the command line and the browser.</p>
+  <img src="assets/overview.svg" width="1200" height="560" alt="ifcnext: an IFC model goes into one Rust engine (parse, query, geometry, write, one C ABI); you use it from AI agents (MCP), 12 SDKs, an HTTP API, the command line and the browser (WASM)">
 </section>
 
 <section class="section">

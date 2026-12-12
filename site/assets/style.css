@@ -76,7 +76,8 @@ kbd {
 }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--fg); font-size: 17px; }
 .logo:hover { text-decoration: none; }
-.logo-mark { width: 28px; height: 28px; }
+.logo-mark { width: 28px; height: 28px; border-radius: 7px; }
+.overview img { display: block; width: 100%; height: auto; max-width: 1080px; margin: 8px auto 0; border-radius: 18px; border: 1px solid var(--line); box-shadow: 0 12px 40px -18px rgba(15, 23, 42, .25); }
 .logo small { font-weight: 500; color: var(--fg-faint); font-size: 12px; border: 1px solid var(--line); border-radius: 20px; padding: 1px 8px; }
 .topnav { display: flex; gap: 18px; font-size: 14px; }
 .topnav a { color: var(--fg-soft); white-space: nowrap; }

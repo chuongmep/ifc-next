@@ -10,5 +10,6 @@ let package = Package(
         .target(name: "Ifcnext", dependencies: ["CIfcnext"]),
         .executableTarget(name: "Smoke", dependencies: ["Ifcnext"]),
         .executableTarget(name: "Example", dependencies: ["Ifcnext"]),
+        .executableTarget(name: "ClashTest", dependencies: ["Ifcnext"]),
     ]
 )

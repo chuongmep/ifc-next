@@ -1,5 +1,6 @@
 //! One module per command (or family of commands).
 
+pub mod clash;
 pub mod convert;
 pub mod create_edit;
 pub mod describe;

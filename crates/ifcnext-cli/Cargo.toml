@@ -17,6 +17,7 @@ ifcnext = { path = "../ifcnext" }
 ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
 clap = { version = "4", features = ["derive", "env"] }
 ifcnext-ops = { path = "../ifcnext-ops" }
+ifcnext-clash = { path = "../ifcnext-clash" }
 tiny_http = "0.12"
 # reading models from https://, s3:// and az:// (rustls: no OpenSSL to install)
 ureq = "2"

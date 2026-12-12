@@ -9,6 +9,9 @@
 ///   for (const ifcnext::ElementRecord& door : m.elements(R"(["IfcDoor"])", "", R"(["guid","name","storey"])"))
 ///       std::cout << door.guid().value_or("") << " " << door.name().value_or("") << "\n";
 ///   auto groups = m.group({"storey"}, {"IfcWall", "IfcSlab"});  // GroupResult: rows of keys, count, sums
+///   auto hits = m.clash(R"([{"kind":"hard"}])");              // ClashReport: tests()[i].clashes()
+///   auto both = ifcnext::clash(R"(["arch.ifc",{"path":"mep.ifc","name":"mep"}])",
+///                              R"([{"kind":"clearance","tolerance":0.05}])");  // several files together
 ///
 ///   ifcnext::Writer w("flat.ifc", R"({"units":"mm"})");      // create IFC files
 ///   w.storey("Level 1", 0);
@@ -748,6 +751,118 @@ public:
     }
 };
 
+/// One element of a Clash.
+class ClashItem : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The model name.
+    std::string model() const { return str_field("model"); }
+    /// STEP id.
+    int64_t id() const { return int_field("id"); }
+    /// IFC GlobalId.
+    std::string guid() const { return str_field("guid"); }
+    /// IFC type, upper-case (e.g. "IFCWALL").
+    std::string type() const { return str_field("type"); }
+    /// The element's Name ("" when none).
+    std::string name() const { return str_field("name"); }
+    /// The storey the element is on ("" when none).
+    std::string storey() const { return str_field("storey"); }
+};
+
+/// An element of a ClashReport whose geometry could not be meshed.
+class ClashError : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The model name.
+    std::string model() const { return str_field("model"); }
+    /// STEP id.
+    int64_t id() const { return int_field("id"); }
+    /// What went wrong.
+    std::string error() const { return str_field("error"); }
+};
+
+/// One clash of a ClashTestResult: two elements that clash.
+class Clash : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Identifies the pair across runs: "guidA|guidB".
+    std::string key() const { return str_field("key"); }
+    /// The first element.
+    ClashItem a() const { return ClashItem(json["a"]); }
+    /// The second element.
+    ClashItem b() const { return ClashItem(json["b"]); }
+    /// Distance in metres: negative = overlap depth, positive = gap (clearance).
+    double distance() const { return json["distance"].as_double(); }
+    /// A point of the clash, {x, y, z}.
+    std::vector<double> point() const {
+        std::vector<double> out;
+        for (const Json& x : json["point"].values()) out.push_back(x.as_double());
+        return out;
+    }
+    /// The clash region, {{min x, y, z}, {max x, y, z}}.
+    std::vector<std::vector<double>> box() const {
+        std::vector<std::vector<double>> out;
+        for (const Json& corner : json["box"].values()) {
+            std::vector<double> c;
+            for (const Json& x : corner.values()) c.push_back(x.as_double());
+            out.push_back(c);
+        }
+        return out;
+    }
+};
+
+/// The result of one test of a ClashReport.
+class ClashTestResult : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The test as it was run (the request, normalized).
+    const Json& test() const { return json["test"]; }
+    /// Number of clashes found.
+    int64_t count() const { return int_field("count"); }
+    /// Number of clashes in clashes() (capped by the test's "limit").
+    int64_t listed() const { return int_field("listed"); }
+    /// Number of element pairs whose boxes overlap.
+    int64_t candidates() const { return int_field("candidates"); }
+    /// Number of element pairs checked exactly.
+    int64_t checked() const { return int_field("checked"); }
+    /// Time the test took, in milliseconds.
+    double ms() const { return json["ms"].as_double(); }
+    /// The clashes listed.
+    std::vector<Clash> clashes() const {
+        std::vector<Clash> out;
+        for (const Json& c : json["clashes"].values()) out.emplace_back(c);
+        return out;
+    }
+};
+
+/// Reply of Model::clash() and ifcnext::clash().
+class ClashReport : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Unit of distances and coordinates ("m").
+    std::string units() const { return str_field("units"); }
+    /// The model names, in order.
+    std::vector<std::string> models() const { return strings("models"); }
+    /// Number of elements meshed.
+    int64_t elements() const { return int_field("elements"); }
+    /// Number of triangles meshed.
+    int64_t triangles() const { return int_field("triangles"); }
+    /// Time spent meshing, in milliseconds.
+    double mesh_ms() const { return json["mesh_ms"].as_double(); }
+    /// Elements whose geometry could not be meshed.
+    std::vector<ClashError> errors() const {
+        std::vector<ClashError> out;
+        for (const Json& e : json["errors"].values()) out.emplace_back(e);
+        return out;
+    }
+    /// One result per test, in request order.
+    std::vector<ClashTestResult> tests() const {
+        std::vector<ClashTestResult> out;
+        for (const Json& t : json["tests"].values()) out.emplace_back(t);
+        return out;
+    }
+};
+
 /// An element (door, window, ...) that was written: its id and GlobalId.
 class ElementRef : public JsonView {
 public:
@@ -944,7 +1059,7 @@ public:
     std::vector<std::string> writer_ops() const { return strings("writer_ops"); }
     /// Operations on an Editor.
     std::vector<std::string> editor_ops() const { return strings("editor_ops"); }
-    /// Stateless operations (version, create, edit, log, diagnostics).
+    /// Stateless operations (version, create, edit, clash, log, diagnostics).
     std::vector<std::string> static_ops() const { return strings("static_ops"); }
 };
 
@@ -1608,6 +1723,16 @@ public:
         if (!sum.empty()) r += ",\"sum\":" + detail::string_array(sum);
         return GroupResult(call(r + "}"));
     }
+
+    /// Runs clash tests on this model alone (ifcnext::clash() checks several files together).
+    /// @param tests The tests as a JSON array text, e.g. R"([{"kind":"hard"},{"kind":"clearance","tolerance":0.05}])";
+    ///        each is {"kind": "hard"|"clearance"|"duplicate", "tolerance"?, "a"?, "b"?, "ignore"?, "limit"?, "name"?}.
+    /// @param name The model's name in the report; "" for the file name without .ifc.
+    ClashReport clash(const std::string& tests, const std::string& name = "") const {
+        std::string r = "{\"op\":\"clash\",\"tests\":" + tests;
+        if (!name.empty()) r += ",\"name\":" + detail::quote(name);
+        return ClashReport(call(r + "}"));
+    }
 private:
     friend class ModelLoader;
     struct Loading {};
@@ -2077,6 +2202,15 @@ inline EditResult edit(const std::string& path, const std::string& ops, const st
     if (!output.empty()) r += ",\"output\":" + detail::quote(output);
     if (overwrite) r += ",\"overwrite\":true";
     return EditResult(call_static(r + "}"));
+}
+
+/// Opens IFC files and runs clash tests on them together (Model::clash() checks one open model).
+/// Two models with the same name are a bad_request: give names when a file is passed twice.
+/// @param models The models as a JSON array text of paths or {"path", "name"} objects,
+///        e.g. R"(["arch.ifc", {"path": "mep.ifc", "name": "mep"}])".
+/// @param tests The tests as a JSON array text, e.g. R"([{"kind":"clearance","tolerance":0.05}])".
+inline ClashReport clash(const std::string& models, const std::string& tests) {
+    return ClashReport(call_static("{\"op\":\"clash\",\"models\":" + models + ",\"tests\":" + tests + "}"));
 }
 
 /// Throws Error("abi") when the loaded library has another ABI version than this header.

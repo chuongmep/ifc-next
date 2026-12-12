@@ -159,6 +159,89 @@ class GroupResult(TypedDict):
     """One row per group."""
 
 
+class ClashItem(TypedDict):
+    """One element of a `Clash`."""
+
+    model: str
+    """Name of the model the element is in."""
+    id: int
+    """STEP id."""
+    guid: str
+    """IFC GlobalId (22 characters)."""
+    type: str
+    """IFC type, upper-case (e.g. "IFCWALL")."""
+    name: Optional[str]
+    """The element's Name (None when it has none)."""
+    storey: Optional[str]
+    """The storey the element is on (None when it has none)."""
+
+
+class Clash(TypedDict):
+    """One clash of a `ClashTestResult`: two elements that overlap, are too close, or duplicate."""
+
+    key: str
+    """Stable key of the pair, "guidA|guidB"."""
+    a: ClashItem
+    """The first element."""
+    b: ClashItem
+    """The second element."""
+    distance: float
+    """Metres: negative = overlap depth, positive = gap (clearance), 0 = touching or duplicate."""
+    point: List[float]
+    """A point of the clash [x, y, z] (metres)."""
+    box: List[List[float]]
+    """Bounding box of the clash [[x, y, z], [x, y, z]] (metres)."""
+
+
+class ClashTestResult(TypedDict):
+    """The result of one test of a `ClashReport`."""
+
+    test: Dict[str, Any]
+    """The test as it was run (normalized echo of the request's test)."""
+    count: int
+    """Number of clashes found."""
+    listed: int
+    """Number of clashes in `clashes` (capped by the test's "limit")."""
+    candidates: int
+    """Element pairs whose boxes touch."""
+    checked: int
+    """Element pairs whose geometry was checked."""
+    ms: float
+    """Time the test took, in milliseconds."""
+    clashes: List[Clash]
+    """The clashes listed."""
+
+
+class ClashError(TypedDict):
+    """An element whose geometry could not be meshed (it is left out of the tests)."""
+
+    model: str
+    """Name of the model."""
+    id: int
+    """STEP id."""
+    error: str
+    """What went wrong."""
+
+
+class ClashReport(TypedDict):
+    """Reply of `Model.clash()` and `clash()`."""
+
+    units: str
+    """Length unit of distances, points and boxes: "m"."""
+    models: List[str]
+    """The model names, in order."""
+    elements: int
+    """Number of elements meshed."""
+    triangles: int
+    """Number of triangles meshed."""
+    mesh_ms: float
+    """Time spent meshing, in milliseconds."""
+    errors: List[ClashError]
+    """Elements that could not be meshed."""
+    tests: List[ClashTestResult]
+    """One result per test, in order."""
+
+
 class ElementRef(TypedDict):
     """An element (or door, window) that was written: its id and GlobalId."""
 
@@ -1090,6 +1173,20 @@ class Model(Handle):
             by = [by]
         return self.call("group", by=list(by), types=types, where=where, sum=sum)
 
+    def clash(self, tests: Sequence[Mapping[str, Any]], name: str | None = None) -> ClashReport:
+        """Clash detection inside this model: hard clashes, clearance, duplicates.
+
+        Args:
+            tests: The tests, e.g. ``[{"kind": "hard"}]`` or ``{"kind": "clearance",
+                "tolerance": 0.05, "a": {"types": ["IfcPipeSegment"]}, "b": {"types": ["IfcBeam"]}}``
+                (kind "hard", "clearance" or "duplicate"; see docs/ABI.md).
+            name: The model's name in the report; None uses the file name without .ifc.
+
+        Returns:
+            A `ClashReport` dict: units, models, elements, triangles, mesh_ms, errors, tests.
+        """
+        return self.call("clash", tests=list(tests), name=name)
+
 
 def open(path: str | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op name
     """Opens an IFC file (STEP, .ifc) read-only; use it in a ``with`` block.
@@ -1703,6 +1800,35 @@ def create(path: str | os.PathLike[str], ops: Sequence[Mapping[str, Any]], **opt
         Error: When an operation fails (the message names it, e.g. "ops[0] (wall)").
     """
     return call("create", path=os.fspath(path), ops=list(ops), **options)
+
+
+def clash(
+    models: Sequence[str | os.PathLike[str] | Mapping[str, Any]], tests: Sequence[Mapping[str, Any]]
+) -> ClashReport:
+    """Clash detection across several IFC files: opens them and checks them together.
+
+    Args:
+        models: The files: paths, or ``{"path": ..., "name": ...}`` dicts (names must differ,
+            so name them when the same file is passed twice; a path's name is its file name
+            without .ifc).
+        tests: The tests, as for `Model.clash`; a test's "a"/"b" may pick "models" by name.
+
+    Returns:
+        A `ClashReport` dict: units, models, elements, triangles, mesh_ms, errors, tests.
+
+    Raises:
+        Error: When a file cannot be opened or a test is invalid (bad_request for duplicate names).
+    """
+    ms: List[Any] = []
+    for m in models:
+        if isinstance(m, Mapping):
+            d = dict(m)
+            if "path" in d:
+                d["path"] = os.fspath(d["path"])
+            ms.append(d)
+        else:
+            ms.append(os.fspath(m))
+    return call("clash", models=ms, tests=list(tests))
 
 
 def call(op: str, data: bytes | None = None, **args: Any) -> Any:

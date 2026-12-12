@@ -6,6 +6,14 @@
 <title>Java SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from Java: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Java SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from Java: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-java" data-updated="2026-12-11">
 <main>
@@ -146,6 +154,8 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 <tr><td><code>m.count(types, where)</code></td><td>long</td><td><code>null</code> to omit a list</td></tr>
 <tr><td><code>m.get(long... ids)</code></td><td>String (JSON)</td><td></td></tr>
 <tr><td><code>m.elements(types, where, select[, limit])</code></td><td>Records</td><td><code>Iterable&lt;String&gt;</code> + <code>AutoCloseable</code></td></tr>
+<tr><td><code>m.clash(tests), m.clash(tests, name)</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>Ifcnext.clash(models, tests)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(requestJson), m.stream(requestJson)</code></td><td>String, Records</td><td>Any operation</td></tr>
 <tr><td><code>Ifcnext.version(), Ifcnext.call(requestJson)</code></td><td>String</td><td>Stateless operations</td></tr>
 <tr><td><code>Ifcnext.IfcException</code></td><td>RuntimeException</td><td><code>.code</code> field</td></tr>

@@ -267,7 +267,14 @@ int main(int argc, char **argv) {
 
     /* the static log (IFCNEXT_OP_LOG) and diagnostics (IFCNEXT_OP_DIAGNOSTICS) operations */
     s = call(NULL, "{\"op\":\"version\"}", &st);
-    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"log\",\"diagnostics\"]"), "static ops", s);
+    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"clash\",\"log\",\"diagnostics\"]"), "static ops", s);
+    free(s);
+    /* static clash: the fixture twice under two names; its duplicate elements clash */
+    snprintf(req, sizeof req, "{\"op\":\"clash\",\"models\":[{\"path\":\"%s\",\"name\":\"a\"},{\"path\":\"%s\",\"name\":\"b\"}],"
+                              "\"tests\":[{\"kind\":\"duplicate\"}]}", path, path);
+    s = call(NULL, req, &st);
+    CHECK(st == 0 && strstr(s, "\"models\":[\"a\",\"b\"]") && strstr(s, "\"elements\":4") && strstr(s, "\"count\":2")
+          && strstr(s, "\"key\":\"0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL\""), "clash", s);
     free(s);
     s = call(NULL, "{\"op\":\"" IFCNEXT_OP_DIAGNOSTICS "\"}", &st);
     CHECK(st == 0 && strstr(s, "\"abi\":1") && strstr(s, "\"recent\":[") && strstr(s, "\"host\":\"c-abi\""), "diagnostics", s);

@@ -15,16 +15,21 @@ const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 /// Default and maximum number of records `ifc_elements` returns.
 const DEFAULT_LIMIT: u64 = 100;
 const MAX_LIMIT: u64 = 5000;
+/// Default number of clashes `ifc_clash` lists per test (all are counted).
+const CLASH_LIMIT: u64 = 50;
 
 const INSTRUCTIONS: &str = "ifcnext answers questions about IFC (BIM) models in a served folder. \
 Start with ifc_list_models, then ifc_info for the schema and the entity types. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first.";
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals.";
 
 /// How to write `ops` for ifc_edit (the tool description).
 const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save it: in place (atomically) or to `output`. Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
+
+/// How to write `tests` for ifc_clash (the tool description).
+const CLASH_HELP: &str = "Clash detection in one model (`model`) or between several checked together (`models`: paths, or {path, name} to name them; a model's name is its file name without .ifc). Each test: {name?, kind: \"hard\" (solids overlap; tolerance = the overlap ignored, default 0.001 m) | \"clearance\" (closer than tolerance metres, overlaps included; default 0.05) | \"duplicate\" (same box and volume), a?: {models?, types?, where?} (default: every element), b?: {..} (default: same as a), ignore?: {same?: [fields, e.g. \"storey\", \"type\"], related?: bool (default true: a door and its wall...), same_model?: bool}, limit?}. Distances are metres: negative = overlap depth, positive = gap. Each clash has both elements (model, id, guid, type, name, storey), distance, point, box and a stable key. Every clash is counted (`count`), only the first `limit` per test are listed (`listed`). Example: tests=[{name:\"walls x beams\",kind:\"hard\",a:{types:[\"IfcWall*\"]},b:{types:[\"IfcBeam\"]}},{kind:\"clearance\",tolerance:0.05,a:{types:[\"IfcPipe*\",\"IfcDuct*\"]},b:{types:[\"IfcBeam\",\"IfcColumn\"]}}]";
 
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
@@ -76,6 +81,21 @@ fn tools(writable: bool) -> Json {
                 "select": {"type": "array", "items": {"type": "string"}, "description": "Fields to return (default: all fields and properties)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             }, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_clash",
+            "title": "Clash detection",
+            "description": CLASH_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "model": model,
+                "models": {"type": "array", "description": "Several models checked together, instead of `model`: paths, or {path, name}", "items": {"anyOf": [
+                    {"type": "string"},
+                    {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}}, "required": ["path"]},
+                ]}},
+                "tests": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["hard", "clearance", "duplicate"]}}}, "description": "Clash tests, run in order"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Clashes listed per test when a test sets no limit (default {CLASH_LIMIT}); all are counted")},
+            }, "required": ["tests"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
@@ -132,6 +152,18 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         "ifc_count" => ws.call("count", &req("count")),
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
+        "ifc_clash" => {
+            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(CLASH_LIMIT).clamp(1, MAX_LIMIT);
+            let mut r = req("clash");
+            r.as_object_mut().expect("object").remove("limit");
+            // a test without its own limit lists `limit` clashes; the counts stay complete
+            if let Some(tests) = r.get_mut("tests").and_then(Json::as_array_mut) {
+                for t in tests.iter_mut().filter_map(Json::as_object_mut) {
+                    t.entry("limit").or_insert(json!(limit));
+                }
+            }
+            ws.call("clash", &r)
+        }
         "ifc_create" if ws.is_writable() => {
             let r = ws.call("create", &req("create")).map_err(in_use)?;
             // the per-op replies are ids an agent does not need; keep the answer small

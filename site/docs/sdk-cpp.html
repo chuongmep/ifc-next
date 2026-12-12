@@ -6,6 +6,14 @@
 <title>C++ SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from C++: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="C++ SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from C++: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-cpp" data-updated="2026-12-11">
 <main>
@@ -149,6 +157,8 @@ called <code>to_stderr</code>: <code>stderr</code> is a macro on some compilers.
 <tr><td><code>m.count(types_json, where_json)</code></td><td>int64_t</td><td>Arguments are JSON array text, <code>""</code> to omit</td></tr>
 <tr><td><code>m.get({ids…})</code></td><td>std::string (JSON)</td><td></td></tr>
 <tr><td><code>m.elements(types_json, where_json, select_json)</code></td><td>Stream</td><td>Range-for over <code>std::string</code> records</td></tr>
+<tr><td><code>m.clash(tests_json, name = "")</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>Any operation</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>

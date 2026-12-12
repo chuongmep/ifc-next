@@ -443,6 +443,14 @@ public sealed class Model : Handle
     public GroupResult Group(string[] by, string[]? types = null, string[]? where = null, string[]? sum = null)
         => new(Call("group", new { by, types, where, sum }));
 
+    /// <summary>Clash detection inside this model: hard clashes, clearance and duplicates
+    /// (<see cref="Ifc.Clash"/> checks several files together).</summary>
+    /// <param name="tests">The tests, e.g. <c>new[] { new { kind = "hard", a = new { types = new[] { "IfcDuctSegment" } } } }</c>:
+    /// name, kind (hard, clearance, duplicate), tolerance (m), a/b selections (models, types, where),
+    /// ignore (same, related, same_model) and limit (see docs/ABI.md).</param>
+    /// <param name="name">The model's name in the report; null: the file name without <c>.ifc</c>.</param>
+    public ClashReport Clash(object tests, string? name = null) => new(Call("clash", new { tests, name }));
+
     static IEnumerable<T> Wrap<T>(IEnumerable<JsonElement> s, Func<JsonElement, T> f)
     {
         foreach (var j in s) yield return f(j);
@@ -743,6 +751,11 @@ public static class Ifc
     /// (default: in place, atomically). Nothing is written when an operation fails.</summary>
     public static EditResult Edit(string path, object ops, string? output = null, bool overwrite = false) => new(Call("edit", new { path, ops, output, overwrite }));
 
+    /// <summary>Clash detection across files: opens <paramref name="models"/> and runs <paramref name="tests"/> on them together.</summary>
+    /// <param name="models">Paths, or <c>new { path, name }</c> objects (give names when the same file is passed twice).</param>
+    /// <param name="tests">The tests, as for <see cref="Model.Clash"/>.</param>
+    public static ClashReport Clash(object models, object tests) => new(Call("clash", new { models, tests }));
+
     /// <summary>A stateless operation by name, e.g. <c>Ifc.Call("version")</c>.</summary>
     public static JsonElement Call(string op, object? args = null) => CallRequest(Native.Request(op, args));
 
@@ -990,6 +1003,137 @@ public sealed class GroupRow : JsonView
             return s;
         }
     }
+}
+
+/// <summary>Reply of <see cref="Model.Clash"/> and <see cref="Ifc.Clash"/>.</summary>
+public sealed class ClashReport : JsonView
+{
+    internal ClashReport(JsonElement json) : base(json) { }
+    /// <summary>Length unit of distances, points and boxes ("m").</summary>
+    public string? Units => Str("units");
+    /// <summary>The models' names, as used in <see cref="ClashItem.Model"/>.</summary>
+    public IReadOnlyList<string> Models => Strings("models");
+    /// <summary>Elements meshed.</summary>
+    public long Elements => Long("elements");
+    /// <summary>Triangles meshed.</summary>
+    public long Triangles => Long("triangles");
+    /// <summary>Time spent meshing, in milliseconds.</summary>
+    public double MeshMs => Num(Json, "mesh_ms");
+    /// <summary>Elements that could not be meshed (left out of the tests).</summary>
+    public IReadOnlyList<ClashError> Errors
+    {
+        get
+        {
+            var e = new List<ClashError>();
+            foreach (var x in ArrayOf("errors")) e.Add(new ClashError(x));
+            return e;
+        }
+    }
+    /// <summary>One result per test, in request order.</summary>
+    public IReadOnlyList<ClashTestResult> Tests
+    {
+        get
+        {
+            var t = new List<ClashTestResult>();
+            foreach (var x in ArrayOf("tests")) t.Add(new ClashTestResult(x));
+            return t;
+        }
+    }
+
+    internal static double Num(JsonElement o, string name)
+        => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+
+    internal static double[] Point(JsonElement v)
+    {
+        var p = new List<double>();
+        if (v.ValueKind == JsonValueKind.Array)
+            foreach (var x in v.EnumerateArray()) p.Add(x.ValueKind == JsonValueKind.Number ? x.GetDouble() : 0);
+        return p.ToArray();
+    }
+}
+
+/// <summary>One test of a <see cref="ClashReport"/>.</summary>
+public sealed class ClashTestResult : JsonView
+{
+    internal ClashTestResult(JsonElement json) : base(json) { }
+    /// <summary>The test as run (normalized, with defaults filled in).</summary>
+    public JsonElement Test => TryGetProperty("test", out var t) ? t : default;
+    /// <summary>All clashes found.</summary>
+    public long Count => Long("count");
+    /// <summary>How many are listed in <see cref="Clashes"/> (capped by the test's limit).</summary>
+    public long Listed => Long("listed");
+    /// <summary>Element pairs whose boxes overlapped.</summary>
+    public long Candidates => Long("candidates");
+    /// <summary>Element pairs checked exactly.</summary>
+    public long Checked => Long("checked");
+    /// <summary>Time spent, in milliseconds.</summary>
+    public double Ms => ClashReport.Num(Json, "ms");
+    /// <summary>The clashes listed.</summary>
+    public IReadOnlyList<Clash> Clashes
+    {
+        get
+        {
+            var c = new List<Clash>();
+            foreach (var x in ArrayOf("clashes")) c.Add(new Clash(x));
+            return c;
+        }
+    }
+}
+
+/// <summary>One clash of a <see cref="ClashTestResult"/>.</summary>
+public sealed class Clash : JsonView
+{
+    internal Clash(JsonElement json) : base(json) { }
+    /// <summary>Stable key, "guidA|guidB".</summary>
+    public string? Key => Str("key");
+    /// <summary>The first element.</summary>
+    public ClashItem A => new(TryGetProperty("a", out var a) ? a : default);
+    /// <summary>The second element.</summary>
+    public ClashItem B => new(TryGetProperty("b", out var b) ? b : default);
+    /// <summary>In metres: negative is the overlap depth, positive the gap (clearance).</summary>
+    public double Distance => ClashReport.Num(Json, "distance");
+    /// <summary>A point of the clash, [x, y, z].</summary>
+    public double[] Point => ClashReport.Point(TryGetProperty("point", out var p) ? p : default);
+    /// <summary>Box around the clash: [min, max], each [x, y, z].</summary>
+    public double[][] Box
+    {
+        get
+        {
+            var b = new List<double[]>();
+            foreach (var x in ArrayOf("box")) b.Add(ClashReport.Point(x));
+            return b.ToArray();
+        }
+    }
+}
+
+/// <summary>An element of a <see cref="Clash"/>.</summary>
+public sealed class ClashItem : JsonView
+{
+    internal ClashItem(JsonElement json) : base(json) { }
+    /// <summary>The model's name (see <see cref="ClashReport.Models"/>).</summary>
+    public string? Model => Str("model");
+    /// <summary>STEP id.</summary>
+    public long Id => Long("id");
+    /// <summary>IFC GlobalId.</summary>
+    public string? Guid => Str("guid");
+    /// <summary>IFC type, upper-case (e.g. "IFCWALL").</summary>
+    public string? Type => Str("type");
+    /// <summary>The element's Name.</summary>
+    public string? Name => Str("name");
+    /// <summary>The storey the element is on.</summary>
+    public string? Storey => Str("storey");
+}
+
+/// <summary>An element that could not be meshed for <see cref="ClashReport"/>.</summary>
+public sealed class ClashError : JsonView
+{
+    internal ClashError(JsonElement json) : base(json) { }
+    /// <summary>The model's name.</summary>
+    public string? Model => Str("model");
+    /// <summary>STEP id.</summary>
+    public long Id => Long("id");
+    /// <summary>What went wrong.</summary>
+    public string? Error => Str("error");
 }
 
 /// <summary>An element (or opening, door, window) that was written: its id and GlobalId.</summary>

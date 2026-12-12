@@ -6,6 +6,14 @@
 <title>C# / .NET SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from C# / .NET: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="C# / .NET SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from C# / .NET: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-csharp" data-updated="2026-12-11">
 <main>
@@ -134,6 +142,8 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 <tr><td><code>m.Get(params long[] ids)</code></td><td>JsonElement</td><td></td></tr>
 <tr><td><code>m.Elements(types:, where:, select:, limit:)</code></td><td>IEnumerable&lt;JsonElement&gt;</td><td>Lazy</td></tr>
 <tr><td><code>m.Entities(type)</code></td><td>IEnumerable&lt;JsonElement&gt;</td><td>Raw entities</td></tr>
+<tr><td><code>m.Clash(tests, name: null)</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>Ifc.Clash(models, tests)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>m.Call(op, args), m.Stream(op, args)</code></td><td>JsonElement, IEnumerable</td><td><code>args</code> is any object, e.g. an anonymous type</td></tr>
 <tr><td><code>Ifc.Call(op, args), Ifc.Version()</code></td><td>JsonElement</td><td>Stateless operations</td></tr>
 <tr><td><code>IfcException</code></td><td>exception</td><td><code>.Code</code>, <code>.Detail</code></td></tr>

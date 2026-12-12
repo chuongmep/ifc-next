@@ -6,6 +6,14 @@
 <title>PHP SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from PHP: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="PHP SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from PHP: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-php" data-updated="2026-12-11">
 <main>
@@ -142,6 +150,8 @@ echo json_encode($report, JSON_PRETTY_PRINT), "
 <tr><td><code>$m-&gt;info()</code></td><td>array</td><td></td></tr>
 <tr><td><code>$m-&gt;count(types:, where:)</code></td><td>int</td><td></td></tr>
 <tr><td><code>$m-&gt;elements(types:, where:, select:, limit:)</code></td><td>Records</td><td><code>foreach</code>-able, yields arrays</td></tr>
+<tr><td><code>$m-&gt;clash($tests, $name = null)</code></td><td>array (ClashReport)</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>Any operation</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>Ifcnext\IfcException</code></td><td>RuntimeException</td><td><code>-&gt;errorCode</code>, <code>-&gt;detail</code></td></tr>

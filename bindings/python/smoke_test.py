@@ -31,6 +31,17 @@ def main(path):
             check(False, "bad filter accepted")
         except ifcnext.Error as e:
             check(e.code == "bad_request", f"error code {e.code}")
+        rep = m.clash([{"kind": "hard"}])
+        check(rep["units"] == "m" and rep["models"] == ["wall_opening"] and rep["elements"] == 2, f"clash: {rep}")
+        check(len(rep["tests"]) == 1 and rep["tests"][0]["count"] == 0, f"clash tests: {rep['tests']}")
+    rep = ifcnext.clash([{"path": path, "name": "a"}, {"path": path, "name": "b"}], [{"kind": "duplicate"}])
+    check(rep["models"] == ["a", "b"] and rep["elements"] == 4, f"static clash: {rep}")
+    t = rep["tests"][0]
+    check(t["count"] == 2, f"duplicates: {t['count']}")
+    c = t["clashes"][0]
+    check(c["a"]["model"] == "a" and c["b"]["model"] == "b", f"clash models: {c}")
+    check(c["a"]["guid"] == "0aS3BCk291UvhgP2a6eflL", f"clash guid: {c}")
+    check(c["key"] == "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL" and c["distance"] == 0, f"clash key: {c}")
     try:
         ifcnext.open(path + ".missing")
         check(False, "missing file opened")

@@ -40,6 +40,11 @@ pub trait Object: Send + Sync {
     fn describe(&self) -> Json;
     fn call(&self, op: &str, req: &Json, input: &[u8]) -> OpResult<Out>;
     fn stream(self: Arc<Self>, op: &str, req: &Json, input: &[u8]) -> OpResult<Records>;
+    /// The IFC model behind this object, when it is one (and fully loaded):
+    /// for operations over several open models, such as `clash`.
+    fn ifc_model(&self) -> Option<&ifcnext::Model> {
+        None
+    }
 }
 
 /// Parse the request and return (op, request).

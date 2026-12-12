@@ -29,6 +29,13 @@
 //
 // or in one call: try Ifcnext.edit(path: "flat.ifc", ops: [["op": "set_property", ...]]).
 //
+// Clash detection, on one model or on several files together:
+//
+//   let r = try m.clash(tests: [["kind": "hard"]])
+//   let both = try Ifcnext.clash(models: ["arch.ifc", ["path": "mep.ifc", "name": "mep"]],
+//                                tests: [["kind": "clearance", "tolerance": 0.05]])
+//   for c in both.tests[0].clashes { print(c.key, c.distance) }
+//
 // Replies are typed structs (ModelInfo, ElementRecord, ElementResult, ...) that keep the
 // decoded JSON in `raw` and still answer `reply["field"]`. Options are typed structs
 // (WallOptions, SlabOptions, ...) or plain `[String: Any]` request fields. Every feature
@@ -297,6 +304,16 @@ public final class Model: Handle {
                       sum: [String]? = nil) throws -> GroupResult {
         let r = try call("group", ["by": by, "types": types, "where": filters, "sum": sum])
         return GroupResult(raw: r as? [String: Any] ?? [:])
+    }
+
+    /// Runs clash tests on this model alone (`clash(models:tests:)` checks several files together).
+    /// - Parameters:
+    ///   - tests: The tests, e.g. `[["kind": "hard"], ["kind": "clearance", "tolerance": 0.05]]`;
+    ///     each is `["kind": "hard"|"clearance"|"duplicate", "tolerance"?, "a"?, "b"?, "ignore"?, "limit"?, "name"?]`.
+    ///   - name: The model's name in the report; nil: the file name without `.ifc`.
+    public func clash(tests: [[String: Any]], name: String? = nil) throws -> ClashReport {
+        let r = try call("clash", ["tests": tests, "name": name])
+        return ClashReport(raw: r as? [String: Any] ?? [:])
     }
 }
 
@@ -782,6 +799,16 @@ public func edit(path: String, ops: [[String: Any]], output: String? = nil, over
     return EditResult(raw: r as? [String: Any] ?? [:])
 }
 
+/// Open IFC files and run clash tests on them together (`Model.clash(tests:name:)` checks one
+/// open model). Two models with the same name are a "bad_request": give names when the same
+/// file is passed twice.
+/// - Parameters:
+///   - models: Paths, or `["path": ..., "name": ...]` dictionaries.
+///   - tests: The tests, e.g. `[["kind": "clearance", "tolerance": 0.05, "a": ["models": ["arch"]]]]`.
+public func clash(models: [Any], tests: [[String: Any]]) throws -> ClashReport {
+    try ClashReport(raw: call("clash", ["models": models, "tests": tests]) as? [String: Any] ?? [:])
+}
+
 // ------------------------------------------------------------------ JSON helpers
 
 func jsonText(_ o: [String: Any]) -> String {
@@ -956,6 +983,104 @@ public struct GroupRow: JSONReply {
     public var count: Int { jInt(raw["count"]) }
     /// Sums of the `GroupResult.sum` properties (empty when none).
     public var sums: [Double] { jArray(raw["sums"]).map { jDouble($0) ?? 0 } }
+}
+
+/// Reply of `Model.clash(tests:name:)` and `clash(models:tests:)`.
+public struct ClashReport: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `clash` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Unit of distances and coordinates ("m").
+    public var units: String { jString(raw["units"]) ?? "" }
+    /// The model names, in order.
+    public var models: [String] { jStrings(raw["models"]) }
+    /// Number of elements meshed.
+    public var elements: Int { jInt(raw["elements"]) }
+    /// Number of triangles meshed.
+    public var triangles: Int { jInt(raw["triangles"]) }
+    /// Time spent meshing, in milliseconds.
+    public var meshMs: Double { jDouble(raw["mesh_ms"]) ?? 0 }
+    /// Elements whose geometry could not be meshed.
+    public var errors: [ClashError] { jArray(raw["errors"]).map { ClashError(raw: $0 as? [String: Any] ?? [:]) } }
+    /// One result per test, in request order.
+    public var tests: [ClashTestResult] { jArray(raw["tests"]).map { ClashTestResult(raw: $0 as? [String: Any] ?? [:]) } }
+}
+
+/// The result of one test of a `ClashReport`.
+public struct ClashTestResult: JSONReply {
+    /// The result as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded test result.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The test as it was run (the request, normalized).
+    public var test: [String: Any] { raw["test"] as? [String: Any] ?? [:] }
+    /// Number of clashes found.
+    public var count: Int { jInt(raw["count"]) }
+    /// Number of clashes in `clashes` (capped by the test's `limit`).
+    public var listed: Int { jInt(raw["listed"]) }
+    /// Number of element pairs whose boxes overlap.
+    public var candidates: Int { jInt(raw["candidates"]) }
+    /// Number of element pairs checked exactly.
+    public var checked: Int { jInt(raw["checked"]) }
+    /// Time the test took, in milliseconds.
+    public var ms: Double { jDouble(raw["ms"]) ?? 0 }
+    /// The clashes listed.
+    public var clashes: [Clash] { jArray(raw["clashes"]).map { Clash(raw: $0 as? [String: Any] ?? [:]) } }
+}
+
+/// One clash of a `ClashTestResult`: two elements that clash.
+public struct Clash: JSONReply {
+    /// The clash as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded clash.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Identifies the pair across runs: "guidA|guidB".
+    public var key: String { jString(raw["key"]) ?? "" }
+    /// The first element.
+    public var a: ClashItem { ClashItem(raw: raw["a"] as? [String: Any] ?? [:]) }
+    /// The second element.
+    public var b: ClashItem { ClashItem(raw: raw["b"] as? [String: Any] ?? [:]) }
+    /// Distance in metres: negative = overlap depth, positive = gap (clearance).
+    public var distance: Double { jDouble(raw["distance"]) ?? 0 }
+    /// A point of the clash, `[x, y, z]`.
+    public var point: [Double] { jArray(raw["point"]).map { jDouble($0) ?? 0 } }
+    /// The clash region, `[[minX, minY, minZ], [maxX, maxY, maxZ]]`.
+    public var box: [[Double]] { jArray(raw["box"]).map { corner in jArray(corner).map { jDouble($0) ?? 0 } } }
+}
+
+/// One element of a `Clash`.
+public struct ClashItem: JSONReply {
+    /// The element as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded clash element.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The model name.
+    public var model: String { jString(raw["model"]) ?? "" }
+    /// STEP id.
+    public var id: Int64 { jInt64(raw["id"]) ?? 0 }
+    /// IFC GlobalId.
+    public var guid: String { jString(raw["guid"]) ?? "" }
+    /// IFC type, upper-case (e.g. "IFCWALL").
+    public var type: String { jString(raw["type"]) ?? "" }
+    /// The element's Name ("" when none).
+    public var name: String { jString(raw["name"]) ?? "" }
+    /// The storey the element is on ("" when none).
+    public var storey: String { jString(raw["storey"]) ?? "" }
+}
+
+/// An element of a `ClashReport` whose geometry could not be meshed.
+public struct ClashError: JSONReply {
+    /// The error as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded clash error.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The model name.
+    public var model: String { jString(raw["model"]) ?? "" }
+    /// STEP id.
+    public var id: Int64 { jInt64(raw["id"]) ?? 0 }
+    /// What went wrong.
+    public var error: String { jString(raw["error"]) ?? "" }
 }
 
 /// An element (or door, window) that was written: its id and GlobalId.
@@ -1165,7 +1290,7 @@ public struct VersionInfo: JSONReply {
     public var writerOps: [String] { jStrings(raw["writer_ops"]) }
     /// Operations on an `Editor`.
     public var editorOps: [String] { jStrings(raw["editor_ops"]) }
-    /// Stateless operations (`version`, `create`, `edit`, `log`, `diagnostics`).
+    /// Stateless operations (`version`, `create`, `edit`, `clash`, `log`, `diagnostics`).
     public var staticOps: [String] { jStrings(raw["static_ops"]) }
 }
 

@@ -8,7 +8,7 @@ use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
-pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "clash", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;
@@ -408,6 +408,10 @@ impl Object for StreamModelObj {
     fn stream(self: Arc<Self>, op: &str, req: &Json, input: &[u8]) -> OpResult<Records> {
         self.model()?.clone().stream(op, req, input)
     }
+
+    fn ifc_model(&self) -> Option<&Model> {
+        self.model.get().map(|m| &m.model)
+    }
 }
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
@@ -501,6 +505,10 @@ impl Object for ModelObj {
         json!({"kind": "model", "path": self.path, "schema": self.model.schema(), "entities": self.model.len()})
     }
 
+    fn ifc_model(&self) -> Option<&Model> {
+        Some(&self.model)
+    }
+
     fn call(&self, op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
         let m = &self.model;
         match op {
@@ -509,6 +517,10 @@ impl Object for ModelObj {
             "count" => Ok(Out::json(count(m, req)?)),
             "group" => Ok(Out::json(group(m, req)?)),
             "tree" => Ok(Out::json(tree(m))),
+            "clash" => {
+                let name = req.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| crate::ops::clash::model_name(&self.path));
+                crate::ops::clash::run(&[(name.as_str(), m)], req).map(Out::json)
+            }
             _ => Err(unknown(op)),
         }
     }

@@ -24,6 +24,13 @@
 //
 // or in one call: ifcnext.Create("flat.ifc", []map[string]any{{"op": "storey", "name": "L1"}, ...}, nil).
 //
+// Clash detection (one model, or several files together):
+//
+//	r, err := m.Clash([]map[string]any{{"kind": "hard"}}, "")
+//	r, err = ifcnext.Clash([]any{"arch.ifc", map[string]any{"path": "mep.ifc", "name": "mep"}},
+//		[]map[string]any{{"kind": "clearance", "tolerance": 0.05}})
+//	for _, c := range r.Tests[0].Clashes { fmt.Println(c.Key, c.Distance) }
+//
 // Options are typed structs (WallOptions, SlabOptions, ...; their Extra map adds
 // any other request field) or plain map[string]any with the JSON field names.
 //
@@ -450,6 +457,84 @@ type GroupRow struct {
 	Sums []float64 `json:"sums"`
 }
 
+// ClashReport is the reply of Model.Clash and Clash.
+type ClashReport struct {
+	// Units is the unit of distances and coordinates ("m").
+	Units string `json:"units"`
+	// Models lists the model names, in order.
+	Models []string `json:"models"`
+	// Elements is the number of elements meshed.
+	Elements int64 `json:"elements"`
+	// Triangles is the number of triangles meshed.
+	Triangles int64 `json:"triangles"`
+	// MeshMs is the time spent meshing, in milliseconds.
+	MeshMs float64 `json:"mesh_ms"`
+	// Errors lists the elements whose geometry could not be meshed.
+	Errors []ClashError `json:"errors"`
+	// Tests holds one result per test, in request order.
+	Tests []ClashTestResult `json:"tests"`
+}
+
+// ClashTestResult is the result of one clash test of a ClashReport.
+type ClashTestResult struct {
+	// Test is the test as it was run (normalized echo of the request).
+	Test map[string]any `json:"test"`
+	// Count is the number of clashes found.
+	Count int64 `json:"count"`
+	// Listed is the number of clashes in Clashes (capped by the test's limit).
+	Listed int64 `json:"listed"`
+	// Candidates is the number of element pairs whose boxes overlap.
+	Candidates int64 `json:"candidates"`
+	// Checked is the number of element pairs checked exactly.
+	Checked int64 `json:"checked"`
+	// Ms is the time the test took, in milliseconds.
+	Ms float64 `json:"ms"`
+	// Clashes lists the clashes found (at most Listed).
+	Clashes []ClashPair `json:"clashes"`
+}
+
+// ClashPair is one clash of a ClashTestResult: two elements that clash.
+type ClashPair struct {
+	// Key identifies the pair across runs: "guidA|guidB".
+	Key string `json:"key"`
+	// A is the first element.
+	A ClashItem `json:"a"`
+	// B is the second element.
+	B ClashItem `json:"b"`
+	// Distance is in metres: negative = overlap depth, positive = gap (clearance).
+	Distance float64 `json:"distance"`
+	// Point is a point of the clash [x, y, z].
+	Point [3]float64 `json:"point"`
+	// Box is the clash region [[minx, miny, minz], [maxx, maxy, maxz]].
+	Box [2][3]float64 `json:"box"`
+}
+
+// ClashItem is one element of a ClashPair.
+type ClashItem struct {
+	// Model is the model name.
+	Model string `json:"model"`
+	// ID is the STEP id.
+	ID int64 `json:"id"`
+	// GUID is the IFC GlobalId.
+	GUID string `json:"guid"`
+	// Type is the IFC type, e.g. "IFCWALL".
+	Type string `json:"type"`
+	// Name is the element name ("" when none).
+	Name string `json:"name"`
+	// Storey is the storey name ("" when none).
+	Storey string `json:"storey"`
+}
+
+// ClashError is an element of a ClashReport whose geometry could not be meshed.
+type ClashError struct {
+	// Model is the model name.
+	Model string `json:"model"`
+	// ID is the STEP id.
+	ID int64 `json:"id"`
+	// Error says what went wrong.
+	Error string `json:"error"`
+}
+
 // ElementRef is an element (e.g. a door or window) that was written: its id and GlobalId.
 type ElementRef struct {
 	// ID is the STEP id.
@@ -637,7 +722,7 @@ type VersionInfo struct {
 	WriterOps []string `json:"writer_ops"`
 	// EditorOps lists the operations on an Editor.
 	EditorOps []string `json:"editor_ops"`
-	// StaticOps lists the stateless operations: version, create, edit, log, diagnostics.
+	// StaticOps lists the stateless operations: version, create, edit, clash, log, diagnostics.
 	StaticOps []string `json:"static_ops"`
 	Reply
 }
@@ -1127,6 +1212,20 @@ func (m *Model) Group(by, types, where, sum []string) (GroupResult, error) {
 	return g, err
 }
 
+// Clash runs clash tests on this model alone. Each test is a map like
+// {"kind": "hard"|"clearance"|"duplicate", "tolerance": 0.01, "a": {"types": [...]}, ...};
+// name is the model's name in the report ("" = the file name without .ifc).
+// See the package-level Clash to check several models together.
+func (m *Model) Clash(tests []map[string]any, name string) (ClashReport, error) {
+	args := map[string]any{"tests": tests}
+	if name != "" {
+		args["name"] = name
+	}
+	var r ClashReport
+	err := m.Call("clash", args, &r)
+	return r, err
+}
+
 // Call runs a stateless operation (no handle), e.g. Call("version", nil, &v).
 func Call(op string, args map[string]any, out any) error {
 	var h *Handle
@@ -1596,5 +1695,15 @@ func Edit(path string, ops []map[string]any, output string, overwrite bool) (Edi
 	js, _, err := h.CallRaw("edit", args, nil)
 	var r EditResult
 	err = decodeReply(js, err, &r)
+	return r, err
+}
+
+// Clash opens IFC files and runs clash tests on them together. Each model is
+// a path string or a map {"path": ..., "name": ...} (two models with the same
+// name are a bad_request, so give names when a file is passed twice); each test
+// is a map like {"kind": "hard"|"clearance"|"duplicate", "tolerance": 0.01, ...}.
+func Clash(models []any, tests []map[string]any) (ClashReport, error) {
+	var r ClashReport
+	err := Call("clash", map[string]any{"models": models, "tests": tests}, &r)
 	return r, err
 }
