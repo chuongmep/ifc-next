@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 B = ROOT / "bindings"
-FIXTURE = ROOT / "crates" / "ifcnext" / "tests" / "data" / "wall_opening.ifc"
+FIXTURE = ROOT / "crates" / "ifcnext-core" / "tests" / "data" / "wall_opening.ifc"
 WIN = os.name == "nt"
 
 

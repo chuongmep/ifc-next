@@ -31,7 +31,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 <div class="table-wrap"><table>
 
 <tr><td>Package</td><td><code>cargo add ifcnext</code></td></tr>
-<tr><td>Binding source</td><td><code>crates/ifcnext (the library crate)</code></td></tr>
+<tr><td>Binding source</td><td><code>crates/ifcnext (re-exports ifcnext-core, -write, -edit and -clash)</code></td></tr>
 <tr><td>Mechanism</td><td>The <code>ifcnext</code> crate itself: no FFI, no binding</td></tr>
 <tr><td>Requirements</td><td>Rust 1.87+</td></tr>
 <tr><td>Complete example</td><td><code>bindings/rust/example.rs</code></td></tr>
@@ -40,14 +40,12 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 
 <h2>1. Install</h2>
 <pre data-lang="sh"><code>cargo add ifcnext</code></pre>
-<p>A Rust crate with no native dependencies: nothing else to install.</p>
-<div class="callout warn">
-<strong>Before the first release</strong>
-The package is built and tested on every commit, but it is not on crates.io yet: CI publishes it when version
-<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
-install it the same way:
-<pre data-lang="sh"><code>cargo add ifcnext --git https://github.com/chuongmep/ifc-next</code></pre>
-</div>
+<p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
+root, and <code>ifcnext::write</code> (new files), <code>ifcnext::edit</code> (existing files) and <code>ifcnext::clash</code>
+(clash detection) as modules, each a feature that is on by default. Only the reader:
+<code>ifcnext = { version = "0.2", default-features = false }</code>. Each part is also published on its own
+(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>), and the command
+line with <code>cargo install ifcnext-cli</code>.</p>
 
 <h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
@@ -105,7 +103,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 <code>rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug/libifcnext.rlib -L target/debug/deps</code>.</p>
 
 <h3>Expected output</h3>
-<p>For the sample model <code>crates/ifcnext/tests/data/wall_opening.ifc</code>. The last line differs from the other languages: Rust returns the parser's full message instead of an error code.</p>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code>. The last line differs from the other languages: Rust returns the parser's full message instead of an error code.</p>
 <pre data-source="bindings/rust/example.out"><code>schema IFC4, 69 entities
 walls: 1
 100 Wall 'A' Level 1
@@ -154,7 +152,7 @@ report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>q.count(&amp;m)</code></td><td>Result&lt;u64&gt;</td><td>Answered from the index when possible</td></tr>
 <tr><td><code>q.run(&amp;m, |r| -&gt; bool)</code></td><td>Result&lt;()&gt;</td><td>Streams records to a closure; return <code>false</code> to stop</td></tr>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Group and aggregate</td></tr>
-<tr><td><code>ifcnext_clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Clash detection in one model or several (crate <code>ifcnext-clash</code>); <code>tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report</td></tr>
+<tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Clash detection in one model or several (feature <code>clash</code>, on by default); <code>ifcnext::clash::tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report</td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>The same filter syntax as the CLI <code>--where</code></td></tr>
 </table></div>
 
@@ -169,7 +167,7 @@ door and a window plus a slab and reads it back. The Rust code and the operation
 <h2 id="from-source">Advanced: build from source</h2>
 <p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
 itself. The packages above already contain everything.</p>
-<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
+<p>Add the crate from a checkout of the repository:</p>
 <pre data-lang="toml"><code>[dependencies]
 ifcnext = { path = "../ifc-next/crates/ifcnext" }</code></pre>
 

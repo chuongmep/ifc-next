@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(model_name(r"c:\x\mep.ifc.gz"), "mep");
         assert_eq!(run_files(&json!({"tests": []})).unwrap_err().code, ErrorCode::BadRequest);
         assert_eq!(run_files(&json!({"models": ["x.ifc"]})).unwrap_err().code, ErrorCode::BadRequest);
-        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc");
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
         let e = run_files(&json!({"models": [p, p], "tests": [{"kind": "hard"}]})).unwrap_err();
         assert!(e.message.contains("two models"), "{}", e.message);
         let r = run_files(&json!({"models": [{"path": p, "name": "a"}, {"path": p, "name": "b"}], "tests": [{"kind": "duplicate", "ignore": {"same_model": true}}]})).unwrap();

@@ -2,8 +2,8 @@
 //! wasm build cannot catch panics, so one aborts the whole conversion.
 //! `Kernel::shape` is called directly (no `catch_unwind`) on purpose.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::Model;
 
 const HEADER: &str = "ISO-10303-21;
 HEADER;

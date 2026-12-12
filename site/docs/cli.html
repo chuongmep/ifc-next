@@ -68,7 +68,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <p>Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units,
 the entity count, the index status, the open time and the most common entity types. <code>--top N</code> sets how many
 types are listed (default 20, <code>0</code> = all).</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext/tests/data/wall_opening.ifc --top 3
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 {
   "bytes": 4028,
   "duplicates": 0,
@@ -119,7 +119,7 @@ is the size of one angle unit in radians (0.01745… = degrees). <code>index.sav
 <p>Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist. Lists up to
 <code>--max</code> problems (default 1000). Exits with code <b>1</b> if there is any problem. Memory use is small at any
 file size (88 MB on 35.8 GB).</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext/tests/data/broken.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99
 #3: syntax error at offset 8 in `((0.,0.)`
@@ -139,7 +139,7 @@ is ignored. See <a href="large-models.html">Large models</a>.</p>
 (<code>Ifc*Type</code>). Text output is the STEP line as it appears in the file. JSON output decodes the arguments:
 strings, numbers, <code>null</code> for <code>$</code>, enums without dots, and references as <code>"#id"</code> strings.
 An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit code 2) naming its <code>#id</code>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson query crates/ifcnext/tests/data/wall_opening.ifc '#100' IfcSlab
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson query crates/ifcnext-core/tests/data/wall_opening.ifc '#100' IfcSlab
 {"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
 {"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}</code></pre>
 
@@ -156,7 +156,7 @@ An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit c
 <tr><td><code>--count</code></td><td>Only print the number of matches</td></tr>
 </table></div>
 <p>Exits with code 1 when nothing matches. The full guide, with every operator, is <a href="querying.html">Querying elements</a>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
+<pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
 <h2 id="tree">tree</h2>
@@ -164,7 +164,7 @@ An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit c
 <p>Prints the spatial decomposition, following <code>IfcRelAggregates</code>, <code>IfcRelNests</code> and
 <code>IfcRelContainedInSpatialStructure</code>. In JSON, each node is
 <code>{"id", "type", "guid", "name", "children": [..]}</code>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext/tests/data/wall_opening.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
   IFCSITE #30 "Site"
     IFCBUILDING #40 "Building"
@@ -179,7 +179,7 @@ and <code>-f json</code>), one object per line (<code>-f ndjson</code>) or CSV r
 <code>id,type,guid,name,properties</code> with the properties as a JSON cell (<code>-f csv</code>). An id that does not
 exist is reported on stderr and skipped; when nothing is found the exit code is 1. With <code>-o</code>, the result is
 written to a file.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext props crates/ifcnext/tests/data/wall_opening.ifc --id 100
+<pre data-lang="sh" data-verify><code>$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
 [
 {"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
 ]</code></pre>
@@ -188,7 +188,7 @@ written to a file.</p>
 <pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
                 [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
 <p>All options and output details are on <a href="geometry.html">Geometry &amp; conversion</a>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
 
 <h2 id="clash">clash</h2>
@@ -202,7 +202,7 @@ elements with the same box and volume. Distances are metres: negative is an over
 (<code>--a-where 'storey=Level 1'</code>) and, with several files, by model; side B defaults to side A. Pairs are
 skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of
 <code>--ignore-same</code>, or, with <code>--cross</code>, when they come from the same model.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext/tests/data/geometry.ifc -k duplicate -l 2
+<pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
 19 elements, 1460 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)

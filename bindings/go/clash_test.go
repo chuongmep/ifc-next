@@ -1,6 +1,6 @@
 package ifcnext
 
-// Clash unit tests on crates/ifcnext/tests/data/clash.ifc (see docs/ABI.md, "clash").
+// Clash unit tests on crates/ifcnext-core/tests/data/clash.ifc (see docs/ABI.md, "clash").
 // IFCNEXT_CLASH_FIXTURE=<clash.ifc> (default: the repo's copy) CGO_LDFLAGS="-L<libdir> -lifcnext" go test -v -run Clash
 import (
 	"errors"
@@ -20,13 +20,13 @@ const (
 	clashEps = 1e-6
 )
 
-// clashFixture is IFCNEXT_CLASH_FIXTURE, else the repo's crates/ifcnext/tests/data/clash.ifc.
+// clashFixture is IFCNEXT_CLASH_FIXTURE, else the repo's crates/ifcnext-core/tests/data/clash.ifc.
 func clashFixture(t *testing.T) string {
 	t.Helper()
 	if f := os.Getenv("IFCNEXT_CLASH_FIXTURE"); f != "" {
 		return f
 	}
-	f := filepath.Join("..", "..", "crates", "ifcnext", "tests", "data", "clash.ifc")
+	f := filepath.Join("..", "..", "crates", "ifcnext-core", "tests", "data", "clash.ifc")
 	if _, err := os.Stat(f); err != nil {
 		t.Fatalf("clash fixture: %v (set IFCNEXT_CLASH_FIXTURE)", err)
 	}

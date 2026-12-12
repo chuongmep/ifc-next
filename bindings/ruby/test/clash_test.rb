@@ -4,14 +4,14 @@
 #
 #   IFCNEXT_LIB=<library> ruby -I bindings/ruby bindings/ruby/test/clash_test.rb
 #
-# The fixture is crates/ifcnext/tests/data/clash.ifc (override with IFCNEXT_CLASH_FIXTURE):
+# The fixture is crates/ifcnext-core/tests/data/clash.ifc (override with IFCNEXT_CLASH_FIXTURE):
 # one storey, Wall A (#36), Wall A copy (#44), Beam 1 (#52) through both walls, Rail 1 (#60)
 # 3 cm from the walls and Column far (#68) touching nothing.
 require "minitest/autorun"
 require_relative "../ifcnext"
 
 class ClashTest < Minitest::Test
-  DEFAULT_FIXTURE = File.expand_path("../../../crates/ifcnext/tests/data/clash.ifc", __dir__)
+  DEFAULT_FIXTURE = File.expand_path("../../../crates/ifcnext-core/tests/data/clash.ifc", __dir__)
   FIXTURE = ENV.fetch("IFCNEXT_CLASH_FIXTURE", "").empty? ? DEFAULT_FIXTURE : ENV.fetch("IFCNEXT_CLASH_FIXTURE")
 
   W = "1imbKJ$rbU8vnC6J$fTCGl" # Wall A

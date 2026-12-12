@@ -3,19 +3,24 @@
     python -m unittest discover -s bindings/python -p "test_*.py" -v
 
 The library comes from IFCNEXT_LIB, a bundled native/<rid>/ folder or this folder,
-exactly as for users. The fixture is crates/ifcnext/tests/data/wall_opening.ifc
+exactly as for users. The fixture is crates/ifcnext-core/tests/data/wall_opening.ifc
 (override with IFCNEXT_FIXTURE).
 """
+import contextlib
 import gc
+import io
 import os
+import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ifcnext  # noqa: E402
 
-FIXTURE = os.environ.get("IFCNEXT_FIXTURE") or os.path.join(HERE, "..", "..", "crates", "ifcnext", "tests", "data", "wall_opening.ifc")
+FIXTURE = os.environ.get("IFCNEXT_FIXTURE") or os.path.join(HERE, "..", "..", "crates", "ifcnext-core", "tests", "data", "wall_opening.ifc")
 
 
 class Stateless(unittest.TestCase):
@@ -24,6 +29,9 @@ class Stateless(unittest.TestCase):
         self.assertEqual(v["abi"], ifcnext.ABI_VERSION)
         self.assertIn("elements (stream)", v["model_ops"])
         self.assertRegex(v["version"], r"^\d+\.\d+\.\d+")
+        self.assertEqual(ifcnext.__version__, v["version"])
+        with self.assertRaises(AttributeError):
+            ifcnext.no_such_attribute  # noqa: B018
 
     def test_static_ops(self):
         self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "log", "diagnostics"])
@@ -148,6 +156,33 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(g["sum"], [])
         self.assertEqual([(r["keys"], r["count"], r["sums"]) for r in g["rows"]], [(["IFCWALL"], 1, [])])
         self.assertEqual(g, self.m.call("group", by=["type"], where=["Pset_WallCommon.IsExternal=true"]))
+
+    def test_units(self):
+        u = self.m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])
+        self.assertEqual(u["project"]["LENGTHUNIT"], "mm")
+        self.assertEqual(u["fields"], {"Qto_WallBaseQuantities.Length": "mm"})
+        self.assertEqual(self.m.units()["fields"], {})
+
+    def test_readme_examples(self):
+        # the page on pypi.org (bindings/python/README.md): every example runs, in order
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:
+            blocks = re.findall(r"```python\n(.*?)```", f.read(), re.S)
+        self.assertGreaterEqual(len(blocks), 5)
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(FIXTURE, os.path.join(d, "model.ifc"))
+            os.chdir(d)
+            try:
+                ns = {"ifcnext": ifcnext}
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    exec(blocks[0], ns)
+                    with ifcnext.open("model.ifc") as ns["m"]:
+                        for b in blocks[1:]:
+                            exec(b, ns)
+            finally:
+                os.chdir(cwd)
+        self.assertIn("Qto_WallBaseQuantities.Length = 4000 mm", out.getvalue())
+        self.assertIn("Pset_WallCommon.FireRating = REI60\n", out.getvalue())
 
     def test_group_bad_request(self):
         with self.assertRaises(ifcnext.Error) as cm:

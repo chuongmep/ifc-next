@@ -1,10 +1,10 @@
 //! Export material tables: colours that quantise to the same 8-bit RGBA
 //! share one material (OBJ material names carry 8 bits per channel).
 
-use ifcnext::export::{write_glb, write_obj, ExportOptions};
-use ifcnext::geom::{Part, Shape};
-use ifcnext::math::{v3, Tf};
-use ifcnext::mesh::Mesh;
+use ifcnext_core::export::{write_glb, write_obj, ExportOptions};
+use ifcnext_core::geom::{Part, Shape};
+use ifcnext_core::math::{v3, Tf};
+use ifcnext_core::mesh::Mesh;
 
 fn shape(colors: &[[f32; 4]]) -> Shape {
     Shape {

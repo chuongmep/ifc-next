@@ -169,7 +169,7 @@ pub enum Cmd {
     /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
     ///
     /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
-    /// (info, count, group, get, elements, entities) on `model=<path>`;
+    /// (info, count, group, units, get, elements, entities) on `model=<path>`;
     /// elements and entities stream NDJSON. Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
     ///

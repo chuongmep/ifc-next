@@ -1,7 +1,7 @@
-// Clash unit tests on crates/ifcnext/tests/data/clash.ifc (see docs/ABI.md, "clash").
+// Clash unit tests on crates/ifcnext-core/tests/data/clash.ifc (see docs/ABI.md, "clash").
 // swift run -Xlinker -L<dir with the library> ClashTest [clash.ifc]
 // The fixture is the first argument, else IFCNEXT_CLASH_FIXTURE, else the repo's
-// crates/ifcnext/tests/data/clash.ifc (found from this source file).
+// crates/ifcnext-core/tests/data/clash.ifc (found from this source file).
 import Foundation
 import Ifcnext
 
@@ -88,7 +88,7 @@ func fixture() -> String {
     // this file is bindings/swift/Sources/ClashTest/main.swift
     var root = URL(fileURLWithPath: #filePath)
     for _ in 0..<5 { root = root.deletingLastPathComponent() }
-    return root.appendingPathComponent("crates/ifcnext/tests/data/clash.ifc").path
+    return root.appendingPathComponent("crates/ifcnext-core/tests/data/clash.ifc").path
 }
 
 // 1

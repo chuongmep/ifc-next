@@ -39,15 +39,15 @@ PASS only if the output matches the expected output below exactly.
 </table></div>
 
 <h2>1. Install</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.1.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.2.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Kotlin extensions over the Java package, which carries the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Java 22+; run with
 <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Before the first release</strong>
 The package is built and tested on every commit, but it is not on Maven Central yet: CI publishes it when version
-<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
+<code>0.2.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
 install it the same way:
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.1.0.jar", "libs/ifcnext-kotlin-0.1.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.2.0.jar", "libs/ifcnext-kotlin-0.2.0.jar"))</code></pre>
 </div>
 
 <h2>2. Complete example</h2>
@@ -97,7 +97,7 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 
 
 <h3>Expected output</h3>
-<p>For the sample model <code>crates/ifcnext/tests/data/wall_opening.ifc</code>. Replies are printed as JSON text (kotlinx.serialization or Moshi can parse them).</p>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code>. Replies are printed as JSON text (kotlinx.serialization or Moshi can parse them).</p>
 <pre data-source="bindings/kotlin/example.out"><code>walls: 1
 {"id":100,"name":"Wall 'A'","storey":"Level 1"}
 {"id":300,"name":"Slab","storey":"Level 1"}

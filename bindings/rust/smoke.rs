@@ -47,11 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("PASS rust bytes: from_bytes, from_reader");
 
     // clash detection (the `clash` op): the model on its own, then two copies together
-    let tests = ifcnext_clash::tests_from_json(&serde_json::json!([{"kind": "hard"}]))?;
-    let r = ifcnext_clash::run(&[("wall_opening", &m)], &tests);
+    let tests = ifcnext::clash::tests_from_json(&serde_json::json!([{"kind": "hard"}]))?;
+    let r = ifcnext::clash::run(&[("wall_opening", &m)], &tests);
     assert_eq!((r.items.len(), r.tests.len(), r.tests[0].clashes.len()), (2, 1, 0));
-    let tests = ifcnext_clash::tests_from_json(&serde_json::json!([{"kind": "duplicate"}]))?;
-    let j = ifcnext_clash::run(&[("a", &m), ("b", &from_bytes)], &tests).to_json();
+    let tests = ifcnext::clash::tests_from_json(&serde_json::json!([{"kind": "duplicate"}]))?;
+    let j = ifcnext::clash::run(&[("a", &m), ("b", &from_bytes)], &tests).to_json();
     assert_eq!(j["models"], serde_json::json!(["a", "b"]));
     assert_eq!(j["tests"][0]["count"], 2);
     assert_eq!(j["tests"][0]["clashes"][0]["key"], "0aS3BCk291UvhgP2a6eflL|0aS3BCk291UvhgP2a6eflL");
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
         ]
     });
-    let done = ifcnext_write::json::build(std::fs::File::create(&out)?, &spec)?;
+    let done = ifcnext::write::json::build(std::fs::File::create(&out)?, &spec)?;
     assert_eq!(done["summary"]["elements"], 4);
     assert_eq!(done["summary"]["openings"], 2);
     let r = Model::open(&out)?;
@@ -79,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(r);
     std::fs::remove_file(&out)?;
     let bad = serde_json::json!({"ops": [{"op": "wall", "start": [0, 0]}]});
-    let err = ifcnext_write::json::build(std::io::sink(), &bad).unwrap_err();
+    let err = ifcnext::write::json::build(std::io::sink(), &bad).unwrap_err();
     assert!(err.to_string().contains("ops[0] (wall)"), "{err}");
 
     println!("PASS rust writer: 4 elements, 2 openings");
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let src = std::env::temp_dir().join("ifcnext_smoke_edit_rust.ifc");
     let dst = std::env::temp_dir().join("ifcnext_smoke_edited_rust.ifc");
     let _ = std::fs::remove_file(&dst);
-    let made = ifcnext_write::json::build(std::fs::File::create(&src)?, &json!({"ops": [
+    let made = ifcnext::write::json::build(std::fs::File::create(&src)?, &json!({"ops": [
         {"op": "storey", "name": "L1"},
         {"op": "wall", "name": "W1", "start": [0, 0], "end": [5, 0], "thickness": 0.2, "height": 3,
          "openings": [{"offset": 1, "width": 0.9, "height": 2.1}]},
@@ -99,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wall_id = made["results"][1]["id"].as_u64().ok_or("no wall id")?;
     let slab_id = made["results"][2]["id"].as_u64().ok_or("no slab id")?;
     {
-        let mut e = ifcnext_edit::Editor::open(&src)?;
+        let mut e = ifcnext::edit::Editor::open(&src)?;
         e.set_properties(slab_id, "Pset_SlabCommon", &[("IsExternal".into(), json!(true))])?;
         e.set_attribute(slab_id, &json!("Name"), &json!("Floor"))?;
         let deleted = e.delete(&[wall_id])?;
@@ -124,9 +124,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(count(&["IfcWall"], &["name=W2"])?, 1);
     drop(r);
     // the static form: ops run in order, saved only if all succeed
-    let done = ifcnext_edit::json::edit(&dst, None, &json!({"ops": [{"op": "set_attribute", "id": slab_id, "attribute": "Name", "value": "Deck"}]}))?;
+    let done = ifcnext::edit::json::edit(&dst, None, &json!({"ops": [{"op": "set_attribute", "id": slab_id, "attribute": "Name", "value": "Deck"}]}))?;
     assert!(done.get("saved").is_some(), "{done}");
-    let bad = ifcnext_edit::json::edit(&dst, None, &json!({"ops": [{"op": "delete_element", "id": 999999}]})).unwrap_err();
+    let bad = ifcnext::edit::json::edit(&dst, None, &json!({"ops": [{"op": "delete_element", "id": 999999}]})).unwrap_err();
     assert!(bad.to_string().contains("ops[0] (delete_element)"), "{bad}");
     std::fs::remove_file(&src)?;
     std::fs::remove_file(&dst)?;

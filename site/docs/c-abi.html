@@ -116,6 +116,7 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
 <tr><td>model</td><td><code>clash</code></td><td>call</td><td><code>{"tests":[…],"name"?}</code> → a clash report: <code>{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}</code>. Tests as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → the spatial structure, one root per <code>IfcProject</code>: <code>[{"id","type","name","guid","children":[…]}]</code> (as <a href="cli.html">ifcnext tree</a>)</td></tr>
+<tr><td>model</td><td><code>units</code></td><td>call</td><td><code>{"fields"?:["Pset.Prop",…]}</code> → <code>{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}</code>: the project's units, and the unit of each property field that has one</td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → element records (see <a href="concepts.html#element-records-objects-as-rows">fields</a>)</td></tr>
 <tr><td>writer</td><td><code>writer.new</code>, <code>writer.*</code></td><td>new / call</td><td>IFC writing. See <a href="ifc-export.html">Export IFC</a> <span class="tag">beta</span></td></tr>
 <tr><td>editor</td><td><code>editor.open</code>, <code>set_attribute</code>, <code>set_property</code>, <code>set_quantity</code>, <code>delete_element</code>, the writer operations, <code>save</code>; static <code>edit</code></td><td>new / call</td><td>Editing existing files. See <a href="edit-ifc.html">Edit IFC files</a> <span class="tag">new</span></td></tr>
@@ -170,7 +171,7 @@ $ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dl
 # Linux / macOS
 $ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
 
-$ example crates/ifcnext/tests/data/wall_opening.ifc
+$ example crates/ifcnext-core/tests/data/wall_opening.ifc
 opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
 walls: {"count":1}
   {"id":1,"type":"IFCPROJECT","name":"Demo École"}

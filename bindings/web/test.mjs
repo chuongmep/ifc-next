@@ -7,7 +7,7 @@ import { load, Ifcnext, IfcError, decodeChunk } from "./ifcnext.js";
 
 const here = new URL(".", import.meta.url);
 const ifc = await load(readFileSync(new URL("ifcnext.wasm", here)));
-const bytes = (name) => readFileSync(new URL(`../../crates/ifcnext/tests/data/${name}`, here));
+const bytes = (name) => readFileSync(new URL(`../../crates/ifcnext-core/tests/data/${name}`, here));
 
 test("meshes: every product has triangles, indices stay in their batch", () => {
   const m = ifc.open(bytes("wall_opening.ifc"));

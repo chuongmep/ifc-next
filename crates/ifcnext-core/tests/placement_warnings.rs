@@ -1,8 +1,8 @@
 //! Object placements the kernel cannot evaluate (IfcGridPlacement) fall back
 //! to identity; the products placed by them must say so in a warning.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::Model;
 
 const IFC: &str = "ISO-10303-21;
 HEADER;

@@ -1,7 +1,7 @@
-// Clash unit tests on crates/ifcnext/tests/data/clash.ifc (see docs/ABI.md, "clash").
+// Clash unit tests on crates/ifcnext-core/tests/data/clash.ifc (see docs/ABI.md, "clash").
 // kotlinc -cp ../java/out src/Ifcnext.kt src/ClashTest.kt -include-runtime -d clash.jar
 // java --enable-native-access=ALL-UNNAMED -cp clash.jar;../java/out ClashTestKt [clash.ifc]
-// The fixture is args[0], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext/tests/data/clash.ifc
+// The fixture is args[0], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext-core/tests/data/clash.ifc
 // found from the working directory upwards.
 import dev.ifcnext.kotlin.*
 import java.io.File
@@ -73,11 +73,11 @@ private fun fixture(args: Array<String>): String {
     System.getenv("IFCNEXT_CLASH_FIXTURE")?.takeIf { it.isNotEmpty() }?.let { return it }
     var d: File? = File("").absoluteFile
     while (d != null) {
-        val p = File(d, "crates/ifcnext/tests/data/clash.ifc")
+        val p = File(d, "crates/ifcnext-core/tests/data/clash.ifc")
         if (p.isFile) return p.path
         d = d.parentFile
     }
-    return "../../crates/ifcnext/tests/data/clash.ifc"
+    return "../../crates/ifcnext-core/tests/data/clash.ifc"
 }
 
 fun main(args: Array<String>) {

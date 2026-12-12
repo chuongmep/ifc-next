@@ -1,11 +1,11 @@
-//! Clash detection tests on crates/ifcnext/tests/data/clash.ifc (the `ifcnext-clash` crate,
+//! Clash detection tests on crates/ifcnext-core/tests/data/clash.ifc (the `ifcnext-clash` crate,
 //! the engine behind every SDK's `clash`). Run (bindings/rust/Cargo.toml):
 //!   cargo run --manifest-path bindings/rust/Cargo.toml --bin clash_test -- clash.ifc
 //!
 //! The fixture: Wall A and its copy (same box), Beam 1 through both walls, Rail 1 3 cm
 //! from the walls, Column far touching nothing.
 use ifcnext::Model;
-use ifcnext_clash::{clash_key, run, tests_from_json, Report};
+use ifcnext::clash::{clash_key, run, tests_from_json, Report};
 use serde_json::{json, Value as Json};
 
 const W: &str = "1imbKJ$rbU8vnC6J$fTCGl";
@@ -39,7 +39,7 @@ fn key(x: &str, y: &str) -> String {
 }
 
 fn main() -> Res {
-    let path = std::env::args().nth(1).or_else(|| std::env::var("IFCNEXT_CLASH_FIXTURE").ok()).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/ifcnext/tests/data/clash.ifc").into());
+    let path = std::env::args().nth(1).or_else(|| std::env::var("IFCNEXT_CLASH_FIXTURE").ok()).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/ifcnext-core/tests/data/clash.ifc").into());
     let m = Model::open(&path)?;
     let mut cases = 0;
 

@@ -1,4 +1,4 @@
-// Clash detection tests for the C++ SDK on crates/ifcnext/tests/data/clash.ifc.
+// Clash detection tests for the C++ SDK on crates/ifcnext-core/tests/data/clash.ifc.
 // Build (MSVC): cl /nologo /EHsc /std:c++17 /I ..\..\crates\ifcnext-ffi\include clash_test.cpp ifcnext.dll.lib
 // Run: clash_test [fixture]   (argv[1], else IFCNEXT_CLASH_FIXTURE, else the repo path from the working dir)
 #ifdef _MSC_VER
@@ -316,7 +316,7 @@ int main(int argc, char** argv) {
     std::string F;
     if (argc > 1) F = argv[1];
     else if (const char* e = std::getenv("IFCNEXT_CLASH_FIXTURE")) F = e;
-    else F = "../../crates/ifcnext/tests/data/clash.ifc";
+    else F = "../../crates/ifcnext-core/tests/data/clash.ifc";
     try {
         ifcnext::check_abi();
         return run(F);

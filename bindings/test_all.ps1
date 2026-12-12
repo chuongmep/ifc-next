@@ -3,10 +3,10 @@
   Build ifcnext-ffi (debug) and run every language binding's smoke test.
 
 .DESCRIPTION
-  Each binding opens crates/ifcnext/tests/data/wall_opening.ifc and checks: the ABI
+  Each binding opens crates/ifcnext-core/tests/data/wall_opening.ifc and checks: the ABI
   version, the stateless "version" op, info, count, get, the "elements" stream, and
   that errors arrive as {"error":{"code",...}} (bad filter, missing file).
-  Then each language's clash tests run on crates/ifcnext/tests/data/clash.ifc
+  Then each language's clash tests run on crates/ifcnext-core/tests/data/clash.ifc
   (bindings/<lang>/clash_test.* or the language's test folder; Go's are part of go test).
   Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
   Build outputs go to target/bindings (inside the workspace target dir).
@@ -55,8 +55,8 @@ $Root = Split-Path -Parent $PSScriptRoot
 $B = Join-Path $Root 'bindings'
 $Out = Join-Path $Root 'target\bindings'
 $LibDir = Join-Path $Root 'target\debug'
-$Fixture = Join-Path $Root 'crates\ifcnext\tests\data\wall_opening.ifc'
-$ClashFixture = Join-Path $Root 'crates\ifcnext\tests\data\clash.ifc'
+$Fixture = Join-Path $Root 'crates\ifcnext-core\tests\data\wall_opening.ifc'
+$ClashFixture = Join-Path $Root 'crates\ifcnext-core\tests\data\clash.ifc'
 $Win = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
 $LibName = if ($Win) { 'ifcnext.dll' } elseif ($IsMacOS) { 'libifcnext.dylib' } else { 'libifcnext.so' }
 $Lib = Join-Path $LibDir $LibName

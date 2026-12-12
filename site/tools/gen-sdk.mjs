@@ -155,8 +155,12 @@ const PKG = {
   rust: {
     tested: true,
     install: `${code("sh", "cargo add ifcnext")}
-<p>A Rust crate with no native dependencies: nothing else to install.</p>
-${notYet("crates.io", code("sh", `cargo add ifcnext --git ${REPO}`))}`,
+<p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
+root, and ${c("ifcnext::write")} (new files), ${c("ifcnext::edit")} (existing files) and ${c("ifcnext::clash")}
+(clash detection) as modules, each a feature that is on by default. Only the reader:
+${c('ifcnext = { version = "0.2", default-features = false }')}. Each part is also published on its own
+(${c("ifcnext-core")}, ${c("ifcnext-write")}, ${c("ifcnext-edit")}, ${c("ifcnext-clash")}), and the command
+line with ${c("cargo install ifcnext-cli")}.</p>`,
   },
   c: {
     tested: true,
@@ -185,8 +189,7 @@ copy lib\\ifcnext.dll .`,
     tested: true,
     install: `${code("sh", "pip install ifcnext")}
 <p>One wheel per platform with the native library inside: ${PLATFORMS}. No compiler, no other package; Python 3.9+,
-including notebooks, Blender, FreeCAD and Dynamo CPython.</p>
-${notYet("PyPI", code("sh", `pip install ifcnext-${VER}-py3-none-win_amd64.whl     # pick the wheel for your platform`))}`,
+including notebooks, Blender, FreeCAD and Dynamo CPython.</p>`,
     run: shell(`python example.py C:\\models\\model.ifc`, `python3 example.py ./model.ifc`),
   },
   javascript: {
@@ -262,9 +265,9 @@ const L = [
     file: "bindings/rust/example.rs", out: "bindings/rust/example.out",
     mechanism: "The <code>ifcnext</code> crate itself: no FFI, no binding",
     needs: "Rust 1.87+",
-    binding: "crates/ifcnext (the library crate)",
+    binding: "crates/ifcnext (re-exports ifcnext-core, -write, -edit and -clash)",
     lead: "Rust programs use the engine directly. There is no C ABI in between, so you get typed records and ordinary <code>Result</code> errors.",
-    install: `<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
+    install: `<p>Add the crate from a checkout of the repository:</p>
 ${code("toml", `[dependencies]
 ifcnext = { path = "../ifc-next/crates/ifcnext" }`)}`,
     load: `<p>Nothing to load: the engine is compiled into your program.</p>`,
@@ -281,7 +284,7 @@ ${c("rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug
       ["q.count(&amp;m)", "Result&lt;u64&gt;", "Answered from the index when possible"],
       ["q.run(&amp;m, |r| -&gt; bool)", "Result&lt;()&gt;", "Streams records to a closure; return <code>false</code> to stop"],
       ["group(&amp;m, &amp;q, &amp;by, &amp;sums)", "Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;", "Group and aggregate"],
-      ["ifcnext_clash::run(&amp;[(name, &amp;m), ..], &amp;tests)", "Report", "Clash detection in one model or several (crate <code>ifcnext-clash</code>); <code>tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report"],
+      ["ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)", "Report", "Clash detection in one model or several (feature <code>clash</code>, on by default); <code>ifcnext::clash::tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report"],
       ["Filter::parse(text)", "Result&lt;Filter&gt;", "The same filter syntax as the CLI <code>--where</code>"],
     ],
     stream: "Records are passed to your closure one at a time; nothing is collected unless you collect it. Return <code>false</code> from the closure to stop early. <code>Model</code> unmaps the file when it is dropped.",
@@ -741,7 +744,7 @@ ${pkg && pkg.run ? pkg.run : l.run}
 ${l.runNote ? `<p>${l.runNote}</p>` : ""}
 
 <h3>Expected output</h3>
-<p>For the sample model ${c("crates/ifcnext/tests/data/wall_opening.ifc")}${l.outNote ? `. ${l.outNote}` : ""}</p>
+<p>For the sample model ${c("crates/ifcnext-core/tests/data/wall_opening.ifc")}${l.outNote ? `. ${l.outNote}` : ""}</p>
 <pre data-source="${l.out}"><code>${esc(out)}</code></pre>
 
 <h2>3. Queries</h2>

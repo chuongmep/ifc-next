@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
-pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "elements", "entities"];
+pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "units", "elements", "entities"];
 /// Bytes read from an upload at a time.
 const UPLOAD_BUFFER: usize = 1 << 20;
 /// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
@@ -642,7 +642,7 @@ END-ISO-10303-21;
     /// another bucket or container).
     #[test]
     fn remote_paths_stay_inside_the_root() {
-        let model = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc")).unwrap();
+        let model = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc")).unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let addr = server.server_addr().to_ip().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));

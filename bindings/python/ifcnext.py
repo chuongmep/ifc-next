@@ -159,6 +159,16 @@ class GroupResult(TypedDict):
     """One row per group."""
 
 
+class UnitsResult(TypedDict):
+    """Reply of `Model.units()`."""
+
+    project: Dict[str, str]
+    """The project's unit of each unit type, e.g. {"LENGTHUNIT": "mm", "AREAUNIT": "m²"}."""
+    fields: Dict[str, str]
+    """The unit of each asked "Pset.Property" field that has one, e.g.
+    {"Qto_WallBaseQuantities.Length": "mm"}; text, booleans and counts are left out."""
+
+
 class ClashItem(TypedDict):
     """One element of a `Clash`."""
 
@@ -1173,6 +1183,27 @@ class Model(Handle):
             by = [by]
         return self.call("group", by=list(by), types=types, where=where, sum=sum)
 
+    def units(self, fields: list[str] | None = None) -> UnitsResult:
+        """The project's units, and the unit of each property field that has one.
+
+        Property values are returned as plain numbers; this says what they measure in, so a
+        value can be shown with its unit::
+
+            fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+            unit = m.units(fields)["fields"]           # {"Qto_WallBaseQuantities.Length": "mm"}
+            for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+                print(w["name"], *(f"{w[f]} {unit.get(f, '')}".strip() for f in fields))
+
+        Args:
+            fields: "Pset.Property" names, as for `elements(select=...)`. The unit is the
+                one named on the property, else the project's unit of the value's kind
+                (a length in the project's length unit, ...).
+
+        Returns:
+            A `UnitsResult` dict: project (unit type to symbol), fields (field to symbol).
+        """
+        return self.call("units", fields=list(fields or []))
+
     def clash(self, tests: Sequence[Mapping[str, Any]], name: str | None = None) -> ClashReport:
         """Clash detection inside this model: hard clashes, clearance, duplicates.
 
@@ -1864,6 +1895,14 @@ def version() -> VersionInfo:
         A `VersionInfo` dict.
     """
     return call("version")
+
+
+def __getattr__(name: str) -> Any:
+    # `ifcnext.__version__`, read from the loaded library (so it always names the
+    # build in use) and only when asked: importing the module stays free of I/O
+    if name == "__version__":
+        return version()["version"]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _Keep:

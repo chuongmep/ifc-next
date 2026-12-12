@@ -95,14 +95,14 @@ $ ifcnext convert tower.ifc tower.glb</code></pre>
       </ul>
       <p><a href="docs/querying.html">Querying guide →</a></p>
     </div>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
 {"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}</code></pre>
   </div>
 </section>
 
 <section class="section">
   <div class="split">
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json validate crates/ifcnext/tests/data/broken.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json validate crates/ifcnext-core/tests/data/broken.ifc
 {
   "entities": 3,
   "problem_count": 3,

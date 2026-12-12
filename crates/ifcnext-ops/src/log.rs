@@ -794,12 +794,15 @@ pub(crate) mod tests {
         assert!(text.contains(" INFO  ifcnext::test to the file\n"), "{text}");
         assert!(text.contains(" WARN  ifcnext::test [open] token https://h/m.ifc?...\n"), "{text}");
         assert!(!text.contains("below the level") && !text.contains("SECRET") && !text.contains("after the file"), "{text}");
-        assert_eq!(text.lines().count(), 2);
+        // only this test's lines: other tests of the crate run in parallel and log to the same file
+        let mine = |t: &str| t.lines().filter(|l| l.contains(" ifcnext::test ")).count();
+        assert_eq!(mine(&text), 2, "{text}");
         // appended, not replaced
         configure(Config { level: LevelFilter::Info, stderr: false, file: Some(p.clone()) }).unwrap();
         record(Level::Info, "ifcnext::test", format_args!("again"));
         configure(before.clone()).unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 3);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(mine(&text), 3, "{text}");
         // a file that cannot be opened is an error, and changes nothing
         let bad = std::env::temp_dir().join("ifcnext-no-such-dir").join("x").join("y.log");
         assert!(configure(Config { level: LevelFilter::Debug, stderr: false, file: Some(bad) }).is_err());

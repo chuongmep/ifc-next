@@ -33,8 +33,8 @@ $ cargo build --release
 
 <h2>2. Look inside a model</h2>
 <p>The repository contains a small IFC4 model with a wall, an opening and a slab. Start by printing its header and statistics:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext info crates/ifcnext/tests/data/wall_opening.ifc
-file          …crates/ifcnext/tests/data/wall_opening.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
+file          …crates/ifcnext-core/tests/data/wall_opening.ifc
 size          0.00 MB
 schema        IFC4
 description   ViewDefinition [ReferenceView]
@@ -51,7 +51,7 @@ open time     …
 types         37
 …</code></pre>
 <p>Then see how the model is organised:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext/tests/data/wall_opening.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
   IFCSITE #30 "Site"
     IFCBUILDING #40 "Building"
@@ -62,7 +62,7 @@ IFCPROJECT #1 "Demo École"
 <h2>3. Query elements</h2>
 <p><code>elements</code> turns every object into a flat record that you can filter, project and group. List objects with
 a few chosen fields:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext/tests/data/wall_opening.ifc -s id,type,name,storey
+<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -s id,type,name,storey
 id,type,name,storey
 1,IFCPROJECT,Demo École,
 30,IFCSITE,Site,
@@ -72,14 +72,14 @@ id,type,name,storey
 200,IFCOPENINGELEMENT,Opening,
 300,IFCSLAB,Slab,Level 1</code></pre>
 <p>Filter by a property and read the full record as JSON lines:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w Pset_WallCommon.IsExternal=true
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w Pset_WallCommon.IsExternal=true
 {"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}</code></pre>
 <p>Count and group:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
 {
   "count": 2
 }
-$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -g storey
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -g storey
 [
 {"count":2,"storey":"Level 1"}
 ]</code></pre>
@@ -87,14 +87,14 @@ $ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall
 <h2>4. Validate</h2>
 <p><code>validate</code> reports syntax errors, duplicate ids and references to entities that do not exist. If it finds
 any problem, it exits with code 1, which makes it ready for use in CI:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext/tests/data/broken.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
 
 <h2>5. Convert geometry</h2>
-<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
 <p>Open <code>wall.glb</code> in any glTF viewer, such as Blender or a web glTF viewer. The wall has its opening cut out.
 Each node is named after the element's GlobalId and carries <code>{id, type, name}</code> in its extras.</p>

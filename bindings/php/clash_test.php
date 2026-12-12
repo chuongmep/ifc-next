@@ -3,7 +3,7 @@
 //
 //   IFCNEXT_LIB=<library> php -d ffi.enable=1 clash_test.php [clash.ifc]
 //
-// The fixture is argv[1], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext/tests/data/clash.ifc:
+// The fixture is argv[1], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext-core/tests/data/clash.ifc:
 // one storey, Wall A (#36), Wall A copy (#44), Beam 1 (#52) through both walls, Rail 1 (#60)
 // 3 cm from the walls and Column far (#68) touching nothing.
 declare(strict_types=1);
@@ -18,7 +18,7 @@ const B = '01GrTtnQ5V0f7ZzvXeFVBS'; // Beam 1
 const R = '3lK0iS1APSpRN6RGjhSvyT'; // Rail 1
 const EPS = 1e-6;
 
-$F = $argv[1] ?? (getenv('IFCNEXT_CLASH_FIXTURE') ?: __DIR__ . '/../../crates/ifcnext/tests/data/clash.ifc');
+$F = $argv[1] ?? (getenv('IFCNEXT_CLASH_FIXTURE') ?: __DIR__ . '/../../crates/ifcnext-core/tests/data/clash.ifc');
 
 function fail(string $what, mixed $want, mixed $got): never
 {

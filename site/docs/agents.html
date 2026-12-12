@@ -135,7 +135,7 @@ of rows into the context.</li>
 <h2>Errors an agent should expect</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext -f json elements missing.ifc
 {"error":{"code":"io","message":"missing.ifc: …"}}
-$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -w "storey Level 1"
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "storey Level 1"
 {"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
 <p>The message text is written so that an agent can correct its own call, for example by adding the missing
 operator. The complete list is in <a href="errors.html">Errors &amp; exit codes</a>.</p>

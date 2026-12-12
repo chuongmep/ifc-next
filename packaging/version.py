@@ -8,7 +8,9 @@
 
 The source of truth is [workspace.package] version in Cargo.toml. Wheels, NuGet, Maven,
 gem, Composer and C archives take it from there at build time (packaging/build.py), so the
-only other copies are the npm manifests and the workspace entries in Cargo.lock.
+only other copies are the npm manifests, the workspace entries in Cargo.lock and the
+version next to each path dependency on a workspace crate (crates.io needs one), in
+Cargo.toml [workspace.dependencies] and in crates/*/Cargo.toml.
 """
 from __future__ import annotations
 
@@ -21,6 +23,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$")
 CARGO_WS = re.compile(r'(\[workspace\.package\][^\[]*?\bversion\s*=\s*")([^"]+)(")', re.S)
+# Example outputs in the docs that print the version (site/tools/check.mjs runs them):
+# (file, pattern with the version as group 2)
+DOC_VERSIONS = [
+    ("site/docs/installation.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)(</code>)")),
+    ("site/docs/mcp.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)( MCP server on stdio)")),
+    ("site/docs/mcp.html", re.compile(r'("title":"ifcnext IFC query server","version":")(\d+\.\d+\.\d+)(")')),
+    ("site/docs/bindings.html", re.compile(r"(\./ifcnext-)(\d+\.\d+\.\d+)(-py3-none)")),
+]
+# `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
+INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)
+
+
+def manifests(root: Path) -> list[Path]:
+    """Cargo.toml files that may name a workspace crate with a version."""
+    return [root / "Cargo.toml", *sorted((root / "crates").glob("*/Cargo.toml"))]
 
 
 def workspace_crates(root: Path) -> list[str]:
@@ -41,6 +58,9 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
     if not m:
         raise SystemExit("Cargo.toml: no [workspace.package] version")
     found["Cargo.toml"] = m.group(2)
+    for toml in manifests(root):
+        for d in INTERNAL_DEP.finditer(toml.read_text(encoding="utf-8")):
+            found[f"{toml.relative_to(root).as_posix()} (dependency {d.group(2)})"] = d.group(3)
     pkg = root / "bindings" / "node" / "package.json"
     if pkg.exists():
         found["bindings/node/package.json"] = json.loads(pkg.read_text(encoding="utf-8"))["version"]
@@ -56,6 +76,11 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
             m = re.search(r'\[\[package\]\]\nname = "%s"\nversion = "([^"]+)"' % re.escape(name), text)
             if m:
                 found[f"Cargo.lock ({name})"] = m.group(1)
+    for i, (rel, pat) in enumerate(DOC_VERSIONS):
+        p = root / rel
+        if p.exists():
+            m = pat.search(p.read_text(encoding="utf-8"))
+            found[f"{rel} (example {i + 1})"] = m.group(2) if m else "missing"
     return found
 
 
@@ -84,6 +109,12 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
     text = p.read_text(encoding="utf-8")
     p.write_text(CARGO_WS.sub(lambda m: m.group(1) + new + m.group(3), text, count=1), encoding="utf-8", newline="\n")
     changed.append("Cargo.toml")
+    for toml in manifests(root):
+        text = toml.read_text(encoding="utf-8")
+        out = INTERNAL_DEP.sub(lambda m: m.group(1) + new + m.group(4), text)
+        if out != text:
+            toml.write_text(out, encoding="utf-8", newline="\n")
+            changed.append(f"{toml.relative_to(root).as_posix()} (dependencies)")
     for name in ("package.json", "package-lock.json"):
         p = root / "bindings" / "node" / name
         if not p.exists():
@@ -101,6 +132,14 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
             text = re.sub(r'(\[\[package\]\]\nname = "%s"\nversion = ")[^"]+(")' % re.escape(crate), lambda m: m.group(1) + new + m.group(2), text)
         p.write_text(text, encoding="utf-8", newline="\n")
         changed.append("Cargo.lock")
+    for rel, pat in DOC_VERSIONS:
+        p = root / rel
+        if p.exists():
+            text = p.read_text(encoding="utf-8")
+            out = pat.sub(lambda m: m.group(1) + new + m.group(3), text)
+            if out != text:
+                p.write_text(out, encoding="utf-8", newline="\n")
+                changed.append(rel)
     return changed
 
 

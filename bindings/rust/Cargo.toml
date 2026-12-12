@@ -1,5 +1,5 @@
-# Rust needs no binding: the examples use the `ifcnext`, `ifcnext-write`,
-# `ifcnext-edit` and `ifcnext-clash` crates directly (the same engine the C ABI wraps). Not a workspace member;
+# Rust needs no binding: the examples use the `ifcnext` crate directly (the same engine the
+# C ABI wraps; `ifcnext::write`, `ifcnext::edit` and `ifcnext::clash` are on by default). Not a workspace member;
 # bindings/test_all.ps1 runs them with the workspace target dir:
 #   cargo run --manifest-path bindings/rust/Cargo.toml --bin smoke -- model.ifc
 [package]
@@ -12,9 +12,6 @@ publish = false
 
 [dependencies]
 ifcnext = { path = "../../crates/ifcnext" }
-ifcnext-write = { path = "../../crates/ifcnext-write", features = ["json"] }
-ifcnext-edit = { path = "../../crates/ifcnext-edit" }
-ifcnext-clash = { path = "../../crates/ifcnext-clash" }
 serde_json = "1"
 
 [[bin]]

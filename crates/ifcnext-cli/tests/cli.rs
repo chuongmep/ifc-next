@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn data(name: &str) -> String {
-    format!("{}/../ifcnext/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))
+    format!("{}/../ifcnext-core/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn run(args: &[&str]) -> Output {

@@ -3,8 +3,8 @@
 //! composite curves and composite profiles stop at the geometry limits
 //! (`TRIANGLES_MAX`, `POINTS_MAX`, `WARNINGS_MAX`) with an error or a warning.
 
-use ifcnext::geom::{Kernel, Settings, TRIANGLES_MAX, WARNINGS_MAX};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings, TRIANGLES_MAX, WARNINGS_MAX};
+use ifcnext_core::Model;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 

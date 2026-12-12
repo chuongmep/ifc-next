@@ -9,7 +9,7 @@
 //    (from the repository root, with Git Bash or sh) and its output must match.
 //    Expected lines may use "…" for "anything"; a line that is only "…" skips
 //    any number of lines. HTTP examples use localhost:8080: the check starts a real
-//    `ifcnext serve --root crates/ifcnext/tests/data` on a private port for them.
+//    `ifcnext serve --root crates/ifcnext-core/tests/data` on a private port for them.
 // 4. Writes site/assets/search-index.js (only if its content changed).
 //
 // The binary is $IFCNEXT_BIN, else target/release/ifcnext(.exe).
@@ -96,7 +96,7 @@ function matches(expected, actual) {
 const PORT = 8471;
 let server = null;
 if (run && bin) {
-  server = spawn(bin, ["serve", "--root", join(repo, "crates/ifcnext/tests/data"), "--bind", `127.0.0.1:${PORT}`], { stdio: "ignore" });
+  server = spawn(bin, ["serve", "--root", join(repo, "crates/ifcnext-core/tests/data"), "--bind", `127.0.0.1:${PORT}`], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) {
     if (spawnSync(shell, ["-c", `curl -sf -o /dev/null http://127.0.0.1:${PORT}/health`]).status === 0) break;
     spawnSync(shell, ["-c", "sleep 0.1"]);

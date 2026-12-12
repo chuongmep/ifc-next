@@ -1,105 +1,129 @@
-//! `ifcnext` — a fast, schema-agnostic IFC toolkit in pure Rust.
+//! `ifcnext` — a fast IFC (BIM) toolkit in pure Rust, in one crate.
 //!
-//! * [`Model`] indexes an ISO 10303-21 (STEP) file in parallel and decodes
-//!   entity arguments lazily (zero-copy [`Value`]s borrowing the file buffer).
-//! * [`geom`] turns IFC products into triangle meshes (extrusions, sweeps,
-//!   breps, tessellations, CSG / booleans, openings, mapped items, styles).
-//! * [`export`] writes OBJ, STL, GLB and JSON; [`meta`] extracts the spatial
-//!   tree and property sets.
+//! Read, query and mesh IFC2X3, IFC4 and IFC4X3 files, write new ones, edit existing
+//! ones of any size and find clashes. Everything of the core
+//! ([`ifcnext-core`](https://docs.rs/ifcnext-core)) is at the root of this crate
+//! ([`Model`], [`query`], [`geom`], [`export`], ...); the other parts are modules,
+//! each behind a feature that is on by default:
 //!
-//! The library works for IFC2X3, IFC4 and IFC4X3 alike: attribute positions
-//! that matter are identical across these schemas, so no generated schema
-//! code is required.
-
+//! | Module | Feature | Crate |
+//! |---|---|---|
+//! | `write` | `write` | [`ifcnext-write`](https://docs.rs/ifcnext-write): new IFC files |
+//! | `edit` | `edit` | [`ifcnext-edit`](https://docs.rs/ifcnext-edit): edit existing files |
+//! | `clash` | `clash` | [`ifcnext-clash`](https://docs.rs/ifcnext-clash): clash detection |
+//!
+//! `ifcnext = { version = "0.2", default-features = false }` keeps only the reader.
+//!
+//! # Read and query
+//!
+//! ```no_run
+//! use ifcnext::query::Query;
+//! use ifcnext::Model;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let m = Model::open("house.ifc")?; // memory-mapped: files larger than RAM open too
+//! let walls = Query { types: vec!["IfcWall".into()], ..Default::default() };
+//! println!("{} walls in a {} model", walls.count(&m)?, m.schema());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Properties, with and without units
+//!
+//! Select `"Pset.Property"` fields: each value is a [`query::Val`] in the file's units.
+//! [`meta::field_units`] gives the unit of each field that has one (the unit named on the
+//! property, else the project's unit for that kind of value). The whole program is
+//! `examples/properties.rs`.
+//!
+//! ```no_run
+//! use ifcnext::query::{Query, Val};
+//! use ifcnext::{meta, units::Units, Model};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let m = Model::open("model.ifc")?;
+//! let fields = vec!["Pset_WallCommon.FireRating".to_string(), "Qto_WallBaseQuantities.Length".to_string()];
+//! let unit: std::collections::HashMap<String, String> = meta::field_units(&m, &Units::of(&m), &fields).into_iter().collect();
+//!
+//! let q = Query { types: vec!["IfcWall".into()], select: Some(fields.clone()), ..Default::default() };
+//! q.run(&m, |r| {
+//!     for f in &fields {
+//!         let value = r.get(f).map(Val::to_text).unwrap_or_default(); // "4000": value only
+//!         let with_unit = format!("{value} {}", unit.get(f).map_or("", String::as_str)); // "4000 mm"
+//!         println!("{f} = {}", with_unit.trim_end());
+//!     }
+//!     true
+//! })?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Write a new file
+//!
+//! ```no_run
+//! # #[cfg(feature = "write")]
+//! # fn main() -> Result<(), ifcnext::write::Error> {
+//! use ifcnext::write::*;
+//!
+//! let mut w = Writer::create("out.ifc", Options::default())?;
+//! let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
+//! let body = w.add_extrusion(&Extrusion::rectangle(4.0, 0.2, 3.0))?;
+//! w.add_element(&ElementDef { class: "IfcWall".into(), storey: Some(l1), items: vec![body], ..Default::default() })?;
+//! w.finish()?;
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "write"))]
+//! # fn main() {}
+//! ```
+//!
+//! # Edit an existing file
+//!
+//! ```no_run
+//! # #[cfg(feature = "edit")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use ifcnext::edit::Editor;
+//! use serde_json::json;
+//!
+//! let mut e = Editor::open("model.ifc")?;
+//! e.set_properties(51, "Pset_WallCommon", &[("FireRating".to_string(), json!("REI60"))])?;
+//! e.save(Some(std::path::Path::new("edited.ifc")))?;
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "edit"))]
+//! # fn main() {}
+//! ```
+//!
+//! # Find clashes
+//!
+//! ```no_run
+//! # #[cfg(feature = "clash")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use serde_json::json;
+//!
+//! let m = ifcnext::Model::open("house.ifc")?;
+//! let tests = ifcnext::clash::tests_from_json(&json!({"kind": "hard", "a": {"types": ["IfcWall"]}, "b": {"types": ["IfcDuct*"]}}))?;
+//! let report = ifcnext::clash::run(&[("house", &m)], &tests);
+//! println!("{} clashes", report.tests[0].clashes.len());
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "clash"))]
+//! # fn main() {}
+//! ```
 #![warn(missing_docs)]
 
-mod attr;
-pub mod common;
-pub mod export;
-pub mod geom;
-pub mod math;
-pub mod mesh;
-pub mod query;
-pub mod meta;
-mod model;
-mod pset;
-mod step;
-pub mod tess;
-mod trace;
-pub mod units;
+#[doc(inline)]
+pub use ifcnext_core::*;
 
-pub use model::{index_path_for, Entity, Indexer, Model, OpenOptions};
-pub use step::{decode_string, parse_args, Header, Value, MAX_NESTING};
+/// Create new IFC4 / IFC2X3 files: the streaming writer and the JSON building
+/// operations (the [`ifcnext-write`](https://docs.rs/ifcnext-write) crate).
+#[cfg(feature = "write")]
+pub use ifcnext_write as write;
 
-/// Library error: a message with enough context to locate the problem.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Error(pub String);
+/// Edit existing IFC files of any size (the
+/// [`ifcnext-edit`](https://docs.rs/ifcnext-edit) crate).
+#[cfg(feature = "edit")]
+pub use ifcnext_edit as edit;
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Error {}
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error(e.to_string())
-    }
-}
-
-/// Result with the crate's [`Error`].
-pub type Result<T> = std::result::Result<T, Error>;
-
-/// `return Err(Error(format!(...)))` — crate-internal.
-macro_rules! bail {
-    ($($t:tt)*) => { return Err($crate::Error(format!($($t)*))) };
-}
-pub(crate) use bail;
-
-/// Minimal FxHash: much faster than SipHash for the small integer / short
-/// byte-string keys used throughout the crate.
-#[derive(Default, Clone, Copy)]
-pub struct FxHasher(u64);
-
-impl std::hash::Hasher for FxHasher {
-    #[inline]
-    fn write(&mut self, bytes: &[u8]) {
-        let mut b = bytes;
-        while b.len() >= 8 {
-            self.add(u64::from_le_bytes(b[..8].try_into().unwrap()));
-            b = &b[8..];
-        }
-        if !b.is_empty() {
-            let mut w = [0u8; 8];
-            w[..b.len()].copy_from_slice(b);
-            self.add(u64::from_le_bytes(w));
-        }
-    }
-    #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.add(i)
-    }
-    #[inline]
-    fn write_u32(&mut self, i: u32) {
-        self.add(i as u64)
-    }
-    #[inline]
-    fn write_usize(&mut self, i: usize) {
-        self.add(i as u64)
-    }
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
-impl FxHasher {
-    #[inline]
-    fn add(&mut self, w: u64) {
-        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
-    }
-}
-
-/// `HashMap` using [`FxHasher`].
-pub type FxMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
-/// `HashSet` using [`FxHasher`].
-pub type FxSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
+/// Clash detection: hard, clearance and duplicate tests (the
+/// [`ifcnext-clash`](https://docs.rs/ifcnext-clash) crate).
+#[cfg(feature = "clash")]
+pub use ifcnext_clash as clash;

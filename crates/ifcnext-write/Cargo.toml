@@ -8,6 +8,7 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+documentation = "https://docs.rs/ifcnext-write"
 keywords = ["ifc", "bim", "step", "writer", "openbim"]
 categories = ["encoding", "science::geo"]
 
@@ -18,5 +19,5 @@ serde_json = { version = "1", optional = true }
 json = ["dep:serde_json"]
 
 [dev-dependencies]
-ifcnext = { path = "../ifcnext" }
+ifcnext = { package = "ifcnext-core", path = "../ifcnext-core" }
 serde_json = "1"

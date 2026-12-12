@@ -1,4 +1,4 @@
-/* Clash detection tests for the raw C ABI on crates/ifcnext/tests/data/clash.ifc.
+/* Clash detection tests for the raw C ABI on crates/ifcnext-core/tests/data/clash.ifc.
  *
  * Build (MSVC):  cl /nologo /I ..\..\crates\ifcnext-ffi\include clash_test.c ifcnext.dll.lib
  * Build (gcc):   cc -I ../../crates/ifcnext-ffi/include clash_test.c -L <dir> -lifcnext
@@ -105,7 +105,7 @@ static void expect_bad_request(ifcnext_handle *h, const char *r, const char *tex
 
 int main(int argc, char **argv) {
     const char *fixture = argc > 1 ? argv[1] : getenv("IFCNEXT_CLASH_FIXTURE");
-    if (!fixture) fixture = "../../crates/ifcnext/tests/data/clash.ifc";
+    if (!fixture) fixture = "../../crates/ifcnext-core/tests/data/clash.ifc";
     size_t k = 0;
     for (const char *p = fixture; *p && k < sizeof path - 2; p++) {
         if (*p == '\\' || *p == '"') path[k++] = '\\';

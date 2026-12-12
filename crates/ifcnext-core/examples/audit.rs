@@ -2,8 +2,8 @@
 //! Reports products with geometry that produced nothing, open meshes,
 //! inverted solids, warnings and representation item types used.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::Model;
 use std::collections::BTreeMap;
 
 fn main() {
@@ -62,7 +62,7 @@ fn main() {
         println!("  error #{id}: {e}");
     }
     let (lo, hi) = shapes.iter().filter_map(|s| s.world_mesh(k.length_unit).bbox()).fold(
-        (ifcnext::math::v3(f64::MAX, f64::MAX, f64::MAX), ifcnext::math::v3(f64::MIN, f64::MIN, f64::MIN)),
+        (ifcnext_core::math::v3(f64::MAX, f64::MAX, f64::MAX), ifcnext_core::math::v3(f64::MIN, f64::MIN, f64::MIN)),
         |(l, h), (a, b)| (l.min(a), h.max(b)),
     );
     println!("  model bbox (m): {lo:.2?} .. {hi:.2?}");

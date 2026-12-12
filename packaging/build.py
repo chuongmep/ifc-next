@@ -43,6 +43,25 @@ B = ROOT / "bindings"
 REPO_URL = "https://github.com/chuongmep/ifc-next"
 SUMMARY = "Fast IFC (BIM) queries: open multi-GB models in milliseconds, filter, group and stream elements"
 LICENSE = "LGPL-3.0-or-later"
+DOCS_URL = "https://ifc-next.pages.dev"
+# Python versions: the oldest one CI tests (Requires-Python), and every one listed on PyPI
+PY_MIN = "3.9"
+PY_VERSIONS = ("3.9", "3.10", "3.11", "3.12", "3.13", "3.14")
+PY_CLASSIFIERS = (
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    *(f"Programming Language :: Python :: {v}" for v in PY_VERSIONS),
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+)
 # In every package: the LGPL (COPYING.LESSER) with the GPL it builds on (COPYING), and the
 # licenses of the Rust crates compiled into the native library (packaging/third_party.py).
 LICENSE_FILES = ("COPYING", "COPYING.LESSER", "THIRD-PARTY-LICENSES.txt")
@@ -137,23 +156,28 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
     # PEP 639: license files in .dist-info/licenses/, named by License-File
     for p in license_files():
         files[f"{di}/licenses/{p.name}"] = p.read_bytes()
-    usage = 'import ifcnext\n\nwith ifcnext.open("model.ifc") as m:\n    print(m.count(types=["IfcWall"]))\n    for rec in m.elements(types=["IfcDoor"], select=["id", "name", "storey"]):\n        print(rec)'
     meta = "\n".join([
         "Metadata-Version: 2.4",
         "Name: ifcnext",
         f"Version: {ver}",
         f"Summary: {SUMMARY}",
-        f"Home-page: {REPO_URL}",
+        "Author: ifcnext contributors",
+        # PEP 753: well-known labels, shown in the sidebar on pypi.org
+        f"Project-URL: Homepage, {REPO_URL}",
+        f"Project-URL: Documentation, {DOCS_URL}/docs/sdk-python.html",
+        f"Project-URL: Source, {REPO_URL}",
+        f"Project-URL: Issues, {REPO_URL}/issues",
+        f"Project-URL: Changelog, {REPO_URL}/blob/main/CHANGELOG.md",
         # PEP 639: an SPDX expression replaces License: and the license classifiers
         f"License-Expression: {LICENSE}",
         *(f"License-File: {n}" for n in LICENSE_FILES),
-        "Keywords: ifc,bim,step,building",
-        "Classifier: Programming Language :: Python :: 3",
-        "Classifier: Topic :: Scientific/Engineering",
-        "Requires-Python: >=3.9",
+        "Keywords: ifc,bim,step,building,openbim",
+        *(f"Classifier: {c}" for c in PY_CLASSIFIERS),
+        f"Requires-Python: >={PY_MIN}",
         "Description-Content-Type: text/markdown",
         "",
-        readme("Python", "pip install ifcnext", usage),
+        # the page on pypi.org; bindings/python/test_ifcnext.py runs its examples
+        (B / "python" / "README.md").read_text(encoding="utf-8"),
     ])
     files[f"{di}/METADATA"] = meta.encode()
     files[f"{di}/WHEEL"] = f"Wheel-Version: 1.0\nGenerator: ifcnext packaging/build.py\nRoot-Is-Purelib: false\nTag: py3-none-{tag}\n".encode()

@@ -633,7 +633,7 @@ mod tests {
     use super::*;
 
     fn sample() -> Model {
-        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc");
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
         open(std::fs::read(p).unwrap()).unwrap()
     }
 

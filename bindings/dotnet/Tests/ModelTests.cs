@@ -250,7 +250,7 @@ static class Fixture
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
-            var f = System.IO.Path.Combine(d.FullName, "crates", "ifcnext", "tests", "data", "wall_opening.ifc");
+            var f = System.IO.Path.Combine(d.FullName, "crates", "ifcnext-core", "tests", "data", "wall_opening.ifc");
             if (File.Exists(f)) return f;
         }
         throw new FileNotFoundException("wall_opening.ifc not found; set IFCNEXT_FIXTURE");

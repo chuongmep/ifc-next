@@ -2,7 +2,7 @@
 //
 //   cd bindings/node && node --test test/clash.test.js      or: bun test ./test/clash.test.js
 //
-// Fixture: IFCNEXT_CLASH_FIXTURE, else crates/ifcnext/tests/data/clash.ifc.
+// Fixture: IFCNEXT_CLASH_FIXTURE, else crates/ifcnext-core/tests/data/clash.ifc.
 "use strict";
 const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -10,7 +10,7 @@ const path = require("node:path");
 const ifcnext = require("..");
 
 const F = process.env.IFCNEXT_CLASH_FIXTURE ||
-  path.join(__dirname, "..", "..", "..", "crates", "ifcnext", "tests", "data", "clash.ifc");
+  path.join(__dirname, "..", "..", "..", "crates", "ifcnext-core", "tests", "data", "clash.ifc");
 
 const W = "1imbKJ$rbU8vnC6J$fTCGl";
 const C = "0o_W5bz5zHfQHZwkLdRPL2";

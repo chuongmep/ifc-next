@@ -1,6 +1,6 @@
 [package]
 name = "ifcnext"
-description = "Fast IFC (STEP) parser and geometry kernel in pure Rust"
+description = "Fast IFC (BIM) toolkit in pure Rust: read, query, mesh, write, edit and clash-check IFC2X3, IFC4 and IFC4X3 files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,29 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+documentation = "https://docs.rs/ifcnext"
 keywords.workspace = true
 categories.workspace = true
 
+# One crate for users: the core is always in, the rest are features (all on by default).
+# Each part is also published on its own (ifcnext-core, ifcnext-write, ...).
+[features]
+default = ["write", "edit", "clash"]
+## ifcnext::write: create new IFC files (streaming writer and the JSON building operations)
+write = ["dep:ifcnext-write"]
+## ifcnext::edit: edit existing files of any size
+edit = ["dep:ifcnext-edit"]
+## ifcnext::clash: hard, clearance and duplicate clash detection
+clash = ["dep:ifcnext-clash"]
+
 [dependencies]
-memchr = "2"
-rayon = "1"
-memmap2 = "0.9"
-# the logging facade only: the application picks the logger (env_logger, tracing-log, ...)
-log = "0.4"
+ifcnext-core = { path = "../ifcnext-core", version = "0.2.0" }
+ifcnext-write = { path = "../ifcnext-write", version = "0.2.0", features = ["json"], optional = true }
+ifcnext-edit = { path = "../ifcnext-edit", version = "0.2.0", optional = true }
+ifcnext-clash = { path = "../ifcnext-clash", version = "0.2.0", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[package.metadata.docs.rs]
+all-features = true

@@ -2,10 +2,10 @@
 //! IfcOpenShell. Each fixture in `tests/fixtures/upstream/` is a minimal
 //! reproduction of one issue; `docs/UPSTREAM_FIXES.md` maps issues to tests.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::{v3, V3};
-use ifcnext::mesh::Mesh;
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::math::{v3, V3};
+use ifcnext_core::mesh::Mesh;
+use ifcnext_core::Model;
 use std::f64::consts::PI;
 
 fn load(name: &str) -> Model {
@@ -125,7 +125,7 @@ fn swept_disk_reversed_arc_start() {
     assert_solid(&arc_line, "reversed arc + line");
     assert_close(arc_line.volume(), annulus * (PI / 2.0 + 1.0), 2e-3, "arc + line sweep");
     // the volume must not depend on where the solid is
-    let moved = arc_line.clone().transformed(&ifcnext::math::Tf::translate(v3(100., -50., 7.)));
+    let moved = arc_line.clone().transformed(&ifcnext_core::math::Tf::translate(v3(100., -50., 7.)));
     assert_close(moved.volume(), arc_line.volume(), 1e-6, "translated volume");
 }
 

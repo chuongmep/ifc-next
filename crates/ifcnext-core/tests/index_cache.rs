@@ -1,7 +1,7 @@
 //! A saved `.ifcx` index is untrusted: corrupt, truncated or tampered
 //! files must be discarded (the model is re-parsed), never panic.
 
-use ifcnext::{index_path_for, Model, OpenOptions};
+use ifcnext_core::{index_path_for, Model, OpenOptions};
 use std::path::PathBuf;
 
 fn fixture() -> PathBuf {

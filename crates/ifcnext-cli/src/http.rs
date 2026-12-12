@@ -60,12 +60,14 @@ pub fn parse_cors(v: Option<&str>) -> Vec<String> {
 
 pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     let server = Arc::new(Server::http(&cfg.bind).map_err(|e| io::Error::new(io::ErrorKind::AddrInUse, format!("cannot listen on {}: {e}", cfg.bind)))?);
-    cfg.port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
+    let local = server.server_addr().to_ip();
+    cfg.port = local.map(|a| a.port()).unwrap_or(0);
+    // the address actually bound: with `--bind 127.0.0.1:0` it names the port the OS picked
     eprintln!(
         "ifcnext {} serving {} on http://{} (auth: {}, mcp: {}, uploads: {}, writes: {})",
         env!("CARGO_PKG_VERSION"),
         ws.root_display(),
-        cfg.bind,
+        local.map(|a| a.to_string()).unwrap_or_else(|| cfg.bind.clone()),
         if cfg.token.is_some() { "bearer token" } else { "none" },
         if cfg.mcp { "/mcp" } else { "off" },
         if cfg.allow_upload { "on" } else { "off" },

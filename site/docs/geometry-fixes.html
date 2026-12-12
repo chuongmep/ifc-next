@@ -64,10 +64,10 @@ file, check ifcnext's behaviour, and fix it where needed. The areas covered:</p>
   <li>Mapped items with non-uniform scale</li>
   <li>Half-space solids: normal direction and the <code>AgreementFlag</code></li>
 </ul>
-<p>The fixtures are in <code>crates/ifcnext/tests/fixtures/upstream/</code> and the tests in
-<code>crates/ifcnext/tests/upstream.rs</code>. <code>docs/UPSTREAM_FIXES.md</code> lists each upstream issue with a link, the
+<p>The fixtures are in <code>crates/ifcnext-core/tests/fixtures/upstream/</code> and the tests in
+<code>crates/ifcnext-core/tests/upstream.rs</code>. <code>docs/UPSTREAM_FIXES.md</code> lists each upstream issue with a link, the
 symptom, our status (fixed, already correct, or not applicable) and the test that verifies it.</p>
-<pre data-lang="sh"><code>$ cargo test -p ifcnext --test upstream</code></pre>
+<pre data-lang="sh"><code>$ cargo test -p ifcnext-core --test upstream</code></pre>
 
 <h2>Audit your own files</h2>
 <p>The repository includes the audit tool used to find these defects. It reports products whose geometry produced nothing,

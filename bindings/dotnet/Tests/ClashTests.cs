@@ -6,7 +6,7 @@ using System.Text.Json;
 using Ifcnext;
 using Xunit;
 
-// Clash detection tests on crates/ifcnext/tests/data/clash.ifc (or IFCNEXT_CLASH_FIXTURE).
+// Clash detection tests on crates/ifcnext-core/tests/data/clash.ifc (or IFCNEXT_CLASH_FIXTURE).
 public sealed class ClashTests : IDisposable
 {
     const string W = "1imbKJ$rbU8vnC6J$fTCGl";
@@ -21,7 +21,7 @@ public sealed class ClashTests : IDisposable
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
-            var f = Path.Combine(d.FullName, "crates", "ifcnext", "tests", "data", "clash.ifc");
+            var f = Path.Combine(d.FullName, "crates", "ifcnext-core", "tests", "data", "clash.ifc");
             if (File.Exists(f)) return f;
         }
         throw new FileNotFoundException("clash.ifc not found; set IFCNEXT_CLASH_FIXTURE");

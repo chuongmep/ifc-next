@@ -401,19 +401,20 @@ dependencies = [
 
 [[package]]
 name = "ifcnext"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "log",
- "memchr",
- "memmap2",
- "rayon",
+ "ifcnext-clash",
+ "ifcnext-core",
+ "ifcnext-edit",
+ "ifcnext-write",
+ "serde_json",
 ]
 
 [[package]]
 name = "ifcnext-clash"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "ifcnext",
+ "ifcnext-core",
  "log",
  "rayon",
  "serde_json",
@@ -421,13 +422,13 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "flate2",
  "hmac",
- "ifcnext",
  "ifcnext-clash",
+ "ifcnext-core",
  "ifcnext-ops",
  "ifcnext-write",
  "log",
@@ -439,10 +440,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "ifcnext-edit"
-version = "0.1.0"
+name = "ifcnext-core"
+version = "0.2.0"
 dependencies = [
- "ifcnext",
+ "log",
+ "memchr",
+ "memmap2",
+ "rayon",
+]
+
+[[package]]
+name = "ifcnext-edit"
+version = "0.2.0"
+dependencies = [
+ "ifcnext-core",
  "ifcnext-write",
  "memchr",
  "rayon",
@@ -451,10 +462,10 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
- "ifcnext",
+ "ifcnext-core",
  "ifcnext-ops",
  "ifcnext-write",
  "serde_json",
@@ -462,11 +473,11 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-ops"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
- "ifcnext",
  "ifcnext-clash",
+ "ifcnext-core",
  "ifcnext-edit",
  "ifcnext-write",
  "log",
@@ -476,10 +487,10 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "ifcnext",
  "ifcnext-clash",
+ "ifcnext-core",
  "ifcnext-ops",
  "rayon",
  "serde_json",
@@ -487,9 +498,9 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-write"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "ifcnext",
+ "ifcnext-core",
  "serde_json",
 ]
 

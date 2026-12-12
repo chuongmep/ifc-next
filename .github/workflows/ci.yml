@@ -73,8 +73,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: crate is publishable
-        run: cargo publish -p ifcnext --dry-run
+      - name: the example on the crate page runs
+        run: cargo run -p ifcnext --example properties -- crates/ifcnext-core/tests/data/wall_opening.ifc
+      - name: every crate is publishable (packaged and built against the others)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 packaging/publish_crates.py --dry-run
 
   msrv:
     # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
@@ -114,6 +117,30 @@ jobs:
         run: node -e "const m=new WebAssembly.Module(require('fs').readFileSync('bindings/web/ifcnext.wasm'));const i=WebAssembly.Module.imports(m);if(i.length){console.error(i);process.exit(1)}"
       - run: node --test bindings/web/test.mjs
 
+  # The wheel says Requires-Python >=3.9 and lists 3.9 to 3.14 (PY_VERSIONS in
+  # packaging/build.py): test the oldest and the newest. Other jobs use one Python.
+  python-versions:
+    name: python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      # uv's standalone builds: setup-python has no 3.9 for the newest Ubuntu image
+      - uses: astral-sh/setup-uv@v10.4.2   # the project publishes no major-version tag
+      - run: uv python install ${{ matrix.python }}
+      - run: cargo build -p ifcnext-ffi
+      - name: unit tests
+        env:
+          IFCNEXT_LIB: ${{ github.workspace }}/target/debug/libifcnext.so
+        run: uv run --no-project --python ${{ matrix.python }} python -m unittest discover -s bindings/python -p "test_*.py" -v
+
   bindings:
     name: bindings (${{ matrix.os }})
     strategy:
@@ -131,7 +158,7 @@ jobs:
             require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
     runs-on: ${{ matrix.os }}
     env:
-      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
       REQUIRE: ${{ matrix.require }}
     steps:
       - uses: actions/checkout@v7

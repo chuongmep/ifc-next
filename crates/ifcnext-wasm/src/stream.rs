@@ -434,7 +434,7 @@ mod tests {
     }
 
     fn model(name: &str) -> Model {
-        let path = format!("{}/../ifcnext/tests/data/{name}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../ifcnext-core/tests/data/{name}", env!("CARGO_MANIFEST_DIR"));
         Model::from_bytes(std::fs::read(path).unwrap()).unwrap()
     }
 

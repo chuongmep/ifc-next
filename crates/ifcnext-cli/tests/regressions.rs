@@ -1,14 +1,17 @@
 //! Regression tests for bugs found in the CLI, the HTTP API and the MCP server.
 //! Every server binds 127.0.0.1 on an ephemeral port and is killed on drop.
+mod common;
+
+use common::{Server, LOCAL};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn data(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext/tests/data").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext-core/tests/data").join(name)
 }
 
 fn tmp_root(name: &str) -> PathBuf {
@@ -18,21 +21,7 @@ fn tmp_root(name: &str) -> PathBuf {
     dir
 }
 
-struct Server {
-    child: Child,
-    addr: String,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 fn start(root: &Path, extra: &[&str]) -> Server {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let addr = format!("127.0.0.1:{port}");
     let mut args: Vec<&str> = Vec::new();
     // global options (-j, --no-index) go before the subcommand
     let (global, local): (Vec<&str>, Vec<&str>) = {
@@ -52,15 +41,9 @@ fn start(root: &Path, extra: &[&str]) -> Server {
         (g, l)
     };
     args.extend(global);
-    args.extend(["serve", "--bind", &addr]);
+    args.extend(["serve", "--bind", LOCAL]);
     args.extend(local);
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_MAX_UPLOAD_MB").stderr(Stdio::null()).spawn().unwrap();
-    let t = Instant::now();
-    while TcpStream::connect(&addr).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Server { child, addr }
+    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_MAX_UPLOAD_MB"))
 }
 
 /// Send `head` + `body` (no Content-Length added), optionally close the

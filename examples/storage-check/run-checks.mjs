@@ -36,7 +36,7 @@ const apartment = fs.readFileSync(path.join(repo, "examples/web-viewer/samples/a
 put("projects/a/apartment.ifc", apartment);
 put("projects/a/apartment.ifc.gz", zlib.gzipSync(apartment));
 put("projects/a/apartment-signed-no-ext", zlib.gzipSync(apartment));
-put("projects/b/wall_opening.ifc", fs.readFileSync(path.join(repo, "crates/ifcnext/tests/data/wall_opening.ifc")));
+put("projects/b/wall_opening.ifc", fs.readFileSync(path.join(repo, "crates/ifcnext-core/tests/data/wall_opening.ifc")));
 const requests = path.join(store, "requests.jsonl");
 const stop = await start(store, requests);
 
