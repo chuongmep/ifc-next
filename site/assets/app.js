@@ -166,12 +166,6 @@
         (next ? '<a class="next" href="' + docHref(next.slug) + '"><small>Next →</small>' + next.title + "</a>" : "");
       main.appendChild(pager);
     }
-    var updated = body.getAttribute("data-updated");
-    var foot = document.createElement("div");
-    foot.className = "page-foot";
-    foot.innerHTML = "ifcnext 0.1 · LGPL-3.0-or-later" + (updated ? " · Last reviewed " + updated : "") +
-      ' · Examples marked <span style="color:var(--brand)">✓ verified</span> are run against the real binary by <code>site/tools/check.mjs</code>.';
-    main.appendChild(foot);
 
     // heading anchors + toc
     var heads = main.querySelectorAll("h2, h3");
@@ -209,7 +203,7 @@
     w.appendChild(t);
   });
 
-  // ---------- code: light highlighting, copy, verified marks ----------
+  // ---------- code: light highlighting, copy ----------
   document.querySelectorAll("pre").forEach(function (pre) {
     var code = pre.querySelector("code") || pre;
     var lang = pre.getAttribute("data-lang") || "";
@@ -234,12 +228,6 @@
       else { var ta = document.createElement("textarea"); ta.value = text.trim(); document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { /* ignore */ } ta.remove(); }
     });
     pre.appendChild(btn);
-    if (pre.hasAttribute("data-verify")) {
-      var v = document.createElement("span");
-      v.className = "verified"; v.textContent = "✓ verified";
-      v.title = "This command and its output are checked against the real binary by site/tools/check.mjs";
-      pre.appendChild(v);
-    }
   });
 
   // ---------- tabs (remembers the chosen language across pages) ----------

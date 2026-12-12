@@ -5,3 +5,10 @@
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
+
+# The demo's engine uses every core through SharedArrayBuffer, which browsers
+# only allow on a cross-origin isolated page.
+/demo/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin

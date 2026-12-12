@@ -183,9 +183,6 @@ pre .k { color: #f0b86e; }
 }
 pre:hover .copy, .copy:focus { opacity: 1; }
 .copy.done { color: #5fd8bb; }
-.verified {
-  position: absolute; bottom: 7px; right: 10px; font: 11px var(--font); color: #5fd8bb; opacity: .75;
-}
 
 /* tabs */
 .tabs { margin: 16px 0 24px; }
@@ -242,7 +239,6 @@ a.card:hover::after { color: var(--brand); transform: translateX(3px); }
 .pager a:hover { border-color: var(--brand); text-decoration: none; }
 .pager small { display: block; color: var(--fg-faint); font-size: 12px; }
 .pager .next { text-align: right; grid-column: 2; }
-.page-foot { margin-top: 32px; font-size: 13px; color: var(--fg-faint); }
 
 /* toc */
 .toc { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; padding: 40px 20px 40px 8px; font-size: 13px; }

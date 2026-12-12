@@ -120,6 +120,11 @@ itself, so publishing needs no GitHub Actions minutes and works for a private re
 of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the
 <code>ifcnext</code> binary); run <code>node site/tools/check.mjs</code> locally, or let <code>docs.yml</code> run it, before
 merging.</p>
+<p><code>site/tools/build-demo.sh</code> builds the browser engine (installing Rust when the machine has none) and puts
+the web viewer at <code>site/demo/</code>, which is in <code>.gitignore</code>. It is not part of the deploy yet. To
+publish the demo, add <code>sh site/tools/build-demo.sh &amp;&amp;</code> before <code>rm -rf site/tools</code> in the
+build command; it adds about a minute and a half, and the <code>/demo/*</code> rule in <code>site/_headers</code>
+already makes the page cross-origin isolated so the engine can use every core.</p>
 <p>Set up once, in the Cloudflare dashboard: Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
 repository</b>, pick the repository (Cloudflare's GitHub app needs access to it), then:</p>
 <div class="table-wrap"><table>
