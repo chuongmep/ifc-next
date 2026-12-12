@@ -141,13 +141,11 @@ const VER = read("Cargo.toml").match(/\[workspace\.package\][^\[]*?version\s*=\s
 const REPO = "https://github.com/chuongmep/ifc-next";
 const PLATFORMS = "Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64";
 const RELEASES = `<a href="${REPO}/releases">GitHub Releases</a>`;
-// Registries are filled at the first tagged release (.github/workflows/ci.yml); until then the
-// same files are attached to the release and to every CI run (artifact "packages").
-const notYet = (registry, local) => `<div class="callout warn">
-<strong>Before the first release</strong>
-The package is built and tested on every commit, but it is not on ${registry} yet: CI publishes it when version
-${c(VER)} is tagged. Until then take the file from ${RELEASES} (or the ${c("packages")} artifact of a CI run) and
-install it the same way:
+// For a registry the packages are not published to yet: the same files are attached to every
+// GitHub release.
+const notOnRegistry = (registry, local) => `<div class="callout warn">
+<strong>Not on ${registry} yet</strong>
+Until it is, download the files from ${RELEASES} (every release attaches them) and install them like this:
 ${local}
 </div>`;
 
@@ -198,8 +196,7 @@ including notebooks, Blender, FreeCAD and Dynamo CPython.</p>`,
 <p>One package for every platform (${PLATFORMS}); its only dependency, koffi, ships prebuilt binaries. Node.js 18+ or
 Bun 1.1+, no compiler.</p>
 ${code("js", `const ifcnext = require("@chuongmep/ifcnext");
-// TypeScript / ESM: import * as ifcnext from "@chuongmep/ifcnext";`)}
-${notYet("npm", code("sh", `npm install ./ifcnext-${VER}.tgz`))}`,
+// TypeScript / ESM: import * as ifcnext from "@chuongmep/ifcnext";`)}`,
     run: shell(`node example.js C:\\models\\model.ifc      # or: bun example.js ...`, `node example.js ./model.ifc               # or: bun example.js ...`),
   },
   csharp: {
@@ -207,9 +204,7 @@ ${notYet("npm", code("sh", `npm install ./ifcnext-${VER}.tgz`))}`,
     install: `${code("sh", "dotnet add package Ifcnext")}
 <p>The package holds the ${c("Ifcnext")} assembly and the native library for ${PLATFORMS}
 (${c("runtimes/<rid>/native/")}); .NET copies the right one to your output. .NET 8+, no unsafe code in your
-project.</p>
-${notYet("nuget.org", code("sh", `dotnet nuget add source ./packages --name local     # the folder with Ifcnext.${VER}.nupkg
-dotnet add package Ifcnext`))}`,
+project.</p>`,
     run: shell(`dotnet run -- C:\\models\\model.ifc`, `dotnet run -- ./model.ifc`),
   },
   java: {
@@ -221,7 +216,7 @@ dotnet add package Ifcnext`))}`,
 ${code("kotlin", `implementation("io.github.chuongmep:ifcnext:${VER}")   // Gradle`)}
 <p>One jar with the native library for ${PLATFORMS}, extracted to a temporary file on first use. Java 22+ (the
 Foreign Function &amp; Memory API); run with ${c("--enable-native-access=ALL-UNNAMED")}.</p>
-${notYet("Maven Central", code("sh", `mvn install:install-file -Dfile=ifcnext-${VER}.jar -DpomFile=ifcnext-${VER}.pom
+${notOnRegistry("Maven Central", code("sh", `mvn install:install-file -Dfile=ifcnext-${VER}.jar -DpomFile=ifcnext-${VER}.pom
 # Gradle without Maven: implementation(files("libs/ifcnext-${VER}.jar"))`))}`,
     run: shell(
       `javac -cp ifcnext-${VER}.jar Example.java
@@ -233,14 +228,13 @@ java --enable-native-access=ALL-UNNAMED -cp ifcnext-${VER}.jar:. Example ./model
     install: `${code("kotlin", `implementation("io.github.chuongmep:ifcnext-kotlin:${VER}")   // pulls io.github.chuongmep:ifcnext`)}
 <p>Kotlin extensions over the Java package, which carries the native library for ${PLATFORMS}. Java 22+; run with
 ${c("--enable-native-access=ALL-UNNAMED")}.</p>
-${notYet("Maven Central", code("kotlin", `implementation(files("libs/ifcnext-${VER}.jar", "libs/ifcnext-kotlin-${VER}.jar"))`))}`,
+${notOnRegistry("Maven Central", code("kotlin", `implementation(files("libs/ifcnext-${VER}.jar", "libs/ifcnext-kotlin-${VER}.jar"))`))}`,
   },
   ruby: {
     install: `${code("sh", "gem install ifcnext          # or in a Gemfile: gem \"ifcnext\"")}
 <p>One gem with the native library for ${PLATFORMS}. Ruby 3.1+; it uses Fiddle from the standard library, so there
 is nothing to compile.</p>
-${code("rb", `require "ifcnext"`)}
-${notYet("RubyGems", code("sh", `gem install ./ifcnext-${VER}.gem`))}`,
+${code("rb", `require "ifcnext"`)}`,
     run: shell(`ruby example.rb C:\\models\\model.ifc`, `ruby example.rb ./model.ifc`),
   },
   php: {
@@ -538,17 +532,23 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
     needs: "Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)",
     binding: "bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>)",
     lead: "An idiomatic Go package: <code>(value, error)</code> returns, a <code>Next()/Decode()</code> iterator like <code>database/sql</code>, and <code>errors.As</code> for error codes.",
-    install: `<p>Each release tags the module (${c("bindings/go/vX.Y.Z")}), so you add it with:</p>
-${code("sh", `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z`)}
-<p>The module is not published yet: no release has been tagged. Until then, use the folder with a ${c("replace")}
-directive:</p>
-${code("sh", `go mod edit -require=github.com/chuongmep/ifc-next/bindings/go@v0.0.0 \\
-  -replace=github.com/chuongmep/ifc-next/bindings/go=../ifc-next/bindings/go`)}
-<p>The module carries the C header (${c("ifcnext.h")}) but not the native library. Unzip
-${c("ifcnext-c-<version>-<platform>.zip")} from the release (folder ${c("lib/")}), or build it with
-${c("cargo build --release -p ifcnext-ffi")}, then build with ${c('CGO_LDFLAGS="-L<lib dir>" go build')}.</p>`,
+    install: `<p>Each release tags the module (${c(`bindings/go/v${VER}`)}):</p>
+${code("sh", `go get github.com/chuongmep/ifc-next/bindings/go@v${VER}`)}
+<p>The module carries the C header (${c("ifcnext.h")}) but not the native library: unzip
+${c(`ifcnext-c-${VER}-<platform>.zip`)} from ${RELEASES} and point cgo at its ${c("lib/")} folder
+(${c('CGO_LDFLAGS="-L<lib dir>"')}), as in the example below.</p>`,
     load: LINKED(` Tell the Go linker where the library is with ${c("CGO_LDFLAGS")}.`),
     run: shell(
+      `# ifcnext-c-${VER}-win-x64.zip unzipped to C:\\ifcnext-c
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\\ifcnext-c\\lib"
+$env:PATH = "C:\\ifcnext-c\\lib;$env:PATH"
+go run . C:\\models\\model.ifc`,
+      `# ifcnext-c-${VER}-<platform>.zip unzipped to ~/ifcnext-c
+export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+go run . ./model.ifc`),
+    runRepo: shell(
       `$env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\\ifc-next\\target\\release"
 $env:PATH = "C:\\ifc-next\\target\\release;$env:PATH"
@@ -578,12 +578,21 @@ cd bindings/go && go run ./example ./model.ifc`),
     needs: "Swift 5.9+ (macOS, Linux, Windows)",
     binding: "bindings/swift (package with the <code>Ifcnext</code> library product)",
     lead: "A Swift package: <code>throws</code> for errors, <code>Sequence</code> for streams, <code>[String: Any]</code> results from JSONSerialization.",
-    install: `<p>Add the package as a local dependency in ${c("Package.swift")}:</p>
+    install: `<p>SwiftPM cannot take a package from a subfolder of a repository, so download the release's source
+(${c(`git clone --depth 1 --branch v${VER} https://github.com/chuongmep/ifc-next`)}, or the source archive on
+${RELEASES}) and add ${c("bindings/swift")} as a local dependency in ${c("Package.swift")}:</p>
 ${code("swift", `.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")`)}`,
     load: LINKED(` Pass the folder to the linker with ${c("-Xlinker -L<dir>")}.`),
     run: shell(
+      `# ifcnext-c-${VER}-win-x64.zip unzipped to C:\\ifcnext-c
+$env:PATH = "C:\\ifcnext-c\\lib;$env:PATH"
+swift run -Xlinker -LC:\\ifcnext-c\\lib Example C:\\models\\model.ifc`,
+      `# ifcnext-c-${VER}-<platform>.zip unzipped to ~/ifcnext-c
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc`),
+    runRepo: shell(
       `cd bindings\\swift
 swift run -Xlinker -LC:\\ifc-next\\target\\release Example C:\\models\\model.ifc`,
       `cd bindings/swift
@@ -718,7 +727,8 @@ ${table(["", ""], [
     python: c("pip install ifcnext"), javascript: c("npm install @chuongmep/ifcnext"), csharp: c("dotnet add package Ifcnext"),
     java: c("io.github.chuongmep:ifcnext"), kotlin: c("io.github.chuongmep:ifcnext-kotlin"), ruby: c("gem install ifcnext"),
     php: c(`ifcnext-php-${VER}.zip`) + " (Composer)",
-  }[l.slug] || "none yet: from source"],
+    go: c(`go get github.com/chuongmep/ifc-next/bindings/go@v${VER}`) + " + the C archive",
+  }[l.slug] || `the release's ${c(l.binding.split(" ")[0])} + the C archive`],
   ["Binding source", l.binding.includes("<") ? l.binding : c(l.binding)],
   ["Mechanism", l.mechanism],
   ["Requirements", l.needs],
@@ -727,9 +737,8 @@ ${table(["", ""], [
 ])}
 
 <h2>1. Install</h2>
-${pkg ? pkg.install : `<p>${l.name} has no package yet: use the binding from the repository and the native library from the
-C archive (${c(`ifcnext-c-${VER}-<platform>.zip`)} on ${RELEASES}, folder ${c("lib/")}) or
-<a href="#from-source">build it</a>.</p>
+${pkg ? pkg.install : `<p>${l.name} has no package on a registry yet: the binding comes with the release and the native
+library from the C archive (${c(`ifcnext-c-${VER}-<platform>.zip`)} on ${RELEASES}, folder ${c("lib/")}).</p>
 ${l.install}
 <h3>Load the library</h3>
 ${l.load}`}
@@ -781,17 +790,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The ${l.name} code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-${l.slug === "rust" ? l.install : `<h3>Build the native library</h3>
-${BUILD_LIB}
-${pkg ? `<h3>Use the binding from the repository</h3>
-${l.install}
-<h3>How the library is found</h3>
-${l.load}
-<h3>Run the example from the repository</h3>
-${l.run}` : ""}`}
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#${l.slug}">Build from source: ${l.name}</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">
@@ -812,6 +813,117 @@ ${l.run}` : ""}`}
 for (const l of L) {
   writeFileSync(join(site, `docs/sdk-${l.slug}.html`), page(l));
 }
+
+// Build from source: for contributors. Users install the packages (installation.html).
+function buildPage() {
+  const title = "Build from source";
+  const desc = "For contributors: build the ifcnext command line and native library from the repository, and use each language binding from a checkout.";
+  const lang = (l) => {
+    if (l.slug === "rust") {
+      return `<h2 id="rust">Rust</h2>
+<p>Use the crate of the checkout instead of the one on crates.io:</p>
+${code("toml", `[dependencies]
+ifcnext = { path = "../ifc-next/crates/ifcnext" }`)}`;
+    }
+    return `<h2 id="${l.slug}">${l.name}</h2>
+<p>Binding source: ${l.binding.includes("<") ? l.binding : c(l.binding)}. Build the native library first (above).</p>
+<h3>Use the binding from the repository</h3>
+${l.install}
+<h3>How the library is found</h3>
+${l.load}
+<h3>Run the example from the repository</h3>
+${l.runRepo || l.run}`;
+  };
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · ifcnext docs</title>
+<meta name="description" content="${desc}">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="${title} · ifcnext docs">
+<meta property="og:description" content="${desc}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../" data-page="build-from-source" data-updated="${UPDATED}">
+<main>
+<!-- Generated by site/tools/gen-sdk.mjs: edit that, not this page. -->
+<h1>${title}</h1>
+<p class="lead">For contributors and for platforms without a prebuilt package: build the command line and the native
+library from the repository, and use each language binding straight from a checkout.</p>
+
+<div class="callout">
+<strong>Just using ifcnext?</strong>
+You do not need any of this. Install the command line or the package for your language as shown on
+<a href="installation.html">Installation</a>: every package already contains the native library.
+</div>
+
+<h2 id="requirements">Requirements</h2>
+${table(["Component", "Version", "Notes"], [
+  ["Rust toolchain", "1.87 or newer", `Install with <a href="https://rustup.rs">rustup</a>. Stable channel.`],
+  ["C compiler / linker", "Platform default", "MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway."],
+  ["Disk", "~1.5 GB", "For the <code>target/</code> build directory"],
+  ["Everything else", "—", "No OpenCASCADE, CGAL, Boost or Python. No code generation step."],
+])}
+
+<h2 id="build">Build the command line and the native library</h2>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+${code("ps", `$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target\\release\\ifcnext.exe
+# library: target\\release\\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)`)}
+</div>
+<div class="panel" data-tab="Linux">
+${code("sh", `$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.so (+ libifcnext.a static)`)}
+</div>
+<div class="panel" data-tab="macOS">
+${code("sh", `$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.dylib (+ libifcnext.a static)`)}
+</div>
+</div>
+<p>Only the command line: ${c("cargo build --release -p ifcnext-cli")}. Only the native library:
+${c("cargo build --release -p ifcnext-ffi")}. For the last few percent on a machine you control, build for its CPU
+(do not ship such a binary to other machines): ${c('RUSTFLAGS="-C target-cpu=native" cargo build --release')}.</p>
+
+<h2 id="native-library">The native library</h2>
+${BUILD_LIB}
+
+<h2 id="tests">Run the tests</h2>
+${code("sh", `$ cargo test --workspace                      # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ powershell -File bindings/test_all.ps1      # every binding whose toolchain is installed`)}
+<p>${c("python packaging/build.py --natives-from-target")} builds every package for this machine, and
+${c("python packaging/test_packages.py")} installs each one in a clean project. More on <a href="contributing.html">Contributing</a>.</p>
+
+<h2 id="redistributing">Redistributing a build</h2>
+<p>A binary or library you build includes ifcnext and the Rust crates it depends on. Ship it with
+${c("COPYING")}, ${c("COPYING.LESSER")} and ${c("THIRD-PARTY-LICENSES.txt")} from the root of the repository, as every
+official package does (see <a href="introduction.html#licence">Licence</a>).</p>
+
+${L.map(lang).join("\n\n")}
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>
+`;
+}
+writeFileSync(join(site, "docs/build-from-source.html"), buildPage());
 // the list used by app.js (sidebar) and bindings.html; printed for convenience
 console.log(L.map((l) => `["sdk-${l.slug}", "${l.short || l.name}"${l.tested ? "" : ', "draft"'}],`).join("\n"));
 console.log(`${L.length} pages written`);

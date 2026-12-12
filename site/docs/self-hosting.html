@@ -30,19 +30,16 @@ no database, no account and no telemetry.</p>
 </div>
 
 <h2 id="on-your-own-computer">On your own computer</h2>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-cli        # or use a release binary
+<pre data-lang="sh"><code># install the command line first: see installation.html
 ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only</code></pre>
 <p>For an agent on the same computer, you don't need a server: <code>ifcnext mcp --root DIR</code> runs over stdio
 (see <a href="mcp.html#connect-a-client">MCP</a>).</p>
 
 <h2 id="docker">Docker</h2>
-<p>A prebuilt image for <code>linux/amd64</code> and <code>linux/arm64</code> will be published to GitHub Container Registry
-as <code>ghcr.io/chuongmep/ifc-next</code> with the first release. Until then, build it from a clone of the repository and
-give it that name, so the commands below work unchanged:</p>
-<pre data-lang="sh"><code>git clone https://github.com/chuongmep/ifc-next
-cd ifc-next
-docker build -t ifcnext .
-docker tag ifcnext ghcr.io/chuongmep/ifc-next:latest   # the name compose.yaml and the examples use</code></pre>
+<p>Every release publishes an image for <code>linux/amd64</code> and <code>linux/arm64</code> to GitHub Container Registry,
+tagged with the version (such as <code>0.2.1</code>), its minor version and <code>latest</code>:</p>
+<pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
+<p>To build it yourself from a clone instead: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>Then you need only the
 <a href="https://github.com/chuongmep/ifc-next/blob/main/compose.yaml"><code>compose.yaml</code></a> file and a token.</p>
 <pre data-lang="sh"><code>mkdir ifcnext &amp;&amp; cd ifcnext

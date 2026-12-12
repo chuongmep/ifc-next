@@ -8,7 +8,21 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
-Version 0.2.1.
+### Added
+
+- **Command line downloads**: every release attaches `ifcnext-cli-<version>-<platform>.zip`
+  (Windows) / `.tar.gz` (Linux, macOS) for x64 and ARM64, one self-contained executable each.
+  `install.sh` and `install.ps1` install the latest one, checked against `SHA256SUMS.txt`:
+  `curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh` or
+  `irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex`.
+
+### Changed
+
+- **Docs install from the registries**: the README, Installation, Quickstart and every SDK page
+  install the published packages; building from the repository moved to a page for contributors,
+  [Build from source](https://ifc-next.pages.dev/docs/build-from-source.html).
+
+## [0.2.1] - 2026-12-12
 
 ### Changed
 

@@ -225,11 +225,11 @@ named/default arguments. It needs JDK 22+ at runtime. Build:
 ### Go — [`go/`](go/) (not run here)
 Module `github.com/chuongmep/ifc-next/bindings/go`:
 `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` (each release also tags
-`bindings/go/vX.Y.Z`; not published until the first release), then
+`bindings/go/vX.Y.Z`), then
 `import ifcnext "github.com/chuongmep/ifc-next/bindings/go"`.
 Uses cgo. The module carries the C header (`ifcnext.h`, a copy of the ffi header) but not the
-native library: unzip `ifcnext-c-<version>-<platform>.zip` from the release or run
-`cargo build --release -p ifcnext-ffi`, then `CGO_LDFLAGS="-L<lib dir>" go build`. At run time
+native library: unzip `ifcnext-c-<version>-<platform>.zip` from the release (or build it
+with `cargo build --release -p ifcnext-ffi`), then `CGO_LDFLAGS="-L<lib dir>" go build`. At run time
 the library must be on `LD_LIBRARY_PATH` (Linux), `DYLD_LIBRARY_PATH` (macOS), or `PATH` / next
 to the `.exe` (Windows). On Windows cgo needs MinGW gcc, which links `ifcnext.dll` directly. Call `Records.Next()/JSON()/Decode()/Err()`; errors are `*ifcnext.Error`.
 Test: `IFCNEXT_FIXTURE=<file> go test -v`.

@@ -160,47 +160,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The Python code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-<h3>Build the native library</h3>
-<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
-<pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
-<div class="table-wrap"><table>
-<tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
-<tr><td>Windows</td><td><code>target\release\ifcnext.dll</code></td><td><code>target\release\ifcnext.dll.lib</code></td></tr>
-<tr><td>Linux</td><td><code>target/release/libifcnext.so</code></td><td><code>-lifcnext</code></td></tr>
-<tr><td>macOS</td><td><code>target/release/libifcnext.dylib</code></td><td><code>-lifcnext</code></td></tr>
-</table></div>
-<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>
-<h3>Use the binding from the repository</h3>
-<p>Copy <code>bindings/python/ifcnext.py</code> into your project (or add its folder to <code>sys.path</code>). It works in
-scripts, notebooks, Blender, FreeCAD, Dynamo CPython and any other embedded Python 3.9+.</p>
-<h3>How the library is found</h3>
-<p>The binding looks for the library in this order: the <code>IFCNEXT_LIB</code> environment variable (a full
-path), then the copy bundled in the package (<code>native/&lt;os&gt;-&lt;arch&gt;/</code>), then the binding's own folder, then the
-system loader path (<code>PATH</code> on Windows,
-<code>LD_LIBRARY_PATH</code> on Linux, <code>DYLD_LIBRARY_PATH</code> on macOS).</p>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS</code></pre>
-</div>
-</div>
-<h3>Run the example from the repository</h3>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
-python bindings\python\example.py C:\models\model.ifc</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
-python3 bindings/python/example.py ./model.ifc</code></pre>
-</div>
-</div>
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#python">Build from source: Python</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">

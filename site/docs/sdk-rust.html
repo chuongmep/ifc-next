@@ -164,12 +164,9 @@ test of the binding writes a wall with a
 door and a window plus a slab and reads it back. The Rust code and the operation language are on
 <a href="create-ifc.html">Create IFC files</a>.</p>
 
-<h2 id="from-source">Advanced: build from source</h2>
-<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
-itself. The packages above already contain everything.</p>
-<p>Add the crate from a checkout of the repository:</p>
-<pre data-lang="toml"><code>[dependencies]
-ifcnext = { path = "../ifc-next/crates/ifcnext" }</code></pre>
+<h2 id="from-source">Working on ifcnext itself?</h2>
+<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
+a prebuilt library, see <a href="build-from-source.html#rust">Build from source: Rust</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">

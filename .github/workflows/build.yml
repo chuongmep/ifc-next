@@ -47,12 +47,12 @@ jobs:
         if: matrix.zig
         run: |
           pip install ziglang==${{ env.ZIG_VERSION }} cargo-zigbuild==${{ env.CARGO_ZIGBUILD_VERSION }}
-          cargo zigbuild --release -p ifcnext-ffi --target ${{ matrix.target }}.2.17
+          cargo zigbuild --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}.2.17
       - name: build
         if: ${{ !matrix.zig }}
         env:
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos }}
-        run: cargo build --release -p ifcnext-ffi --target ${{ matrix.target }}
+        run: cargo build --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}
       - name: collect
         shell: bash
         run: |
@@ -64,10 +64,20 @@ jobs:
           done
           ls -la "$dest"
           ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for ${{ matrix.rid }}"; exit 1; }
+          # the command line, apart: the natives folders go whole into the C archives
+          cli="$GITHUB_WORKSPACE/cli/${{ matrix.rid }}"
+          mkdir -p "$cli"
+          if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
+          ls -la "$cli"
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.rid }}
           path: natives/${{ matrix.rid }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.rid }}
+          path: cli/${{ matrix.rid }}
           if-no-files-found: error
 
   packages:
@@ -79,11 +89,16 @@ jobs:
         with:
           pattern: native-*
           path: natives
-      - name: natives/<rid>
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: cli
+      - name: natives/<rid> and cli/<rid>
         run: |
-          cd natives && for d in native-*; do mv "$d" "${d#native-}"; done
-          ls -R .
-          test "$(ls | wc -l)" -eq 6 || { echo "::error::expected 6 platforms"; exit 1; }
+          for top in natives cli; do
+            (cd $top && for d in */; do d=${d%/}; mv "$d" "${d#*-}"; done; ls -R .
+             test "$(ls | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; })
+          done
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v7
@@ -98,7 +113,7 @@ jobs:
         with: { ruby-version: "3.3" }
       - run: python packaging/version.py check
       - name: build every package (fails if any tool is missing)
-        run: python packaging/build.py --natives natives --out dist --strict
+        run: python packaging/build.py --natives natives --cli cli --out dist --strict
       - name: validate metadata
         run: |
           pip install twine
@@ -128,7 +143,27 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           kotlin-version: ${{ env.KOTLIN_VERSION }}
       - name: install each package in a clean project and run the example
-        run: python packaging/test_packages.py --dist dist --require python,node,bun,nuget,java,kotlin,ruby,php,c,cpp
+        run: python packaging/test_packages.py --dist dist --require python,node,bun,nuget,java,kotlin,ruby,php,c,cpp,cli
+      - name: install.sh / install.ps1 install the command line (from a local mirror of the release)
+        shell: bash
+        run: |
+          mirror="$RUNNER_TEMP/mirror"
+          mkdir -p "$mirror" && cp dist/ifcnext-cli-* "$mirror/"
+          # as release.yml writes it (sha256sum): "<hash>  <file>"
+          python -c "import hashlib,pathlib,sys; d=pathlib.Path(sys.argv[1]); (d/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(d.iterdir())))" "$mirror"
+          ver=$(ls "$mirror" | sed -n 's/^ifcnext-cli-\(.*\)-linux-x64\.tar\.gz$/\1/p')
+          python -m http.server 18765 --bind 127.0.0.1 --directory "$mirror" > /dev/null 2>&1 &
+          sleep 3
+          export IFCNEXT_VERSION="$ver" IFCNEXT_DOWNLOAD=http://127.0.0.1:18765 IFCNEXT_INSTALL="$RUNNER_TEMP/bin" IFCNEXT_NO_MODIFY_PATH=1
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -ExecutionPolicy Bypass -Command 'Get-Content -Raw install.ps1 | Invoke-Expression'
+            exe="$RUNNER_TEMP/bin/ifcnext.exe"
+          else
+            sh install.sh
+            exe="$RUNNER_TEMP/bin/ifcnext"
+          fi
+          test "$("$exe" --version | tr -d '\r')" = "ifcnext $ver"
+          "$exe" info crates/ifcnext-core/tests/data/wall_opening.ifc
 
   # The jobs above run on x64 Windows/Linux and arm64 macOS only; these three natives are
   # cross-compiled, so test them on their own architecture. Languages are limited to the
@@ -181,4 +216,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - name: install the published packages (this platform's native) and run the example
-        run: python packaging/test_packages.py --dist dist --only python,node,nuget --require python,node,nuget
+        run: python packaging/test_packages.py --dist dist --only python,node,nuget,cli --require python,node,nuget,cli

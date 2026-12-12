@@ -58,6 +58,7 @@
       ["roadmap", "Roadmap & limits"],
       ["faq", "FAQ & troubleshooting"],
       ["contributing", "Contributing"],
+      ["build-from-source", "Build from source"],
       ["releasing", "CI/CD & releasing", "new"],
     ]],
   ];
