@@ -6,6 +6,14 @@
 <title>CLI reference · ifcnext docs</title>
 <meta name="description" content="Complete reference of the ifcnext command line: global options, every command, arguments, output shapes and examples.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="CLI reference · ifcnext docs">
+<meta property="og:description" content="Complete reference of the ifcnext command line: global options, every command, arguments, output shapes and examples.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="cli" data-updated="2026-12-08">
 <main>
@@ -46,6 +54,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <tr><td><a href="#props"><code>props</code></a></td><td>Property sets of objects as JSON</td></tr>
 <tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB or OBJ (+ a metadata sidecar) to IFC</td></tr>
+<tr><td><a href="#clash"><code>clash</code></a></td><td>Clash detection in one model or between several: hard, clearance, duplicates, with rules</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces)</td></tr>
 <tr><td><a href="#edit"><code>edit</code></a></td><td>Edit an existing IFC file: attributes, properties, quantities, deletes, new elements</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
@@ -181,6 +190,36 @@ written to a file.</p>
 <p>All options and output details are on <a href="geometry.html">Geometry &amp; conversion</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc wall.glb
 2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+
+<h2 id="clash">clash</h2>
+<pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
+              [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]</code></pre>
+<p>Finds elements that run into each other. A <strong>hard</strong> test reports overlaps deeper than the tolerance
+(the depth is how far one element would have to move to clear the other: a pipe through a wall gives the wall's
+thickness), a <strong>clearance</strong> test elements closer than the tolerance, a <strong>duplicate</strong> test
+elements with the same box and volume. Distances are metres: negative is an overlap, positive the gap left.</p>
+<p>Each side of a test selects elements by type (globs: <code>IfcDuct*</code>), by <a href="#elements">filter</a>
+(<code>--a-where 'storey=Level 1'</code>) and, with several files, by model; side B defaults to side A. Pairs are
+skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of
+<code>--ignore-same</code>, or, with <code>--cross</code>, when they come from the same model.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext/tests/data/geometry.ifc -k duplicate -l 2
+19 elements, 1460 triangles, meshed in … ms
+
+duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
+     0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
+…</code></pre>
+<p>For several tests at once, <code>--rules</code> reads them from JSON (a list, or <code>{"tests": [...]}</code>):</p>
+<pre data-lang="json"><code>[{"name": "Structure x MEP", "kind": "hard", "tolerance": 0.01,
+  "a": {"models": ["arch"], "types": ["IfcWall*", "IfcSlab*", "IfcBeam*", "IfcColumn*"]},
+  "b": {"models": ["mep"], "types": ["IfcPipe*", "IfcDuct*"], "where": ["Pset_X.System=HVAC"]},
+  "ignore": {"same": ["storey"], "related": true, "same_model": false}, "limit": 500},
+ {"name": "Duct clearance", "kind": "clearance", "tolerance": 0.05, "a": {"types": ["IfcDuct*"]}, "b": {"types": ["IfcBeam*"]}}]</code></pre>
+<pre data-lang="sh"><code>ifcnext -f csv clash arch=arch.ifc mep=mep.ifc --rules tests.json > clashes.csv</code></pre>
+<p><code>-f json</code> gives each clash with both elements (model, id, GlobalId, type, name, storey), the distance, a
+point and the region's box, and a stable <code>key</code> to follow a clash from one run to the next. The exit code is
+1 when no clash is found. The same tests run in the browser: the <a href="web-viewer.html#built-in">web viewer</a>'s
+Clash detection tool (<kbd>C</kbd>). From an SDK it is the <code>clash</code> operation on an open model:
+<code>m.call("clash", {"tests": [...]})</code>.</p>
 
 <h2 id="create">create</h2>
 <pre data-lang="sh"><code>ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc</code></pre>

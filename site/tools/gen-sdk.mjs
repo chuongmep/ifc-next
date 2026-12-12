@@ -672,6 +672,14 @@ PASS only if the output matches the expected output below exactly.
 <title>${l.name} SDK guide · ifcnext docs</title>
 <meta name="description" content="Use ifcnext from ${l.name}: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="${l.name} SDK guide · ifcnext docs">
+<meta property="og:description" content="Use ifcnext from ${l.name}: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="docs" data-root="../" data-page="sdk-${l.slug}" data-updated="${UPDATED}">
 <main>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">ifcnext</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14967e"/>
+      <stop offset="1" stop-color="#0a5f4e"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <!-- an isometric building block: three storeys -->
+  <g transform="translate(-7 0)">
+    <path d="M118 44 186 83 118 122 50 83Z" fill="#ffffff"/>
+    <path d="M50 83 118 122V206L50 167Z" fill="#cfeee6"/>
+    <path d="M186 83 118 122V206L186 167Z" fill="#8fd6c4"/>
+    <path d="M50 111 118 150 186 111M50 139 118 178 186 139" fill="none" stroke="#0e7c66" stroke-width="5" stroke-opacity=".55"/>
+  </g>
+  <!-- "next": an amber chevron leaving the block -->
+  <path d="M181 140 215 168 181 196" fill="none" stroke="#0b6a57" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M181 140 215 168 181 196" fill="none" stroke="#f59e0b" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
