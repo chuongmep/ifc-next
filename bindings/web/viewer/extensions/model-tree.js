@@ -25,6 +25,9 @@ const FIELDS = ["name", "type_name", "object_type", "material", "storey", "conta
  * everything in it, double click to zoom to it; the eye hides or shows it, the
  * target shows only it. Selecting in the 3D view opens the tree at the element.
  *
+ * In the structure, what is right under a place (its spaces and elements)
+ * is grouped by class (option `classes: false`: listed as they come); a
+ * place's count is the elements in it, all the way down.
  * Options: `open` (show the panel at start), `group` ("structure" (default),
  * "level", "category" or a field), `groups` (the entries of the menu: values
  * of `group`, "custom", or `{value, label, icon}`; default `TREE_GROUPS`), `remember` (keep the
@@ -218,7 +221,8 @@ export class ModelTreeExtension extends PanelExtension {
     const v = this.viewer, mode = this.mode, mine = (this._building = {});
     let roots;
     this._gid = 0;
-    if (mode === "structure" || !this.source.length) roots = this.source;
+    if (!this.source.length) roots = this.source;
+    else if (mode === "structure") roots = this.options.classes === false ? this.source : this._byClass(this.source);
     else if (mode === "level") roots = this._byLevel();
     else if (mode === "category") roots = this._byKey(this._leaves(), (l) => l.node.type, "category");
     else {
@@ -242,6 +246,20 @@ export class ModelTreeExtension extends PanelExtension {
     this._index(roots);
     this._selected(v.selection);
     this.render();
+  }
+
+  // the structure, with what is right under each place (storey, space, ..) in a group per
+  // class (spaces, walls, doors, ..), after the larger places in it (storeys of a building stay
+  // as they are); the source itself is left as it is
+  _byClass(nodes) {
+    const place = (c) => SPATIAL.test(c.type) && c.type !== "IFCSPACE";
+    const copy = (n) => {
+      const kids = n.children.map(copy);
+      if (!SPATIAL.test(n.type)) return { ...n, children: kids };
+      const places = kids.filter(place), things = kids.filter((c) => !place(c));
+      return { ...n, children: things.length ? [...places, ...this._byKey(things.map((node) => ({ node })), (l) => l.node.type, "category")] : places };
+    };
+    return nodes.map(copy);
   }
 
   // every element (not a place) of the structure once, with its storey
@@ -328,6 +346,14 @@ export class ModelTreeExtension extends PanelExtension {
       this._ids.set(node.id, ids);
     }
     return ids;
+  }
+
+  // how many elements (not places) a place holds, all the way down
+  _elementsIn(node) {
+    const k = `n${node.id}`;
+    let n = this._ids.get(k);
+    if (n === undefined) this._ids.set(k, (n = this.idsOf(node).filter((id) => !SPATIAL.test(this.nodes.get(id)?.type)).length));
+    return n;
   }
 
   /** Open the tree down to `id`, select its row and scroll to it. */
@@ -449,7 +475,7 @@ export class ModelTreeExtension extends PanelExtension {
       // hidden with its type: shown again from the element types panel, not here
       byType ? btn("eyeOff", this.t("tree.typeHidden", { type: prettyType(type) }), () => v.getExtension("ifc.modelBrowser")?.panel.show())
         : btn(hidden ? "eyeOff" : "eye", this.t(hidden ? "tree.show" : "tree.hide"), () => (hidden ? v.show(this.idsOf(node)) : v.hide(this.idsOf(node))))),
-    kids ? el("span.ifc-badge", { text: fmt(g ? node.count : kids) }) : null);
+    kids ? el("span.ifc-badge", { text: fmt(g ? node.count : SPATIAL.test(node.type) ? this._elementsIn(node) : kids) }) : null);
   }
 
   _toggle(node) {
