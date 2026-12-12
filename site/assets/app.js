@@ -97,7 +97,6 @@
     '<a class="logo" href="' + root + 'index.html">' + ICON.mark + "ifcnext <small>v0.1</small></a>" +
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">Docs</a>" +
-    '<a href="' + root + 'demo/">Demo</a>' +
     '<a href="' + docHref("cli") + '">CLI</a>' +
     '<a href="' + docHref("bindings") + '">SDK</a>' +
     '<a href="' + docHref("http-api") + '">API</a>' +
