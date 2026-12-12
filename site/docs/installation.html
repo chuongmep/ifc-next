@@ -18,68 +18,84 @@
 <body class="docs" data-root="../" data-page="installation" data-updated="2026-12-08">
 <main>
 <h1>Installation</h1>
-<p class="lead">Install the command line, or the package for your programming language. Every download contains the
-native library for your platform: no compiler, no Rust, nothing to build.</p>
+<p class="lead">Pick how you want to use ifcnext and run one command. Every download already contains everything it
+needs: no compiler, nothing to build.</p>
 
-<h2 id="cli">Command line</h2>
-<p>One self-contained executable for Windows, Linux and macOS (x64 and ARM64). The install script downloads it from the
-latest <a href="https://github.com/chuongmep/ifc-next/releases">GitHub release</a>, checks it against the release's
-<code>SHA256SUMS.txt</code> and puts it on your <code>PATH</code>; no administrator rights needed.</p>
-<div class="tabs">
-<div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex
-# installs %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe and adds it to your user PATH</code></pre>
-</div>
-<div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh
-# installs ~/.local/bin/ifcnext</code></pre>
-</div>
-</div>
-<p>Options, as environment variables: <code>IFCNEXT_VERSION=0.2.2</code> installs that version,
-<code>IFCNEXT_INSTALL=&lt;folder&gt;</code> another folder. Running the script again updates ifcnext.</p>
-
-<h3>Other ways</h3>
 <div class="table-wrap"><table>
-<tr><th>Way</th><th>How</th></tr>
-<tr><td>Download</td><td><code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;.zip</code> (Windows) or <code>.tar.gz</code> (Linux, macOS) from
-<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>; put <code>ifcnext</code> on your <code>PATH</code>. On macOS, a file
-downloaded with a browser needs <code>xattr -d com.apple.quarantine ifcnext</code> once.</td></tr>
-<tr><td>Docker</td><td><code>docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc</code>; the image's
-default command is the HTTP server (see <a href="self-hosting.html#docker">Self-hosting</a>)</td></tr>
-<tr><td>Cargo</td><td><code>cargo install ifcnext-cli</code> compiles it from crates.io, for Rust users</td></tr>
+<tr><th>I want to use ifcnext from</th><th>Do this</th></tr>
+<tr><td>The command line, or an AI agent (Claude, VS Code…)</td><td><a href="#cli">Install the command line</a> (one command, below)</td></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td></tr>
+<tr><td>JavaScript / TypeScript (Node.js, Bun)</td><td><code>npm install @chuongmep/ifcnext</code></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td></tr>
+<tr><td>Java, Kotlin, C, C++, Go, PHP, Swift</td><td><a href="#packages">Download from GitHub Releases</a></td></tr>
+<tr><td>A server for a team</td><td>Docker: see <a href="self-hosting.html#docker">Self-hosting</a></td></tr>
 </table></div>
 
+<h2 id="cli">Command line</h2>
+<p>Open a terminal and paste the line for your system. It installs one file, <code>ifcnext</code>, for your user only
+(no administrator rights).</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows">
+<p>In <b>PowerShell</b>:</p>
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex</code></pre>
+<p>Then open a new terminal so it is found.</p>
+</div>
+<div class="panel" data-tab="macOS / Linux">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh</code></pre>
+</div>
+</div>
+<p id="verify">Check that it works:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext --version
+ifcnext 0.2.2</code></pre>
+<p>To update later, run the same install command again. Next: the <a href="quickstart.html">Quickstart</a>, or connect
+an AI agent with <a href="mcp.html#connect-a-client">MCP</a>.</p>
+
 <h2 id="packages">Libraries for each language</h2>
+<p>Each guide starts with the install step and a complete example you can copy.</p>
 <div class="table-wrap"><table>
 <tr><th>Language</th><th>Install</th><th>Guide</th></tr>
 <tr><td>Python</td><td><code>pip install ifcnext</code></td><td><a href="sdk-python.html">Python</a></td></tr>
-<tr><td>JavaScript / TypeScript (Node.js, Bun)</td><td><code>npm install @chuongmep/ifcnext</code> or <code>bun add @chuongmep/ifcnext</code></td><td><a href="sdk-javascript.html">JavaScript</a></td></tr>
+<tr><td>JavaScript / TypeScript</td><td><code>npm install @chuongmep/ifcnext</code> or <code>bun add @chuongmep/ifcnext</code></td><td><a href="sdk-javascript.html">JavaScript</a></td></tr>
 <tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td><td><a href="sdk-csharp.html">C#</a></td></tr>
 <tr><td>Rust</td><td><code>cargo add ifcnext</code></td><td><a href="sdk-rust.html">Rust</a></td></tr>
 <tr><td>Ruby</td><td><code>gem install ifcnext</code></td><td><a href="sdk-ruby.html">Ruby</a></td></tr>
-<tr><td>Java, Kotlin</td><td>the jars from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (Maven Central to come)</td><td><a href="sdk-java.html">Java</a>, <a href="sdk-kotlin.html">Kotlin</a></td></tr>
-<tr><td>C, C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code> from GitHub Releases: headers and library</td><td><a href="sdk-c.html">C</a>, <a href="sdk-cpp.html">C++</a></td></tr>
-<tr><td>Go</td><td><code>go get github.com/chuongmep/ifc-next/bindings/go</code> + the C archive</td><td><a href="sdk-go.html">Go</a></td></tr>
-<tr><td>PHP</td><td><code>ifcnext-php-&lt;version&gt;.zip</code> from GitHub Releases (Composer)</td><td><a href="sdk-php.html">PHP</a></td></tr>
-<tr><td>Swift</td><td>the release's <code>bindings/swift</code> + the C archive</td><td><a href="sdk-swift.html">Swift</a></td></tr>
+<tr><td>Java, Kotlin</td><td>the <code>.jar</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-java.html">Java</a>, <a href="sdk-kotlin.html">Kotlin</a></td></tr>
+<tr><td>C, C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-c.html">C</a>, <a href="sdk-cpp.html">C++</a></td></tr>
+<tr><td>Go</td><td><code>go get github.com/chuongmep/ifc-next/bindings/go</code> and the C zip</td><td><a href="sdk-go.html">Go</a></td></tr>
+<tr><td>PHP</td><td><code>ifcnext-php-&lt;version&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-php.html">PHP</a></td></tr>
+<tr><td>Swift</td><td>the source from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and the C zip</td><td><a href="sdk-swift.html">Swift</a></td></tr>
 </table></div>
+<p>Supported systems: Windows, macOS and Linux, on x64 and ARM64 (Apple Silicon included).</p>
 
-<h2 id="verify">Verify the installation</h2>
-<pre data-lang="sh" data-verify><code>$ ifcnext --version
-ifcnext 0.2.2</code></pre>
-
-<h2>Shell completion and help</h2>
-<p>Each command documents itself with <code>ifcnext &lt;command&gt; --help</code>. For tools and agents,
-<code>ifcnext describe</code> prints the complete interface as JSON. See <a href="agents.html">AI agents</a>.</p>
-
-<h2>Uninstall</h2>
-<p>Delete the executable (<code>~/.local/bin/ifcnext</code>, or the folder <code>%LOCALAPPDATA%\Programs\ifcnext</code> and its
-entry in your user <code>PATH</code> on Windows). ifcnext writes nothing outside the folders you give it; the only files it
-creates on its own are <code>&lt;model&gt;.ifcx</code> index files next to your models, which you can delete.</p>
-
-<h2>Building it yourself</h2>
-<p>To work on ifcnext or to target a platform without a prebuilt package, see <a href="build-from-source.html">Build from
-source</a>.</p>
+<h2 id="more-options">More options</h2>
+<details>
+<summary>Install a given version, or into another folder</summary>
+<p>Set these before running the install command: <code>IFCNEXT_VERSION=0.2.2</code> for a given version,
+<code>IFCNEXT_INSTALL=&lt;folder&gt;</code> for another folder. The script checks the download against the release's
+<code>SHA256SUMS.txt</code>. It installs to <code>~/.local/bin</code> (macOS, Linux) or
+<code>%LOCALAPPDATA%\Programs\ifcnext</code> (Windows, added to your user <code>PATH</code>).</p>
+</details>
+<details>
+<summary>Download the command line by hand</summary>
+<p>Download <code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;.zip</code> (Windows) or <code>.tar.gz</code> (macOS, Linux) from
+<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, unpack it and put <code>ifcnext</code> in a folder on your <code>PATH</code>. On macOS, a file downloaded with a browser
+needs <code>xattr -d com.apple.quarantine ifcnext</code> once.</p>
+</details>
+<details>
+<summary>Docker or Cargo</summary>
+<p>Docker: <code>docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc</code>; the image
+starts the HTTP server by default (<a href="self-hosting.html#docker">Self-hosting</a>). Rust users can also compile it with
+<code>cargo install ifcnext-cli</code>.</p>
+</details>
+<details>
+<summary>Uninstall</summary>
+<p>Delete the executable (<code>~/.local/bin/ifcnext</code>, or the folder <code>%LOCALAPPDATA%\Programs\ifcnext</code> on Windows).
+ifcnext writes nothing else on its own except <code>&lt;model&gt;.ifcx</code> index files next to your models, which you can
+delete.</p>
+</details>
+<p>Working on ifcnext itself? See <a href="build-from-source.html">Build from source</a>.</p>
 </main>
 <script src="../assets/search-index.js"></script>
 <script src="../assets/app.js"></script>

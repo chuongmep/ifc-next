@@ -39,15 +39,13 @@ PASS only if the output matches the expected output below exactly.
 </table></div>
 
 <h2>1. Install</h2>
-<p>Swift has no package on a registry yet: the binding comes with the release and the native
-library from the C archive (<code>ifcnext-c-0.2.2-&lt;platform&gt;.zip</code> on <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, folder <code>lib/</code>).</p>
 <p>SwiftPM cannot take a package from a subfolder of a repository, so download the release's source
 (<code>git clone --depth 1 --branch v0.2.2 https://github.com/chuongmep/ifc-next</code>, or the source archive on
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) and add <code>bindings/swift</code> as a local dependency in <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>
-<h3>Load the library</h3>
+<h3>Where the library goes</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
 <code>IFCNEXT_LIB</code>. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to <code>PATH</code> (Windows), <code>LD_LIBRARY_PATH</code> (Linux) or <code>DYLD_LIBRARY_PATH</code> (macOS). Pass the folder to the linker with <code>-Xlinker -L&lt;dir&gt;</code>.</p>
