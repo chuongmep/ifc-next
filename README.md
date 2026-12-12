@@ -42,26 +42,22 @@ What that gets you in practice:
 
 ## Install
 
-The command line, one self-contained executable (Windows, Linux, macOS; x64 and ARM64):
+Pick what you use. Each package already contains everything it needs: no compiler, nothing to build.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh       # Linux, macOS
-irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex            # Windows PowerShell
-```
+| Use ifcnext from | Install with |
+|---|---|
+| **Command line** on Windows | `irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 \| iex` (in PowerShell) |
+| **Command line** on macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh \| sh` |
+| **Python** | `pip install ifcnext` |
+| **JavaScript / TypeScript** (Node.js, Bun) | `npm install @chuongmep/ifcnext` |
+| **C# / .NET** | `dotnet add package Ifcnext` |
+| **Rust** | `cargo add ifcnext` |
+| **Ruby** | `gem install ifcnext` |
+| **Claude, VS Code and other AI agents** | install the command line, then see [AI agents](#ai-agents-mcp) |
+| Java, Kotlin, C, C++, Go, PHP, Swift | download from [Releases](https://github.com/chuongmep/ifc-next/releases): [step by step](https://ifc-next.pages.dev/docs/installation.html#packages) |
 
-Or download `ifcnext-cli-<version>-<platform>` from [Releases](https://github.com/chuongmep/ifc-next/releases),
-or `docker pull ghcr.io/chuongmep/ifc-next`. The library for your language:
-
-```sh
-pip install ifcnext            # Python
-npm install @chuongmep/ifcnext # Node.js / Bun / TypeScript
-dotnet add package Ifcnext     # .NET
-cargo add ifcnext              # Rust
-gem install ifcnext            # Ruby
-```
-
-Java, Kotlin, C, C++, Go, PHP and Swift: see [Installation](https://ifc-next.pages.dev/docs/installation.html).
-Every package contains the native library: nothing to compile.
+Check the command line with `ifcnext --version`. Other ways to get it (a plain download, Docker) are on the
+[Installation](https://ifc-next.pages.dev/docs/installation.html) page.
 
 ## Quick start
 

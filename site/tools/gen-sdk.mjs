@@ -737,10 +737,8 @@ ${table(["", ""], [
 ])}
 
 <h2>1. Install</h2>
-${pkg ? pkg.install : `<p>${l.name} has no package on a registry yet: the binding comes with the release and the native
-library from the C archive (${c(`ifcnext-c-${VER}-<platform>.zip`)} on ${RELEASES}, folder ${c("lib/")}).</p>
-${l.install}
-<h3>Load the library</h3>
+${pkg ? pkg.install : `${l.install}
+<h3>Where the library goes</h3>
 ${l.load}`}
 
 <h2>2. Complete example</h2>
