@@ -128,11 +128,11 @@ repository</b>, pick the repository (Cloudflare's GitHub app needs access to it)
 <tr><td>Framework preset</td><td>None</td></tr>
 <tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
 <tr><td>Build output directory</td><td><code>site</code></td></tr>
-<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>20</code></td></tr>
+<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
 </table></div>
 <p><code>site/_headers</code> sets the security headers of every page and <code>site/404.html</code> is the page for a
 missing address. To roll back, open the project's Deployments in the dashboard and choose <b>Rollback</b> on an earlier
-one. A custom domain is added under the project's Custom domains.</p>
+one. A custom domain is added under the project's Custom domains. The project is <code>ifc-next</code>: the live site is <a href="https://ifc-next.pages.dev">ifc-next.pages.dev</a>.</p>
 
 <h2>Protect main (recommended)</h2>
 <p>Settings &gt; Branches &gt; add a rule for <code>main</code>: require a pull request and require the <code>ci</code> and
