@@ -181,7 +181,8 @@ pub enum Cmd {
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
     /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
-    /// ifc_get over the IFC files in --root, plus ifc_create, which writes new
+    /// ifc_clash (clash detection), ifc_get over the IFC files in --root, plus
+    /// ifc_create, which writes new
     /// IFC files into --root (never outside it; never over an existing file
     /// unless asked), and ifc_edit, which edits a model in place or into a
     /// new file, unless --read-only is given.
