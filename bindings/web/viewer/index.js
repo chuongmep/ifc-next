@@ -17,7 +17,7 @@
 //   ui/          toolbar.js, panel.js, context-menu.js, tooltip.js
 //   extensions/  extension.js (the base class) and the built-ins, one file each:
 //                nav-cube, model-tree, model-browser, properties, data-table,
-//                section, section-box, settings, stats
+//                section, section-box, clash, settings, stats
 //   i18n/        en.js, vi.js: every text of the UI
 //   styles/      the CSS, one file per part (../ifcnext-viewer.css imports them)
 //
@@ -34,6 +34,7 @@ import { SectionBoxExtension } from "./extensions/section-box.js";
 import { SettingsExtension } from "./extensions/settings.js";
 import { StatsExtension } from "./extensions/stats.js";
 import { DataTableExtension } from "./extensions/data-table.js";
+import { ClashExtension } from "./extensions/clash.js";
 
 Viewer.registerExtension("ifc.navCube", NavCubeExtension);
 Viewer.registerExtension("ifc.modelTree", ModelTreeExtension);
@@ -44,6 +45,7 @@ Viewer.registerExtension("ifc.sectionBox", SectionBoxExtension);
 Viewer.registerExtension("ifc.settings", SettingsExtension);
 Viewer.registerExtension("ifc.stats", StatsExtension);
 Viewer.registerExtension("ifc.dataTable", DataTableExtension);
+Viewer.registerExtension("ifc.clash", ClashExtension);
 
 export { Viewer };
 export { Emitter } from "./core/emitter.js";
@@ -55,6 +57,6 @@ export { Tooltip, shortcutKeys } from "./ui/tooltip.js";
 export { Extension, PanelExtension } from "./extensions/extension.js";
 export {
   NavCubeExtension, ModelTreeExtension, ModelBrowserExtension, PropertiesExtension,
-  SectionExtension, SectionBoxExtension, SettingsExtension, StatsExtension, DataTableExtension,
+  SectionExtension, SectionBoxExtension, SettingsExtension, StatsExtension, DataTableExtension, ClashExtension,
 };
 export { icon, el, prettyType, cssColor, formatValue } from "./core/dom.js";

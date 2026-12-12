@@ -211,6 +211,15 @@ export class Ifcnext {
     if (!this.x.ifc_static) throw new IfcError("unknown_op", `this ifcnext.wasm was built before "${op}": build it again`);
     return JSON.parse(utf8.decode(this._check(this.x.ifc_static(...this._put(encode(JSON.stringify({ ...args, op })))))));
   }
+  /**
+   * Clash tests between open models: `models` is `[{model: IfcModel, name}]`
+   * (each test's `a.models` / `b.models` name them); the report as JSON.
+   */
+  clash(models, tests) {
+    if (!this.x.ifc_clash) throw new IfcError("unknown_op", 'this ifcnext.wasm was built before "clash": build it again');
+    const req = { models: models.map(({ model, name }) => ({ handle: model.h, name })), tests };
+    return JSON.parse(utf8.decode(this._check(this.x.ifc_clash(...this._put(encode(JSON.stringify(req)))))));
+  }
   /** `{abi, version, objects, static_ops, model_ops, ...}` of the module. */
   version() {
     return this._static("version");
@@ -453,6 +462,12 @@ export class IfcModel {
   elements(q = {}) { return this._call("elements", q); }
   /** The spatial structure: `[{id, type, name, guid, children}]`, one root per IfcProject. */
   tree() { return this._call("tree"); }
+  /**
+   * Clash tests on this model: `tests` as in the `clash` operation
+   * (`[{name, kind: "hard"|"clearance"|"duplicate", tolerance, a, b, ignore, limit}]`);
+   * `name` names the model in the report. To check several models together, `Ifcnext.clash`.
+   */
+  clash(tests, { name } = {}) { return this._call("clash", { tests, name }); }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
   /** `{entity, properties, units}` of one product: its attributes, its property sets, the units of its values. */

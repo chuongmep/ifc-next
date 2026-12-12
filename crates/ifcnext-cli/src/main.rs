@@ -72,6 +72,7 @@ fn main() -> ExitCode {
         Cmd::Tree { file } => cmd::tree::run(&cx, &file),
         Cmd::Props { file, ids, output } => cmd::props::run(&cx, &file, &ids, output.as_deref()),
         Cmd::Convert(a) => cmd::convert::run(&cx, a),
+        Cmd::Clash(a) => cmd::clash::run(&cx, a),
         Cmd::Write(a) => write::run(cx.fmt, a),
         Cmd::Serve(a) => cmd::serve::serve(threads, a, cx.no_index),
         Cmd::Create { spec, output, overwrite } => cmd::create_edit::create(&cx, &spec, output, overwrite),

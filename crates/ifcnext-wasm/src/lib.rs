@@ -216,11 +216,13 @@ pub struct Doc {
     obj: Box<ModelObj>,
     psets: Option<FxMap<u64, Vec<u64>>>,
     units: Option<ifcnext::units::Units>,
+    /// Element geometry of the clash tests, kept for the next run.
+    pub clash_cache: ifcnext_clash::Cache,
 }
 
 impl Doc {
     pub fn new(model: Model) -> Doc {
-        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None, units: None }
+        Doc { stream: None, streamed: false, obj: Box::new(ModelObj { path: String::new(), model }), psets: None, units: None, clash_cache: ifcnext_clash::Cache::with_budget(CLASH_CACHE_TRIANGLES) }
     }
     /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
     pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
@@ -283,12 +285,35 @@ impl Doc {
         if op == "units" {
             return self.units(req);
         }
+        if op == "clash" {
+            let name = req.get("name").and_then(Json::as_str).unwrap_or("model");
+            let tests = ifcnext_ops::ops::clash::tests(req)?;
+            return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
+        }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree, elements or units)")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree, elements, units or clash)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
+}
+
+/// Triangles of clash geometry a document keeps between runs (about 150
+/// bytes each, 600 MB at most): a model of a few million triangles is not
+/// meshed again when its tests run again.
+const CLASH_CACHE_TRIANGLES: usize = 4_000_000;
+
+/// Clash tests (`{"tests": [..]}`, see `ifcnext_ops::ops::clash`) over
+/// `models` (`(name, model)`); the report as JSON.
+pub fn clash(models: &[(&str, &Model)], req: &Json) -> Result<String, OpError> {
+    ifcnext_ops::ops::clash::run(models, req).map(|j| j.to_string())
+}
+
+/// [`clash`] over open documents, each keeping its geometry for the next run.
+pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, OpError> {
+    let tests = ifcnext_ops::ops::clash::tests(req)?;
+    let mut models: Vec<(&str, &Model, Option<&mut ifcnext_clash::Cache>)> = docs.iter_mut().map(|(n, d)| (*n, &d.obj.model, Some(&mut d.clash_cache))).collect();
+    Ok(ifcnext_clash::run_cached(&mut models, &tests).to_json().to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -538,6 +563,52 @@ mod exports {
             Err(e) => fail(e),
         }
     }
+    /// Clash tests between open models: `{"models": [{"handle", "name"}, ..],
+    /// "tests": [..]}` (one model: `ifc_call` with `{"op": "clash"}`); JSON reply.
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_clash(ptr: *mut u8, len: usize) -> u32 {
+        let req = match request(ptr, len) {
+            Ok((_, r)) => r,
+            Err(e) => return fail(e),
+        };
+        let list: Vec<(u32, String)> = req
+            .get("models")
+            .and_then(Json::as_array)
+            .map(|a| a.iter().filter_map(|m| Some((m.get("handle")?.as_u64()? as u32, m.get("name").and_then(Json::as_str).unwrap_or("model").to_string()))).collect())
+            .unwrap_or_default();
+        if list.is_empty() {
+            return fail(OpError::new(ErrorCode::BadRequest, "missing \"models\": a list of {\"handle\", \"name\"}"));
+        }
+        // the models are taken out of DOCS while the tests run (see `with_doc`)
+        let mut taken: Vec<(u32, String, Doc)> = vec![];
+        for (h, n) in list {
+            match DOCS.with(|d| d.borrow_mut().remove(&h)) {
+                Some(doc) => taken.push((h, n, doc)),
+                None => {
+                    // a handle given twice, or unknown
+                    let known = taken.iter().any(|t| t.0 == h);
+                    for (h, _, doc) in taken {
+                        DOCS.with(|d| d.borrow_mut().insert(h, doc));
+                    }
+                    let msg = if known { "a model is given twice" } else { "no open model with this handle" };
+                    return fail(OpError::new(if known { ErrorCode::BadRequest } else { ErrorCode::BadHandle }, msg));
+                }
+            }
+        }
+        let mut docs: Vec<(&str, &mut Doc)> = taken.iter_mut().map(|(_, n, d)| (n.as_str(), d)).collect();
+        let r = traced("clash", || clash_docs(&mut docs, &req));
+        drop(docs);
+        for (h, _, doc) in taken {
+            DOCS.with(|d| d.borrow_mut().insert(h, doc));
+        }
+        match r {
+            Ok(s) => {
+                set_result(s.into_bytes());
+                1
+            }
+            Err(e) => fail(e),
+        }
+    }
     /// Run `{"op": "version" | "log" | "diagnostics", ..}` (see [`STATIC_OPS`])
     /// from `ptr[..len]`; JSON reply.
     #[no_mangle]
@@ -618,6 +689,19 @@ mod tests {
         // units: the project's, and of the fields asked for
         let u: Json = serde_json::from_str(&d.call(&json!({"op": "units", "fields": ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "name"]})).unwrap()).unwrap();
         assert!(u["project"].is_object() && u["fields"].is_object(), "{u}");
+    }
+
+    #[test]
+    fn clash_in_the_browser() {
+        let mut d = Doc::new(sample());
+        let r: Json = serde_json::from_str(&d.call(&json!({"op": "clash", "name": "demo", "tests": [{"kind": "clearance", "tolerance": 0.01}]})).unwrap()).unwrap();
+        assert_eq!(r["models"], json!(["demo"]));
+        // the wall stands on the slab: touching, a clearance clash at distance 0
+        assert!(r["tests"][0]["count"].as_u64().unwrap() >= 1, "{r}");
+        assert!(d.call(&json!({"op": "clash"})).is_err());
+        let m = sample();
+        let two: Json = serde_json::from_str(&clash(&[("a", d.model()), ("b", &m)], &json!({"tests": [{"kind": "duplicate", "ignore": {"same_model": true}}]})).unwrap()).unwrap();
+        assert!(two["tests"][0]["count"].as_u64().unwrap() >= 2, "{two}");
     }
 
     #[test]

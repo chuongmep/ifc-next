@@ -410,6 +410,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ifcnext-clash"
+version = "0.1.0"
+dependencies = [
+ "ifcnext",
+ "log",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "ifcnext-cli"
 version = "0.1.0"
 dependencies = [
@@ -417,6 +427,7 @@ dependencies = [
  "flate2",
  "hmac",
  "ifcnext",
+ "ifcnext-clash",
  "ifcnext-ops",
  "ifcnext-write",
  "log",
@@ -455,6 +466,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "ifcnext",
+ "ifcnext-clash",
  "ifcnext-edit",
  "ifcnext-write",
  "log",
@@ -467,6 +479,7 @@ name = "ifcnext-wasm"
 version = "0.1.0"
 dependencies = [
  "ifcnext",
+ "ifcnext-clash",
  "ifcnext-ops",
  "rayon",
  "serde_json",

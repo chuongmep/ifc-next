@@ -12,6 +12,7 @@ publish = false
 ifcnext = { path = "../ifcnext" }
 ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
 ifcnext-edit = { path = "../ifcnext-edit" }
+ifcnext-clash = { path = "../ifcnext-clash" }
 serde_json = "1"
 log = "0.4"
 rayon = "1"

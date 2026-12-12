@@ -1,0 +1,312 @@
+//! Clash tests on small models made of boxes, where every answer is known.
+
+use ifcnext::Model;
+use ifcnext_clash::{run, Kind, Report, Test};
+use serde_json::json;
+
+/// A box element: type, name, min corner and size in metres, and an optional
+/// `Pset_Clash.System` value.
+struct B {
+    ty: &'static str,
+    name: &'static str,
+    at: [f64; 3],
+    size: [f64; 3],
+    system: Option<&'static str>,
+}
+
+fn b(ty: &'static str, name: &'static str, at: [f64; 3], size: [f64; 3]) -> B {
+    B { ty, name, at, size, system: None }
+}
+
+/// An IFC4 file (metres) with one storey holding `boxes`, plus extra lines.
+fn ifc(boxes: &[B], extra: &str) -> Model {
+    let mut s = String::from(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('P',$,'P',$,$,$,$,(#20),#10);\n#10=IFCUNITASSIGNMENT((#11));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n\
+#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);\n#21=IFCAXIS2PLACEMENT3D(#22,$,$);\n#22=IFCCARTESIANPOINT((0.,0.,0.));\n\
+#23=IFCDIRECTION((0.,0.,1.));\n#25=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);\n\
+#50=IFCBUILDINGSTOREY('S',$,'Level 1',$,$,#51,$,$,.ELEMENT.,0.);\n#51=IFCLOCALPLACEMENT($,#21);\n#60=IFCRELAGGREGATES('R',$,$,$,#1,(#50));\n",
+    );
+    let mut ids = vec![];
+    for (i, x) in boxes.iter().enumerate() {
+        let id = 1000 + i * 20;
+        ids.push(format!("#{id}"));
+        let [px, py, pz] = x.at;
+        let [sx, sy, sz] = x.size;
+        s.push_str(&format!(
+            "#{id}={ty}('G{i:021}',$,'{name}',$,$,#{p},#{r},$,$);\n\
+#{p}=IFCLOCALPLACEMENT(#51,#{a});\n#{a}=IFCAXIS2PLACEMENT3D(#{c},$,$);\n#{c}=IFCCARTESIANPOINT(({px},{py},{pz}));\n\
+#{pr}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#{p2},{sx},{sy});\n#{p2}=IFCAXIS2PLACEMENT2D(#{c2},$);\n#{c2}=IFCCARTESIANPOINT(({hx},{hy}));\n\
+#{e}=IFCEXTRUDEDAREASOLID(#{pr},#21,#23,{sz});\n#{sr}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{e}));\n#{r}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{sr}));\n",
+            ty = x.ty,
+            name = x.name,
+            p = id + 1,
+            a = id + 2,
+            c = id + 3,
+            pr = id + 4,
+            p2 = id + 5,
+            c2 = id + 6,
+            e = id + 7,
+            sr = id + 8,
+            r = id + 9,
+            hx = sx / 2.0,
+            hy = sy / 2.0,
+            px = f(px),
+            py = f(py),
+            pz = f(pz),
+            sx = f(sx),
+            sy = f(sy),
+            sz = f(sz),
+        ));
+        if let Some(sys) = x.system {
+            s.push_str(&format!(
+                "#{a}=IFCPROPERTYSET('PS{i}',$,'Pset_Clash',$,(#{b}));\n#{b}=IFCPROPERTYSINGLEVALUE('System',$,IFCLABEL('{sys}'),$);\n#{c}=IFCRELDEFINESBYPROPERTIES('RP{i}',$,$,$,(#{id}),#{a});\n",
+                a = id + 10,
+                b = id + 11,
+                c = id + 12
+            ));
+        }
+    }
+    s.push_str(&format!("#70=IFCRELCONTAINEDINSPATIALSTRUCTURE('C',$,$,$,({}),#50);\n", ids.join(",")));
+    s.push_str(extra);
+    s.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+    Model::from_bytes(s.into_bytes()).unwrap()
+}
+
+fn f(x: f64) -> String {
+    format!("{x:?}")
+}
+
+fn test(v: serde_json::Value) -> Test {
+    Test::from_json(&v).unwrap()
+}
+
+fn names(r: &Report, t: usize) -> Vec<(String, String)> {
+    r.tests[t].clashes.iter().map(|c| (r.items[c.a].name.clone(), r.items[c.b].name.clone())).map(|(a, b)| if a <= b { (a, b) } else { (b, a) }).collect()
+}
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    if a <= b {
+        (a.into(), b.into())
+    } else {
+        (b.into(), a.into())
+    }
+}
+
+#[test]
+fn hard_clash_has_the_depth_of_the_overlap() {
+    let m = ifc(
+        &[
+            b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]),
+            // a 0.3 x 0.3 duct straight through the wall
+            b("IFCDUCTSEGMENT", "duct", [1., -1., 2.], [0.3, 2., 0.3]),
+            // a slab the wall stands on: touching only
+            b("IFCSLAB", "slab", [-1., -1., -0.25], [6., 3., 0.25]),
+        ],
+        "",
+    );
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(names(&r, 0), vec![pair("duct", "wall")]);
+    let c = &r.tests[0].clashes[0];
+    // the overlap is 0.3 wide, 0.2 deep (the wall), 0.3 high: the thinnest side is 0.2
+    assert!((c.distance + 0.2).abs() < 1e-6, "{}", c.distance);
+    assert!((c.point.x - 1.15).abs() < 1e-6 && (c.point.y - 0.1).abs() < 1e-6 && (c.point.z - 2.15).abs() < 1e-6, "{:?}", c.point);
+}
+
+#[test]
+fn tolerance_drops_shallow_overlaps() {
+    let m = ifc(&[b("IFCBEAM", "beam", [0., 0., 0.], [3., 0.2, 0.4]), b("IFCCOLUMN", "col", [2.99, -0.1, -1.], [0.4, 0.4, 3.])], "");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "tolerance": 0.005})), test(json!({"kind": "hard", "tolerance": 0.02}))]);
+    assert_eq!(r.tests[0].clashes.len(), 1);
+    assert!((r.tests[0].clashes[0].distance + 0.01).abs() < 1e-6, "{}", r.tests[0].clashes[0].distance);
+    assert!(r.tests[1].clashes.is_empty());
+}
+
+#[test]
+fn element_inside_another_is_a_hard_clash() {
+    // a pipe fully inside a column: no faces cross, only the inside test sees it
+    let m = ifc(&[b("IFCCOLUMN", "col", [0., 0., 0.], [1., 1., 3.]), b("IFCPIPESEGMENT", "pipe", [0.4, 0.4, 1.], [0.1, 0.1, 1.])], "");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert_eq!(names(&r, 0), vec![pair("col", "pipe")]);
+    assert!((r.tests[0].clashes[0].distance + 0.1).abs() < 1e-6);
+}
+
+#[test]
+fn clearance_finds_elements_too_close() {
+    let m = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCPIPESEGMENT", "pipe", [0., 0.23, 1.], [4., 0.1, 0.1])], "");
+    let near = test(json!({"kind": "clearance", "tolerance": 0.05, "a": {"types": "IFCWALL"}, "b": {"types": "IFCPIPE*"}}));
+    let far = test(json!({"kind": "clearance", "tolerance": 0.02, "a": {"types": "IFCWALL"}, "b": {"types": "IFCPIPE*"}}));
+    let r = run(&[("m", &m)], &[near, far]);
+    assert_eq!(r.tests[0].clashes.len(), 1);
+    assert!((r.tests[0].clashes[0].distance - 0.03).abs() < 1e-6, "{}", r.tests[0].clashes[0].distance);
+    assert!(r.tests[1].clashes.is_empty());
+    // the hard test sees nothing
+    assert!(run(&[("m", &m)], &[test(json!({"kind": "hard"}))]).tests[0].clashes.is_empty());
+}
+
+#[test]
+fn duplicates_are_found() {
+    let m = ifc(
+        &[
+            b("IFCCOLUMN", "c1", [0., 0., 0.], [0.4, 0.4, 3.]),
+            b("IFCCOLUMN", "c2", [0., 0., 0.], [0.4, 0.4, 3.]),
+            b("IFCCOLUMN", "c3", [0., 0., 0.], [0.4, 0.4, 2.]),
+        ],
+        "",
+    );
+    let r = run(&[("m", &m)], &[test(json!({"kind": "duplicate"}))]);
+    assert_eq!(names(&r, 0), vec![pair("c1", "c2")]);
+    assert_eq!(r.tests[0].test.kind, Kind::Duplicate);
+}
+
+#[test]
+fn selections_filter_by_type_and_property() {
+    let mut pipes = vec![
+        B { system: Some("Sanitary"), ..b("IFCPIPESEGMENT", "p-san", [1., -1., 1.], [0.1, 2., 0.1]) },
+        B { system: Some("Heating"), ..b("IFCPIPESEGMENT", "p-heat", [2., -1., 1.], [0.1, 2., 0.1]) },
+    ];
+    pipes.push(b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]));
+    let m = ifc(&pipes, "");
+    let t = test(json!({"kind": "hard", "a": {"types": ["ifcwall"]}, "b": {"types": "IFCPIPE*", "where": "Pset_Clash.System=Heating"}}));
+    let r = run(&[("m", &m)], &[t]);
+    assert_eq!(names(&r, 0), vec![pair("p-heat", "wall")]);
+    // `a` and `b` select only what they name: the two pipes never meet each other anyway
+    assert_eq!(r.tests[0].checked, 1);
+}
+
+#[test]
+fn ignore_same_value_and_same_model() {
+    let m = ifc(
+        &[
+            B { system: Some("S1"), ..b("IFCPIPESEGMENT", "a", [0., 0., 0.], [1., 0.1, 0.1]) },
+            B { system: Some("S1"), ..b("IFCPIPEFITTING", "b", [0.9, 0., 0.], [0.2, 0.1, 0.1]) },
+            B { system: Some("S2"), ..b("IFCPIPESEGMENT", "c", [0.5, -0.5, 0.], [0.1, 1., 0.1]) },
+        ],
+        "",
+    );
+    let all = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert_eq!(all.tests[0].clashes.len(), 2);
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "ignore": {"same": ["Pset_Clash.System"]}}))]);
+    assert_eq!(names(&r, 0), vec![pair("a", "c")]);
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "ignore": {"same": ["storey"]}}))]);
+    assert!(r.tests[0].clashes.is_empty(), "all on one storey");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "ignore": {"same_model": true}}))]);
+    assert!(r.tests[0].clashes.is_empty());
+}
+
+#[test]
+fn models_are_checked_against_each_other() {
+    let arch = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCWALL", "wall2", [3.9, 0., 0.], [0.2, 4., 3.])], "");
+    let mep = ifc(&[b("IFCDUCTSEGMENT", "duct", [1., -1., 2.], [0.3, 2., 0.3])], "");
+    let t = test(json!({"name": "arch vs mep", "kind": "hard", "a": {"models": "arch"}, "b": {"models": ["MEP"]}}));
+    let r = run(&[("arch", &arch), ("mep", &mep)], &[t]);
+    assert_eq!(names(&r, 0), vec![pair("duct", "wall")]);
+    let c = &r.tests[0].clashes[0];
+    assert_eq!((r.items[c.a].model, r.items[c.b].model), (0, 1));
+    // the corner where the two walls meet is a clash within arch, not reported here
+    let all = run(&[("arch", &arch), ("mep", &mep)], &[test(json!({"kind": "hard"}))]);
+    assert_eq!(all.tests[0].clashes.len(), 2);
+    let cross = run(&[("arch", &arch), ("mep", &mep)], &[test(json!({"kind": "hard", "ignore": {"same_model": true}}))]);
+    assert_eq!(cross.tests[0].clashes.len(), 1);
+    let j = r.to_json();
+    assert_eq!(j["tests"][0]["clashes"][0]["a"]["model"], "arch");
+    assert_eq!(j["tests"][0]["clashes"][0]["b"]["model"], "mep");
+    assert_eq!(j["units"], "m");
+}
+
+#[test]
+fn related_elements_are_ignored() {
+    // a door filling an opening of the wall it overlaps (no opening cut, so they overlap)
+    let extra = "#900=IFCOPENINGELEMENT('O',$,'o',$,$,$,$,$,$);\n#901=IFCRELVOIDSELEMENT('V',$,$,$,#1000,#900);\n#902=IFCRELFILLSELEMENT('F',$,$,$,#900,#1020);\n";
+    let m = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCDOOR", "door", [1., -0.05, 0.], [0.9, 0.3, 2.1])], extra);
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert!(r.tests[0].clashes.is_empty());
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "ignore": {"related": false}}))]);
+    assert_eq!(r.tests[0].clashes.len(), 1);
+    // parts of one assembly
+    let extra = "#900=IFCELEMENTASSEMBLY('A',$,'asm',$,$,$,$,$,$,$);\n#901=IFCRELAGGREGATES('AG',$,$,$,#900,(#1000,#1020));\n";
+    let m = ifc(&[b("IFCMEMBER", "m1", [0., 0., 0.], [1., 0.1, 0.1]), b("IFCMEMBER", "m2", [0.95, 0., 0.], [1., 0.1, 0.1])], extra);
+    assert!(run(&[("m", &m)], &[test(json!({"kind": "hard"}))]).tests[0].clashes.is_empty());
+}
+
+#[test]
+fn limit_keeps_the_worst() {
+    let mut v = vec![b("IFCWALL", "wall", [0., 0., 0.], [10., 0.3, 3.])];
+    let names = ["p0", "p1", "p2", "p3", "p4"];
+    for (i, n) in names.iter().enumerate() {
+        // pipes of growing size through the wall
+        let s = 0.05 + 0.05 * i as f64;
+        v.push(b("IFCPIPESEGMENT", n, [1. + 2. * i as f64, -1., 1.], [s, 2., s]));
+    }
+    let m = ifc(&v, "");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "limit": 2}))]);
+    let t = &r.tests[0];
+    assert_eq!((t.clashes.len(), t.dropped), (2, 3));
+    let got: Vec<_> = t.clashes.iter().map(|c| r.items[if r.items[c.a].name == "wall" { c.b } else { c.a }].name.clone()).collect();
+    assert_eq!(got, ["p4", "p3"]);
+}
+
+#[test]
+fn bad_rules_are_explained() {
+    for (v, msg) in [
+        (json!({"kind": "soft"}), "unknown kind"),
+        (json!({"tolerance": -1}), "tolerance"),
+        (json!({"a": {"where": "name"}}), "a:"),
+        (json!({"b": "IFCWALL"}), "b:"),
+        (json!({"limit": 0}), "limit"),
+    ] {
+        let e = Test::from_json(&v).unwrap_err();
+        assert!(e.contains(msg), "{v}: {e}");
+    }
+    // a rule round-trips through JSON
+    let t = test(json!({"name": "x", "kind": "clearance", "tolerance": 0.1, "a": {"types": "IFCWALL", "where": ["name~ext"]}, "ignore": {"same": "storey"}}));
+    let back = Test::from_json(&t.to_json()).unwrap();
+    assert_eq!(back.to_json(), t.to_json());
+}
+
+/// The real models in `models/` (not in the repository): run with `--ignored`.
+#[test]
+#[ignore]
+fn real_models() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    for f in ["models/revit/rac.ifc", "examples/web-viewer/samples/apartment.ifc", "models/revit/snowdon.ifc"] {
+        let p = format!("{root}/{f}");
+        let Ok(m) = Model::open(&p) else { continue };
+        let tests = [
+            test(json!({"name": "hard", "kind": "hard"})),
+            test(json!({"name": "clearance", "kind": "clearance", "tolerance": 0.025})),
+            test(json!({"name": "duplicates", "kind": "duplicate"})),
+        ];
+        let t0 = std::time::Instant::now();
+        let r = run(&[(f, &m)], &tests);
+        eprintln!("{f}: {} elements, {} triangles, mesh {:.0} ms, total {:.0} ms, {} errors", r.items.len(), r.triangles, r.mesh_ms, t0.elapsed().as_secs_f64() * 1e3, r.errors.len());
+        for t in &r.tests {
+            eprintln!("  {:10} {:6} clashes  {:7} candidates {:7} checked {:8.1} ms", t.test.name, t.clashes.len() + t.dropped, t.candidates, t.checked, t.ms);
+            for c in t.clashes.iter().take(3) {
+                let (a, b) = (&r.items[c.a], &r.items[c.b]);
+                eprintln!("      {} {:?} x {} {:?}  {:.3} m", a.ty, a.name, b.ty, b.name, c.distance);
+            }
+        }
+    }
+}
+
+
+#[test]
+fn a_cache_gives_the_same_answer_without_meshing_again() {
+    use ifcnext_clash::{run_cached, Cache};
+    let m = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCDUCTSEGMENT", "duct", [1., -1., 2.], [0.3, 2., 0.3])], "");
+    let mut cache = Cache::default();
+    let tests = [test(json!({"kind": "hard"}))];
+    let first = run_cached(&mut [("m", &m, Some(&mut cache))], &tests);
+    assert_eq!(cache.len(), 2);
+    let again = run_cached(&mut [("m", &m, Some(&mut cache))], &[test(json!({"kind": "clearance", "tolerance": 0.1}))]);
+    assert_eq!(first.tests[0].clashes.len(), 1);
+    assert_eq!(again.tests[0].clashes.len(), 1);
+    assert_eq!(first.to_json()["tests"][0]["clashes"][0]["distance"], again.to_json()["tests"][0]["clashes"][0]["distance"]);
+    // a budget too small keeps nothing, and changes nothing either
+    let mut tiny = Cache::with_budget(1);
+    let r = run_cached(&mut [("m", &m, Some(&mut tiny))], &tests);
+    assert!(tiny.is_empty());
+    assert_eq!(r.tests[0].clashes.len(), 1);
+}

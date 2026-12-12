@@ -1156,9 +1156,9 @@ fn triangle_meets_box(c: V3, h: V3, t: [V3; 3]) -> bool {
     let hs = [h.x, h.y, h.z];
     let comp = |p: V3, i: usize| [p.x, p.y, p.z][i];
     // the box's axes
-    for i in 0..3 {
+    for (i, &hi) in hs.iter().enumerate() {
         let (a, b, d) = (comp(v[0], i), comp(v[1], i), comp(v[2], i));
-        if a.min(b).min(d) > hs[i] || a.max(b).max(d) < -hs[i] {
+        if a.min(b).min(d) > hi || a.max(b).max(d) < -hi {
             return false;
         }
     }
@@ -1273,9 +1273,10 @@ mod voided_tests {
         assert!(cut_needed(&through, &column, true, eps));
         // a cutter that is not a box (a wedge: half of the box): a face in the
         // empty half of its box is not cut, one in the wedge is
-        let mut wedge = Mesh::default();
-        wedge.pos = vec![v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 0.0), v3(0.0, 2.0, 0.0), v3(0.0, 0.0, 1.0), v3(2.0, 0.0, 1.0), v3(0.0, 2.0, 1.0)];
-        wedge.tri = vec![[0, 2, 1], [3, 4, 5], [0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]];
+        let wedge = Mesh {
+            pos: vec![v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 0.0), v3(0.0, 2.0, 0.0), v3(0.0, 0.0, 1.0), v3(2.0, 0.0, 1.0), v3(0.0, 2.0, 1.0)],
+            tri: vec![[0, 2, 1], [3, 4, 5], [0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]],
+        };
         let w = boxcut::Cutter::new(wedge, t);
         let corner = Mesh { pos: vec![v3(1.7, 1.7, -1.0), v3(1.9, 1.7, 2.0), v3(1.7, 1.9, 2.0)], tri: vec![[0, 1, 2]] };
         let inner = Mesh { pos: vec![v3(0.3, 0.3, -1.0), v3(0.5, 0.3, 2.0), v3(0.3, 0.5, 2.0)], tri: vec![[0, 1, 2]] };

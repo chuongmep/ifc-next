@@ -73,6 +73,7 @@ export class IfcEngine {
     // a URL relative to the page, not to this file (workers resolve against it)
     const src = source instanceof URL || typeof source === "string" ? new URL(source, globalThis.location?.href).href : source;
     this._stopProps(); // the last model's memory goes now
+    this._stopClash();
     this._model = null; // nothing reads the last model while this one is looked up
     const look = await this.io.call("lookup", { source: src, stream });
     // what the properties worker opens: a File, the bytes, the cached copy or the URL
@@ -153,6 +154,43 @@ export class IfcEngine {
     return this._props().call("group", { query });
   }
 
+  /**
+   * Clash tests on the open model, and against `others` (`[{name, source: File|Blob}]`,
+   * opened for the tests only): `tests` as in the `clash` operation. `name`
+   * names the open model in the report (and in a test's `a.models` / `b.models`).
+   */
+  clash(tests, { name = "model", others = [] } = {}) {
+    return this._clash().call("clash", { tests, name, others });
+  }
+
+  /**
+   * The clash worker of the open model: its own copy of the IFC, with every
+   * thread (when the page is cross-origin isolated), and the geometry of the
+   * last run kept for the next; stopped after `idleMs` unused.
+   */
+  _clash() {
+    if (!this._model) throw new Error("no model is open");
+    if (!this.clashPort) {
+      this.clashPort = new Port();
+      this.clashPort.call("init", { role: "clash", cache: this.cache, threads: this.threads, ...this._model }).catch(() => {});
+    }
+    clearTimeout(this._clashIdle);
+    this._clashIdle = setTimeout(() => this._stopClash(), this.idleMs);
+    return this.clashPort;
+  }
+
+  /** Start the clash worker and open the model in it now (when the clash tools open). */
+  warmClash() {
+    if (!this._model || this.convert) return Promise.resolve(false);
+    return this._clash().call("warm");
+  }
+
+  _stopClash() {
+    clearTimeout(this._clashIdle);
+    this.clashPort?.terminate();
+    this.clashPort = null;
+  }
+
   /** The properties worker of the open model, started if needed; stopped after `idleMs` unused. */
   _props() {
     if (!this._model) throw new Error("no model is open");
@@ -190,6 +228,7 @@ export class IfcEngine {
   terminate() {
     this.convert?.terminate();
     this._stopProps();
+    this._stopClash();
     this.io.terminate();
   }
 }
@@ -236,6 +275,8 @@ if (inWorker) {
   let ifc = null; // the module, loaded when first needed
   // io: the open model's cache key. props: also where its IFC can be read from
   let key = null, source = null, model = null, opening = null;
+  // clash: the other models of the tests, open between runs (by name, size, date)
+  const extraModels = new Map();
 
   // writer: cache folders open for writing, the writes still to do (in order),
   // and when each file's latest write is done
@@ -245,7 +286,14 @@ if (inWorker) {
 
 
 
-  const module = async (n) => (ifc ??= await load(undefined, { threads: n }));
+  // the promise is kept, not only the module: a second caller while the first
+  // still loads gets the same module (two would load, and a model opened in
+  // one would be used with the other)
+  let loadingModule = null;
+  const module = (n) => (loadingModule ??= load(undefined, { threads: n }).then((m) => (ifc = m), (e) => {
+    loadingModule = null;
+    throw e;
+  }));
 
   /** The open model for property queries, read from the File, the cached copy or the URL. */
   const openModel = () => (opening ??= (async () => {
@@ -265,10 +313,12 @@ if (inWorker) {
   const ops = {
     async init({ role, cache, threads: n, source: src, key: k }) {
       useCache = cache !== false && !!navigator.storage?.getDirectory;
-      if (role === "props") {
+      if (role === "props" || role === "clash") {
         source = src;
         key = k;
       }
+      // the clash worker meshes with every thread
+      if (role === "clash") await module(n);
       if (role === "convert") {
         threads = n;
         await module(n);
@@ -313,6 +363,24 @@ if (inWorker) {
     },
     async units({ fields }) {
       return withModel((m) => m.units(fields));
+    },
+    async clash({ tests, name, others }) {
+      const m = await openModel();
+      // other models stay open (with their geometry) while they are asked for
+      const sig = (f) => `${f.name}|${f.size}|${f.lastModified ?? ""}`;
+      const want = new Set((others ?? []).map((o) => sig(o.source)));
+      for (const [k, x] of extraModels) if (!want.has(k)) {
+        x.close();
+        extraModels.delete(k);
+      }
+      if (!others?.length) return { ...m.clash(tests, { name }), threads: ifc.threads };
+      const list = [{ model: m, name }];
+      for (const o of others) {
+        const k = sig(o.source);
+        if (!extraModels.has(k)) extraModels.set(k, await ifc.openBlob(o.source));
+        list.push({ model: extraModels.get(k), name: o.name });
+      }
+      return { ...ifc.clash(list, tests), threads: ifc.threads };
     },
     async warm() {
       return withModel(() => true);
