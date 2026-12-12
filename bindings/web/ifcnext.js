@@ -468,6 +468,11 @@ export class IfcModel {
    * `name` names the model in the report. To check several models together, `Ifcnext.clash`.
    */
   clash(tests, { name } = {}) { return this._call("clash", { tests, name }); }
+  /**
+   * Mesh this model's elements for `clash` ahead of time (while the tests are
+   * set up), as far as the model's geometry budget goes: `{meshed, kept}`.
+   */
+  prepareClash() { return this._call("clash_prepare"); }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
   /** `{entity, properties, units}` of one product: its attributes, its property sets, the units of its values. */

@@ -57,4 +57,5 @@ export default {
   "clash.unapprove": "Bỏ duyệt (Space)", "clash.none": "Không có va chạm. 🎉", "clash.noneMatch": "Không có va chạm nào khớp.", "clash.more": "Xem thêm {n}",
   "clash.pick": "Bấm vào một va chạm, hoặc dùng ↑ ↓, để bay tới.", "clash.prev": "Va chạm trước (↑)", "clash.next": "Va chạm sau (↓)", "clash.errors": "{n} phần tử không có hình học nên bị bỏ qua.",
   "clash.run1": "Chạy 1 bài kiểm tra", "clash.csv": "Tải CSV",
+  "clash.preparing": "Đang chuẩn bị hình học: lần chạy đầu sẽ nhanh hơn",
 };

@@ -290,6 +290,10 @@ impl Doc {
             let tests = ifcnext_ops::ops::clash::tests(req)?;
             return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
         }
+        if op == "clash_prepare" {
+            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
+            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
+        }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
             return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree, elements, units or clash)")));
         }
@@ -699,6 +703,10 @@ mod tests {
         // the wall stands on the slab: touching, a clearance clash at distance 0
         assert!(r["tests"][0]["count"].as_u64().unwrap() >= 1, "{r}");
         assert!(d.call(&json!({"op": "clash"})).is_err());
+        // meshing ahead: the run above kept its elements, nothing is left to mesh
+        let p: Json = serde_json::from_str(&d.call(&json!({"op": "clash_prepare"})).unwrap()).unwrap();
+        assert_eq!(p["meshed"], 0, "{p}");
+        assert!(p["kept"].as_u64().unwrap() >= 2, "{p}");
         let m = sample();
         let two: Json = serde_json::from_str(&clash(&[("a", d.model()), ("b", &m)], &json!({"tests": [{"kind": "duplicate", "ignore": {"same_model": true}}]})).unwrap()).unwrap();
         assert!(two["tests"][0]["count"].as_u64().unwrap() >= 2, "{two}");

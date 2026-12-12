@@ -76,6 +76,8 @@
 
 .ifc-clash-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--ifc-border); background: var(--ifc-panel-bg); }
 .ifc-clash-foot-row { display: flex; gap: 6px; align-items: center; }
+.ifc-clash-prep { display: flex; gap: 8px; align-items: center; color: var(--ifc-text-muted); font-size: var(--ifc-font-size-sm); }
+.ifc-clash-prep[hidden] { display: none; }
 .ifc-clash-run { flex: 1; justify-content: center; height: 36px; font-weight: 650; }
 .ifc-clash-error { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--ifc-radius-md);
   background: color-mix(in srgb, var(--ifc-danger) 10%, transparent); color: color-mix(in srgb, var(--ifc-danger) 80%, var(--ifc-text)); font-size: var(--ifc-font-size-sm); }

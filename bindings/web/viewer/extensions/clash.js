@@ -96,9 +96,18 @@ export class ClashExtension extends PanelExtension {
     this.addCommand("view.clash", () => this.panel.toggle(), "c");
   }
 
+  // the worker meshes the model while the tests are set up; a line in the
+  // footer says so (shown and hidden in place: a render would lose what the
+  // user is typing)
   _warm() {
     const v = this.viewer;
-    if (v.model && !v.loading?.active) v.engine.warmClash?.().catch(() => {});
+    if (!v.model || v.loading?.active || v.engine.clashReady || !v.engine.warmClash) return;
+    this.preparing = true;
+    if (this.prepEl) this.prepEl.hidden = false;
+    v.engine.warmClash().catch(() => {}).finally(() => {
+      this.preparing = false;
+      if (this.prepEl) this.prepEl.hidden = true;
+    });
   }
 
   unload() {
@@ -347,6 +356,7 @@ export class ClashExtension extends PanelExtension {
       el("div.ifc-clash-scroll", {}, presets, ...cards, this._othersBlock()),
       el("div.ifc-clash-foot", {},
         this.error ? el("div.ifc-clash-error", { role: "alert" }, icon("info"), this.error) : null,
+        (this.prepEl = el("div.ifc-clash-prep", { hidden: !this.preparing || this.running, role: "status" }, el("span.ifc-spinner.small"), this.t("clash.preparing"))),
         el("div.ifc-clash-foot-row", {}, run,
           el("button.ifc-btn.small.icon", { type: "button", "data-key": "export-tests", "aria-label": this.t("clash.saveTests"), "data-tip": this.t("clash.saveTests"), on: { click: () => this._download("clash-tests.json", JSON.stringify({ tests: this._spec() }, null, 2), "application/json") } }, icon("download")),
           el("button.ifc-btn.small.icon", { type: "button", "data-key": "import-tests", "aria-label": this.t("clash.loadTests"), "data-tip": this.t("clash.loadTests"), on: { click: () => this._importTests() } }, icon("file")))));

@@ -182,13 +182,22 @@ export class IfcEngine {
   /** Start the clash worker and open the model in it now (when the clash tools open). */
   warmClash() {
     if (!this._model || this.convert) return Promise.resolve(false);
-    return this._clash().call("warm");
+    // opens the model there and meshes it: the first run then only checks
+    if (this.clashReady) return Promise.resolve(true);
+    const port = this._clash();
+    return (this._clashWarm ??= port.call("clashPrepare").then(() => {
+      if (this.clashPort === port) this.clashReady = true;
+      return true;
+    }).finally(() => (this._clashWarm = null)));
   }
 
   _stopClash() {
     clearTimeout(this._clashIdle);
     this.clashPort?.terminate();
     this.clashPort = null;
+    this._clashWarm = null;
+    /** Whether the clash worker has the open model meshed (see `warmClash`). */
+    this.clashReady = false;
   }
 
   /** The properties worker of the open model, started if needed; stopped after `idleMs` unused. */
@@ -384,6 +393,10 @@ if (inWorker) {
     },
     async warm() {
       return withModel(() => true);
+    },
+    async clashPrepare() {
+      const m = await openModel();
+      return m.prepareClash?.() ?? null;
     },
 
     /** Convert (or resume) a model into tiles (convert worker). */

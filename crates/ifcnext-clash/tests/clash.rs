@@ -310,3 +310,20 @@ fn a_cache_gives_the_same_answer_without_meshing_again() {
     assert!(tiny.is_empty());
     assert_eq!(r.tests[0].clashes.len(), 1);
 }
+
+#[test]
+fn prepare_meshes_ahead_and_the_run_only_checks() {
+    use ifcnext_clash::{prepare, run_cached, Cache};
+    let m = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCDUCTSEGMENT", "duct", [1., -1., 2.], [0.3, 2., 0.3])], "");
+    let mut cache = Cache::default();
+    assert_eq!(prepare(&m, &mut cache), 2);
+    assert_eq!(cache.len(), 2);
+    // nothing left to mesh, and the run finds what it finds without the cache
+    assert_eq!(prepare(&m, &mut cache), 0);
+    let tests = [test(json!({"kind": "hard"}))];
+    let warm = run_cached(&mut [("m", &m, Some(&mut cache))], &tests);
+    assert_eq!(warm.to_json()["tests"], run(&[("m", &m)], &tests).to_json()["tests"]);
+    // a full cache stops it at once
+    let mut tiny = Cache::with_budget(0);
+    assert_eq!(prepare(&m, &mut tiny), 0);
+}

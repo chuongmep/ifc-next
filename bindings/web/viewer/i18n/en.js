@@ -58,4 +58,5 @@ export default {
   "clash.unapprove": "Undo approval (Space)", "clash.none": "No clashes. 🎉", "clash.noneMatch": "No clash matches.", "clash.more": "Show {n} more",
   "clash.pick": "Click a clash, or use ↑ ↓, to fly to it.", "clash.prev": "Previous clash (↑)", "clash.next": "Next clash (↓)", "clash.errors": "{n} elements have no geometry and were left out.",
   "clash.run1": "Run 1 test", "clash.csv": "Download CSV",
+  "clash.preparing": "Preparing geometry: the first run will be quicker",
 };

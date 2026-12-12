@@ -360,6 +360,10 @@ impl Cache {
     pub fn is_empty(&self) -> bool {
         self.geos.is_empty()
     }
+    /// Whether the budget has no room left.
+    pub fn is_full(&self) -> bool {
+        self.triangles >= self.budget
+    }
     fn put(&mut self, id: u64, g: &Meshed) {
         let n = match g {
             Ok(Some(g)) => g.bvh.tris.len(),
@@ -370,6 +374,41 @@ impl Cache {
             self.geos.insert(id, g.clone());
         }
     }
+}
+
+/// Products meshed at once by [`prepare`], between checks of the budget.
+const PREPARE_BATCH: usize = 2048;
+
+/// Mesh the elements of `model` into `cache` ahead of the first run (while
+/// the user sets up the tests): that run then only checks. Stops when the
+/// cache is full. Returns the elements meshed.
+pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
+    let kernel = Kernel::new(model, Settings::default());
+    let todo: Vec<u64> = kernel
+        .products()
+        .into_iter()
+        .filter(|id| !cache.geos.contains_key(id) && model.type_of(*id).is_some_and(|t| !NOT_ELEMENTS.contains(&t)))
+        .collect();
+    let mut n = 0;
+    for batch in todo.chunks(PREPARE_BATCH) {
+        if cache.is_full() {
+            break;
+        }
+        let meshed: Vec<(u64, Meshed)> = batch.par_iter().map(|&id| (id, mesh(&kernel, id))).collect();
+        for (id, g) in &meshed {
+            cache.put(*id, g);
+        }
+        n += meshed.len();
+    }
+    n
+}
+
+/// One product's geometry, for the checks.
+fn mesh(kernel: &Kernel, id: u64) -> Meshed {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kernel.shape(id)))
+        .map_err(|_| "internal panic while meshing".to_string())
+        .and_then(|r| r.map_err(|e| e.0))
+        .map(|s| s.and_then(|s| geo_of(&s.world_mesh(kernel.length_unit))).map(Arc::new))
 }
 
 /// Fields every item carries, whatever the tests filter on.
@@ -433,11 +472,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
                 if let Some(g) = kept.and_then(|c| c.geos.get(&id)) {
                     return (id, rec, on, g.clone(), false);
                 }
-                let g = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kernel.shape(id)))
-                    .map_err(|_| "internal panic while meshing".to_string())
-                    .and_then(|r| r.map_err(|e| e.0))
-                    .map(|s| s.and_then(|s| geo_of(&s.world_mesh(kernel.length_unit))).map(Arc::new));
-                (id, rec, on, g, true)
+                (id, rec, on, mesh(&kernel, id), true)
             })
             .collect();
         if let Some(c) = cache.as_deref_mut() {
