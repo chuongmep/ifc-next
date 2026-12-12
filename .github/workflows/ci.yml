@@ -133,7 +133,7 @@ jobs:
           toolchain: "1.97.1" # = rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
       # uv's standalone builds: setup-python has no 3.9 for the newest Ubuntu image
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2   # the project publishes no major-version tag
       - run: uv python install ${{ matrix.python }}
       - run: cargo build -p ifcnext-ffi
       - name: unit tests
