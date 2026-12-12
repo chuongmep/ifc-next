@@ -11,7 +11,7 @@ users, the static and import libraries. CI fills it (.github/workflows/ci.yml); 
 
 Packages (each skipped when its tool is missing, unless --strict):
   python  wheels, one per platform, the library inside     pip install ifcnext
-  npm     one package with every platform's library          npm install ifcnext
+  npm     one package with every platform's library          npm install @chuongmep/ifcnext
   nuget   runtimes/<rid>/native/ per platform                 dotnet add package Ifcnext
   maven   jar with /native/<rid>/, sources, javadoc, pom     io.github.chuongmep:ifcnext
   gem     one gem with every platform (needs gem)             gem install ifcnext
@@ -216,14 +216,21 @@ def build_npm(natives: Path, out: Path, ver: str) -> list[Path]:
             shutil.copy(p, st / p.name)
         pkg["files"] = ["ifcnext.js", "ifcnext.d.ts", "native/", "README.md", *LICENSE_FILES]
         (st / "package.json").write_text(json.dumps(pkg, indent=2) + "\n")
-        usage = 'const ifcnext = require("ifcnext");\nconst m = ifcnext.open("model.ifc");\nconsole.log(m.count({ types: ["IfcWall"] }));\nfor (const rec of m.elements({ types: ["IfcDoor"], select: ["id", "name"] })) console.log(rec);\nm.close();'
-        (st / "README.md").write_text(readme("Node.js and Bun", "npm install ifcnext", usage))
+        name = pkg["name"]  # @chuongmep/ifcnext: npm refuses "ifcnext" as too close to "i18next"
+        usage = f'const ifcnext = require("{name}");\nconst m = ifcnext.open("model.ifc");\nconsole.log(m.count({{ types: ["IfcWall"] }}));\nfor (const rec of m.elements({{ types: ["IfcDoor"], select: ["id", "name"] }})) console.log(rec);\nm.close();'
+        (st / "README.md").write_text(readme("Node.js and Bun", f"npm install {name}      # or: bun add {name}", usage))
         for r in rids(natives):
             d = st / "native" / r
             d.mkdir(parents=True)
             shutil.copy(shared_lib(natives, r), d)
         run(["npm", "pack", "--pack-destination", str(out)], cwd=st)
-    return [out / f"ifcnext-{ver}.tgz"]
+    # npm names a scoped package's file chuongmep-ifcnext-X.tgz; keep the plain name the
+    # release workflow and the install tests use
+    packed = out / f"{name.lstrip('@').replace('/', '-')}-{ver}.tgz"
+    dest = out / f"ifcnext-{ver}.tgz"
+    if packed != dest:
+        packed.replace(dest)
+    return [dest]
 
 
 # ------------------------------------------------------------------ nuget

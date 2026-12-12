@@ -64,7 +64,7 @@ with ifcnext.open_stream(obj["Body"], size=obj["ContentLength"], name="s3://mode
 </div>
 <div class="panel" data-tab="JavaScript">
 <pre data-lang="js"><code>const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
-const ifcnext = require("ifcnext");
+const ifcnext = require("@chuongmep/ifcnext");
 
 const r = await new S3Client({}).send(new GetObjectCommand({ Bucket: "models", Key: "tower.ifc.gz" }));
 const m = await ifcnext.openStream(r.Body, { size: r.ContentLength, name: "s3://models/tower.ifc.gz" });

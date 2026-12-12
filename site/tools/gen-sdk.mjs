@@ -194,11 +194,11 @@ including notebooks, Blender, FreeCAD and Dynamo CPython.</p>`,
   },
   javascript: {
     tested: true,
-    install: `${code("sh", "npm install ifcnext        # or: bun add ifcnext")}
+    install: `${code("sh", "npm install @chuongmep/ifcnext        # or: bun add @chuongmep/ifcnext")}
 <p>One package for every platform (${PLATFORMS}); its only dependency, koffi, ships prebuilt binaries. Node.js 18+ or
 Bun 1.1+, no compiler.</p>
-${code("js", `const ifcnext = require("ifcnext");
-// TypeScript / ESM: import * as ifcnext from "ifcnext";`)}
+${code("js", `const ifcnext = require("@chuongmep/ifcnext");
+// TypeScript / ESM: import * as ifcnext from "@chuongmep/ifcnext";`)}
 ${notYet("npm", code("sh", `npm install ./ifcnext-${VER}.tgz`))}`,
     run: shell(`node example.js C:\\models\\model.ifc      # or: bun example.js ...`, `node example.js ./model.ifc               # or: bun example.js ...`),
   },
@@ -396,7 +396,7 @@ ${c("pd.DataFrame(m.elements(types=[\"IfcDoor\"], select=[\"id\", \"name\", \"st
     mechanism: "<a href=\"https://koffi.dev\">koffi</a> FFI, with <code>.d.ts</code> types",
     needs: "Node.js 18+ or Bun 1.1+; no compiler",
     binding: "bindings/node/ifcnext.js + ifcnext.d.ts",
-    lead: "<code>npm install ifcnext</code>: one package with TypeScript declarations and the native library for every platform. It runs unchanged on Node.js and Bun.",
+    lead: "<code>npm install @chuongmep/ifcnext</code>: one package with TypeScript declarations and the native library for every platform. It runs unchanged on Node.js and Bun.",
     install: `<p>Copy ${c("bindings/node/ifcnext.js")} and ${c("ifcnext.d.ts")} into your project, then install the FFI package
 (prebuilt binaries for Windows, Linux and macOS):</p>
 ${code("sh", "npm install koffi")}
@@ -715,7 +715,7 @@ ${status}
 ${table(["", ""], [
   ["Package", {
     rust: c("cargo add ifcnext"), c: c(`ifcnext-c-${VER}-<platform>.zip`), cpp: c(`ifcnext-c-${VER}-<platform>.zip`),
-    python: c("pip install ifcnext"), javascript: c("npm install ifcnext"), csharp: c("dotnet add package Ifcnext"),
+    python: c("pip install ifcnext"), javascript: c("npm install @chuongmep/ifcnext"), csharp: c("dotnet add package Ifcnext"),
     java: c("io.github.chuongmep:ifcnext"), kotlin: c("io.github.chuongmep:ifcnext-kotlin"), ruby: c("gem install ifcnext"),
     php: c(`ifcnext-php-${VER}.zip`) + " (Composer)",
   }[l.slug] || "none yet: from source"],

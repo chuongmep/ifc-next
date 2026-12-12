@@ -126,7 +126,7 @@ $ ifcnext convert tower.ifc tower.glb</code></pre>
 
 <section class="section">
   <h2>The same engine in your language</h2>
-  <p class="sub">Install the package (<code>pip install ifcnext</code>, <code>npm install ifcnext</code>, <code>dotnet add package Ifcnext</code>, …).
+  <p class="sub">Install the package (<code>pip install ifcnext</code>, <code>npm install @chuongmep/ifcnext</code>, <code>dotnet add package Ifcnext</code>, …).
   The native library is inside; nothing to build. <a href="docs/bindings.html">Test status per language →</a></p>
   <div class="tabs">
 <div class="panel" data-tab="Python">
@@ -138,7 +138,7 @@ with ifcnext.open("model.ifc") as m:
         print(rec)</code></pre>
 </div>
 <div class="panel" data-tab="Node / TypeScript">
-<pre data-lang="js"><code>const ifcnext = require("ifcnext");     // npm install ifcnext
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");     // npm install @chuongmep/ifcnext
 
 const m = ifcnext.open("model.ifc");
 console.log(m.count({ types: ["IfcWall"] }));
