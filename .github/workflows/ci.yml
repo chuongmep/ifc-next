@@ -132,13 +132,14 @@ jobs:
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
-        with: { python-version: "${{ matrix.python }}" }
+      # uv's standalone builds: setup-python has no 3.9 for the newest Ubuntu image
+      - uses: astral-sh/setup-uv@v10
+      - run: uv python install ${{ matrix.python }}
       - run: cargo build -p ifcnext-ffi
       - name: unit tests
         env:
           IFCNEXT_LIB: ${{ github.workspace }}/target/debug/libifcnext.so
-        run: python -m unittest discover -s bindings/python -p "test_*.py" -v
+        run: uv run --no-project --python ${{ matrix.python }} python -m unittest discover -s bindings/python -p "test_*.py" -v
 
   bindings:
     name: bindings (${{ matrix.os }})

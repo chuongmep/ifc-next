@@ -186,7 +186,7 @@ jobs:
           cd package && bun publish --access public --ignore-scripts --tolerate-republish
 
   # NuGet (package Ifcnext). Two ways, the first that is set:
-  # - trusted publishing (secret NUGET_USER = the nuget.org profile name, not the e-mail): on
+  # - trusted publishing (variable or secret NUGET_USER = the nuget.org profile name, not the e-mail): on
   #   nuget.org, Account > Trusted Publishing > Create: repository owner chuongmep, repository
   #   ifc-next, workflow file release.yml, environment release. Works for the first publish too.
   # - an API key (secret NUGET_API_KEY, scope "Push new packages and package versions", glob Ifcnext).
@@ -198,7 +198,7 @@ jobs:
       contents: read
       id-token: write   # NuGet trusted publishing
     env:
-      USER: ${{ secrets.NUGET_USER }}
+      USER: ${{ secrets.NUGET_USER || vars.NUGET_USER }}   # a profile name, not a secret: either works
       KEY: ${{ secrets.NUGET_API_KEY }}
     steps:
       - uses: actions/download-artifact@v8
@@ -214,7 +214,7 @@ jobs:
         if: env.DRY_RUN != 'true' && env.USER != ''
         uses: NuGet/login@v1
         with:
-          user: ${{ secrets.NUGET_USER }}
+          user: ${{ env.USER }}
       - name: publish (an existing version is skipped)
         if: env.DRY_RUN != 'true' && (env.USER != '' || env.KEY != '')
         env:

@@ -23,6 +23,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$")
 CARGO_WS = re.compile(r'(\[workspace\.package\][^\[]*?\bversion\s*=\s*")([^"]+)(")', re.S)
+# Example outputs in the docs that print the version (site/tools/check.mjs runs them):
+# (file, pattern with the version as group 2)
+DOC_VERSIONS = [
+    ("site/docs/installation.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)(</code>)")),
+    ("site/docs/mcp.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)( MCP server on stdio)")),
+    ("site/docs/mcp.html", re.compile(r'("title":"ifcnext IFC query server","version":")(\d+\.\d+\.\d+)(")')),
+    ("site/docs/bindings.html", re.compile(r"(\./ifcnext-)(\d+\.\d+\.\d+)(-py3-none)")),
+]
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)
 
@@ -68,6 +76,11 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
             m = re.search(r'\[\[package\]\]\nname = "%s"\nversion = "([^"]+)"' % re.escape(name), text)
             if m:
                 found[f"Cargo.lock ({name})"] = m.group(1)
+    for i, (rel, pat) in enumerate(DOC_VERSIONS):
+        p = root / rel
+        if p.exists():
+            m = pat.search(p.read_text(encoding="utf-8"))
+            found[f"{rel} (example {i + 1})"] = m.group(2) if m else "missing"
     return found
 
 
@@ -119,6 +132,14 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
             text = re.sub(r'(\[\[package\]\]\nname = "%s"\nversion = ")[^"]+(")' % re.escape(crate), lambda m: m.group(1) + new + m.group(2), text)
         p.write_text(text, encoding="utf-8", newline="\n")
         changed.append("Cargo.lock")
+    for rel, pat in DOC_VERSIONS:
+        p = root / rel
+        if p.exists():
+            text = p.read_text(encoding="utf-8")
+            out = pat.sub(lambda m: m.group(1) + new + m.group(3), text)
+            if out != text:
+                p.write_text(out, encoding="utf-8", newline="\n")
+                changed.append(rel)
     return changed
 
 
