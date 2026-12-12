@@ -1,0 +1,20 @@
+/* ifcnext viewer: Overlays: statistics and toasts. */
+
+.ifc-stats {
+  position: absolute; right: var(--ifc-gap); bottom: var(--ifc-gap); z-index: var(--ifc-z-hud);
+  display: grid; grid-template-columns: auto auto; column-gap: 14px; row-gap: 2px;
+  padding: 9px 12px; border-radius: var(--ifc-radius-sm);
+  font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.ifc-stats dt { color: var(--ifc-text-muted); }
+.ifc-stats dd { margin: 0; text-align: right; font-weight: 600; }
+
+/* -------------------------------------------------------------- toasts */
+.ifc-toasts { position: absolute; left: 50%; top: var(--ifc-gap); z-index: var(--ifc-z-menu); transform: translateX(-50%); display: grid; gap: 6px; pointer-events: none; }
+.ifc-toast { padding: 8px 14px; border-radius: var(--ifc-radius); font-size: var(--ifc-font-size-sm); animation: ifc-pop var(--ifc-fast) var(--ifc-ease); }
+.ifc-toast.error { color: var(--ifc-danger); }
+
+/* the navigation cube in the bottom right corner: the statistics move up */
+.ifc-viewer:has(.ifc-navcube[data-position="bottom-right"]:not([hidden])) .ifc-stats {
+  bottom: calc(var(--ifc-gap) * 2 + var(--ifc-navcube-size) + var(--ifc-button-size));
+}

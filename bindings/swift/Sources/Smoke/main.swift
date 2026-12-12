@@ -36,6 +36,22 @@ do {
     catch let e as IfcError { check(e.code == "io" || e.code == "ifc", "open error \(e.code)") }
     print("PASS swift: 69 entities, elements=\(ids.sorted())")
 
+    // from memory, a stream and pieces
+    let data = try Data(contentsOf: URL(fileURLWithPath: file))
+    let opened = [
+        try Model.open(bytes: data, name: "mem://model.ifc"),
+        try Model.open(stream: InputStream(data: data), size: data.count),
+        try Model.open(pieces: stride(from: 0, to: data.count, by: 7).map { data.subdata(in: $0..<min($0 + 7, data.count)) }),
+    ]
+    for s in opened {
+        check(try s.count(types: ["IfcWall"]) == 1, "stream count")
+        s.close()
+    }
+    check(String(describing: opened[0].description).contains("mem://model.ifc"), "name \(String(describing: opened[0].description))")
+    do { _ = try Model.open(bytes: Data("not an ifc".utf8)); check(false, "garbage opened") }
+    catch let e as IfcError { check(e.code == "ifc", "garbage code \(e.code)") }
+    print("PASS swift bytes: \(opened.count) ways")
+
     let tmp = FileManager.default.temporaryDirectory
     let out = tmp.appendingPathComponent("ifcnext_smoke_writer_swift.ifc").path
     let w = try Writer(path: out, units: "mm")
@@ -114,6 +130,29 @@ do {
     try? FileManager.default.removeItem(atPath: src)
     try? FileManager.default.removeItem(atPath: dst)
     print("PASS swift editor: edit round trip ok")
+
+    // logging and the diagnostics report
+    check(try Ifcnext.version().staticOps == ["version", "create", "edit", "log", "diagnostics"], "static ops")
+    let d = try Ifcnext.diagnostics()
+    check(d.abi == 1 && !(d.version ?? "").isEmpty && d["recent"] is [Any] && d.host == "c-abi" && d.target.pointerWidth >= 32,
+          "diagnostics \(d)")
+    check(try Ifcnext.diagnostics(recent: 1).recent.count <= 1, "diagnostics recent")
+    let before = try Ifcnext.setLog()
+    let c = try Ifcnext.setLog(level: "debug")
+    check(c.level == "debug" && c.capacity == 500 && c.file == before.file, "setLog \(c)")
+    _ = try Ifcnext.version()
+    let recs = try Ifcnext.logRecords(since: c.seq)
+    check(recs.contains { $0.op == "version" } && recs.allSatisfy { $0.seq > c.seq }, "logRecords \(recs)")
+    check(try Ifcnext.stopLogFile().file == nil, "stopLogFile")
+    _ = try Ifcnext.setLog(level: before.level, file: before.file, stderr: before.stderr)
+    check(try Ifcnext.setLog().level == before.level, "setLog restored")
+    do {
+        _ = try Ifcnext.setLog(level: "loud")
+        check(false, "bad level accepted")
+    } catch let err as IfcError {
+        check(err.code == "bad_request", "setLog error code \(err.code)")
+    }
+    print("PASS swift logging: diagnostics abi=\(d.abi)")
 } catch {
     check(false, "\(error)")
 }

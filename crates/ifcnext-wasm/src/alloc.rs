@@ -259,7 +259,16 @@ unsafe impl GlobalAlloc for Alloc {
                 } else {
                     self.live.fetch_sub(l.size() - new, Relaxed);
                 }
-                System.realloc(p, l, new)
+                let q = System.realloc(p, l, new);
+                if q.is_null() {
+                    // the old block is kept, at its old size
+                    if new > l.size() {
+                        self.live.fetch_sub(new - l.size(), Relaxed);
+                    } else {
+                        self.live.fetch_add(l.size() - new, Relaxed);
+                    }
+                }
+                q
             }
             _ => {
                 let q = self.alloc(Layout::from_size_align_unchecked(new, l.align()));
@@ -344,6 +353,23 @@ mod tests {
             let r = A.realloc(q, Layout::from_size_align(5000, 1).unwrap(), 12);
             assert!((0..10).all(|k| *r.add(k) == k as u8));
             A.dealloc(r, Layout::from_size_align(12, 1).unwrap());
+        }
+    }
+
+    #[test]
+    fn a_failed_realloc_leaves_live_as_it_was() {
+        let a = Alloc::new();
+        unsafe {
+            let l = Layout::from_size_align(1 << 20, 16).unwrap();
+            let p = a.alloc(l);
+            assert!(!p.is_null());
+            let before = a.live.load(Relaxed);
+            // more than any system can give (and not a valid layout size)
+            let q = a.realloc(p, l, isize::MAX as usize - 15);
+            assert!(q.is_null());
+            assert_eq!(a.live.load(Relaxed), before);
+            a.dealloc(p, l);
+            assert_eq!(a.live.load(Relaxed), 0);
         }
     }
 }

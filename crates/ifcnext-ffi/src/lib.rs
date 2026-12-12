@@ -4,6 +4,10 @@
 //! created with `ifcnext_new`, and everything else is a JSON operation run
 //! with `ifcnext_call` / `ifcnext_stream`. New features are new operation
 //! names in [`ops`], so no binding ever has to change.
+//!
+//! Logging: the shared logger of `ifcnext_ops::log` is installed on the first
+//! call (configured by `IFCNEXT_LOG` / `IFCNEXT_LOG_FILE`, quiet without
+//! them); the static operations `log` and `diagnostics` reach it.
 
 #[cfg(test)]
 mod write_tests;
@@ -84,9 +88,31 @@ fn pin_library() {
 #[cfg(not(windows))]
 fn pin_library() {}
 
+/// Install the shared logger (once) on the first entry into the library.
+fn init_logging() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        ifcnext_ops::log::set_host("c-abi");
+        ifcnext_ops::log::init();
+    });
+}
+
+/// Parse `request` and run `f` on it as operation `op`, logged (see `ifcnext_ops::log::traced`).
+unsafe fn run<T>(request: *const c_char, f: impl FnOnce(&str, &serde_json::Value) -> OpResult<T>) -> OpResult<T> {
+    let (op, req) = match req_str(request).and_then(parse_request) {
+        Ok(x) => x,
+        Err(e) => {
+            ifcnext_ops::log::op_failed("request", &e);
+            return Err(e);
+        }
+    };
+    ifcnext_ops::log::traced(&op, || f(&op, &req))
+}
+
 /// Run `f` at the boundary: panics and errors become status codes + JSON.
 unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> OpResult<Out>) -> i32 {
     pin_library();
+    init_logging();
     put(out_json, Vec::new());
     put(out_bin, Vec::new());
     match catch_unwind(AssertUnwindSafe(f)) {
@@ -100,7 +126,11 @@ unsafe fn guard(out_json: *mut Bytes, out_bin: *mut Bytes, f: impl FnOnce() -> O
             ERROR
         }
         Err(p) => {
-            put(out_json, OpError::new(ErrorCode::Panic, ifcnext_ops::panic_message(p.as_ref())).to_json().to_string().into_bytes());
+            let msg = ifcnext_ops::panic_message(p.as_ref());
+            if !ifcnext_ops::log::take_panic_logged() {
+                ifcnext_ops::log::panicked("a call", &msg);
+            }
+            put(out_json, OpError::new(ErrorCode::Panic, msg).to_json().to_string().into_bytes());
             PANIC
         }
     }
@@ -119,8 +149,7 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
         *out = std::ptr::null_mut();
     }
     guard(out_json, std::ptr::null_mut(), || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let obj = ops::new_object(&op, &req)?;
+        let obj = run(request, ops::new_object)?;
         let desc = obj.describe();
         if out.is_null() {
             return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
@@ -135,12 +164,13 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_call(handle: *const Handle, request: *const c_char, inp: *const u8, in_len: usize, out_json: *mut Bytes, out_bin: *mut Bytes) -> i32 {
     guard(out_json, out_bin, || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let data = input(inp, in_len);
-        match handle.as_ref() {
-            Some(h) => h.0.call(&op, &req, data),
-            None => ops::call_static(&op, &req, data),
-        }
+        run(request, |op, req| {
+            let data = input(inp, in_len);
+            match handle.as_ref() {
+                Some(h) => h.0.call(op, req, data),
+                None => ops::call_static(op, req, data),
+            }
+        })
     })
 }
 
@@ -152,14 +182,15 @@ pub unsafe extern "C" fn ifcnext_stream(handle: *const Handle, request: *const c
         *out = std::ptr::null_mut();
     }
     guard(out_json, std::ptr::null_mut(), || {
-        let (op, req) = parse_request(req_str(request)?)?;
-        let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
-        if out.is_null() {
-            return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
-        }
-        let records = h.0.clone().stream(&op, &req, input(inp, in_len))?;
-        *out = Box::into_raw(Box::new(Stream(records)));
-        Ok(Out::default())
+        run(request, |op, req| {
+            let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
+            if out.is_null() {
+                return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
+            }
+            let records = h.0.clone().stream(op, req, input(inp, in_len))?;
+            *out = Box::into_raw(Box::new(Stream(ifcnext_ops::log::traced_records(op, records))));
+            Ok(Out::default())
+        })
     })
 }
 
@@ -234,7 +265,10 @@ mod tests {
     }
 
     fn fixture() -> String {
-        let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}.ifc", std::process::id()));
+        // one file per call: tests run in parallel
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}_{n}.ifc", std::process::id()));
         std::fs::write(&p, "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);\n#2=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,$,$);\n#3=IFCSLAB('2aS3BCk291UvhgP2a6eflL',$,'S',$,$,$,$,$,$);\nENDSEC;\nEND-ISO-10303-21;\n").unwrap();
         p.to_string_lossy().replace('\\', "/")
     }
@@ -302,6 +336,161 @@ mod tests {
             assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), ERROR);
             assert!(take(&mut j).contains("bad_request"));
             ifcnext_close(h);
+        }
+    }
+
+    unsafe fn call(h: *const Handle, req: &str, input: &[u8]) -> (i32, String) {
+        let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+        let r = CString::new(req).unwrap();
+        let st = ifcnext_call(h, r.as_ptr(), input.as_ptr(), input.len(), &mut j, &mut b);
+        take(&mut b);
+        (st, take(&mut j))
+    }
+
+    unsafe fn open_stream(req: &str) -> *mut Handle {
+        let mut j = Bytes::EMPTY;
+        let mut h: *mut Handle = std::ptr::null_mut();
+        let r = CString::new(req).unwrap();
+        assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK, "{}", take(&mut j));
+        h
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn open_from_bytes_in_pieces() {
+        let data = std::fs::read(fixture()).unwrap();
+        for (bytes, piece) in [(data.clone(), 7), (data.clone(), 1 << 20), (gzip(&data), 1), (gzip(&data), 5)] {
+            unsafe {
+                let h = open_stream(&format!(r#"{{"op":"open.stream","size":{},"name":"s3://bucket/model.ifc"}}"#, bytes.len()));
+                // not usable before finish
+                let (st, js) = call(h, r#"{"op":"info"}"#, &[]);
+                assert_eq!(st, ERROR);
+                assert!(js.contains("still loading"), "{js}");
+                for p in bytes.chunks(piece) {
+                    let (st, js) = call(h, r#"{"op":"append"}"#, p);
+                    assert_eq!(st, OK, "{js}");
+                }
+                let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+                assert_eq!(st, OK, "{js}");
+                assert!(js.contains("s3://bucket/model.ifc") && js.contains("\"entities\":3"), "{js}");
+                assert_eq!(call(h, r#"{"op":"count","types":["IfcWall"]}"#, &[]), (OK, r#"{"count":2}"#.to_string()));
+                // the stream outlives the handle, as for a model opened from a file
+                let r = CString::new(r#"{"op":"entities","type":"IfcSlab"}"#).unwrap();
+                let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+                let mut s: *mut Stream = std::ptr::null_mut();
+                assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
+                let (st, js) = call(h, r#"{"op":"append"}"#, b"x");
+                assert_eq!(st, ERROR);
+                assert!(js.contains("already loaded"), "{js}");
+                ifcnext_close(h);
+                assert_eq!(ifcnext_next(s, &mut j, &mut b), OK);
+                assert!(take(&mut j).contains("IFCSLAB"));
+                assert_eq!(ifcnext_next(s, &mut j, &mut b), END);
+                ifcnext_stream_close(s);
+            }
+        }
+    }
+
+    #[test]
+    fn open_from_bad_bytes_fails_cleanly() {
+        unsafe {
+            let data = gzip(std::fs::read(fixture()).unwrap().as_slice());
+            // a gzip stream cut short
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            assert_eq!(call(h, r#"{"op":"append"}"#, &data[..data.len() / 2]).0, OK);
+            let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("gzip"), "{js}");
+            ifcnext_close(h);
+            // a damaged gzip stream (inflated on the worker thread): the error
+            // comes back from a later append or from finish, never a hang
+            let mut bad = data.clone();
+            for b in &mut bad[12..40] {
+                *b ^= 0x5a;
+            }
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            let mut st = OK;
+            for piece in bad.chunks(3) {
+                st = call(h, r#"{"op":"append"}"#, piece).0;
+                if st != OK {
+                    break;
+                }
+            }
+            if st == OK {
+                st = call(h, r#"{"op":"finish"}"#, &[]).0;
+            }
+            assert_eq!(st, ERROR);
+            ifcnext_close(h);
+            // closed while still loading: the worker is let go
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            assert_eq!(call(h, r#"{"op":"append"}"#, &data[..10]).0, OK);
+            ifcnext_close(h);
+            // not IFC at all
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            call(h, r#"{"op":"append"}"#, b"hello world");
+            let (st, js) = call(h, r#"{"op":"finish"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("\"code\":\"ifc\""), "{js}");
+            ifcnext_close(h);
+        }
+    }
+
+    #[test]
+    fn logging_and_diagnostics_through_the_c_abi() {
+        unsafe {
+            // the two static operations are listed
+            let (st, js) = call(std::ptr::null(), r#"{"op":"version"}"#, &[]);
+            assert_eq!(st, OK);
+            let v: Json = serde_json::from_str(&js).unwrap();
+            for op in ["log", "diagnostics"] {
+                assert!(v["static_ops"].as_array().unwrap().iter().any(|o| o == op), "{v}");
+            }
+            // keep debug records; a failed open is then in the report, with its operation
+            let (st, js) = call(std::ptr::null(), r#"{"op":"log","level":"debug"}"#, &[]);
+            assert_eq!(st, OK, "{js}");
+            let seq = serde_json::from_str::<Json>(&js).unwrap()["seq"].as_u64().unwrap();
+            let mut j = Bytes::EMPTY;
+            let mut h: *mut Handle = std::ptr::null_mut();
+            let r = CString::new(r#"{"op":"open","path":"does/not/exist-ffi.ifc"}"#).unwrap();
+            assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), ERROR);
+            take(&mut j);
+            let (st, js) = call(std::ptr::null(), &format!(r#"{{"op":"log","since":{seq}}}"#), &[]);
+            assert_eq!(st, OK);
+            let recs = serde_json::from_str::<Json>(&js).unwrap()["records"].clone();
+            // (other tests run meanwhile: their records are in too)
+            let failed = recs.as_array().unwrap().iter().find(|r| r["target"] == "ifcnext::op" && r["op"] == "open" && r["message"].as_str().unwrap().contains("exist-ffi.ifc")).unwrap_or_else(|| panic!("{recs}"));
+            assert_eq!(failed["level"], "error", "{failed}");
+            assert!(recs.as_array().unwrap().iter().any(|r| r["op"] == "open" && r["message"] == "open started"), "{recs}");
+            let (st, js) = call(std::ptr::null(), r#"{"op":"diagnostics","recent":50}"#, &[]);
+            assert_eq!(st, OK, "{js}");
+            let d: Json = serde_json::from_str(&js).unwrap();
+            assert_eq!(d["host"], "c-abi");
+            assert_eq!(d["abi"], ABI_VERSION);
+            assert!(d["recent"].as_array().unwrap().len() <= 50 && d["last_error"]["level"] == "error", "{d}");
+            // bad values are bad requests
+            let (st, js) = call(std::ptr::null(), r#"{"op":"log","level":"loud"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("bad_request"), "{js}");
+            assert_eq!(call(std::ptr::null(), r#"{"op":"log","level":"warn"}"#, &[]).0, OK);
+        }
+    }
+
+    #[test]
+    fn open_a_gzip_file_by_path() {
+        unsafe {
+            let p = std::env::temp_dir().join(format!("ifcnext_ffi_{}.ifc.gz", std::process::id()));
+            std::fs::write(&p, gzip(&std::fs::read(fixture()).unwrap())).unwrap();
+            let path = p.to_string_lossy().replace('\\', "/");
+            let h = open_stream(&format!(r#"{{"op":"open","path":"{path}"}}"#));
+            assert_eq!(call(h, r#"{"op":"count"}"#, &[]), (OK, r#"{"count":3}"#.to_string()));
+            ifcnext_close(h);
+            let _ = std::fs::remove_file(p);
         }
     }
 }

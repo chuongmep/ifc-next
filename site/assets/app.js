@@ -14,7 +14,9 @@
     ["Guides", [
       ["querying", "Querying elements"],
       ["large-models", "Large models (100+ GB)"],
+      ["cloud-storage", "Read from S3, Azure, HTTP", "new"],
       ["geometry", "Geometry & conversion"],
+      ["web-viewer", "Web viewer & UI framework", "new"],
       ["create-ifc", "Create IFC files", "new"],
       ["edit-ifc", "Edit IFC files", "new"],
       ["agents", "AI agents & automation"],
@@ -24,6 +26,7 @@
       ["cli", "CLI reference"],
       ["c-abi", "C ABI & operations"],
       ["errors", "Errors & exit codes"],
+      ["logging", "Logging & bug reports", "new"],
     ]],
     ["Integrations", [
       ["bindings", "Language bindings", "beta"],
@@ -64,7 +67,7 @@
   window.IFCNEXT_NAV = NAV;
 
   // The source repository (top-bar GitHub button). Change it here only.
-  var REPO = "https://github.com/chuongmep/ifc-open-next";
+  var REPO = "https://github.com/chuongmep/ifc-next";
   window.IFCNEXT_REPO = REPO;
 
   var body = document.body;

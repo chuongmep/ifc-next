@@ -17,7 +17,7 @@ feature automatically.</p>
 <pre><code> your code (Python, C#, Java, Go, JS, …)
         │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
         ▼
- ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, never change
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
         │
         ▼
  operation registry (Rust)  →  model · query · geometry · writer
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
 <tr><td><code>ifcnext_new</code></td><td>Creates an object: <code>{"op":"open","path":…}</code> opens a model, <code>{"op":"writer.new",…}</code> creates an IFC writer, <code>{"op":"editor.open","path":…}</code> opens a file for editing. <code>out_json</code> describes the new object.</td></tr>
 <tr><td><code>ifcnext_call</code></td><td>Runs one operation. <code>h</code> may be <code>NULL</code> for stateless operations such as <code>version</code>. <code>in</code> is optional binary input.</td></tr>
 <tr><td><code>ifcnext_stream</code></td><td>Starts a lazy stream of records. Nothing is computed until <code>ifcnext_next</code> is called.</td></tr>
-<tr><td><code>ifcnext_next</code></td><td>Next record: <code>IFCNEXT_OK</code> with data, <code>IFCNEXT_END</code> when exhausted, or a negative error</td></tr>
+<tr><td><code>ifcnext_next</code></td><td>Next record: <code>IFCNEXT_OK</code> with data, <code>IFCNEXT_END</code> when exhausted, or a negative error. A stream that fails part-way ends with an error, never with <code>IFCNEXT_END</code>, so <code>IFCNEXT_END</code> always means the result is complete.</td></tr>
 <tr><td><code>ifcnext_stream_close</code>, <code>ifcnext_close</code></td><td>Release a stream or an object. A stream keeps its object alive, so closing the model first is safe.</td></tr>
 <tr><td><code>ifcnext_free</code></td><td>Release every <code>ifcnext_bytes</code> returned to you. Passing an empty one is allowed.</td></tr>
 </table></div>
@@ -78,30 +78,42 @@ with the function <code>ifcnext_stream()</code>. Write <code>struct ifcnext_stre
   <li><b>Responses</b> are UTF-8 JSON. Bulk data (vertices, indices, GLB bytes) travels in the binary side buffer,
   which the JSON describes, for example <code>{"bin":{"layout":…,"offsets":…}}</code>.</li>
   <li><b>Errors</b> return status <code>-1</code> with <code>{"error":{"code":"…","message":"…"}}</code> in the JSON
-  output. The codes are <code>bad_request</code>, <code>unknown_op</code>, <code>not_implemented</code>, <code>ifc</code>
-  and <code>io</code>. Status <code>-2</code> with code <code>panic</code> means an internal error was caught at the boundary.
+  output. The codes are <code>bad_request</code>, <code>unknown_op</code>, <code>not_implemented</code>, <code>ifc</code>,
+  <code>io</code> and <code>too_large</code>. Status <code>-2</code> with code <code>panic</code> means an internal error was caught at the boundary.
   Panics never cross into your process.</li>
   <li><b>Memory</b>: every buffer you receive is yours, and you release it with <code>ifcnext_free</code>.
   Strings you pass in are copied; you keep ownership of them.</li>
   <li><b>Threads</b>: read operations on one handle may run concurrently from several threads. Use each stream from one thread at a time.</li>
   <li><b>Feature detection</b>: <code>{"op":"version"}</code> (with a <code>NULL</code> handle) returns the ABI version, the
   crate version and the list of operations.</li>
+  <li><b>Logging</b>: nothing is printed by default. <code>IFCNEXT_LOG</code> and <code>IFCNEXT_LOG_FILE</code>, or the
+  static <code>log</code> operation (<code>IFCNEXT_OP_LOG</code>), turn it on; <code>diagnostics</code>
+  (<code>IFCNEXT_OP_DIAGNOSTICS</code>) returns a report for bug reports. Both were added within ABI version 1. See
+  <a href="logging.html">Logging &amp; bug reports</a>.</li>
 </ul>
 
 <h2>Operations (ABI v1)</h2>
 <div class="table-wrap"><table>
 <tr><th>Object</th><th>Operation</th><th>Kind</th><th>Request → result</th></tr>
-<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists</td></tr>
-<tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path"}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
+<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI version, crate version, operation lists (<code>static_ops</code>: those called with a <code>NULL</code> handle)</td></tr>
+<tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>: change the log, read the in-memory log. See <a href="logging.html">Logging &amp; bug reports</a></td></tr>
+<tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → version, platform, threads, log settings, names of set variables, recent records, last error. For bug reports; see <a href="logging.html#reporting-a-bug">Reporting a bug</a></td></tr>
+<tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
+<tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>: a model fed piece by piece with <code>append</code>, then <code>finish</code>. See <a href="cloud-storage.html#c-abi">Read from S3, Azure, HTTP</a></td></tr>
 <tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema, entity count, bytes, per-type counts</td></tr>
 <tr><td>model</td><td><code>get</code></td><td>call</td><td><code>{"ids":[1,2]}</code> → array of <code>{"id","type","args"}</code></td></tr>
 <tr><td>model</td><td><code>entities</code></td><td>stream</td><td><code>{"type"?}</code> → one raw entity per record</td></tr>
 <tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>. Index only when there are no filters.</td></tr>
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
+<tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → the spatial structure, one root per <code>IfcProject</code>: <code>[{"id","type","name","guid","children":[…]}]</code> (as <a href="cli.html">ifcnext tree</a>)</td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → element records (see <a href="concepts.html#element-records-objects-as-rows">fields</a>)</td></tr>
 <tr><td>writer</td><td><code>writer.new</code>, <code>writer.*</code></td><td>new / call</td><td>IFC writing. See <a href="ifc-export.html">Export IFC</a> <span class="tag">beta</span></td></tr>
 <tr><td>editor</td><td><code>editor.open</code>, <code>set_attribute</code>, <code>set_property</code>, <code>set_quantity</code>, <code>delete_element</code>, the writer operations, <code>save</code>; static <code>edit</code></td><td>new / call</td><td>Editing existing files. See <a href="edit-ifc.html">Edit IFC files</a> <span class="tag">new</span></td></tr>
 </table></div>
+<p><code>max_bytes</code> is the largest model to accept, in bytes: for a <code>.ifc.gz</code> the unpacked data, so a
+small file that unpacks to gigabytes is refused once that many bytes are in; for a plain file its size. A larger model
+fails with <code>too_large</code>. Absent, <code>null</code> or <code>0</code> means no limit. Set it for models from
+untrusted sources.</p>
 <p>Raw entity records look like <code>{"id":12,"type":"IFCWALL","args":[…]}</code>. In <code>args</code>, references are
 strings like <code>"#12"</code>, unset values are <code>null</code>, and enums are bare strings. These are the same shapes as
 <code>ifcnext -f json query</code>.</p>
@@ -191,14 +203,20 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 1 match
 {"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
 <pre data-title="Cargo.toml"><code>[dependencies]
-ifcnext = { path = "path/to/ifc-open-next/crates/ifcnext" }</code></pre>
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }</code></pre>
 
-<h2>Versioning policy</h2>
+<h2 id="compatibility">Compatibility</h2>
 <ul>
-  <li>The 8 functions and their signatures are frozen for ABI version 1. A breaking change would ship as version 2,
-  side by side, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they do not understand.</li>
-  <li>New features are new operations or new optional fields. Old bindings keep working and can discover new operations through <code>version</code>.</li>
-  <li>Removing or renaming an operation or a result field counts as a breaking change.</li>
+  <li><b>0.x releases.</b> Breaking changes happen only when the minor version goes up (0.1 to 0.2), and each one is
+  listed in the <a href="https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md">changelog</a>. Patch releases never break anything.</li>
+  <li><b>The C functions are stable.</b> The 8 functions, their signatures and ABI version 1 do not change. A breaking
+  change to them would ship as ABI version 2, and <code>ifcnext_abi_version()</code> lets bindings refuse a library they
+  do not understand.</li>
+  <li><b>JSON operations only grow within a minor version.</b> New features are new operations, new optional request
+  fields or new result fields. Old bindings keep working and can discover new operations through <code>version</code>.
+  Removing or renaming an operation or a field counts as a breaking change.</li>
+  <li><b>Ignore what you do not know.</b> Clients must ignore result fields they do not recognise, and the library
+  ignores unknown request fields.</li>
 </ul>
 </main>
 <script src="../assets/search-index.js"></script>

@@ -35,6 +35,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("PASS rust: {} entities, elements={:?}", m.len(), ids);
 
+    // from memory and from any reader (an HTTP body, an S3 stream, ...)
+    let data = std::fs::read(&path)?;
+    let from_bytes = Model::from_bytes(data.clone())?;
+    let from_reader = Model::from_reader(std::io::Cursor::new(&data))?;
+    for s in [&from_bytes, &from_reader] {
+        assert_eq!(walls.count(s)?, 1);
+        assert_eq!(s.get(100).ok_or("no #100")?.args()?[2].as_str().as_deref(), Some("Wall 'A'"));
+    }
+    assert!(Model::from_bytes(b"not an ifc".to_vec()).is_err());
+    println!("PASS rust bytes: from_bytes, from_reader");
+
     // writer: build an IFC from JSON operations (the same language as the
     // `create` op, `ifcnext create` and the MCP ifc_create tool), then reread it
     let out = std::env::temp_dir().join("ifcnext_smoke_writer_rust.ifc");

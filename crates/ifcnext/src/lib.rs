@@ -25,8 +25,10 @@ mod model;
 mod pset;
 mod step;
 pub mod tess;
+mod trace;
+pub mod units;
 
-pub use model::{index_path_for, Entity, Model, OpenOptions};
+pub use model::{index_path_for, Entity, Indexer, Model, OpenOptions};
 pub use step::{decode_string, parse_args, Header, Value, MAX_NESTING};
 
 /// Library error: a message with enough context to locate the problem.

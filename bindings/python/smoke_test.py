@@ -37,7 +37,35 @@ def main(path):
     except ifcnext.Error as e:
         check(e.code in ("io", "ifc"), f"open error code {e.code}")
     edited = edit_round_trip()
-    print(f"PASS python: edit ok ({edited}), {info['entities']} entities, elements={[r['id'] for r in recs]}")
+    from_bytes = bytes_and_stream(path)
+    print(f"PASS python: edit ok ({edited}), {from_bytes}, {info['entities']} entities, elements={[r['id'] for r in recs]}")
+
+
+def bytes_and_stream(path):
+    """open_bytes / open_stream: plain and gzip, from memory, a file object and pieces."""
+    import gzip
+    import io
+
+    data = open(path, "rb").read()
+    packed = gzip.compress(data)
+    opened = [
+        ifcnext.open_bytes(data, name="mem://model.ifc"),
+        ifcnext.open_bytes(packed),
+        ifcnext.open_stream(io.BytesIO(data), size=len(data), chunk_size=7),
+        ifcnext.open_stream(io.BytesIO(packed), chunk_size=3),
+        ifcnext.open_stream(data[i:i + 5] for i in range(0, len(data), 5)),
+    ]
+    for m in opened:
+        with m:
+            check(m.count(types=["IfcWall"]) == 1, "stream count IfcWall")
+            check(m.get([100])[0]["args"][2] == "Wall 'A'", "stream get 100")
+    check(opened[0].description["path"] == "mem://model.ifc", f"name: {opened[0].description}")
+    try:
+        ifcnext.open_bytes(packed[: len(packed) // 2])
+        check(False, "cut gzip opened")
+    except ifcnext.Error as e:
+        check(e.code == "ifc", f"cut gzip code {e.code}")
+    return f"bytes ok ({len(opened)} ways)"
 
 
 def edit_round_trip():

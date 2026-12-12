@@ -1,7 +1,9 @@
 // Build (MSVC): cl /nologo /EHsc /std:c++17 /I ..\..\crates\ifcnext-ffi\include smoke.cpp ifcnext.dll.lib
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -65,6 +67,36 @@ int main(int argc, char** argv) {
             CHECK(!e.code().empty(), "open error code");
         }
         std::printf("PASS cpp: 69 entities, elements=%d\n", n);
+        {
+            // open from bytes, an istream and pushed pieces
+            std::ifstream f(argv[1], std::ios::binary);
+            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            std::ifstream in(argv[1], std::ios::binary);
+            ifcnext::ModelLoader loader(-1, "mem://pieces.ifc");
+            for (size_t i = 0; i < data.size(); i += 7) loader.append(data.data() + i, std::min<size_t>(7, data.size() - i));
+            std::vector<ifcnext::Model> opened;
+            opened.push_back(ifcnext::Model::open_bytes(data, "mem://model.ifc"));
+            opened.push_back(ifcnext::Model::open_stream(in, static_cast<int64_t>(data.size())));
+            opened.push_back(loader.finish());
+            for (const auto& s : opened) {
+                CHECK(s.count(R"(["IfcWall"])") == 1, "stream count IfcWall");
+                CHECK(s.get_entity(100)->args()[size_t{2}].as_string() == "Wall 'A'", "stream get 100");
+            }
+            CHECK(opened[0].description().find("mem://model.ifc") != std::string::npos, "name " + opened[0].description());
+            try {
+                ifcnext::Model::open_bytes("not an ifc", 10);
+                CHECK(false, "garbage opened");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "ifc", "garbage code " + e.code());
+            }
+            try {
+                loader.append("x", 1);
+                CHECK(false, "finished loader accepted a piece");
+            } catch (const ifcnext::Error& e) {
+                CHECK(e.code() == "closed", "loader code " + e.code());
+            }
+            std::printf("PASS cpp bytes: %zu ways\n", opened.size());
+        }
 
         // writer: a wall with a door and a window, a slab; reread it
         const std::string out = "ifcnext_smoke_writer_cpp.ifc";
@@ -227,6 +259,33 @@ int main(int argc, char** argv) {
                   "a\nb \"q\" \\ \xc3\xa9 \xf0\x9f\x98\x80",
               "field unescape");
         std::printf("PASS cpp lifetime: closed handles, unwinding writers, escapes\n");
+
+        // logging and the diagnostics report
+        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "log", "diagnostics"}), "static ops");
+        ifcnext::DiagnosticsReport d = ifcnext::diagnostics();
+        CHECK(d.abi() == 1 && !d.version().empty() && d["recent"].is_array() && d.host() == "c-abi" && d.target().pointer_width() >= 32,
+              "diagnostics " + d);
+        CHECK(ifcnext::diagnostics(1).recent().size() <= 1, "diagnostics recent");
+        ifcnext::LogConfig before = ifcnext::set_log();
+        ifcnext::LogConfig c = ifcnext::set_log("debug");
+        CHECK(c.level() == "debug" && c.capacity() == 500 && c.file() == before.file(), "set_log " + c);
+        ifcnext::version();
+        bool seen = false;
+        for (const ifcnext::LogRecord& r : ifcnext::log_records(c.seq())) {
+            CHECK(r.seq() > c.seq(), "log_records seq " + r);
+            seen = seen || r.op() == std::optional<std::string>("version");
+        }
+        CHECK(seen, "log_records: no version record");
+        CHECK(!ifcnext::stop_log_file().file(), "stop_log_file");
+        ifcnext::set_log(before.level(), before.file(), before.to_stderr());
+        CHECK(ifcnext::set_log().level() == before.level(), "set_log restored");
+        try {
+            ifcnext::set_log("loud");
+            CHECK(false, "bad level accepted");
+        } catch (const ifcnext::Error& e) {
+            CHECK(e.code() == "bad_request", "set_log error code " + e.code());
+        }
+        std::printf("PASS cpp logging: diagnostics abi=%d\n", d.abi());
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL exception: " << e.what() << "\n";

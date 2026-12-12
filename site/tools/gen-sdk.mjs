@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(site, "..");
-const UPDATED = "2026-12-08";
+const UPDATED = "2026-12-11";
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const read = (p) => readFileSync(join(repo, p), "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
@@ -35,7 +35,7 @@ const c = (s) => `<code>${esc(s)}</code>`;
 // Shared steps --------------------------------------------------------------------------
 
 const BUILD_LIB = `<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.75+):</p>
+toolchain (1.87+):</p>
 ${code("sh", "cargo build --release -p ifcnext-ffi")}
 ${table(["OS", "Library", "Import library / link name"], [
   ["Windows", c("target\\release\\ifcnext.dll"), c("target\\release\\ifcnext.dll.lib")],
@@ -45,8 +45,8 @@ ${table(["OS", "Library", "Import library / link name"], [
 <p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>`;
 
 const ENV_LIB = shell(
-  `$env:IFCNEXT_LIB = "C:\\path\\to\\ifc-open-next\\target\\release\\ifcnext.dll"`,
-  `export IFCNEXT_LIB=/path/to/ifc-open-next/target/release/libifcnext.so   # .dylib on macOS`,
+  `$env:IFCNEXT_LIB = "C:\\path\\to\\ifc-next\\target\\release\\ifcnext.dll"`,
+  `export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS`,
 );
 const LOOKUP = `<p>The binding looks for the library in this order: the ${c("IFCNEXT_LIB")} environment variable (a full
 path), then the copy bundled in the package (${c("native/<os>-<arch>/")}), then the binding's own folder, then the
@@ -57,12 +57,88 @@ const LINKED = (extra) => `<p>This binding links the library at build time (${c(
 ${c("IFCNEXT_LIB")}. At run time the operating system loader must find it: put it next to the executable, or add its
 folder to ${c("PATH")} (Windows), ${c("LD_LIBRARY_PATH")} (Linux) or ${c("DYLD_LIBRARY_PATH")} (macOS).${extra || ""}</p>`;
 
+// Logging and bug reports: the static log and diagnostics helpers of each binding --------
+const LOGGING = {
+  rust: [null, `Rust programs see the library's records through the ${c("log")} crate: install any logger
+(${c("env_logger")}, ${c("tracing-subscriber")}'s log bridge, …) and filter the ${c("ifcnext::")} targets. For a bug
+report, attach ${c("ifcnext doctor --json model.ifc")}.`],
+  c: [`ifcnext_bytes json = {0}, bin = {0};
+/* static operations: no model handle */
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_LOG "\\",\\"level\\":\\"debug\\"}", NULL, 0, &json, &bin);
+ifcnext_free(json);
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_DIAGNOSTICS "\\",\\"recent\\":200}", NULL, 0, &json, &bin);
+fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
+ifcnext_free(json);`, `C has no helper layer: send the ${c("log")} and ${c("diagnostics")} operations with a
+${c("NULL")} handle.`],
+  cpp: [`ifcnext::set_log("debug", "ifcnext.log");          // level, file, to_stderr; nullopt keeps a value
+for (const auto& r : ifcnext::log_records(0))          // the records kept in memory
+    std::cout << r.level() << " " << r.message() << "\n";
+ifcnext::stop_log_file();
+std::cout << ifcnext::diagnostics(200) << "\n";       // attach this to bug reports`, `The stderr setting is
+called ${c("to_stderr")}: ${c("stderr")} is a macro on some compilers.`],
+  python: [`import json, ifcnext
+
+ifcnext.set_log("debug", file="ifcnext.log")   # file=None stops writing to a file
+for r in ifcnext.log_records(since=0):         # the records kept in memory
+    print(r["level"], r["message"])
+report = ifcnext.diagnostics(recent=200)       # attach this to bug reports
+print(json.dumps(report, indent=2))`, `Leaving ${c("file")} out keeps the current file (${c("ifcnext.KEEP")}).`],
+  javascript: [`ifcnext.setLog({ level: "debug", file: "ifcnext.log" }); // file: null stops writing to a file
+for (const r of ifcnext.logRecords(0)) console.log(r.level, r.message);
+const report = ifcnext.diagnostics(200);                 // attach this to bug reports
+console.log(JSON.stringify(report, null, 2));`, null],
+  csharp: [`Ifc.SetLog(level: "debug", file: "ifcnext.log");   // null keeps a value
+foreach (var r in Ifc.LogRecords(0)) Console.WriteLine($"{r.Level} {r.Message}");
+Ifc.StopLogFile();
+var report = Ifc.Diagnostics(200);                 // attach this to bug reports
+Console.WriteLine(report.Json.GetRawText());`, null],
+  java: [`Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports`, null],
+  kotlin: [`IfcModel.setLog(level = "debug", file = "ifcnext.log")  // null keeps a value
+IfcModel.logRecords(since = 0).forEach { println("\${it.level} \${it.message}") }
+IfcModel.stopLogFile()
+println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug reports`, null],
+  go: [`ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports`, null],
+  swift: [`_ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
+for r in try logRecords(since: 0) { print(r.level ?? "", r.message ?? "") }
+_ = try stopLogFile()
+print(try diagnostics(recent: 200))                 // attach this to bug reports`, null],
+  ruby: [`Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)`, `Leaving ${c("file")} out keeps the current file (${c("Ifcnext::KEEP")}).`],
+  php: [`Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";`, null],
+};
+const logging = (l) => {
+  const [snippet, note] = LOGGING[l.slug] ?? [null, null];
+  return `<h3 id="logging">Logging and bug reports</h3>
+<p>The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the
+whole process; it never logs model contents or secrets. The ${c("IFCNEXT_LOG")} and ${c("IFCNEXT_LOG_FILE")}
+environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent
+records, last error) is what to attach to a bug report. Details on <a href="logging.html">Logging and diagnostics</a>.</p>
+${snippet ? code(l.hl, snippet) : ""}
+${note ? `<p>${note}</p>` : ""}`;
+};
+
 // Packages ------------------------------------------------------------------------------
 // What users install. packaging/build.py builds these from the CI natives and
 // packaging/test_packages.py installs each one in a clean project and runs the example.
 
 const VER = read("Cargo.toml").match(/\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"/)[1];
-const REPO = "https://github.com/chuongmep/ifc-open-next";
+const REPO = "https://github.com/chuongmep/ifc-next";
 const PLATFORMS = "Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64";
 const RELEASES = `<a href="${REPO}/releases">GitHub Releases</a>`;
 // Registries are filled at the first tagged release (.github/workflows/ci.yml); until then the
@@ -185,12 +261,12 @@ const L = [
     slug: "rust", name: "Rust", hl: "rs", tested: true,
     file: "bindings/rust/example.rs", out: "bindings/rust/example.out",
     mechanism: "The <code>ifcnext</code> crate itself: no FFI, no binding",
-    needs: "Rust 1.75+",
+    needs: "Rust 1.87+",
     binding: "crates/ifcnext (the library crate)",
     lead: "Rust programs use the engine directly. There is no C ABI in between, so you get typed records and ordinary <code>Result</code> errors.",
     install: `<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
 ${code("toml", `[dependencies]
-ifcnext = { path = "../ifc-open-next/crates/ifcnext" }`)}`,
+ifcnext = { path = "../ifc-next/crates/ifcnext" }`)}`,
     load: `<p>Nothing to load: the engine is compiled into your program.</p>`,
     run: shell(
       `cargo run --release -- C:\\models\\model.ifc`,
@@ -222,12 +298,12 @@ parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p
     load: LINKED(),
     run: shell(
       `# from a "x64 Native Tools" prompt (MSVC)
-cl /W4 /I ifc-open-next\\crates\\ifcnext-ffi\\include example.c ifc-open-next\\target\\release\\ifcnext.dll.lib
-copy ifc-open-next\\target\\release\\ifcnext.dll .
+cl /W4 /I ifc-next\\crates\\ifcnext-ffi\\include example.c ifc-next\\target\\release\\ifcnext.dll.lib
+copy ifc-next\\target\\release\\ifcnext.dll .
 .\\example.exe C:\\models\\model.ifc`,
-      `cc -Wall -I ifc-open-next/crates/ifcnext-ffi/include example.c \\
-   -L ifc-open-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc`),
+      `cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \\
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc`),
     runNote: "The example compiles without warnings with MSVC <code>/W4</code>.",
     outNote: "C prints the raw JSON replies; the other languages decode them.",
     api: [
@@ -253,12 +329,12 @@ LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc`),
 ${c("crates/ifcnext-ffi/include")} to the include path and link the library.</p>`,
     load: LINKED(),
     run: shell(
-      `cl /EHsc /std:c++17 /W4 /I ifc-open-next\\crates\\ifcnext-ffi\\include /I ifc-open-next\\bindings\\cpp example.cpp ifc-open-next\\target\\release\\ifcnext.dll.lib
-copy ifc-open-next\\target\\release\\ifcnext.dll .
+      `cl /EHsc /std:c++17 /W4 /I ifc-next\\crates\\ifcnext-ffi\\include /I ifc-next\\bindings\\cpp example.cpp ifc-next\\target\\release\\ifcnext.dll.lib
+copy ifc-next\\target\\release\\ifcnext.dll .
 .\\example.exe C:\\models\\model.ifc`,
-      `c++ -std=c++17 -Wall -I ifc-open-next/crates/ifcnext-ffi/include -I ifc-open-next/bindings/cpp \\
-    example.cpp -L ifc-open-next/target/release -lifcnext -o example
-LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc`),
+      `c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \\
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc`),
     runNote: "The example compiles without warnings with MSVC <code>/W4</code>.",
     outNote: "Replies are printed as JSON text; parse them with nlohmann::json, simdjson or boost::json.",
     api: [
@@ -285,7 +361,7 @@ LD_LIBRARY_PATH=ifc-open-next/target/release ./example ./model.ifc`),
 scripts, notebooks, Blender, FreeCAD, Dynamo CPython and any other embedded Python 3.9+.</p>`,
     load: LOOKUP,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 python bindings\\python\\example.py C:\\models\\model.ifc`,
       `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
 python3 bindings/python/example.py ./model.ifc`),
@@ -320,7 +396,7 @@ ${code("sh", "npm install koffi")}
     load: LOOKUP,
     run: shell(
       `cd bindings\\node; npm install
-$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 node example.js C:\\models\\model.ifc      # or: bun example.js ...`,
       `cd bindings/node && npm install
 export IFCNEXT_LIB=$PWD/../../target/release/libifcnext.so
@@ -354,7 +430,7 @@ node example.js ./model.ifc               # or: bun example.js ...`),
 ${code("xml", read("bindings/dotnet/Example/Example.csproj"))}`,
     load: LOOKUP + `<p>For an add-in, copy ${c("ifcnext.dll")} next to your add-in assembly.</p>`,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 dotnet run --project bindings\\dotnet\\Example -- C:\\models\\model.ifc`,
       `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
 dotnet run --project bindings/dotnet/Example -- ./model.ifc`),
@@ -383,7 +459,7 @@ dotnet run --project bindings/dotnet/Example -- ./model.ifc`),
 ${c("--enable-native-access=ALL-UNNAMED")} (or your module name) to allow the native calls.</p>`,
     load: LOOKUP,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 cd bindings\\java
 javac -d out src\\dev\\ifcnext\\Ifcnext.java src\\Example.java
 java --enable-native-access=ALL-UNNAMED -cp out Example C:\\models\\model.ifc`,
@@ -417,7 +493,7 @@ ${c("dev.ifcnext.kotlin")}) to your project. Gradle compiles mixed Java/Kotlin s
 ${c("--enable-native-access=ALL-UNNAMED")}.</p>`,
     load: LOOKUP,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 javac -d bindings\\java\\out bindings\\java\\src\\dev\\ifcnext\\Ifcnext.java
 kotlinc -cp bindings\\java\\out bindings\\kotlin\\src\\Ifcnext.kt bindings\\kotlin\\src\\Example.kt -include-runtime -d example.jar
 java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\\java\\out" ExampleKt C:\\models\\model.ifc`,
@@ -444,19 +520,24 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
     file: "bindings/go/example/main.go", out: "bindings/example_output.txt",
     mechanism: "cgo",
     needs: "Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)",
-    binding: "bindings/go (module <code>github.com/ifc-open-next/ifcnext-go</code>)",
+    binding: "bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>)",
     lead: "An idiomatic Go package: <code>(value, error)</code> returns, a <code>Next()/Decode()</code> iterator like <code>database/sql</code>, and <code>errors.As</code> for error codes.",
-    install: `<p>The package is not published yet. Use the folder with a ${c("replace")} directive:</p>
-${code("sh", `go mod edit -require=github.com/ifc-open-next/ifcnext-go@v0.0.0 \\
-  -replace=github.com/ifc-open-next/ifcnext-go=../ifc-open-next/bindings/go`)}
-<p>The cgo header path points into this repository (${c("crates/ifcnext-ffi/include")}), so keep the repository layout.</p>`,
+    install: `<p>Each release tags the module (${c("bindings/go/vX.Y.Z")}), so you add it with:</p>
+${code("sh", `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z`)}
+<p>The module is not published yet: no release has been tagged. Until then, use the folder with a ${c("replace")}
+directive:</p>
+${code("sh", `go mod edit -require=github.com/chuongmep/ifc-next/bindings/go@v0.0.0 \\
+  -replace=github.com/chuongmep/ifc-next/bindings/go=../ifc-next/bindings/go`)}
+<p>The module carries the C header (${c("ifcnext.h")}) but not the native library. Unzip
+${c("ifcnext-c-<version>-<platform>.zip")} from the release (folder ${c("lib/")}), or build it with
+${c("cargo build --release -p ifcnext-ffi")}, then build with ${c('CGO_LDFLAGS="-L<lib dir>" go build')}.</p>`,
     load: LINKED(` Tell the Go linker where the library is with ${c("CGO_LDFLAGS")}.`),
     run: shell(
       `$env:CGO_ENABLED = "1"
-$env:CGO_LDFLAGS = "-LC:\\ifc-open-next\\target\\release -lifcnext"
-$env:PATH = "C:\\ifc-open-next\\target\\release;$env:PATH"
+$env:CGO_LDFLAGS = "-LC:\\ifc-next\\target\\release"
+$env:PATH = "C:\\ifc-next\\target\\release;$env:PATH"
 cd bindings\\go; go run ./example C:\\models\\model.ifc`,
-      `export CGO_LDFLAGS="-L$PWD/target/release -lifcnext"
+      `export CGO_LDFLAGS="-L$PWD/target/release"
 export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
 cd bindings/go && go run ./example ./model.ifc`),
     api: [
@@ -480,13 +561,13 @@ cd bindings/go && go run ./example ./model.ifc`),
     binding: "bindings/swift (package with the <code>Ifcnext</code> library product)",
     lead: "A Swift package: <code>throws</code> for errors, <code>Sequence</code> for streams, <code>[String: Any]</code> results from JSONSerialization.",
     install: `<p>Add the package as a local dependency in ${c("Package.swift")}:</p>
-${code("swift", `.package(path: "../ifc-open-next/bindings/swift"),
+${code("swift", `.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")`)}`,
     load: LINKED(` Pass the folder to the linker with ${c("-Xlinker -L<dir>")}.`),
     run: shell(
       `cd bindings\\swift
-swift run -Xlinker -LC:\\ifc-open-next\\target\\release Example C:\\models\\model.ifc`,
+swift run -Xlinker -LC:\\ifc-next\\target\\release Example C:\\models\\model.ifc`,
       `cd bindings/swift
 export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc`),
@@ -513,7 +594,7 @@ swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc`),
     install: `<p>Copy ${c("bindings/ruby/ifcnext.rb")} into your project and ${c("require_relative \"ifcnext\"")}.</p>`,
     load: LOOKUP,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 ruby bindings\\ruby\\example.rb C:\\models\\model.ifc`,
       `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
 ruby bindings/ruby/example.rb ./model.ifc`),
@@ -540,7 +621,7 @@ ruby bindings/ruby/example.rb ./model.ifc`),
 (${c("ffi.enable=1")}, or ${c("preload")} for web servers) or per run with ${c("php -d ffi.enable=1")}.</p>`,
     load: LOOKUP,
     run: shell(
-      `$env:IFCNEXT_LIB = "C:\\ifc-open-next\\target\\release\\ifcnext.dll"
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
 php -d ffi.enable=1 bindings\\php\\example.php C:\\models\\model.ifc`,
       `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
 php -d ffi.enable=1 bindings/php/example.php ./model.ifc`),
@@ -655,6 +736,7 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 <p>${l.errors}</p>
 <p>Codes are the same in every language: ${c("bad_request")}, ${c("io")}, ${c("ifc")}, ${c("unknown_op")}, … See the
 <a href="errors.html">error reference</a>.</p>
+${logging(l)}
 
 <h2>6. API reference</h2>
 ${table(["Call", "Returns", "Notes"], l.api.map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}

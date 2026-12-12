@@ -191,11 +191,12 @@ def main():
         "| Model | Size | Entities | Kind |",
         "|---|---:|---:|---|",
     ]
+    revit_note = ("The two Revit models are Autodesk Revit sample projects exported to IFC. They are not redistributed in this repository, so `bench/compare/` needs your own copies of them.")
     kinds = {"MyHouseRCP.ifc": "Revit architecture sample", "RME_basic_sample_project.ifc": "Revit MEP sample (ducts, pipes, fittings)",
              "synthetic_20000.ifc": "generated: 20,000 cells, 40,000 openings (`cargo run --release --example gen`)"}
     for name, v in models.items():
         lines.append(f"| {name} | {v['mb']} MB | {v['entities'] or '-':,} | {kinds.get(name, '')} |")
-    lines += ["", "![benchmark](../docs/assets/benchmark.svg)", "",
+    lines += ["", revit_note, "", "![benchmark](../docs/assets/benchmark.svg)", "",
               "## In Python: ifcnext vs IfcOpenShell", "",
               "Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak private memory added by the task.", "",
               table(PY, "ifcopenshell", "IfcOpenShell", extra=("ifcnext 1 thread", "ifcopenshell 1 thread")), "",

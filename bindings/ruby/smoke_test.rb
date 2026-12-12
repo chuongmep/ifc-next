@@ -36,6 +36,31 @@ rescue Ifcnext::Error => e
 end
 puts "PASS ruby: 69 entities, elements=#{ids}"
 
+# from memory and from streams: plain and gzip
+require "stringio"
+require "zlib"
+data = File.binread(ARGV[0])
+packed = Zlib.gzip(data)
+opened = [
+  Ifcnext.open_bytes(data, name: "mem://model.ifc"),
+  Ifcnext.open_bytes(packed),
+  File.open(ARGV[0], "rb") { |f| Ifcnext.open_stream(f, size: data.bytesize) },
+  Ifcnext.open_stream(StringIO.new(packed)),
+  Ifcnext.open_stream(data.bytes.each_slice(5).map { |s| s.pack("C*") }),
+]
+opened.each do |m|
+  check(m.count(types: ["IfcWall"]) == 1, "stream count")
+  m.close
+end
+check(opened[0].description["path"] == "mem://model.ifc", "name #{opened[0].description}")
+begin
+  Ifcnext.open_bytes(packed[0, packed.bytesize / 2])
+  check(false, "cut gzip opened")
+rescue Ifcnext::Error => e
+  check(e.code == "ifc", "cut gzip code #{e.code}")
+end
+puts "PASS ruby bytes: #{opened.size} ways"
+
 # writer
 require "fileutils"
 require "tmpdir"
@@ -105,3 +130,28 @@ r = Ifcnext.edit(dst, [{ "op" => "set_attribute", "id" => slab_id, "attribute" =
 check r.key?("saved"), "edit #{r}"
 FileUtils.rm_f([src, dst])
 puts "PASS ruby editor: edit round trip ok"
+
+# logging and the diagnostics report
+check Ifcnext.version["static_ops"] == %w[version create edit log diagnostics], "static ops"
+d = Ifcnext.diagnostics
+check d["abi"] == 1 && !d["version"].to_s.empty? && d["recent"].is_a?(Array) && d["host"] == "c-abi", "diagnostics #{d}"
+check Ifcnext.diagnostics(recent: 1)["recent"].size <= 1, "diagnostics recent"
+before = Ifcnext.set_log
+begin
+  c = Ifcnext.set_log(level: "debug")
+  check c["level"] == "debug" && c["capacity"] == 500 && c["file"] == before["file"], "set_log #{c}"
+  Ifcnext.version
+  recs = Ifcnext.log_records(c["seq"])
+  check recs.any? { |rec| rec["op"] == "version" } && recs.all? { |rec| rec["seq"] > c["seq"] }, "log_records #{recs}"
+  check Ifcnext.set_log(file: nil)["file"].nil?, "set_log file: nil"
+ensure
+  Ifcnext.set_log(level: before["level"], file: before["file"], stderr: before["stderr"])
+end
+check Ifcnext.set_log["level"] == before["level"], "set_log restored"
+begin
+  Ifcnext.set_log(level: "loud")
+  check false, "bad level accepted"
+rescue Ifcnext::Error => e
+  check e.code == "bad_request", "set_log error code #{e.code}"
+end
+puts "PASS ruby logging: diagnostics abi=#{d['abi']}"

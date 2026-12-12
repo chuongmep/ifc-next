@@ -2,7 +2,7 @@
 #
 #   1. the tag must match the version in every file (packaging/version.py check --tag)
 #   2. build.yml builds and tests every package exactly as CI does
-#   3. a GitHub Release gets every file
+#   3. a GitHub Release gets every file, and the Go module gets its tag bindings/go/vX.Y.Z
 #   4. each registry is published in its own job, so one failure never blocks the others,
 #      and every job can be re-run: a version that is already published is skipped.
 #      A registry whose secret is not set is skipped with a notice.
@@ -84,6 +84,30 @@ jobs:
           else
             gh release create "$tag" dist/* --title "$tag" --generate-notes --verify-tag
           fi
+
+  # The Go module lives in a subdirectory (module github.com/chuongmep/ifc-next/bindings/go),
+  # so `go get .../bindings/go@vX.Y.Z` needs the tag bindings/go/vX.Y.Z on the same commit.
+  go-module:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: tag bindings/go/v<version> (an existing tag is kept)
+        run: |
+          tag="bindings/go/v$VER"
+          if [ "$DRY_RUN" = true ] || [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "dry run: would push $tag at $GITHUB_SHA"; exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::notice::$tag already exists, kept"; exit 0
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
 
   pypi:
     needs: [version, build]

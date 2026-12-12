@@ -118,8 +118,30 @@ the test with no further setup.
    the platform C ABI: on Win64 it passes a pointer to a copy, and on SysV x86-64 and
    AArch64 it passes `(ptr, len)` in two registers. A pointer form such as
    `ifcnext_free_ptr(ifcnext_bytes *)` would remove this hack. The same hack covers WASM.
-3. **WASM needs an exported allocator and an open-from-bytes op.** See
-   [`wasm/README.md`](wasm/README.md).
+3. **WASM needs an exported allocator.** The open-from-bytes op exists now
+   (`open.stream`); see [`wasm/README.md`](wasm/README.md).
+
+## Opening from memory or a stream
+
+Every binding opens a model from bytes or from a stream, piece by piece (plain or
+gzip), for files kept in object storage (S3, Azure Blob, GCS), on a web server or in
+a database: no temporary file. They all use the `open.stream` object of the C ABI
+(`docs/ABI.md`, "Opening from bytes"); each smoke test opens the fixture that way.
+
+| Language | From memory | From a stream |
+|---|---|---|
+| Python | `open_bytes(data)` | `open_stream(f_or_iterable, size=None)` |
+| JavaScript | `openBytes(buf)` | `await openStream(readable_or_iterable, { size })` |
+| .NET | `Model.OpenBytes(span)` | `Model.OpenStream(stream)`, `Model.OpenStreamAsync(stream)` |
+| Java / Kotlin | `Ifcnext.openBytes` / `IfcModel.openBytes` | `openStream(inputStream, size, name)` |
+| Go | `OpenBytes(data, name)` | `OpenReader(r, size, name)` |
+| Swift | `Model.open(bytes:)` | `Model.open(stream:)`, `Model.open(pieces:)` |
+| Ruby | `Ifcnext.open_bytes(data)` | `Ifcnext.open_stream(io, size: nil)` |
+| PHP | `Model::openBytes($data)` | `Model::openStream($resource_or_psr7_or_iterable, $size)` |
+| C++ | `Model::open_bytes(data, len)` | `Model::open_stream(istream)`, `ModelLoader` (push) |
+| Rust | `Model::from_bytes(vec)` | `Model::from_reader(reader)` |
+
+Examples for S3, Azure Blob and HTTP: `site/docs/cloud-storage.html`.
 
 ## Per-language notes
 
@@ -201,11 +223,15 @@ named/default arguments. It needs JDK 22+ at runtime. Build:
 `kotlinc -cp <java out> src/*.kt -include-runtime -d smoke.jar`.
 
 ### Go — [`go/`](go/) (not run here)
-Module `github.com/chuongmep/ifc-next/bindings/go`: `go get github.com/chuongmep/ifc-next/bindings/go`,
-then `import ifcnext "github.com/chuongmep/ifc-next/bindings/go"`.
-Uses cgo and includes the repository's `ifcnext.h` through `#cgo CFLAGS`. Build with
-`CGO_LDFLAGS="-L<libdir> -lifcnext"`. On Windows cgo needs MinGW gcc, which links
-`ifcnext.dll` directly. Call `Records.Next()/JSON()/Decode()/Err()`; errors are `*ifcnext.Error`.
+Module `github.com/chuongmep/ifc-next/bindings/go`:
+`go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` (each release also tags
+`bindings/go/vX.Y.Z`; not published until the first release), then
+`import ifcnext "github.com/chuongmep/ifc-next/bindings/go"`.
+Uses cgo. The module carries the C header (`ifcnext.h`, a copy of the ffi header) but not the
+native library: unzip `ifcnext-c-<version>-<platform>.zip` from the release or run
+`cargo build --release -p ifcnext-ffi`, then `CGO_LDFLAGS="-L<lib dir>" go build`. At run time
+the library must be on `LD_LIBRARY_PATH` (Linux), `DYLD_LIBRARY_PATH` (macOS), or `PATH` / next
+to the `.exe` (Windows). On Windows cgo needs MinGW gcc, which links `ifcnext.dll` directly. Call `Records.Next()/JSON()/Decode()/Err()`; errors are `*ifcnext.Error`.
 Test: `IFCNEXT_FIXTURE=<file> go test -v`.
 
 ### Swift — [`swift/`](swift/) (not run here)

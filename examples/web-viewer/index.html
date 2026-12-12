@@ -4,79 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ifcnext web viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%2314967e'/%3E%3Cpath d='M10 9l3.5 3-3.5 3' fill='none' stroke='%23f59e0b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
+  /* the page takes its colours from the viewer's theme (see the "theme" listener below) */
   :root {
-    --bg: #f4f5f4; --panel: #ffffff; --line: #e3e6e4; --text: #1d2621; --muted: #66706a;
-    --brand: #14967e; --brand-dark: #0a5f4e; --accent: #f59e0b;
-    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
+    --app-canvas: #eef1f0; --app-surface: #fff; --app-text: #15201d; --app-muted: #5d6b67;
+    --app-border: rgba(15, 35, 30, .1); --app-accent: #14967e; --app-on-accent: #fff;
+    font: 13px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--app-text);
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--app-canvas); }
+  body { display: grid; grid-template-rows: 44px 1fr; }
+  /* the page's bar: mark and name, the open model, and Open on the right */
   header {
-    position: fixed; inset: 0 0 auto 0; height: 48px; display: flex; align-items: center; gap: 14px;
-    padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 3;
+    display: flex; align-items: center; gap: 12px; padding: 0 10px 0 14px;
+    background: var(--app-surface); border-bottom: 1px solid var(--app-border); position: relative; z-index: 2;
   }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: .2px; }
-  .brand svg { width: 22px; height: 22px; }
-  .brand small { font-weight: 450; color: var(--muted); }
-  button, .btn {
-    font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-    border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: -.1px; }
+  .brand svg { width: 20px; height: 20px; }
+  .sep { width: 1px; height: 18px; background: var(--app-border); }
+  .sep:has(+ #name:empty) { display: none; }
+  .open {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 4px;
+    background: var(--app-accent); color: var(--app-on-accent); font-weight: 600; cursor: pointer; border: 0; font: inherit;
   }
-  button:hover, .btn:hover { border-color: var(--brand); }
-  .primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-  .primary:hover { background: var(--brand-dark); }
+  .open:hover { filter: brightness(.94); }
   #file { display: none; }
-  #name { font-weight: 600; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #stats { display: flex; gap: 6px; margin-left: auto; color: var(--muted); }
-  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
-  .chip b { color: var(--text); font-weight: 600; }
-  aside {
-    position: fixed; top: 60px; bottom: 12px; width: 270px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; overflow: auto; z-index: 2; box-shadow: 0 1px 3px #0000000d;
-  }
-  #types { left: 12px; }
-  #props { right: 12px; width: 320px; }
-  aside h2 {
-    position: sticky; top: 0; margin: 0; padding: 10px 12px; font-size: 11px; text-transform: uppercase;
-    letter-spacing: .6px; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line);
-  }
-  .type { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer; }
-  .type:hover { background: #f2f7f5; }
-  .type .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; border: 1px solid #0002; }
-  .type span.n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .type input { margin: 0; accent-color: var(--brand); }
-  .empty { padding: 14px 12px; color: var(--muted); }
-  .head { padding: 12px; border-bottom: 1px solid var(--line); }
-  .head .t { font-size: 15px; font-weight: 650; word-break: break-word; }
-  .head .s { color: var(--muted); margin-top: 2px; }
-  details { border-bottom: 1px solid var(--line); }
-  summary { padding: 8px 12px; font-weight: 600; cursor: pointer; }
-  table { width: 100%; border-collapse: collapse; margin: 0 0 6px; }
-  td { padding: 3px 12px; vertical-align: top; border-top: 1px solid #f0f2f1; word-break: break-word; }
-  td:first-child { color: var(--muted); width: 45%; }
-  canvas { display: block; position: fixed; inset: 48px 0 0 0; }
+  header .open { margin-left: auto; }
+  .open svg { width: 15px; height: 15px; }
+  #name { flex: 0 1 auto; min-width: 0; font-weight: 500; color: var(--app-muted); max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app { position: relative; min-height: 0; }
   #drop {
-    position: fixed; inset: 48px 0 0 0; display: grid; place-items: center; z-index: 1; pointer-events: none;
+    position: absolute; inset: 0; display: grid; place-items: center; z-index: 60; pointer-events: none;
   }
   #drop .card {
-    pointer-events: auto; text-align: center; padding: 28px 34px; border: 2px dashed #c7d1cc; border-radius: 14px;
-    background: #ffffffd9; max-width: 420px;
+    pointer-events: auto; text-align: center; padding: 30px 36px; border: 2px dashed var(--app-border);
+    border-radius: 6px; background: color-mix(in srgb, var(--app-surface) 88%, transparent); max-width: 440px;
+    backdrop-filter: blur(10px);
   }
-  #drop .card h1 { font-size: 18px; margin: 0 0 6px; }
-  #drop .card p { color: var(--muted); margin: 0 0 14px; }
-  body.dragging #drop .card { border-color: var(--brand); background: #effaf6; }
+  #drop h1 { font-size: 19px; margin: 0 0 6px; }
+  #drop p { color: var(--app-muted); margin: 0 0 16px; }
+  body.dragging #drop .card { border-color: var(--app-accent); }
   body.loaded #drop { display: none; }
   body.dragging.loaded #drop { display: grid; }
-  #status {
-    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 4; background: #1d2621e6;
-    color: #fff; padding: 7px 14px; border-radius: 8px; display: none;
-  }
-  #status.show { display: block; }
-  #status.error { background: #b42318; }
-  #tools { position: fixed; left: 294px; bottom: 18px; display: flex; gap: 6px; z-index: 2; }
-  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
-  @media (max-width: 900px) { #types { display: none; } #tools { left: 12px; } #props { width: 260px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -89,324 +60,86 @@
 <header>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="#14967e"/><path d="M10 9l3.5 3-3.5 3" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    ifcnext <small>web viewer</small>
+    ifcnext
   </div>
-  <label class="btn primary" for="file">Open .ifc</label>
-  <input id="file" type="file" accept=".ifc,.IFC,.gz">
+  <span class="sep" aria-hidden="true"></span>
   <span id="name"></span>
-  <div id="stats"></div>
+  <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Open .ifc</label>
+  <input id="file" type="file" accept=".ifc,.IFC,.gz">
 </header>
 
-<aside id="types"><h2>Types</h2><div class="empty">Open a model to list its element types.</div></aside>
-<aside id="props"><h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div></aside>
-
-<div id="drop"><div class="card">
-  <h1>Drop an .ifc file here</h1>
-  <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
-  <button class="primary" id="sample">Open the sample apartment</button>
-</div></div>
-
-<div id="tools">
-  <button id="fit" title="Fit (F)">Fit</button>
-  <button id="top" title="Top view (T)">Top</button>
-  <button id="iso" title="3D view (I)">3D</button>
-  <button id="showall" title="Show all types">Show all</button>
-</div>
-<div id="status"></div>
+<main id="app">
+  <div id="drop"><div class="card">
+    <h1>Drop an .ifc file here</h1>
+    <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
+    <button class="open" id="sample">Open the sample apartment</button>
+  </div></div>
+</main>
 
 <script type="module">
-import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { IfcEngine } from "../../bindings/web/ifcnext-worker.js";
-import { IfcTileScene } from "../../bindings/web/ifcnext-three.js";
-
-// IFC colours are authored as plain RGB: show them as they are
-THREE.ColorManagement.enabled = false;
+import { Viewer } from "../../bindings/web/ifcnext-viewer.js";
 
 const $ = (s) => document.querySelector(s);
-const HIGHLIGHT = [245, 158, 11, 255];
 
-// ---------------------------------------------------------------- 3D view
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-renderer.setPixelRatio(devicePixelRatio);
-document.body.appendChild(renderer.domElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color("#f4f5f4");
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 2.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(-0.5, 1, 0.7);
-scene.add(sun);
-const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1e5);
-camera.position.set(10, 10, 10);
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.screenSpacePanning = true;
-
-// the side panels float over the canvas: aim the camera at the gap between them
-function gap() {
-  const w = innerWidth;
-  const shown = (el) => getComputedStyle(el).display !== "none";
-  const left = shown($("#types")) ? $("#types").getBoundingClientRect().right : 0;
-  const right = shown($("#props")) ? w - $("#props").getBoundingClientRect().left : 0;
-  return { left, right, width: Math.max(w - left - right, w * 0.3) };
-}
-function resize() {
-  const w = innerWidth, h = innerHeight - 48, g = gap();
-  renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.setViewOffset(w, h, (g.right - g.left) / 2, 0, w, h);
-  camera.updateProjectionMatrix();
-}
-addEventListener("resize", resize);
-resize();
-
-function frame(dir = new THREE.Vector3(1, 0.8, 1.2)) {
-  if (!view) return;
-  const box = view.box();
-  if (box.isEmpty()) return;
-  const c = box.getCenter(new THREE.Vector3());
-  const r = box.getSize(new THREE.Vector3()).length() / 2;
-  const v = (camera.fov * Math.PI) / 360; // half the vertical field of view
-  const hgap = Math.atan(Math.tan(v) * gap().width / (innerHeight - 48)); // half the visible horizontal one
-  const d = r / Math.sin(Math.min(v, hgap));
-  camera.position.copy(c).addScaledVector(dir.normalize(), d * 1.05);
-  camera.near = Math.max(d / 1000, 0.01);
-  camera.far = d * 100;
-  camera.updateProjectionMatrix();
-  controls.target.copy(c);
-  controls.update();
-}
-
-// ---------------------------------------------------------------- model
-// the engine runs in workers (conversions on all cores when the page is cross-origin isolated)
-const engine = await IfcEngine.create();
-let view = null, selected = null, opening = 0, moved = false, shown = 0, openedAt = 0, lastTypes = 0;
-// a model is framed as soon as its tiles are known, unless the user took the camera
-controls.addEventListener("start", () => (moved = true));
-// shaders compiled now, while nothing is open: the first tiles never wait for them
-IfcTileScene.warm(THREE, renderer, scene, camera);
-renderer.domElement.addEventListener("pointerdown", () => view && engine.warm().catch(() => {}));
-
-// the tiled view draws within a time budget, and nothing at all once the picture is complete
-renderer.setAnimationLoop(() => {
-  controls.update();
-  if (view) {
-    view.render(renderer, scene, camera);
-  } else renderer.render(scene, camera);
+// everything below is optional: Viewer.create($("#app")) alone gives the full viewer
+const viewer = await Viewer.create($("#app"), {
+  theme: "light",                       // light, dark, auto, or a theme from Viewer.defineTheme
+  locale: "en",                         // "vi" too; users switch in Settings
+  toolbar: "bottom",                    // bottom, top, left, right
+  // statistics (frame, memory, load time) are off by default; to show them:
+  // extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.properties": { autoOpen: true },
+  },
 });
+// ?group=level (or category, type_name, material, Pset_WallCommon.FireRating, ..): how the tree groups
+// (the option `group` of ifc.modelTree sets it too, until the user picks another)
+const group = new URLSearchParams(location.search).get("group");
+if (group) viewer.getExtension("ifc.modelTree")?.setGroup(group);
 
-function status(text, kind = "") {
-  const s = $("#status");
-  s.textContent = text;
-  s.className = text ? `show ${kind}` : "";
-}
-const fmt = (n) => n.toLocaleString("en-US");
-const ms = (t) => (t < 10000 ? `${Math.round(t)} ms` : `${(t / 1000).toFixed(1)} s`);
-let facts = {};
-function stats() {
-  if (!view) return;
-  const tris = view.triangles(), f = facts;
-  const rows = [
-    f.schema && ["schema", esc(f.schema)],
-    ["elements", f.done != null && f.done < f.products ? `${fmt(f.done)} / ${fmt(f.products)}` : fmt(f.products ?? 0)],
-    ["triangles", fmt(tris.all)],
-    ["tiles", `${view.tiles.filter((t) => t?.state === "ready").length} / ${view.tiles.length}`],
-    ["GPU", `${Math.round(view.bytes / 1e6)} MB`],
-    shown && ["first view", ms(shown)],
-    f.loaded && ["loaded", ms(f.loaded)],
-    f.cached && ["source", f.resumed ? "cache + resumed" : "cache"],
-    ["threads", engine.threads],
-  ];
-  $("#stats").innerHTML = rows.filter(Boolean).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join("");
-}
-setInterval(stats, 500);
+// the page chrome follows the viewer's theme
+const sync = () => {
+  for (const k of ["canvas", "surfaceSolid", "text", "textMuted", "border", "accent", "onAccent"]) {
+    const name = { surfaceSolid: "surface", textMuted: "muted" }[k] ?? k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+    document.documentElement.style.setProperty(`--app-${name}`, viewer.token(k));
+  }
+};
+viewer.on("theme", sync);
+sync();
 
-/** Open a File/Blob or URL: tiles from the cache, or converted as they come. */
-async function open(source, name) {
-  const mine = ++opening;
-  openedAt = performance.now();
-  shown = 0;
-  facts = {};
-  let bytes = 0;
-  const types = () => {
-    if (performance.now() - lastTypes < 1000) return;
-    lastTypes = performance.now();
-    renderTypes();
-  };
-  view?.dispose();
-  view = new IfcTileScene(THREE, {
-    // tiles read back from the cache; without one, nothing can be read back
-    load: engine.cache ? (i) => engine.tile(i).then((c) => {
-      if (mine === opening) {
-        shown ||= performance.now() - openedAt;
-        setTimeout(types); // swatch colours come with the first tiles
-      }
-      return c;
-    }) : null,
-  });
-  scene.add(view.group);
-  selected = null;
-  renderProps(null);
+viewer.on("model-loading", ({ name }) => {
+  document.body.classList.add("loaded");
   $("#name").textContent = name;
   $("#name").title = name;
-  moved = false;
-  lastTypes = 0;
-  try {
-    status(`Opening ${name} …`);
-    const r = await engine.open(source, {
-      onProgress: ({ phase, done, total }) => {
-        if (mine !== opening) return;
-        if (phase === "read") status(`Reading ${name} …`);
-        else if (phase === "download") status(`Downloading ${name}: ${Math.round((100 * done) / total)} % of ${Math.round(total / 2 ** 20)} MB`);
-        else if (phase === "prepare") status(`Preparing ${name} …`);
-        else {
-          facts.done = done;
-          status(`Building geometry: ${Math.round((100 * done) / total)} %`);
-        }
-      },
-      onManifest: (m) => {
-        if (mine !== opening) return;
-        view.setManifest(m);
-        facts.products = m.info.products;
-        facts.schema = m.info.schema;
-        bytes = m.info.bytes;
-        facts.done = m.complete ? undefined : m.done;
-        facts.cached = m.cached;
-        document.body.classList.add("loaded");
-        if (!moved) frame();
-        // plan and ask for the tiles in view now, not at the next frame
-        view.render(renderer, scene, camera);
-        renderTypes();
-      },
-      onTile: (i, chunk, meta) => {
-        if (mine !== opening) return;
-        view.addTile(i, chunk, meta);
-        shown ||= performance.now() - openedAt;
-        if (i === 0 && !moved) frame();
-        types();
-      },
-    });
-    if (mine !== opening) return;
-    facts.loaded = performance.now() - openedAt;
-    facts.done = undefined;
-    facts.resumed = r.resumed;
-    if (!r.cached && !moved) frame();
-    renderTypes();
-    status("");
-    // open the IFC for properties while the user looks, so the first click is
-    // instant (the engine closes it again after a while unused, and the next
-    // touch of the view opens it again)
-    (globalThis.requestIdleCallback ?? setTimeout)(() => mine === opening && engine.warm().catch(() => {}));
-  } catch (e) {
-    if (mine !== opening || e.message === "cancelled") return;
-    status(`Could not open ${name}: ${e.message}`, "error");
-    console.error(e);
-  }
-}
-
-// ---------------------------------------------------------------- types panel
-function renderTypes() {
-  const rows = [...view.types()].sort((a, b) => b[1] - a[1]);
-  const el = $("#types");
-  el.innerHTML = "<h2>Types</h2>";
-  for (const [type, n] of rows) {
-    const c = view.typeColor(type) ?? [200, 200, 200];
-    const row = document.createElement("label");
-    row.className = "type";
-    row.innerHTML = `<input type="checkbox" data-type="${type}" ${view.hiddenTypes.has(type) ? "" : "checked"}><i class="swatch" style="background:rgb(${c[0]},${c[1]},${c[2]})"></i>${pretty(type)}<span class="n">${fmt(n)}</span>`;
-    row.querySelector("input").addEventListener("change", (e) => view.setTypeVisible(type, e.target.checked));
-    el.appendChild(row);
-  }
-}
-const pretty = (t) => t.replace(/^IFC/, "Ifc").replace(/(?<=^Ifc)(.)(.*)$/, (_, a, b) => a + b.toLowerCase())
-  .replace(/standardcase$/, "StandardCase");
-
-// ---------------------------------------------------------------- properties panel
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-function table(obj) {
-  return `<table>${Object.entries(obj).map(([k, v]) =>
-    `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" && v !== null ? JSON.stringify(v) : v)}</td></tr>`).join("")}</table>`;
-}
-async function renderProps(p) {
-  const el = $("#props");
-  if (!p) {
-    el.innerHTML = `<h2>Properties</h2><div class="empty">Click an element to see its attributes and property sets.</div>`;
-    return;
-  }
-  el.innerHTML = `<h2>Properties</h2><div class="empty">Reading #${p.id} …</div>`;
-  let entity, properties;
-  try {
-    ({ entity, properties } = await engine.properties(p.id));
-  } catch (e) {
-    el.innerHTML = `<h2>Properties</h2><div class="empty">${esc(e.message)}</div>`;
-    return;
-  }
-  if (selected !== p) return;
-  const [guid, , name] = entity?.args ?? [];
-  const sets = Object.entries(properties ?? {});
-  el.innerHTML = `<h2>Properties</h2>
-    <div class="head"><div class="t">${esc(name || "(no name)")}</div><div class="s">${pretty(p.type)} · #${p.id}</div></div>
-    <details open><summary>Identity</summary>${table({ GlobalId: guid, "STEP id": `#${p.id}`, Type: p.type, Name: name })}</details>
-    ${sets.map(([name, props]) => `<details open><summary>${esc(name)}</summary>${table(props)}</details>`).join("")}
-    ${sets.length ? "" : `<div class="empty">No property sets.</div>`}`;
-}
-
-function select(p) {
-  if (selected) view.highlight(selected, null);
-  selected = p;
-  if (p) view.highlight(p, HIGHLIGHT);
-  renderProps(p);
-}
-
-// click (not drag) picks: one pixel of an id pass on the GPU
-let down = null;
-renderer.domElement.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
-renderer.domElement.addEventListener("pointerup", (e) => {
-  if (!view || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const r = renderer.domElement.getBoundingClientRect();
-  select(view.pickAt(renderer, camera, e.clientX - r.left, e.clientY - r.top));
 });
 
-// ---------------------------------------------------------------- inputs
-$("#file").addEventListener("change", async (e) => {
+async function open(source, name) {
+  try {
+    await viewer.load(source, { name });
+  } catch (e) {
+    console.error(e); // the viewer shows the error itself
+  }
+}
+
+$("#file").addEventListener("change", (e) => {
   const f = e.target.files[0];
   e.target.value = "";
-  if (f) await open(f, f.name);
+  if (f) open(f, f.name);
 });
-async function openUrl(url) {
-  status(`Downloading ${url} …`);
-  await open(new URL(url, location.href), decodeURIComponent(url.split("/").pop()));
-}
-$("#sample").addEventListener("click", () => openUrl("samples/apartment.ifc"));
+$("#sample").addEventListener("click", () => open(new URL("samples/apartment.ifc", location.href), "apartment.ifc"));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
-addEventListener("drop", async (e) => {
+addEventListener("drop", (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
   const f = e.dataTransfer.files[0];
-  if (f) await open(f, f.name);
-});
-$("#fit").onclick = () => frame();
-$("#top").onclick = () => frame(new THREE.Vector3(0, 1, 0.0001));
-$("#iso").onclick = () => frame();
-$("#showall").onclick = () => {
-  if (!view) return;
-  for (const t of [...view.hiddenTypes]) view.setTypeVisible(t, true);
-  document.querySelectorAll("#types input").forEach((i) => (i.checked = true));
-};
-addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
-  if (e.key === "f" || e.key === "F") frame();
-  if (e.key === "t" || e.key === "T") frame(new THREE.Vector3(0, 1, 0.0001));
-  if (e.key === "i" || e.key === "I") frame();
-  if (e.key === "Escape") select(null);
+  if (f) open(f, f.name);
 });
 
 // ?file=<url> opens a model at start
 const q = new URLSearchParams(location.search).get("file");
-if (q) openUrl(q);
-window.ifcViewer = { engine, get view() { return view; }, open, openUrl, three: { renderer, scene, camera, controls } };
+if (q) open(new URL(q, location.href), decodeURIComponent(q.split("/").pop()));
+window.ifcViewer = viewer;
 </script>
 </body>
 </html>

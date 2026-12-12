@@ -84,6 +84,19 @@ class Wheel(Fixture):
                 self.assertEqual(digest, want, path)
                 self.assertEqual(int(size), len(data), path)
 
+    def test_wheel_carries_the_licenses(self):
+        whl = build.wheel(self.natives, self.out, "win-x64", "1.2.3")
+        with zipfile.ZipFile(whl) as z:
+            meta = z.read("ifcnext-1.2.3.dist-info/METADATA").decode()
+            for name in build.LICENSE_FILES:  # PEP 639
+                self.assertIn(f"License-File: {name}\n", meta)
+                self.assertEqual(z.read(f"ifcnext-1.2.3.dist-info/licenses/{name}"), (ROOT / name).read_bytes())
+        self.assertIn("Metadata-Version: 2.4\n", meta)
+        self.assertIn("License-Expression: LGPL-3.0-or-later\n", meta)
+        self.assertNotIn("Classifier: License ::", meta, "PEP 639: the expression replaces license classifiers")
+        self.assertNotIn("ifcopenshell", meta.lower(), "independent implementation: not an IfcOpenShell keyword")
+        self.assertIn("Home-page: https://github.com/chuongmep/ifc-next\n", meta)
+
     def test_wheel_is_reproducible(self):
         a = build.wheel(self.natives, self.out, "win-x64", "1.0.0").read_bytes()
         b = build.wheel(self.natives, self.out, "win-x64", "1.0.0").read_bytes()
@@ -101,6 +114,34 @@ class Archives(Fixture):
         with zipfile.ZipFile(self.out / "ifcnext-c-1.0.0-win-x64.zip") as z:
             names = set(z.namelist())
         self.assertTrue({"include/ifcnext.h", "include/ifcnext.hpp", "lib/ifcnext.dll", "lib/ifcnext.dll.lib", "README.md"} <= names)
+        self.assertTrue(set(build.LICENSE_FILES) <= names, "license files at the top level")
+
+    def test_php_package_carries_the_licenses(self):
+        [z_path] = build.build_php(self.natives, self.out, "1.0.0")
+        with zipfile.ZipFile(z_path) as z:
+            for name in build.LICENSE_FILES:
+                self.assertEqual(z.read(name), (ROOT / name).read_bytes())
+
+    def test_jars_carry_the_licenses(self):
+        classes = self.tmp / "classes"
+        (classes / "dev" / "ifcnext").mkdir(parents=True)
+        (classes / "dev" / "ifcnext" / "Ifcnext.class").write_bytes(b"x")
+        made = build.maven_artifact(self.out, "ifcnext", "1.0.0", classes, {"dev/ifcnext/Ifcnext.java": b"x"}, None, "", "Manifest-Version: 1.0\n")
+        jars = [p for p in made if p.suffix == ".jar"]
+        self.assertEqual(len(jars), 3)
+        for jar in jars:
+            with zipfile.ZipFile(jar) as z:
+                for name in build.LICENSE_FILES:
+                    self.assertEqual(z.read(f"META-INF/{name}"), (ROOT / name).read_bytes(), jar.name)
+
+    @unittest.skipUnless(shutil.which("npm"), "npm not found")
+    def test_npm_package_carries_the_licenses(self):
+        import tarfile
+        [tgz] = build.build_npm(self.natives, self.out, "1.0.0")
+        with tarfile.open(tgz) as t:
+            names = set(t.getnames())
+        for name in build.LICENSE_FILES:
+            self.assertIn(f"package/{name}", names)
 
     def test_php_package(self):
         [z_path] = build.build_php(self.natives, self.out, "1.0.0")
@@ -113,6 +154,34 @@ class Archives(Fixture):
         self.assertIn("Ifcnext.php", names)
         for rid in LIBS:
             self.assertIn(f"native/{rid}/{build.SHARED[rid.split('-')[0]]}", names)
+
+
+class Copies(unittest.TestCase):
+    """Files kept twice because a package cannot reach outside its folder: the Go module
+    (bindings/go) and the crate (crates/ifcnext) are published from their own directories."""
+
+    def test_go_module_header_is_the_ffi_header(self):
+        self.assertEqual((ROOT / "bindings" / "go" / "ifcnext.h").read_bytes(),
+                         (ROOT / "crates" / "ifcnext-ffi" / "include" / "ifcnext.h").read_bytes(),
+                         "copy crates/ifcnext-ffi/include/ifcnext.h to bindings/go/ifcnext.h")
+
+    def test_license_copies(self):
+        for d in ("bindings/go", "crates/ifcnext"):
+            for name in ("COPYING", "COPYING.LESSER"):
+                self.assertEqual((ROOT / d / name).read_bytes(), (ROOT / name).read_bytes(), f"copy {name} to {d}/")
+
+    def test_go_module_builds_from_its_own_folder(self):
+        src = (ROOT / "bindings" / "go" / "ifcnext.go").read_text(encoding="utf-8")
+        self.assertIn("#cgo CFLAGS: -I${SRCDIR}\n", src)
+        self.assertNotIn("${SRCDIR}/..", src, "go get users only have the module folder")
+
+
+class Repository(unittest.TestCase):
+    def test_repository_url(self):
+        self.assertEqual(build.REPO_URL, "https://github.com/chuongmep/ifc-next")
+        for p in [*(ROOT / "packaging").rglob("*.py"), *(ROOT / ".github").rglob("*.yml")]:
+            if p.resolve() != Path(__file__).resolve():
+                self.assertNotIn("ifc-open-" + "next", p.read_text(encoding="utf-8"), p)
 
 
 class Version(unittest.TestCase):

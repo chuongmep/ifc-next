@@ -266,7 +266,7 @@ export interface VersionInfo {
   abi: number;
   /** Library version. */
   version: string;
-  /** Objects that can be created: `open`, `writer.new`, `editor.open`. */
+  /** Objects that can be created: `open`, `open.stream`, `writer.new`, `editor.open`. */
   objects: string[];
   /** Operations of a {@link Model}. */
   model_ops: string[];
@@ -274,9 +274,85 @@ export interface VersionInfo {
   writer_ops: string[];
   /** Operations of an {@link Editor}. */
   editor_ops: string[];
-  /** Stateless operations ({@link call}). */
+  /** Stateless operations ({@link call}): `version`, `create`, `edit`, `log`, `diagnostics`. */
   static_ops: string[];
   [k: string]: unknown;
+}
+
+/** A log level: records of this level and above are kept (`"off"`: none). */
+export type LogLevel = "off" | "error" | "warn" | "info" | "debug" | "trace";
+
+/** One record of the library's log ({@link logRecords}, {@link diagnostics}). */
+export interface LogRecord {
+  /** Sequence number: 1 for the first record of the process, then +1. */
+  seq: number;
+  /** UTC time, e.g. `"2026-12-11T09:30:00.123Z"` (null: no clock). */
+  time: string | null;
+  /** `"error"`, `"warn"`, `"info"`, `"debug"` or `"trace"`. */
+  level: Exclude<LogLevel, "off">;
+  /** The module that logged it (`"ifcnext::op"`, `"ifcnext::model"`, ...). */
+  target: string;
+  /** The operation running when it was logged, e.g. `"open"`. */
+  op?: string;
+  /** The message (never file contents, credentials or URL query strings). */
+  message: string;
+}
+
+/** Options of {@link setLog}; an option left out keeps its value. */
+export interface LogOptions {
+  /** Records of this level and above are output. */
+  level?: LogLevel;
+  /** A file to append the records to; `null` stops writing to a file. */
+  file?: string | null;
+  /** Print the records on stderr. */
+  stderr?: boolean;
+}
+
+/** Reply of {@link setLog}: where log records go. */
+export interface LogConfig {
+  /** The level. */
+  level: LogLevel;
+  /** The file records are appended to (null: none). */
+  file: string | null;
+  /** Whether records are printed on stderr. */
+  stderr: boolean;
+  /** Records kept in memory (the last 500). */
+  capacity: number;
+  /** Sequence number of the last record (0: none yet); pass it to {@link logRecords} to follow the log. */
+  seq: number;
+}
+
+/** Reply of {@link diagnostics}: the report to attach to a bug report. */
+export interface DiagnosticsReport {
+  /** Library version. */
+  version: string;
+  /** ABI version (1). */
+  abi: number;
+  /** The front end the library runs in (`"c-abi"` here). */
+  host: string;
+  /** The platform the library was built for. */
+  target: {
+    /** `"windows"`, `"linux"`, `"macos"`, ... */
+    os: string;
+    /** `"x86_64"`, `"aarch64"`, ... */
+    arch: string;
+    /** `"windows"` or `"unix"`. */
+    family: string;
+    /** 64 or 32. */
+    pointer_width: number;
+  };
+  /** `"debug"` or `"release"`. */
+  build: string;
+  /** Worker threads. */
+  threads: number;
+  /** The log configuration; `installed`: false when the host application's logger was installed first. */
+  log: { level: LogLevel; file: string | null; stderr: boolean; installed: boolean };
+  /** Names (never values) of the set `IFCNEXT_*`, `AWS_*` and `AZURE_*` environment variables. */
+  env: string[];
+  /** The last log records, oldest first. */
+  recent: LogRecord[];
+  /** The last error logged, or null. */
+  last_error: LogRecord | null;
 }
 
 // ---------------------------------------------------------------- requests
@@ -654,6 +730,35 @@ export declare class Editor extends Building {
 
 /** Opens an IFC file; same as `new Model(path)`. */
 export declare function open(path: string): Model;
+
+/** Binary data an IFC model can be read from. */
+export type BinaryInput = ArrayBufferView | ArrayBuffer;
+
+/** Options of {@link openBytes} and {@link openStream}. */
+export interface OpenStreamOptions {
+  /** Bytes expected, when known (e.g. Content-Length): memory is reserved once. */
+  size?: number;
+  /** What `description.path` shows, e.g. the object's URL. */
+  name?: string;
+}
+
+/**
+ * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+ * @throws {IfcError} code "ifc" when the bytes are not an IFC file.
+ */
+export declare function openBytes(data: BinaryInput, options?: Omit<OpenStreamOptions, "size">): Model;
+
+/**
+ * Opens an IFC model from a stream, piece by piece (plain or gzip): a Node Readable, a web
+ * ReadableStream (`fetch(url).then(r => r.body)`), the S3 SDK's `Body`, Azure's
+ * `readableStreamBody`, or any (async) iterable of Buffers / Uint8Arrays. Only one piece is
+ * held in JavaScript at a time.
+ * @throws {IfcError} code "ifc" when the data is not an IFC file or the gzip data is cut short.
+ */
+export declare function openStream(
+  source: AsyncIterable<BinaryInput> | Iterable<BinaryInput> | ReadableStream<Uint8Array>,
+  options?: OpenStreamOptions,
+): Promise<Model>;
 /** Edits a file in one call; nothing is written when an operation fails. Saves in place unless `options.output`. */
 export declare function edit(path: string, ops: EditOp[], options?: { output?: string; overwrite?: boolean }): EditResult;
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */
@@ -662,3 +767,21 @@ export declare function create(path: string, ops: WriterOp[], options?: WriterOp
 export declare function call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
 /** Library version and the operations it supports. */
 export declare function version(): VersionInfo;
+/**
+ * Changes where the library's log records go, for the whole process; with no option it only reports.
+ * `file: null` stops writing to a file; an option left out keeps its value. The environment
+ * variables `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` set the same at start-up.
+ * @throws {IfcError} code "bad_request" for a bad level, "io" when the file cannot be opened (nothing changes).
+ */
+export declare function setLog(options?: LogOptions): LogConfig;
+/**
+ * The log records after sequence number `since` (default 0: every record kept, the last 500), oldest first.
+ * To follow the log, pass the `seq` of the last record seen (or of {@link setLog}).
+ */
+export declare function logRecords(since?: number): LogRecord[];
+/**
+ * The diagnostics report: version, platform, build, log configuration, names of the environment variables
+ * set, the last `recent` log records (default 200, at most 500) and the last error.
+ * Attach it to bug reports: it contains no model contents or secrets.
+ */
+export declare function diagnostics(recent?: number): DiagnosticsReport;

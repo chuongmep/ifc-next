@@ -221,7 +221,11 @@ const records = (s) => new Records(s);
 
 /** A read-only IFC model. */
 class Model extends Handle {
-  constructor(file) { super(request("open", { path: String(file) })); }
+  constructor(file, _req) { super(_req ?? request("open", { path: String(file) })); }
+  /** A model that is still loading (`open.stream`): append pieces, then finish(). */
+  static _loading(size, name) { return new Model(null, request("open.stream", { size, name })); }
+  _append(piece) { if (piece && piece.byteLength !== 0) this.call("append", undefined, typeof piece === "string" ? Buffer.from(piece) : piece); }
+  _finish() { this.description = this.call("finish"); return this; }
   info() { return this.call("info"); }
   count({ types, where } = {}) { return this.call("count", { types, where }).count; }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
@@ -348,16 +352,79 @@ function create(file, ops, options = {}) {
 
 /** A stateless operation, e.g. call("version"). */
 function call(op, args, data) {
+  return callStatic(request(op, args), data);
+}
+
+function callStatic(req, data) {
   const j = {}, b = {};
   const [p, n] = input(data);
-  const st = f.call(null, request(op, args), p, n, j, b);
+  const st = f.call(null, req, p, n, j, b);
   const json = take(j);
   take(b);
   return check(st, json);
 }
 
+/**
+ * Change where the library's log records go, for the whole process; with no option it only
+ * reports. `level`: off, error, warn, info, debug or trace. `file`: a file to append to, `null`
+ * to stop writing to a file, left out (undefined) to keep it. `stderr`: print on stderr.
+ */
+function setLog({ level, file, stderr } = {}) {
+  const r = { op: "log" };
+  if (level !== undefined) r.level = level;
+  if (file !== undefined) r.file = file === null ? null : String(file);
+  if (stderr !== undefined) r.stderr = stderr;
+  return callStatic(JSON.stringify(r));
+}
+
+/** The log records after sequence number `since` (0: all kept), oldest first: pass the last `seq` seen to follow the log. */
+function logRecords(since = 0) {
+  return call("log", { since }).records;
+}
+
+/**
+ * The diagnostics report (version, platform, log configuration, last log records, last error).
+ * Attach it to bug reports: it contains no model contents or secrets.
+ */
+function diagnostics(recent) {
+  return call("diagnostics", { recent });
+}
+
+/**
+ * Open an IFC model held in memory (plain or gzip), with no file on disk: a Buffer, any
+ * TypedArray, a DataView or an ArrayBuffer. `name` is what `description.path` shows.
+ */
+function openBytes(data, { name } = {}) {
+  const m = Model._loading(data?.byteLength, name);
+  try {
+    m._append(data);
+    return m._finish();
+  } catch (e) {
+    m.close();
+    throw e;
+  }
+}
+
+/**
+ * Open an IFC model from a stream, piece by piece (plain or gzip): a Node Readable (fs, http,
+ * the S3 SDK's `Body`, Azure's `readableStreamBody`, ...), a web ReadableStream (`fetch`'s
+ * `res.body`), or any (async) iterable of Buffers / Uint8Arrays. Only one piece is held in
+ * JavaScript at a time. `size`: bytes expected when known (Content-Length), reserved once.
+ */
+async function openStream(source, { size, name } = {}) {
+  const m = Model._loading(size, name);
+  try {
+    for await (const piece of source) m._append(piece);
+    return m._finish();
+  } catch (e) {
+    m.close();
+    throw e;
+  }
+}
+
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
+  setLog, logRecords, diagnostics,
 };

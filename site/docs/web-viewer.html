@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web viewer &amp; UI framework · ifcnext docs</title>
+<meta name="description" content="A ready-made IFC viewer for the browser built on ifcnext WebAssembly: toolbar, panels, context menu, navigation cube, properties, section, settings, a loading UI for streamed geometry, themes, languages and an extension system.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="web-viewer" data-updated="2026-12-12">
+<main>
+<h1>Web viewer &amp; UI framework <span class="tag new">new</span></h1>
+<p class="lead"><code>ifcnext-viewer.js</code> is a complete IFC viewer for the browser in one call: a 3D view with orbit, pan and
+zoom, a toolbar, floating panels, a context menu, a navigation cube, the model structure tree, element types,
+properties, a section plane, a section box, settings and a loading UI that shows the geometry as it streams in. Every part is replaceable: colours and sizes
+are CSS tokens, texts are tables you can translate, and features are extensions you can remove, configure or write.</p>
+
+<div class="cards">
+  <div class="card"><strong>Viewer</strong><p>The 3D view, the model, selection, visibility, camera, commands and events.</p></div>
+  <div class="card"><strong>Extensions</strong><p>Each feature is one. Load, unload, configure or write your own.</p></div>
+  <div class="card"><strong>UI parts</strong><p>Toolbar, panels, context menu, toasts and the loading UI, all styled by tokens.</p></div>
+  <div class="card"><strong>Themes</strong><p>Light, dark, auto or your own; any token can change at run time.</p></div>
+</div>
+
+<h2 id="quick-start">Quick start</h2>
+<p>The viewer needs three.js (0.160 or later) and the files of <code>bindings/web</code>, served over HTTP. Give it an
+element with a size, then open a model:</p>
+<pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+
+&lt;script type="importmap"&gt;
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+&lt;/script&gt;
+&lt;script type="module"&gt;
+  import { Viewer } from "./bindings/web/ifcnext-viewer.js";
+
+  const viewer = await Viewer.create("#app");
+  await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+&lt;/script&gt;</code></pre>
+<p><code>Viewer.create</code> loads the stylesheet (<code>ifcnext-viewer.css</code>, next to the script), starts the engine
+in workers and loads the default extensions. Nothing is uploaded: the file is read in the browser by WebAssembly.
+<code>examples/web-viewer/index.html</code> is a full page built this way (file picker, drag and drop,
+<code>?file=</code> in the URL).</p>
+<div class="callout">
+<strong>Threads</strong>
+Serve the page with the headers <code>Cross-Origin-Opener-Policy: same-origin</code> and
+<code>Cross-Origin-Embedder-Policy: require-corp</code> and the engine uses every core
+(<code>examples/web-viewer/serve.mjs</code> does). Without them it still works, on one thread per worker.
+</div>
+
+<h2 id="using">Using the viewer</h2>
+<p>This part is for the people who look at models in the viewer; the rest of the page is for developers who build
+it into a page. Everything below works as described in <code>examples/web-viewer</code> with the default options.</p>
+<p>The toolbar along the bottom holds, from left to right: <strong>Home view</strong>, <strong>Orbit</strong>,
+<strong>Pan</strong>, <strong>Select by rectangle</strong>, <strong>Views</strong> · <strong>Model structure</strong>,
+<strong>Element types</strong>, <strong>Data table</strong> · <strong>Section</strong>, <strong>Section box</strong> ·
+<strong>Properties</strong> · <strong>Settings</strong>, then an arrow that folds the toolbar away. Point at a button to
+see its name and its key. Each panel can be moved by its title, resized from its corner, folded with the arrow in its
+head and closed with ×; it opens again where you left it.</p>
+
+<h3 id="use-open">Open a model</h3>
+<ol>
+<li>Click <strong>Open .ifc</strong> at the top right and pick a file, or drop an <code>.ifc</code> (or
+<code>.ifc.gz</code>) file anywhere on the page. A link can also open one: <code>?file=models/house.ifc</code>.</li>
+<li>A pill at the bottom left shows how far the loading is. The model appears after a moment and fills in; you can
+turn it, select and open panels while the rest arrives.</li>
+</ol>
+<p>The file never leaves your computer: it is read in the browser.</p>
+
+<h3 id="use-move">Move around</h3>
+<ul>
+<li><strong>Turn</strong>: drag with the left button. With something selected the view turns around it.</li>
+<li><strong>Move sideways</strong>: drag with the right or middle button (or Shift + left drag).</li>
+<li><strong>Zoom</strong>: the wheel zooms towards the point under the mouse. A double click on an element moves halfway towards it, which then becomes the centre the view turns around.</li>
+<li><strong>Go back</strong>: <strong>Home view</strong> (<kbd>Home</kbd>) returns to the start; <kbd>F</kbd> frames the whole model.</li>
+<li><strong>Standard views</strong>: the <strong>Views</strong> button (Top, Front, Right, …, 3D view), the keys
+<kbd>T</kbd>, <kbd>1</kbd>, <kbd>3</kbd>, <kbd>I</kbd>, or a click on a face of the cube at the top right.</li>
+<li>On a touch screen: one finger turns, two fingers pinch to zoom and drag to move.</li>
+</ul>
+<p>Every mouse action and key is listed under <a href="#navigation">Navigation and shortcuts</a>.</p>
+
+<h3 id="use-select">Select an element and read its properties</h3>
+<ol>
+<li>Click an element. It turns blue; nothing else changes. (To fade everything else instead, switch on
+<strong>Settings › Fade the rest when selecting</strong>.)</li>
+<li>The <strong>Properties</strong> panel opens with its name, its IFC class and <code>[STEP id]</code>, then one fold
+per property set and quantity set, and its identifiers (GlobalId, …) at the end. Type in <strong>Filter
+properties</strong> to find a value; click a value, or the copy icon at its right, to copy it.</li>
+<li>Ctrl + click (or Shift + click) adds or removes elements. With several selected, the panel counts them by type and
+lists them: click one to see its properties.</li>
+<li>To select an area, press <kbd>R</kbd> (or hold Ctrl) and drag a rectangle. Dragged left to right, it takes what is
+wholly inside; right to left, also what it touches.</li>
+<li><kbd>Esc</kbd> clears the selection.</li>
+</ol>
+<p>A right click opens a menu for the element under the mouse: <strong>Isolate</strong>, <strong>Hide</strong>,
+<strong>Hide all</strong> of its type, <strong>Zoom to selection</strong>, <strong>Section box around the
+selection</strong>, <strong>Show in structure</strong>, <strong>Properties</strong>, <strong>Show all</strong>.</p>
+
+<h3 id="use-tree">Find elements in the structure</h3>
+<ol>
+<li>Open <strong>Model structure</strong>. It shows the project, site, building and storeys.</li>
+<li>Open a storey with its arrow. Its contents come in a group per class: <code>IfcSpace</code>, <code>IfcWall</code>,
+<code>IfcDoor</code>, <code>IfcWindow</code>, …, each with how many it holds.</li>
+<li><strong>Click a group</strong> to select all of them, e.g. every wall of that storey. Open it with its arrow to see
+each element; click one to select it, double click to zoom to it.</li>
+<li>The buttons at the end of a row (shown when you point at it) <strong>zoom to</strong> it, <strong>show only
+this</strong>, and <strong>hide</strong> or show it.</li>
+<li>Type in <strong>Filter by name, type or #id</strong> to find rows anywhere in the tree (e.g. <code>door</code>,
+<code>IfcWall</code> or <code>#4512</code>).</li>
+<li>The button next to the search groups the tree another way: by <strong>Level</strong>, <strong>Category</strong>,
+type, <strong>Material</strong>, or any other field or property you type (<code>Pset_WallCommon.FireRating</code>).</li>
+</ol>
+<p>The other way round, a click on an element in the view opens the tree at its row.</p>
+
+<h3 id="use-types">Show and hide whole classes</h3>
+<p><strong>Element types</strong> lists the classes of the model with their colour and count. The buttons on each row
+hide, show or isolate a whole class (all furniture, all spaces, …); <strong>Show all</strong> brings everything back.</p>
+
+<h3 id="use-hide">Hide, isolate and show again</h3>
+<ul>
+<li><kbd>H</kbd> hides the selection; <kbd>Shift</kbd>+<kbd>I</kbd> shows only the selection.</li>
+<li><kbd>Shift</kbd>+<kbd>H</kbd> (or <strong>Show all</strong> in the right-click menu) shows everything again.</li>
+</ul>
+
+<h3 id="use-table">Work with the data table</h3>
+<ol>
+<li>Open <strong>Data table</strong>: one row per element, along the bottom of the view.</li>
+<li><strong>Columns</strong> adds or removes columns: attributes (name, class, type, level, material, GlobalId, …) and
+every property and quantity of the model. Type a name to find one, or <code>Pset.Property</code> and Enter for any other.</li>
+<li>Click a header to sort; click again for descending, a third time for no sort. Drag a header's edge to resize.</li>
+<li><strong>Filter rows</strong>, the element type list and <strong>Rows</strong> (all, visible or selected elements)
+narrow the rows down.</li>
+<li>Clicking rows selects their elements in the view, as in a spreadsheet: Ctrl + click adds one, Shift + click a run,
+Ctrl + A all the rows shown. Double click (or Enter) zooms to the element.</li>
+<li><strong>Export</strong> downloads what is shown as CSV, or copies it to paste into a spreadsheet.</li>
+</ol>
+
+<h3 id="use-section">Cut the model with a section plane</h3>
+<ol>
+<li>Click <strong>Section</strong>. The model is cut across its height, at the middle: a plan cut. A dashed outline
+shows where the plane is.</li>
+<li>To move the plane, drag the <strong>double arrow</strong> at its centre up or down, or use
+<strong>Position</strong> in the panel.</li>
+<li>To tilt it, drag one of the <strong>two rings</strong> around its centre; hold Shift to turn in steps of 15°.</li>
+<li><strong>Axis</strong> X, Y or Z cuts the other way (and straightens a tilted plane); <strong>Flip side</strong>
+keeps the other half; <strong>Reset</strong> puts a straight plane back in the middle.</li>
+<li>Close the panel when the cut is where you want it: the model stays cut and the arrow and rings go away. To remove
+the cut, open <strong>Section</strong> again and switch off <strong>Section plane</strong>.</li>
+</ol>
+<p>When you look straight along the plane's arrow (a plan cut seen from the top), the arrow cannot be dragged; turn
+the view a little, or use <strong>Position</strong>.</p>
+
+<h3 id="use-box">Look inside with a section box</h3>
+<ol>
+<li>Click <strong>Section box</strong> (<kbd>B</kbd>). A box around the whole model appears, with a cone on each of
+its six sides: red for X, green for Y, blue for Z (up).</li>
+<li>Drag a <strong>cone</strong> to push or pull that side. Click a cone first to move it with the arrow keys
+(Shift: faster).</li>
+<li>Drag the <strong>arrows or squares at the centre</strong> to move the whole box without changing its size.</li>
+<li>To box one room or one part quickly: select it, then press <kbd>Shift</kbd>+<kbd>B</kbd> (or <strong>Section box
+around the selection</strong> in the panel or the right-click menu).</li>
+<li>The panel has a <strong>from</strong> / <strong>to</strong> slider pair per axis, <strong>Outline</strong>, and
+<strong>Reset</strong> for the whole model.</li>
+<li>Close the panel to keep the box and hide its handles. To remove it, open <strong>Section box</strong> again and
+switch it off.</li>
+</ol>
+<p>A section plane and a section box can be used at the same time; both cut.</p>
+
+<h3 id="use-settings">Change the look and the controls</h3>
+<p><strong>Settings</strong> holds the theme (light, dark or auto), the accent, background and selection colours,
+the language, zoom and orbit speeds, inverted wheel zoom, where the view turns around, and what is shown (the
+navigation cube, units next to values, fading the rest when selecting, statistics). Your choices are kept in this
+browser; <strong>Reset to defaults</strong> undoes them.</p>
+
+<h2 id="anatomy">How it fits together</h2>
+<pre data-lang="text"><code>Viewer                     the 3D view, model, selection, camera, commands, events
+├── Navigation             mouse, touch and wheel: orbit (around the selection), pan, zoom to the cursor, fly to
+├── Toolbar                groups of buttons: navigation, model, tools, settings
+├── Panel (any number)     floating windows: drag by the title, resize from the corner
+├── ContextMenu            right click; extensions add items
+├── loading UI             top progress bar, splash card, status pill
+└── extensions             ifc.navCube, ifc.modelTree, ifc.modelBrowser, ifc.properties,
+                           ifc.dataTable, ifc.section, ifc.sectionBox, ifc.settings,
+                           ifc.stats, and yours</code></pre>
+<p>Everything a user can do is a <a href="#commands">command</a> (<code>viewer.run("view.top")</code>), and everything that
+happens is an <a href="#events">event</a> (<code>viewer.on("selection", …)</code>), so your own UI can drive the viewer
+and follow it without touching its internals.</p>
+
+<h3 id="files">Files</h3>
+<p>One module per part, so each can be read, replaced or left out on its own. <code>ifcnext-viewer.js</code> and
+<code>ifcnext-viewer.css</code> are the entry points; they only gather the files below.</p>
+<pre data-lang="text"><code>bindings/web/
+├── ifcnext-viewer.js        export * from "./viewer/index.js"
+├── ifcnext-viewer.css       @import of viewer/styles/*.css
+└── viewer/
+    ├── index.js             registers the built-in extensions, exports every class
+    ├── core/
+    │   ├── viewer.js        Viewer: model, selection, visibility, clipping, camera, commands, loading
+    │   ├── navigation.js    Navigation: pointer, touch and wheel
+    │   ├── defaults.js      Viewer.defaults
+    │   ├── themes.js        light and dark, accents
+    │   ├── views.js         standard view directions
+    │   ├── icons.js         Viewer.icons
+    │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
+    │   ├── dom.js           el(), icon(), prettyType(), colours, storage
+    │   ├── emitter.js       on / once / off / emit
+    │   └── registry.js      extension classes by id
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
+    ├── extensions/          extension.js (base class) and one file per built-in:
+    │                        nav-cube, model-tree, model-browser, properties,
+    │                        data-table, section, section-box, settings, stats
+    ├── i18n/                index.js, en.js, vi.js
+    └── styles/              tokens.css (every token, light and dark), base, controls,
+                             toolbar, panel, forms, lists, tree, table, loading, navcube,
+                             menu, hud, motion</code></pre>
+<p>Import a part directly when you need only it, e.g. <code>import { Panel } from "./viewer/ui/panel.js"</code>,
+or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tokens.css</code> and <code>base.css</code> always).</p>
+<p><code>ifcnext-viewer.js</code> exports <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, every built-in extension class (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), the UI parts (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) and the helpers <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> and <code>shortcutKeys</code>.</p>
+
+<h2 id="options">Options</h2>
+<p>All are optional. The defaults are in <code>Viewer.defaults</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Default</th><th>What</th></tr>
+<tr><td><code>theme</code></td><td><code>"light"</code></td><td><code>"light"</code>, <code>"dark"</code>, <code>"auto"</code> (follows the system), a name from <code>Viewer.defineTheme</code>, or <code>{base, tokens}</code></td></tr>
+<tr><td><code>locale</code></td><td><code>"en"</code></td><td>Language of every text: <code>"en"</code>, <code>"vi"</code> or one you add (<a href="#languages">below</a>)</td></tr>
+<tr><td><code>strings</code></td><td><code>{}</code></td><td>Text overrides for this viewer, by key, in any language</td></tr>
+<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> hides it); or <code>{position, size}</code> with <code>size</code> <code>"sm"</code>, <code>"md"</code> or <code>"lg"</code> (36, 44 or 52px buttons); <code>collapsible</code> (default <code>true</code>: an arrow at its end folds it down to that arrow), <code>collapsed</code> (start folded; otherwise as the user left it), <code>remember</code> (default <code>true</code>)</td></tr>
+<tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>The view of the home buttons: <code>iso</code>, <code>top</code>, <code>front</code>, … or a direction <code>[x, y, z]</code> (in the scene's axes, Y up)</td></tr>
+<tr><td><code>extensions</code></td><td>eight built-ins</td><td>Extensions loaded at start, in order: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.settings"]</code>. Add <code>"ifc.stats"</code> for the statistics box; <code>[]</code> for a bare view.</td></tr>
+<tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Options per extension id, e.g. <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
+<tr><td><code>shortcuts</code></td><td>see <a href="#shortcuts">shortcuts</a></td><td>Key → command id; merged with the defaults, so <code>{t: null}</code> removes one</td></tr>
+<tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: while something is selected, orbit around it; <code>pivot</code>: else around the point under the mouse instead of the centre</td></tr>
+<tr><td><code>css</code></td><td><code>true</code></td><td>Load <code>ifcnext-viewer.css</code>; a URL loads another file; <code>false</code> loads none (link it yourself)</td></tr>
+<tr><td><code>contextMenu</code></td><td><code>true</code></td><td>Right-click menu</td></tr>
+<tr><td><code>units</code></td><td><code>true</code></td><td>Show units next to values (<code>4,000 mm</code>, <code>19.74 m²</code>) in the properties, the data table and its exports; <code>false</code>: the bare numbers. Users switch it in Settings; <code>viewer.setShowUnits(on)</code> from code.</td></tr>
+<tr><td><code>ghost</code></td><td><code>false</code></td><td>While something is selected, fade every other element (see-through, in its own colours), so the selection stands out even behind walls. Off: only the selection changes colour. Users switch it in Settings; <code>viewer.setGhost(on)</code> from code.</td></tr>
+<tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>The status pill at the bottom left, from the start of a load; a card in the middle until the first geometry shows (<a href="#loading">loading UI</a>)</td></tr>
+<tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>Cap on the device pixel ratio (sharper is slower)</td></tr>
+<tr><td><code>memory</code></td><td>1.5 GB</td><td>GPU memory budget for geometry; tiles out of view are freed past it</td></tr>
+<tr><td><code>three</code></td><td><code>import("three")</code></td><td>The three.js module, if it is not in the import map</td></tr>
+<tr><td><code>engine</code>, <code>engineOptions</code></td><td>a new engine</td><td>Share an <code>IfcEngine</code> between viewers, or pass options to <code>IfcEngine.create</code></td></tr>
+<tr><td><code>renderer</code></td><td><code>{}</code></td><td>Extra <code>WebGLRenderer</code> options</td></tr>
+<tr><td><code>tokens</code></td><td><code>{}</code></td><td>Token overrides from the start, as <code>setTokens</code> (<a href="#themes">themes</a>)</td></tr>
+</table></div>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", {
+  theme: "auto",
+  locale: "vi",
+  toolbar: "left",
+  extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.navCube": { position: "bottom-right" },
+    "ifc.properties": { autoOpen: false },
+    "ifc.settings": { persist: false },
+  },
+  shortcuts: { s: "view.home" },
+  navigation: { zoomSpeed: 1.5, invertZoom: true },
+});</code></pre>
+
+<h2 id="loading">Loading UI</h2>
+<p>Large models arrive in pieces, so the viewer tells the user what is happening at every stage:</p>
+<div class="table-wrap"><table>
+<tr><th>Phase</th><th>Shown</th></tr>
+<tr><td>Reading or downloading the file</td><td>The 3D view is there at once; a pill at the bottom left says “Downloading 64 of 166 MB” with a percentage; a thin bar along the top</td></tr>
+<tr><td>Preparing (index, tiles)</td><td>The pill: “Preparing the model…”, then “Building geometry: 120 of 240 elements”. The first tile is small (25,000 triangles, each next one twice as big), so the model shows within a moment and fills in</td></tr>
+<tr><td>Geometry on screen</td><td>The pill shows “Loading geometry: 9 of 15 parts”, and the top bar keeps moving</td></tr>
+<tr><td>Drawing the rest</td><td>The pill shows “Drawing…” until every visible tile is on screen</td></tr>
+<tr><td>Error</td><td>A red card in the middle with the message and a Dismiss button</td></tr>
+</table></div>
+<p>The model is framed as soon as its extent is known, and you can orbit, select and open panels while the rest
+loads. To make your own loading UI, turn the built-in one off and follow the events:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { splash: false, status: false });
+viewer.on("model-loading", ({ name }) =&gt; myBar.start(name));
+viewer.on("loading", ({ phase, fraction, text }) =&gt; myBar.update(fraction, text));
+// phase: read, download, cache, prepare, tiles, then stream and draw (every 150 ms), done; fraction may be null
+viewer.on("first-view", () =&gt; myBar.hideOverlay());                                   // first geometry drawn
+viewer.on("model-loaded", ({ name }) =&gt; myBar.done());
+viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
+<p><code>viewer.loading</code> holds the same state at any time (<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>; while geometry streams, <code>phase</code> is <code>"stream"</code> and <code>streamPhase</code> tells <code>"stream"</code> from <code>"draw"</code>).
+The look of the card, bar and pill comes from the <code>.ifc-splash</code>, <code>.ifc-progress</code> and
+<code>.ifc-status</code> classes.</p>
+
+<h2 id="themes">Themes and design tokens</h2>
+<p>Every colour, size, radius, shadow and duration of the UI is a CSS custom property on <code>.ifc-viewer</code>,
+named <code>--ifc-*</code>. The 3D background and the selection colour are tokens too, so one change restyles the
+whole viewer. In JavaScript a token is named in camelCase (<code>--ifc-text-muted</code> → <code>textMuted</code>).</p>
+<div class="table-wrap"><table>
+<tr><th>Token</th><th>Light</th><th>Use</th></tr>
+<tr><td><code>accent</code></td><td><code>#14967e</code></td><td>Active buttons, switches, sliders, progress, links. <code>accentHover</code>, <code>accentSoft</code>, <code>accentInk</code> (accent text on soft fills) and <code>focus</code> are mixed from it.</td></tr>
+<tr><td><code>onAccent</code></td><td><code>#ffffff</code></td><td>Text on the accent colour</td></tr>
+<tr><td><code>canvas</code></td><td><code>#eef1f0</code></td><td>Background of the 3D view</td></tr>
+<tr><td><code>selection</code></td><td><code>#2563eb</code></td><td>Colour of selected elements</td></tr>
+<tr><td><code>ghostOpacity</code>, <code>ghostTint</code>, <code>ghost</code></td><td><code>0.25</code>, <code>0</code>, <code>#9aa3ad</code></td><td>The other elements while something is selected (the <code>ghost</code> option): how much of them shows, and how much of the <code>ghost</code> colour is mixed in (1 for plain grey)</td></tr>
+<tr><td><code>surface</code>, <code>surfaceSolid</code>, <code>surface2</code>, <code>panelBg</code></td><td>white, 90% / white / <code>#f3f6f5</code> / white, 97%</td><td>Toolbar and menus (glass); opaque surfaces; inputs, cards and fills; panels</td></tr>
+<tr><td><code>text</code>, <code>textMuted</code>, <code>textFaint</code></td><td><code>#15201d</code> / <code>#5d6b67</code> / <code>#8a9692</code></td><td>Text, labels, hints</td></tr>
+<tr><td><code>border</code>, <code>borderStrong</code>, <code>hover</code></td><td>translucent</td><td>Lines, input borders, hover fills</td></tr>
+<tr><td><code>hoverSolid</code>, <code>selectedSolid</code></td><td>mixed</td><td>Rows under the pointer and selected rows (opaque, so row buttons can sit on them)</td></tr>
+<tr><td><code>tooltipBg</code>, <code>tooltipText</code></td><td><code>#1b2522</code> / <code>#f3f7f6</code></td><td>Tooltips</td></tr>
+<tr><td><code>danger</code>, <code>success</code></td><td><code>#d93a2f</code> / <code>#16a34a</code></td><td>Errors and confirmations</td></tr>
+<tr><td><code>font</code>, <code>fontMono</code>, <code>fontSize</code>, <code>fontSizeSm</code>, <code>fontSizeXs</code>, <code>line</code></td><td>Inter / system, 13 / 12 / 11px</td><td>Type</td></tr>
+<tr><td><code>radius</code>, <code>radiusMd</code>, <code>radiusSm</code>, <code>radiusXs</code></td><td>6 / 5 / 4 / 3px</td><td>Panels; cards and inputs; small buttons and rows; chips and keys</td></tr>
+<tr><td><code>buttonSize</code>, <code>buttonRadius</code>, <code>iconSize</code>, <code>toolbarPadding</code></td><td>44 / 4 / 20 / 6px</td><td>Toolbar buttons (square) and their icons; the toolbar takes the panels' <code>radius</code></td></tr>
+<tr><td><code>buttonSizeSm</code>, <code>iconSizeSm</code>, <code>rowHeight</code>, <code>treeIndent</code></td><td>30 / 16 / 32 / 16px</td><td>Small buttons (panel heads, forms), rows of lists, the tree's indent per level</td></tr>
+<tr><td><code>gap</code></td><td>12px</td><td>Distance of the floating parts from the edges</td></tr>
+<tr><td><code>panelWidth</code>, <code>panelHeight</code>, <code>navcubeSize</code></td><td>320 / 440 / 78px</td><td>Default panel size, navigation cube size</td></tr>
+<tr><td><code>shadow</code>, <code>shadowSm</code>, <code>blur</code>, <code>scrim</code></td><td></td><td>Floating parts; the glass blur; the veil behind the loading card</td></tr>
+<tr><td><code>ease</code>, <code>fast</code>, <code>slow</code></td><td>140 / 320ms</td><td>Motion (turned off for users who ask for reduced motion)</td></tr>
+<tr><td><code>zHud</code>, <code>zPanel</code>, <code>zToolbar</code>, <code>zOverlay</code>, <code>zMenu</code></td><td>15 … 50</td><td>Stacking order of the layers</td></tr>
+</table></div>
+<p>Four ways to change them, from the quickest to the most complete:</p>
+<pre data-lang="js"><code>// 1. at run time, on top of any theme (null removes an override)
+viewer.setTokens({ accent: "#2563eb", radius: "12px", canvas: "#ffffff" });
+
+// 2. a named theme, usable in options.theme and setTheme
+Viewer.defineTheme("brand", { base: "dark", tokens: { accent: "#e11d48", canvas: "#0b0f14", selection: "#22d3ee" } });
+viewer.setTheme("brand");
+
+// 3. light, dark or auto
+viewer.setTheme("dark");
+
+// 4. read a token, e.g. to colour your page to match
+document.body.style.background = viewer.token("canvas");
+viewer.on("theme", () =&gt; (document.body.style.background = viewer.token("canvas")));</code></pre>
+<p>Or in CSS, which needs no JavaScript and works with your own stylesheet:</p>
+<pre data-lang="css"><code>.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
+.ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
+.ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */</code></pre>
+<p>The settings panel lets users pick the theme, accent, background and selection colours, language and navigation
+speeds; its choices are saved in <code>localStorage</code> (turn that off with <code>persist: false</code>).</p>
+
+<h2 id="navigation">Navigation and shortcuts</h2>
+<div class="table-wrap"><table>
+<tr><th>Input</th><th>Does</th></tr>
+<tr><td>Left drag</td><td>Orbit: around the selected element (the point where it was clicked) when something is selected, else around the point under the mouse. With the Pan tool, pan.</td></tr>
+<tr><td>Right drag, middle drag, Shift + drag</td><td>Pan (a right click without moving opens the context menu)</td></tr>
+<tr><td>Ctrl (Cmd) + left drag, or left drag with the Select tool (<kbd>R</kbd>)</td><td>Select by rectangle. Left to right (solid frame): the elements wholly inside, also those hidden behind others. Right to left (dashed frame): also those it touches, as drawn. Hold Shift to add to the selection, Alt to take out of it. With the Select tool the middle button orbits.</td></tr>
+<tr><td>Wheel</td><td>Zoom towards the point under the mouse; it slows down near surfaces and never passes through them</td></tr>
+<tr><td>Click; Ctrl (Cmd) / Shift + click</td><td>Select; add to or take out of the selection</td></tr>
+<tr><td>Double click</td><td>Fly halfway towards the point clicked, keeping the direction; it becomes the orbit centre (nothing on empty space)</td></tr>
+<tr><td>Right click</td><td>Context menu</td></tr>
+<tr><td>One finger; two fingers</td><td>Orbit; pinch to zoom and drag to pan</td></tr>
+</table></div>
+<p id="shortcuts">Default keys (when the viewer has focus):</p>
+<div class="table-wrap"><table>
+<tr><th>Key</th><th>Command</th><th>Key</th><th>Command</th></tr>
+<tr><td><kbd>F</kbd></td><td><code>view.fit</code></td><td><kbd>Home</kbd></td><td><code>view.home</code></td></tr>
+<tr><td><kbd>H</kbd></td><td><code>selection.hide</code></td><td><kbd>Shift</kbd>+<kbd>H</kbd></td><td><code>visibility.showAll</code></td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>I</kbd></td><td><code>selection.isolate</code></td><td><kbd>Esc</kbd></td><td><code>selection.clear</code></td></tr>
+<tr><td><kbd>T</kbd>, <kbd>7</kbd></td><td><code>view.top</code></td><td><kbd>I</kbd></td><td><code>view.iso</code></td></tr>
+<tr><td><kbd>1</kbd></td><td><code>view.front</code></td><td><kbd>3</kbd></td><td><code>view.right</code></td></tr>
+<tr><td><kbd>B</kbd></td><td><code>view.sectionBox</code> (from <code>ifc.sectionBox</code>)</td><td><kbd>Shift</kbd>+<kbd>B</kbd></td><td><code>selection.sectionBox</code> (from <code>ifc.sectionBox</code>)</td></tr>
+<tr><td><kbd>R</kbd></td><td><code>tool.select</code></td><td><kbd>Shift</kbd>+<kbd>F</kbd></td><td><code>view.fitSelection</code></td></tr>
+</table></div>
+<p>Keys are written as <code>ctrl+alt+shift+meta+key</code> in that order, key in lower case:
+<code>{ "ctrl+k": "my.command" }</code>.</p>
+
+<h2 id="commands">Commands</h2>
+<p>A command is a named action: buttons, menu items and keys all run commands, so one id covers all three.</p>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>Does</th></tr>
+<tr><td><code>view.fit</code></td><td>Frame the model, keeping the direction</td></tr>
+<tr><td><code>view.home</code></td><td>Go to <code>homeView</code></td></tr>
+<tr><td><code>view.top</code>, <code>view.bottom</code>, <code>view.front</code>, <code>view.back</code>, <code>view.left</code>, <code>view.right</code>, <code>view.iso</code></td><td>Standard views</td></tr>
+<tr><td><code>selection.clear</code>, <code>selection.hide</code>, <code>selection.isolate</code></td><td>On the selection</td></tr>
+<tr><td><code>visibility.showAll</code></td><td>Show everything again</td></tr>
+<tr><td><code>tool.orbit</code>, <code>tool.pan</code>, <code>tool.select</code></td><td>What a left drag does: orbit, pan, or draw a selection rectangle (<code>tool.select</code> again goes back to orbit)</td></tr>
+<tr><td><code>view.fitSelection</code></td><td>Zoom to the selection (each element's own box)</td></tr>
+<tr><td><code>view.sectionBox</code></td><td>Open or close the section box (from <code>ifc.sectionBox</code>)</td></tr>
+<tr><td><code>selection.sectionBox</code></td><td>A section box around the selection, as Revit's Selection Box (from <code>ifc.sectionBox</code>)</td></tr>
+</table></div>
+<pre data-lang="js"><code>viewer.addCommand("my.walls", () =&gt; {
+  for (const [type] of viewer.types()) viewer.setTypeVisible(type, type === "IFCWALL");
+});
+viewer.options.shortcuts["w"] = "my.walls";
+viewer.run("my.walls");</code></pre>
+
+<h2 id="events">Events</h2>
+<p><code>viewer.on(name, fn)</code> returns a function that removes the listener; <code>once</code> and <code>off</code> work
+as usual.</p>
+<div class="table-wrap"><table>
+<tr><th>Event</th><th>Data</th><th>When</th></tr>
+<tr><td><code>model-loading</code></td><td><code>{name, source}</code></td><td>A model starts opening</td></tr>
+<tr><td><code>loading</code></td><td><code>{phase, done, total, fraction, text}</code></td><td>Loading progress</td></tr>
+<tr><td><code>manifest</code></td><td><code>{manifest}</code></td><td>The extent, tiles and types are known</td></tr>
+<tr><td><code>tile</code></td><td><code>{index}</code></td><td>A tile of geometry arrived</td></tr>
+<tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>The first geometry is on screen</td></tr>
+<tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>Opening finished</td></tr>
+<tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>The model was closed</td></tr>
+<tr><td><code>error</code></td><td><code>{error, name}</code></td><td>Opening failed</td></tr>
+<tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>The selection changed (<code>product</code>: the last one, or <code>null</code>)</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> or <code>{type, isolated: true}</code></td><td>Something was hidden or shown</td></tr>
+<tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>A click on the view (<code>hit</code>: <code>{product, point}</code> or <code>null</code>)</td></tr>
+<tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>The properties panel read an element</td></tr>
+<tr><td><code>camera</code></td><td><code>{camera}</code></td><td>The camera moved</td></tr>
+<tr><td><code>render</code></td><td><code>{complete}</code></td><td>A frame was drawn</td></tr>
+<tr><td><code>resize</code></td><td><code>{width, height}</code></td><td>The view changed size</td></tr>
+<tr><td><code>tool</code></td><td><code>{tool}</code></td><td>Orbit, pan or select was chosen</td></tr>
+<tr><td><code>select-rect</code></td><td><code>{rect, crossing, found}</code></td><td>A rectangle selection ended (before it, <code>selection</code>)</td></tr>
+<tr><td><code>theme</code>, <code>locale</code></td><td><code>{theme, base}</code>, <code>{locale}</code></td><td>Theme, tokens or language changed</td></tr>
+<tr><td><code>panel</code></td><td><code>{id, visible, collapsed}</code></td><td>A panel opened, closed, folded or unfolded</td></tr>
+<tr><td><code>toolbar</code></td><td><code>{collapsed}</code></td><td>The toolbar was folded or unfolded</td></tr>
+<tr><td><code>tree-group</code></td><td><code>{group}</code></td><td>The structure tree was grouped another way</td></tr>
+<tr><td><code>table-columns</code></td><td><code>{columns}</code></td><td>The data table's columns changed</td></tr>
+<tr><td><code>units</code></td><td><code>{show}</code></td><td>Units were switched on or off</td></tr>
+<tr><td><code>ghost</code></td><td><code>{ghost}</code></td><td>Ghosting was switched on or off</td></tr>
+<tr><td><code>navcube</code></td><td><code>{visible}</code></td><td>The navigation cube was shown or hidden</td></tr>
+<tr><td><code>context-menu</code></td><td><code>{context, items}</code></td><td>The menu opened</td></tr>
+<tr><td><code>section</code>, <code>section-box</code>, <code>settings</code></td><td>the new state (<code>section-box</code> also gives <code>box</code>, a world <code>Box3</code>)</td><td>From the section, section box and settings extensions</td></tr>
+<tr><td><code>extension-loaded</code>, <code>extension-unloaded</code></td><td><code>{id, extension}</code></td><td>An extension came or went</td></tr>
+<tr><td><code>dispose</code></td><td><code>{}</code></td><td>The viewer is being removed</td></tr>
+</table></div>
+
+<h2 id="extensions">Extensions</h2>
+<p>An extension is a class with <code>load()</code> and <code>unload()</code>. What it makes with the helpers of
+<code>Extension</code> (buttons, panels, listeners, menu items, commands, overlays) is removed for it when it unloads.</p>
+<pre data-lang="js"><code>import { Viewer, Extension, el } from "./bindings/web/ifcnext-viewer.js";
+
+class WallCounter extends Extension {
+  load() {
+    const v = this.viewer;
+    // a panel and a toolbar button that opens it
+    this.panel = this.createPanel({ id: "walls", title: "Walls", icon: "layers", height: 160 });
+    const button = this.addButton("tools", { id: "walls", icon: "layers", tooltip: "Wall counter", toggle: true,
+      onClick: () =&gt; this.panel.toggle() });
+    this.panel.on("show", () =&gt; button.setActive(true));
+    this.panel.on("hide", () =&gt; button.setActive(false));
+
+    const count = el("div", { style: { fontSize: "28px", fontWeight: 700 } });
+    this.panel.content.append(count, el("p", { text: "walls in the model" }));
+    const update = () =&gt; (count.textContent = v.types().find(([type]) =&gt; type === "IFCWALL")?.[1] ?? 0);
+    this.listen("model-loaded", update);
+    update();
+
+    // a context menu item and a command with a key
+    this.addCommand("walls.only", () =&gt; this.only(), "shift+w");
+    this.addMenuItems(({ product }) =&gt; [
+      product?.type === "IFCWALL" &amp;&amp; { label: "Only walls", icon: "isolate", onClick: () =&gt; this.only() },
+    ]);
+  }
+  only() {
+    for (const [type] of this.viewer.types()) this.viewer.setTypeVisible(type, type === "IFCWALL");
+  }
+  unload() {
+    this.viewer.showAll();
+  }
+}
+
+Viewer.registerExtension("demo.walls", WallCounter);
+const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.extensions, "demo.walls"] });
+// later: await viewer.unloadExtension("demo.walls");  viewer.getExtension("demo.walls")</code></pre>
+<div class="table-wrap"><table>
+<tr><th><code>Extension</code> member</th><th>What</th></tr>
+<tr><td><code>viewer</code>, <code>options</code>, <code>id</code></td><td>The viewer, the options given (from <code>extensionOptions</code> or <code>loadExtension(id, options)</code>), the id</td></tr>
+<tr><td><code>load()</code>, <code>unload()</code></td><td>Override; may be <code>async</code>. Throwing or returning <code>false</code> from <code>load</code> fails the load and undoes what it made.</td></tr>
+<tr><td><code>addButton(group, spec)</code></td><td>A toolbar <a href="#toolbar">button</a> in that group (made if missing)</td></tr>
+<tr><td><code>createPanel(spec)</code></td><td>A <a href="#panels">panel</a></td></tr>
+<tr><td><code>listen(event, fn)</code></td><td>A viewer event</td></tr>
+<tr><td><code>addMenuItems(fn)</code></td><td>A <a href="#context-menu">context menu</a> provider</td></tr>
+<tr><td><code>addCommand(id, run, shortcut?)</code></td><td>A command and its key</td></tr>
+<tr><td><code>addOverlay(element)</code></td><td>Any element over the view</td></tr>
+<tr><td><code>onCleanup(fn)</code></td><td>Anything else to undo on unload</td></tr>
+<tr><td><code>t(key, vars)</code></td><td>A text in the viewer's language</td></tr>
+<tr><td><code>replaceKeepingFocus(parent, ...children)</code></td><td>Fill an element again without losing the focus inside it (for panels drawn again on every change)</td></tr>
+</table></div>
+<p>An extension class can also be loaded without registering it: <code>await viewer.loadExtension(WallCounter, options)</code>; it is then known by <code>WallCounter.id</code>, or else its class name (<code>viewer.unloadExtension("WallCounter")</code>). For a feature with a panel and a toolbar button that opens it, extend <code>PanelExtension</code> instead and call <code>this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})</code> in <code>load()</code>: it makes both (<code>this.panel</code>, <code>this.button</code>), keeps the button pressed while the panel shows, and takes the <code>open</code>, <code>panel</code> and <code>button</code> (overrides for the button) options, as every built-in with a panel does.</p>
+
+<h3 id="built-in">Built-in extensions</h3>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>What</th><th>Options</th><th>Methods</th></tr>
+<tr><td><code>ifc.navCube</code></td><td>A cube that turns with the camera; click a face for that view. The Settings switch (Display) shows or hides it; the choice is remembered</td><td><code>position</code> (<code>top-right</code>, <code>top-left</code>, <code>bottom-right</code>, <code>bottom-left</code>), <code>home</code> (<code>true</code>: a home button under the cube; default <code>false</code>, the toolbar has one)</td><td><code>setVisible(on)</code>, <code>visible</code>; event <code>navcube</code></td></tr>
+<tr><td><code>ifc.modelTree</code></td><td>The model as a tree. By default its spatial structure: project, site, building, storeys, spaces and the elements in them; under each storey or space, its spaces and elements come in a group per class (IfcSpace, IfcWall, IfcDoor, …: click one to select them all), and a place's count is the elements in it (option <code>classes: false</code> lists them as they come). The button next to the search (its icon shows the current grouping) opens a menu to group it another way: by level (then category), by category, by type, by material, or by any field or property typed in (<code>object_type</code>, <code>Pset_WallCommon.FireRating</code>, …, with suggestions from the model). The user's choice is remembered. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; expand all and collapse all in the head; filter by name, type or <code>#id</code>; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.</td><td><code>group</code> (the first grouping: <code>"structure"</code> (default), <code>"level"</code>, <code>"category"</code> or a field such as <code>"type_name"</code>, <code>"material"</code>, <code>"Pset_WallCommon.IsExternal"</code>), <code>groups</code> (the menu's entries: those values, <code>"custom"</code> for a field to type, or <code>{value, label, icon}</code>), <code>remember</code> (default <code>true</code>), <code>expand</code> (levels open at first, default 3), <code>page</code> (children shown at once, default 200), <code>classes</code> (default <code>true</code>: the class groups in the structure), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>setGroup(group)</code>, <code>group</code>, <code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>select(node, {add})</code>, <code>zoomTo(node)</code>, <code>tree</code></td></tr>
+<tr><td><code>ifc.modelBrowser</code></td><td>The element types with colour and count; filter; show, hide and isolate a type</td><td><code>open</code>, <code>panel</code> (panel options)</td><td><code>isolateType(type)</code>, <code>panel</code></td></tr>
+<tr><td><code>ifc.properties</code></td><td>The selected element: the panel's title is its name, with its IFC class and <code>[STEP id]</code> under it. Then a fold per property set and quantity set (values with their units; complex properties and quantities, such as a material layer's, flattened as <code>Layer: Width</code>), then its identifiers (GlobalId, STEP id, class, description, object type, tag). A fold the user closes stays closed from one element to the next. Filter; click a value, or the copy icon at its right edge (it turns into a check), to copy it. With several selected: how many of each type and the list, click one to see it.</td><td><code>autoOpen</code> (default <code>true</code>: opens on a selection, but not after the user closed it, until they open it again), <code>open</code>, <code>panel</code></td><td><code>panel</code>, <code>closed</code> (the folds closed)</td></tr>
+<tr><td><code>ifc.dataTable</code></td><td>The model's elements as a table (a panel along the bottom): one row per element, one column per field. The columns button lists the attributes (name, IFC class, type, level, material, GlobalId, …) and every property and quantity of the model, by set, with a search; type <code>Pset.Property</code> and Enter for any other. Click a header to sort (again: descending, a third time: unsorted), drag its edge to resize. Filter by text, by element type, and all / visible / selected rows. Rows select their elements in 3D as in a spreadsheet (a row with no shape of its own, such as a storey, selects what it holds): click one row, Ctrl (Cmd) + click to add or take out one, Shift + click for the rows from the last one clicked, Ctrl + A for every row shown; double click or Enter zooms to the element, the arrow keys move (with Shift: extend). Export what is shown as a CSV file or copy it to paste into a spreadsheet. Numbers carry their unit when units are shown (<code>units</code> option, Settings), in the cells and in the exports; headers show the unit either way. Rows come in pages (100, 250, 500, 1,000 or all, chosen in the foot), and only the rows in view are drawn: sorting, filtering and paging take a few milliseconds with ten thousand elements. The data is read in the background once the model is loaded, so the table opens at once. Selecting an element in 3D brings its row into view, on its page. Type objects (<code>IfcWallType</code>, …) are left out. Columns, widths and page size are remembered.</td><td><code>columns</code> (the first columns, default <code>["id", "name", "type", "type_name", "storey", "material"]</code>; any field of the engine's <code>elements</code>: <code>id</code>, <code>guid</code>, <code>name</code>, <code>type</code>, <code>type_name</code>, <code>object_type</code>, <code>storey</code>, <code>container</code>, <code>material</code>, <code>tag</code>, <code>description</code>, or <code>Pset.Property</code>), <code>pageSize</code> (default 250; 0: one page), <code>prefetch</code> (default <code>true</code>), <code>typeObjects</code> (default <code>false</code>), <code>remember</code> (default <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>setColumns(fields)</code>, <code>columns</code>, <code>setScope("all" | "visible" | "selected")</code>, <code>setType(type)</code>, <code>setPage(n)</code>, <code>setPageSize(n)</code>, <code>page</code>, <code>pages</code>, <code>reveal(id)</code>, <code>selectAll()</code>, <code>rows()</code>, <code>toCSV()</code>, <code>toTSV()</code>, <code>download(name)</code>, <code>copy()</code>, <code>refresh()</code></td></tr>
+<tr><td><code>ifc.section</code></td><td>A section plane across the model's X, Y or Z (Z up, the default: a plan cut) with a slider and flip. Opening the tool turns the plane on; closing the panel keeps the cut (the switch turns it off). In the view, while the panel is open: a double arrow at the plane slides it along its normal, and two rings turn it about its own axes (<kbd>Shift</kbd>: 15° steps); the axis buttons and Reset straighten it.</td><td><code>grips</code> (the arrow and rings, default <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>set({enabled, axis, t, flip, rotation})</code> (<code>rotation</code>: a quaternion <code>[x, y, z, w]</code> in the model's axes), <code>reset()</code>, <code>state</code></td></tr>
+<tr><td><code>ifc.sectionBox</code></td><td>A section box (crop box): only what is inside is drawn, in the model's axes (Z up). Opening the tool turns the box on; closing the panel keeps the cut and its outline (only the cones and gizmo go until it opens again). Turn it off with the switch, or <code>reset()</code> to the whole model. Two sliders per axis, an outline, “around the selection” (also in the menu); key <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> fits it around the selection (e.g. after a rectangle selection). Works together with the section plane. In the view, a cone on each side (coloured by its axis: X red, Y green, Z blue) pushes or pulls that side; focus one for the arrow keys (<kbd>Shift</kbd>: faster). At the centre a gizmo moves the whole box: its arrows along an axis, its squares in a plane.</td><td><code>outline</code> (default <code>true</code>), <code>grips</code> (the cones and the gizmo, default <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>set({enabled, min, max, outline})</code> (shares 0..1 of the model's X, Y, Z), <code>setBox(box3)</code>, <code>box()</code>, <code>fitSelection()</code>, <code>reset()</code>, <code>state</code></td></tr>
+<tr><td><code>ifc.settings</code></td><td>Theme, accent, background, selection colour, language, navigation, display (navigation cube, fading the rest when selecting, show units, statistics). The language list shows when more than one language is offered.</td><td><code>persist</code> (default <code>true</code>), <code>storageKey</code>, <code>locales</code>, <code>open</code>, <code>panel</code></td><td><code>set(patch)</code>, <code>reset()</code>, <code>values</code>, <code>defaults</code></td></tr>
+<tr><td><code>ifc.stats</code></td><td>Schema, elements, triangles, tiles, GPU memory, load time, threads, in a corner. Not loaded by default: add it to <code>extensions</code>, or <code>viewer.loadExtension("ifc.stats")</code> later (users can also switch it on in Settings)</td><td></td><td></td></tr>
+</table></div>
+<p>The structure tree grouped by level at first, with its own chips:</p>
+<pre><code>Viewer.create(el, {
+  extensionOptions: {
+    "ifc.modelTree": {
+      group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
+    },
+  },
+});
+viewer.getExtension("ifc.modelTree").setGroup("material"); // later, from your own UI</code></pre>
+<p>A data table of the doors with their fire rating and width, saved as CSV without units:</p>
+<pre><code>const table = viewer.getExtension("ifc.dataTable");
+table.setColumns(["name", "storey", "Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]);
+table.setType("IFCDOOR");
+viewer.setShowUnits(false);   // "900" rather than "900 mm", in the table and the file
+table.panel.show();
+await table.refresh();
+table.download("doors.csv");</code></pre>
+<p><code>panel</code> options go to the extension's panel, e.g. <code>{"ifc.properties": {panel: {dock: "left", width: 380}}}</code>.
+To change a built-in, extend its class: <code>class MyProps extends PropertiesExtension {…}</code>, then register it
+under the same id before <code>Viewer.create</code>.</p>
+
+<h2 id="toolbar">Toolbar</h2>
+<p><code>viewer.toolbar</code> holds groups (<code>navigation</code>, <code>model</code>, <code>tools</code>,
+<code>settings</code>), separated by a line; a group holds buttons.</p>
+<p>Buttons are square with rounded corners (44px, 20px icons by default). A button that toggles shows its pressed state
+with a tint of the accent and a thin ring; the tooltip gives its name, its shortcut as keys and, if you want, one
+more line.</p>
+<pre data-lang="js"><code>const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
+const b = group.addButton({
+  id: "screenshot",
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
+  tooltip: () =&gt; viewer.t("my.shot"),  // text or function (re-read when the language changes)
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
+  toggle: false, active: false,
+  onClick: (event, button) =&gt; viewer.toast("Clicked " + button.id),
+});
+b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
+viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
+viewer.toolbar.removeGroup("export");
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}</code></pre>
+<p>With <code>command</code> instead of <code>onClick</code>, the button runs a <a href="#commands">command</a> and its
+tooltip shows that command's shortcut: <code>{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }</code>.</p>
+<p>Icons: add or replace them before creating a viewer, <code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code> (the
+inner markup of a 24×24 SVG drawn with a stroke: it takes the button's colour), or pass a whole
+<code>&lt;svg viewBox="…"&gt;…&lt;/svg&gt;</code> or an element as <code>icon</code>.</p>
+<p>To restyle buttons, set their tokens in CSS; each button reads its own, so this works for one button, one group or
+all of them:</p>
+<pre data-lang="css"><code>.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */</code></pre>
+<p>Any element with <code>data-tip</code> gets the same tooltip (with <code>data-tip-key</code>,
+<code>data-tip-desc</code> and <code>data-tip-side</code>), so your panels' buttons can match the toolbar's.</p>
+
+<h2 id="panels">Panels</h2>
+<p>A panel is a floating window: drag it by its title, resize it from its corner, bring it to the front by clicking
+it. It opens at the first free place on its side, and remembers where the user left it.</p>
+<pre data-lang="js"><code>import { Panel, el } from "./bindings/web/ifcnext-viewer.js";
+
+const p = new Panel(viewer, {
+  id: "notes",              // also the key under which its place is saved
+  title: "Notes",           // text or function
+  icon: "info",
+  dock: "left",             // where it opens first: left, right or bottom (centred, above the toolbar)
+  width: 300, height: 240,  // or x, y to place it
+  resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
+  flush: false,             // true: no padding in the body
+});
+p.content.append(el("textarea.ifc-input", { rows: 6 }));
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () =&gt; {} });   // a button in the head
+p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) =&gt; …);
+p.dispose();</code></pre>
+<p>Inside a panel, the stylesheet has ready-made parts: <code>.ifc-field</code> (a label and a control on one line),
+<code>.ifc-section-title</code>, <code>.ifc-input</code>, <code>.ifc-search</code>, <code>.ifc-segmented</code>,
+<code>.ifc-switch</code>, <code>.ifc-range</code>, <code>.ifc-swatches</code>, <code>.ifc-list</code> and
+<code>.ifc-row</code> (with <code>.ifc-row-label</code>, <code>.ifc-row-actions</code> for buttons that show on hover,
+<code>.ifc-dot</code>), <code>.ifc-badge</code>, <code>.ifc-chip</code> (<code>.accent</code>, <code>.mono</code>,
+<code>.yes</code>, <code>.no</code>), <code>.ifc-kv</code> (key-value table), <code>.ifc-group</code> (a collapsible
+<code>&lt;details&gt;</code>), <code>.ifc-empty</code> (an icon and a line), <code>.ifc-panel-toolbar</code> (a bar
+that stays at the top of a <code>flush</code> panel while it scrolls, for a search field) and <code>.ifc-btn</code>
+(with <code>.primary</code>, <code>.outline</code>, <code>.ghost</code>, <code>.small</code>, <code>.tiny</code>,
+<code>.icon</code>). The built-in panels in <code>viewer/extensions/</code> use them all.</p>
+
+<h2 id="context-menu">Context menu</h2>
+<p>A provider is a function of the click context that returns items; the menu shows the items of every provider in
+order. Falsy items are skipped, so <code>cond &amp;&amp; item</code> works.</p>
+<pre data-lang="js"><code>const remove = viewer.contextMenu.addProvider(({ product, point }) =&gt; [
+  { separator: true },
+  product &amp;&amp; { label: `Copy GlobalId`, icon: "copy", onClick: async () =&gt; {
+    const { entity } = await viewer.properties(product);   // entity.args[0] is the GlobalId
+    navigator.clipboard.writeText(entity.args[0]);
+  } },
+  { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
+]);
+// open any list of items at a point (the Views button does this)
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });</code></pre>
+
+<h2 id="languages">Languages</h2>
+<p>English and Vietnamese are included. Every text has a key; a missing key falls back to English.</p>
+<pre data-lang="js"><code>// add a language before or after creating the viewer
+Viewer.strings.de = { ...Viewer.strings.en, "toolbar.home": "Startansicht", "menu.hide": "Ausblenden" };
+viewer.setLocale("de");
+
+// change a few texts for one viewer
+await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
+<p>The keys are in <code>Viewer.strings.en</code>. <code>{name}</code>-style placeholders are filled in by the viewer.
+<code>viewer.t(key, vars)</code> reads a text in the current language, for your own UI.</p>
+
+<h2 id="api">Viewer reference</h2>
+<div class="table-wrap"><table>
+<tr><th>Member</th><th>What</th></tr>
+<tr><td><code>Viewer.create(container, options)</code></td><td>Make a viewer (async). <code>container</code>: an element or a selector.</td></tr>
+<tr><td><code>Viewer.registerExtension(id, cls)</code>, <code>unregisterExtension(id)</code>, <code>extensions</code></td><td>The extension registry</td></tr>
+<tr><td><code>Viewer.defineTheme(name, {base, tokens})</code>, <code>themes</code>, <code>accents</code></td><td>Themes; the accents offered in settings</td></tr>
+<tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>Icons, texts, default options</td></tr>
+<tr><td><code>load(source, {name, …})</code></td><td>Open a model (closes the one open). Resolves when loaded. Other options go to the engine (<code>types</code>, <code>exclude</code>, …).</td></tr>
+<tr><td><code>unload()</code></td><td>Close the model; what a load still running delivers is dropped</td></tr>
+<tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td>The <code>IfcTileScene</code>, its name, what is known about it (<code>schema</code>, <code>products</code>, …), the loading state</td></tr>
+<tr><td><code>types()</code></td><td>The element types: <code>[[type, count]]</code>, most first</td></tr>
+<tr><td><code>properties(product)</code></td><td><code>{entity, properties, units}</code> of an element (async; <code>units</code> by set and property: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>): <code>entity.args</code> are its STEP attributes, <code>properties</code> its property sets by name</td></tr>
+<tr><td><code>hitTest(x, y)</code></td><td><code>{product, point}</code> under a point of the view, or <code>null</code></td></tr>
+<tr><td><code>select(products, {add, point})</code>, <code>selection</code></td><td>Select handles or STEP ids (<code>null</code> clears; <code>add</code>: switch these in or out of the current selection; ids of parts not loaded yet are left out); <code>point</code>: where it was picked, the orbit centre. The selection is a list of handles <code>{id, type, tile, row}</code>.</td></tr>
+<tr><td><code>shortcutLabel(command)</code></td><td>A command's shortcut as shown to users (<code>"Shift+F"</code>), from <code>options.shortcuts</code>; shortcuts may be written in any case and modifier order (<code>"Shift+Ctrl+E"</code>)</td></tr>
+<tr><td><code>selectionCenter()</code></td><td>The point orbiting turns around while something is selected</td></tr>
+<tr><td><code>selectionBox()</code></td><td>The box of the selection (a <code>Box3</code> from each element's own box), or <code>null</code></td></tr>
+<tr><td><code>selectRect(x0, y0, x1, y1, {mode, add, remove})</code></td><td>Select what is in a rectangle of the view (CSS pixels from the canvas' top left). <code>mode</code>: <code>"window"</code>, <code>"crossing"</code> or <code>"auto"</code> (by the drag direction). Returns the handles found.</td></tr>
+<tr><td><code>hide(products)</code>, <code>show(products)</code>, <code>isolate(products)</code>, <code>showAll()</code></td><td>Visibility of handles or STEP ids; ids also work for parts of the model not loaded yet. Without an argument, <code>hide</code> and <code>isolate</code> act on the selection.</td></tr>
+<tr><td><code>setClipPlanes(owner, planes)</code></td><td>Cut the view with <code>THREE.Plane</code>s; each owner (<code>"section"</code>, <code>"sectionBox"</code>, yours) has its own, all apply. <code>null</code> removes an owner's.</td></tr>
+<tr><td><code>setTypeVisible(type, visible)</code>, <code>isTypeVisible(type)</code></td><td>Visibility by IFC type (<code>"IFCWALL"</code>)</td></tr>
+<tr><td><code>fit({box, direction, animate})</code>, <code>setView(view, {animate})</code></td><td>Frame the model or a box; a standard view or a direction (in the scene's axes, Y up)</td></tr>
+<tr><td><code>camera</code>, <code>navigation</code></td><td>The three.js camera; the <code>Navigation</code> (<code>target</code>, <code>flyTo</code>, <code>setTool</code>, speeds)</td></tr>
+<tr><td><code>scene</code>, <code>renderer</code>, <code>canvas</code>, <code>THREE</code></td><td>three.js objects, to add your own 3D content (call <code>invalidate()</code> after a change)</td></tr>
+<tr><td><code>setTheme(theme)</code>, <code>setTokens(tokens)</code>, <code>token(name)</code></td><td><a href="#themes">Themes and tokens</a></td></tr>
+<tr><td><code>setLocale(locale)</code>, <code>t(key, vars)</code></td><td><a href="#languages">Languages</a></td></tr>
+<tr><td><code>setGhost(on)</code>, <code>ghost</code></td><td>Grey out the other elements while something is selected (the <code>ghost</code> option)</td></tr>
+<tr><td><code>setShowUnits(on)</code>, <code>showUnits</code></td><td>Units next to values, or bare numbers (the <code>units</code> option)</td></tr>
+<tr><td><code>formatValue(value, {unit, digits, plain})</code></td><td>A property value as the viewer shows it: numbers rounded (3 decimals) and grouped by the language (<code>plain</code>: not grouped), booleans as Yes / No, the unit added when units are shown. For your own panels.</td></tr>
+<tr><td><code>addCommand(id, fn)</code>, <code>run(id, …args)</code>, <code>commands</code></td><td><a href="#commands">Commands</a></td></tr>
+<tr><td><code>toolbar</code>, <code>panels</code>, <code>contextMenu</code></td><td>The UI parts (<code>panels</code> is a <code>Map</code> by id)</td></tr>
+<tr><td><code>loadExtension(id | class, options)</code>, <code>unloadExtension(id)</code>, <code>getExtension(id)</code></td><td><a href="#extensions">Extensions</a></td></tr>
+<tr><td><code>toast(text, {kind, ms})</code></td><td>A short message at the top (<code>kind</code>: <code>""</code>, <code>"error"</code>)</td></tr>
+<tr><td><code>root</code>, <code>container</code></td><td>The viewer's element (<code>.ifc-viewer</code>) and its parent</td></tr>
+<tr><td><code>resize()</code>, <code>invalidate()</code></td><td>Re-read the size (automatic); draw again</td></tr>
+<tr><td><code>options</code>, <code>engine</code>, <code>theme</code>, <code>locale</code></td><td>The options in use (<code>options.shortcuts</code> can be changed at run time), the <code>IfcEngine</code> (<a href="#lower-level">lower level</a>), the current theme and language</td></tr>
+<tr><td><code>dispose()</code></td><td>Remove the viewer, its extensions and its engine (if it made it)</td></tr>
+</table></div>
+
+<h2 id="lower-level">Lower level</h2>
+<p>The viewer is built on two modules you can also use alone, with your own three.js scene and UI:
+<code>ifcnext-worker.js</code> (<code>IfcEngine</code>: opens and streams a model in workers, with a browser cache) and
+<code>ifcnext-three.js</code> (<code>IfcTileScene</code>: draws the tiles within a memory budget, picks elements on the GPU,
+hides, isolates and highlights them). <code>viewer.engine</code> is that <code>IfcEngine</code>: besides geometry it answers
+<code>elements({types, where, select, limit})</code> (flat records, what the data table shows),
+<code>units(fields)</code> (<code>{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}</code>),
+<code>group({types, where, by, sum})</code> (counts and sums by field), <code>info()</code>, <code>tree()</code> and <code>properties(id)</code>. See <code>bindings/web/README.md</code> and <code>examples/web-viewer</code>.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

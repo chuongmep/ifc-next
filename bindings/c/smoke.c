@@ -116,6 +116,38 @@ int main(int argc, char **argv) {
     if (failures) return 1;
     printf("PASS c: 69 entities, elements=%d\n", n);
 
+    /* open from bytes: {"op":"open.stream"}, then "append" each piece, then "finish".
+       The pieces could come from anywhere: a download callback, a socket, memory. */
+    {
+        FILE *f = fopen(argv[1], "rb");
+        char piece[7], sreq[128];
+        size_t got;
+        ifcnext_handle *sm = NULL;
+        fseek(f, 0, SEEK_END);
+        snprintf(sreq, sizeof sreq, "{\"op\":\"open.stream\",\"size\":%ld,\"name\":\"mem://model.ifc\"}", ftell(f));
+        fseek(f, 0, SEEK_SET);
+        st = ifcnext_new(sreq, &sm, &j);
+        free(take(&j));
+        CHECK(st == IFCNEXT_OK && sm, "open.stream", "");
+        while ((got = fread(piece, 1, sizeof piece, f)) > 0) {
+            st = ifcnext_call(sm, "{\"op\":\"append\"}", (const uint8_t *)piece, got, &j, &b);
+            ifcnext_free(b);
+            s = take(&j);
+            CHECK(st == IFCNEXT_OK, "append", s);
+            free(s);
+        }
+        fclose(f);
+        s = call(sm, "{\"op\":\"finish\"}", &st);
+        CHECK(st == IFCNEXT_OK && strstr(s, "mem://model.ifc") && strstr(s, "\"entities\":69"), "finish", s);
+        free(s);
+        s = call(sm, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", &st);
+        CHECK(st == IFCNEXT_OK && strcmp(s, "{\"count\":1}") == 0, "stream count", s);
+        free(s);
+        ifcnext_close(sm);
+    }
+    if (failures) return 1;
+    printf("PASS c bytes: open.stream, append, finish\n");
+
     /* writer: a wall with a door and a window, a slab; reread it */
     const char *out = "ifcnext_smoke_writer_c.ifc";
     ifcnext_handle *w = NULL;
@@ -232,6 +264,26 @@ int main(int argc, char **argv) {
     ifcnext_close(m);
     remove(src);
     remove(dst);
+
+    /* the static log (IFCNEXT_OP_LOG) and diagnostics (IFCNEXT_OP_DIAGNOSTICS) operations */
+    s = call(NULL, "{\"op\":\"version\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"log\",\"diagnostics\"]"), "static ops", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_DIAGNOSTICS "\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"abi\":1") && strstr(s, "\"recent\":[") && strstr(s, "\"host\":\"c-abi\""), "diagnostics", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"debug\"}", &st);
+    CHECK(st == 0 && strstr(s, "\"level\":\"debug\"") && strstr(s, "\"capacity\":500"), "log level", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"loud\"}", &st);
+    CHECK(st == IFCNEXT_ERROR && strstr(s, "\"code\":\"bad_request\""), "log bad level", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"since\":0}", &st);
+    CHECK(st == 0 && strstr(s, "\"records\":[") && strstr(s, "log failed: bad_request"), "log records", s);
+    free(s);
+    s = call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"warn\"}", &st); /* the default level */
+    CHECK(st == 0 && strstr(s, "\"level\":\"warn\""), "log restore", s);
+    free(s);
 
     if (failures) return 1;
     printf("PASS c writer: 4 elements, 2 openings; editor round trip ok\n");

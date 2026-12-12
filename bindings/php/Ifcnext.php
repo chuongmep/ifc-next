@@ -95,7 +95,7 @@ final class IfcException extends \RuntimeException
  *   reply of each operation, in order).
  * - EditResult (edit): path (the file written); saved (a SaveResult without path); results.
  * - VersionInfo (call('version')): abi (C ABI version, 1); version (library version);
- *   objects (open, writer.new, editor.open); model_ops; writer_ops; editor_ops; static_ops.
+ *   objects (open, open.stream, writer.new, editor.open); model_ops; writer_ops; editor_ops; static_ops.
  *
  * Options (all keys optional; other request fields from docs/ABI.md are allowed too)
  * - ElementFields (every element): name (for a space: its number); description; object_type;
@@ -200,6 +200,21 @@ final class IfcException extends \RuntimeException
  *     writer_ops: list<string>,
  *     editor_ops: list<string>,
  *     static_ops: list<string>
+ * }
+ * @psalm-type LogRecord = array{seq: int, time: string|null, level: string, target: string, op?: string, message: string}
+ * @psalm-type LogOptions = array{level?: 'off'|'error'|'warn'|'info'|'debug'|'trace'|null, file?: string|null, stderr?: bool|null}
+ * @psalm-type LogConfig = array{level: string, file: string|null, stderr: bool, capacity: int, seq: int}
+ * @psalm-type DiagnosticsReport = array{
+ *     version: string,
+ *     abi: int,
+ *     host: string,
+ *     target: array{os: string, arch: string, family: string, pointer_width: int},
+ *     build: string,
+ *     threads: int,
+ *     log: array{level: string, file: string|null, stderr: bool, installed: bool},
+ *     env: list<string>,
+ *     recent: list<LogRecord>,
+ *     last_error: LogRecord|null
  * }
  * @psalm-type ElementFields = array{
  *     name?: string,
@@ -600,20 +615,31 @@ class Handle
     public readonly mixed $description;
 
     /**
-     * Opens an ABI object with $op (open, writer.new, editor.open).
+     * Opens an ABI object with $op (open, open.stream, writer.new, editor.open).
      *
      * @param string $op The opening operation.
      * @param array<string, mixed> $args Request fields.
+     * @param \Closure|null $load Runs on the new object before it is returned (e.g. sends a
+     *        model's bytes); its result becomes the description. The object is closed if it throws.
      * @throws IfcException When the object cannot be opened.
      */
-    protected function __construct(string $op, array $args)
+    protected function __construct(string $op, array $args, ?\Closure $load = null)
     {
         $f = Native::ffi();
         $out = $f->new('ifcnext_handle*');
         $j = $f->new('ifcnext_bytes');
         $st = $f->ifcnext_new(Native::request($op, $args), FFI::addr($out), FFI::addr($j));
-        $this->description = Native::check($st, Native::take($j));
+        $description = Native::check($st, Native::take($j));
         $this->h = $out;
+        if ($load !== null) {
+            try {
+                $description = $load($this);
+            } catch (\Throwable $e) {
+                $this->close();
+                throw $e;
+            }
+        }
+        $this->description = $description;
     }
 
     private function live()
@@ -786,7 +812,7 @@ final class Records implements \IteratorAggregate
 final class Model extends Handle
 {
     /**
-     * Opens an IFC file (STEP, .ifc).
+     * Opens an IFC file (STEP, .ifc, or .ifc.gz).
      *
      * @param string $path Path of the .ifc file.
      * @return self The model; close() it when done.
@@ -795,6 +821,73 @@ final class Model extends Handle
     public static function open(string $path): self
     {
         return new self('open', ['path' => $path]);
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+     *
+     * @param string $data The whole file (binary string), or the file compressed with gzip.
+     * @param string|null $name What description['path'] shows (e.g. the object's URL).
+     * @return self The model; close() it when done.
+     * @throws IfcException When the bytes are not an IFC file (ifc).
+     */
+    public static function openBytes(string $data, ?string $name = null): self
+    {
+        return self::fromPieces([$data], strlen($data), $name);
+    }
+
+    /**
+     * Opens an IFC model from a stream, read 1 MB at a time (plain or gzip): a stream resource
+     * (fopen() of a file, of https://..., of s3://... with the AWS SDK's stream wrapper), a PSR-7
+     * StreamInterface (Guzzle, the AWS and Azure SDKs' bodies), or any iterable of string pieces.
+     * Only one piece is held in PHP memory at a time.
+     *
+     * @param mixed $stream A stream resource, an object with read($n) and eof(), or an iterable of strings.
+     * @param int|null $size Bytes expected (e.g. Content-Length), so memory is reserved once.
+     * @param string|null $name What description['path'] shows (e.g. the object's URL).
+     * @return self The model; close() it when done.
+     * @throws IfcException When the data is not an IFC file (ifc), or reading fails (io).
+     */
+    public static function openStream(mixed $stream, ?int $size = null, ?string $name = null): self
+    {
+        if (is_resource($stream)) {
+            $pieces = (function () use ($stream) {
+                while (!feof($stream)) {
+                    $piece = fread($stream, 1 << 20);
+                    if ($piece === false) {
+                        throw new IfcException('io', 'reading the stream failed');
+                    }
+                    yield $piece;
+                }
+            })();
+        } elseif (is_object($stream) && method_exists($stream, 'read') && method_exists($stream, 'eof')) {
+            $pieces = (function () use ($stream) {
+                while (!$stream->eof()) {
+                    yield $stream->read(1 << 20);
+                }
+            })();
+        } elseif (is_iterable($stream)) {
+            $pieces = $stream;
+        } else {
+            throw new \InvalidArgumentException('openStream: a stream resource, a PSR-7 stream or an iterable of strings');
+        }
+        return self::fromPieces($pieces, $size, $name);
+    }
+
+    /**
+     * @param iterable<string> $pieces The file, in order.
+     * @throws IfcException
+     */
+    private static function fromPieces(iterable $pieces, ?int $size, ?string $name): self
+    {
+        return new self('open.stream', ['size' => $size, 'name' => $name], function (Handle $m) use ($pieces) {
+            foreach ($pieces as $piece) {
+                if ($piece !== '') {
+                    $m->callRaw('append', [], $piece);
+                }
+            }
+            return $m->call('finish');
+        });
     }
 
     /**
@@ -1492,7 +1585,7 @@ function edit(string $path, array $ops, ?string $output = null, bool $overwrite 
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit.
+ * @param string $op Operation name: version, create, edit, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.
@@ -1500,4 +1593,73 @@ function edit(string $path, array $ops, ?string $output = null, bool $overwrite 
 function call(string $op, array $args = []): mixed
 {
     return Native::callRaw(null, $op, $args)[0];
+}
+
+/**
+ * Changes where the library's log records go, for the whole process; with no option it only
+ * reports. An option left out (or a null level / stderr) keeps its value; 'file' => null stops
+ * writing to a file. The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same
+ * at start-up.
+ *
+ * @param array{level?: string|null, file?: string|null, stderr?: bool|null} $options level (off, error,
+ *     warn, info, debug or trace), file (a file to append the records to; null: stop), stderr (print on stderr).
+ * @return array{level: string, file: string|null, stderr: bool, capacity: int, seq: int} Where log records
+ *     go now; capacity: records kept in memory (500); seq: the last record's number.
+ * @throws IfcException bad_request for a bad level; io when the file cannot be opened (nothing changes).
+ */
+function setLog(array $options = []): array
+{
+    $req = ['op' => 'log'];
+    if (isset($options['level'])) {
+        $req['level'] = $options['level'];
+    }
+    if (array_key_exists('file', $options)) {
+        $req['file'] = $options['file'] === null ? null : (string) $options['file'];
+    }
+    if (isset($options['stderr'])) {
+        $req['stderr'] = $options['stderr'];
+    }
+    $f = Native::ffi();
+    $j = $f->new('ifcnext_bytes');
+    $b = $f->new('ifcnext_bytes');
+    $json = json_encode($req, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $st = $f->ifcnext_call(null, $json, null, 0, FFI::addr($j), FFI::addr($b));
+    $reply = Native::take($j);
+    Native::take($b);
+    return Native::check($st, $reply);
+}
+
+/**
+ * The log records after sequence number $since, oldest first (the last 500 are kept). To follow
+ * the log, pass the 'seq' of the last record seen (or of setLog()).
+ *
+ * @param int $since A record's 'seq'; 0 returns every record kept.
+ * @return list<array{seq: int, time: string|null, level: string, target: string, op?: string, message: string}> The records.
+ * @throws IfcException When the operation fails.
+ */
+function logRecords(int $since = 0): array
+{
+    return call('log', ['since' => $since])['records'];
+}
+
+/**
+ * The diagnostics report: version, platform, build, log configuration, names of the environment
+ * variables set, the last log records and the last error. Attach it to bug reports: it contains
+ * no model contents or secrets.
+ *
+ * @param int|null $recent How many of the last log records to include (null: 200; at most 500).
+ * @return array{
+ *     version: string, abi: int, host: string,
+ *     target: array{os: string, arch: string, family: string, pointer_width: int},
+ *     build: string, threads: int,
+ *     log: array{level: string, file: string|null, stderr: bool, installed: bool},
+ *     env: list<string>,
+ *     recent: list<array<string, mixed>>,
+ *     last_error: array<string, mixed>|null
+ * } The report ("recent" and "last_error" are LogRecord arrays).
+ * @throws IfcException When the operation fails.
+ */
+function diagnostics(?int $recent = null): array
+{
+    return call('diagnostics', ['recent' => $recent]);
 }

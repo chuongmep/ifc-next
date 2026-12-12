@@ -163,11 +163,47 @@ module Ifcnext
   type version_info = {
     "abi" => Integer,                     # C ABI version (1)
     "version" => String,                  # library version, e.g. "0.1.0"
-    "objects" => Array[String],           # open, writer.new, editor.open
+    "objects" => Array[String],           # open, open.stream, writer.new, editor.open
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
-    "static_ops" => Array[String]
+    "static_ops" => Array[String]         # version, create, edit, log, diagnostics
+  }
+
+  # A log level: records of this level and above are kept ("off": none).
+  type log_level = "off" | "error" | "warn" | "info" | "debug" | "trace" | :off | :error | :warn | :info | :debug | :trace
+
+  # One record of the library's log (Ifcnext.log_records, Ifcnext.diagnostics); "op" is present
+  # when an operation was running.
+  type log_record = {
+    "seq" => Integer,                     # 1 for the first record of the process, then +1
+    "time" => String?,                    # UTC, e.g. "2026-12-11T09:30:00.123Z" (nil: no clock)
+    "level" => String,                    # error, warn, info, debug or trace
+    "target" => String,                   # the module that logged it ("ifcnext::op", ...)
+    "message" => String                   # never file contents, credentials or URL query strings
+  }
+
+  # Reply of Ifcnext.set_log: where log records go.
+  type log_config = {
+    "level" => String,                    # off, error, warn, info, debug or trace
+    "file" => String?,                    # the file records are appended to (nil: none)
+    "stderr" => bool,                     # whether records are printed on stderr
+    "capacity" => Integer,                # records kept in memory (500)
+    "seq" => Integer                      # the last record's number (0: none yet)
+  }
+
+  # Reply of Ifcnext.diagnostics: the report to attach to a bug report (no model contents or secrets).
+  type diagnostics_report = {
+    "version" => String,                  # library version, e.g. "0.1.0"
+    "abi" => Integer,                     # C ABI version (1)
+    "host" => String,                     # the front end ("c-abi")
+    "target" => { "os" => String, "arch" => String, "family" => String, "pointer_width" => Integer },
+    "build" => String,                    # "debug" or "release"
+    "threads" => Integer,                 # worker threads
+    "log" => { "level" => String, "file" => String?, "stderr" => bool, "installed" => bool },
+    "env" => Array[String],               # names (never values) of IFCNEXT_*, AWS_*, AZURE_* variables
+    "recent" => Array[log_record],        # the last log records, oldest first
+    "last_error" => log_record?           # the last error logged
   }
 
   # An operation failed; code is the ABI error code (bad_request, not_found, exists, io, ifc, ...).
@@ -214,7 +250,8 @@ module Ifcnext
 
   # A read-only IFC model.
   class Model < Handle
-    def initialize: (_ToS path) -> void
+    def initialize: (?_ToS? path, ?_loading: Hash[Symbol, untyped]?) -> void
+    def self.from_pieces: (Integer? size, String? name) { (^(String) -> void) -> void } -> Model
     # Schema, entity count, file size and the number of entities of each IFC type.
     def info: () -> model_info
     # Counts elements; answered from the index when there are no filters.
@@ -418,9 +455,23 @@ module Ifcnext
   def self.edit: (_ToS path, Array[Hash[untyped, untyped]] ops, ?output: _ToS?, ?overwrite: bool) -> edit_result
   # Open a model; with a block, closes it afterwards and returns the block's value.
   def self.open: (_ToS path) -> Model
+  # Opens a model held in memory (plain or gzip).
+  def self.open_bytes: (String data, ?name: String?) -> Model
+                     | [T] (String data, ?name: String?) { (Model) -> T } -> T
+  # Opens a model from a stream (#read(n) or #each yielding Strings), plain or gzip.
+  def self.open_stream: (untyped io, ?size: Integer?, ?name: String?) -> Model
+                      | [T] (untyped io, ?size: Integer?, ?name: String?) { (Model) -> T } -> T
                | [R] (_ToS path) { (Model m) -> R } -> R
   # A stateless operation, e.g. Ifcnext.call("version").
   def self.call: (String op, **untyped args) -> untyped
   # ABI and library version, and every operation this library offers.
   def self.version: () -> version_info
+  # Default of set_log(file:): leave the log file as it is.
+  KEEP: Object
+  # Changes where log records go (whole process); file: nil stops writing to a file, left out keeps it.
+  def self.set_log: (?level: log_level?, ?file: _ToS?, ?stderr: bool?) -> log_config
+  # The log records after sequence number since, oldest first.
+  def self.log_records: (?Integer since) -> Array[log_record]
+  # The diagnostics report to attach to bug reports (no model contents or secrets).
+  def self.diagnostics: (?recent: Integer?) -> diagnostics_report
 end

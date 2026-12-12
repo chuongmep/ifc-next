@@ -23,13 +23,15 @@
 //   require-corp). It writes tiles as it goes, so an interrupted conversion
 //   resumes where it stopped. It is terminated when done, which gives all of
 //   its WebAssembly memory back at once (wasm memory never shrinks otherwise).
-import { load, decodeChunk } from "./ifcnext.js";
+import { load, decodeChunk, gzipSize } from "./ifcnext.js";
 
 /** Bump when the chunk format or layout changes: older cache entries are ignored. */
 const CACHE_FORMAT = 3;
 const CACHE_DIR = "ifcnext-tiles";
 /** Triangles per tile: small enough to cull, upload and evict one at a time. */
 const TILE_TRIANGLES = 300_000;
+/** The first tile's size: small, so that something shows at once; each next one twice as big, up to TILE_TRIANGLES. */
+const TILE_FIRST = 25_000;
 
 // ------------------------------------------------------------------ page side
 
@@ -71,6 +73,7 @@ export class IfcEngine {
     // a URL relative to the page, not to this file (workers resolve against it)
     const src = source instanceof URL || typeof source === "string" ? new URL(source, globalThis.location?.href).href : source;
     this._stopProps(); // the last model's memory goes now
+    this._model = null; // nothing reads the last model while this one is looked up
     const look = await this.io.call("lookup", { source: src, stream });
     // what the properties worker opens: a File, the bytes, the cached copy or the URL
     this._model = { source: look.blob ?? src, key: look.key };
@@ -116,14 +119,38 @@ export class IfcEngine {
     return decodeChunk(new Uint8Array(r.chunk));
   }
 
-  /** `{entity, properties}` of a product (the first call opens the IFC, in a worker of its own). */
+  /** `{entity, properties, units}` of a product (the first call opens the IFC, in a worker of its own). */
   properties(id) {
     return this._props().call("properties", { id });
+  }
+
+  /** The spatial structure of the open model: `[{id, type, name, guid, children}]`. */
+  tree() {
+    return this._props().call("tree");
   }
 
   /** Schema, header and entity counts of the open model. */
   info() {
     return this._props().call("info");
+  }
+
+  /**
+   * Objects as flat records: `{types?, where?, select?, limit?}` as in the
+   * `elements` operation (fields: id, type, name, storey, type_name, material,
+   * `Pset.Prop`, ..). `select: ["id", "material"]` keeps it small.
+   */
+  elements(query = {}) {
+    return this._props().call("elements", { query });
+  }
+
+  /** The project's units and those of `Pset.Property` fields: `{project, fields}`. */
+  units(fields = []) {
+    return this._props().call("units", { fields });
+  }
+
+  /** Counts (and sums) grouped by fields: `{types?, where?, by, sum?}`. */
+  group(query) {
+    return this._props().call("group", { query });
   }
 
   /** The properties worker of the open model, started if needed; stopped after `idleMs` unused. */
@@ -275,6 +302,18 @@ if (inWorker) {
     async info() {
       return withModel((m) => m.info());
     },
+    async tree() {
+      return withModel((m) => m.tree());
+    },
+    async elements({ query }) {
+      return withModel((m) => m.elements(query));
+    },
+    async group({ query }) {
+      return withModel((m) => m.group(query));
+    },
+    async units({ fields }) {
+      return withModel((m) => m.units(fields));
+    },
     async warm() {
       return withModel(() => true);
     },
@@ -288,20 +327,21 @@ if (inWorker) {
       if (!blob) {
         const res = await fetch(src);
         if (!res.ok) throw new Error(`cannot download ${src}: HTTP ${res.status}`);
-        const size = +res.headers.get("content-length") || 0, packed = res.headers.get("content-encoding") || /\.gz$/i.test(new URL(src, location.href).pathname);
-        if (sink && size && !packed) {
-          bytes = size;
-          // straight into the module as it arrives, each piece then onto disk (a
-          // copy for properties later): never all of it in JavaScript
-          let last = 0;
-          m = await ifc.openStream(res.body, size, (piece, n) => {
-            put("source", { part: piece }, [piece.buffer]);
-            if (n - last < 16 << 20 && n < size) return;
-            last = n;
-            emit("progress", { phase: "download", done: n, total: size });
-          });
-          put("source", { end: size });
-        } else blob = await res.blob();
+        // with Content-Encoding the browser unpacks the body: its length is not Content-Length
+        const coded = (res.headers.get("content-encoding") ?? "identity") !== "identity";
+        const size = coded ? 0 : +res.headers.get("content-length") || 0;
+        // straight into the module as it arrives (a gzip file unpacked on the way),
+        // each piece as downloaded then onto disk (a copy for properties later):
+        // never all of it in JavaScript
+        let last = 0;
+        m = await ifc.openStream(res.body, size, (piece, n) => {
+          bytes = n;
+          put("source", { part: piece }, [piece.buffer]);
+          if (n - last < 16 << 20 && n !== size) return;
+          last = n;
+          emit("progress", { phase: "download", done: n, total: size });
+        }, { unpackedSize: () => gzipSize(src, size) });
+        put("source", { end: bytes });
       }
       m ??= await ifc.openBlob(blob);
       emit("progress", { phase: "prepare" });
@@ -314,7 +354,8 @@ if (inWorker) {
       // the manifest names every tile so far: written after its tiles (never one
       // not written), at most a few times a second (it grows with the model)
       let saved = 0;
-      for (let c; (c = m.streamNext(TILE_TRIANGLES)); ) {
+      let size = manifest.tiles.length ? TILE_TRIANGLES : TILE_FIRST;
+      for (let c; (c = m.streamNext(size)); size = Math.min(TILE_TRIANGLES, size * 2)) {
         const i = manifest.tiles.length, meta = chunkMeta(c.buffer);
         manifest.tiles.push(meta);
         manifest.done = meta.progress[0];

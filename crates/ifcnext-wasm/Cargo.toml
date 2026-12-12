@@ -4,6 +4,8 @@ description = "ifcnext in the browser: open an .ifc from bytes and get render-re
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
 publish = false
 
 [lib]

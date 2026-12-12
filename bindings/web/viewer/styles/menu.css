@@ -1,0 +1,37 @@
+/* ifcnext viewer: Menus (the context menu and the views menu). */
+
+.ifc-menu {
+  position: absolute; z-index: var(--ifc-z-menu);
+  min-width: 220px; padding: 6px; border-radius: var(--ifc-radius-md);
+  animation: ifc-pop var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-menu[hidden] { display: none; }
+.ifc-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: var(--ifc-radius-sm);
+  background: transparent; color: var(--ifc-text); font: inherit; text-align: left; cursor: pointer;
+}
+.ifc-menu-item .ifc-icon { width: 16px; height: 16px; color: var(--ifc-text-muted); }
+.ifc-menu-item:hover, .ifc-menu-item:focus-visible { background: var(--ifc-accent); color: var(--ifc-on-accent); outline: none; }
+.ifc-menu-item:hover .ifc-icon, .ifc-menu-item:focus-visible .ifc-icon { color: inherit; }
+.ifc-menu-item[disabled] { opacity: 0.4; pointer-events: none; }
+.ifc-menu-item.danger { color: var(--ifc-danger); }
+.ifc-menu-item kbd {
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--ifc-radius-xs);
+  display: inline-grid; place-items: center;
+  background: var(--ifc-surface-2); color: var(--ifc-text-muted); font: 600 10.5px/1 var(--ifc-font);
+}
+.ifc-menu-item:hover kbd, .ifc-menu-item:focus-visible kbd { background: rgba(255, 255, 255, 0.2); color: inherit; }
+.ifc-menu-item > .ifc-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ifc-menu-sep { height: 1px; margin: 5px 8px; background: var(--ifc-border); }
+
+/* a heading over a group of items, and the tick of a choice */
+.ifc-menu-heading {
+  padding: 6px 10px 4px; color: var(--ifc-text-faint);
+  font-size: var(--ifc-font-size-xs); font-weight: 600; letter-spacing: 0.02em;
+}
+.ifc-menu-check { width: 16px; height: 16px; flex: none; display: grid; place-items: center; margin-left: 4px; }
+.ifc-menu-check .ifc-icon { width: 15px; height: 15px; stroke-width: 2.4; color: var(--ifc-accent-ink); }
+.ifc-menu-item[aria-checked="true"] { font-weight: 600; }
+.ifc-menu-item[aria-checked="true"] > .ifc-icon { color: var(--ifc-accent-ink); }
+.ifc-menu-item:hover .ifc-menu-check .ifc-icon, .ifc-menu-item:focus-visible .ifc-menu-check .ifc-icon { color: inherit; }

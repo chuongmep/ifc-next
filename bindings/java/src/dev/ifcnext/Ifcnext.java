@@ -722,8 +722,9 @@ public final class Ifcnext {
     public static class Handle implements AutoCloseable {
         private final NativeRef ref;
         private final java.lang.ref.Cleaner.Cleanable cleanable;
-        /** The JSON reply of the open request (e.g. {"kind":"editor",...}). */
-        public final String description;
+        /** The JSON reply of the open request (e.g. {"kind":"editor",...}); for a model read from
+         *  bytes, the reply of its last step (see {@link Ifcnext#openStream}). */
+        public volatile String description;
 
         /**
          * Opens an ABI object.
@@ -982,6 +983,19 @@ public final class Ifcnext {
             super("{\"op\":\"open\",\"path\":" + quote(path) + "}");
         }
 
+        private Model(long size, String name) {
+            super("{\"op\":\"open.stream\"" + (size >= 0 ? ",\"size\":" + size : "") + (name != null ? ",\"name\":" + quote(name) : "") + "}");
+        }
+
+        private void append(byte[] piece) {
+            if (piece.length > 0) callRaw("{\"op\":\"append\"}", piece);
+        }
+
+        private Model finish() {
+            description = call("{\"op\":\"finish\"}");
+            return this;
+        }
+
         /**
          * Schema, entity count, file size and the number of entities of each IFC type.
          *
@@ -1127,6 +1141,71 @@ public final class Ifcnext {
      */
     public static Model open(String path) {
         return new Model(path);
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip), with no file on disk.
+     *
+     * @param data the whole file, or the file compressed with gzip
+     * @param name what the description's "path" shows (e.g. the object's URL), or null
+     * @return the model (close it, e.g. with try-with-resources)
+     */
+    public static Model openBytes(byte[] data, String name) {
+        Model m = new Model(data.length, name);
+        try {
+            m.append(data);
+            return m.finish();
+        } catch (RuntimeException e) {
+            m.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Opens an IFC model held in memory (plain or gzip).
+     *
+     * @param data the whole file, or the file compressed with gzip
+     * @return the model
+     */
+    public static Model openBytes(byte[] data) {
+        return openBytes(data, null);
+    }
+
+    /**
+     * Opens an IFC model from a stream, read 1 MB at a time (plain or gzip): a file, an HTTP
+     * response body ({@code HttpClient} with {@code BodyHandlers.ofInputStream()}), an S3
+     * {@code getObject} stream, an Azure {@code BlobClient.openInputStream()}, ... Only one piece
+     * is held in Java memory at a time. The stream is read to its end, not closed.
+     *
+     * @param in   the stream
+     * @param size bytes expected (e.g. Content-Length), so memory is reserved once; -1 if unknown
+     * @param name what the description's "path" shows (e.g. the object's URL), or null
+     * @return the model (close it, e.g. with try-with-resources)
+     * @throws java.io.UncheckedIOException when reading the stream fails
+     */
+    public static Model openStream(java.io.InputStream in, long size, String name) {
+        Model m = new Model(size, name);
+        try {
+            byte[] buf = new byte[1 << 20];
+            for (int n; (n = in.read(buf)) > 0; ) m.append(n == buf.length ? buf : java.util.Arrays.copyOf(buf, n));
+            return m.finish();
+        } catch (java.io.IOException e) {
+            m.close();
+            throw new java.io.UncheckedIOException(e);
+        } catch (RuntimeException e) {
+            m.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Opens an IFC model from a stream (plain or gzip), size unknown.
+     *
+     * @param in the stream
+     * @return the model
+     */
+    public static Model openStream(java.io.InputStream in) {
+        return openStream(in, -1, null);
     }
 
     /**
@@ -1803,6 +1882,67 @@ public final class Ifcnext {
         return new VersionInfo(call("{\"op\":\"version\"}"));
     }
 
+    /**
+     * Changes where the library's log records go, for the whole process; with only nulls it
+     * only reports. A null argument keeps its value; {@link #stopLogFile()} stops writing to a
+     * file. The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same at start-up.
+     *
+     * @param level  off, error, warn, info, debug or trace; null keeps the level
+     * @param file   a file to append the records to; null keeps the current file
+     * @param stderr print the records on stderr; null keeps the setting
+     * @return the log configuration
+     * @throws IfcException bad_request for a bad level; io when the file cannot be opened (nothing changes)
+     */
+    public static LogConfig setLog(String level, String file, Boolean stderr) {
+        return new LogConfig(call(request("log", fields(null, "level", level, "file", file, "stderr", stderr))));
+    }
+
+    /**
+     * Stops writing log records to a file (the level and stderr output are unchanged).
+     *
+     * @return the log configuration
+     */
+    public static LogConfig stopLogFile() {
+        return new LogConfig(call("{\"op\":\"log\",\"file\":null}"));
+    }
+
+    /**
+     * The log records after sequence number {@code since}, oldest first (the last 500 are kept).
+     * To follow the log, pass the {@link LogRecord#seq()} of the last record seen (or
+     * {@link LogConfig#seq()}).
+     *
+     * @param since a record's sequence number; 0 returns every record kept
+     * @return the records
+     */
+    public static List<LogRecord> logRecords(long since) {
+        LogConfig c = new LogConfig(call(request("log", fields(null, "since", since))));
+        List<LogRecord> out = new ArrayList<>();
+        for (Object r : c.items("records")) out.add(new LogRecord(r));
+        return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * The diagnostics report: version, platform, build, log configuration, names of the
+     * environment variables set, the last 200 log records and the last error. Attach it to bug
+     * reports: it contains no model contents or secrets.
+     *
+     * @return the report
+     */
+    public static DiagnosticsReport diagnostics() {
+        return new DiagnosticsReport(call("{\"op\":\"diagnostics\"}"));
+    }
+
+    /**
+     * The diagnostics report with the last {@code recent} log records (at most 500). Attach it to
+     * bug reports: it contains no model contents or secrets.
+     *
+     * @param recent how many of the last log records to include
+     * @return the report
+     */
+    public static DiagnosticsReport diagnostics(int recent) {
+        return new DiagnosticsReport(call(request("diagnostics", fields(null, "recent", recent))));
+    }
+
     // ---- typed replies ------------------------------------------------------
 
     /**
@@ -2429,7 +2569,7 @@ public final class Ifcnext {
             return str("version");
         }
 
-        /** @return objects that can be opened: open, writer.new, editor.open */
+        /** @return objects that can be opened: open, open.stream, writer.new, editor.open */
         public List<String> objects() {
             return strings("objects");
         }
@@ -2449,9 +2589,191 @@ public final class Ifcnext {
             return strings("editor_ops");
         }
 
-        /** @return stateless operations */
+        /** @return stateless operations: version, create, edit, log, diagnostics */
         public List<String> staticOps() {
             return strings("static_ops");
+        }
+    }
+
+    /** One record of the library's log ({@link Ifcnext#logRecords}, {@link Ifcnext#diagnostics()}). */
+    public static final class LogRecord extends JsonView {
+        LogRecord(Object json) {
+            super(json);
+        }
+
+        /** @return sequence number: 1 for the first record of the process, then +1 */
+        public long seq() {
+            return lng("seq");
+        }
+
+        /** @return UTC time, e.g. "2026-12-11T09:30:00.123Z" (null: no clock) */
+        public String time() {
+            return str("time");
+        }
+
+        /** @return "error", "warn", "info", "debug" or "trace" */
+        public String level() {
+            return str("level");
+        }
+
+        /** @return the module that logged it ("ifcnext::op", "ifcnext::model", ...) */
+        public String target() {
+            return str("target");
+        }
+
+        /** @return the operation running when it was logged, e.g. "open", or null */
+        public String op() {
+            return str("op");
+        }
+
+        /** @return the message (never file contents, credentials or URL query strings) */
+        public String message() {
+            return str("message");
+        }
+    }
+
+    /** Reply of {@link Ifcnext#setLog}: where log records go. */
+    public static final class LogConfig extends JsonView {
+        LogConfig(Object json) {
+            super(json);
+        }
+
+        /** @return the level: off, error, warn, info, debug or trace */
+        public String level() {
+            return str("level");
+        }
+
+        /** @return the file records are appended to, or null */
+        public String file() {
+            return str("file");
+        }
+
+        /** @return whether records are printed on stderr */
+        public boolean stderr() {
+            return bool("stderr");
+        }
+
+        /** @return records kept in memory (the last 500) */
+        public long capacity() {
+            return lng("capacity");
+        }
+
+        /** @return sequence number of the last record (0: none yet); pass it to {@link Ifcnext#logRecords} to follow the log */
+        public long seq() {
+            return lng("seq");
+        }
+    }
+
+    /** The log configuration in a {@link DiagnosticsReport}. */
+    public static final class LogSettings extends JsonView {
+        LogSettings(Object json) {
+            super(json);
+        }
+
+        /** @return the level: off, error, warn, info, debug or trace */
+        public String level() {
+            return str("level");
+        }
+
+        /** @return the file records are appended to, or null */
+        public String file() {
+            return str("file");
+        }
+
+        /** @return whether records are printed on stderr */
+        public boolean stderr() {
+            return bool("stderr");
+        }
+
+        /** @return whether the library's own logger is installed (false: the host application's logger was first) */
+        public boolean installed() {
+            return bool("installed");
+        }
+    }
+
+    /** The platform the library was built for. */
+    public static final class TargetInfo extends JsonView {
+        TargetInfo(Object json) {
+            super(json);
+        }
+
+        /** @return "windows", "linux", "macos", ... */
+        public String os() {
+            return str("os");
+        }
+
+        /** @return "x86_64", "aarch64", ... */
+        public String arch() {
+            return str("arch");
+        }
+
+        /** @return "windows" or "unix" */
+        public String family() {
+            return str("family");
+        }
+
+        /** @return 64 or 32 */
+        public int pointerWidth() {
+            return (int) lng("pointer_width");
+        }
+    }
+
+    /** Reply of {@link Ifcnext#diagnostics()}: the report to attach to a bug report (no model contents or secrets). */
+    public static final class DiagnosticsReport extends JsonView {
+        DiagnosticsReport(Object json) {
+            super(json);
+        }
+
+        /** @return library version, e.g. "0.1.0" */
+        public String version() {
+            return str("version");
+        }
+
+        /** @return C ABI version (1) */
+        public int abi() {
+            return (int) lng("abi");
+        }
+
+        /** @return the front end the library runs in ("c-abi" for this binding) */
+        public String host() {
+            return str("host");
+        }
+
+        /** @return the platform the library was built for */
+        public TargetInfo target() {
+            return new TargetInfo(get("target"));
+        }
+
+        /** @return "debug" or "release" */
+        public String build() {
+            return str("build");
+        }
+
+        /** @return worker threads */
+        public int threads() {
+            return (int) lng("threads");
+        }
+
+        /** @return the log configuration */
+        public LogSettings log() {
+            return new LogSettings(get("log"));
+        }
+
+        /** @return names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables */
+        public List<String> env() {
+            return strings("env");
+        }
+
+        /** @return the last log records, oldest first */
+        public List<LogRecord> recent() {
+            List<LogRecord> out = new ArrayList<>();
+            for (Object r : items("recent")) out.add(new LogRecord(r));
+            return Collections.unmodifiableList(out);
+        }
+
+        /** @return the last error logged, or null */
+        public LogRecord lastError() {
+            return get("last_error") instanceof Map<?, ?> m ? new LogRecord(m) : null;
         }
     }
 

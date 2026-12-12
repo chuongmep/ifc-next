@@ -46,8 +46,53 @@ fun main(args: Array<String>) {
         check(e.code == "io" || e.code == "ifc", "open error ${e.code}")
     }
     println("PASS kotlin: 69 entities, elements=${recs.size}")
+    // from memory and from streams: plain and gzip
+    val data = java.io.File(file).readBytes()
+    val gzipped = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(data) } }.toByteArray()
+    val opened = listOf(
+        IfcModel.openBytes(data, "mem://model.ifc"),
+        IfcModel.openBytes(gzipped),
+        IfcModel.openStream(java.io.File(file).inputStream(), data.size.toLong()),
+        IfcModel.openStream(gzipped.inputStream()),
+    )
+    for (m in opened) m.use { check(it.count(listOf("IfcWall")) == 1L, "stream count") }
+    check(opened[0].description.contains("mem://model.ifc"), "name ${opened[0].description}")
+    try {
+        IfcModel.openBytes(gzipped.copyOf(gzipped.size / 2))
+        check(false, "cut gzip opened")
+    } catch (e: IfcException) {
+        check(e.code == "ifc", "cut gzip code ${e.code}")
+    }
+    println("PASS kotlin bytes: ${opened.size} ways")
     writerCheck()
     editorCheck()
+    loggingCheck()
+}
+
+fun loggingCheck() {
+    check(IfcModel.version().staticOps == listOf("version", "create", "edit", "log", "diagnostics"), "static ops")
+    val d = IfcModel.diagnostics()
+    check(d.abi == 1 && !d.version.isNullOrEmpty() && d["recent"] is List<*> && d.host == "c-abi" && d.target.pointerWidth >= 32, "diagnostics $d")
+    check(IfcModel.diagnostics(recent = 1).recent.size <= 1, "diagnostics recent")
+    val before = IfcModel.setLog()
+    try {
+        val c = IfcModel.setLog(level = "debug")
+        check(c.level == "debug" && c.capacity == 500L && c.file == before.file, "setLog $c")
+        IfcModel.version()
+        val recs = IfcModel.logRecords(c.seq)
+        check(recs.any { it.op == "version" } && recs.all { it.seq > c.seq }, "logRecords $recs")
+        check(IfcModel.stopLogFile().file == null, "stopLogFile")
+    } finally {
+        IfcModel.setLog(before.level, before.file, before.stderr)
+    }
+    check(IfcModel.setLog().level == before.level, "setLog restored")
+    try {
+        IfcModel.setLog(level = "loud")
+        check(false, "bad level accepted")
+    } catch (e: IfcException) {
+        check(e.code == "bad_request", "setLog error code ${e.code}")
+    }
+    println("PASS kotlin logging: diagnostics abi=${d.abi}")
 }
 
 fun writerCheck() {

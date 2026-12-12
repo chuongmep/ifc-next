@@ -31,6 +31,7 @@ automated test.</p>
 <tr><td>Polygons with holes touching along shared lines; vertices lying exactly on an edge</td><td>Tolerance-aware ear clipping that neither over-triangulates nor drops faces</td></tr>
 <tr><td>Large coordinates (georeferenced models)</td><td>Runs booleans in object space; <code>--center</code> on export</td></tr>
 <tr><td>Out-of-range indices, dangling references, cyclic placements</td><td>Skipped or guarded; never a panic</td></tr>
+<tr><td>Boolean trees that use the same operand many times; nested mapped items, composite curves and profiles that repeat the level below</td><td>Builds a shared operand, curve or profile once. A product over 2<sup>24</sup> triangles fails with an error, an item over 2<sup>22</sup> curve points is dropped with a warning (see <a href="large-models.html#limits">limits</a>)</td></tr>
 </table></div>
 
 <h2>Found by auditing real files</h2>

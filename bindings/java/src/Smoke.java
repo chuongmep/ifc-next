@@ -50,8 +50,67 @@ public class Smoke {
             check(e.code.equals("io") || e.code.equals("ifc"), "open error " + e.code);
         }
         System.out.println("PASS java: 69 entities, elements=" + recs.size());
+        bytesAndStreams(file);
         writer();
         editor();
+        logging();
+    }
+
+    /** setLog / logRecords / diagnostics: the static log and diagnostics operations. */
+    static void logging() {
+        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "log", "diagnostics")), "static ops");
+        Ifcnext.DiagnosticsReport d = Ifcnext.diagnostics();
+        check(d.abi() == 1 && d.version() != null && !d.version().isEmpty() && d.recent() != null && d.get("recent") instanceof List<?>
+                && "c-abi".equals(d.host()) && d.target().pointerWidth() >= 32, "diagnostics " + d);
+        check(Ifcnext.diagnostics(1).recent().size() <= 1, "diagnostics recent");
+        Ifcnext.LogConfig before = Ifcnext.setLog(null, null, null);
+        try {
+            Ifcnext.LogConfig c = Ifcnext.setLog("debug", null, null);
+            check("debug".equals(c.level()) && c.capacity() == 500 && java.util.Objects.equals(c.file(), before.file()), "setLog " + c);
+            Ifcnext.version();
+            List<Ifcnext.LogRecord> recs = Ifcnext.logRecords(c.seq());
+            check(recs.stream().anyMatch(r -> "version".equals(r.op())) && recs.stream().allMatch(r -> r.seq() > c.seq()), "logRecords " + recs);
+            check(Ifcnext.stopLogFile().file() == null, "stopLogFile");
+        } finally {
+            Ifcnext.setLog(before.level(), before.file(), before.stderr());
+        }
+        check(before.level().equals(Ifcnext.setLog(null, null, null).level()), "setLog restored");
+        try {
+            Ifcnext.setLog("loud", null, null);
+            check(false, "bad level accepted");
+        } catch (IfcException e) {
+            check(e.code.equals("bad_request"), "setLog error code " + e.code);
+        }
+        System.out.println("PASS java logging: diagnostics abi=" + d.abi());
+    }
+
+    /** openBytes / openStream: plain and gzip, from memory and from streams. */
+    static void bytesAndStreams(String file) throws Exception {
+        byte[] data = Files.readAllBytes(Path.of(file));
+        java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(packed)) {
+            gz.write(data);
+        }
+        byte[] gzipped = packed.toByteArray();
+        List<Ifcnext.Model> opened = List.of(
+                Ifcnext.openBytes(data, "mem://model.ifc"),
+                Ifcnext.openBytes(gzipped),
+                Ifcnext.openStream(Files.newInputStream(Path.of(file)), data.length, null),
+                Ifcnext.openStream(new java.io.ByteArrayInputStream(gzipped)));
+        for (Ifcnext.Model m : opened) {
+            try (m) {
+                check(m.count(List.of("IfcWall"), null) == 1, "stream count");
+                check(m.get(100).contains("Wall 'A'"), "stream get 100");
+            }
+        }
+        check(opened.get(0).description.contains("mem://model.ifc"), "name " + opened.get(0).description);
+        try {
+            Ifcnext.openBytes(java.util.Arrays.copyOf(gzipped, gzipped.length / 2));
+            check(false, "cut gzip opened");
+        } catch (IfcException e) {
+            check(e.code.equals("ifc"), "cut gzip code " + e.code);
+        }
+        System.out.println("PASS java bytes: " + opened.size() + " ways");
     }
 
     static void writer() throws Exception {

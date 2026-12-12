@@ -33,7 +33,7 @@ import ctypes as C
 import json
 import os
 import sys
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
 
 if TYPE_CHECKING:  # for type checkers only: no runtime dependency on typing_extensions
     if sys.version_info >= (3, 11):
@@ -331,7 +331,7 @@ class VersionInfo(TypedDict):
     version: str
     """Library version, e.g. "0.1.0"."""
     objects: List[str]
-    """Objects that can be opened: open, writer.new, editor.open."""
+    """Objects that can be opened: open, open.stream, writer.new, editor.open."""
     model_ops: List[str]
     """Operations on a `Model`."""
     writer_ops: List[str]
@@ -339,7 +339,94 @@ class VersionInfo(TypedDict):
     editor_ops: List[str]
     """Operations on an `Editor`."""
     static_ops: List[str]
-    """Stateless operations (`create`, `edit`, `version`)."""
+    """Stateless operations (`version`, `create`, `edit`, `log`, `diagnostics`)."""
+
+
+LogLevel = Literal["off", "error", "warn", "info", "debug", "trace"]
+"""A log level: records of this level and above are kept ("off": none)."""
+
+
+class _LogRecordBase(TypedDict):
+    seq: int
+    """Sequence number: 1 for the first record of the process, then +1."""
+    time: Optional[str]
+    """UTC time, e.g. "2026-12-11T09:30:00.123Z" (None: no clock)."""
+    level: str
+    """"error", "warn", "info", "debug" or "trace"."""
+    target: str
+    """The module that logged it ("ifcnext::op", "ifcnext::model", ...)."""
+    message: str
+    """The message (never file contents, credentials or URL query strings)."""
+
+
+class LogRecord(_LogRecordBase, total=False):
+    """One record of the library's log (`log_records()`, `diagnostics()`)."""
+
+    op: str
+    """The operation running when it was logged, e.g. "open"."""
+
+
+class _LogSettings(TypedDict):
+    level: str
+    """The level: "off", "error", "warn", "info", "debug" or "trace"."""
+    file: Optional[str]
+    """The file records are appended to (None: no file)."""
+    stderr: bool
+    """Whether records are printed on stderr."""
+
+
+class LogConfig(_LogSettings):
+    """Reply of `set_log()`: where log records go."""
+
+    capacity: int
+    """Records kept in memory (the last 500)."""
+    seq: int
+    """Sequence number of the last record (0: none yet); pass it to `log_records()` to follow the log."""
+
+
+class LogSettings(_LogSettings):
+    """The `log` part of `DiagnosticsReport`."""
+
+    installed: bool
+    """Whether the library's own logger is installed (False: the host application's logger was first)."""
+
+
+class TargetInfo(TypedDict):
+    """The platform the library was built for."""
+
+    os: str
+    """"windows", "linux", "macos", ..."""
+    arch: str
+    """"x86_64", "aarch64", ..."""
+    family: str
+    """"windows" or "unix"."""
+    pointer_width: int
+    """64 or 32."""
+
+
+class DiagnosticsReport(TypedDict):
+    """Reply of `diagnostics()`: the report to attach to a bug report."""
+
+    version: str
+    """Library version, e.g. "0.1.0"."""
+    abi: int
+    """C ABI version (1)."""
+    host: str
+    """The front end the library runs in ("c-abi" for this binding)."""
+    target: TargetInfo
+    """The platform the library was built for."""
+    build: str
+    """"debug" or "release"."""
+    threads: int
+    """Worker threads."""
+    log: LogSettings
+    """The log configuration."""
+    env: List[str]
+    """Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables."""
+    recent: List[LogRecord]
+    """The last log records, oldest first."""
+    last_error: Optional[LogRecord]
+    """The last error logged, or None."""
 
 
 # ------------------------------------------------------------------ typed requests
@@ -865,7 +952,8 @@ def _records(s: C.c_void_p) -> "_Records":
 
 class Model(Handle):
     """A read-only IFC model (IFC2X3, IFC4, IFC4X3). The file is memory-mapped, not loaded,
-    so opening is instant and files larger than RAM work.
+    so opening is instant and files larger than RAM work. A model can also be read from
+    memory or from any stream (S3, Azure Blob, HTTP, ...): see `open_bytes` and `open_stream`.
 
         with ifcnext.open("model.ifc") as m:
             print(m.info()["schema"], m.count(types=["IfcWall"]), "walls")
@@ -883,6 +971,20 @@ class Model(Handle):
             Error: When it cannot be read (code "io" or "ifc").
         """
         super().__init__(_req("open", {"path": os.fspath(path)}))
+
+    @classmethod
+    def _from_pieces(cls, pieces: Iterable[Any], size: int | None, name: str | None) -> "Model":
+        m = cls.__new__(cls)
+        Handle.__init__(m, _req("open.stream", {"size": size, "name": name}))
+        try:
+            for piece in pieces:
+                if piece:
+                    m.call("append", piece if isinstance(piece, bytes) else bytes(piece))
+            m.description = m.call("finish")
+        except BaseException:
+            m._release()
+            raise
+        return m
 
     def info(self) -> ModelInfo:
         """Schema, entity count, file size and the number of entities of each IFC type.
@@ -1002,6 +1104,68 @@ def open(path: str | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op 
         Error: When it cannot be read (code "io" or "ifc").
     """
     return Model(path)
+
+
+def open_bytes(data: bytes | bytearray | memoryview, name: str | None = None) -> Model:
+    """Opens an IFC model held in memory (plain or gzip), with no file on disk.
+
+        body = s3.get_object(Bucket="models", Key="tower.ifc")["Body"].read()
+        with ifcnext.open_bytes(body, name="s3://models/tower.ifc") as m:
+            print(m.info()["entities"])
+
+    Args:
+        data: The whole IFC file, or the file compressed with gzip.
+        name: What `description["path"]` shows (e.g. the object's URL).
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the bytes are not an IFC file (code "ifc").
+    """
+    return Model._from_pieces([data], len(data), name)
+
+
+def open_stream(
+    source: Any,
+    size: int | None = None,
+    name: str | None = None,
+    chunk_size: int = 1 << 20,
+) -> Model:
+    """Opens an IFC model from a stream, read piece by piece (plain or gzip): only one piece
+    is in Python's memory at a time, the model itself lives in the engine.
+
+    Works with anything that has ``read(n)`` or yields bytes: an open file, an HTTP response
+    (``urllib``, ``requests`` with ``stream=True``: pass ``r.raw`` or ``r.iter_content(1 << 20)``),
+    an S3 object body (boto3), an Azure blob download (``blob.download_blob().chunks()``), a
+    Google Cloud Storage blob (``blob.open("rb")``), a socket, a pipe, ...
+
+        r = urllib.request.urlopen("https://example.com/tower.ifc.gz")
+        with ifcnext.open_stream(r, size=r.length, name=r.url) as m:
+            print(m.count(types=["IfcWall"]))
+
+    Args:
+        source: A binary stream (``read(n)``) or an iterable of bytes-like pieces.
+        size: Bytes expected, when known (e.g. Content-Length): memory is reserved once.
+        name: What `description["path"]` shows (e.g. the object's URL).
+        chunk_size: Bytes read at a time from a ``read(n)`` stream.
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the data is not an IFC file (code "ifc") or the gzip data is cut short.
+    """
+    if hasattr(source, "read"):
+        def pieces() -> Iterator[bytes]:
+            while True:
+                piece = source.read(chunk_size)
+                if not piece:
+                    return
+                yield piece
+
+        return Model._from_pieces(pieces(), size, name)
+    return Model._from_pieces(source, size, name)
 
 
 def _kw(ifc_class: str | None = None, **kw) -> dict:
@@ -1555,9 +1719,13 @@ def call(op: str, data: bytes | None = None, **args: Any) -> Any:
     Raises:
         Error: When the operation fails.
     """
+    return _call_static(_req(op, args), data)
+
+
+def _call_static(req: bytes, data: bytes | None = None) -> Any:
     j, b = _Bytes(), _Bytes()
     p, n = _in(data)
-    st = _lib.ifcnext_call(None, _req(op, args), p, n, C.byref(j), C.byref(b))
+    st = _lib.ifcnext_call(None, req, p, n, C.byref(j), C.byref(b))
     js = _take(j)
     _take(b)
     return _check(st, js)
@@ -1570,3 +1738,68 @@ def version() -> VersionInfo:
         A `VersionInfo` dict.
     """
     return call("version")
+
+
+class _Keep:
+    """Type of `KEEP`."""
+
+    def __repr__(self) -> str:
+        return "ifcnext.KEEP"
+
+
+KEEP: Any = _Keep()
+"""Default of `set_log(file=...)`: leave the log file as it is (None stops writing to a file)."""
+
+
+def set_log(level: LogLevel | None = None, file: str | os.PathLike[str] | None = KEEP, stderr: bool | None = None) -> LogConfig:
+    """Changes where the library's log records go, for the whole process; with no
+    argument it only reports. The environment variables IFCNEXT_LOG and
+    IFCNEXT_LOG_FILE set the same at start-up.
+
+    Args:
+        level: "off", "error", "warn", "info", "debug" or "trace"; None keeps the level.
+        file: A file to append the records to; None stops writing to a file;
+            left out (`KEEP`), the file is unchanged.
+        stderr: Print the records on stderr; None keeps the setting.
+
+    Returns:
+        A `LogConfig` dict: level, file, stderr, capacity, seq.
+
+    Raises:
+        Error: bad_request for a bad level; io when the file cannot be opened (nothing changes).
+    """
+    req: Dict[str, Any] = {"op": "log"}
+    if level is not None:
+        req["level"] = level
+    if file is not KEEP:
+        req["file"] = None if file is None else os.fspath(file)
+    if stderr is not None:
+        req["stderr"] = stderr
+    return _call_static(json.dumps(req).encode())
+
+
+def log_records(since: int = 0) -> List[LogRecord]:
+    """The log records after sequence number `since`, oldest first (the last 500 are
+    kept). To follow the log, pass the `seq` of the last record seen (or of `set_log()`).
+
+    Args:
+        since: A record's `seq`; 0 returns every record kept.
+
+    Returns:
+        A list of `LogRecord` dicts.
+    """
+    return call("log", since=since)["records"]
+
+
+def diagnostics(recent: int | None = None) -> DiagnosticsReport:
+    """The diagnostics report: library version, platform, build, log configuration,
+    names of the environment variables set, the last log records and the last error.
+    Attach it to bug reports: it contains no model contents or secrets.
+
+    Args:
+        recent: How many of the last log records to include (default 200, at most 500).
+
+    Returns:
+        A `DiagnosticsReport` dict.
+    """
+    return call("diagnostics", recent=recent)

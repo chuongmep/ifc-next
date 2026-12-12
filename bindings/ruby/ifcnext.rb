@@ -192,7 +192,7 @@ module Ifcnext
     # @return [Hash{String=>Object}] the reply of the open operation (kind, path, schema, operations).
     attr_reader :description
 
-    # Opens an ABI object with +op+ (open, writer.new, editor.open).
+    # Opens an ABI object with +op+ (open, open.stream, writer.new, editor.open).
     # @param op [String] the opening operation.
     # @param args [Hash] request fields.
     # @raise [Error] when the object cannot be opened.
@@ -344,10 +344,27 @@ module Ifcnext
   #
   # Replies are Hashes with String keys (see sig/ifcnext.rbs for their shapes).
   class Model < Handle
-    # Opens an IFC file (STEP, .ifc).
+    # Opens an IFC file (STEP, .ifc, or .ifc.gz). To read one from memory or a stream (S3,
+    # Azure Blob, HTTP, ...) use Ifcnext.open_bytes / Ifcnext.open_stream.
     # @param path [String, #to_s] path of the .ifc file.
     # @raise [Error] when the file cannot be read (io, ifc).
-    def initialize(path) = super("open", path: path.to_s)
+    def initialize(path = nil, _loading: nil)
+      _loading ? super("open.stream", **_loading) : super("open", path: path.to_s)
+    end
+
+    # Builds a model from pieces yielded to the block given (plain or gzip).
+    # @api private
+    def self.from_pieces(size, name)
+      m = new(_loading: { size: size, name: name })
+      begin
+        yield ->(piece) { m.call("append", piece.b) unless piece.nil? || piece.empty? }
+        m.instance_variable_set(:@description, m.call("finish"))
+        m
+      rescue Exception # rubocop:disable Lint/RescueException - release, then re-raise anything
+        m.close
+        raise
+      end
+    end
 
     # Schema, entity count, file size and the number of entities of each IFC type.
     # @return [Hash{String=>Object}] {"schema" => String ("IFC2X3", "IFC4", ...), "entities" => Integer,
@@ -1026,8 +1043,55 @@ module Ifcnext
     end
   end
 
+  # Open a model held in memory (plain or gzip), with no file on disk; with a block, closes it
+  # afterwards.
+  #   body = s3.get_object(bucket: "models", key: "tower.ifc").body.read
+  #   Ifcnext.open_bytes(body, name: "s3://models/tower.ifc") { |m| puts m.info["entities"] }
+  # @param data [String] the whole file (binary), or the file compressed with gzip.
+  # @param name [String, nil] what +description["path"]+ shows (e.g. the object's URL).
+  # @yieldparam m [Model] the model.
+  # @return [Model, Object] the model without a block, else the block's value.
+  # @raise [Error] when the bytes are not an IFC file (ifc).
+  def self.open_bytes(data, name: nil, &block)
+    with_model(Model.from_pieces(data.bytesize, name) { |append| append.(data) }, &block)
+  end
+
+  # Open a model from a stream, read 1 MB at a time (plain or gzip): a File, an HTTP body
+  # (Net::HTTP#read_body), an S3 object body (Aws::S3), an Azure blob, a socket, ... Anything
+  # with +read(n)+ works, or with +each+ yielding String pieces. Only one piece is held in
+  # Ruby memory at a time; with a block, closes the model afterwards.
+  # @param io [#read, #each] the stream.
+  # @param size [Integer, nil] bytes expected (e.g. Content-Length), so memory is reserved once.
+  # @param name [String, nil] what +description["path"]+ shows.
+  # @yieldparam m [Model] the model.
+  # @return [Model, Object] the model without a block, else the block's value.
+  # @raise [Error] when the data is not an IFC file (ifc) or gzip data is cut short.
+  def self.open_stream(io, size: nil, name: nil, &block)
+    m = Model.from_pieces(size, name) do |append|
+      if io.respond_to?(:read)
+        while (piece = io.read(1 << 20))
+          append.(piece)
+        end
+      else
+        io.each { |piece| append.(piece) }
+      end
+    end
+    with_model(m, &block)
+  end
+
+  def self.with_model(m)
+    return m unless block_given?
+
+    begin
+      yield m
+    ensure
+      m.close
+    end
+  end
+  private_class_method :with_model
+
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit.
+  # @param op [String] operation name: version, create, edit, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.
@@ -1035,6 +1099,44 @@ module Ifcnext
 
   # ABI and library version, and every operation this library offers.
   # @return [Hash{String=>Object}] {"abi" => Integer (1), "version" => String, "objects" => Array<String>
-  #   (open, writer.new, editor.open), "model_ops", "writer_ops", "editor_ops", "static_ops" => Array<String>}.
+  #   (open, open.stream, writer.new, editor.open), "model_ops", "writer_ops", "editor_ops", "static_ops" => Array<String>}.
   def self.version = call("version")
+
+  # Default of +set_log(file:)+: leave the log file as it is (+nil+ stops writing to a file).
+  KEEP = Object.new.tap { |o| def o.inspect = "Ifcnext::KEEP" }.freeze
+
+  # Changes where the library's log records go, for the whole process; with no argument it only
+  # reports. The environment variables IFCNEXT_LOG and IFCNEXT_LOG_FILE set the same at start-up.
+  # @param level [String, Symbol, nil] off, error, warn, info, debug or trace; nil keeps the level.
+  # @param file [#to_s, nil] a file to append the records to; nil stops writing to a file;
+  #   left out (KEEP), the file is unchanged.
+  # @param stderr [Boolean, nil] print the records on stderr; nil keeps the setting.
+  # @return [Hash{String=>Object}] {"level" => String, "file" => String?, "stderr" => Boolean,
+  #   "capacity" => Integer (500 records kept), "seq" => Integer (the last record's number)}.
+  # @raise [Error] bad_request for a bad level; io when the file cannot be opened (nothing changes).
+  def self.set_log(level: nil, file: KEEP, stderr: nil)
+    req = { "op" => "log" }
+    req["level"] = level.to_s unless level.nil?
+    req["file"] = file&.to_s unless file.equal?(KEEP)
+    req["stderr"] = stderr unless stderr.nil?
+    j, b = Native.slot, Native.slot
+    st = Native::CALL.call(nil, JSON.generate(req) + "\0", nil, 0, j, b)
+    json = Native.take(j)
+    Native.take(b)
+    Native.check(st, json)
+  end
+
+  # The log records after sequence number +since+, oldest first (the last 500 are kept). To
+  # follow the log, pass the "seq" of the last record seen (or of set_log).
+  # @param since [Integer] a record's "seq"; 0 returns every record kept.
+  # @return [Array<Hash{String=>Object}>] records {"seq", "time", "level", "target", "op"?, "message"}.
+  def self.log_records(since = 0) = call("log", since: since)["records"]
+
+  # The diagnostics report: version, platform, build, log configuration, names of the
+  # environment variables set, the last log records and the last error. Attach it to bug
+  # reports: it contains no model contents or secrets.
+  # @param recent [Integer, nil] how many of the last log records to include (nil: 200; at most 500).
+  # @return [Hash{String=>Object}] {"version", "abi" => 1, "host", "target" => Hash, "build",
+  #   "threads", "log" => Hash, "env" => Array<String>, "recent" => Array<Hash>, "last_error" => Hash?}.
+  def self.diagnostics(recent: nil) = call("diagnostics", recent: recent)
 end

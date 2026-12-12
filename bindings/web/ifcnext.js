@@ -18,6 +18,12 @@
 //   model.streamBegin();
 //   for (let c; (c = model.streamNext(1_000_000)); ) draw(decodeChunk(c));
 //
+// Something wrong? The module keeps a log of what it did (warnings and errors;
+// more with a level); attach its report to a bug report:
+//
+//   const ifc = await load(undefined, { log: "debug" }); // also print the log on the console
+//   ifc.diagnostics();                              // version, platform, recent log records
+//
 // Build ifcnext.wasm and ifcnext-mt.wasm with ./build.ps1 or ./build.sh. Works
 // in browsers, Deno, Bun and Node 18+ (pass the bytes: load(fs.readFileSync("ifcnext.wasm"))).
 import { startThreads, threadImports } from "./wasi.js";
@@ -33,6 +39,37 @@ export class IfcError extends Error {
   }
 }
 
+/** Whether bytes start a gzip stream (1f 8b); an IFC file starts "ISO-10303-21". */
+export function isGzip(bytes) {
+  return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+/**
+ * The unpacked size a gzip file records in its last 4 bytes (modulo 4 GB, and
+ * only its last part's when it was made of several), read from a Blob, or
+ * from a URL of `size` bytes with one small range request. 0 when unknown.
+ */
+export async function gzipSize(source, size) {
+  try {
+    if (!(size >= 20)) return 0;
+    let tail;
+    if (source instanceof Blob) tail = await source.slice(size - 4).arrayBuffer();
+    else {
+      // "bytes=N-" needs no CORS preflight; a server that ignores ranges is cut off
+      const stop = new AbortController();
+      const res = await fetch(source, { headers: { Range: `bytes=${size - 4}-` }, signal: stop.signal });
+      if (res.status !== 206) {
+        stop.abort();
+        return 0;
+      }
+      tail = await res.arrayBuffer();
+    }
+    return tail.byteLength === 4 ? new DataView(tail).getUint32(0, true) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Whether this environment can run the threaded module. */
 export function canUseThreads() {
   return typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated !== false;
@@ -40,6 +77,12 @@ export function canUseThreads() {
 
 /** Bytes per WebAssembly page; wasm32 memory tops out at 65536 pages (4 GB). */
 const PAGE = 65536, MAX_PAGES = 65536;
+/** Largest block of module memory: one allocation stays under 2 GB on wasm32. */
+const MAX_BLOCK = 2 ** 31 - PAGE;
+/** Bytes gathered between two calls that index them (see `_gather`). */
+const INDEX_FEED = 8 << 20;
+
+const tooLarge = (maxBytes) => new IfcError("too_large", `the model is larger than maxBytes (${maxBytes} bytes)`);
 
 async function compile(source) {
   if (source instanceof WebAssembly.Module) return source;
@@ -50,13 +93,28 @@ async function compile(source) {
   return WebAssembly.compile(await res.arrayBuffer());
 }
 
+/** Print a log record of the module on the console (the default of `followLog`). */
+export function logToConsole(r) {
+  const print = { error: console.error, warn: console.warn, info: console.info }[r.level] ?? console.debug;
+  print(`[ifcnext] ${r.level.toUpperCase()} ${r.target}${r.op ? ` [${r.op}]` : ""} ${r.message}`);
+}
+
 /**
  * Load the module. `source`: URL, Response, ArrayBuffer/Uint8Array, or
  * WebAssembly.Module (default: ./ifcnext.wasm, or ./ifcnext-mt.wasm with
  * threads). `threads`: worker threads for the threaded module (default 1:
- * the plain one); ignored where shared memory is unavailable.
+ * the plain one); ignored where shared memory is unavailable. `log`: a level
+ * ("error", "warn", "info", "debug" or "trace") to follow the module's log
+ * from: after each call its new records go to `onLog` (default: the console;
+ * see `followLog`).
  */
-export async function load(source, { threads = 1 } = {}) {
+export async function load(source, { threads = 1, log, onLog } = {}) {
+  const lib = await instantiate(source, threads);
+  if (log) lib.followLog(log, onLog);
+  return lib;
+}
+
+async function instantiate(source, threads) {
   const mt = threads > 1 && canUseThreads();
   source ??= new URL(mt ? "./ifcnext-mt.wasm" : "./ifcnext.wasm", import.meta.url);
   const module = await compile(source);
@@ -88,14 +146,49 @@ export async function load(source, { threads = 1 } = {}) {
 
 export class Ifcnext {
   constructor(exports) {
-    this.x = exports;
+    /**
+     * The module's exports. A call that does not return (a trap: a panic,
+     * memory exhausted, a stack overflow) leaves the module's state half
+     * changed, so the instance is then broken: that call and every later one
+     * throw IfcError "panic"; load() the module again.
+     */
+    this.x = {};
+    for (const [k, v] of Object.entries(exports)) this.x[k] = typeof v === "function" ? (...a) => this._run(v, a) : v;
+    /** The error that broke the instance, or null. */
+    this.broken = null;
     /** Threads working on a call (1 with the plain module). */
     this.threads = 1;
+    // the plain module has no clock: it is given the time before each call, for its log records
+    this._now = typeof exports.ifc_now === "function" ? exports.ifc_now : null;
+    this._onLog = null;
+    this._logSeq = 0;
+    this._following = false;
+  }
+  _run(f, args) {
+    if (this.broken) throw this._brokenError();
+    try {
+      this._now?.(Date.now());
+      return f(...args);
+    } catch (e) {
+      this.broken = e;
+      throw this._brokenError();
+    }
+  }
+  _brokenError() {
+    const e = new IfcError("panic", `the WebAssembly module failed (${this.broken?.message ?? this.broken}) and cannot be used any more: load it again`);
+    e.cause = this.broken;
+    return e;
+  }
+  /** Memory for `n` bytes from ifc_alloc: its address, or IfcError "too_large". */
+  _alloc(n) {
+    // wasm returns usize as a signed i32: `>>> 0` keeps addresses above 2 GB positive
+    const ptr = n > MAX_BLOCK ? 0 : this.x.ifc_alloc(n) >>> 0;
+    if (!ptr) throw new IfcError("too_large", `out of WebAssembly memory for ${n} bytes`);
+    return ptr;
   }
   /** Copy bytes into module memory; the call that receives them frees them. */
   _put(bytes) {
-    // wasm returns usize as a signed i32: `>>> 0` keeps addresses above 2 GB positive
-    const ptr = this.x.ifc_alloc(bytes.length) >>> 0;
+    const ptr = this._alloc(bytes.length);
     new Uint8Array(this.x.memory.buffer, ptr, bytes.length).set(bytes);
     return [ptr, bytes.length];
   }
@@ -106,68 +199,228 @@ export class Ifcnext {
   }
   _check(ok) {
     const out = this._result();
+    if (this._onLog && !this._following) this._followLog();
     if (!ok) {
       const e = JSON.parse(utf8.decode(out)).error;
       throw new IfcError(e.code, e.message);
     }
     return out;
   }
-  /** Open an .ifc from its bytes (ArrayBuffer or Uint8Array). */
-  open(bytes) {
+  /** Run an operation that needs no model: `version`, `log` or `diagnostics`. */
+  _static(op, args = {}) {
+    if (!this.x.ifc_static) throw new IfcError("unknown_op", `this ifcnext.wasm was built before "${op}": build it again`);
+    return JSON.parse(utf8.decode(this._check(this.x.ifc_static(...this._put(encode(JSON.stringify({ ...args, op })))))));
+  }
+  /** `{abi, version, objects, static_ops, model_ops, ...}` of the module. */
+  version() {
+    return this._static("version");
+  }
+  /**
+   * The report to attach to a bug report: `{version, abi, host, target, build,
+   * threads, log, env, recent, last_error}`, where `recent` holds the last log
+   * records (`{seq, time, level, target, op?, message}`; `opts.recent`: how
+   * many, default 200, at most 500) and `last_error` the last error record.
+   * It holds no model contents.
+   */
+  diagnostics(opts = {}) {
+    return this._static("diagnostics", opts);
+  }
+  /**
+   * What the module's log keeps: `{level}`, one of "off", "error", "warn"
+   * (the default; warnings and errors are kept whatever the level), "info",
+   * "debug", "trace". Returns `{level, file, stderr, capacity, seq}`.
+   */
+  setLog(opts = {}) {
+    return this._static("log", opts);
+  }
+  /**
+   * Hand the module's log records, from `level` on, to `onLog(record)`
+   * (default: the console) after each call; `followLog(null)` stops.
+   * Records already kept are handed over first.
+   */
+  followLog(level = "info", onLog = logToConsole) {
+    if (!level) {
+      this._onLog = null;
+      return this.setLog({ level: "warn" });
+    }
+    const c = this.setLog({ level });
+    this._onLog = onLog;
+    this._followLog();
+    return c;
+  }
+  /** Hand the records logged since the last time to `_onLog`. Never throws: logging must not break a call. */
+  _followLog() {
+    this._following = true;
+    try {
+      const ok = this.x.ifc_static(...this._put(encode(JSON.stringify({ op: "log", since: this._logSeq }))));
+      if (!ok) return;
+      const r = JSON.parse(utf8.decode(this._result()));
+      this._logSeq = r.seq;
+      for (const rec of r.records ?? []) this._onLog(rec);
+    } catch {
+      // a module built before the log, or a broken instance: nothing to follow
+    } finally {
+      this._following = false;
+    }
+  }
+  /**
+   * Open an .ifc from its bytes (ArrayBuffer or Uint8Array). `maxBytes`: as
+   * in openStream.
+   */
+  open(bytes, { maxBytes = 0 } = {}) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (maxBytes > 0 && b.length > maxBytes) throw tooLarge(maxBytes);
     return this._open(...this._put(b));
   }
   /**
-   * Open an .ifc Blob/File (or a ReadableStream of bytes with `size`), read in
-   * pieces straight into module memory: no second copy of the file in
-   * JavaScript. A gzip file (.ifc.gz) is decompressed on the way.
+   * Open an .ifc Blob/File, read in pieces straight into module memory: no
+   * second copy of the file in JavaScript. A gzip file (.ifc.gz) is unpacked on
+   * the way; its unpacked size, kept in its last 4 bytes, reserves the memory.
+   * `maxBytes`: as in openStream.
    */
-  async openBlob(blob) {
-    const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-    if (head[0] === 0x1f && head[1] === 0x8b) {
-      // the size is only known at the end: gather, then copy once
-      const parts = [];
-      let size = 0;
-      const reader = blob.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
-      for (let r; !(r = await reader.read()).done; ) {
-        parts.push(r.value);
-        size += r.value.length;
-      }
-      const ptr = this.x.ifc_alloc(size) >>> 0;
-      let at = 0;
-      for (const p of parts) {
-        new Uint8Array(this.x.memory.buffer, ptr + at, p.length).set(p);
-        at += p.length;
-      }
-      return this._open(ptr, size);
-    }
-    return this.openStream(blob.stream(), blob.size);
+  async openBlob(blob, { maxBytes = 0 } = {}) {
+    return this.openStream(blob.stream(), blob.size, null, { unpackedSize: () => gzipSize(blob, blob.size), maxBytes });
   }
   /**
-   * Open an .ifc from a ReadableStream of `size` bytes (e.g. a fetch body),
-   * copied into module memory as it arrives. `onChunk(bytes, total)`: each
-   * piece once copied (it may then be transferred), and the bytes so far.
+   * Open an .ifc from a ReadableStream (e.g. a fetch body), copied into module
+   * memory as it arrives. Gzip data is told by its first bytes, not by a name,
+   * and unpacked as it arrives (DecompressionStream).
+   *
+   * - `size`: bytes the stream carries, if known (0: unknown); a stream that
+   *   ends early or runs long is an error.
+   * - `onChunk(bytes, n)`: each piece as it arrived (still packed, for gzip)
+   *   with the bytes so far; it may transfer the piece.
+   * - `unpackedSize()`: for gzip data, a guess of the unpacked size (or a
+   *   promise of one), asked for when the data turns out to be gzip; memory
+   *   then grows as needed when it is wrong or missing.
+   * - `maxBytes`: the largest model to accept, in bytes (unpacked, for gzip;
+   *   0: no limit). A larger one fails with IfcError "too_large" as soon as
+   *   that many bytes are in, so a small gzip file that unpacks to gigabytes
+   *   (or a stream that never ends) costs no more than `maxBytes` of memory.
    */
-  async openStream(stream, size, onChunk = null) {
-    const ptr = this.x.ifc_alloc(size) >>> 0;
-    let at = 0;
-    try {
-      const reader = stream.getReader();
-      for (let r; !(r = await reader.read()).done; ) {
-        if (at + r.value.length > size) throw new Error(`more than ${size} bytes`);
-        new Uint8Array(this.x.memory.buffer, ptr + at, r.value.length).set(r.value);
-        at += r.value.length;
-        onChunk?.(r.value, at);
+  async openStream(stream, size = 0, onChunk = null, { unpackedSize, maxBytes = 0 } = {}) {
+    const input = stream.getReader();
+    let got = 0;
+    const next = async () => {
+      const r = await input.read();
+      if (r.done) {
+        if (size && got !== size) throw new Error(`read ${got} of ${size} bytes`);
+        return r;
       }
-      if (at !== size) throw new Error(`read ${at} of ${size} bytes`);
+      got += r.value.length;
+      if (size && got > size) throw new Error(`more than ${size} bytes`);
+      return r;
+    };
+    try {
+      // the first two bytes tell plain from gzip (pieces may be smaller)
+      let first = await next();
+      while (!first.done && first.value.length < 2) {
+        const r = await next();
+        if (r.done) break;
+        const both = new Uint8Array(first.value.length + r.value.length);
+        both.set(first.value);
+        both.set(r.value, first.value.length);
+        first = { done: false, value: both };
+      }
+      if (first.done) return this._open(...this._put(new Uint8Array(0)));
+      if (!isGzip(first.value)) {
+        const pieces = (async function* () {
+          for (let r = first; !r.done; r = await next()) {
+            yield r.value;
+            onChunk?.(r.value, got);
+          }
+        })();
+        return this._open(...(await this._gather(pieces, size, maxBytes)));
+      }
+      // gzip: packed pieces go into the decompressor (a copy: onChunk may take
+      // the original away) while the unpacked ones are copied into the module
+      const hint = Number(await unpackedSize?.()) || 0;
+      const unpack = new DecompressionStream("gzip");
+      const w = unpack.writable.getWriter();
+      const feed = (async () => {
+        for (let r = first; !r.done; r = await next()) {
+          await w.write(r.value.slice());
+          onChunk?.(r.value, got);
+        }
+        await w.close();
+      })();
+      feed.catch((e) => w.abort(e).catch(() => {}));
+      const out = unpack.readable.getReader();
+      const pieces = (async function* () {
+        for (let r; !(r = await out.read()).done; ) yield r.value;
+      })();
+      // a hint below the packed size is wrong (IFC packs 5 to 10 times): grow from a guess instead
+      const gather = this._gather(pieces, hint > got ? hint : 4 * Math.max(size, got), maxBytes).catch((e) => {
+        out.cancel(e).catch(() => {});
+        throw e;
+      });
+      const [, data] = await Promise.all([feed, gather]);
+      return this._open(...data);
     } catch (e) {
-      this.x.ifc_free(ptr, size);
+      input.cancel(e).catch(() => {});
       throw e;
     }
-    return this._open(ptr, size);
   }
-  _open(ptr, len) {
-    const h = this.x.ifc_open(ptr, len);
+  /**
+   * Copy pieces into one block of module memory: `[ptr, len, indexer]` for
+   * `_open`. `expect`: the expected total (a guess: it reserves memory, never
+   * more than one block holds, and less when that much is not free); the
+   * block grows past it when needed (in place where the allocator can) and is
+   * trimmed at the end. More than `maxBytes` (when > 0) fails with
+   * "too_large". The module indexes the bytes as they come (modules built
+   * before that: once all are in), so opening has little left to do after
+   * the last piece.
+   */
+  async _gather(pieces, expect, maxBytes = 0) {
+    const limit = maxBytes > 0 ? Math.min(maxBytes, MAX_BLOCK) : MAX_BLOCK;
+    let cap = Math.min(Math.max(expect, 1 << 16), limit), at = 0, fed = 0;
+    let ptr = cap > 1 << 16 ? this.x.ifc_alloc(cap) >>> 0 : 0;
+    if (!ptr) ptr = this._alloc((cap = Math.min(cap, 1 << 16)));
+    const ix = this.x.ifc_index_begin?.() ?? 0;
+    try {
+      for await (const p of pieces) {
+        if (maxBytes > 0 && at + p.length > maxBytes) throw tooLarge(maxBytes);
+        if (at + p.length > cap) {
+          const n = Math.min(Math.max(cap * 2, at + p.length), MAX_BLOCK);
+          if (at + p.length > n) throw new IfcError("too_large", "the model does not fit in one block of WebAssembly memory (2 GB)");
+          ptr = this._resize(ptr, cap, n);
+          cap = n;
+        }
+        new Uint8Array(this.x.memory.buffer, ptr + at, p.length).set(p);
+        at += p.length;
+        if (ix && at - fed >= INDEX_FEED) {
+          this.x.ifc_index_push(ix, ptr + fed, at - fed);
+          fed = at;
+        }
+      }
+      if (ix && at > fed) this.x.ifc_index_push(ix, ptr + fed, at - fed);
+      if (at < cap) {
+        ptr = this._resize(ptr, cap, at);
+        cap = at;
+      }
+    } catch (e) {
+      if (!this.broken) {
+        this.x.ifc_free(ptr, cap);
+        if (ix) this.x.ifc_index_end(ix);
+      }
+      throw e;
+    }
+    return [ptr, at, ix];
+  }
+  /** Resize a block from ifc_alloc, keeping its bytes; modules built before ifc_realloc copy. */
+  _resize(ptr, len, n) {
+    if (this.x.ifc_realloc) {
+      const p = this.x.ifc_realloc(ptr, len, n) >>> 0;
+      if (!p) throw new IfcError("too_large", `out of WebAssembly memory for ${n} bytes`);
+      return p;
+    }
+    const p = this._alloc(n);
+    new Uint8Array(this.x.memory.buffer, p, Math.min(len, n)).set(new Uint8Array(this.x.memory.buffer, ptr, Math.min(len, n)));
+    this.x.ifc_free(ptr, len);
+    return p;
+  }
+  _open(ptr, len, ix = 0) {
+    const h = ix ? this.x.ifc_index_open(ix, ptr, len) : this.x.ifc_open(ptr, len);
     this._check(h !== 0);
     return new IfcModel(this, h);
   }
@@ -191,9 +444,18 @@ export class IfcModel {
   count(q = {}) { return this._call("count", q); }
   /** Counts (and sums) grouped by attributes or properties: `{types?, where?, by, sum?}`. */
   group(q) { return this._call("group", q); }
+  /**
+   * Units: `{project: {LENGTHUNIT: "mm", ..}, fields: {"Pset.Prop": "mm", ..}}`,
+   * the project's and those of the `Pset.Property` fields asked for.
+   */
+  units(fields = []) { return this._call("units", { fields }); }
+  /** Objects as flat records, one array: `{types?, where?, select?, limit?}`. */
+  elements(q = {}) { return this._call("elements", q); }
+  /** The spatial structure: `[{id, type, name, guid, children}]`, one root per IfcProject. */
+  tree() { return this._call("tree"); }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
-  /** `{entity, properties}` of one product: its attributes and its property sets. */
+  /** `{entity, properties, units}` of one product: its attributes, its property sets, the units of its values. */
   properties(id) {
     return this._json(this.lib.x.ifc_properties(this.h, id));
   }

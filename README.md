@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
-[![Rust](https://img.shields.io/badge/rust-1.97-f59e0b?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Rust](https://img.shields.io/badge/rust-1.87%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
 [![IFC](https://img.shields.io/badge/IFC-2x3%20%C2%B7%204%20%C2%B7%204x3-0e7c66)](docs/DESIGN.md)
 <br>
 [![SDKs](https://img.shields.io/badge/SDKs-12%20languages-0e7c66)](#sdks)
@@ -21,7 +21,8 @@
 
 </div>
 
-ifcnext rewrites the core of [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) in Rust. It
+ifcnext is an independent Rust implementation of an IFC toolkit (not affiliated with
+[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) and sharing no code with it). It
 began as a question: how fast can an IFC library be if it maps the file instead of loading it, and
 has its own small geometry kernel instead of OpenCASCADE? It turns out to be quite fast. You get a
 single native library and a CLI. Everything else (the SDKs, the HTTP server, the MCP server, the
@@ -99,8 +100,9 @@ Now you can ask things like *"How many fire-rated doors are on level 2?"* or *"S
 on every external wall"*.
 
 To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
-a REST API under `/v1/*` and MCP at `/mcp`. There is also a prebuilt Docker image you can start
-with `docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
+a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image (built from the
+[`Dockerfile`](Dockerfile) for now, published with the first release) that you start with
+`docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
 
 ## SDKs
 
@@ -169,12 +171,35 @@ To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `
 publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io. The steps are in the
 [releasing guide](site/docs/releasing.html).
 
+## Compatibility
+
+ifcnext is 0.x. Breaking changes happen only when the minor version goes up (0.1 to 0.2), and
+each one is listed in the [CHANGELOG](CHANGELOG.md). The eight C functions and the ABI version are
+stable. Within a minor version the JSON operations only gain new operations and new fields, so
+clients must ignore fields they do not know. Details: [docs/ABI.md](docs/ABI.md#compatibility).
+
 ## Contributing
 
 Issues and pull requests are welcome. The most useful thing you can send is a real IFC file that
-fails to parse or mesh. See the [contributing guide](site/docs/contributing.html).
+fails to parse or mesh. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[contributing guide](site/docs/contributing.html). To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
 
 ## License
 
-[LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html), the same license as IfcOpenShell.
-You can use ifcnext in open-source and closed-source software.
+ifcnext is licensed under the [GNU Lesser General Public License v3.0 or later](COPYING.LESSER)
+(LGPL-3.0-or-later; it builds on the GPL-3.0 text in [COPYING](COPYING)). In short, and not as
+legal advice:
+
+- **Closed-source apps may use it.** The SDK packages load ifcnext as a separate shared library
+  (`.dll` / `.so` / `.dylib`), and that use is allowed in proprietary software.
+- **Changes to ifcnext itself** that you distribute must be made available under the LGPL.
+- **Static linking** (the Rust crates, the WebAssembly module, the static C library) is allowed
+  too, but then you must let users relink your program with a modified ifcnext (LGPL-3.0
+  section 4d), for example by offering your object files.
+- **Ship the notices** with your program: `COPYING`, `COPYING.LESSER` and
+  `THIRD-PARTY-LICENSES.txt`.
+
+Every package (wheel, npm, NuGet, gem, jars, the PHP and C/C++ zips) contains these three files,
+and the Docker image has them in `/usr/share/licenses/ifcnext/`. `THIRD-PARTY-LICENSES.txt`
+lists the licenses of the Rust crates compiled into the binaries.

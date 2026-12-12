@@ -467,6 +467,10 @@ export class IfcTileScene {
     this.geometries = new Map(); // shared geometry key -> BufferGeometry
     this.geomTile = new Map(); // shared geometry key -> tile that defines it
     this.hiddenTypes = new Set();
+    this.hiddenRows = new Map(); // tile -> rows hidden one by one
+    this.isolated = null; // tile -> rows shown, the rest hidden; null: none isolated
+    this.hiddenIds = new Set(); // STEP ids hidden, in tiles loaded or not
+    this.isolatedIds = null; // STEP ids shown, the rest hidden; null: none isolated
     this.bytes = 0;
     this.loading = 0;
     this.frame = 0;
@@ -482,6 +486,18 @@ export class IfcTileScene {
     });
     this.materials = [material(false, true), material(true, true), material(false, false), material(true, false)];
     this.materials[3].opacity = 0.5;
+    // ghosting (setGhost): the painted products drawn as they are, the rest faded in a
+    // grey see-through pass after them, with materials of their own
+    this._ghost = { on: false, uniforms: { uGhostSel: { value: new THREE.Vector3(-9, -9, -9) }, uGhostOn: { value: 0 }, uGhostColor: { value: new THREE.Color(0.62, 0.65, 0.69) }, uGhostTint: { value: 0 }, uGhostAlpha: { value: 0.25 } } };
+    this.ghostMaterials = this.materials.map((m) => {
+      const g = m.clone();
+      g.transparent = true;
+      g.depthWrite = false;
+      g.defines = { IFC_GHOST: "" };
+      return g;
+    });
+    for (const m of [...this.materials, ...this.ghostMaterials]) this._ghostable(m);
+    this._ghostOf = new Map(this.materials.map((m, i) => [m, this.ghostMaterials[i]]));
     this._v = { size: new THREE.Vector2(), m: new THREE.Matrix4(), q: new THREE.Matrix4(), c: new THREE.Color(), box: new THREE.Box3(), p: new THREE.Vector3(), f: new THREE.Frustum(), pm: new THREE.Matrix4() };
     this._cam = { world: new THREE.Matrix4(), proj: new THREE.Matrix4(), w: 0, h: 0 };
     this._plan = [];
@@ -544,6 +560,7 @@ export class IfcTileScene {
       geo.userData.quant = g.quant;
       geo.userData.triangles = g.indices.length / 3;
       geo.computeBoundingSphere(); // before the positions leave for the GPU
+      geo.computeBoundingBox(); // for the boxes of the products that place it
       this.geometries.set(g.key, geo);
     }
     // instances of a geometry defined by a tile not loaded yet: load that one first
@@ -563,13 +580,16 @@ export class IfcTileScene {
     // once its arrays are on the GPU
     const p = chunk.products;
     t.products = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: p.type.slice(), ranges: p.ranges.slice(), instances: p.instances.slice() };
+    // ids and types stay when the tile is dropped: products can still be named, selected by id and boxed
+    t.index = { count: p.count, typeNames: p.typeNames, ids: p.ids, type: t.products.type };
+    // the box of each product, while the positions are still here (kept when the tile is dropped)
+    t.boxes ??= this._productBoxes(chunk);
     t.drawables = [];
     t.bytes = 0;
     t.hidden.clear();
     t.typesStale = false;
-    if (this.hiddenTypes.size) {
-      for (let r = 0; r < p.count; r++) if (this.hiddenTypes.has(p.typeNames[p.type[r]])) t.hidden.add(r);
-    }
+    const hide = this._hides(t);
+    for (let r = 0; r < p.count; r++) if (hide(r)) t.hidden.add(r);
     this._typeColors(chunk);
     // without `load` nothing can be read again: keep the original colours and indices
     t.keep = this.load ? null : chunk.batches.map((b) => ({ colors: b.colors.slice(), indices: b.indices.slice() }));
@@ -647,6 +667,183 @@ export class IfcTileScene {
       setTimeout(next);
     };
     if (waiting.length) setTimeout(next);
+  }
+
+  /** `Float32Array` of `min xyz, max xyz` per product row of a chunk (empty rows: min > max). */
+  _productBoxes(chunk) {
+    const THREE = this.THREE, p = chunk.products, it = chunk.instances, out = new Float32Array(p.count * 6);
+    for (let r = 0; r < p.count; r++) out.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], r * 6);
+    const add = (r, x, y, z) => {
+      const o = r * 6;
+      if (x < out[o]) out[o] = x;
+      if (y < out[o + 1]) out[o + 1] = y;
+      if (z < out[o + 2]) out[o + 2] = z;
+      if (x > out[o + 3]) out[o + 3] = x;
+      if (y > out[o + 4]) out[o + 4] = y;
+      if (z > out[o + 5]) out[o + 5] = z;
+    };
+    chunk.batches.forEach((b, bi) => {
+      const pos = b.positions, q = b.quant;
+      const [cx, cy, cz] = q?.center ?? [0, 0, 0], [hx, hy, hz] = q ? q.half.map((h) => h / 32767) : [1, 1, 1];
+      for (let r = 0; r < p.count; r++) {
+        const at = r * 8 + bi * 4;
+        if (!p.ranges[at + 3]) continue;
+        const end = (p.ranges[at] + p.ranges[at + 1]) * 3;
+        for (let i = p.ranges[at] * 3; i < end; i += 3) add(r, cx + pos[i] * hx, cy + pos[i + 1] * hy, cz + pos[i + 2] * hz);
+      }
+    });
+    const m = new THREE.Matrix4(), q = new THREE.Matrix4(), box = new THREE.Box3();
+    for (let k = 0; k < it.count; k++) {
+      const geo = this.geometries.get(it.keys[k]);
+      if (!geo?.boundingBox) continue;
+      m.fromArray(it.matrices, k * 16);
+      const qu = geo.userData.quant;
+      if (qu) m.multiply(q.makeScale(...qu.half).setPosition(...qu.center));
+      box.copy(geo.boundingBox).applyMatrix4(m);
+      add(it.products[k], box.min.x, box.min.y, box.min.z);
+      add(it.products[k], box.max.x, box.max.y, box.max.z);
+    }
+    return out;
+  }
+
+  /**
+   * The box of products (handles): the union of their own boxes, known once
+   * their tile was loaded; a tile not loaded yet gives its whole box.
+   */
+  boxOf(handles) {
+    const THREE = this.THREE, box = new THREE.Box3(), v = this._v.p;
+    for (const h of [].concat(handles ?? [])) {
+      const t = h && this.tiles[h.tile];
+      if (!t) continue;
+      const b = t.boxes, o = h.row * 6;
+      if (b && b[o] <= b[o + 3]) {
+        box.expandByPoint(v.set(b[o], b[o + 1], b[o + 2]));
+        box.expandByPoint(v.set(b[o + 3], b[o + 4], b[o + 5]));
+      } else if (t.box) box.union(t.box);
+    }
+    return box;
+  }
+
+  /**
+   * Products in a rectangle of the canvas (CSS pixels, any corner order), as
+   * handles. `window`: those whose box lies wholly inside, seen or hidden
+   * behind others; `crossing`: also those the rectangle touches, as drawn
+   * (what shows in it). Hidden products and those cut away by a section are
+   * left out.
+   */
+  productsInRect(renderer, camera, x0, y0, x1, y1, { crossing = false } = {}) {
+    const THREE = this.THREE, canvas = renderer.domElement.getBoundingClientRect();
+    const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+    // the rectangle in normalised device coordinates
+    const nx0 = (ax / canvas.width) * 2 - 1, nx1 = (bx / canvas.width) * 2 - 1;
+    const ny0 = 1 - (by / canvas.height) * 2, ny1 = 1 - (ay / canvas.height) * 2;
+    camera.updateMatrixWorld();
+    const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const planes = renderer.clippingPlanes ?? [], corner = new THREE.Vector3(), cbox = new THREE.Box3();
+    // whether a box lies wholly inside the rectangle (and in front of the camera)
+    const inside = (b, o) => {
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? b[o + 3] : b[o], i & 2 ? b[o + 4] : b[o + 1], i & 4 ? b[o + 5] : b[o + 2]);
+        const w = vp.elements[3] * corner.x + vp.elements[7] * corner.y + vp.elements[11] * corner.z + vp.elements[15];
+        if (w <= 0) return false;
+        corner.applyMatrix4(vp);
+        if (corner.x < nx0 || corner.x > nx1 || corner.y < ny0 || corner.y > ny1) return false;
+      }
+      return true;
+    };
+    const cut = (b, o) => {
+      if (!planes.length) return false;
+      cbox.min.set(b[o], b[o + 1], b[o + 2]);
+      cbox.max.set(b[o + 3], b[o + 4], b[o + 5]);
+      // wholly on the cut-away side of one plane
+      return planes.some((pl) => {
+        corner.set(pl.normal.x > 0 ? cbox.max.x : cbox.min.x, pl.normal.y > 0 ? cbox.max.y : cbox.min.y, pl.normal.z > 0 ? cbox.max.z : cbox.min.z);
+        return pl.distanceToPoint(corner) < 0;
+      });
+    };
+    const out = [], seen = new Set();
+    const push = (t, r) => {
+      const key = t.i * 4294967296 + r;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(this._handle(t, r));
+    };
+    for (const t of this.tiles) {
+      if (t?.state !== "ready" || !t.boxes || !t.products) continue;
+      const hide = this._hides(t), b = t.boxes;
+      for (let r = 0; r < t.products.count; r++) {
+        const o = r * 6;
+        if (b[o] > b[o + 3] || hide(r) || cut(b, o) || !inside(b, o)) continue;
+        push(t, r);
+      }
+    }
+    if (crossing && bx - ax >= 1 && by - ay >= 1) for (const h of this._pickRect(renderer, camera, ax, ay, bx, by)) push(this.tiles[h.tile], h.row);
+    return out;
+  }
+
+  /** The products drawn in a rectangle (CSS pixels): one pick pass at most 512 x 512, read back at once. */
+  _pickRect(renderer, camera, ax, ay, bx, by) {
+    const THREE = this.THREE, canvas = renderer.domElement.getBoundingClientRect();
+    const w = bx - ax, h = by - ay, k = Math.min(1, 512 / Math.max(w, h));
+    const sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    this._rectRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
+    this._rectRT.setSize(sw, sh);
+    const v = camera.view?.enabled ? { ...camera.view } : null;
+    const [fw, fh, ox, oy] = v ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY] : [canvas.width, canvas.height, 0, 0];
+    camera.setViewOffset(fw, fh, ox + ax, oy + ay, w, h);
+    // only the tiles the rectangle sees are drawn
+    camera.updateMatrixWorld();
+    const f = this._v.f.setFromProjectionMatrix(this._v.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const list = [];
+    for (const t of this.tiles) if (t?.state === "ready" && (!t.box || f.intersectsBox(t.box))) for (const d of t.drawables) list.push(d);
+    if (!list.length) {
+      if (v) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height);
+      else camera.clearViewOffset();
+      return [];
+    }
+    const others = this.group.children.filter((o) => o.visible);
+    for (const o of others) o.visible = false;
+    const materials = list.map((d, i) => {
+      const saved = d.mesh.material;
+      d.mesh.material = this._pickMaterial(d.transparent, i + 1);
+      d.mesh.visible = true;
+      return saved;
+    });
+    const px = new Float32Array(sw * sh * 4), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+    renderer.setRenderTarget(this._rectRT);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(this.group, camera);
+    renderer.readRenderTargetPixels(this._rectRT, 0, 0, sw, sh, px);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(cc, ca);
+    list.forEach((d, i) => {
+      d.mesh.material = materials[i];
+      d.mesh.visible = false;
+    });
+    for (const o of others) o.visible = true;
+    if (v) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height);
+    else camera.clearViewOffset();
+    this.dirty = true;
+    const found = new Map();
+    for (let i = 0; i < px.length; i += 4) {
+      const d = list[Math.round(px[i]) - 1];
+      if (!d) continue;
+      const id = Math.round(px[i + 1]), key = `${Math.round(px[i])}:${id}`;
+      if (found.has(key)) continue;
+      let row;
+      if (d.instanced) row = d.rows[id];
+      else {
+        let lo = 0, hi = d.vstarts.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (d.vstarts[mid] <= id) lo = mid; else hi = mid - 1;
+        }
+        row = d.rows[lo];
+      }
+      found.set(key, { tile: d.tile.i, row });
+    }
+    return [...found.values()];
   }
 
   _addDrawable(t, d) {
@@ -827,6 +1024,24 @@ export class IfcTileScene {
     const T = this._timer, q = T.ext && !T.pending.length && tris > this.budget * 0.5 ? T.gl.createQuery() : null;
     if (q) T.gl.beginQuery(T.ext.TIME_ELAPSED_EXT, q);
     renderer.render(scene, camera);
+    if (this._ghost.on) {
+      // the rest, grey and see-through, over what the selection left in the depth buffer
+      others.forEach((o) => (o.visible = false));
+      const swapped = [];
+      for (const d of this.group.children) {
+        const g = d.visible && this._ghostOf.get(d.material);
+        if (g) {
+          swapped.push([d, d.material, d.renderOrder]);
+          d.material = g;
+          d.renderOrder = 2;
+        }
+      }
+      renderer.render(scene, camera);
+      for (const [d, m, r] of swapped) {
+        d.material = m;
+        d.renderOrder = r;
+      }
+    }
     if (q) {
       T.gl.endQuery(T.ext.TIME_ELAPSED_EXT);
       T.pending.push({ q, tris });
@@ -973,11 +1188,25 @@ export class IfcTileScene {
 
   /** The product at canvas position (`x`, `y`, CSS pixels), from a one-pixel id pass on the GPU. */
   pickAt(renderer, camera, x, y) {
+    return this.hitAt(renderer, camera, x, y)?.product ?? null;
+  }
+
+  /**
+   * What is at canvas position (`x`, `y`, CSS pixels): `{product, point}`,
+   * the product (as `pickAt` gives it) and the world point of its surface
+   * there, or null over the background. From the same one-pixel pass as
+   * `pickAt`; a viewer zooms toward `point` to never pass through what it
+   * zooms to.
+   */
+  hitAt(renderer, camera, x, y) {
     const THREE = this.THREE;
     this._pickRT ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: true });
     const canvas = renderer.domElement.getBoundingClientRect();
     // only the tiles the ray under the mouse goes through
     this._ray ??= new THREE.Raycaster();
+    // through the centre of the pixel drawn below, where its depth is
+    x = Math.floor(x) + 0.5;
+    y = Math.floor(y) + 0.5;
     this._ray.setFromCamera(new THREE.Vector2((x / canvas.width) * 2 - 1, 1 - (y / canvas.height) * 2), camera);
     const list = [], hit = new THREE.Vector3();
     for (const t of this.tiles) {
@@ -987,7 +1216,7 @@ export class IfcTileScene {
     if (!list.length) return null;
     const v = camera.view?.enabled ? { ...camera.view } : null;
     const [fw, fh, ox, oy] = v ? [v.fullWidth, v.fullHeight, v.offsetX, v.offsetY] : [canvas.width, canvas.height, 0, 0];
-    camera.setViewOffset(fw, fh, ox + x, oy + y, 1, 1);
+    camera.setViewOffset(fw, fh, ox + x - 0.5, oy + y - 0.5, 1, 1);
     const others = this.group.children.filter((o) => o.visible);
     for (const o of others) o.visible = false;
     const materials = list.map((d, k) => {
@@ -1013,30 +1242,38 @@ export class IfcTileScene {
     else camera.clearViewOffset();
     const d = list[Math.round(out[0]) - 1];
     if (!d) return null;
+    // the view depth drawn there, along the ray under the mouse
+    const dir = this._ray.ray.direction, ahead = camera.getWorldDirection(new THREE.Vector3());
+    const point = this._ray.ray.origin.clone().addScaledVector(dir, out[2] / Math.max(dir.dot(ahead), 1e-6));
     const id = Math.round(out[1]);
-    if (d.instanced) return this._handle(d.tile, d.rows[id]);
+    if (d.instanced) return { product: this._handle(d.tile, d.rows[id]), point };
     // the row whose vertices hold `id`
     let lo = 0, hi = d.vstarts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
       if (d.vstarts[mid] <= id) lo = mid; else hi = mid - 1;
     }
-    return this._handle(d.tile, d.rows[lo]);
+    return { product: this._handle(d.tile, d.rows[lo]), point };
   }
 
   _pickMaterial(transparent, k) {
     const THREE = this.THREE;
     this._pickBase ??= new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      clipping: true, // a section cut away is not picked
       uniforms: { objectId: { value: 0 } },
       vertexShader: `
         flat varying int vId;
+        varying float vDepth;
         #include <common>
         #include <logdepthbuf_pars_vertex>
+        #include <clipping_planes_pars_vertex>
         void main() {
           #include <begin_vertex>
           #include <project_vertex>
           #include <logdepthbuf_vertex>
+          #include <clipping_planes_vertex>
+          vDepth = -mvPosition.z;
           #ifdef USE_INSTANCING
             vId = gl_InstanceID;
           #else
@@ -1046,10 +1283,13 @@ export class IfcTileScene {
       fragmentShader: `
         uniform float objectId;
         flat varying int vId;
+        varying float vDepth;
         #include <logdepthbuf_pars_fragment>
+        #include <clipping_planes_pars_fragment>
         void main() {
+          #include <clipping_planes_fragment>
           #include <logdepthbuf_fragment>
-          gl_FragColor = vec4(objectId, float(vId), 0.0, 1.0);
+          gl_FragColor = vec4(objectId, float(vId), vDepth, 1.0);
         }`,
     });
     this._pickMats ??= [];
@@ -1059,7 +1299,7 @@ export class IfcTileScene {
   }
 
   _handle(t, row) {
-    const p = t?.products;
+    const p = t?.products ?? t?.index;
     if (!p || row == null || row >= p.count) return null;
     return { id: p.ids[row], type: p.typeNames[p.type[row]], tile: t.i, row };
   }
@@ -1081,6 +1321,48 @@ export class IfcTileScene {
     this.dirty = true;
   }
 
+  /**
+   * Ghost the model around a selection: products painted in `rgba` (the
+   * selection colour given to `highlight`) are drawn as they are, every other
+   * one faded (see-through, in its own colours), so the selection stands out
+   * even behind walls. `on: false` draws everything normally. `opacity`
+   * (default 0.25) is how much of the rest shows; `tint` (0..1, default 0)
+   * mixes `color` ([r, g, b] 0-255) into it, 1 for plain grey.
+   */
+  setGhost(on, rgba = null, { color, tint, opacity } = {}) {
+    const g = this._ghost, u = g.uniforms;
+    g.on = !!on && !!rgba;
+    u.uGhostOn.value = g.on ? 1 : 0;
+    if (rgba) u.uGhostSel.value.set(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255);
+    if (color) u.uGhostColor.value.setRGB(color[0] / 255, color[1] / 255, color[2] / 255);
+    if (tint != null) u.uGhostTint.value = tint;
+    if (opacity != null) u.uGhostAlpha.value = opacity;
+    this.dirty = true;
+  }
+
+  // the shader part of ghosting: a fragment is "selected" when its colour is the selection's
+  _ghostable(m) {
+    const u = this._ghost.uniforms;
+    m.customProgramCacheKey = () => (m.defines?.IFC_GHOST !== undefined ? "ifc-ghost" : "ifc-ghostable");
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, u);
+      shader.fragmentShader = "uniform vec3 uGhostSel;\nuniform float uGhostOn;\nuniform vec3 uGhostColor;\nuniform float uGhostTint;\nuniform float uGhostAlpha;\n" +
+        shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR )
+  bool ifcSel = all( lessThan( abs( vColor.rgb - uGhostSel ), vec3( 0.006 ) ) );
+#else
+  bool ifcSel = false;
+#endif
+#ifdef IFC_GHOST
+  if ( ifcSel ) discard;
+  diffuseColor.rgb = mix( diffuseColor.rgb, uGhostColor, uGhostTint );
+  diffuseColor.a = min( diffuseColor.a, uGhostAlpha );
+#else
+  if ( uGhostOn > 0.5 && !ifcSel ) discard;
+#endif`);
+    };
+  }
+
   /** Show or hide every product of a type (upper case), loaded or not. */
   setTypeVisible(type, visible) {
     if (visible) this.hiddenTypes.delete(type);
@@ -1091,6 +1373,126 @@ export class IfcTileScene {
     for (const t of this.tiles) if (t?.typesStale && t.state === "ready") this._rebuild.add(t);
     this._rebuildSome();
     this.dirty = true;
+  }
+
+  /** Show or hide products (handles from `pickAt`), loaded or not. */
+  setVisible(handles, visible) {
+    for (const h of [].concat(handles ?? [])) {
+      if (!h) continue;
+      const rows = this.hiddenRows.get(h.tile) ?? this.hiddenRows.set(h.tile, new Set()).get(h.tile);
+      if (visible) rows.delete(h.row);
+      else rows.add(h.row);
+      if (!rows.size) this.hiddenRows.delete(h.tile);
+      this._stale(this.tiles[h.tile]);
+    }
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Show only these products (handles); an empty list or null shows every product again. */
+  isolate(handles) {
+    const list = [].concat(handles ?? []).filter(Boolean);
+    this.isolated = list.length ? new Map() : null;
+    for (const h of list) (this.isolated.get(h.tile) ?? this.isolated.set(h.tile, new Set()).get(h.tile)).add(h.row);
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /**
+   * Show or hide products by STEP id, in tiles loaded or not (a tile applies
+   * it when it arrives): what a spatial tree, with no handles, uses.
+   */
+  setVisibleIds(ids, visible) {
+    for (const id of ids ?? []) visible ? this.hiddenIds.delete(id) : this.hiddenIds.add(id);
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Show only the products with these STEP ids (loaded or not); null or [] shows every product again. */
+  isolateIds(ids) {
+    const list = [...(ids ?? [])];
+    this.isolatedIds = list.length ? new Set(list) : null;
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Handles of the products with these STEP ids, among the tiles loaded so far. */
+  handlesOf(ids) {
+    const want = ids instanceof Set ? ids : new Set(ids ?? []), out = [];
+    if (!want.size) return out;
+    for (const t of this.tiles) {
+      const p = t?.products ?? t?.index; // dropped tiles too
+      if (!p) continue;
+      for (let r = 0; r < p.count; r++) if (want.has(p.ids[r])) out.push(this._handle(t, r));
+    }
+    return out;
+  }
+
+  /** The union of the boxes of the tiles that hold these handles (a coarse box of the products). */
+  tilesBox(handles) {
+    const box = new this.THREE.Box3();
+    for (const h of [].concat(handles ?? [])) {
+      const b = h && this.tiles[h.tile]?.box;
+      if (b) box.union(b);
+    }
+    return box;
+  }
+
+  /** Show every product: no hidden type, no hidden product, nothing isolated. */
+  showAll() {
+    this.hiddenTypes.clear();
+    this.hiddenRows.clear();
+    this.hiddenIds.clear();
+    this.isolated = null;
+    this.isolatedIds = null;
+    for (const t of this.tiles) this._stale(t);
+    this._rebuildSome();
+    this.dirty = true;
+  }
+
+  /** Whether a product (handle) is hidden, by its type, by itself or by an isolation. */
+  isHidden(h) {
+    const t = h && this.tiles[h.tile];
+    if (!t?.products) return !!this.hiddenRows.get(h?.tile)?.has(h?.row);
+    return this._hides(t)(h.row);
+  }
+
+  /**
+   * How far loading and drawing are: `tiles` known and `ready` (on the GPU),
+   * `inView` and `readyInView` (those the camera sees), `loading` (being read),
+   * `drawn` (0..1, the share of the current picture drawn so far).
+   */
+  progress() {
+    let tiles = 0, ready = 0, inView = 0, readyInView = 0;
+    for (const t of this.tiles) {
+      if (!t) continue;
+      tiles++;
+      if (t.state === "ready") ready++;
+    }
+    for (const t of this._seen ?? []) {
+      inView++;
+      if (t.state === "ready") readyInView++;
+    }
+    return { tiles, ready, inView, readyInView, loading: this.loading, drawn: this._plan.length ? this._cursor / this._plan.length : 1 };
+  }
+
+  /** A tile's hidden products to be worked out again (at once when it is on the GPU). */
+  _stale(t) {
+    if (!t) return;
+    t.typesStale = true;
+    if (t.state === "ready") this._rebuild.add(t);
+  }
+
+  /** Whether row `r` of tile `t` is hidden, as a function (the tile's products must be known). */
+  _hides(t) {
+    const p = t.products, types = p.typeNames.map((n) => this.hiddenTypes.has(n));
+    const rows = this.hiddenRows.get(t.i), iso = this.isolated, mine = iso?.get(t.i);
+    const ids = this.hiddenIds.size ? this.hiddenIds : null, only = this.isolatedIds;
+    return (r) => types[p.type[r]] || !!rows?.has(r) || (!!iso && !mine?.has(r)) ||
+      (!!ids && ids.has(p.ids[r])) || (!!only && !only.has(p.ids[r]));
   }
 
   /** The colour (0-255 x3) a type is drawn in, once a tile with it was loaded; else null. */
@@ -1116,16 +1518,17 @@ export class IfcTileScene {
   }
 
   /**
-   * A tile's hidden products again from the hidden types; its instances
+   * A tile's hidden products again (types, products, isolation); its instances
    * updated. Whether any product with merged geometry changed.
    */
   _hiddenFromTypes(t) {
     t.typesStale = false;
-    const p = t.products, hide = p.typeNames.map((n) => this.hiddenTypes.has(n));
+    const p = t.products, hide = this._hides(t);
     let merged = false;
     for (let r = 0; r < p.count; r++) {
-      if (hide[p.type[r]] === t.hidden.has(r)) continue;
-      if (hide[p.type[r]]) t.hidden.add(r);
+      const h = hide(r);
+      if (h === t.hidden.has(r)) continue;
+      if (h) t.hidden.add(r);
       else t.hidden.delete(r);
       merged ||= this._merged(t, r);
     }
@@ -1269,6 +1672,9 @@ export class IfcTileScene {
     for (const m of this.materials) m.dispose();
     this._acc?.dispose();
     this._pickRT?.dispose();
+    this._rectRT?.dispose();
+    this._pickBase?.dispose();
+    for (const m of this._pickMats ?? []) m?.dispose();
     this.tiles = [];
     this.group.removeFromParent();
   }
@@ -1277,4 +1683,36 @@ export class IfcTileScene {
 /** Attribute data stays on the GPU only. */
 function dropArray() {
   this.array = null;
+}
+
+/**
+ * Fit `camera`'s near and far planes to `box` (a scene's `box()`) for where
+ * the camera is now: call every frame, before rendering. Far ends just past
+ * the box's farthest corner; near is as far out as nothing in the box can be
+ * nearer, and only small when the camera is among the objects. Planes fixed
+ * once for the whole model cut objects open when zooming in close (the near
+ * plane passes through them) and lose them when zooming far out. `renderer`
+ * tells how small near may get: much smaller with a logarithmic depth buffer.
+ * Returns whether the planes changed (the projection was updated then).
+ */
+export function fitClipPlanes(camera, box, renderer = null) {
+  if (!box || box.isEmpty?.() || !camera.isPerspectiveCamera) return false;
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements, eye = [e[12], e[13], e[14]];
+  const lo = [box.min.x, box.min.y, box.min.z], hi = [box.max.x, box.max.y, box.max.z];
+  let far2 = 0, near2 = 0;
+  for (let k = 0; k < 3; k++) {
+    far2 += Math.max(Math.abs(eye[k] - lo[k]), Math.abs(eye[k] - hi[k])) ** 2;
+    near2 += Math.max(lo[k] - eye[k], 0, eye[k] - hi[k]) ** 2; // 0 inside the box
+  }
+  // a logarithmic depth buffer keeps its precision whatever the ratio
+  const ratio = renderer?.capabilities?.logarithmicDepthBuffer ? 1e-6 : 1e-4;
+  const far = Math.max(Math.sqrt(far2) * 1.05, 1e-3);
+  const near = Math.max(Math.sqrt(near2) * 0.9, far * ratio);
+  // a tiny relative change is not worth a new projection (and a new frame)
+  if (Math.abs(camera.near - near) <= near * 1e-3 && Math.abs(camera.far - far) <= far * 1e-3) return false;
+  camera.near = near;
+  camera.far = far;
+  camera.updateProjectionMatrix();
+  return true;
 }

@@ -187,7 +187,10 @@ impl<'a> Entity<'a> {
     }
     /// Decode all arguments.
     pub fn args(&self) -> Result<Vec<Value<'a>>> {
-        parse_args(self.raw_args()).map_err(|e| crate::Error(format!("#{}: {}", self.id, e.0)))
+        parse_args(self.raw_args()).map_err(|e| {
+            crate::trace::parse_failure(self.id, self.type_name(), self.offset(), &e.0);
+            crate::Error(format!("#{}: {}", self.id, e.0))
+        })
     }
     /// Byte range of the whole statement (`#id=...;`, the `;` included).
     pub fn span(&self) -> std::ops::Range<usize> {
@@ -324,6 +327,349 @@ impl Builder {
     }
 }
 
+/// An id table and type names being built from scanned chunks.
+#[derive(Default)]
+struct IndexState {
+    b: Builder,
+    type_ids: FxMap<String, u32>,
+    names: Vec<String>,
+    /// The final `ENDSEC` was seen: nothing after it is entity data.
+    ended: bool,
+}
+
+impl IndexState {
+    /// Scan the chunks `buf[bounds[k]..bounds[k + 1]]` in parallel batches and
+    /// add their statements in file order (so the first definition of a
+    /// duplicate id wins), at offsets moved by `base` (where `buf` starts in
+    /// the file). `part`: `buf` is only part of the file, so its end is a
+    /// chunk boundary as well.
+    ///
+    /// Correctness of the split: the first chunk starts at the top level of
+    /// the DATA section. A chunk that scans to its end without error ends at
+    /// the top level too (an open statement, string or comment at the end
+    /// is an error), so the next chunk starts at a real statement boundary
+    /// and scans exactly what a sequential pass would. Any error therefore
+    /// means "bad boundary or bad file", and the caller re-scans
+    /// sequentially. On an error, the chunks before the one that failed are
+    /// in: the error comes with the start of that chunk, the top level.
+    fn add(&mut self, buf: &[u8], bounds: &[usize], base: usize, part: bool) -> std::result::Result<(), (usize, crate::Error)> {
+        let windows: Vec<(usize, usize)> = bounds.windows(2).map(|w| (w[0], w[1])).collect();
+        let batch = (rayon::current_num_threads() * 4).max(4);
+        for group in windows.chunks(batch) {
+            if self.ended {
+                break;
+            }
+            let parts: Vec<Result<ChunkIndex>> = group
+                .par_iter()
+                .map(|&(s, e)| {
+                    let mut map: FxMap<&[u8], u32> = FxMap::default();
+                    let mut local: Vec<&[u8]> = Vec::new();
+                    let mut recs = Vec::with_capacity((e - s) / 80);
+                    let found = |r: step::RawEnt| {
+                        let name = &buf[r.ty.0..r.ty.1];
+                        let ty = *map.entry(name).or_insert_with(|| {
+                            local.push(name);
+                            local.len() as u32 - 1
+                        });
+                        recs.push((r.id, pack(r.start, ty)));
+                    };
+                    let stop = if part { step::scan_part(buf, s, e, found)? } else { step::scan_with(buf, s, e, found)? };
+                    Ok((local, recs, stop < e))
+                })
+                .collect();
+            for (part, &(s, _)) in parts.into_iter().zip(group) {
+                let (local, recs, ended) = part.map_err(|e| (s, e))?;
+                let remap: Vec<u32> = local
+                    .iter()
+                    .map(|n| {
+                        let s = String::from_utf8_lossy(n).to_ascii_uppercase();
+                        *self.type_ids.entry(s.clone()).or_insert_with(|| {
+                            self.names.push(s);
+                            self.names.len() as u32 - 1
+                        })
+                    })
+                    .collect();
+                if self.names.len() as u64 > TY_MASK {
+                    return Err((s, crate::Error("too many distinct entity types".into())));
+                }
+                for (id, p) in recs {
+                    let (off, t) = unpack(p);
+                    self.b.insert(id, pack(base + off, remap[t as usize]));
+                }
+                if ended {
+                    // the final ENDSEC: a sequential scan stops here too, so
+                    // whatever later chunks found is not entity data
+                    self.ended = true;
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Builds the index of a STEP file while its bytes arrive (a download, a
+/// gzip stream being unpacked), so that little is left to do once the last
+/// byte is in: [`Indexer::finish`] then only scans the last unfinished
+/// statements and sorts the tables.
+///
+/// Push the bytes in order, in pieces of any size (a few MB each is
+/// cheapest: smaller pieces are gathered first). Whole statements are
+/// scanned as they complete; only the unfinished tail is kept. Whatever the
+/// indexer cannot settle on the way (a statement boundary it cannot tell, a
+/// damaged file) is left to `finish`, which then indexes the whole buffer
+/// as [`Model::from_bytes`] does: the model and the errors are always the
+/// same as from `from_bytes`.
+///
+/// ```
+/// # fn main() -> ifcnext::Result<()> {
+/// let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/wall_opening.ifc")).unwrap();
+/// let mut ix = ifcnext::Indexer::new();
+/// let mut buf = Vec::new();
+/// for piece in file.chunks(1000) {
+///     buf.extend_from_slice(piece); // e.g. as it comes off the network
+///     ix.push(piece);
+/// }
+/// let m = ix.finish(buf)?;
+/// assert!(m.len() > 0);
+/// # Ok(()) }
+/// ```
+pub struct Indexer {
+    st: IndexState,
+    /// Pieces smaller than this are gathered before they are scanned.
+    small: usize,
+    /// Chunk size of the parallel scan.
+    chunk: usize,
+    header: Option<Header>,
+    /// Bytes pushed so far.
+    len: usize,
+    /// Bytes not scanned yet (an unfinished statement, or gathered small
+    /// pieces), from offset `tail_at` of the file; before the header is
+    /// read, the start of the file.
+    tail: Vec<u8>,
+    tail_at: usize,
+    /// The last scan stopped at a guessed statement boundary that was not
+    /// one (inside a string or a comment): the next scans the tail as one
+    /// chunk.
+    retry: bool,
+    /// Indexing on the way stopped; `finish` indexes everything.
+    gave_up: bool,
+    /// The most bytes kept in `tail` ([`TAIL_MAX`]; smaller in tests).
+    tail_max: usize,
+}
+
+const SMALL: usize = 1 << 20;
+/// Smallest chunk of the parallel scan of a part.
+const MIN_CHUNK: usize = 256 << 10;
+/// A file whose header is not complete within this many bytes is left to `finish`.
+const HEADER_MAX: usize = 16 << 20;
+/// Bytes kept unscanned in the tail, at most: more is a statement longer
+/// than this, a file with no line breaks between statements (one line, or
+/// CR-only), or a damaged file. Indexing on the way then stops and `finish`
+/// indexes the whole buffer, so the tail never grows into a second copy of
+/// the file.
+const TAIL_MAX: usize = 64 << 20;
+
+impl Default for Indexer {
+    fn default() -> Indexer {
+        Indexer::new()
+    }
+}
+
+impl Indexer {
+    /// An indexer for a file whose first byte comes next.
+    pub fn new() -> Indexer {
+        Indexer::with_sizes(SMALL, CHUNK)
+    }
+
+    fn with_sizes(small: usize, chunk: usize) -> Indexer {
+        Indexer { st: IndexState::default(), small, chunk, header: None, len: 0, tail: Vec::new(), tail_at: 0, retry: false, gave_up: false, tail_max: TAIL_MAX }
+    }
+
+    /// Bytes pushed so far.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether nothing was pushed yet.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The next bytes of the file.
+    pub fn push(&mut self, piece: &[u8]) {
+        let at = self.len;
+        self.len += piece.len();
+        if self.gave_up || self.st.ended || piece.is_empty() {
+            return;
+        }
+        if self.header.is_none() {
+            self.tail.extend_from_slice(piece);
+            match step::parse_header(&self.tail) {
+                Ok((h, data)) => {
+                    self.header = Some(h);
+                    self.tail.drain(..data);
+                    self.tail_at = data;
+                    if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
+                        self.scan_tail();
+                    }
+                }
+                // not all there yet (or not a STEP file: `finish` says so)
+                Err(_) if self.tail.len() > HEADER_MAX => self.give_up(),
+                Err(_) => {}
+            }
+            return;
+        }
+        let (mut piece, mut at) = (piece, at);
+        if piece.len() < self.small {
+            if self.tail.is_empty() {
+                self.tail_at = at;
+            }
+            self.tail.extend_from_slice(piece);
+            if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
+                self.scan_tail();
+            }
+            return;
+        }
+        if !self.tail.is_empty() {
+            // end the tail at the first statement of this piece, scan it, and
+            // go on in the piece itself (no copy of it)
+            let Some(b) = first_boundary(&self.tail, piece) else {
+                // one statement longer than the piece
+                if self.tail.len() + piece.len() > self.tail_max {
+                    self.give_up();
+                } else {
+                    self.tail.extend_from_slice(piece);
+                }
+                return;
+            };
+            self.tail.extend_from_slice(&piece[..b]);
+            let tail = std::mem::take(&mut self.tail);
+            let n = self.scan(&tail, self.tail_at);
+            if n < tail.len() {
+                // stopped at a boundary that was not one: the rest of the
+                // tail and the piece go on together
+                self.tail = tail;
+                self.tail.drain(..n);
+                self.tail_at += n;
+                self.tail.extend_from_slice(&piece[b..]);
+                self.scan_tail();
+                return;
+            }
+            piece = &piece[b..];
+            at += b;
+        }
+        let cut = last_boundary(piece);
+        let n = self.scan(&piece[..cut], at);
+        if piece.len() - n > self.tail_max {
+            self.give_up();
+            return;
+        }
+        self.tail_at = at + n;
+        self.tail.extend_from_slice(&piece[n..]);
+    }
+
+    /// Scan the tail up to its last statement boundary.
+    fn scan_tail(&mut self) {
+        let cut = last_boundary(&self.tail);
+        if cut > 0 {
+            let tail = std::mem::take(&mut self.tail);
+            let n = self.scan(&tail[..cut], self.tail_at);
+            self.tail = tail;
+            self.tail.drain(..n);
+            self.tail_at += n;
+        }
+        if self.tail.len() > self.tail_max {
+            self.give_up();
+        }
+    }
+
+    /// Scan `part`, which starts at offset `at` of the file and ends at a
+    /// likely statement boundary: the bytes scanned (all of them, unless a
+    /// boundary was guessed wrong; the rest then starts at the top level).
+    fn scan(&mut self, part: &[u8], at: usize) -> usize {
+        if self.gave_up || self.st.ended || part.is_empty() {
+            return part.len();
+        }
+        // after a wrong guess, one chunk: its only guess is the end; else
+        // enough chunks for every thread (a part is smaller than a file)
+        let chunk = if self.retry { usize::MAX } else { self.chunk.min((part.len() / (rayon::current_num_threads() * 2)).max(MIN_CHUNK)) };
+        let bounds = chunk_bounds(part, 0, chunk);
+        match self.st.add(part, &bounds, at, true) {
+            Ok(()) => {
+                self.retry = false;
+                part.len()
+            }
+            Err((stop, _)) => {
+                self.retry = true;
+                stop
+            }
+        }
+    }
+
+    fn give_up(&mut self) {
+        log::debug!(target: "ifcnext::model", "indexing while the bytes arrive stopped after {} bytes (an unfinished header, statement or line longer than the limit, or a damaged file): the whole buffer is indexed at the end", self.len);
+        self.gave_up = true;
+        self.st = IndexState::default();
+        self.tail = Vec::new();
+    }
+
+    /// The model of `buf`, the whole file: every byte pushed, in order.
+    pub fn finish(self, buf: Vec<u8>) -> Result<Model> {
+        let t = crate::trace::Timer::start();
+        let n = buf.len();
+        let (r, how) = self.finish_quiet(buf);
+        Model::opened_from_memory(r, n, how, &t)
+    }
+
+    fn finish_quiet(self, buf: Vec<u8>) -> (Result<Model>, &'static str) {
+        let Indexer { mut st, header, len, tail, tail_at, gave_up, .. } = self;
+        let header = match header {
+            Some(h) if !gave_up && len == buf.len() && (buf.len() as u64) < MAX_OFFSET => h,
+            _ => {
+                if !gave_up && len != buf.len() {
+                    log::debug!(target: "ifcnext::model", "{len} bytes were indexed on the way but the buffer has {}: indexed as given", buf.len());
+                }
+                return (Model::build(Buf::Owned(buf)), "scanned at the end");
+            }
+        };
+        if !st.ended {
+            drop(tail);
+            let bounds = chunk_bounds(&buf, tail_at, CHUNK);
+            if st.add(&buf, &bounds, 0, false).is_err() {
+                // a boundary guessed wrong, or a bad file: as from_bytes
+                log::debug!(target: "ifcnext::model", "the end of the index built on the way did not line up: the whole buffer is scanned again");
+                return (Model::build(Buf::Owned(buf)), "scanned again at the end");
+            }
+        }
+        (Ok(Model::assemble(Buf::Owned(buf), header, st.b, st.names)), "indexed while arriving")
+    }
+}
+
+/// Whether only white space separates `b[hash]` (a `#`) from a `;` before
+/// it; `before` holds the bytes before `b`, to look back into.
+fn after_statement(before: &[u8], b: &[u8], hash: usize) -> bool {
+    for &c in b[..hash].iter().rev().chain(before.iter().rev()) {
+        match c {
+            b' ' | b'\t' | b'\r' | b'\n' => {}
+            b';' => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Offset of the first likely statement start (`;` + new line + `#`) in
+/// `piece`, whose bytes follow `before`.
+fn first_boundary(before: &[u8], piece: &[u8]) -> Option<usize> {
+    memmem::find_iter(piece, b"\n#").map(|off| off + 1).find(|&hash| after_statement(before, piece, hash))
+}
+
+/// Offset of the last likely statement start in `part` (0: none).
+fn last_boundary(part: &[u8]) -> usize {
+    memmem::rfind_iter(part, b"\n#").map(|off| off + 1).find(|&hash| after_statement(&[], part, hash)).unwrap_or(0)
+}
+
 /// Options for [`Model::open_with`].
 #[derive(Clone, Debug, Default)]
 pub struct OpenOptions {
@@ -344,6 +690,18 @@ impl Model {
     /// Map and index a file from disk with explicit [`OpenOptions`].
     pub fn open_with(path: impl AsRef<Path>, o: &OpenOptions) -> Result<Model> {
         let p = path.as_ref();
+        let t = crate::trace::Timer::start();
+        let r = Model::open_mapped(p, o, &t);
+        if let Err(e) = &r {
+            // I/O errors name the file already
+            let shown = p.display().to_string();
+            let sep = if e.0.starts_with(&shown) { "" } else { ": " };
+            log::warn!(target: "ifcnext::model", "cannot open {}{sep}{}", if sep.is_empty() { "" } else { shown.as_str() }, crate::trace::redact(&e.0));
+        }
+        r
+    }
+
+    fn open_mapped(p: &Path, o: &OpenOptions, t: &crate::trace::Timer) -> Result<Model> {
         let io = |e: std::io::Error| crate::Error(format!("{}: {e}", p.display()));
         let f = std::fs::File::open(p).map_err(io)?;
         let meta = f.metadata().map_err(io)?;
@@ -355,24 +713,64 @@ impl Model {
         }
         let idx_path = o.index_path.clone().unwrap_or_else(|| index_path_for(p));
         let stamp = Stamp::of(&meta);
-        if o.use_index {
-            if let Some(m) = Model::load_index(&buf, &idx_path, stamp) {
-                let (header, _) = step::parse_header(&buf)?;
-                return Ok(Model { buf, header, ..m });
+        let index = if o.use_index {
+            match Model::load_index(&buf, &idx_path, stamp) {
+                Ok(m) => {
+                    let (header, _) = step::parse_header(&buf)?;
+                    let m = Model { buf, header, ..m };
+                    log::info!(target: "ifcnext::model", "opened {}: {} bytes, {} entities, saved index {} used, {t}", p.display(), m.file_size(), m.len(), idx_path.display());
+                    return Ok(m);
+                }
+                Err(IndexMiss::Missing) => "none",
+                Err(IndexMiss::Stale(why)) => {
+                    log::debug!(target: "ifcnext::model", "saved index {} is stale ({why}): scanning the file", idx_path.display());
+                    "stale"
+                }
+                Err(IndexMiss::Damaged) => {
+                    log::warn!(target: "ifcnext::model", "saved index {} is damaged: ignored, scanning the file", idx_path.display());
+                    "damaged"
+                }
             }
-        }
+        } else {
+            "not used"
+        };
         let m = Model::build(buf)?;
+        let mut saved = "";
         if o.write_index {
             // Best effort: the model is valid whether or not the index can be
             // cached (read-only directory, full disk, concurrent writer, ...).
-            let _ = m.save_index(&idx_path, stamp);
+            match m.save_index(&idx_path, stamp) {
+                Ok(()) => saved = ", index saved",
+                Err(e) => log::warn!(target: "ifcnext::model", "cannot save the index {}: {e} (the model is fine; the next open scans the file again)", idx_path.display()),
+            }
         }
+        log::info!(target: "ifcnext::model", "opened {}: {} bytes, {} entities, scanned (saved index: {index}){saved}, {t}", p.display(), m.file_size(), m.len());
         Ok(m)
     }
 
-    /// Index an in-memory STEP buffer.
+    /// Index an in-memory STEP buffer (from object storage, a download, ...).
     pub fn from_bytes(buf: Vec<u8>) -> Result<Model> {
-        Model::build(Buf::Owned(buf))
+        let t = crate::trace::Timer::start();
+        let n = buf.len();
+        Model::opened_from_memory(Model::build(Buf::Owned(buf)), n, "scanned", &t)
+    }
+
+    /// Log the outcome of indexing `n` bytes held in memory.
+    fn opened_from_memory(r: Result<Model>, n: usize, how: &str, t: &crate::trace::Timer) -> Result<Model> {
+        match &r {
+            Ok(m) => log::info!(target: "ifcnext::model", "opened a model from memory: {n} bytes, {} entities, {how}, {t}", m.len()),
+            Err(e) => log::warn!(target: "ifcnext::model", "cannot open a model from memory ({n} bytes): {}", crate::trace::redact(&e.0)),
+        }
+        r
+    }
+
+    /// Read a whole STEP file from `r` (an HTTP body, an S3 or Azure Blob
+    /// stream, a pipe, ...) and index it. For gzip data wrap the reader in a
+    /// gzip decoder (e.g. `flate2::read::MultiGzDecoder`).
+    pub fn from_reader(mut r: impl std::io::Read) -> Result<Model> {
+        let mut buf = Vec::new();
+        r.read_to_end(&mut buf).map_err(|e| crate::Error(format!("read failed: {e}")))?;
+        Model::from_bytes(buf)
     }
 
     fn build(buf: Buf) -> Result<Model> {
@@ -401,70 +799,10 @@ impl Model {
 
     /// Scan chunks in parallel batches and merge them into the id table in
     /// file order (so the first definition of a duplicate id wins).
-    ///
-    /// Correctness of the split: chunk 0 starts at the top level of the
-    /// DATA section. A chunk that scans to its end without error ends at
-    /// the top level too (an open statement, string or comment at the end
-    /// is an error), so the next chunk starts at a real statement boundary
-    /// and scans exactly what a sequential pass would. Any error therefore
-    /// means "bad boundary or bad file", and the caller re-scans
-    /// sequentially.
     fn index(buf: &[u8], bounds: &[usize]) -> Result<(Builder, Vec<String>)> {
-        let windows: Vec<(usize, usize)> = bounds.windows(2).map(|w| (w[0], w[1])).collect();
-        let batch = (rayon::current_num_threads() * 4).max(4);
-        let mut b = Builder::default();
-        let mut type_ids: FxMap<String, u32> = FxMap::default();
-        let mut names: Vec<String> = Vec::new();
-        for group in windows.chunks(batch) {
-            let mut finished = false;
-            let parts: Vec<Result<ChunkIndex>> = group
-                .par_iter()
-                .map(|&(s, e)| {
-                    let mut map: FxMap<&[u8], u32> = FxMap::default();
-                    let mut local: Vec<&[u8]> = Vec::new();
-                    let mut recs = Vec::with_capacity((e - s) / 80);
-                    let stop = step::scan_with(buf, s, e, |r| {
-                        let name = &buf[r.ty.0..r.ty.1];
-                        let ty = *map.entry(name).or_insert_with(|| {
-                            local.push(name);
-                            local.len() as u32 - 1
-                        });
-                        recs.push((r.id, pack(r.start, ty)));
-                    })?;
-                    Ok((local, recs, stop < e))
-                })
-                .collect();
-            for part in parts {
-                let (local, recs, ended) = part?;
-                let remap: Vec<u32> = local
-                    .iter()
-                    .map(|n| {
-                        let s = String::from_utf8_lossy(n).to_ascii_uppercase();
-                        *type_ids.entry(s.clone()).or_insert_with(|| {
-                            names.push(s);
-                            names.len() as u32 - 1
-                        })
-                    })
-                    .collect();
-                if names.len() as u64 > TY_MASK {
-                    bail!("too many distinct entity types");
-                }
-                for (id, p) in recs {
-                    let (off, t) = unpack(p);
-                    b.insert(id, pack(off, remap[t as usize]));
-                }
-                if ended {
-                    // the final ENDSEC: a sequential scan stops here too, so
-                    // whatever later chunks found is not entity data
-                    finished = true;
-                    break;
-                }
-            }
-            if finished {
-                break;
-            }
-        }
-        Ok((b, names))
+        let mut st = IndexState::default();
+        st.add(buf, bounds, 0, false).map_err(|(_, e)| e)?;
+        Ok((st.b, st.names))
     }
 
     fn assemble(buf: Buf, header: Header, b: Builder, type_names: Vec<String>) -> Model {
@@ -788,6 +1126,16 @@ fn fingerprint(buf: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Why a saved index was not used.
+enum IndexMiss {
+    /// There is none (or it cannot be read).
+    Missing,
+    /// It is for another version of the file, or of the format.
+    Stale(&'static str),
+    /// It does not hold together: ignored.
+    Damaged,
+}
+
 /// Default index location: `<file>.ifcx`.
 pub fn index_path_for(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
@@ -844,7 +1192,13 @@ impl Model {
         if meta.len() != self.buf.len() as u64 {
             bail!("source file does not match the model");
         }
-        self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| crate::Error(e.to_string()))
+        let t = crate::trace::Timer::start();
+        self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| {
+            log::warn!(target: "ifcnext::model", "cannot save the index {}: {e}", path.as_ref().display());
+            crate::Error(e.to_string())
+        })?;
+        log::info!(target: "ifcnext::model", "saved index {} ({} entities), {t}", path.as_ref().display(), self.len());
+        Ok(())
     }
 
     /// Write the index to a uniquely named temporary file next to `path`,
@@ -918,29 +1272,37 @@ impl Model {
         w.into_inner().map_err(|e| e.into_error())?.sync_all()
     }
 
-    /// Map a saved index; `None` if missing, stale or malformed.
+    /// Map a saved index; why not when it is missing, stale or damaged.
     ///
     /// The index is untrusted input: every count, offset, id and type number
     /// is checked against the file and the other arrays before it is used,
     /// so a corrupt, truncated or tampered index is discarded (and the file
     /// re-parsed) instead of causing a panic later.
-    fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> Option<Model> {
+    fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> std::result::Result<Model, IndexMiss> {
         if !cfg!(target_endian = "little") {
-            return None;
+            return Err(IndexMiss::Missing);
         }
-        let f = std::fs::File::open(path).ok()?;
+        let f = std::fs::File::open(path).map_err(|_| IndexMiss::Missing)?;
         // SAFETY: index files are written atomically (rename) and never
         // modified in place; their contents are validated below.
-        let map = Arc::new(unsafe { Mmap::map(&f) }.ok()?);
-        let h = IndexHeader::read(&map)?;
-        if h.version != INDEX_VERSION || h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
-            return None;
+        let map = Arc::new(unsafe { Mmap::map(&f) }.map_err(|_| IndexMiss::Damaged)?);
+        let h = IndexHeader::read(&map).ok_or(IndexMiss::Damaged)?;
+        if h.version != INDEX_VERSION {
+            return Err(IndexMiss::Stale("written by another version"));
         }
+        if h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
+            return Err(IndexMiss::Stale("the file changed since it was saved"));
+        }
+        if h.fingerprint != fingerprint(buf) {
+            return Err(IndexMiss::Stale("the file contents changed"));
+        }
+        Model::read_index(buf, map, &h).ok_or(IndexMiss::Damaged)
+    }
+
+    /// The model of a mapped index whose header `h` matches the file `buf`.
+    fn read_index(buf: &[u8], map: Arc<Mmap>, h: &IndexHeader) -> Option<Model> {
         let size = |w: u64| usize::try_from(w).ok();
         let (tlen, count, ntypes, ndup, nlen) = (size(h.table_len)?, size(h.count)?, size(h.ntypes)?, size(h.ndup)?, size(h.names_len)?);
-        if h.fingerprint != fingerprint(buf) {
-            return None;
-        }
         let mut r = SectionReader { map, at: HEAD_BYTES };
         let type_names = decode_type_names(r.bytes(nlen)?, ntypes)?;
         let table = match h.kind {
@@ -1211,6 +1573,119 @@ mod tests {
         for chunk in [1, 8, 20] {
             assert_eq!(dump(&Model::build_chunked(Buf::Owned(src.clone()), chunk).unwrap()), dump(&seq));
         }
+    }
+
+    /// Index `src` pushed in pieces of `piece` bytes.
+    fn pushed(src: &[u8], piece: usize, small: usize, chunk: usize) -> (Result<Model>, bool) {
+        let mut ix = Indexer::with_sizes(small, chunk);
+        for p in src.chunks(piece.max(1)) {
+            ix.push(p);
+        }
+        assert_eq!(ix.len(), src.len());
+        let streamed = !ix.gave_up && ix.header.is_some();
+        (ix.finish(src.to_vec()), streamed)
+    }
+
+    fn tricky() -> Vec<u8> {
+        let mut s = String::new();
+        for i in 1..400u64 {
+            match i % 6 {
+                0 => s.push_str(&format!("#{i}=IFCA('x');\n/* ;\n#{}=PHANTOM(' */\n#{}=IFCB('');\n", i + 1000, i + 2000)),
+                1 => s.push_str(&format!("#{i}=IFCC('a;\n#{}=PHANTOM();\n',#{});\n", i + 3000, i + 1)),
+                2 => s.push_str(&format!("/* x;\n#{}=PHANTOM(); */\n#{i}=IFCD(/* ;\n#{}=P(); */ 1);\n", i + 4000, i + 5000)),
+                3 => s.push_str(&format!("#{i}=IFCE('it''s;\n#{}=P(''');\n", i + 6000)),
+                4 => s.push_str(&format!("#{}=IFCDUP(); \r\n  #{i}=IFCF((1.,2.));\n", i - 1)),
+                _ => s.push_str(&format!("#{i}=IFCF((1.,2.));\n")),
+            }
+        }
+        file(&s)
+    }
+
+    #[test]
+    fn indexing_while_pushed_matches_from_bytes() {
+        let mut two_data = file("#1=IFCA();\n#2=IFCB();");
+        let end = memmem::find(&two_data, b"ENDSEC;\nEND-ISO").unwrap();
+        two_data.splice(end..end, b"ENDSEC;\nDATA;\n#3=IFCC(#1);\n#1=IFCDUP();\n".iter().copied());
+        let mut garbage = file("#1=IFCA();\n#2=IFCB();");
+        garbage.extend_from_slice(b"garbage;\n#9=IFCZ();\n");
+        let mut bom = b"\xEF\xBB\xBF".to_vec();
+        bom.extend(file("#1=IFCA();\n#90000000000=IFCB(#1);"));
+        let sources = [tricky(), two_data, garbage, bom, file("#1=IFCA();")];
+        for (k, src) in sources.iter().enumerate() {
+            let want = dump(&Model::from_bytes(src.clone()).unwrap());
+            for piece in [1, 2, 7, 16, 50, 333, 4096, usize::MAX] {
+                for (small, chunk) in [(0, 7), (0, 64), (8, 100), (64, usize::MAX), (SMALL, CHUNK)] {
+                    let (m, streamed) = pushed(src, piece, small, chunk);
+                    let m = m.unwrap();
+                    assert_eq!(dump(&m), want, "source {k}, pieces of {piece}, small {small}, chunk {chunk}");
+                    assert_eq!(m.header.schemas, vec!["IFC4".to_string()]);
+                    walk(&m);
+                    if k == 4 {
+                        assert!(streamed, "a plain file is indexed on the way (pieces of {piece})");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn indexing_while_pushed_does_the_work_on_the_way() {
+        // with whole statements pushed, finish has only the end left
+        let src = tricky();
+        let mut ix = Indexer::with_sizes(0, 64);
+        for p in src.chunks(500) {
+            ix.push(p);
+        }
+        assert!(!ix.gave_up);
+        assert!(ix.st.b.count > 300, "{} statements indexed before finish", ix.st.b.count);
+        assert!(ix.tail.len() < 2000, "{} bytes left for finish", ix.tail.len());
+    }
+
+    #[test]
+    fn indexing_while_pushed_a_file_with_no_line_breaks_keeps_no_copy() {
+        // all statements on one line (or ended by CR only): no "\n#" boundary,
+        // so nothing can be scanned on the way; the tail must not grow into a
+        // second copy of the file
+        let mut one_line = String::new();
+        let mut cr_only = String::new();
+        for i in 1..3000u64 {
+            one_line.push_str(&format!("#{i}=IFCA('x',#{});", i + 1));
+            cr_only.push_str(&format!("#{i}=IFCB((1.,2.),'y');\r"));
+        }
+        for src in [file(&one_line).iter().map(|&c| if c == b'\n' { b' ' } else { c }).collect::<Vec<u8>>(), file(&cr_only)] {
+            let want = dump(&Model::from_bytes(src.clone()).unwrap());
+            for piece in [1, 100, 4096, usize::MAX] {
+                for (small, chunk) in [(0, 64), (64, 1000), (SMALL, CHUNK)] {
+                    let mut ix = Indexer::with_sizes(small, chunk);
+                    ix.tail_max = 10_000;
+                    let mut peak = 0;
+                    for p in src.chunks(piece) {
+                        ix.push(p);
+                        peak = peak.max(ix.tail.capacity());
+                    }
+                    assert!(ix.gave_up, "pieces of {piece}, small {small}");
+                    assert!(peak <= 2 * 10_000 + piece.min(src.len()), "tail grew to {peak} bytes (pieces of {piece})");
+                    assert_eq!(dump(&ix.finish(src.clone()).unwrap()), want, "pieces of {piece}, small {small}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn indexing_while_pushed_reports_bad_files_as_from_bytes() {
+        let cut = file("#1=IFCA();\n#2=IFCB('open");
+        let bad = [b"not a step file".to_vec(), Vec::new(), file("#1=IFCA();\n#2=;\n#3=IFCC();"), cut[..cut.len() - 30].to_vec()];
+        for src in bad {
+            let want = Model::from_bytes(src.clone()).err().map(|e| e.to_string());
+            for piece in [1, 5, 64, usize::MAX] {
+                let got = pushed(&src, piece, 0, 16).0.err().map(|e| e.to_string());
+                assert_eq!(got, want, "{:?} in pieces of {piece}", String::from_utf8_lossy(&src));
+            }
+        }
+        // bytes that differ in length from the ones pushed: indexed as given
+        let mut ix = Indexer::new();
+        ix.push(&file("#1=IFCA();"));
+        assert_eq!(ix.finish(file("#1=IFCA();#2=IFCB();")).unwrap().len(), 2);
     }
 
     fn temp_dir(tag: &str) -> PathBuf {

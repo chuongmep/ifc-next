@@ -4,6 +4,9 @@ description = "Stable C ABI for ifcnext: one tiny interface shared by every lang
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
 
 [lib]
 name = "ifcnext"
@@ -15,3 +18,6 @@ ifcnext-ops = { path = "../ifcnext-ops" }
 ifcnext = { path = "../ifcnext" }
 serde_json = "1"
 ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
+
+[dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

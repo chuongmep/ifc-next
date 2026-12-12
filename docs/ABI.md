@@ -10,12 +10,25 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
                                      ◀─JSON + binary──  (ops registry in Rust)
 ```
 
+## Compatibility
+
+- **0.x releases.** Breaking changes happen only when the minor version goes up (0.1 to 0.2),
+  and each one is listed in [CHANGELOG.md](../CHANGELOG.md). Patch releases never break anything.
+- **The C functions are stable.** The 8 functions, their signatures and ABI version 1 do not
+  change. A breaking change to them would ship as ABI version 2, and `ifcnext_abi_version()`
+  lets bindings refuse a library they do not understand.
+- **JSON operations only grow within a minor version.** New features are new operations, new
+  optional request fields or new result fields. Removing or renaming an operation or a field
+  counts as a breaking change.
+- **Ignore what you do not know.** Clients must ignore result fields they do not recognise;
+  the library ignores unknown request fields.
+
 ## Functions
 
 | Function | Purpose |
 |---|---|
 | `ifcnext_abi_version()` | Must equal `IFCNEXT_ABI_VERSION` (1); check at load |
-| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"writer.new",...}`, `{"op":"editor.open","path":...}` |
+| `ifcnext_new(req, &h, &json)` | Create an object: `{"op":"open","path":...}`, `{"op":"open.stream"}`, `{"op":"writer.new",...}`, `{"op":"editor.open","path":...}` |
 | `ifcnext_call(h, req, in, len, &json, &bin)` | One operation; `h` may be NULL for stateless ops |
 | `ifcnext_stream(h, req, in, len, &s, &json)` | Start a lazy record stream |
 | `ifcnext_next(s, &json, &bin)` | `0` record, `1` end, `<0` error |
@@ -28,10 +41,15 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Response: UTF-8 JSON; bulk data (vertices, indices, GLB, Arrow) goes in the
   binary buffer, described by the JSON (`{"bin": {"layout": ..., "offsets": ...}}`).
 - Errors: status `-1` and `{"error":{"code":"...","message":"..."}}`. Codes:
-  `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`, `panic` (`-2`).
+  `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`,
+  `too_large` (a model over `max_bytes`), `panic` (`-2`).
 - Panics never cross the boundary.
+- Streams: a stream that fails part-way ends with an error record (`ifcnext_next` returns
+  `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
+  (`1`) always means the result is complete.
 - Threads: read operations on one handle may run concurrently; one stream per thread.
-- Stateless discovery: `{"op":"version"}` lists the ABI version and all operations,
+- Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
+  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","log","diagnostics"]`),
   so bindings and agents can feature-detect.
 
 ## Operations (v1)
@@ -39,7 +57,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | Object | Operation | Kind | Notes |
 |---|---|---|---|
 | — | `version` | call | ABI version, crate version, operation lists |
-| model | `open` | new | `{"path"}` |
+| — | `log` | call | log settings and the in-memory log: see [Logging and diagnostics](#logging-and-diagnostics) |
+| — | `diagnostics` | call | a report for bug reports: see [Logging and diagnostics](#logging-and-diagnostics) |
+| model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
+| model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
 | model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
@@ -53,8 +74,67 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
+`max_bytes` (`open`, `open.stream`): the largest model to accept, in bytes. For gzip it counts
+the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
+bytes are in; for a plain file it is the file size. A larger model fails with `too_large`.
+Absent, `null` or `0`: no limit. Use it for models from untrusted sources.
+
+### Opening from bytes
+
+A model can be read from memory or from any stream (object storage, HTTP, a pipe)
+with no file on disk. `{"op":"open.stream","size"?,"name"?}` creates an object
+that takes the file's bytes in order:
+
+| Operation | Kind | Arguments | Result |
+|---|---|---|---|
+| `append` | call | the next piece of the file, as binary input | `{"bytes": n}`: bytes received so far (as sent) |
+| `finish` | call | | the model's description (`{"kind":"model","path","schema","entities"}`); the object is now a model |
+
+- `size`: bytes expected (e.g. `Content-Length`), so memory is reserved once. A size that
+  cannot be reserved is not an error: the bytes are then kept as they arrive.
+  `name`: what the description shows as `path` (default `<stream>`).
+- `max_bytes`: as for `open`; once the model passes it, `append` (or `finish`) fails with `too_large`.
+- Gzip data (first bytes `1f 8b`) is unpacked as it arrives, on a thread of its
+  own: `append` returns at once, so reading the next piece overlaps unpacking.
+  A damaged gzip stream fails an `append` or `finish` with `ifc`.
+- The bytes are indexed as they arrive (every 64 MB, in parallel), so `finish`
+  only indexes the last part: over a network the model is ready a fraction of a
+  second after the last byte.
+- Model operations before `finish`, and `append` or `finish` after it, fail with
+  `bad_request`. Data that is not IFC, or gzip data cut short, fails `finish` with `ifc`.
+- The whole file is held in memory once (it is not memory-mapped), and a saved
+  index (`.ifcx`) is not used.
+
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.
+
+### Logging and diagnostics
+
+Two static operations (`ifcnext_call` with a NULL handle; the header names them
+`IFCNEXT_OP_LOG` and `IFCNEXT_OP_DIAGNOSTICS`). They were added without changing
+the ABI version (still 1). Neither is offered over HTTP `/v1` or MCP.
+
+| Operation | Request | Result |
+|---|---|---|
+| `log` | `{"level"?: "off\|error\|warn\|info\|debug\|trace", "file"?: path or null, "stderr"?: bool, "since"?: seq}` | `{"level","file","stderr","capacity","seq","records"?}` |
+| `diagnostics` | `{"recent"?: n}` (default 200, at most 500) | `{"version","abi","host","target":{"os","arch","family","pointer_width"},"build","threads","log":{"level","file","stderr","installed"},"env":[names],"recent":[records],"last_error": record or null}` |
+
+- `log`: fields left out keep their value; `"file": null` stops writing to the
+  file; `since` returns the records after that sequence number (to follow the log).
+  A bad value fails with `bad_request`; a file that cannot be opened fails with
+  `io` and changes nothing. In WebAssembly the log is in memory only: `file` or
+  `"stderr": true` is `bad_request`.
+- The in-memory log keeps the last 500 records (`capacity`), at `warn` and above
+  unless the level asks for more. Record:
+  `{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}`
+  (`op` only when an operation logged it).
+- `diagnostics`: `host` is `c-abi`, `wasm`, `cli` or `library`; `env` lists the
+  names of the `IFCNEXT_*`, `AWS_*` and `AZURE_*` variables that are set, never
+  their values.
+- `IFCNEXT_LOG` (`off` ... `trace`, to stderr) and `IFCNEXT_LOG_FILE` (append to a
+  file, at `info` unless `IFCNEXT_LOG` says otherwise) set the log at start-up.
+  Nothing is printed by default. What is logged and never logged:
+  `site/docs/logging.html`.
 
 ## Ownership of the source tree
 

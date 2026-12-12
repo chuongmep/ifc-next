@@ -22,6 +22,9 @@ LABEL org.opencontainers.image.title="ifcnext" \
 RUN useradd --system --uid 10001 --home-dir /data --no-create-home ifcnext \
  && mkdir -p /data && chown ifcnext /data
 COPY --from=build /src/target/release/ifcnext /usr/local/bin/ifcnext
+# the license (LGPL-3.0-or-later with the GPL it builds on) and the licenses of the
+# Rust crates compiled into the binary (packaging/third_party.py)
+COPY COPYING COPYING.LESSER THIRD-PARTY-LICENSES.txt /usr/share/licenses/ifcnext/
 USER ifcnext
 WORKDIR /data
 VOLUME /data

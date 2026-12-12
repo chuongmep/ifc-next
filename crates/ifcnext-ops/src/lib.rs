@@ -5,6 +5,7 @@
 
 mod error;
 pub mod args;
+pub mod log;
 pub mod ops;
 
 pub use error::{panic_message, ErrorCode, OpError};

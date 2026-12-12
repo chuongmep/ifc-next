@@ -27,12 +27,13 @@ pub(crate) enum Cut {
 }
 
 /// An opening's body part in host coordinates (welded, closed, outward).
+#[derive(Clone)]
 pub(crate) struct Cutter {
     pub mesh: Mesh,
     /// Its bounding box, or `None` for an empty mesh.
-    bbox: Option<(V3, V3)>,
+    pub(crate) bbox: Option<(V3, V3)>,
     /// Whether it is exactly its bounding box.
-    is_box: bool,
+    pub(crate) is_box: bool,
 }
 
 impl Cutter {

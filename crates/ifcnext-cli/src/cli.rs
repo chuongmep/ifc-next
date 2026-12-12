@@ -7,8 +7,25 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
+/// Where a model can come from (shown under `ifcnext --help`).
+const REMOTE_HELP: &str = "Models: a FILE is a path, `-` (standard input), a .ifc.gz (unpacked as it is read),
+or a location read straight into memory (no copy on disk):
+  https://host/path/model.ifc        a web server, a presigned S3 or SAS Azure URL
+  s3://bucket/key.ifc.gz             AWS S3, or an S3-compatible store (R2, MinIO)
+  az://account/container/blob.ifc    Azure Blob Storage
+Credentials come from the environment (none: anonymous access):
+  S3     AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION,
+         AWS_ENDPOINT_URL (R2: https://<account>.r2.cloudflarestorage.com)
+  Azure  AZURE_STORAGE_SAS_TOKEN, or AZURE_STORAGE_KEY (the account key)
+`serve --root` and `mcp --root` take the same locations (a bucket prefix or
+container folder), served read-only.
+
+Something wrong? `ifcnext doctor [FILE]` prints a report to attach to a bug
+report; -v / -vv (or --log-level, IFCNEXT_LOG) print what ifcnext does on
+stderr, --log-file (IFCNEXT_LOG_FILE) appends it to a file.";
+
 #[derive(Parser)]
-#[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files")]
+#[command(name = "ifcnext", version, about = "Fast IFC toolkit for people, scripts and AI agents: inspect, validate, query, index and convert IFC files", after_help = REMOTE_HELP)]
 pub struct Cli {
     /// Worker threads (default: all cores)
     #[arg(short = 'j', long, global = true)]
@@ -19,6 +36,18 @@ pub struct Cli {
     /// Ignore a saved index (<file>.ifcx) and re-scan the file
     #[arg(long, global = true)]
     pub no_index: bool,
+    /// Log what ifcnext does on stderr: -v info (models opened, requests
+    /// served), -vv debug (timings, decisions), -vvv trace; `convert -v`
+    /// also prints per-product warnings
+    #[arg(short = 'v', long = "verbose", global = true, action = clap::ArgAction::Count)]
+    pub verbose: u8,
+    /// Log level: off, error, warn, info, debug or trace (printed on stderr,
+    /// or into --log-file when given; default: nothing printed)
+    #[arg(long, global = true, env = "IFCNEXT_LOG", value_name = "LEVEL", ignore_case = true, value_parser = ["off", "error", "warn", "info", "debug", "trace"])]
+    pub log_level: Option<String>,
+    /// Append the log to this file (level info unless --log-level or -v says more)
+    #[arg(long, global = true, env = "IFCNEXT_LOG_FILE", value_name = "PATH")]
+    pub log_file: Option<PathBuf>,
     #[command(subcommand)]
     pub cmd: Cmd,
 }
@@ -131,6 +160,11 @@ pub enum Cmd {
     /// (info, count, group, get, elements, entities) on `model=<path>`;
     /// elements and entities stream NDJSON. Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
+    ///
+    /// Reachable from other machines, run it behind a reverse proxy (nginx,
+    /// Caddy) that limits request header sizes and request times: the
+    /// built-in server limits neither, and both apply before the token is
+    /// checked (a warning is printed at start-up for a non-local --bind).
     Serve(ServeArgs),
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
@@ -140,7 +174,8 @@ pub enum Cmd {
     /// unless asked), and ifc_edit, which edits a model in place or into a
     /// new file, unless --read-only is given.
     Mcp {
-        /// Folder whose IFC files are served (nothing outside it can be read)
+        /// Folder whose IFC files are served (nothing outside it can be read):
+        /// a local folder, or s3://, az://, https:// (read-only)
         #[arg(long, default_value = ".")]
         root: PathBuf,
         /// Models kept open in memory
@@ -149,9 +184,30 @@ pub enum Cmd {
         /// Do not offer ifc_create and ifc_edit (no writes to the folder)
         #[arg(long)]
         read_only: bool,
+        /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+        /// model from s3://, az://, https://); 0 = no limit
+        #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+        max_model_mb: u64,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
+    /// Print a report to attach to a bug report: version, platform, log settings, recent log records
+    ///
+    /// With FILE, the model is also opened (as the other commands open it:
+    /// a path, `-`, a .ifc.gz or a URL) with debug log records captured, and
+    /// the report says what happened. The report holds no model contents
+    /// and no secrets: environment variables are listed by name only, and
+    /// URLs without their query string. Exit code 1 when FILE cannot be
+    /// opened (or, with --geometry, a product fails).
+    Doctor {
+        file: Option<PathBuf>,
+        /// Also tessellate every product of FILE and report the failures
+        #[arg(long)]
+        geometry: bool,
+        /// Print the report as JSON (as --format json does)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 // `ifcnext elements` (help: on `Cmd::Elements`)
@@ -210,9 +266,6 @@ pub struct ConvertArgs {
     /// Start a new .glb part when the binary buffer exceeds this many MB
     #[arg(long, default_value_t = 1536)]
     pub glb_split_mb: usize,
-    /// Print per-product warnings
-    #[arg(short, long)]
-    pub verbose: bool,
 }
 
 // `ifcnext write` (help: on `Cmd::Write`)
@@ -240,10 +293,23 @@ pub struct WriteArgs {
     pub class: Option<String>,
 }
 
+/// `--max-upload-mb` when not given: 1 GiB, larger than most IFC files; 0
+/// (no limit) must be asked for.
+pub const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
+const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must not be 0 (no limit)");
+
+/// `--max-model-mb` when not given: the largest model `serve` and `mcp` hold
+/// in memory (a gzip file once unpacked, or a model from a remote root).
+pub const DEFAULT_MAX_MODEL_MB: u64 = 4096;
+const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must not be 0 (no limit)");
+
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
-    /// Folder whose IFC files are served (nothing outside it can be read)
+    /// Folder whose IFC files are served (nothing outside it can be read):
+    /// a local folder, or s3://bucket/prefix, az://account/container/prefix,
+    /// https://host/folder (read-only; credentials from the environment, see
+    /// `ifcnext --help`)
     #[arg(long, default_value = ".")]
     pub root: PathBuf,
     /// Address to listen on (use 0.0.0.0:8080 to accept other machines)
@@ -262,9 +328,14 @@ pub struct ServeArgs {
     /// Accept PUT /v1/files/{path} uploads into the folder
     #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
     pub allow_upload: bool,
-    /// Largest upload in MB (0 = no limit)
-    #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = 0)]
+    /// Largest upload in MB; 0 = no limit
+    #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = DEFAULT_MAX_UPLOAD_MB)]
     pub max_upload_mb: u64,
+    /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+    /// model from s3://, az://, https://); 0 = no limit. Plain local files
+    /// are mapped and not limited
+    #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+    pub max_model_mb: u64,
     /// Models kept open in memory
     #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
     pub max_models: usize,
@@ -274,4 +345,27 @@ pub struct ServeArgs {
     /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn serve_args(extra: &[&str]) -> ServeArgs {
+        let args = ["ifcnext", "serve"].iter().chain(extra).copied();
+        match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Serve(a) => a,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Uploads are capped unless the limit is lifted explicitly (0).
+    #[test]
+    fn uploads_are_limited_by_default() {
+        if std::env::var_os("IFCNEXT_MAX_UPLOAD_MB").is_none() {
+            assert_eq!(serve_args(&[]).max_upload_mb, DEFAULT_MAX_UPLOAD_MB);
+        }
+        assert_eq!(serve_args(&["--max-upload-mb", "0"]).max_upload_mb, 0);
+        assert_eq!(serve_args(&["--max-upload-mb", "5"]).max_upload_mb, 5);
+    }
 }

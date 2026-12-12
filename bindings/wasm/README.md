@@ -42,10 +42,9 @@ TypeScript types: `ifcnext-wasm.d.ts` (the reply types are shared with `bindings
    Proposal: `uint8_t *ifcnext_alloc(size_t len)` returning memory that
    `ifcnext_free((ifcnext_bytes){ptr, len})` releases (same `Box<[u8]>` allocator).
    This adds one function to the frozen 9 (or can be exported only on wasm32).
-2. **Opening from bytes.** Browsers have no filesystem: `{"op":"open"}` should accept
-   the file as the binary input. `ifcnext_new` has no `in`/`in_len` parameters, so
-   this needs either an `ifcnext_new` variant with input, or an op such as
-   `{"op":"open.bytes"}` run through `ifcnext_call` that returns a handle id.
+2. **Opening from bytes** (done). `{"op":"open.stream"}` makes an object that takes
+   the file through `append` calls (binary input) and becomes a model on `finish`;
+   see `docs/ABI.md`, "Opening from bytes". It needs no new function.
 3. `ifcnext_free` takes `ifcnext_bytes` **by value**; the glue assumes the wasm32 C
    ABI passes this 8-byte struct indirectly (pointer to a copy), which must be checked
    against the generated `.wasm` (`wasm-objdump -x`) when the target is available.

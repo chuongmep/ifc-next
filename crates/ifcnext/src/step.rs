@@ -514,10 +514,10 @@ fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
 /// Like [`skip_ws`], but a comment still open at `end` is an error when
 /// `end` is not the end of the buffer (the range is a parallel chunk whose
 /// boundary then cannot be a real statement boundary).
-fn skip_ws_checked(buf: &[u8], i: usize, end: usize) -> Result<usize> {
+fn skip_ws_checked(buf: &[u8], i: usize, end: usize, part: bool) -> Result<usize> {
     match skip_ws_or_open_comment(buf, i, end) {
         Ok(i) => Ok(i),
-        Err(open) if end < buf.len() => Err(err_at(buf, open, "comment crosses a chunk boundary")),
+        Err(open) if part || end < buf.len() => Err(err_at(buf, open, "comment crosses a chunk boundary")),
         Err(_) => Ok(end),
     }
 }
@@ -600,9 +600,19 @@ pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> R
 /// comment that is still open at `end` is then reported as an error so
 /// that the caller can fall back to a sequential scan (a statement or
 /// string still open at `end` is an error anyway).
-pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(RawEnt)) -> Result<usize> {
+pub(crate) fn scan_with(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+    scan_impl(buf, i, end, false, f)
+}
+
+/// [`scan_with`] over a buffer that is only part of the file, so that its
+/// end is a chunk boundary too (a comment open there is an error).
+pub(crate) fn scan_part(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+    scan_impl(buf, i, end, true, f)
+}
+
+fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut(RawEnt)) -> Result<usize> {
     loop {
-        i = skip_ws_checked(buf, i, end)?;
+        i = skip_ws_checked(buf, i, end, part)?;
         if i >= end {
             return Ok(end);
         }
@@ -613,7 +623,7 @@ pub(crate) fn scan_with(buf: &[u8], mut i: usize, end: usize, mut f: impl FnMut(
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
-            let n = skip_ws_checked(buf, e + 1, end)?;
+            let n = skip_ws_checked(buf, e + 1, end, part)?;
             if buf[n..end].starts_with(b"DATA") {
                 i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
             } else {

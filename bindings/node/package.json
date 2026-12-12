@@ -21,14 +21,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chuongmep/ifc-open-next.git",
+    "url": "git+https://github.com/chuongmep/ifc-next.git",
     "directory": "bindings/node"
   },
   "keywords": [
     "ifc",
     "bim",
     "step",
-    "ifcopenshell",
     "building",
     "construction"
   ],

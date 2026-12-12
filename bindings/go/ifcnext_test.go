@@ -2,13 +2,17 @@ package ifcnext
 
 // IFCNEXT_FIXTURE=<fixture.ifc> CGO_LDFLAGS="-L<libdir> -lifcnext" go test -v
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSmoke(t *testing.T) {
@@ -64,6 +68,51 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("open missing: %v", err)
 	}
 	t.Logf("PASS go: %d entities, elements=%v", info.Entities, ids)
+}
+
+func TestOpenBytesAndReader(t *testing.T) {
+	file := os.Getenv("IFCNEXT_FIXTURE")
+	if file == "" {
+		t.Skip("IFCNEXT_FIXTURE not set")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var packed bytes.Buffer
+	gz := gzip.NewWriter(&packed)
+	gz.Write(data)
+	gz.Close()
+	f, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	type opener func() (*Model, error)
+	ways := []opener{
+		func() (*Model, error) { return OpenBytes(data, "mem://model.ifc") },
+		func() (*Model, error) { return OpenBytes(packed.Bytes(), "") },
+		func() (*Model, error) { return OpenReader(f, int64(len(data)), "") },
+		func() (*Model, error) { return OpenReader(iotest.OneByteReader(bytes.NewReader(packed.Bytes())), 0, "") },
+	}
+	for i, open := range ways {
+		m, err := open()
+		if err != nil {
+			t.Fatalf("way %d: %v", i, err)
+		}
+		if n, err := m.Count([]string{"IfcWall"}, nil); err != nil || n != 1 {
+			t.Fatalf("way %d count: %d %v", i, n, err)
+		}
+		if i == 0 && !strings.Contains(string(m.Description), "mem://model.ifc") {
+			t.Fatalf("name: %s", m.Description)
+		}
+		m.Close()
+	}
+	var e *Error
+	if _, err := OpenBytes(packed.Bytes()[:packed.Len()/2], ""); !errors.As(err, &e) || e.Code != "ifc" {
+		t.Fatalf("cut gzip: %v", err)
+	}
+	t.Logf("PASS go bytes: %d ways", len(ways))
 }
 
 func TestWriter(t *testing.T) {
@@ -254,7 +303,7 @@ func TestTypedModel(t *testing.T) {
 		t.Skip("IFCNEXT_FIXTURE not set")
 	}
 	v, err := Version()
-	if err != nil || v.Abi != 1 || v.Version == "" || len(v.Objects) != 3 || len(v.ModelOps) == 0 {
+	if err != nil || v.Abi != 1 || v.Version == "" || !slices.Contains(v.Objects, "open.stream") || len(v.ModelOps) == 0 {
 		t.Fatalf("version: %+v %v", v, err)
 	}
 	m, err := Open(file)
@@ -322,6 +371,61 @@ func TestTypedModel(t *testing.T) {
 	}
 	if row := g.Rows[0]; len(row.Keys) != 1 || row.Keys[0] != "Level 1" || row.Count != 2 || len(row.Sums) != 0 {
 		t.Fatalf("group row: %+v", row)
+	}
+}
+
+func TestLogAndDiagnostics(t *testing.T) {
+	v, err := Version()
+	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "log", "diagnostics"}) {
+		t.Fatalf("static ops: %v %v", v.StaticOps, err)
+	}
+	d, err := Diagnostics(0)
+	if err != nil || d.Abi != 1 || d.Version == "" || d.Recent == nil || d.Host != "c-abi" || d.Target.PointerWidth < 32 {
+		t.Fatalf("diagnostics: %+v %v", d, err)
+	}
+	if d1, err := Diagnostics(1); err != nil || len(d1.Recent) > 1 {
+		t.Fatalf("diagnostics(1): %d %v", len(d1.Recent), err)
+	}
+	before, err := SetLog(LogOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		restore := LogOptions{Level: before.Level, File: before.File, Stderr: Ptr(before.Stderr)}
+		if _, err := SetLog(restore); err != nil {
+			t.Error(err)
+		}
+		if before.File == "" {
+			if _, err := StopLogFile(); err != nil {
+				t.Error(err)
+			}
+		}
+		if c, err := SetLog(LogOptions{}); err != nil || c.Level != before.Level {
+			t.Errorf("restore: %+v %v", c, err)
+		}
+	}()
+	c, err := SetLog(LogOptions{Level: "debug"})
+	if err != nil || c.Level != "debug" || c.Capacity != 500 || c.File != before.File {
+		t.Fatalf("setLog: %+v %v", c, err)
+	}
+	if _, err := Version(); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := LogRecords(c.Seq)
+	if err != nil || !slices.ContainsFunc(recs, func(r LogRecord) bool { return r.Op == "version" }) {
+		t.Fatalf("logRecords: %+v %v", recs, err)
+	}
+	for _, r := range recs {
+		if r.Seq <= c.Seq {
+			t.Fatalf("record %d not after %d", r.Seq, c.Seq)
+		}
+	}
+	if s, err := StopLogFile(); err != nil || s.File != "" {
+		t.Fatalf("stopLogFile: %+v %v", s, err)
+	}
+	var e *Error
+	if _, err := SetLog(LogOptions{Level: "loud"}); !errors.As(err, &e) || e.Code != "bad_request" {
+		t.Fatalf("bad level: %v", err)
 	}
 }
 

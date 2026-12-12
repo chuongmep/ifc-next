@@ -3,6 +3,7 @@
 pub mod convert;
 pub mod create_edit;
 pub mod describe;
+pub mod doctor;
 pub mod elements;
 pub mod index;
 pub mod info;
@@ -23,13 +24,28 @@ use std::time::Instant;
 pub struct Ctx {
     pub fmt: Format,
     pub no_index: bool,
+    /// `-v` given this many times.
+    pub verbose: u8,
 }
 
 impl Ctx {
     /// Open `p` (with its saved index unless `--no-index`); also the seconds it took.
+    /// `-` reads the model from standard input, and a gzip file (`.ifc.gz`) is
+    /// unpacked: both into memory, so `curl ... | ifcnext info -` needs no file.
+    /// So are `https://`, `s3://` and `az://` locations (see `remote`).
     pub fn load(&self, p: &Path) -> Result<(Model, f64), Fail> {
         let t = Instant::now();
-        let m = Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?;
+        let read = |r: &mut dyn std::io::Read, what: &Path| ifcnext_ops::ops::model::read_model(r).map_err(|e| ifcnext::Error(format!("{}: {}", what.display(), e.message)));
+        let m = if let Some(loc) = p.to_str().and_then(crate::remote::Location::parse) {
+            let body = crate::remote::Remote::from_env().and_then(|r| r.open(&loc)).map_err(crate::error::op_fail)?;
+            ifcnext_ops::ops::model::read_model(body).map_err(|e| crate::error::op_fail(ifcnext_ops::OpError { message: format!("{loc}: {}", e.message), ..e }))?
+        } else if p.as_os_str() == "-" {
+            read(&mut std::io::stdin().lock(), Path::new("<stdin>"))?
+        } else if ifcnext_ops::ops::model::is_gzip_file(p) {
+            read(&mut std::io::BufReader::new(std::fs::File::open(p)?), p)?
+        } else {
+            Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?
+        };
         Ok((m, t.elapsed().as_secs_f64()))
     }
 }
