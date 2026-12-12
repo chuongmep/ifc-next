@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ifcnext web viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%2314967e'/%3E%3Cpath d='M10 9l3.5 3-3.5 3' fill='none' stroke='%23f59e0b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  /* the page takes its colours from the viewer's theme (see the "theme" listener below) */
+  :root {
+    --app-canvas: #eef1f0; --app-surface: #fff; --app-text: #15201d; --app-muted: #5d6b67;
+    --app-border: rgba(15, 35, 30, .1); --app-accent: #14967e; --app-on-accent: #fff;
+    font: 13px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--app-text);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--app-canvas); }
+  body { display: grid; grid-template-rows: 44px 1fr; }
+  /* the page's bar: mark and name, the open model, and Open on the right */
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 0 10px 0 14px;
+    background: var(--app-surface); border-bottom: 1px solid var(--app-border); position: relative; z-index: 2;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: -.1px; }
+  .brand svg { width: 20px; height: 20px; }
+  .sep { width: 1px; height: 18px; background: var(--app-border); }
+  .sep:has(+ #name:empty) { display: none; }
+  .open {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 4px;
+    background: var(--app-accent); color: var(--app-on-accent); font-weight: 600; cursor: pointer; border: 0; font: inherit;
+  }
+  .open:hover { filter: brightness(.94); }
+  #file { display: none; }
+  header .open { margin-left: auto; }
+  .open svg { width: 15px; height: 15px; }
+  #name { flex: 0 1 auto; min-width: 0; font-weight: 500; color: var(--app-muted); max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app { position: relative; min-height: 0; }
+  #drop {
+    position: absolute; inset: 0; display: grid; place-items: center; z-index: 60; pointer-events: none;
+  }
+  #drop .card {
+    pointer-events: auto; text-align: center; padding: 30px 36px; border: 2px dashed var(--app-border);
+    border-radius: 6px; background: color-mix(in srgb, var(--app-surface) 88%, transparent); max-width: 440px;
+    backdrop-filter: blur(10px);
+  }
+  #drop h1 { font-size: 19px; margin: 0 0 6px; }
+  #drop p { color: var(--app-muted); margin: 0 0 16px; }
+  body.dragging #drop .card { border-color: var(--app-accent); }
+  body.loaded #drop { display: none; }
+  body.dragging.loaded #drop { display: grid; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="#14967e"/><path d="M10 9l3.5 3-3.5 3" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    ifcnext
+  </div>
+  <span class="sep" aria-hidden="true"></span>
+  <span id="name"></span>
+  <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Open .ifc</label>
+  <input id="file" type="file" accept=".ifc,.IFC,.gz">
+</header>
+
+<main id="app">
+  <div id="drop"><div class="card">
+    <h1>Drop an .ifc file here</h1>
+    <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
+    <button class="open" id="sample">Open the sample apartment</button>
+  </div></div>
+</main>
+
+<script type="module">
+import { Viewer } from "../../bindings/web/ifcnext-viewer.js";
+
+const $ = (s) => document.querySelector(s);
+
+// everything below is optional: Viewer.create($("#app")) alone gives the full viewer
+const viewer = await Viewer.create($("#app"), {
+  theme: "light",                       // light, dark, auto, or a theme from Viewer.defineTheme
+  locale: "en",                         // "vi" too; users switch in Settings
+  toolbar: "bottom",                    // bottom, top, left, right
+  // statistics (frame, memory, load time) are off by default; to show them:
+  // extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.properties": { autoOpen: true },
+  },
+});
+// ?group=level (or category, type_name, material, Pset_WallCommon.FireRating, ..): how the tree groups
+// (the option `group` of ifc.modelTree sets it too, until the user picks another)
+const group = new URLSearchParams(location.search).get("group");
+if (group) viewer.getExtension("ifc.modelTree")?.setGroup(group);
+
+// the page chrome follows the viewer's theme
+const sync = () => {
+  for (const k of ["canvas", "surfaceSolid", "text", "textMuted", "border", "accent", "onAccent"]) {
+    const name = { surfaceSolid: "surface", textMuted: "muted" }[k] ?? k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+    document.documentElement.style.setProperty(`--app-${name}`, viewer.token(k));
+  }
+};
+viewer.on("theme", sync);
+sync();
+
+viewer.on("model-loading", ({ name }) => {
+  document.body.classList.add("loaded");
+  $("#name").textContent = name;
+  $("#name").title = name;
+});
+
+async function open(source, name) {
+  try {
+    await viewer.load(source, { name });
+  } catch (e) {
+    console.error(e); // the viewer shows the error itself
+  }
+}
+
+$("#file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) open(f, f.name);
+});
+$("#sample").addEventListener("click", () => open(new URL("samples/apartment.ifc", location.href), "apartment.ifc"));
+addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  document.body.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if (f) open(f, f.name);
+});
+
+// ?file=<url> opens a model at start
+const q = new URLSearchParams(location.search).get("file");
+if (q) open(new URL(q, location.href), decodeURIComponent(q.split("/").pop()));
+window.ifcViewer = viewer;
+</script>
+</body>
+</html>

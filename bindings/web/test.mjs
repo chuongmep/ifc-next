@@ -1,0 +1,459 @@
+// node --test bindings/web/test.mjs   (after ./build.sh or ./build.ps1)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { load, Ifcnext, IfcError, decodeChunk } from "./ifcnext.js";
+
+const here = new URL(".", import.meta.url);
+const ifc = await load(readFileSync(new URL("ifcnext.wasm", here)));
+const bytes = (name) => readFileSync(new URL(`../../crates/ifcnext/tests/data/${name}`, here));
+
+test("meshes: every product has triangles, indices stay in their batch", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const g = m.meshes();
+  assert.ok(g.products.length > 0);
+  for (const [i, b] of g.batches.entries()) {
+    const nv = b.positions.length / 3;
+    assert.equal(b.colors.length, nv * 4, `batch ${i} colors`);
+    for (const k of b.indices) assert.ok(k < nv);
+  }
+  const tris = g.products.flatMap((p) => p.ranges).filter((r) => r[0] === 0).reduce((a, r) => a + r[4], 0);
+  assert.equal(tris, g.batches[0].indices.length / 3);
+  m.close();
+});
+
+test("types filter, properties, queries", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const g = m.meshes({ types: ["IfcWall"] });
+  assert.ok(g.products.every((p) => p.type.startsWith("IFCWALL")));
+  const p = m.properties(g.products[0].id);
+  assert.equal(p.entity.id, g.products[0].id);
+  assert.ok(m.count({ types: ["IfcWall"] }).count >= 1);
+  // a list may be one comma-separated string; other types are refused
+  assert.deepEqual(m.meshes({ types: "IfcWall" }).products, g.products);
+  assert.ok(m.count({ types: "IfcWall" }).count < m.count().count);
+  assert.throws(() => m.meshes({ types: 5 }), (e) => e instanceof IfcError && e.code === "bad_request");
+  assert.equal(m.info().schema, "IFC4");
+  m.close();
+});
+
+test("tree: the spatial structure, the walls inside it", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const roots = m.tree();
+  assert.equal(roots.length, 1);
+  assert.equal(roots[0].type, "IFCPROJECT");
+  const all = [];
+  const walk = (n) => {
+    for (const k of ["id", "type", "name", "guid", "children"]) assert.ok(k in n, k);
+    all.push(n);
+    n.children.forEach(walk);
+  };
+  walk(roots[0]);
+  const walls = m.meshes({ types: ["IfcWall"] }).products.map((p) => p.id);
+  for (const id of walls) assert.ok(all.some((n) => n.id === id), `wall #${id} in the tree`);
+  m.close();
+});
+
+test("elements: flat records with the chosen fields", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const recs = m.elements({ types: ["IfcWall"], select: ["id", "storey", "Pset_WallCommon.FireRating", "material"] });
+  assert.equal(recs.length, 1);
+  assert.deepEqual(Object.keys(recs[0]), ["id", "storey", "Pset_WallCommon.FireRating", "material"]);
+  assert.equal(recs[0].storey, "Level 1");
+  assert.equal(recs[0]["Pset_WallCommon.FireRating"], "REI60");
+  assert.equal(m.elements({ where: ["Pset_WallCommon.IsExternal=true"], select: ["id"] }).length, 1);
+  assert.ok(m.elements({ select: ["id"] }).length >= 2);
+  // units: of the project, of a field, of a product's values
+  const u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]);
+  assert.equal(typeof u.project, "object");
+  assert.ok(!("Pset_WallCommon.FireRating" in u.fields), "a label has no unit");
+  const p = m.properties(recs[0].id);
+  assert.equal(typeof p.units, "object");
+  if (u.project.LENGTHUNIT) assert.equal(p.units.Qto_WallBaseQuantities?.Length, u.project.LENGTHUNIT);
+  m.close();
+});
+
+test("errors are IfcError with a code", () => {
+  assert.throws(() => ifc.open(new TextEncoder().encode("not an ifc")), (e) => e instanceof IfcError && e.code === "ifc");
+  const m = ifc.open(bytes("geometry.ifc"));
+  assert.throws(() => m._call("entities"), (e) => e.code === "bad_request");
+  assert.throws(() => m.elements({ where: ["no operator"] }), (e) => e.code === "bad_request");
+  m.close();
+  assert.throws(() => m.info(), (e) => e.code === "bad_handle");
+});
+
+/** Every chunk of a stream, decoded, checked for consistency. */
+function streamAll(m, opts = {}, budget = 50) {
+  const info = m.streamBegin(opts);
+  const ids = [], keys = new Set();
+  let triangles = 0, instances = 0;
+  for (let raw; (raw = m.streamNext(budget)); ) {
+    const c = decodeChunk(raw), p = c.products;
+    for (const [bi, b] of c.batches.entries()) {
+      const nv = b.positions.length / 3;
+      assert.equal(b.colors.length, nv * 4);
+      for (const k of b.indices) assert.ok(k < nv, "index inside its batch");
+      // product ranges tile the batch
+      let tn = 0;
+      for (let r = 0; r < p.count; r++) tn += p.ranges[r * 8 + bi * 4 + 3];
+      assert.equal(tn, b.indices.length / 3);
+      triangles += tn;
+    }
+    for (const g of c.geometries) {
+      assert.ok(!keys.has(g.key), "a shared geometry is sent once");
+      keys.add(g.key);
+    }
+    for (let i = 0; i < c.instances.count; i++) {
+      assert.ok(keys.has(c.instances.keys[i]), "an instance draws a geometry already sent");
+      assert.ok(c.instances.products[i] < p.count);
+    }
+    instances += c.instances.count;
+    for (let r = 0; r < p.count; r++) {
+      ids.push(p.ids[r]);
+      assert.ok(p.typeNames[p.type[r]].startsWith("IFC"));
+    }
+    assert.ok(c.progress[0] <= c.progress[1]);
+  }
+  return { info, ids: ids.sort((a, b) => a - b), triangles, instances, geometries: keys.size };
+}
+
+test("stream: chunks cover the products of meshes(), once each", () => {
+  const m = ifc.open(bytes("geometry.ifc"));
+  const whole = m.meshes();
+  const s = streamAll(m, { instancing: 0 });
+  assert.deepEqual(s.ids, whole.products.map((p) => p.id).sort((a, b) => a - b));
+  assert.equal(s.triangles, whole.batches.reduce((a, b) => a + b.indices.length / 3, 0));
+  assert.equal(s.instances, 0);
+  assert.equal(s.info.products, s.ids.length);
+  // sharing every mapped representation draws some products as instances
+  const shared = streamAll(m, { instancing: 1 });
+  assert.deepEqual(shared.ids, s.ids);
+  assert.ok(shared.instances > 0 && shared.geometries > 0);
+  assert.equal(m.streamNext(), null, "the stream ends");
+  m.close();
+});
+
+test("stream: skip resumes after the products already done; bounds hold every vertex", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  // the products in stream order; skip leaves out the first ones
+  const order = (opts) => {
+    m.streamBegin(opts);
+    const ids = [];
+    for (let raw; (raw = m.streamNext(1)); ) {
+      const p = decodeChunk(raw).products;
+      for (let r = 0; r < p.count; r++) ids.push(p.ids[r]);
+    }
+    return ids;
+  };
+  const all = order({ instancing: 1 });
+  assert.ok(all.length > 5);
+  assert.deepEqual(order({ instancing: 1, skip: 5 }), all.slice(5));
+  assert.deepEqual(order({ instancing: 1, skip: all.length + 3 }), []);
+  m.streamBegin({ instancing: 1 });
+  const shared = new Map();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const c = decodeChunk(raw), meta = chunkMeta(raw.slice().buffer);
+    assert.equal(typeof c.rank, "number");
+    assert.deepEqual(meta.bounds, c.bounds);
+    const [lo, hi] = c.bounds;
+    const inside = (x, y, z) => [x, y, z].every((v, k) => v >= lo[k] - 1e-3 && v <= hi[k] + 1e-3);
+    for (const b of c.batches) {
+      if (b.quant) continue;
+      for (let i = 0; i < b.positions.length; i += 3) assert.ok(inside(...b.positions.subarray(i, i + 3)), "a vertex inside the bounds");
+    }
+    for (const g of c.geometries) shared.set(g.key, g);
+    for (let i = 0; i < c.instances.count; i++) {
+      const g = shared.get(c.instances.keys[i]), mx = c.instances.matrices.subarray(i * 16, i * 16 + 16);
+      if (g.quant) continue;
+      for (let v = 0; v < g.positions.length; v += 3) {
+        const [x, y, z] = g.positions.subarray(v, v + 3);
+        assert.ok(inside(mx[0] * x + mx[4] * y + mx[8] * z + mx[12], mx[1] * x + mx[5] * y + mx[9] * z + mx[13], mx[2] * x + mx[6] * y + mx[10] * z + mx[14]), "an instance inside the bounds");
+      }
+    }
+  }
+  m.close();
+});
+
+test("openStream reads a stream of known size, and refuses a wrong size", async () => {
+  const b = new Blob([bytes("geometry.ifc")]);
+  const m = await ifc.openStream(b.stream(), b.size, () => {});
+  assert.equal(m.info().schema, ifc.open(bytes("geometry.ifc")).info().schema);
+  m.close();
+  await assert.rejects(ifc.openStream(b.stream(), b.size + 1));
+  await assert.rejects(ifc.openStream(b.stream(), b.size - 1));
+});
+
+test("chunkMeta: shared geometries a tile uses but does not define", async () => {
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(bytes("geometry.ifc"));
+  m.streamBegin({ instancing: 1 });
+  const defined = new Set();
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const meta = chunkMeta(raw.slice().buffer), c = decodeChunk(raw);
+    for (const k of meta.uses) assert.ok(defined.has(k) && !meta.defines.includes(k), "used from an earlier tile");
+    for (const k of meta.defines) defined.add(k);
+    for (let i = 0; i < c.instances.count; i++) assert.ok(defined.has(c.instances.keys[i]));
+  }
+  m.close();
+});
+
+const mt = new URL("ifcnext-mt.wasm", here);
+test("threaded module: same stream as the plain one", { skip: !existsSync(mt) && "ifcnext-mt.wasm not built" }, async () => {
+  const ifc4 = await load(readFileSync(mt), { threads: 4 });
+  assert.equal(ifc4.threads, 4);
+  for (const name of ["geometry.ifc", "wall_opening.ifc"]) {
+    const a = ifc.open(bytes(name)), b = ifc4.open(bytes(name));
+    const sa = streamAll(a, { instancing: 1 }), sb = streamAll(b, { instancing: 1 });
+    assert.deepEqual(sb.ids, sa.ids, name);
+    assert.equal(sb.triangles, sa.triangles, name);
+    assert.equal(sb.instances, sa.instances, name);
+    assert.deepEqual(b.properties(sa.ids[0]), a.properties(sa.ids[0]));
+    a.close();
+    b.close();
+  }
+});
+
+test("openBlob reads a Blob, and a gzip one", async () => {
+  const raw = bytes("wall_opening.ifc");
+  const a = await ifc.openBlob(new Blob([raw]));
+  const gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  const b = await ifc.openBlob(gz);
+  assert.deepEqual(b.info(), a.info());
+  a.close();
+  b.close();
+});
+
+// ---------------------------------------------------------------- bytes in pieces, plain or gzip
+
+const gzipOf = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+/** A stream handing `b` over in pieces of `n` bytes. */
+const piecesOf = (b, n) => new ReadableStream({
+  start(c) {
+    for (let i = 0; i < b.length; i += n) c.enqueue(b.slice(i, i + n));
+    c.close();
+  },
+});
+const walls = (m) => m.count({ types: ["IfcWall"] }).count;
+
+test("openStream and openBlob: plain or gzip, known size or not, told by the bytes", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const want = walls(ifc.open(plain));
+  const cases = [
+    ["blob plain", () => ifc.openBlob(new Blob([plain]))],
+    ["blob gzip", () => ifc.openBlob(new Blob([packed]))],
+    ["stream plain, size", () => ifc.openStream(piecesOf(plain, 7), plain.length)],
+    ["stream plain, no size", () => ifc.openStream(piecesOf(plain, 1000))],
+    ["stream gzip, size", () => ifc.openStream(piecesOf(packed, 5), packed.length)],
+    ["stream gzip, no size", () => ifc.openStream(piecesOf(packed, 1))],
+    ["gzip, hint too small", () => ifc.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: () => packed.length + 1 })],
+    ["gzip, hint too big", () => ifc.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: async () => 10 * plain.length })],
+    // two gzip members (cat a.gz b.gz): the size in the trailer is the last one's
+    ["gzip, two members", async () => {
+      const half = plain.length >> 1;
+      const two = new Uint8Array([...(await gzipOf(plain.slice(0, half))), ...(await gzipOf(plain.slice(half)))]);
+      return ifc.openBlob(new Blob([two]));
+    }],
+  ];
+  for (const [name, open] of cases) {
+    const m = await open();
+    assert.equal(walls(m), want, name);
+    m.close();
+  }
+  // onChunk sees the bytes as they came (packed), in order, and may take them away
+  const seen = [];
+  const m = await ifc.openStream(piecesOf(packed, 100), packed.length, (p, n) => {
+    seen.push(n);
+    structuredClone(p.buffer, { transfer: [p.buffer] });
+  });
+  assert.equal(seen.at(-1), packed.length);
+  assert.equal(walls(m), want);
+  m.close();
+});
+
+test("openStream indexes a large model on the way: same model as open()", async () => {
+  // about 20 MB, so that indexing runs before the last byte; strings and
+  // comments hold ";\n#" that look like statement starts
+  const text = new TextDecoder().decode(bytes("wall_opening.ifc"));
+  const end = text.lastIndexOf("ENDSEC;");
+  const extra = [];
+  for (let i = 0; i < 400_000; i++) {
+    const id = 1_000_000 + i;
+    if (i % 97 === 0) extra.push(`#${id}=IFCPROPERTYSINGLEVALUE('a;\n#${id + 1}=FAKE(',$,IFCLABEL('x'),$);\n`);
+    else if (i % 89 === 0) extra.push(`/* ;\n#${id}=PHANTOM(); */\n`);
+    else extra.push(`#${id}=IFCCARTESIANPOINT((${i}.,2.,3.));\n`);
+  }
+  const big = new TextEncoder().encode(text.slice(0, end) + extra.join("") + text.slice(end));
+  assert.ok(big.length > 16 << 20);
+  const want = ifc.open(big);
+  const info = want.info();
+  const probe = { ids: [1_000_000, 1_000_001, 1_000_097, 1_000_098, 1_399_999] };
+  const got = want._call("get", probe);
+  want.close();
+  const packed = await gzipOf(big);
+  const libs = [["plain module", ifc]];
+  if (existsSync(mt)) libs.push(["threaded module", await load(readFileSync(mt), { threads: 4 })]);
+  for (const [lib, l] of libs) {
+    for (const [name, open] of [
+      ["plain, size", () => l.openStream(piecesOf(big, 65536), big.length)],
+      ["plain, no size", () => l.openStream(piecesOf(big, 1 << 20))],
+      ["gzip", () => l.openBlob(new Blob([packed]))],
+    ]) {
+      const m = await open();
+      assert.deepEqual(m.info(), info, `${lib}, ${name}`);
+      assert.deepEqual(m._call("get", probe), got, `${lib}, ${name}`);
+      m.close();
+    }
+  }
+});
+
+test("openStream: cut short, too long, damaged gzip, not IFC: errors, nothing kept", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  await assert.rejects(ifc.openStream(piecesOf(plain, 100), plain.length + 1), /read \d+ of/);
+  await assert.rejects(ifc.openStream(piecesOf(plain, 100), plain.length - 1), /more than/);
+  await assert.rejects(ifc.openStream(piecesOf(packed.slice(0, packed.length >> 1), 50)));
+  const bad = packed.slice();
+  for (let i = 12; i < 40; i++) bad[i] ^= 0x5a;
+  await assert.rejects(ifc.openStream(piecesOf(bad, 50)));
+  await assert.rejects(ifc.openStream(piecesOf(new TextEncoder().encode("not an ifc"), 3)), (e) => e.code === "ifc");
+  // memory comes back: the same failures many times do not grow the module
+  const before = ifc.x.memory.buffer.byteLength;
+  for (let i = 0; i < 50; i++) await assert.rejects(ifc.openStream(piecesOf(bad, 50)));
+  assert.equal(ifc.x.memory.buffer.byteLength, before);
+});
+
+// ---------------------------------------------------------------- limits and failures
+
+const tooLarge = (e) => e instanceof IfcError && e.code === "too_large";
+
+test("maxBytes: a larger model, plain or unpacked from gzip, is refused as too_large", async () => {
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const n = plain.length, want = walls(ifc.open(plain));
+  for (const [name, open] of [
+    ["open", (maxBytes) => ifc.open(plain, { maxBytes })],
+    ["blob plain", (maxBytes) => ifc.openBlob(new Blob([plain]), { maxBytes })],
+    ["blob gzip", (maxBytes) => ifc.openBlob(new Blob([packed]), { maxBytes })],
+    ["stream plain, size", (maxBytes) => ifc.openStream(piecesOf(plain, 100), n, null, { maxBytes })],
+    ["stream gzip, no size", (maxBytes) => ifc.openStream(piecesOf(packed, 100), 0, null, { maxBytes })],
+  ]) {
+    for (const max of [n, 0, 10 * n]) {
+      const m = await open(max);
+      assert.equal(walls(m), want, `${name}, maxBytes ${max}`);
+      m.close();
+    }
+    await assert.rejects(async () => open(n - 1), tooLarge, name);
+  }
+  // a gzip bomb: 64 MB that pack to a few dozen KB, refused once 1 MB is in,
+  // without reserving what its trailer announces
+  const bomb = await gzipOf(new Uint8Array(64 << 20).fill(32));
+  assert.ok(bomb.length < 1 << 20);
+  const before = ifc.x.memory.buffer.byteLength;
+  await assert.rejects(ifc.openBlob(new Blob([bomb]), { maxBytes: 1 << 20 }), tooLarge);
+  assert.ok(ifc.x.memory.buffer.byteLength - before <= 8 << 20, "no memory reserved for the announced size");
+});
+
+test("a huge size hint or allocation is an IfcError, never a trap", async () => {
+  // more than wasm32 can hold: null, not a trap
+  assert.equal(ifc.x.ifc_alloc(0xffff_fff0) >>> 0, 0);
+  assert.throws(() => ifc._alloc(2 ** 32), tooLarge);
+  // a gzip trailer may claim up to 4 GB: the reservation stays within one
+  // block, and when even that is not free the bytes are gathered as they come
+  const plain = bytes("wall_opening.ifc"), packed = await gzipOf(plain);
+  const asked = [];
+  const spy = new Ifcnext({
+    ...ifc.x,
+    ifc_alloc: (n) => {
+      asked.push(n >>> 0);
+      return (n >>> 0) > 64 << 20 ? 0 : ifc.x.ifc_alloc(n);
+    },
+  });
+  const m = await spy.openStream(piecesOf(packed, 64), 0, null, { unpackedSize: () => 0xffff_ffff });
+  assert.equal(walls(m), walls(ifc.open(plain)));
+  m.close();
+  assert.ok(Math.max(...asked) <= 2 ** 31 - 65536, `asked for ${Math.max(...asked)} bytes`);
+  assert.ok(asked.some((n) => n > 64 << 20), "the hint was tried first");
+  assert.equal(spy.broken, null);
+  assert.equal(ifc.broken, null);
+});
+
+test("after a trap the instance is broken: every later call is an IfcError", async () => {
+  const lone = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  const m = lone.open(bytes("wall_opening.ifc"));
+  assert.ok(walls(m) >= 1);
+  // a length no allocation can have: the module panics, which traps in wasm
+  assert.throws(() => lone.x.ifc_realloc(8, 0xffff_ffff, 16), (e) => e instanceof IfcError && e.code === "panic" && e.cause instanceof WebAssembly.RuntimeError);
+  assert.ok(lone.broken);
+  assert.throws(() => m.info(), (e) => e instanceof IfcError && e.code === "panic" && /load it again/.test(e.message));
+  assert.throws(() => lone.open(bytes("wall_opening.ifc")), (e) => e.code === "panic");
+  await assert.rejects(lone.openBlob(new Blob([bytes("wall_opening.ifc")])), (e) => e.code === "panic");
+  // other instances go on
+  const other = ifc.open(bytes("wall_opening.ifc"));
+  assert.ok(walls(other) >= 1);
+  other.close();
+});
+
+test("diagnostics: version, platform, recent log records and the last error; nothing of the model", async () => {
+  const lib = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  const d = lib.diagnostics();
+  for (const k of ["version", "abi", "host", "target", "build", "threads", "log", "env", "recent", "last_error"]) assert.ok(k in d, `${k} missing`);
+  assert.equal(d.host, "wasm");
+  assert.equal(d.abi, 1);
+  assert.deepEqual(d.env, []);
+  assert.ok(lib.version().static_ops.includes("diagnostics"));
+  // a failed open is kept, with the time the page gave the module
+  const broken = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n#1=IFCWALL('secret-guid',\n";
+  assert.throws(() => lib.open(new TextEncoder().encode(broken)), (e) => e.code === "ifc");
+  const e = lib.diagnostics().last_error;
+  assert.equal(e.op, "open");
+  assert.equal(e.level, "error");
+  assert.match(e.time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.ok(Math.abs(Date.parse(e.time) - Date.now()) < 60_000, e.time);
+  assert.ok(!JSON.stringify(lib.diagnostics({ recent: 500 })).includes("secret-guid"));
+  assert.equal(lib.diagnostics({ recent: 1 }).recent.length, 1);
+  assert.throws(() => lib.diagnostics({ recent: "all" }), (e) => e.code === "bad_request");
+});
+
+test("setLog and followLog: levels, and records handed over after each call", async () => {
+  const lib = await load(readFileSync(new URL("ifcnext.wasm", here)));
+  assert.equal(lib.setLog().level, "warn");
+  assert.equal(lib.setLog({ level: "info" }).level, "info");
+  assert.throws(() => lib.setLog({ level: "loud" }), (e) => e instanceof IfcError && e.code === "bad_request");
+  // in memory only: no file, no stderr
+  assert.throws(() => lib.setLog({ file: "x.log" }), (e) => e.code === "bad_request");
+  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics");
+  const got = [];
+  lib.followLog("debug", (r) => got.push(r));
+  const m = lib.open(bytes("wall_opening.ifc"));
+  assert.ok(m.count().count > 0);
+  m.meshes();
+  m.close();
+  assert.ok(got.some((r) => r.op === "open" && r.level === "info" && r.message.startsWith("opened a model from memory")), JSON.stringify(got));
+  assert.ok(got.some((r) => r.op === "count" && r.message === "count started"));
+  assert.ok(got.some((r) => r.op === "meshes" && r.message.startsWith("meshes finished in")));
+  // each record once, in order
+  const seqs = got.map((r) => r.seq);
+  assert.deepEqual(seqs, [...new Set(seqs)].sort((a, b) => a - b));
+  // errors are handed over too, before the call throws
+  assert.throws(() => m.info(), (e) => e.code === "bad_handle");
+  assert.equal(got.at(-1).level, "warn");
+  assert.equal(got.at(-1).op, "info");
+  lib.followLog(null);
+  const n = got.length;
+  lib.open(bytes("wall_opening.ifc")).close();
+  assert.equal(got.length, n);
+});
+
+test("load({log}) prints the module's log on the console", async () => {
+  const lines = [];
+  const saved = { info: console.info, debug: console.debug };
+  console.info = console.debug = (s) => lines.push(s);
+  try {
+    const lib = await load(readFileSync(new URL("ifcnext.wasm", here)), { log: "info" });
+    lib.open(bytes("wall_opening.ifc")).close();
+  } finally {
+    Object.assign(console, saved);
+  }
+  assert.ok(lines.some((l) => /^\[ifcnext\] INFO ifcnext::model \[open\] opened a model from memory/.test(l)), lines.join("\n"));
+  assert.ok(!lines.some((l) => l.includes("DEBUG")), "info and above only");
+});

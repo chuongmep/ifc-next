@@ -1,0 +1,43 @@
+# Docs: check the site on every change (links, anchors, navigation, generated SDK pages
+# up to date, and every command example run against the real binary).
+#
+# Publishing is not done here: Cloudflare Pages is connected to the repository and builds
+# and deploys site/ on every push to main (build command
+# `node site/tools/check.mjs --no-run && rm -rf site/tools`, output directory `site`),
+# and makes a preview for every other branch. See site/docs/releasing.html.
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "20" }
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - name: build the CLI the examples run against
+        run: cargo build --release -p ifcnext-cli
+      - name: generated SDK pages are committed
+        run: |
+          node site/tools/gen-sdk.mjs > /dev/null
+          git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
+      - name: links, anchors, navigation and examples
+        run: node site/tools/check.mjs

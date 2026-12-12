@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Introduction · ifcnext docs</title>
+<meta name="description" content="What ifcnext is, who it is for, and what it can do today.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="introduction" data-updated="2026-12-08">
+<main>
+<h1>Introduction</h1>
+<p class="lead">ifcnext is an open-source toolkit for IFC, the open file format of the BIM industry. It reads, validates, queries
+and converts IFC models of any size from a single small binary. Everything it does is also exposed through a stable C
+interface, so you can use it from any programming language and from AI agents.</p>
+
+<div class="cards">
+  <a class="card" href="quickstart.html"><h4>Quickstart</h4><p>From zero to your first query in five minutes.</p></a>
+  <a class="card" href="cli.html"><h4>CLI reference</h4><p>Every command, option and output format.</p></a>
+  <a class="card" href="large-models.html"><h4>Large models</h4><p>How to work with files of tens or hundreds of GB.</p></a>
+  <a class="card" href="agents.html"><h4>AI agents</h4><p>Typed contracts that let an agent drive ifcnext safely.</p></a>
+</div>
+
+<h2>Why ifcnext exists</h2>
+<p>IFC files from real projects are large, inconsistent and slow to work with. A tower or an infrastructure model can
+reach tens of gigabytes. Common tools load the entire file into memory before they can answer a simple question
+such as how many doors there are on level 3. Exports from authoring tools also carry geometric defects:
+flipped extrusions, open shells, rings with the wrong orientation, and units in degrees where radians were declared.</p>
+<p>ifcnext was written from scratch in Rust to address these problems:</p>
+<ul>
+  <li><b>Size should not matter.</b> The file is memory-mapped and indexed in parallel. The index can be saved, and reopening
+  even a 36 GB model then takes 0.07 seconds. See <a href="benchmarks.html">benchmarks</a>.</li>
+  <li><b>Questions should be one line.</b> A small query language filters, projects, groups and sums objects and their
+  properties. See <a href="querying.html">querying</a>.</li>
+  <li><b>Machines are first-class users.</b> Scripts and AI agents get JSON, NDJSON and CSV output, typed errors and stable exit
+  codes. <code>ifcnext describe</code> prints the whole interface as JSON. See <a href="agents.html">AI agents</a>.</li>
+  <li><b>Geometry should just work.</b> Defects found in real exports are repaired automatically, and the output is
+  watertight and outward-facing. See <a href="geometry-fixes.html">geometry fixes</a>.</li>
+  <li><b>Any language, written once.</b> One frozen C ABI of 8 functions carries every feature as a JSON operation.
+  See <a href="c-abi.html">C ABI</a> and <a href="bindings.html">bindings</a>.</li>
+</ul>
+
+<h2>Who it is for</h2>
+<div class="table-wrap"><table>
+<tr><th>You are…</th><th>Use ifcnext to…</th><th>Start with</th></tr>
+<tr><td>BIM coordinator / engineer</td><td>Check models, count and list elements, find missing properties, export schedules to CSV</td><td><a href="quickstart.html">Quickstart</a>, <a href="recipes.html">Recipes</a></td></tr>
+<tr><td>Data / platform engineer</td><td>Ingest IFC into a data lake or database, run batch validation in CI</td><td><a href="large-models.html">Large models</a>, <a href="cli.html">CLI</a></td></tr>
+<tr><td>Software developer</td><td>Embed IFC reading, querying and geometry in your app, in any language</td><td><a href="c-abi.html">C ABI</a>, <a href="bindings.html">Bindings</a></td></tr>
+<tr><td>AI / automation builder</td><td>Give an agent a reliable tool to answer questions about BIM models</td><td><a href="agents.html">AI agents</a></td></tr>
+<tr><td>Viewer / visualisation developer</td><td>Turn IFC into GLB, OBJ or STL, streamed and split for very large models</td><td><a href="geometry.html">Geometry</a></td></tr>
+</table></div>
+
+<h2>What it can do today</h2>
+<div class="table-wrap"><table>
+<tr><th>Capability</th><th>Status</th><th>Details</th></tr>
+<tr><td>Read IFC2X3, IFC4, IFC4X3 (STEP physical file)</td><td><span class="badge ok">Stable</span></td><td>Schema-agnostic; no generated code</td></tr>
+<tr><td>Validate syntax, duplicate ids, dangling references</td><td><span class="badge ok">Stable</span></td><td><code>ifcnext validate</code></td></tr>
+<tr><td>Saved index, out-of-core access</td><td><span class="badge ok">Stable</span></td><td>Measured on files up to 35.8 GB; format limit 1 TiB</td></tr>
+<tr><td>Element queries: filter, select, group, sum</td><td><span class="badge ok">Stable</span></td><td><code>ifcnext elements</code>, ABI <code>elements</code> / <code>count</code> / <code>group</code></td></tr>
+<tr><td>Spatial tree, property sets</td><td><span class="badge ok">Stable</span></td><td><code>tree</code>, <code>props</code></td></tr>
+<tr><td>Geometry to GLB / OBJ / STL with booleans</td><td><span class="badge ok">Stable</span></td><td>Streaming; GLB split into parts below 4 GiB</td></tr>
+<tr><td>C ABI with JSON operations</td><td><span class="badge ok">Stable v1</span></td><td>8 functions, versioned</td></tr>
+<tr><td>Bindings for 12 languages</td><td><span class="badge wip">Beta</span></td><td>See <a href="bindings.html">bindings</a> for each language's status</td></tr>
+<tr><td>Writing IFC, exporters for Revit, ArchiCAD and others</td><td><span class="badge wip">Beta</span></td><td>See <a href="ifc-export.html">export IFC</a></td></tr>
+<tr><td>IfcOpenShell editing API, BCF, IDS, EXPRESS rule checks</td><td><span class="badge no">Not planned yet</span></td><td>See <a href="roadmap.html">roadmap</a></td></tr>
+</table></div>
+
+<h2>How it relates to IfcOpenShell</h2>
+<p><a href="https://github.com/IfcOpenShell/IfcOpenShell">IfcOpenShell</a> is the reference open-source IFC toolkit,
+built in C++ on OpenCASCADE and CGAL, with a rich Python API. ifcnext is an independent implementation, written from
+scratch in pure Rust, that covers similar ground for reading, geometry and conversion (what <code>IfcConvert</code> does).
+It shares no code with IfcOpenShell and is not affiliated with it. Its main dependencies are
+<code>memchr</code>, <code>rayon</code>, <code>memmap2</code>, <code>clap</code> and <code>serde_json</code>. ifcnext
+is not a drop-in replacement for the IfcOpenShell Python API. It is a fast engine for reading, querying, converting and
+exporting, designed for automation and for very large files.</p>
+
+<div class="callout">
+<strong>Our documentation rule</strong>
+Every number on these pages was measured, and every example marked <span style="color:var(--brand)">✓ verified</span>
+is executed against the real binary by <code>node site/tools/check.mjs</code>. If an example ever disagrees with the
+tool, the check fails.
+</div>
+
+<h2>Licence</h2>
+<p>ifcnext is licensed under <b>LGPL-3.0-or-later</b>. In short, and not as legal advice:</p>
+<ul>
+<li><b>Closed-source apps may use it.</b> The SDK packages load ifcnext as a separate shared library (<code>.dll</code>,
+<code>.so</code>, <code>.dylib</code>), and that use is allowed in proprietary software.</li>
+<li><b>Changes to ifcnext itself</b> that you distribute must be made available under the LGPL.</li>
+<li><b>Static linking</b> (the Rust crates, the WebAssembly module, the static C library) is allowed too, but then you must
+let users relink your program with a modified ifcnext (LGPL-3.0 section 4d), for example by offering your object files.</li>
+<li><b>Ship the notices</b> with your program: <code>COPYING</code>, <code>COPYING.LESSER</code> and
+<code>THIRD-PARTY-LICENSES.txt</code>.</li>
+</ul>
+<p>Every package (wheel, npm, NuGet, gem, jars, the PHP and C/C++ zips) contains these three files, and the Docker image
+has them in <code>/usr/share/licenses/ifcnext/</code>. <code>THIRD-PARTY-LICENSES.txt</code> lists the licenses of the
+Rust crates compiled into the binaries.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

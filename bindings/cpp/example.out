@@ -1,0 +1,5 @@
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request

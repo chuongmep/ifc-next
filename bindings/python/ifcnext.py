@@ -1,0 +1,1805 @@
+"""ifcnext for Python: a ctypes wrapper over the frozen ifcnext C ABI.
+
+`pip install ifcnext` ships the native library inside the wheel. It is loaded from
+IFCNEXT_LIB, else native/<rid>/ (win-x64, linux-arm64, linux-musl-x64, osx-arm64, ...)
+or this file's folder; never from the current directory or the loader path.
+
+    import ifcnext
+    with ifcnext.open("model.ifc") as m:
+        print(m.info()["schema"], m.count(types=["IfcWall"]))
+        for rec in m.elements(types=["IfcWall"], select=["id", "name"]):
+            print(rec)
+
+    with ifcnext.Writer("new.ifc", units="mm") as w:     # create IFC files
+        w.storey("Level 1", 0)
+        w.wall([0, 0], [5000, 0], thickness=200, height=3000)
+
+    with ifcnext.Editor("model.ifc") as e:               # edit existing files
+        e.set_property(12, "Pset_WallCommon", "FireRating", "REI60")
+        e.save("edited.ifc")
+
+Every feature is a JSON operation (see docs/ABI.md): `m.call("op", **args)` and
+`m.stream("op", **args)` reach operations this file does not know about.
+
+Typing: every reply is a plain `dict` (or list of dicts) decoded from JSON. The
+`TypedDict` classes below (`ModelInfo`, `ElementRecord`, `ElementResult`, ...) only
+describe their keys for IDE completion and type checkers; the keyword options of the
+building operations are described by `WallOptions`, `SlabOptions`, ... (`Unpack[...]`).
+Extra keyword arguments not listed there are still sent as request fields at runtime.
+"""
+from __future__ import annotations
+
+import ctypes as C
+import json
+import os
+import sys
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
+
+if TYPE_CHECKING:  # for type checkers only: no runtime dependency on typing_extensions
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
+
+ABI_VERSION = 1
+OK, END, ERROR, PANIC = 0, 1, -1, -2
+
+
+class Error(Exception):
+    """An error from the library.
+
+    Attributes:
+        code: Machine-readable error code: bad_request, unknown_op, not_implemented,
+            not_found, exists, ifc, io, panic, closed.
+        message: The message without the code prefix.
+    """
+
+    def __init__(self, code: str, message: str):
+        """Creates the exception (``str(e)`` is ``"<code>: <message>"``)."""
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+# ------------------------------------------------------------------ typed replies
+#
+# Every reply is a plain dict; these TypedDicts only describe its keys. The class bodies
+# use typing.List / Dict / Optional / Union (not `X | Y`) so that typing.get_type_hints()
+# also works on Python 3.9. Keys that a reply may leave out are declared in a
+# `total=False` class.
+
+
+class ObjectInfo(TypedDict, total=False):
+    """Reply of the open operation (`Handle.description`): kind, path, schema, operations."""
+
+    kind: str
+    """"model", "writer" or "editor"."""
+    path: str
+    """The file opened or written."""
+    schema: str
+    """"IFC2X3", "IFC4", "IFC4X3", ..."""
+    entities: int
+    """Number of entities (models and editors)."""
+    ops: List[str]
+    """Operations the object offers."""
+    writer_ops: List[str]
+    """Building operations an editor offers (storey, wall, ...)."""
+
+
+class ModelInfo(TypedDict):
+    """Reply of `Model.info()`."""
+
+    schema: str
+    """"IFC2X3", "IFC4", "IFC4X3", ..."""
+    entities: int
+    """Number of entities (STEP instances)."""
+    bytes: int
+    """File size in bytes."""
+    duplicates: int
+    """Duplicate entity ids found in the file (0 for a valid file)."""
+    types: Dict[str, int]
+    """Entity count per IFC type, upper-case (e.g. "IFCWALL")."""
+
+
+class EntityRecord(TypedDict):
+    """A raw STEP entity: id, type and attribute values (references are strings like "#12")."""
+
+    id: int
+    """STEP id (``#12`` is 12)."""
+    type: str
+    """IFC type, upper-case (e.g. "IFCWALL")."""
+    args: List[Any]
+    """Attribute values in schema order; references are strings like "#12"."""
+
+
+class ElementRecord(TypedDict, total=False):
+    """One element from `Model.elements()`. Fields that were not selected are absent; selected
+    fields without a value are None.
+
+    A field selected as a property (``select=["Pset_WallCommon.IsExternal"]``) is a key of
+    its own, ``rec["Pset_WallCommon.IsExternal"]``; read it with `get_value(rec, field)` or
+    `get_property(rec, pset, name)` to keep type checkers happy.
+    """
+
+    id: int
+    """STEP id."""
+    guid: str
+    """IFC GlobalId (22 characters)."""
+    type: str
+    """IFC type, upper-case (e.g. "IFCWALL")."""
+    name: Optional[str]
+    """The element's Name (None when it has none)."""
+    storey: Optional[str]
+    """The storey the element is on."""
+    container: Optional[str]
+    """The spatial element that directly contains it (storey, space, ...)."""
+    props: Dict[str, Dict[str, Any]]
+    """Property sets and quantity sets: set name -> property name -> value."""
+
+
+class GroupRow(TypedDict):
+    """One group of a `GroupResult`."""
+
+    keys: List[str]
+    """The group's values of the `GroupResult` "by" fields ("" when an element has none)."""
+    count: int
+    """Number of elements in the group."""
+    sums: List[float]
+    """Sums of the `GroupResult` "sum" properties, in that order (empty without "sum")."""
+
+
+class GroupResult(TypedDict):
+    """Reply of `Model.group()`."""
+
+    by: List[str]
+    """The grouping fields."""
+    sum: List[str]
+    """The summed properties, in the order of `GroupRow` "sums" (empty when none)."""
+    rows: List[GroupRow]
+    """One row per group."""
+
+
+class ElementRef(TypedDict):
+    """An element (or door, window) that was written: its id and GlobalId."""
+
+    id: int
+    """STEP id."""
+    guid: str
+    """IFC GlobalId (22 characters)."""
+
+
+class _OpeningId(TypedDict):
+    id: int
+    """STEP id of the IfcOpeningElement."""
+
+
+class OpeningRef(_OpeningId, total=False):
+    """An opening that was written (`opening()`, `ElementResult` "openings"): its id and filling."""
+
+    fill: ElementRef
+    """The door or window placed in the opening, if any."""
+
+
+class ElementResult(ElementRef, total=False):
+    """Reply of the element operations (element, wall, slab, space, column, beam, box)."""
+
+    openings: List[OpeningRef]
+    """The wall's openings, in request order, each with its door or window in "fill"."""
+
+
+class WriteSummary(TypedDict):
+    """Counts of what a writer wrote, and its warnings (`Writer.finish()`)."""
+
+    entities: int
+    """All entities written."""
+    elements: int
+    """Building elements (walls, doors, slabs, ...)."""
+    spaces: int
+    """Spaces."""
+    storeys: int
+    """Storeys."""
+    types: int
+    """Element types."""
+    materials: int
+    """Materials."""
+    items: int
+    """Geometry items (meshes, extrusions)."""
+    triangles: int
+    """Triangles in meshes."""
+    psets: int
+    """Property and quantity sets."""
+    openings: int
+    """Openings."""
+    warnings: List[str]
+    """Things that were written differently from the request (e.g. an unknown class)."""
+
+
+class CreateResult(TypedDict):
+    """Reply of `create()`."""
+
+    path: str
+    """The file written."""
+    summary: WriteSummary
+    """What was written."""
+    results: List[Any]
+    """The reply of each operation, in order."""
+
+
+class AttributeResult(TypedDict):
+    """Reply of `Editor.set_attribute()` / `Editor.set_attributes()`."""
+
+    id: int
+    """The entity changed."""
+    set: Dict[str, int]
+    """Attribute name -> its 0-based index in the entity."""
+
+
+class PsetResult(TypedDict):
+    """Reply of `Editor.set_property()` / `Editor.set_properties()`."""
+
+    element: int
+    """The element."""
+    pset: int
+    """The property set that holds the value."""
+    created: bool
+    """True when the set was created by this call."""
+
+
+class QtoResult(TypedDict):
+    """Reply of `Editor.set_quantity()` / `Editor.set_quantities()`."""
+
+    element: int
+    """The element."""
+    qto: int
+    """The element quantity set that holds the value."""
+    created: bool
+    """True when the set was created by this call."""
+
+
+class DeleteResult(TypedDict):
+    """Reply of `Editor.delete()`."""
+
+    deleted: List[int]
+    """Elements deleted, including openings, fillings and parts."""
+    relationships: int
+    """Relationships removed because they became empty."""
+    property_sets: int
+    """Property sets removed with the elements."""
+    updated: int
+    """Relationships updated to drop the deleted elements."""
+
+
+class EditorStatus(TypedDict):
+    """Reply of `Editor.status()`."""
+
+    path: str
+    """The opened file."""
+    schema: str
+    """"IFC2X3", "IFC4", ..."""
+    entities: int
+    """Entities in the edited model."""
+    added: int
+    """Entities added."""
+    changed: int
+    """Entities changed."""
+    deleted: int
+    """Entities deleted."""
+    next_id: int
+    """The id the next new entity gets."""
+    warnings: List[str]
+    """Warnings so far."""
+
+
+class _SaveCounts(TypedDict):
+    bytes: int
+    """Size of the file written."""
+    entities: int
+    """Entities in the file."""
+    added: int
+    """Entities added."""
+    changed: int
+    """Entities changed."""
+    deleted: int
+    """Entities deleted."""
+
+
+class SaveResult(_SaveCounts, total=False):
+    """Reply of `Editor.save()` (and "saved" of `EditResult`)."""
+
+    path: str
+    """The file written (not repeated in `EditResult` "saved")."""
+    warnings: List[str]
+    """Warnings (only in `EditResult` "saved"; treat as empty when absent)."""
+
+
+class EditResult(TypedDict):
+    """Reply of `edit()`."""
+
+    path: str
+    """The file written."""
+    results: List[Any]
+    """The reply of each operation, in order."""
+    saved: SaveResult
+    """What was saved."""
+
+
+class VersionInfo(TypedDict):
+    """Reply of `version()`."""
+
+    abi: int
+    """C ABI version (1)."""
+    version: str
+    """Library version, e.g. "0.1.0"."""
+    objects: List[str]
+    """Objects that can be opened: open, open.stream, writer.new, editor.open."""
+    model_ops: List[str]
+    """Operations on a `Model`."""
+    writer_ops: List[str]
+    """Operations on a `Writer`."""
+    editor_ops: List[str]
+    """Operations on an `Editor`."""
+    static_ops: List[str]
+    """Stateless operations (`version`, `create`, `edit`, `log`, `diagnostics`)."""
+
+
+LogLevel = Literal["off", "error", "warn", "info", "debug", "trace"]
+"""A log level: records of this level and above are kept ("off": none)."""
+
+
+class _LogRecordBase(TypedDict):
+    seq: int
+    """Sequence number: 1 for the first record of the process, then +1."""
+    time: Optional[str]
+    """UTC time, e.g. "2026-12-11T09:30:00.123Z" (None: no clock)."""
+    level: str
+    """"error", "warn", "info", "debug" or "trace"."""
+    target: str
+    """The module that logged it ("ifcnext::op", "ifcnext::model", ...)."""
+    message: str
+    """The message (never file contents, credentials or URL query strings)."""
+
+
+class LogRecord(_LogRecordBase, total=False):
+    """One record of the library's log (`log_records()`, `diagnostics()`)."""
+
+    op: str
+    """The operation running when it was logged, e.g. "open"."""
+
+
+class _LogSettings(TypedDict):
+    level: str
+    """The level: "off", "error", "warn", "info", "debug" or "trace"."""
+    file: Optional[str]
+    """The file records are appended to (None: no file)."""
+    stderr: bool
+    """Whether records are printed on stderr."""
+
+
+class LogConfig(_LogSettings):
+    """Reply of `set_log()`: where log records go."""
+
+    capacity: int
+    """Records kept in memory (the last 500)."""
+    seq: int
+    """Sequence number of the last record (0: none yet); pass it to `log_records()` to follow the log."""
+
+
+class LogSettings(_LogSettings):
+    """The `log` part of `DiagnosticsReport`."""
+
+    installed: bool
+    """Whether the library's own logger is installed (False: the host application's logger was first)."""
+
+
+class TargetInfo(TypedDict):
+    """The platform the library was built for."""
+
+    os: str
+    """"windows", "linux", "macos", ..."""
+    arch: str
+    """"x86_64", "aarch64", ..."""
+    family: str
+    """"windows" or "unix"."""
+    pointer_width: int
+    """64 or 32."""
+
+
+class DiagnosticsReport(TypedDict):
+    """Reply of `diagnostics()`: the report to attach to a bug report."""
+
+    version: str
+    """Library version, e.g. "0.1.0"."""
+    abi: int
+    """C ABI version (1)."""
+    host: str
+    """The front end the library runs in ("c-abi" for this binding)."""
+    target: TargetInfo
+    """The platform the library was built for."""
+    build: str
+    """"debug" or "release"."""
+    threads: int
+    """Worker threads."""
+    log: LogSettings
+    """The log configuration."""
+    env: List[str]
+    """Names (never values) of the set IFCNEXT_*, AWS_* and AZURE_* environment variables."""
+    recent: List[LogRecord]
+    """The last log records, oldest first."""
+    last_error: Optional[LogRecord]
+    """The last error logged, or None."""
+
+
+# ------------------------------------------------------------------ typed requests
+#
+# Keyword options of the building operations, sent as request fields of the same name.
+# Python keyword `ifc_class` is sent as "class". Arguments left as None are not sent.
+
+Ref = Union[int, str]
+"""An entity id, or a name / GlobalId where the operation accepts one."""
+
+
+class WriterOptions(TypedDict, total=False):
+    """Options of `Writer(...)` (and of `create()`)."""
+
+    project: str
+    """IfcProject name."""
+    site: str
+    """IfcSite name."""
+    building: str
+    """IfcBuilding name."""
+    author: str
+    """Author in the file header and owner history."""
+    organization: str
+    """Organization in the file header and owner history."""
+    application: str
+    """Application name in the owner history."""
+    application_version: str
+    """Application version."""
+    timestamp: int
+    """File timestamp (Unix seconds); now when absent."""
+    seed: Union[int, str]
+    """Seed for reproducible GlobalIds."""
+    project_key: str
+    """Stable key that gives the project the same GlobalId on every export."""
+
+
+class CreateOptions(WriterOptions, total=False):
+    """Options of `create()`: the writer options plus schema, units and overwrite."""
+
+    schema: str
+    """"IFC4" (default) or "IFC2X3"."""
+    units: str
+    """Length unit of every coordinate: m (default), cm, mm, ft, in."""
+    overwrite: bool
+    """Allow replacing an existing file."""
+
+
+class StoreyOptions(TypedDict, total=False):
+    """Extra fields of `storey()`."""
+
+    long_name: str
+    """LongName."""
+    guid: str
+    """GlobalId to use (22-char IFC form or a UUID)."""
+    key: str
+    """Stable host id that gives the same GlobalId on every export."""
+    psets: Dict[str, Dict[str, Any]]
+    """Property sets: set name -> property name -> value."""
+
+
+class MaterialOptions(TypedDict, total=False):
+    """Extra fields of `material()`."""
+
+    category: str
+    """Material category."""
+
+
+class TypeOptions(TypedDict, total=False):
+    """Extra fields of `type()`."""
+
+    predefined_type: str
+    """PredefinedType, e.g. "SOLIDWALL"."""
+    element_type: str
+    """ElementType."""
+    tag: str
+    """Tag."""
+    material: Ref
+    """Material name or id."""
+    psets: Dict[str, Dict[str, Any]]
+    """Property sets: set name -> property name -> value."""
+    guid: str
+    """GlobalId to use (22-char IFC form or a UUID)."""
+    key: str
+    """Stable host id that gives the same GlobalId on every export."""
+
+
+class ElementFields(TypedDict, total=False):
+    """Fields every element accepts (`element()` and the building operations)."""
+
+    name: str
+    """Name (for a space: its number)."""
+    description: str
+    """Description."""
+    object_type: str
+    """ObjectType."""
+    tag: str
+    """Tag (e.g. a host id or mark)."""
+    predefined_type: str
+    """PredefinedType, e.g. "FLOOR", "SOLIDWALL"."""
+    long_name: str
+    """LongName (spaces)."""
+    guid: str
+    """GlobalId to use (22-char IFC form or a UUID)."""
+    key: str
+    """Stable host id (e.g. a Revit UniqueId) that gives the same GlobalId on every export."""
+    storey: Ref
+    """Storey name or id; the last storey added when absent."""
+    material: Ref
+    """Material name or id."""
+    type: Ref
+    """Element type name or id (from `type()`)."""
+    color: Union[str, List[float]]
+    """Colour: "#RRGGBB" or "#RRGGBBAA"."""
+    placement: Union[Dict[str, Any], List[float]]
+    """Placement: {"origin": [x, y, z], "x_axis": ..., "z_axis": ...} or a 16-number matrix."""
+    items: List[int]
+    """Geometry items from `mesh()` / `extrusion()`."""
+    mesh: Dict[str, Any]
+    """An inline mesh: {"positions", "indices", "color"?}."""
+    meshes: List[Dict[str, Any]]
+    """Inline meshes."""
+    extrusion: Dict[str, Any]
+    """An inline extrusion: {"profile", "depth", "position"?, "direction"?, "color"?}."""
+    extrusions: List[Dict[str, Any]]
+    """Inline extrusions: [{"profile", "depth", "position"?, "direction"?, "color"?}]."""
+    overall_height: float
+    """OverallHeight (doors, windows)."""
+    overall_width: float
+    """OverallWidth (doors, windows)."""
+    psets: Dict[str, Dict[str, Any]]
+    """Property sets: set name -> property name -> value, e.g. {"Pset_WallCommon": {"FireRating": "REI60"}}."""
+    quantities: Dict[str, Dict[str, Any]]
+    """Quantity sets: set name -> quantity name -> value (type from the name, or {"type": "volume", "value": 2.4})."""
+
+
+class OpeningOptions(ElementFields, total=False):
+    """Fields of `opening()`: geometry as for `element()`, plus the filling."""
+
+    fill: Union[int, ElementFields]
+    """The door or window: an element id, or element fields (with "class")."""
+
+
+class _WallOpeningSize(TypedDict):
+    offset: float
+    """Distance along the wall from its start to the near edge of the opening."""
+    width: float
+    """Opening width."""
+    height: float
+    """Opening height."""
+
+
+class WallOpening(_WallOpeningSize, total=False):
+    """A door, window or bare opening in a wall (`WallOptions` "openings")."""
+
+    sill: float
+    """Sill height above the wall base: 0 (default) makes a door, more makes a window."""
+    kind: Literal["door", "window", "opening"]
+    """"door", "window" or "opening" (a bare hole); overrides the choice from "sill"."""
+    name: str
+    """Name of the opening's door or window."""
+    fill: Union[bool, ElementFields]
+    """False for a bare hole, or element fields for the door / window (name, type, psets)."""
+
+
+class WallOptions(ElementFields, total=False):
+    """Options of `wall()`."""
+
+    base: float
+    """Base height above the storey."""
+    external: bool
+    """Pset_WallCommon.IsExternal."""
+    load_bearing: bool
+    """Pset_WallCommon.LoadBearing."""
+    extend_start: float
+    """Extend the wall beyond its start point (e.g. half a thickness to close a corner)."""
+    extend_end: float
+    """Extend the wall beyond its end point."""
+    openings: List[WallOpening]
+    """Doors and windows: [{"offset": 1000, "width": 900, "height": 2100}]."""
+
+
+class SlabOptions(ElementFields, total=False):
+    """Options of `slab()` (besides its `rect` / `outline` parameters)."""
+
+    elevation: float
+    """Height of the top face above the storey (default 0)."""
+    holes: List[List[List[float]]]
+    """Holes, each an outline [[x, y], ...]."""
+    ifc_class: str
+    """IFC class (sent as "class"): "IfcSlab" (default), "IfcRoof", "IfcCovering", ..."""
+
+
+class SpaceOptions(ElementFields, total=False):
+    """Options of `space()` (besides its `rect` / `outline` parameters). "name" is the room number,
+    "long_name" the room name."""
+
+    base: float
+    """Base height above the storey."""
+
+
+class ColumnOptions(ElementFields, total=False):
+    """Options of `column()`: width and depth, or diameter."""
+
+    width: float
+    """Section width (rectangular column)."""
+    depth: float
+    """Section depth (rectangular column)."""
+    diameter: float
+    """Diameter (round column)."""
+    rotation: float
+    """Rotation in degrees."""
+    base: float
+    """Base height above the storey."""
+
+
+class BeamOptions(ElementFields, total=False):
+    """Options of `beam()`."""
+
+    justify: Literal["center", "top", "bottom"]
+    """Where the axis runs in the section: "center" (default), "top" or "bottom"."""
+
+
+def get_value(record: Mapping[str, Any], field: str, default: Any = None) -> Any:
+    """Any returned field of a record by name, e.g. a selected "Pset_WallCommon.IsExternal".
+
+    Args:
+        record: An `ElementRecord` (or any reply dict).
+        field: The field name as selected.
+        default: Returned when the field is absent.
+
+    Returns:
+        The value, or `default` when absent.
+    """
+    return record.get(field, default)
+
+
+def get_property(record: Mapping[str, Any], pset: str, name: str, default: Any = None) -> Any:
+    """One property of an `ElementRecord`, e.g. ``get_property(rec, "Pset_WallCommon", "IsExternal")``.
+
+    Looks in "props" (when it was selected), then in a field selected as "Pset.Name".
+
+    Args:
+        record: An `ElementRecord`.
+        pset: Property or quantity set name.
+        name: Property name.
+        default: Returned when the property is absent.
+
+    Returns:
+        The value, or `default` when absent.
+    """
+    props = record.get("props")
+    if isinstance(props, dict):
+        s = props.get(pset)
+        if isinstance(s, dict) and name in s:
+            return s[name]
+    return record.get(f"{pset}.{name}", default)
+
+
+# ------------------------------------------------------------------ native library
+
+
+class _Bytes(C.Structure):
+    _fields_ = [("ptr", C.POINTER(C.c_uint8)), ("len", C.c_size_t)]
+
+
+def _lib_names() -> list[str]:
+    if sys.platform == "win32":
+        return ["ifcnext.dll"]
+    if sys.platform == "darwin":
+        return ["libifcnext.dylib"]
+    return ["libifcnext.so"]
+
+
+def _is_musl() -> bool:
+    """True on a musl-based Linux (Alpine, ...), where a glibc build cannot be loaded."""
+    if not sys.platform.startswith("linux"):
+        return False
+    import glob
+    import platform
+
+    if platform.libc_ver()[0] == "glibc":  # this interpreter runs on glibc (musl may be installed too)
+        return False
+    return bool(glob.glob("/lib/ld-musl-*"))
+
+
+def _rid() -> str:
+    """<os>-<arch> of this process, e.g. win-x64, linux-arm64, linux-musl-x64, osx-arm64."""
+    import platform
+
+    osn = "win" if sys.platform == "win32" else "osx" if sys.platform == "darwin" else "linux-musl" if _is_musl() else "linux"
+    m = platform.machine().lower()
+    arch = "arm64" if m in ("arm64", "aarch64") else "x64"
+    return f"{osn}-{arch}"
+
+
+def _load() -> C.CDLL:
+    # IFCNEXT_LIB, else the packaged native/<rid>/ or a library next to this file. Never a
+    # bare name: the loader could search the current directory and PATH (DLL planting).
+    path = os.environ.get("IFCNEXT_LIB")
+    here = os.path.dirname(os.path.abspath(__file__))
+    rid = _rid()
+    if path:
+        candidates = [path]
+    else:
+        candidates = [p for p in (os.path.join(here, "native", rid, n) for n in _lib_names()) if os.path.isfile(p)]
+        if not candidates and rid.startswith("linux-musl-"):
+            # never fall back to a glibc build on musl: it fails with obscure symbol errors
+            raise OSError(
+                f"ifcnext: no native library for {rid} (musl Linux, e.g. Alpine) is packaged; "
+                "build libifcnext.so for musl and set IFCNEXT_LIB to its path"
+            )
+        candidates += [p for p in (os.path.join(here, n) for n in _lib_names()) if os.path.isfile(p)]
+        if not candidates:
+            raise OSError(
+                f"ifcnext: native library not found (looked in {os.path.join(here, 'native', rid)} and {here}); "
+                "set IFCNEXT_LIB to its path"
+            )
+    err = None
+    for c in candidates:
+        try:
+            lib = C.CDLL(c)
+            break
+        except OSError as e:
+            err = e
+    else:
+        raise OSError(f"cannot load the ifcnext library (set IFCNEXT_LIB): {err}")
+    H, S, B = C.c_void_p, C.c_void_p, C.POINTER(_Bytes)
+    sig = {
+        "ifcnext_abi_version": (C.c_uint32, []),
+        "ifcnext_new": (C.c_int32, [C.c_char_p, C.POINTER(H), B]),
+        "ifcnext_call": (C.c_int32, [H, C.c_char_p, C.c_void_p, C.c_size_t, B, B]),
+        "ifcnext_stream": (C.c_int32, [H, C.c_char_p, C.c_void_p, C.c_size_t, C.POINTER(S), B]),
+        "ifcnext_next": (C.c_int32, [S, B, B]),
+        "ifcnext_stream_close": (None, [S]),
+        "ifcnext_close": (None, [H]),
+        "ifcnext_free": (None, [_Bytes]),
+    }
+    for name, (res, args) in sig.items():
+        f = getattr(lib, name)
+        f.restype, f.argtypes = res, args
+    v = lib.ifcnext_abi_version()
+    if v != ABI_VERSION:
+        raise OSError(f"ifcnext ABI {v} loaded, binding expects {ABI_VERSION}")
+    return lib
+
+
+_lib = _load()
+
+
+def _take(b: _Bytes) -> bytes:
+    """Copy a returned buffer into Python and free it."""
+    data = C.string_at(b.ptr, b.len) if b.ptr and b.len else b""
+    _lib.ifcnext_free(b)
+    return data
+
+
+def _check(status: int, js: bytes) -> Any:
+    doc = json.loads(js) if js else None
+    if status < 0:
+        e = (doc or {}).get("error", {}) if isinstance(doc, dict) else {}
+        raise Error(e.get("code", "panic" if status == PANIC else "error"), e.get("message", f"status {status}"))
+    return doc
+
+
+def _req(op: str, args: dict) -> bytes:
+    return json.dumps({"op": op, **{k: v for k, v in args.items() if v is not None}}).encode()
+
+
+def _in(data: bytes | None):
+    return (data, len(data)) if data else (None, 0)
+
+
+class Handle:
+    """Any ABI object (model, writer, editor) with generic `call` and `stream`, for every
+    operation by name. Closes on `close()` or when leaving a ``with`` block.
+
+    Attributes:
+        description: The reply of the open operation (kind, path, schema, operations).
+    """
+
+    description: ObjectInfo
+
+    def __init__(self, request: bytes):
+        """Opens an ABI object from a JSON request ({"op": "open" | "writer.new" | "editor.open", ...}).
+
+        Raises:
+            Error: When the object cannot be opened (e.g. code "io" or "ifc").
+        """
+        h, j = C.c_void_p(), _Bytes()
+        st = _lib.ifcnext_new(request, C.byref(h), C.byref(j))
+        self.description = _check(st, _take(j))
+        self._h = h
+
+    def call_raw(self, op: str, data: bytes | None = None, **args: Any) -> tuple[Any, bytes]:
+        """Runs an operation by name and returns the JSON reply with its binary payload.
+
+        Args:
+            op: Operation name (see docs/ABI.md).
+            data: Optional binary input.
+            **args: Request fields; None values are left out.
+
+        Returns:
+            (decoded JSON reply, binary side buffer, empty when there is none).
+
+        Raises:
+            Error: When the operation fails.
+        """
+        j, b = _Bytes(), _Bytes()
+        p, n = _in(data)
+        st = _lib.ifcnext_call(self._live(), _req(op, args), p, n, C.byref(j), C.byref(b))
+        js, bin_ = _take(j), _take(b)
+        return _check(st, js), bin_
+
+    def call(self, op: str, data: bytes | None = None, **args: Any) -> Any:
+        """Runs an operation by name, e.g. ``call("group", by=["storey"])``.
+
+        Args:
+            op: Operation name (see docs/ABI.md).
+            data: Optional binary input.
+            **args: Request fields; None values are left out.
+
+        Returns:
+            The decoded JSON reply.
+
+        Raises:
+            Error: When the operation fails.
+        """
+        return self.call_raw(op, data, **args)[0]
+
+    def stream(self, op: str, data: bytes | None = None, **args: Any) -> Iterator[Any]:
+        """Runs a streaming operation by name, one JSON record at a time.
+
+        The request is validated at once, so a bad request raises here, not on the first record.
+
+        Args:
+            op: Operation name, e.g. "elements".
+            data: Optional binary input.
+            **args: Request fields; None values are left out.
+
+        Returns:
+            A lazy iterator of decoded records.
+
+        Raises:
+            Error: When the request is invalid (or later, while iterating).
+        """
+        return (doc for doc, _ in self.stream_raw(op, data, **args))
+
+    def stream_raw(self, op: str, data: bytes | None = None, **args: Any) -> Iterator[tuple[Any, bytes]]:
+        """Like `stream`, but yields (record, binary payload) pairs."""
+        s, j = C.c_void_p(), _Bytes()
+        p, n = _in(data)
+        st = _lib.ifcnext_stream(self._live(), _req(op, args), p, n, C.byref(s), C.byref(j))
+        _check(st, _take(j))  # errors in the request are raised here, eagerly
+        return _records(s)
+
+    def close(self) -> None:
+        """Closes the object (a writer completes its file; an editor discards unsaved edits).
+        Closing twice is fine."""
+        self._release()
+
+    def _release(self) -> None:
+        """Releases the native object only (ifcnext_close): never finishes a writer."""
+        h = getattr(self, "_h", None)
+        if h:
+            self._h = None
+            _lib.ifcnext_close(h)
+
+    def _live(self):
+        if not self._h:
+            raise Error("closed", "handle is closed")
+        return self._h
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def __del__(self):
+        # only release: a garbage-collected writer must never publish a (partial) file
+        try:
+            self._release()
+        except Exception:
+            pass
+
+
+class _Records:
+    """Iterator over a stream; closes it when exhausted, on error, or when dropped."""
+
+    def __init__(self, s: C.c_void_p):
+        self._s = s
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> tuple[Any, bytes]:
+        if not self._s:
+            raise StopIteration
+        j, b = _Bytes(), _Bytes()
+        st = _lib.ifcnext_next(self._s, C.byref(j), C.byref(b))
+        js, bin_ = _take(j), _take(b)
+        if st == END:
+            self.close()
+            raise StopIteration
+        try:
+            return _check(st, js), bin_
+        except Error:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self._s:
+            _lib.ifcnext_stream_close(self._s)
+            self._s = None
+
+    def __del__(self):
+        self.close()
+
+
+def _records(s: C.c_void_p) -> "_Records":
+    return _Records(s)
+
+
+class Model(Handle):
+    """A read-only IFC model (IFC2X3, IFC4, IFC4X3). The file is memory-mapped, not loaded,
+    so opening is instant and files larger than RAM work. A model can also be read from
+    memory or from any stream (S3, Azure Blob, HTTP, ...): see `open_bytes` and `open_stream`.
+
+        with ifcnext.open("model.ifc") as m:
+            print(m.info()["schema"], m.count(types=["IfcWall"]), "walls")
+            for door in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+                print(door["guid"], door["name"], "on", door["storey"])
+    """
+
+    def __init__(self, path: str | os.PathLike[str]):
+        """Opens an IFC file (STEP, .ifc).
+
+        Args:
+            path: Path of the .ifc file.
+
+        Raises:
+            Error: When it cannot be read (code "io" or "ifc").
+        """
+        super().__init__(_req("open", {"path": os.fspath(path)}))
+
+    @classmethod
+    def _from_pieces(cls, pieces: Iterable[Any], size: int | None, name: str | None) -> "Model":
+        m = cls.__new__(cls)
+        Handle.__init__(m, _req("open.stream", {"size": size, "name": name}))
+        try:
+            for piece in pieces:
+                if piece:
+                    m.call("append", piece if isinstance(piece, bytes) else bytes(piece))
+            m.description = m.call("finish")
+        except BaseException:
+            m._release()
+            raise
+        return m
+
+    def info(self) -> ModelInfo:
+        """Schema, entity count, file size and the number of entities of each IFC type.
+
+        Returns:
+            A `ModelInfo` dict: schema, entities, bytes, duplicates, types.
+        """
+        return self.call("info")
+
+    def count(self, types: list[str] | None = None, where: list[str] | None = None) -> int:
+        """Counts elements; answered from the index when there are no filters.
+
+        Args:
+            types: IFC classes, e.g. ["IfcWall", "IfcDoor"] (case-insensitive, subtypes not included).
+            where: Filters, all must match: "Pset_WallCommon.IsExternal=true",
+                "Qto_WallBaseQuantities.NetVolume>2.5", "storey=Level 1",
+                "Pset_DoorCommon.FireRating?" (exists).
+
+        Returns:
+            The number of matching elements.
+        """
+        return self.call("count", types=types, where=where)["count"]
+
+    def get(self, ids: list[int]) -> list[EntityRecord | None]:
+        """Raw entity records by STEP id (``#12`` is 12); a missing id gives None.
+
+        See `get_entity` for a single id.
+
+        Args:
+            ids: STEP ids.
+
+        Returns:
+            One `EntityRecord` dict (id, type, args) or None per id, in order.
+        """
+        return self.call("get", ids=list(ids))
+
+    def get_entity(self, id: int) -> EntityRecord | None:  # noqa: A002 - mirrors the record key
+        """One entity by STEP id (``#12`` is 12), or None when there is none.
+
+        Args:
+            id: STEP id.
+
+        Returns:
+            An `EntityRecord` dict (id, type, args), or None.
+        """
+        return self.get([id])[0]
+
+    def elements(
+        self,
+        types: list[str] | None = None,
+        where: list[str] | None = None,
+        select: list[str] | None = None,
+        limit: int | None = None,
+    ) -> Iterator[ElementRecord]:
+        """Elements (products with a GlobalId) as a lazy stream; nothing is held in memory.
+
+        Args:
+            types: IFC classes, e.g. ["IfcWall"]; all elements when None.
+            where: Filters, as for `count`.
+            select: Fields to return: id, guid, type, name, storey, container, props, or one
+                property as "Pset.Name" (read it with `get_value` or `get_property`).
+            limit: Stop after this many records.
+
+        Returns:
+            An iterator of `ElementRecord` dicts.
+
+        Raises:
+            Error: At once when the request is invalid (e.g. code "bad_request" for a bad filter).
+        """
+        return self.stream("elements", types=types, where=where, select=select, limit=limit)
+
+    def entities(self, type: str | None = None) -> Iterator[EntityRecord]:  # noqa: A002
+        """Every entity of one IFC type (or all), as a lazy stream of raw records.
+
+        Args:
+            type: An IFC type such as "IfcCartesianPoint"; every entity when None.
+
+        Returns:
+            An iterator of `EntityRecord` dicts (id, type, args).
+        """
+        return self.stream("entities", type=type)
+
+    def group(
+        self,
+        by: list[str] | str,
+        types: list[str] | None = None,
+        where: list[str] | None = None,
+        sum: list[str] | None = None,  # noqa: A002 - request field name
+    ) -> GroupResult:
+        """Counts (and sums) elements grouped by fields, like SQL GROUP BY.
+
+        Args:
+            by: Grouping fields: storey, type, name, or a property "Pset.Name" (a single
+                string is one field).
+            types: IFC classes to include.
+            where: Filters, as for `count`.
+            sum: Numeric properties to add up per group, e.g. "Qto_WallBaseQuantities.NetVolume".
+
+        Returns:
+            A `GroupResult` dict: by, sum, rows (each with keys, count, sums).
+        """
+        if isinstance(by, str):
+            by = [by]
+        return self.call("group", by=list(by), types=types, where=where, sum=sum)
+
+
+def open(path: str | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op name
+    """Opens an IFC file (STEP, .ifc) read-only; use it in a ``with`` block.
+
+    Args:
+        path: Path of the .ifc file.
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When it cannot be read (code "io" or "ifc").
+    """
+    return Model(path)
+
+
+def open_bytes(data: bytes | bytearray | memoryview, name: str | None = None) -> Model:
+    """Opens an IFC model held in memory (plain or gzip), with no file on disk.
+
+        body = s3.get_object(Bucket="models", Key="tower.ifc")["Body"].read()
+        with ifcnext.open_bytes(body, name="s3://models/tower.ifc") as m:
+            print(m.info()["entities"])
+
+    Args:
+        data: The whole IFC file, or the file compressed with gzip.
+        name: What `description["path"]` shows (e.g. the object's URL).
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the bytes are not an IFC file (code "ifc").
+    """
+    return Model._from_pieces([data], len(data), name)
+
+
+def open_stream(
+    source: Any,
+    size: int | None = None,
+    name: str | None = None,
+    chunk_size: int = 1 << 20,
+) -> Model:
+    """Opens an IFC model from a stream, read piece by piece (plain or gzip): only one piece
+    is in Python's memory at a time, the model itself lives in the engine.
+
+    Works with anything that has ``read(n)`` or yields bytes: an open file, an HTTP response
+    (``urllib``, ``requests`` with ``stream=True``: pass ``r.raw`` or ``r.iter_content(1 << 20)``),
+    an S3 object body (boto3), an Azure blob download (``blob.download_blob().chunks()``), a
+    Google Cloud Storage blob (``blob.open("rb")``), a socket, a pipe, ...
+
+        r = urllib.request.urlopen("https://example.com/tower.ifc.gz")
+        with ifcnext.open_stream(r, size=r.length, name=r.url) as m:
+            print(m.count(types=["IfcWall"]))
+
+    Args:
+        source: A binary stream (``read(n)``) or an iterable of bytes-like pieces.
+        size: Bytes expected, when known (e.g. Content-Length): memory is reserved once.
+        name: What `description["path"]` shows (e.g. the object's URL).
+        chunk_size: Bytes read at a time from a ``read(n)`` stream.
+
+    Returns:
+        The `Model`.
+
+    Raises:
+        Error: When the data is not an IFC file (code "ifc") or the gzip data is cut short.
+    """
+    if hasattr(source, "read"):
+        def pieces() -> Iterator[bytes]:
+            while True:
+                piece = source.read(chunk_size)
+                if not piece:
+                    return
+                yield piece
+
+        return Model._from_pieces(pieces(), size, name)
+    return Model._from_pieces(source, size, name)
+
+
+def _kw(ifc_class: str | None = None, **kw) -> dict:
+    """Keyword arguments to request fields (`ifc_class` is sent as "class")."""
+    if ifc_class is not None:
+        kw["class"] = ifc_class
+    return kw
+
+
+class _Building:
+    """Building operations shared by `Writer` and `Editor` (storey, wall, slab, ...).
+
+    Lengths are in the file's units; heights (base, elevation, sill, the z of beam/box) are
+    relative to the storey; an operation goes to the last storey added unless `storey=`
+    names another.
+    """
+
+    call: Any
+
+    def storey(self, name: str, elevation: float = 0.0, **kw: Unpack[StoreyOptions]) -> int:
+        """A storey (IfcBuildingStorey); the same name returns the existing one.
+
+        Args:
+            name: Storey name, e.g. "Level 1".
+            elevation: Elevation of its floor.
+            **kw: Extra fields: long_name, guid, key, psets (`StoreyOptions`).
+
+        Returns:
+            The storey id.
+        """
+        return self.call("storey", name=name, elevation=elevation, **kw)["id"]
+
+    def material(self, name: str, color: str | list[float] | None = None, **kw: Unpack[MaterialOptions]) -> int:
+        """A material; the same name returns the existing one.
+
+        Args:
+            name: Material name, e.g. "Concrete".
+            color: "#RRGGBB" or "#RRGGBBAA".
+            **kw: Extra fields: category (`MaterialOptions`).
+
+        Returns:
+            The material id.
+        """
+        return self.call("material", name=name, color=color, **kw)["id"]
+
+    def type(self, ifc_class: str, name: str | None = None, **kw: Unpack[TypeOptions]) -> int:  # noqa: A003
+        """An element type (IfcWallType, IfcDoorType, ...) that elements can reference by id or name.
+
+        Args:
+            ifc_class: "IfcWall" or "IfcWallType".
+            name: Type name.
+            **kw: Extra fields: predefined_type, element_type, tag, material, psets, guid, key
+                (`TypeOptions`).
+
+        Returns:
+            The type id.
+        """
+        return self.call("type", **_kw(ifc_class, name=name, **kw))["id"]
+
+    def mesh(self, positions: Sequence[float], indices: Sequence[int], color: str | None = None) -> int:
+        """A triangle mesh that elements can use as geometry (`ElementFields` "items").
+
+        Args:
+            positions: Flat x,y,z coordinates.
+            indices: 0-based triangle indices, three per triangle.
+            color: "#RRGGBB".
+
+        Returns:
+            The geometry item id.
+        """
+        return self.call("mesh", positions=list(positions), indices=list(indices), color=color)["item"]
+
+    def extrusion(
+        self,
+        profile: dict[str, Any],
+        depth: float,
+        position: dict[str, Any] | None = None,
+        direction: Sequence[float] | None = None,
+        color: str | None = None,
+    ) -> int:
+        """An extruded profile that elements can use as geometry.
+
+        Args:
+            profile: {"type": "rectangle", "x": 1, "y": 2}, {"type": "circle", "radius": 0.2}
+                or {"type": "polygon", "points": [[0, 0], ...], "holes"?: [...]}.
+            depth: Extrusion length.
+            position: {"origin": [x, y, z], ...} of the profile.
+            direction: Extrusion direction [x, y, z].
+            color: "#RRGGBB".
+
+        Returns:
+            The geometry item id.
+        """
+        return self.call("extrusion", profile=profile, depth=depth, position=position, direction=direction, color=color)["item"]
+
+    def element(self, ifc_class: str, **kw: Unpack[ElementFields]) -> ElementResult:
+        """Any element in world coordinates (items, extrusions, meshes, placement, openings, ...).
+
+        Args:
+            ifc_class: IFC class, e.g. "IfcWall", "IfcFurniture"; unknown classes become
+                IfcBuildingElementProxy with a warning.
+            **kw: Element fields (`ElementFields`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("element", **_kw(ifc_class, **kw))
+
+    def opening(self, host: int, **kw: Unpack[OpeningOptions]) -> OpeningRef:
+        """Cuts an opening into `host`; geometry as for `element`, `fill=` an element id or request.
+
+        Args:
+            host: The element to cut.
+            **kw: Opening geometry and fill (`OpeningOptions`).
+
+        Returns:
+            An `OpeningRef` dict: id (and "fill" {id, guid} when filled).
+        """
+        return self.call("opening", host=host, **kw)
+
+    def pset(
+        self,
+        element: Ref,
+        name: str,
+        properties: dict[str, Any] | None = None,
+        quantities: dict[str, Any] | None = None,
+    ) -> int | None:
+        """A property set or element quantity on an element, storey name, "project", "site" or "building".
+
+        Args:
+            element: Element id, or a name as above.
+            name: Set name, e.g. "Pset_WallCommon".
+            properties: Name -> value (string, bool, number, or {"type": "IfcLengthMeasure", "value": 2.5}).
+            quantities: Name -> value for an element quantity (Qto_*).
+
+        Returns:
+            The set id, or None when it was empty.
+        """
+        return self.call("pset", element=element, name=name, properties=properties, quantities=quantities)["id"]
+
+    def wall(self, start: Sequence[float], end: Sequence[float], thickness: float, height: float, **kw: Unpack[WallOptions]) -> ElementResult:
+        """A straight wall from `start` to `end`, with doors and windows, base quantities and Pset_WallCommon.
+
+        ``openings=[{offset, width, height, sill?, kind?, name?, fill?}]`` adds doors and windows.
+
+        Args:
+            start: Plan point [x, y].
+            end: Plan point [x, y].
+            thickness: Wall thickness.
+            height: Wall height.
+            **kw: Wall options and element fields (`WallOptions`).
+
+        Returns:
+            An `ElementResult` dict: id, guid, openings (each {id, fill?: {id, guid}}).
+        """
+        return self.call("wall", start=list(start), end=list(end), thickness=thickness, height=height, **kw)
+
+    def slab(
+        self,
+        thickness: float,
+        rect: Sequence[float] | None = None,
+        outline: Sequence[Sequence[float]] | None = None,
+        **kw: Unpack[SlabOptions],
+    ) -> ElementResult:
+        """A slab (or ``ifc_class="IfcRoof"``, "IfcCovering", ...) from a rectangle or outline; its top is at `elevation`.
+
+        Args:
+            thickness: Slab thickness.
+            rect: Rectangle [x0, y0, x1, y1].
+            outline: Outline [[x, y], ...] (instead of `rect`).
+            **kw: elevation, holes, ifc_class and element fields (`SlabOptions`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("slab", **_kw(kw.pop("ifc_class", None), thickness=thickness, rect=rect, outline=outline, **kw))
+
+    def space(
+        self,
+        height: float,
+        rect: Sequence[float] | None = None,
+        outline: Sequence[Sequence[float]] | None = None,
+        **kw: Unpack[SpaceOptions],
+    ) -> ElementResult:
+        """A space (room, IfcSpace) from a rectangle or outline.
+
+        Args:
+            height: Space height.
+            rect: Rectangle [x0, y0, x1, y1].
+            outline: Outline [[x, y], ...] (instead of `rect`).
+            **kw: name (room number), long_name (room name), base and element fields (`SpaceOptions`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("space", height=height, rect=rect, outline=outline, **kw)
+
+    def column(self, at: Sequence[float], height: float, **kw: Unpack[ColumnOptions]) -> ElementResult:
+        """A column at a plan point: rectangular (`width=`, `depth=`) or round (`diameter=`); `rotation=` in degrees.
+
+        Args:
+            at: Plan point [x, y].
+            height: Column height.
+            **kw: width / depth, or diameter; rotation; base; element fields (`ColumnOptions`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("column", at=list(at), height=height, **kw)
+
+    def beam(self, start: Sequence[float], end: Sequence[float], width: float, height: float, **kw: Unpack[BeamOptions]) -> ElementResult:
+        """A beam between two 3D points (z relative to the storey).
+
+        Args:
+            start: [x, y, z].
+            end: [x, y, z].
+            width: Section width.
+            height: Section height.
+            **kw: justify ("center", "top", "bottom") and element fields (`BeamOptions`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("beam", start=list(start), end=list(end), width=width, height=height, **kw)
+
+    def box(self, ifc_class: str, min: Sequence[float], max: Sequence[float], **kw: Unpack[ElementFields]) -> ElementResult:  # noqa: A002 - field names
+        """A box-shaped element (furniture, equipment, ...) from its min and max corners.
+
+        Args:
+            ifc_class: IFC class, e.g. "IfcFurniture", "IfcSanitaryTerminal".
+            min: [x, y, z].
+            max: [x, y, z].
+            **kw: Element fields (`ElementFields`).
+
+        Returns:
+            An `ElementResult` dict: id, guid.
+        """
+        return self.call("box", **_kw(ifc_class, min=list(min), max=list(max), **kw))
+
+
+class Writer(_Building, Handle):
+    """Create an IFC file (`{"op":"writer.new"}`). Every method writes at once;
+    `finish()` (or leaving the `with` block normally) completes the file. When the
+    ``with`` block raises, or the writer is garbage-collected without `close()`, it
+    is released without finishing: no file appears at `path` (see `abort()`).
+
+        with ifcnext.Writer("flat.ifc", units="mm", project="Flat") as w:
+            w.storey("Level 1", 0)
+            w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True,
+                   openings=[{"offset": 1000, "width": 900, "height": 2100},
+                             {"offset": 3000, "width": 1500, "height": 1200, "sill": 900}])
+            w.slab(rect=[0, 0, 6000, 4000], thickness=200)
+
+    Lengths are in `units`; heights (base, elevation, sill, z of beam/box) are
+    relative to the storey; building operations use the last storey unless
+    `storey=` names another. Extra keyword arguments are request fields (name,
+    material, type, color, psets, quantities, key, ...), see docs/ABI.md.
+
+    Attributes:
+        summary: The `WriteSummary` once the file is finished, else None.
+    """
+
+    def __init__(self, path: str | os.PathLike[str], schema: str = "IFC4", units: str = "m", **options: Unpack[WriterOptions]):
+        """Starts a new IFC file.
+
+        Args:
+            path: Output .ifc path.
+            schema: "IFC4" (default) or "IFC2X3".
+            units: Length unit of every coordinate: m, cm, mm, ft, in.
+            **options: project, site, building, author, seed, ... (`WriterOptions`).
+
+        Raises:
+            Error: When the file cannot be started.
+        """
+        super().__init__(_req("writer.new", {"path": os.fspath(path), "schema": schema, "units": units, **options}))
+        self.summary: WriteSummary | None = None
+
+    def finish(self) -> WriteSummary:
+        """Completes the file; returns the summary (counts and warnings). Later operations fail.
+
+        Returns:
+            A `WriteSummary` dict (the same one on every call).
+        """
+        if self.summary is None:
+            r = self.call("finish")
+            if isinstance(r, dict) and isinstance(r.get("error"), dict):
+                e = r["error"]
+                raise Error(e.get("code", "error"), e.get("message", "finish failed"))
+            self.summary = r
+        return self.summary
+
+    def close(self) -> None:
+        """Finishes the file (if not done yet) and releases the writer.
+
+        Raises:
+            Error: When the file cannot be completed (the writer is released either way).
+        """
+        if self._h and self.summary is None:
+            try:
+                self.finish()
+            finally:
+                super().close()
+        else:
+            super().close()
+
+    def abort(self) -> None:
+        """Releases the writer without finishing it: no file appears at `path` (unless
+        `finish()` already succeeded). Later operations raise Error("closed")."""
+        self._release()
+
+    def __exit__(self, exc_type, *exc):
+        if exc_type is None:
+            self.close()  # a failure to finish the file raises
+        else:
+            self.abort()  # never publish a partial file; the exception propagates
+
+
+class Editor(_Building, Handle):
+    """Edit an existing IFC file (`{"op":"editor.open"}`). Edits live in an
+    overlay on the memory-mapped original until `save()`; untouched entities
+    are copied byte for byte.
+
+        with ifcnext.Editor("model.ifc") as e:
+            e.set_attribute(wall_id, "Name", "W-01")
+            e.set_property(wall_id, "Pset_WallCommon", "FireRating", "REI60")
+            e.delete([door_id])
+            e.wall([0, 0], [5000, 0], thickness=200, height=3000, storey="Level 1")
+            e.save("edited.ifc")          # or e.save() to replace model.ifc atomically
+
+    Elements are ids or GlobalIds. Building operations (wall, slab, ...) add to
+    the file's storeys; coordinates are local to the storey. Closing without
+    `save()` discards the edits.
+    """
+
+    def __init__(self, path: str | os.PathLike[str]):
+        """Opens an IFC file for editing (nothing is loaded into memory).
+
+        Args:
+            path: The .ifc file.
+
+        Raises:
+            Error: When it cannot be read (code "io" or "ifc").
+        """
+        super().__init__(_req("editor.open", {"path": os.fspath(path)}))
+
+    def set_attribute(self, id: Ref, attribute: str | int, value: Any) -> AttributeResult:  # noqa: A002
+        """Sets one attribute of an entity.
+
+        Args:
+            id: Entity id or GlobalId.
+            attribute: Name, Description, ObjectType, Tag, LongName, PredefinedType, ... or a 0-based index.
+            value: New value; None clears it.
+
+        Returns:
+            An `AttributeResult` dict: id, set (attribute name -> index).
+        """
+        # the map form: a None value must reach the library as null (clear), not be dropped
+        return self.call("set_attribute", id=id, attributes={str(attribute): value})
+
+    def set_attributes(self, id: Ref, attributes: dict[str, Any]) -> AttributeResult:  # noqa: A002
+        """Sets several attributes of an entity at once.
+
+        Args:
+            id: Entity id or GlobalId.
+            attributes: Attribute name (or index as a string) -> value; None clears it.
+
+        Returns:
+            An `AttributeResult` dict: id, set (attribute name -> index).
+        """
+        return self.call("set_attribute", id=id, attributes=attributes)
+
+    def set_property(self, element: Ref, pset: str, name: str, value: Any) -> PsetResult:
+        """Changes or adds a property (the set is created when missing); None removes it.
+
+        Args:
+            element: Element id or GlobalId.
+            pset: Property set name, e.g. "Pset_WallCommon".
+            name: Property name, e.g. "FireRating".
+            value: String, bool, number, or {"type": "IfcLabel", "value": "x"}.
+
+        Returns:
+            A `PsetResult` dict: element, pset (the set id), created.
+        """
+        # the map form: a None value must reach the library as null (remove), not be dropped
+        return self.call("set_property", element=element, pset=pset, properties={name: value})
+
+    def set_properties(self, element: Ref, pset: str, properties: dict[str, Any]) -> PsetResult:
+        """Changes or adds several properties of one set.
+
+        Args:
+            element: Element id or GlobalId.
+            pset: Property set name.
+            properties: Name -> value (None removes it).
+
+        Returns:
+            A `PsetResult` dict: element, pset (the set id), created.
+        """
+        return self.call("set_property", element=element, pset=pset, properties=properties)
+
+    def set_quantity(self, element: Ref, qto: str, name: str, value: float | None, kind: str | None = None) -> QtoResult:
+        """Changes or adds a quantity (the element quantity set is created when missing).
+
+        Args:
+            element: Element id or GlobalId.
+            qto: Quantity set name, e.g. "Qto_WallBaseQuantities".
+            name: Quantity name, e.g. "NetVolume".
+            value: The value; None removes it.
+            kind: length, area, volume, count, weight, time (default: from the existing quantity or the name).
+
+        Returns:
+            A `QtoResult` dict: element, qto (the set id), created.
+        """
+        # the map form: a None value must reach the library as null (remove), not be dropped
+        v = value if kind is None or value is None else {"type": kind, "value": value}
+        return self.call("set_quantity", element=element, qto=qto, quantities={name: v})
+
+    def set_quantities(self, element: Ref, qto: str, quantities: dict[str, Any]) -> QtoResult:
+        """Changes or adds several quantities of one set.
+
+        Args:
+            element: Element id or GlobalId.
+            qto: Quantity set name.
+            quantities: Name -> value, or {"type": "volume", "value": 2.4}; None removes it.
+
+        Returns:
+            A `QtoResult` dict: element, qto (the set id), created.
+        """
+        return self.call("set_quantity", element=element, qto=qto, quantities=quantities)
+
+    def delete(self, ids: Ref | Sequence[Ref]) -> DeleteResult:
+        """Deletes elements (ids or GlobalIds) with their openings, fillings and parts, and cleans
+        up the relationships and property sets that pointed at them.
+
+        Args:
+            ids: One id / GlobalId or a list of them.
+
+        Returns:
+            A `DeleteResult` dict: deleted, relationships, property_sets, updated.
+
+        Raises:
+            Error: Code "not_found" when an element does not exist.
+        """
+        if isinstance(ids, (int, str)):
+            ids = [ids]
+        return self.call("delete_element", ids=list(ids))
+
+    def get(self, ids: list[int]) -> list[EntityRecord | None]:
+        """Raw entity records as edited (a deleted or missing id gives None).
+
+        Args:
+            ids: STEP ids.
+
+        Returns:
+            One `EntityRecord` dict (id, type, args) or None per id, in order.
+        """
+        return self.call("get", ids=list(ids))
+
+    def get_entity(self, id: int) -> EntityRecord | None:  # noqa: A002
+        """One entity as edited, or None when it does not exist or was deleted.
+
+        Args:
+            id: STEP id.
+
+        Returns:
+            An `EntityRecord` dict (id, type, args), or None.
+        """
+        return self.get([id])[0]
+
+    def status(self) -> EditorStatus:
+        """What has changed so far (added, changed, deleted entities).
+
+        Returns:
+            An `EditorStatus` dict.
+        """
+        return self.call("status")
+
+    def save(self, path: str | os.PathLike[str] | None = None, overwrite: bool = False) -> SaveResult:
+        """Writes the edited file to `path`, or atomically over the opened file when None.
+
+        Args:
+            path: Output path; None replaces the opened file.
+            overwrite: Allow replacing an existing `path`.
+
+        Returns:
+            A `SaveResult` dict: path, bytes, entities, added, changed, deleted.
+
+        Raises:
+            Error: Code "exists" when `path` exists and `overwrite` is False.
+        """
+        if path is None:
+            return self.call("save")
+        return self.call("save", path=os.fspath(path), overwrite=overwrite)
+
+
+def edit(
+    path: str | os.PathLike[str],
+    ops: Sequence[Mapping[str, Any]],
+    output: str | os.PathLike[str] | None = None,
+    overwrite: bool = False,
+) -> EditResult:
+    """Edit a file in one call: open, run `ops` (``{"op": "set_property", ...}``), save
+    to `output` (default: in place, atomically). Nothing is written when an op fails.
+
+    Args:
+        path: The .ifc file to edit.
+        ops: The operations, in order (editor operations, see docs/ABI.md).
+        output: Output path; None replaces `path`.
+        overwrite: Allow replacing an existing `output`.
+
+    Returns:
+        An `EditResult` dict: path, results, saved.
+
+    Raises:
+        Error: When an operation fails (the message names it, e.g. "ops[0] (delete_element)").
+    """
+    args: dict = {"path": os.fspath(path), "ops": list(ops), "overwrite": overwrite}
+    if output is not None:
+        args["output"] = os.fspath(output)
+    return call("edit", **args)
+
+
+def create(path: str | os.PathLike[str], ops: Sequence[Mapping[str, Any]], **options: Unpack[CreateOptions]) -> CreateResult:
+    """Write a whole IFC file in one call: writer options plus a list of
+    operations (``{"op": "wall", ...}``). The file appears only when every operation succeeded.
+
+    Args:
+        path: Output .ifc path.
+        ops: The operations, in order (see docs/ABI.md, Writer).
+        **options: Writer options plus schema, units, overwrite (`CreateOptions`).
+
+    Returns:
+        A `CreateResult` dict: path, summary, results.
+
+    Raises:
+        Error: When an operation fails (the message names it, e.g. "ops[0] (wall)").
+    """
+    return call("create", path=os.fspath(path), ops=list(ops), **options)
+
+
+def call(op: str, data: bytes | None = None, **args: Any) -> Any:
+    """A stateless operation (no handle) by name, e.g. ``call("version")``.
+
+    Args:
+        op: Operation name (see docs/ABI.md).
+        data: Optional binary input.
+        **args: Request fields; None values are left out.
+
+    Returns:
+        The decoded JSON reply.
+
+    Raises:
+        Error: When the operation fails.
+    """
+    return _call_static(_req(op, args), data)
+
+
+def _call_static(req: bytes, data: bytes | None = None) -> Any:
+    j, b = _Bytes(), _Bytes()
+    p, n = _in(data)
+    st = _lib.ifcnext_call(None, req, p, n, C.byref(j), C.byref(b))
+    js = _take(j)
+    _take(b)
+    return _check(st, js)
+
+
+def version() -> VersionInfo:
+    """ABI and library version, and every operation this library offers.
+
+    Returns:
+        A `VersionInfo` dict.
+    """
+    return call("version")
+
+
+class _Keep:
+    """Type of `KEEP`."""
+
+    def __repr__(self) -> str:
+        return "ifcnext.KEEP"
+
+
+KEEP: Any = _Keep()
+"""Default of `set_log(file=...)`: leave the log file as it is (None stops writing to a file)."""
+
+
+def set_log(level: LogLevel | None = None, file: str | os.PathLike[str] | None = KEEP, stderr: bool | None = None) -> LogConfig:
+    """Changes where the library's log records go, for the whole process; with no
+    argument it only reports. The environment variables IFCNEXT_LOG and
+    IFCNEXT_LOG_FILE set the same at start-up.
+
+    Args:
+        level: "off", "error", "warn", "info", "debug" or "trace"; None keeps the level.
+        file: A file to append the records to; None stops writing to a file;
+            left out (`KEEP`), the file is unchanged.
+        stderr: Print the records on stderr; None keeps the setting.
+
+    Returns:
+        A `LogConfig` dict: level, file, stderr, capacity, seq.
+
+    Raises:
+        Error: bad_request for a bad level; io when the file cannot be opened (nothing changes).
+    """
+    req: Dict[str, Any] = {"op": "log"}
+    if level is not None:
+        req["level"] = level
+    if file is not KEEP:
+        req["file"] = None if file is None else os.fspath(file)
+    if stderr is not None:
+        req["stderr"] = stderr
+    return _call_static(json.dumps(req).encode())
+
+
+def log_records(since: int = 0) -> List[LogRecord]:
+    """The log records after sequence number `since`, oldest first (the last 500 are
+    kept). To follow the log, pass the `seq` of the last record seen (or of `set_log()`).
+
+    Args:
+        since: A record's `seq`; 0 returns every record kept.
+
+    Returns:
+        A list of `LogRecord` dicts.
+    """
+    return call("log", since=since)["records"]
+
+
+def diagnostics(recent: int | None = None) -> DiagnosticsReport:
+    """The diagnostics report: library version, platform, build, log configuration,
+    names of the environment variables set, the last log records and the last error.
+    Attach it to bug reports: it contains no model contents or secrets.
+
+    Args:
+        recent: How many of the last log records to include (default 200, at most 500).
+
+    Returns:
+        A `DiagnosticsReport` dict.
+    """
+    return call("diagnostics", recent=recent)

@@ -1,0 +1,7 @@
+// The real ABI header from this repository (path relative to this file).
+// Swift imports `struct ifcnext_stream *` and `ifcnext_handle *` as OpaquePointer.
+module CIfcnext [system] {
+    header "../../../../crates/ifcnext-ffi/include/ifcnext.h"
+    link "ifcnext"
+    export *
+}

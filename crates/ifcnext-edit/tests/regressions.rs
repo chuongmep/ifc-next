@@ -1,0 +1,439 @@
+//! Regression tests for editor bugs (attribute names, deletes, ids of the
+//! file used by new elements, atomic operations, concurrent edits, ...).
+
+use ifcnext::{Model, Value};
+use ifcnext_edit::Editor;
+use serde_json::{json, Value as Json};
+use std::path::PathBuf;
+
+fn tmp(name: &str) -> PathBuf {
+    // Windows reuses process ids: start from an empty folder, or files left by
+    // an earlier run (stray .tmp files, existing outputs) fail the checks
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let d = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("ifcnext_edit_reg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    });
+    d.join(name)
+}
+
+/// A small IFC4 file: a wall (#36) with a property set (#38, whose property
+/// #37 and material #49 have names that look like GlobalIds), quantities and
+/// the spatial structure.
+const BASE: &str = "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('base.ifc','1970-01-01T00:00:00',(''),(''),'ifcnext-write 0.1.0','ifcnext-write 0.1.0','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPERSON($,'Unknown',$,$,$,$,$,$);
+#2=IFCORGANIZATION($,'Unknown',$,$,$);
+#3=IFCPERSONANDORGANIZATION(#1,#2,$);
+#4=IFCAPPLICATION(#2,'0.1.0','ifcnext-write','ifcnext-write');
+#5=IFCOWNERHISTORY(#3,#4,$,.ADDED.,0,#3,#4,0);
+#6=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#7=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
+#8=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);
+#9=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#10=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);
+#11=IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.);
+#12=IFCUNITASSIGNMENT((#6,#7,#8,#9,#10,#11));
+#13=IFCCARTESIANPOINT((0.,0.,0.));
+#14=IFCDIRECTION((0.,0.,1.));
+#15=IFCDIRECTION((1.,0.,0.));
+#16=IFCAXIS2PLACEMENT3D(#13,#14,#15);
+#17=IFCCARTESIANPOINT((0.,0.));
+#18=IFCAXIS2PLACEMENT2D(#17,$);
+#19=IFCDIRECTION((0.,1.));
+#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#16,#19);
+#21=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);
+#22=IFCPROJECT('2XiFkWFuXTUBRCLPUq1M3r',#5,'Project',$,$,$,$,(#20),#12);
+#23=IFCLOCALPLACEMENT($,#16);
+#24=IFCSITE('2MdAgC4erHaPrVDR2R3PWh',#5,'Site',$,$,#23,$,$,.ELEMENT.,$,$,$,$,$);
+#25=IFCLOCALPLACEMENT(#23,#16);
+#26=IFCBUILDING('3eCPdFTqvL3BSmRj55oKJH',#5,'Building',$,$,#25,$,$,.ELEMENT.,$,$,$);
+#27=IFCLOCALPLACEMENT(#25,#16);
+#28=IFCBUILDINGSTOREY('29pAEF5NbGv8PwWxKsp5K_',#5,'L1',$,$,#27,$,$,.ELEMENT.,0.);
+#29=IFCRECTANGLEPROFILEDEF(.AREA.,$,#18,5.,0.2);
+#30=IFCCARTESIANPOINT((2.5,0.,0.));
+#31=IFCAXIS2PLACEMENT3D(#30,#14,#15);
+#32=IFCEXTRUDEDAREASOLID(#29,#31,#14,3.);
+#33=IFCLOCALPLACEMENT(#27,#16);
+#34=IFCSHAPEREPRESENTATION(#21,'Body','SweptSolid',(#32));
+#35=IFCPRODUCTDEFINITIONSHAPE($,$,(#34));
+#36=IFCWALL('07BQbOyRzVHxxkNE484XqT',#5,$,$,$,#33,#35,$,.STANDARD.);
+#37=IFCPROPERTYSINGLEVALUE('ABCDEFGHIJKLMNOPQRSTUV',$,IFCLABEL('x'),$);
+#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));
+#39=IFCRELDEFINESBYPROPERTIES('2csvUcr9zMouwxlaCxd7EB',#5,$,$,(#36),#38);
+#40=IFCQUANTITYAREA('GrossSideArea',$,$,15.,$);
+#41=IFCQUANTITYVOLUME('GrossVolume',$,$,3.,$);
+#42=IFCQUANTITYLENGTH('Height',$,$,3.,$);
+#43=IFCQUANTITYLENGTH('Length',$,$,5.,$);
+#44=IFCQUANTITYAREA('NetSideArea',$,$,15.,$);
+#45=IFCQUANTITYVOLUME('NetVolume',$,$,3.,$);
+#46=IFCQUANTITYLENGTH('Width',$,$,0.2,$);
+#47=IFCELEMENTQUANTITY('19t_AFhfDPpgspl_t47xBa',#5,'Qto_WallBaseQuantities',$,$,(#40,#41,#42,#43,#44,#45,#46));
+#48=IFCRELDEFINESBYPROPERTIES('1lx2JbYYnHiuSTYafJuka1',#5,$,$,(#36),#47);
+#49=IFCMATERIAL('ABCDEFGHIJKLMNOPQRSTUV',$,$);
+#50=IFCRELAGGREGATES('05C3Jm36rHmeXy$c$7zVe3',#5,$,$,#22,(#24));
+#51=IFCRELAGGREGATES('2ajWrqrlnTQAg7wowhvGXW',#5,$,$,#24,(#26));
+#52=IFCRELAGGREGATES('0CRTFXlB5QnQ3ANCpavUk$',#5,$,$,#26,(#28));
+#53=IFCRELCONTAINEDINSPATIALSTRUCTURE('31fNNSv$1NDe148$I6_ho_',#5,$,$,(#36),#28);
+#54=IFCGRID('3XiFkWFuXTUBRCLPUq1M3r',#5,'G',$,$,#27,$,(),(),$,$);
+#55=IFCDISTRIBUTIONPORT('1XiFkWFuXTUBRCLPUq1M3r',#5,'P',$,$,$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;
+";
+
+fn base() -> Editor {
+    Editor::from_bytes(tmp("base.ifc"), BASE.as_bytes().to_vec()).unwrap()
+}
+
+fn base_file(name: &str) -> PathBuf {
+    let p = tmp(name);
+    std::fs::write(&p, BASE).unwrap();
+    p
+}
+
+fn text(ed: &mut Editor) -> String {
+    String::from_utf8(ed.to_bytes().unwrap()).unwrap()
+}
+
+fn line(t: &str, id: u64) -> String {
+    let p = format!("#{id}=");
+    t.lines().find(|l| l.starts_with(&p)).unwrap_or_else(|| panic!("no #{id}")).to_string()
+}
+
+/// Every reference of a saved file resolves.
+fn dangling(m: &Model) -> Vec<String> {
+    let mut out = vec![];
+    fn walk(v: &Value, m: &Model, id: u64, out: &mut Vec<String>) {
+        match v {
+            Value::Ref(r) if !m.contains(*r) => out.push(format!("#{id}: dangling #{r}")),
+            Value::List(l) => l.iter().for_each(|x| walk(x, m, id, out)),
+            Value::Typed(_, x) => walk(x, m, id, out),
+            _ => {}
+        }
+    }
+    for e in m.iter() {
+        for v in e.args().unwrap() {
+            walk(&v, m, e.id(), &mut out);
+        }
+    }
+    out
+}
+
+fn set_attr(ed: &mut Editor, id: u64, name: &str, value: Json) -> Result<Json, String> {
+    ed.call("set_attribute", &json!({"id": id, "attribute": name, "value": value}), &[]).map_err(|e| e.0)
+}
+
+#[test]
+fn attribute_names_follow_the_schema() {
+    let mut ed = base();
+    for (id, name) in [(38, "ObjectType"), (50, "ObjectType"), (54, "Tag"), (55, "Tag"), (49, "Tag"), (37, "ObjectType")] {
+        let e = set_attr(&mut ed, id, name, json!("x")).unwrap_err();
+        assert!(e.contains("has no attribute"), "#{id} {name}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0), "refused names change nothing");
+    // names that look like GlobalIds do not make properties and materials rooted
+    assert_eq!(set_attr(&mut ed, 37, "Name", json!("IsExternal")).unwrap()["set"]["Name"], 0);
+    assert_eq!(set_attr(&mut ed, 49, "Name", json!("Brick")).unwrap()["set"]["Name"], 0);
+    assert_eq!(set_attr(&mut ed, 49, "Category", json!("Masonry")).unwrap()["set"]["Category"], 2);
+    assert_eq!(set_attr(&mut ed, 38, "Name", json!("Pset_Renamed")).unwrap()["set"]["Name"], 2);
+    assert_eq!(set_attr(&mut ed, 54, "ObjectType", json!("grid")).unwrap()["set"]["ObjectType"], 4);
+    assert_eq!(set_attr(&mut ed, 36, "Tag", json!("T-1")).unwrap()["set"]["Tag"], 7);
+    let t = text(&mut ed);
+    assert_eq!(line(&t, 37), "#37=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCLABEL('x'),$);");
+    assert_eq!(line(&t, 49), "#49=IFCMATERIAL('Brick',$,'Masonry');");
+    assert_eq!(line(&t, 38), "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_Renamed',$,(#37));");
+    assert_eq!(line(&t, 50), "#50=IFCRELAGGREGATES('05C3Jm36rHmeXy$c$7zVe3',#5,$,$,#22,(#24));");
+}
+
+#[test]
+fn ifc2x3_door_style_has_no_element_type() {
+    let ifc = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC2X3'));ENDSEC;\nDATA;\n\
+#1=IFCDOORSTYLE('0aS3BCk291UvhgP2a6eflL',$,'DS',$,$,$,$,$,.SINGLE_SWING_LEFT.,.WOOD.,.F.,.F.);\n\
+#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,$,.STANDARD.);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let mut ed = Editor::from_bytes(tmp("x3.ifc"), ifc.as_bytes().to_vec()).unwrap();
+    let e = set_attr(&mut ed, 1, "ElementType", json!("x")).unwrap_err();
+    assert!(e.contains("has no attribute"), "{e}");
+    assert_eq!(set_attr(&mut ed, 1, "OperationType", json!("double_door_single_swing")).unwrap()["set"]["OperationType"], 8);
+    assert_eq!(set_attr(&mut ed, 2, "ElementType", json!("Basic")).unwrap()["set"]["ElementType"], 8);
+    assert_eq!(set_attr(&mut ed, 2, "PredefinedType", json!("movable")).unwrap()["set"]["PredefinedType"], 9);
+    let t = text(&mut ed);
+    assert_eq!(line(&t, 1), "#1=IFCDOORSTYLE('0aS3BCk291UvhgP2a6eflL',$,'DS',$,$,$,$,$,.DOUBLE_DOOR_SINGLE_SWING.,.WOOD.,.F.,.F.);");
+    assert_eq!(line(&t, 2), "#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,'Basic',.MOVABLE.);");
+}
+
+#[test]
+fn numbers_are_quoted_for_text_and_refused_for_enums() {
+    let mut ed = base();
+    set_attr(&mut ed, 36, "Name", json!(2.5)).unwrap();
+    set_attr(&mut ed, 28, "LongName", json!(3)).unwrap();
+    assert!(set_attr(&mut ed, 36, "PredefinedType", json!(7.5)).is_err());
+    assert!(set_attr(&mut ed, 36, "PredefinedType", json!(7)).is_err());
+    assert!(set_attr(&mut ed, 36, "GlobalId", json!(1)).is_err());
+    assert!(set_attr(&mut ed, 36, "Name", json!(true)).is_err());
+    let t = text(&mut ed);
+    assert_eq!(line(&t, 36), "#36=IFCWALL('07BQbOyRzVHxxkNE484XqT',#5,'2.5',$,$,#33,#35,$,.STANDARD.);");
+    assert!(line(&t, 28).contains(",'3',.ELEMENT.,"), "{}", line(&t, 28));
+}
+
+#[test]
+fn only_objects_can_be_deleted() {
+    let mut ed = base();
+    for id in [5u64, 35, 12, 37, 38, 49] {
+        let e = ed.call("delete_element", &json!({"id": id}), &[]).unwrap_err();
+        assert!(e.0.contains("cannot be deleted") || e.0.contains("only those can be deleted"), "#{id}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+    assert!(m.contains(5));
+}
+
+#[test]
+fn ids_of_the_file_are_checked_for_new_elements() {
+    let mut ed = base();
+    let e = ed.call("pset", &json!({"element": 35, "name": "P", "properties": {"A": 1}}), &[]).unwrap_err();
+    assert!(e.0.contains("#35 is not an object"), "{e}");
+    let e = ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "material": 13}), &[]).unwrap_err();
+    assert!(e.0.contains("#13 is not a material"), "{e}");
+    let e = ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "type": 14}), &[]).unwrap_err();
+    assert!(e.0.contains("#14 is not a type"), "{e}");
+    assert_eq!(ed.counts(), (0, 0, 0));
+    // real ones are fine
+    ed.call("pset", &json!({"element": 36, "name": "P", "properties": {"A": 1}}), &[]).unwrap();
+    ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "material": 49}), &[]).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+}
+
+#[test]
+fn failed_operations_change_nothing() {
+    let mut ed = base();
+    // a bad value type for a new set: no empty set, no relationship
+    let e = ed.call("set_property", &json!({"element": 36, "pset": "NewSet", "properties": {"A": {"type": "bad type", "value": 1}}}), &[]).unwrap_err();
+    assert!(e.0.contains("bad type"), "{e}");
+    assert_eq!(ed.counts(), (0, 0, 0));
+    // several properties: all or nothing
+    assert!(ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "properties": {"A": 1, "B": {"type": "no good", "value": 2}}}), &[]).is_err());
+    assert_eq!(ed.counts(), (0, 0, 0));
+    // several attributes: all or nothing
+    assert!(ed.call("set_attribute", &json!({"id": 36, "attributes": {"Description": "d", "Name": "n", "Bogus": 1}}), &[]).is_err());
+    assert_eq!(ed.counts(), (0, 0, 0));
+    // a second box whose property set is refused is not kept
+    ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "name": "First"}), &[]).unwrap();
+    let after_first = ed.counts();
+    let next = ed.next_id();
+    assert!(ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "name": "Second", "psets": {"P": {"A": {"type": "bad type", "value": 1}}}}), &[]).is_err());
+    // (the first box's relationships are merged meanwhile: changed may grow)
+    assert_eq!((ed.counts().1, ed.counts().2, ed.next_id()), (after_first.1, after_first.2, next));
+    // and the session goes on
+    ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "name": "Third"}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(t.contains("'First'") && t.contains("'Third'") && !t.contains("'Second'"));
+    let m = Model::from_bytes(t.into_bytes()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+    // both boxes joined the storey
+    let rel = m.args(53).unwrap();
+    assert_eq!(rel[4].as_refs().len(), 3, "{rel:?}");
+}
+
+/// `{"Set": {"Prop": "<raw STEP value>"}}` of `obj`, reading IFC4 lists of
+/// sets (plain or `IFCPROPERTYSETDEFINITIONSET`) in the relationships.
+fn list_props(m: &Model, obj: u64) -> Json {
+    fn defs(v: &Value) -> Vec<u64> {
+        match v {
+            Value::Ref(r) => vec![*r],
+            Value::List(_) => v.as_refs(),
+            Value::Typed(_, x) => defs(x),
+            _ => vec![],
+        }
+    }
+    let text = |id: u64| m.get(id).unwrap().to_step();
+    let mut out = serde_json::Map::new();
+    for r in m.by_type("IFCRELDEFINESBYPROPERTIES") {
+        let a = r.args().unwrap();
+        if !a[4].as_refs().contains(&obj) {
+            continue;
+        }
+        for s in defs(&a[5]) {
+            let sa = m.args(s).unwrap();
+            let mut props = serde_json::Map::new();
+            for p in sa[4].as_refs() {
+                let pa = m.args(p).unwrap();
+                let step = text(p);
+                // the third argument as written: IFCLABEL('x')
+                let v = step.splitn(3, ',').nth(2).unwrap().rsplit_once(',').unwrap().0.to_string();
+                props.insert(pa[0].as_str().unwrap().into_owned(), json!(v));
+            }
+            out.insert(sa[2].as_str().unwrap().into_owned(), Json::Object(props));
+        }
+    }
+    Json::Object(out)
+}
+
+#[test]
+fn ifc4_property_set_lists() {
+    for defs in ["IFCPROPERTYSETDEFINITIONSET((#5,#8))", "(#5,#8)"] {
+        let ifc = format!(
+            "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n\
+#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'A',$,$,$,$,$,$);\n\
+#2=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'B',$,$,$,$,$,$);\n\
+#3=IFCPROPERTYSINGLEVALUE('Width',$,IFCLENGTHMEASURE(200.),$);\n\
+#5=IFCPROPERTYSET('2aS3BCk291UvhgP2a6eflL',$,'Dims',$,(#3));\n\
+#6=IFCRELDEFINESBYPROPERTIES('3aS3BCk291UvhgP2a6eflL',$,$,$,(#1,#2),{defs});\n\
+#7=IFCPROPERTYSINGLEVALUE('Mark',$,IFCLABEL('x'),$);\n\
+#8=IFCPROPERTYSET('4aS3BCk291UvhgP2a6eflL',$,'Other',$,(#7));\n\
+ENDSEC;\nEND-ISO-10303-21;\n"
+        );
+        let mut ed = Editor::from_bytes(tmp("list.ifc"), ifc.as_bytes().to_vec()).unwrap();
+        // the set is found in the list (not created again), copied for #1, which keeps "Other"
+        let r = ed.call("set_property", &json!({"element": 1, "pset": "Dims", "name": "Width", "value": 250}), &[]).unwrap();
+        assert_eq!(r["created"], false, "{defs}");
+        let r = ed.call("set_property", &json!({"element": 2, "pset": "Other", "name": "Mark", "value": "y"}), &[]).unwrap();
+        assert_eq!(r["created"], false, "{defs}");
+        let out = ed.to_bytes().unwrap();
+        let m = Model::from_bytes(out.clone()).unwrap();
+        assert!(dangling(&m).is_empty());
+        let (a, b) = (list_props(&m, 1), list_props(&m, 2));
+        assert_eq!((a["Dims"]["Width"].as_str(), a["Other"]["Mark"].as_str()), (Some("IFCLENGTHMEASURE(250.)"), Some("IFCLABEL('x')")), "{defs}: {a}");
+        assert_eq!((b["Dims"]["Width"].as_str(), b["Other"]["Mark"].as_str()), (Some("IFCLENGTHMEASURE(200.)"), Some("IFCLABEL('y')")), "{defs}: {b}");
+        assert_eq!(m.count_of("IFCRELDEFINESBYPROPERTIES"), 2, "{}", String::from_utf8_lossy(&out));
+        assert_eq!(m.count_of("IFCPROPERTYSET"), 4, "each wall has its own copies");
+        // removing the last property of a listed set takes it out of the list
+        let mut ed = Editor::from_bytes(tmp("list.ifc"), ifc.as_bytes().to_vec()).unwrap();
+        ed.call("delete_element", &json!({"id": 2}), &[]).unwrap();
+        ed.call("set_property", &json!({"element": 1, "pset": "Dims", "name": "Width", "value": null}), &[]).unwrap();
+        let t = text(&mut ed);
+        assert!(!t.contains("'Dims'"), "{t}");
+        assert!(line(&t, 6).ends_with("(#1),IFCPROPERTYSETDEFINITIONSET((#8)));") || line(&t, 6).ends_with("(#1),(#8));"), "{}", line(&t, 6));
+        let m = Model::from_bytes(t.into_bytes()).unwrap();
+        assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+    }
+}
+
+#[test]
+fn unparsable_entities_are_reported() {
+    let ifc = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n\
+#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'A',$,$,$,$,$,$);\n\
+#2=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'B',(((,$);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let mut ed = Editor::from_bytes(tmp("bad.ifc"), ifc.as_bytes().to_vec()).unwrap();
+    let r = ed.call("get", &json!({"ids": [1, 2]}), &[]).unwrap();
+    assert_eq!(r[0]["args"][2], "A");
+    assert!(r[1]["args"].is_null(), "{r}");
+    assert!(r[1]["error"]["message"].is_string(), "{r}");
+}
+
+#[test]
+fn concurrent_edits_of_one_file_are_all_kept() {
+    let src = base_file("concurrent_edits.ifc");
+    let threads: Vec<_> = (1..=12)
+        .map(|i| {
+            let src = src.clone();
+            std::thread::spawn(move || {
+                let spec = json!({"ops": [{"op": "set_property", "element": 36, "pset": "Pset_WallCommon", "name": format!("k{i}"), "value": i}]});
+                ifcnext_edit::json::edit(&src, None, &spec).unwrap();
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let m = Model::open(&src).unwrap();
+    let idx = ifcnext::meta::pset_index(&m);
+    let p: Json = serde_json::from_str(&ifcnext::meta::properties_json(&m, &idx, 36)).unwrap();
+    for i in 1..=12 {
+        assert_eq!(p["Pset_WallCommon"][format!("k{i}")], json!(i), "k{i} lost: {p}");
+    }
+}
+
+#[test]
+fn edit_output_exists_check_is_atomic() {
+    let src = base_file("exists_src.ifc");
+    let out = tmp("exists_out.ifc");
+    let _ = std::fs::remove_file(&out);
+    let spec = json!({"ops": [{"op": "set_attribute", "id": 36, "attribute": "Name", "value": "x"}]});
+    let wins: usize = (0..8)
+        .map(|_| {
+            let (src, out, spec) = (src.clone(), out.clone(), spec.clone());
+            std::thread::spawn(move || ifcnext_edit::json::edit_with(&src, Some(&out), &spec, false))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .filter(|r| match r {
+            Ok(_) => true,
+            Err(e) => {
+                assert!(e.0.contains("exists (pass"), "{e}");
+                false
+            }
+        })
+        .count();
+    assert_eq!(wins, 1);
+}
+
+#[test]
+fn saving_in_place_over_a_changed_file_is_a_conflict() {
+    let src = base_file("conflict.ifc");
+    let mut a = Editor::open(&src).unwrap();
+    let mut b = Editor::open(&src).unwrap();
+    a.call("set_attribute", &json!({"id": 36, "attribute": "Name", "value": "A"}), &[]).unwrap();
+    b.call("set_attribute", &json!({"id": 36, "attribute": "Description", "value": "B"}), &[]).unwrap();
+    let ra = a.save(None);
+    let rb = b.save(None);
+    // whichever saved first wins; the other is told instead of losing the first update
+    let errs: Vec<String> = [ra, rb].into_iter().filter_map(|r| r.err().map(|e| e.0)).collect();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].starts_with("conflict:") || errs[0].starts_with("cannot write"), "{errs:?}");
+}
+
+#[test]
+fn a_refused_save_leaves_no_temporary_file() {
+    let dir = tmp("refused_save_dir");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ed = base();
+    // the target is a folder: renaming over it fails
+    let target = dir.join("is_a_dir.ifc");
+    std::fs::create_dir_all(&target).unwrap();
+    assert!(ed.save(Some(&target)).is_err());
+    let left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_property_set_without_its_list_is_an_error_not_a_panic() {
+    // #38 has no HasProperties list (argument 4): adding a property must fail cleanly
+    let ifc = BASE.replace("#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));", "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$);");
+    let mut ed = Editor::from_bytes(tmp("short_pset.ifc"), ifc.into_bytes()).unwrap();
+    let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
+    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert_eq!(ed.counts(), (0, 0, 0), "nothing changed");
+    // a shared set is copied: the copy needs the list too
+    let ifc = BASE
+        .replace("#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));", "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon');")
+        .replace("$,$,(#36),#38);", "$,$,(#36,#54),#38);");
+    let mut ed = Editor::from_bytes(tmp("short_shared_pset.ifc"), ifc.into_bytes()).unwrap();
+    let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
+    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert_eq!(ed.counts(), (0, 0, 0));
+}
+
+#[test]
+fn a_real_attribute_must_be_finite() {
+    let mut ed = base();
+    for bad in ["NaN", "inf", "-infinity", "x"] {
+        let e = set_attr(&mut ed, 28, "Elevation", json!(bad)).unwrap_err();
+        assert!(e.contains("is not a number"), "{bad}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    assert_eq!(set_attr(&mut ed, 28, "Elevation", json!("2.5")).unwrap()["set"]["Elevation"], 9);
+    assert!(line(&text(&mut ed), 28).ends_with(",2.5);"));
+}

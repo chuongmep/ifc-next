@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap &amp; limits · ifcnext docs</title>
+<meta name="description" content="What ifcnext does not cover yet, known limits, and what is planned next.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="roadmap" data-updated="2026-12-08">
+<main>
+<h1>Roadmap &amp; limits</h1>
+<p class="lead">This page lists what is not covered yet and what we plan to build next. Knowing the limits up front
+saves you time.</p>
+
+<h2>Shipped in 0.1</h2>
+<ul class="checks">
+  <li>Schema-agnostic STEP reader for IFC2X3, IFC4 and IFC4X3</li>
+  <li>Out-of-core engine: memory-mapped files, parallel index, saved <code>.ifcx</code> index (measured up to 35.8 GB)</li>
+  <li>Agent and data CLI: <code>info</code>, <code>validate</code>, <code>index</code>, <code>query</code>, <code>elements</code>, <code>tree</code>, <code>props</code>, <code>convert</code>, <code>describe</code></li>
+  <li>Element query engine with filters, projection, grouping and sums</li>
+  <li>Geometry kernel with booleans and robustness repairs; streaming GLB, OBJ and STL</li>
+  <li>Frozen C ABI v1 with JSON operations</li>
+  <li>Bindings tested for Rust, C, C++, Python, Node.js, Bun and .NET</li>
+  <li>IFC writer: library, ABI operations and <code>ifcnext write</code> (glTF / GLB / OBJ to IFC), with round-trip tests</li>
+  <li><a href="http-api.html">HTTP API</a> and <a href="mcp.html">MCP server</a> (<code>ifcnext serve</code>, <code>ifcnext mcp</code>), tested end to end and with the official MCP Python SDK</li>
+</ul>
+
+<h2>In progress</h2>
+<div class="table-wrap"><table>
+<tr><th>Item</th><th>Status</th></tr>
+<tr><td>Exporters for Revit, ArchiCAD, Blender, SketchUp, Rhino and Tekla</td><td><span class="badge wip">Written; not yet run inside the host applications</span></td></tr>
+<tr><td>Docker image (<code>Dockerfile</code>, <code>compose.yaml</code>)</td><td id="docker-status"><span class="badge wip">CI builds and smoke-tests it for amd64 and arm64 and publishes <code>ghcr.io/chuongmep/ifc-next</code>; first published build pending</span></td></tr>
+<tr><td>Running the Java, Kotlin, Go, Swift, Ruby and PHP bindings in CI</td><td><span class="badge wip">Workflow written, not run yet</span></td></tr>
+<tr><td>Long-standing upstream geometry issues, each with a regression test</td><td><span class="badge wip">In progress</span></td></tr>
+</table></div>
+
+<h2>Next</h2>
+<ol>
+  <li><b>First release.</b> The packages are built and tested by CI (wheels, npm, NuGet, Maven jars, gem, Composer zip, C archives, crate); a version tag publishes them. Maven Central is signed and uploaded by <code>release.yml</code>. Still to add: a Go module, a SwiftPM binary target and CLI release archives. See <a href="releasing.html">CI/CD &amp; releasing</a>.</li>
+  <li><b>Out-of-core geometry.</b> Resolve placements on demand, so <code>convert</code> scales like the queries do.</li>
+  <li><b>ABI additions.</b> <code>ifcnext_free_ptr</code> for FFI systems that cannot pass structs by value; an allocator export and open-from-bytes for WebAssembly; geometry operations (meshes as binary buffers) and the <code>tree</code> / <code>props</code> operations through the ABI.</li>
+  <li><b>Columnar output.</b> Arrow / Parquet export of element records for data lakes.</li>
+  <li><b>Measured beyond 36 GB.</b> A 100+ GB run on a machine with enough disk.</li>
+</ol>
+
+<h2>Not covered (compared with IfcOpenShell)</h2>
+<div class="table-wrap"><table>
+<tr><th>Area</th><th>Notes</th></tr>
+<tr><td>Python editing API (<code>ifcopenshell.api</code>)</td><td>ifcnext reads and exports. It does not edit models in place.</td></tr>
+<tr><td>EXPRESS rule and where-rule validation</td><td><code>validate</code> checks file structure only: syntax, ids and references</td></tr>
+<tr><td>BCF and IDS</td><td>Not planned yet</td></tr>
+<tr><td>SVG, Collada, STEP, IGES and HDF5 output</td><td>GLB, OBJ and STL only</td></tr>
+<tr><td>Non-planar surfaces other than cylinders</td><td>B-spline and other curved surfaces fall back to planar triangulation</td></tr>
+<tr><td><code>IfcGridPlacement</code></td><td>Not supported</td></tr>
+<tr><td>IFC4.3 alignment geometry</td><td><code>IfcCurveSegment</code> and sectioned solids are not supported</td></tr>
+<tr><td><code>IfcIndexedColourMap</code></td><td>Per-face colours are ignored; the element colour is used</td></tr>
+</table></div>
+
+<h2>Known limits</h2>
+<ul>
+  <li>File size up to 1 TiB, and up to 16 million distinct type names (see <a href="large-models.html#limits">Large models</a>).</li>
+  <li>The BSP booleans are exact for typical walls and openings. With very complex operands they can produce more triangles than OpenCASCADE would.</li>
+  <li><code>.ifcx</code> index files assume a little-endian 64-bit platform.</li>
+</ul>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

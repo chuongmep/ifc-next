@@ -1,0 +1,38 @@
+{
+  "schema": "IFC4",
+  "units": "mm",
+  "project": "Small flat",
+  "building": "Block A",
+  "ops": [
+    {"op": "storey", "name": "Level 1", "elevation": 0},
+    {"op": "material", "name": "Concrete", "color": "#B0B0B0"},
+    {"op": "material", "name": "Plaster", "color": "#EDE8DF"},
+
+    {"op": "wall", "name": "South", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 800, "width": 900, "height": 2100, "name": "Entrance"},
+                  {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "East", "start": [6000, 0], "end": [6000, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 1400, "width": 1200, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "North", "start": [6000, 4000], "end": [0, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 3600, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "West", "start": [0, 4000], "end": [0, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete"},
+    {"op": "wall", "name": "Partition", "start": [3500, 0], "end": [3500, 4000], "thickness": 100, "height": 3000,
+     "material": "Plaster",
+     "openings": [{"offset": 2600, "width": 800, "height": 2100, "name": "Bedroom door"}]},
+
+    {"op": "slab", "name": "Floor", "rect": [0, 0, 6000, 4000], "thickness": 200, "material": "Concrete"},
+    {"op": "slab", "name": "Roof", "class": "IfcRoof", "rect": [0, 0, 6000, 4000], "thickness": 200, "elevation": 3200,
+     "material": "Concrete"},
+
+    {"op": "space", "name": "101", "long_name": "Living room", "rect": [0, 0, 3500, 4000], "height": 3000},
+    {"op": "space", "name": "102", "long_name": "Bedroom", "rect": [3500, 0, 6000, 4000], "height": 3000},
+
+    {"op": "box", "class": "IfcFurniture", "name": "Bed", "min": [4000, 1600, 0], "max": [5800, 3600, 500],
+     "color": "#8A6E4B"},
+    {"op": "column", "name": "Corner post", "at": [300, 300], "width": 200, "height": 3000, "material": "Concrete"}
+  ]
+}

@@ -1,0 +1,25 @@
+# Rust needs no binding: the examples use the `ifcnext`, `ifcnext-write` and
+# `ifcnext-edit` crates directly (the same engine the C ABI wraps). Not a workspace member;
+# bindings/test_all.ps1 runs them with the workspace target dir:
+#   cargo run --manifest-path bindings/rust/Cargo.toml --bin smoke -- model.ifc
+[package]
+name = "ifcnext-rust-examples"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+ifcnext = { path = "../../crates/ifcnext" }
+ifcnext-write = { path = "../../crates/ifcnext-write", features = ["json"] }
+ifcnext-edit = { path = "../../crates/ifcnext-edit" }
+serde_json = "1"
+
+[[bin]]
+name = "smoke"
+path = "smoke.rs"
+
+[[bin]]
+name = "example"
+path = "example.rs"

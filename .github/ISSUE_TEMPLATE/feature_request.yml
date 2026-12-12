@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a new capability or an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do
+      description: The task or workflow, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it could work (a CLI option, an operation, an SDK method, ...). Example files help.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you use or do instead today.

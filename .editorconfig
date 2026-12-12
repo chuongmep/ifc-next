@@ -1,0 +1,26 @@
+# https://editorconfig.org. Line ends match .gitattributes (LF everywhere, CRLF for .cmd/.bat).
+# Test data (.ifc fixtures, expected outputs) is compared byte for byte, so only source
+# files get whitespace trimming.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+
+[*.{rs,py,c,h,hpp,cpp,cs,java,kt,swift,go,ps1,js,mjs,ts,rb,php,toml,yml,yaml,css,html}]
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{rs,py,c,h,hpp,cpp,cs,java,kt,swift,ps1}]
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,css,ts}]
+indent_style = space
+indent_size = 2
+
+[*.go]
+indent_style = tab
+
+[*.{cmd,bat}]
+end_of_line = crlf

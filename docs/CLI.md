@@ -1,0 +1,192 @@
+# ifcnext CLI — for people, scripts and AI agents
+
+```
+ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] [-v...] [--log-level LEVEL] [--log-file PATH] <command> ...
+```
+
+Run `ifcnext describe` to get this whole interface as JSON: commands, arguments,
+record fields, filter syntax, formats and exit codes. It is generated from the
+argument parser, so it is always in sync with the binary.
+
+## Contract
+
+| | |
+|---|---|
+| Output | `text` for people; `json` (one document), `ndjson` (one record per line, streamed), `csv` (header + rows) |
+| Errors | machine formats print `{"error":{"code":"...","message":"..."}}` on stderr; codes `bad_input`, `io`, `ifc`, `internal` |
+| Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
+| Streaming | `ndjson` / `csv` results are produced in bounded batches, so `| head` stops the work early |
+| Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
+| Any source | `FILE` may be `-` (standard input), a gzip file (`.ifc.gz`), or a location: `https://...`, `s3://bucket/key`, `az://account/container/blob` (credentials from `AWS_*` / `AZURE_STORAGE_*` variables, see `ifcnext --help`), for every reading command; these are read into memory |
+
+S3 and Azure requests follow no redirect, so their signature headers never go to another
+host: a redirect is an error (HTTP 3xx). For S3, set `AWS_REGION` to the bucket's region
+(ifcnext also follows the region S3 names itself). `https://` locations do follow redirects.
+Error messages and logs show URLs without their query string, and never include SAS tokens,
+session tokens or presigned signatures.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
+| `validate FILE` | syntax errors, duplicate ids, dangling references |
+| `index FILE` | build and save the index (`FILE.ifcx`) |
+| `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
+| `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
+| `tree FILE` | spatial decomposition |
+| `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); ids that do not exist are reported on stderr, and nothing found exits 1 |
+| `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
+| `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
+| `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
+| `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
+| `describe` | machine-readable description of everything above |
+
+## Logging
+
+Nothing is logged by default, and standard output never changes. `-v`, `-vv`,
+`-vvv` print log records at info, debug or trace to stderr; `--log-level LEVEL`
+(`IFCNEXT_LOG`: `off`, `error`, `warn`, `info`, `debug`, `trace`) sets the level;
+`--log-file PATH` (`IFCNEXT_LOG_FILE`) appends the records to a file instead, at
+`info` unless a level is given (a file that cannot be opened: exit 2). These are
+global options, so `convert -v` is the same `-v`. `serve -v` logs one line per
+request (`GET /v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
+The log never contains model contents, environment values, tokens or URL queries;
+see `site/docs/logging.html`.
+
+## Element records
+
+Every object (IfcRoot with a GlobalId, not a relationship or property definition)
+is a record with these fields:
+
+`id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`,
+`container`, `type_name`, `material`, `props`, and any property or quantity as
+`PsetName.PropName` (case-insensitive fallback).
+
+Only what a query touches is computed: `--count` and `-g type` without filters are
+answered from the index alone; property sets, spatial structure, types and
+materials are indexed only when a field or filter needs them.
+
+### Filters (`-w`, repeatable, all must match)
+
+| Syntax | Meaning |
+|---|---|
+| `FIELD=VALUE` | equal: numbers numerically, text case-insensitively, `*` / `?` wildcards |
+| `FIELD!=VALUE` | not equal |
+| `FIELD~TEXT` | contains (case-insensitive) |
+| `FIELD>N`, `>=`, `<`, `<=` | ordered comparison (numbers, else text) |
+| `FIELD?` / `!FIELD?` | present / absent |
+
+### Examples
+
+```sh
+# how many doors per storey?
+ifcnext -f json elements model.ifc -t IfcDoor -g storey
+
+# external walls with their fire rating, as CSV
+ifcnext -f csv elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s id,guid,name,storey,Pset_WallCommon.FireRating
+
+# total net volume of concrete elements by type
+ifcnext -f json elements model.ifc -w material~concrete -g type --sum Qto_WallBaseQuantities.NetVolume
+
+# doors that lack a fire rating
+ifcnext -f ndjson elements model.ifc -t IfcDoor -w "!Pset_DoorCommon.FireRating?" -s id,name,storey
+
+# index a huge file once, then query it instantly
+ifcnext index huge.ifc
+ifcnext -f json elements huge.ifc -t IfcWall --count
+```
+
+The read commands run the same operations as every language binding, the HTTP
+API and MCP (`info`, `count`, `group`, `get`, `elements` stream; see `docs/ABI.md`),
+so the machine formats have the same shapes:
+
+- `--count` with `-f json`: `{"count": n}`.
+- `-g KEYS [--sum FIELDS]`: the rows of the `group` operation, each printed as a
+  flat record `{"<key>": ..., "count": n, "sum(<field>)": ...}` (a JSON array with
+  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`).
+- `query FILE SEL... -f json|ndjson`: the entity records of the `get` operation.
+
+## Editing
+
+`ifcnext edit FILE SPEC` runs a JSON list of operations (or `{"ops": [...]}`; `-`
+reads stdin) on an existing file and saves it in place, atomically, or to `-o OUT`
+(an existing `OUT` needs `--overwrite`). Untouched entities are copied byte for
+byte and the file is never loaded into memory. Nothing is written when an
+operation fails; the error names it (`ops[2] (delete_element): ...`).
+
+```sh
+# ids and GlobalIds from `elements`
+ifcnext elements flat.ifc -t IfcWall -s id,guid,name
+ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat-v2.ifc
+ifcnext validate flat-v2.ifc
+echo '[{"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]' | ifcnext edit flat-v2.ifc -
+```
+
+Operations: `set_attribute`, `set_property`, `set_quantity`, `delete_element`, and the
+`create` operations (`wall`, `slab`, `column`, ...) with `storey` naming an existing
+storey; see docs/ABI.md, Editor. A GlobalId that another object of the file already
+has is refused (`duplicate GlobalId`).
+
+## HTTP API (`ifcnext serve`)
+
+`ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
+`/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
+`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `az://account/container/prefix`
+or `https://host/folder`, served read-only: models are read into memory and checked
+for a new version at most every 30 s; paths under a remote root cannot reach other paths on
+the host, other buckets or other containers (see below). Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
+sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
+`--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
+`--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
+The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
+`IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
+`IFCNEXT_MAX_MODELS` and `IFCNEXT_CORS`. `create` answers 201.
+
+| Limit | Default | |
+|---|---|---|
+| `--max-upload-mb N` (`serve`) | 1024 | Largest upload in MB; `0` = no limit |
+| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model held in memory in MB: a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`, `https://`; `0` = no limit. Plain local files are memory-mapped and not limited. Over it: `too_large` |
+| `--max-models N` (`serve`, `mcp`) | 16 | Models kept open; the least recently used closes first |
+
+Model paths are relative to `--root` and `/`-separated (`\` is accepted and read as `/`).
+Empty, `.` and `..` parts are refused with `forbidden`, so `./x.ifc` is refused: write `x.ifc`.
+
+Each request runs on its own thread; `-j N` limits how many work on models at
+once, so a client that stalls while sending a body or reading a reply never
+blocks `/health` or other requests (over 512 requests in progress get
+`503 busy`).
+
+To expose the server beyond localhost, put it behind a reverse proxy (nginx,
+Caddy) that terminates TLS and limits header size, body size and timeouts,
+let only the proxy reach ifcnext's port, and always set a token. `serve` prints
+a warning when `--bind` is not a loopback address: the built-in server limits
+neither the size of request headers nor the time a client takes to send them.
+See `site/docs/self-hosting.html`.
+
+Uploads are atomic: the file is replaced only by a complete body. A body
+shorter than its `Content-Length` (or a broken chunked body; without a length
+the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and the old
+file is kept; a `Content-Length` over `--max-upload-mb` gets `413` before any
+byte is read. Paths are percent-decoded (`+` stays a plus) and must not
+contain `:` `<` `>` `"` `|` `?` `*`, Windows device names (`CON`, `PRN`, `AUX`,
+`NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with any extension, in any folder) or names
+ending in `.` or a space (`400`); no folder is created unless its existing
+parent is inside the root (`403`). A write that the system refuses because
+another request still has the file open answers `409 conflict`: retry.
+
+A local server needs no token, so it refuses what a web page could send it:
+
+| Check | Refused with |
+|---|---|
+| on a loopback bind, the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
+| an `Origin` header must be the server's own origin (`http://localhost:PORT`, ...) or one given with `--cors` | `403 forbidden` |
+| POST bodies (`/v1/*`, `/mcp`) must be `Content-Type: application/json` (`; charset=...` allowed); uploads `application/octet-stream` or `application/json` — types no HTML form can send | `415 unsupported_media_type` |
+| `create` and `edit` only by POST | `405 method_not_allowed` |
+
+`--cors ORIGINS` (comma separated, e.g. `--cors https://app.example.com`) lets those
+browser apps call the server: their `Origin` is echoed in
+`Access-Control-Allow-Origin` (with `Vary: Origin`), and preflights from other
+origins get no CORS headers. `--cors '*'` is refused unless a token is set.
+Requests without `Origin` (scripts, `curl`, SDKs) are not affected beyond the
+`Content-Type` rule.

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geometry &amp; conversion · ifcnext docs</title>
+<meta name="description" content="Convert IFC geometry to GLB, OBJ and STL with ifcnext: options, coordinate systems, coverage and performance.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="geometry" data-updated="2026-12-08">
+<main>
+<h1>Geometry &amp; conversion</h1>
+<p class="lead"><code>ifcnext convert</code> turns the products of an IFC model into triangle meshes and writes them as
+<b>GLB</b> (binary glTF 2.0), <b>OBJ</b> (+ MTL) or <b>STL</b>. Openings are subtracted and every mesh is oriented
+outward. Output is streamed, so even very large models convert in bounded memory.</p>
+
+<h2>Basic usage</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc model.glb
+19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
+<p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
+<code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>
+
+<h2>Options</h2>
+<div class="table-wrap"><table>
+<tr><th>Option</th><th>Default</th><th>Effect</th></tr>
+<tr><td><code>--include T,…</code></td><td>all products</td><td>Only these entity types (repeatable, comma separated)</td></tr>
+<tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>Skip these types. Setting it replaces the default list.</td></tr>
+<tr><td><code>--no-openings</code></td><td>off</td><td>Do not subtract openings (faster; walls stay solid)</td></tr>
+<tr><td><code>--segments N</code></td><td>24</td><td>Segments per full circle for curved geometry</td></tr>
+<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB, Z-up for OBJ/STL</td><td>Up axis of the output</td></tr>
+<tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
+<tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
+<tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
+<tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>
+</table></div>
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc columns.obj --include IfcColumn
+1 products, 44 triangles, 0 failed, 0 warnings | parse …
+$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc solid.stl --no-openings
+2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
+
+<h2>Output formats</h2>
+<div class="table-wrap"><table>
+<tr><th>Format</th><th>Structure</th><th>Metadata</th><th>Notes</th></tr>
+<tr><td>GLB</td><td>One node per product, instanced meshes for mapped items</td><td>Node name = GlobalId; extras <code>{id, type, name}</code>; materials from IFC styles</td><td>Split into parts below 4 GiB; best for viewers and web</td></tr>
+<tr><td>OBJ + MTL</td><td>One group per product</td><td>Group name = GlobalId; materials in <code>.mtl</code></td><td>Text, large; universal import</td></tr>
+<tr><td>STL</td><td>One binary triangle soup</td><td>None</td><td>For 3D printing and mesh tools; the triangle count is patched at the end of the stream</td></tr>
+</table></div>
+<p>Colours come from styled items on the representation, then from material styles, then from per-type defaults. For
+example, windows are glass-like and slabs are grey.</p>
+
+<h2>Large conversions</h2>
+<p><code>convert</code> processes products in batches of 4,096 on all cores. A separate writer thread writes one batch while the next is being meshed.
+Output memory stays bounded. On a 1 GB model (1.48 M products, 113 M triangles), STL conversion took 54 s with 334 MB of
+private memory, and the output was byte-identical to the previous engine's. When a GLB would pass 4 GiB, it is split
+into <code>model.part1.glb</code>, <code>model.part2.glb</code>, and so on, each self-contained.</p>
+<p>One product failing never stops a conversion. The failure is counted in <code>failed</code> (and printed with
+<code>-v</code>), and the rest of the model is written. With <code>-f json</code>, the summary is a JSON object on stdout
+with <code>products</code>, <code>triangles</code>, <code>failed</code>, <code>warnings</code>, <code>errors</code>,
+<code>files</code> and <code>seconds</code>.</p>
+<p>Shared boolean operands, curves and profiles are built once per representation item, however often they are used. A
+product is limited to about 16.8 million triangles, and one representation item to about 4.2 million curve and profile
+points (see <a href="large-models.html#limits">limits</a>), so a small file cannot make a conversion run out of memory.</p>
+
+<h2>Geometry coverage</h2>
+<div class="table-wrap"><table>
+<tr><th>Family</th><th>Supported</th></tr>
+<tr><td>Swept solids</td><td>Extruded (including tapered), revolved, swept disk, directrix sweeps with mitred joints and rotation-minimising frames</td></tr>
+<tr><td>Parameterised profiles</td><td>Rectangle, rounded and hollow rectangle, circle, hollow circle, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium, with fillets</td></tr>
+<tr><td>Other profiles</td><td>Arbitrary closed (with voids), open and centre-line profiles; derived, mirrored and composite profiles</td></tr>
+<tr><td>Curves</td><td>Polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse, line, polyline), conics, rational B-splines, offset curves</td></tr>
+<tr><td>Boundary representations</td><td>Faceted brep, advanced brep (planar faces, and cylindrical faces triangulated in parameter space), triangulated and polygonal face sets (including <code>PnIndex</code> and faces with voids), shell- and face-based surface models</td></tr>
+<tr><td>CSG</td><td>Primitives, <code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code> (union, difference, intersection), plain, boxed and polygonal-bounded half spaces</td></tr>
+<tr><td>Instancing</td><td>Mapped items with uniform and non-uniform transformation operators, mirroring</td></tr>
+<tr><td>Units</td><td>SI prefixes and conversion-based units (feet, inches, degrees)</td></tr>
+</table></div>
+<p>Not yet supported: B-spline surfaces other than cylinders (planar fallback), <code>IfcGridPlacement</code>, IFC4.3
+alignment geometry (<code>IfcCurveSegment</code>, sectioned solids) and <code>IfcIndexedColourMap</code>. See the
+<a href="roadmap.html">roadmap</a>.</p>
+
+<h2>Robustness</h2>
+<p>Real exports contain defects that would otherwise produce holes, inverted faces or crashes. ifcnext detects and repairs
+them: non-orthogonal axes, negative extrusion depths, inverted shells, wrong ring orientation, degree values in radian
+models, T-junctions after booleans, and more. The full list is on <a href="geometry-fixes.html">Geometry fixes</a>.</p>
+
+<h2>Performance</h2>
+<p>On a synthetic model of 56 MB (880 k entities, 80 k products, 40 k of them with two openings each, 5.3 M triangles), using 20 threads:</p>
+<div class="table-wrap"><table>
+<tr><th>Step</th><th class="num">Time</th></tr>
+<tr><td>Parse and index</td><td class="num">0.06 s</td></tr>
+<tr><td>Geometry including booleans, 20 threads</td><td class="num">0.47 s</td></tr>
+<tr><td>Geometry, 1 thread</td><td class="num">4.3 s</td></tr>
+<tr><td>Write GLB / STL / OBJ</td><td class="num">0.39 s / 0.15 s / 0.94 s</td></tr>
+</table></div>
+<p>Reproduce it with <code>cargo run --release --example gen -- bench.ifc 20000</code>, then <code>ifcnext convert bench.ifc bench.glb</code>.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+target/
+.git/
+.claude/
+**/node_modules/
+bindings/**/bin/
+bindings/**/obj/
+site/
+*.ifcx
+.env

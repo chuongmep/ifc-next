@@ -1,0 +1,42 @@
+name: kotlinc
+description: Put the Kotlin compiler (kotlinc) on PATH, after verifying its SHA-256.
+inputs:
+  version:
+    description: Kotlin version (exact, e.g. 2.1.0)
+    required: true
+  sha256:
+    description: >
+      Expected SHA-256 of kotlin-compiler-<version>.zip. When empty, the .sha256 file that
+      JetBrains publishes with the same GitHub release is used.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VER: ${{ inputs.version }}
+        WANT: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/kotlinc-$VER"
+        if [ ! -d "$dir" ]; then
+          url="https://github.com/JetBrains/kotlin/releases/download/v$VER/kotlin-compiler-$VER.zip"
+          zip="$RUNNER_TEMP/kotlinc-$VER.zip"
+          curl -fsSL --retry 3 -o "$zip" "$url"
+          if [ -z "$WANT" ]; then
+            WANT=$(curl -fsSL --retry 3 "$url.sha256" | awk '{print $1}')
+          fi
+          if command -v sha256sum > /dev/null; then got=$(sha256sum "$zip" | awk '{print $1}')
+          else got=$(shasum -a 256 "$zip" | awk '{print $1}'); fi
+          got=${got#\\}  # Git Bash sha256sum escapes the name and prefixes the hash with a backslash
+          want=$(echo "$WANT" | tr 'A-F' 'a-f')
+          if [ "${#want}" -ne 64 ] || [ "$got" != "$want" ]; then
+            echo "::error::kotlin-compiler-$VER.zip: sha256 $got, expected '$want'"; exit 1
+          fi
+          echo "kotlin-compiler-$VER.zip sha256 $got OK"
+          mkdir -p "$dir" && unzip -q "$zip" -d "$dir"
+        fi
+        bin="$dir/kotlinc/bin"
+        if [ "$RUNNER_OS" = "Windows" ]; then bin="$(cygpath -w "$bin")"; fi
+        echo "$bin" >> "$GITHUB_PATH"

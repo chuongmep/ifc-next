@@ -1,0 +1,867 @@
+//! ISO 10303-21 lexing: statement indexing, argument decoding, string decoding.
+
+use crate::{bail, Error, Result};
+use memchr::{memchr, memchr3, memmem};
+use std::borrow::Cow;
+
+/// A decoded STEP parameter. Strings, enums and binaries borrow the file buffer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value<'a> {
+    /// `$`
+    Null,
+    /// `*`
+    Derived,
+    /// Integer.
+    Int(i64),
+    /// Real number.
+    Real(f64),
+    /// Raw string contents (still STEP-encoded; see [`Value::as_str`]).
+    Str(&'a [u8]),
+    /// `.ENUM.` without the dots.
+    Enum(&'a [u8]),
+    /// `"0ABC"` binary without the quotes.
+    Binary(&'a [u8]),
+    /// Entity reference `#id`.
+    Ref(u64),
+    /// Aggregate `( ... )`.
+    List(Vec<Value<'a>>),
+    /// `IFCLABEL('x')` style typed parameter.
+    Typed(&'a [u8], Box<Value<'a>>),
+}
+
+impl<'a> Value<'a> {
+    #[inline]
+    fn inner(&self) -> &Value<'a> {
+        match self {
+            Value::Typed(_, v) => v.inner(),
+            v => v,
+        }
+    }
+    /// Numeric value (integers converted; typed values unwrapped).
+    pub fn as_f64(&self) -> Option<f64> {
+        match self.inner() {
+            Value::Int(i) => Some(*i as f64),
+            Value::Real(r) => Some(*r),
+            _ => None,
+        }
+    }
+    /// Integer value (reals without a fraction are accepted).
+    pub fn as_int(&self) -> Option<i64> {
+        match self.inner() {
+            Value::Int(i) => Some(*i),
+            Value::Real(r) if r.fract() == 0.0 => Some(*r as i64),
+            _ => None,
+        }
+    }
+    /// Referenced id of `#id`.
+    pub fn as_ref(&self) -> Option<u64> {
+        match self.inner() {
+            Value::Ref(r) => Some(*r),
+            _ => None,
+        }
+    }
+    /// Items of a list.
+    pub fn as_list(&self) -> Option<&[Value<'a>]> {
+        match self.inner() {
+            Value::List(l) => Some(l),
+            _ => None,
+        }
+    }
+    /// Enumeration value without the dots, e.g. `NOTDEFINED`.
+    pub fn as_enum(&self) -> Option<&'a str> {
+        match self.inner() {
+            Value::Enum(e) => std::str::from_utf8(e).ok(),
+            _ => None,
+        }
+    }
+    /// `.T.` / `.F.` (`.U.` and anything else yields `None`).
+    pub fn as_bool(&self) -> Option<bool> {
+        match self.as_enum()? {
+            "T" | "TRUE" => Some(true),
+            "F" | "FALSE" => Some(false),
+            _ => None,
+        }
+    }
+    /// Decoded string value (handles `''`, `\X\`, `\X2\`, `\X4\`, `\S\`).
+    pub fn as_str(&self) -> Option<Cow<'a, str>> {
+        match self.inner() {
+            Value::Str(s) => Some(decode_string(s)),
+            _ => None,
+        }
+    }
+    /// Type name of a typed parameter, e.g. `IFCLABEL`.
+    pub fn type_name(&self) -> Option<&'a str> {
+        match self {
+            Value::Typed(t, _) => std::str::from_utf8(t).ok(),
+            _ => None,
+        }
+    }
+    /// Whether this is `$` or `*`.
+    pub fn is_null(&self) -> bool {
+        matches!(self, Value::Null | Value::Derived)
+    }
+    /// List of numbers, e.g. coordinates.
+    pub fn as_f64s(&self) -> Option<Vec<f64>> {
+        self.as_list()?.iter().map(|v| v.as_f64()).collect()
+    }
+    /// List of references.
+    pub fn as_refs(&self) -> Vec<u64> {
+        self.as_list().map(|l| l.iter().filter_map(|v| v.as_ref()).collect()).unwrap_or_default()
+    }
+}
+
+impl std::fmt::Display for Value<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Null => f.write_str("$"),
+            Value::Derived => f.write_str("*"),
+            Value::Int(i) => write!(f, "{i}"),
+            Value::Real(r) => {
+                if r.fract() == 0.0 && r.abs() < 1e15 {
+                    write!(f, "{r:.1}")
+                } else {
+                    write!(f, "{r}")
+                }
+            }
+            Value::Str(s) => write!(f, "'{}'", String::from_utf8_lossy(s)),
+            Value::Enum(e) => write!(f, ".{}.", String::from_utf8_lossy(e)),
+            Value::Binary(b) => write!(f, "\"{}\"", String::from_utf8_lossy(b)),
+            Value::Ref(r) => write!(f, "#{r}"),
+            Value::List(l) => {
+                f.write_str("(")?;
+                for (i, v) in l.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(",")?;
+                    }
+                    write!(f, "{v}")?;
+                }
+                f.write_str(")")
+            }
+            Value::Typed(t, v) => write!(f, "{}({v})", String::from_utf8_lossy(t)),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- strings
+
+fn hex(b: u8) -> Option<u32> {
+    (b as char).to_digit(16)
+}
+
+/// ISO-8859-1 (Latin-1) bytes as a string: every byte is its own code point.
+fn latin1(raw: &[u8]) -> String {
+    raw.iter().map(|&b| b as char).collect()
+}
+
+/// Decode an ISO 10303-21 string body into UTF-8.
+///
+/// Raw non-ASCII bytes are not allowed by the standard, but old exporters
+/// write them anyway: they are taken as UTF-8 when the string is valid
+/// UTF-8, otherwise as ISO-8859-1 (the standard's default code page).
+pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
+    // escape sequences are pure ASCII, so the raw bytes decide the encoding
+    let utf8 = std::str::from_utf8(raw).is_ok();
+    if memchr(b'\\', raw).is_none() && memchr(b'\'', raw).is_none() {
+        return match std::str::from_utf8(raw) {
+            Ok(s) => Cow::Borrowed(s),
+            Err(_) => Cow::Owned(latin1(raw)),
+        };
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(raw.len());
+    let push = |out: &mut Vec<u8>, c: u32| {
+        if let Some(ch) = char::from_u32(c) {
+            let mut b = [0u8; 4];
+            out.extend_from_slice(ch.encode_utf8(&mut b).as_bytes());
+        }
+    };
+    let n = raw.len();
+    let mut i = 0;
+    while i < n {
+        let c = raw[i];
+        if c == b'\'' && i + 1 < n && raw[i + 1] == b'\'' {
+            out.push(b'\'');
+            i += 2;
+        } else if c == b'\\' {
+            let rest = &raw[i..];
+            if rest.starts_with(b"\\\\") {
+                out.push(b'\\');
+                i += 2;
+            } else if rest.len() >= 4 && rest.starts_with(b"\\S\\") && rest[3].is_ascii() {
+                // \S\ applies to the next character; an apostrophe or a
+                // backslash is itself written doubled (`''`, `\\`)
+                let doubled = matches!(rest[3], b'\'' | b'\\') && rest.get(4) == Some(&rest[3]);
+                push(&mut out, rest[3] as u32 + 128);
+                i += if doubled { 5 } else { 4 };
+            } else if rest.len() >= 4 && rest[1] == b'P' && rest[3] == b'\\' {
+                i += 4; // code page switch: ISO 8859-1 assumed
+            } else if rest.len() >= 5 && rest.starts_with(b"\\X\\") {
+                match (hex(rest[3]), hex(rest[4])) {
+                    (Some(a), Some(b)) => push(&mut out, a * 16 + b),
+                    _ => out.extend_from_slice(&rest[..5]),
+                }
+                i += 5;
+            } else if rest.starts_with(b"\\X2\\") || rest.starts_with(b"\\X4\\") {
+                let w = if rest[2] == b'2' { 4 } else { 8 };
+                let mut j = 4;
+                let mut units: Vec<u32> = Vec::new();
+                while j + w <= rest.len() && rest[j] != b'\\' {
+                    let mut v = 0u32;
+                    for k in 0..w {
+                        v = v * 16 + hex(rest[j + k]).unwrap_or(0);
+                    }
+                    units.push(v);
+                    j += w;
+                }
+                if w == 4 {
+                    let u16s: Vec<u16> = units.iter().map(|&u| u as u16).collect();
+                    for ch in char::decode_utf16(u16s) {
+                        push(&mut out, ch.map(|c| c as u32).unwrap_or(0xFFFD));
+                    }
+                } else {
+                    units.into_iter().for_each(|u| push(&mut out, u));
+                }
+                // skip the terminating \X0\
+                i += if rest[j..].starts_with(b"\\X0\\") { j + 4 } else { j };
+            } else if rest.starts_with(b"\\N\\") {
+                out.push(b'\n');
+                i += 3;
+            } else {
+                out.push(b'\\');
+                i += 1;
+            }
+        } else if !utf8 && c >= 0x80 {
+            push(&mut out, c as u32);
+            i += 1;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    Cow::Owned(String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
+// ---------------------------------------------------------------- arguments
+
+#[inline]
+fn is_ws(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\r' | b'\n')
+}
+#[inline]
+fn is_kw(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+}
+
+/// Maximum nesting depth of aggregates and typed parameters accepted by
+/// [`parse_args`]. Real IFC files nest a handful of levels; the cap keeps
+/// hostile input (thousands of `(`) from overflowing the stack, both while
+/// parsing and in every recursive walk over the resulting [`Value`]s
+/// (`Display`, `Drop`, JSON conversion, ...).
+pub const MAX_NESTING: usize = 256;
+
+/// Parse a parenthesised argument list such as `('a',#1,(1.,2.),$)`.
+///
+/// Values nested deeper than [`MAX_NESTING`] levels are rejected with an
+/// error.
+pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
+    let mut p = Parser { s, i: 0, depth: 0, too_deep: false };
+    match p.value() {
+        Ok(Value::List(v)) => Ok(v),
+        Ok(_) => bail!("argument list expected"),
+        Err(at) if p.too_deep => bail!("values nested deeper than {MAX_NESTING} levels at offset {at}"),
+        Err(at) => bail!("syntax error at offset {at} in `{}`", String::from_utf8_lossy(&s[..s.len().min(120)])),
+    }
+}
+
+struct Parser<'a> {
+    s: &'a [u8],
+    i: usize,
+    /// Number of `value` calls currently on the stack.
+    depth: usize,
+    /// Set when parsing stopped because of [`MAX_NESTING`].
+    too_deep: bool,
+}
+
+impl<'a> Parser<'a> {
+    #[inline]
+    fn ws(&mut self) {
+        self.i = skip_ws(self.s, self.i, self.s.len());
+    }
+
+    fn value(&mut self) -> std::result::Result<Value<'a>, usize> {
+        if self.depth >= MAX_NESTING {
+            self.too_deep = true;
+            return Err(self.i);
+        }
+        self.depth += 1;
+        let r = self.value_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn value_inner(&mut self) -> std::result::Result<Value<'a>, usize> {
+        self.ws();
+        let s = self.s;
+        let start = self.i;
+        let c = *s.get(start).ok_or(start)?;
+        match c {
+            b'$' => {
+                self.i += 1;
+                Ok(Value::Null)
+            }
+            b'*' => {
+                self.i += 1;
+                Ok(Value::Derived)
+            }
+            b'#' => {
+                let mut j = start + 1;
+                let mut v: u64 = 0;
+                while j < s.len() && s[j].is_ascii_digit() {
+                    v = v.checked_mul(10).and_then(|v| v.checked_add((s[j] - b'0') as u64)).ok_or(start)?;
+                    j += 1;
+                }
+                if j == start + 1 {
+                    return Err(start);
+                }
+                self.i = j;
+                Ok(Value::Ref(v))
+            }
+            b'\'' => {
+                let mut j = start + 1;
+                loop {
+                    let r = j + memchr(b'\'', &s[j..]).ok_or(start)?;
+                    if s.get(r + 1) == Some(&b'\'') {
+                        j = r + 2;
+                    } else {
+                        self.i = r + 1;
+                        return Ok(Value::Str(&s[start + 1..r]));
+                    }
+                }
+            }
+            b'"' => {
+                let r = start + 1 + memchr(b'"', &s[start + 1..]).ok_or(start)?;
+                self.i = r + 1;
+                Ok(Value::Binary(&s[start + 1..r]))
+            }
+            b'.' => {
+                let r = start + 1 + memchr(b'.', &s[start + 1..]).ok_or(start)?;
+                self.i = r + 1;
+                Ok(Value::Enum(&s[start + 1..r]))
+            }
+            b'(' => {
+                self.i += 1;
+                let mut v = Vec::new();
+                self.ws();
+                if s.get(self.i) == Some(&b')') {
+                    self.i += 1;
+                    return Ok(Value::List(v));
+                }
+                loop {
+                    v.push(self.value()?);
+                    self.ws();
+                    match s.get(self.i) {
+                        Some(b')') => {
+                            self.i += 1;
+                            return Ok(Value::List(v));
+                        }
+                        Some(b',') => self.i += 1,
+                        // complex entity instances list their partial
+                        // entities without separators: `(A(1)B(2))`
+                        Some(c) if (c.is_ascii_alphabetic() || *c == b'_') && matches!(v.last(), Some(Value::Typed(..))) => {}
+                        _ => return Err(self.i),
+                    }
+                }
+            }
+            b'-' | b'+' | b'0'..=b'9' => {
+                let mut j = start + 1;
+                let mut real = false;
+                while j < s.len() {
+                    match s[j] {
+                        b'0'..=b'9' | b'+' | b'-' => {}
+                        b'.' | b'e' | b'E' => real = true,
+                        _ => break,
+                    }
+                    j += 1;
+                }
+                self.i = j;
+                // SAFETY: only ASCII number characters were accepted above.
+                let txt = unsafe { std::str::from_utf8_unchecked(&s[start..j]) };
+                if !real {
+                    if let Ok(i) = txt.parse::<i64>() {
+                        return Ok(Value::Int(i));
+                    }
+                }
+                txt.parse::<f64>().map(Value::Real).map_err(|_| start)
+            }
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                let mut j = start;
+                while j < s.len() && is_kw(s[j]) {
+                    j += 1;
+                }
+                let name = &s[start..j];
+                self.i = j;
+                self.ws();
+                if s.get(self.i) != Some(&b'(') {
+                    return Err(self.i);
+                }
+                self.i += 1;
+                self.ws();
+                let inner = if s.get(self.i) == Some(&b')') {
+                    Value::Null
+                } else {
+                    let mut items = vec![self.value()?];
+                    // complex / multi-parameter typed values are kept as a list
+                    loop {
+                        self.ws();
+                        match s.get(self.i) {
+                            Some(b',') => {
+                                self.i += 1;
+                                items.push(self.value()?);
+                            }
+                            Some(b')') => break,
+                            _ => return Err(self.i),
+                        }
+                    }
+                    if items.len() == 1 {
+                        items.pop().unwrap()
+                    } else {
+                        Value::List(items)
+                    }
+                };
+                self.i += 1;
+                Ok(Value::Typed(name, Box::new(inner)))
+            }
+            _ => Err(start),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- statements
+
+/// One indexed `#id=TYPE(args);` statement (byte offsets into the buffer).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RawEnt {
+    pub id: u64,
+    /// Offset of the leading `#`.
+    pub start: usize,
+    pub ty: (usize, usize),
+}
+
+/// Skip whitespace and `/* */` comments in `buf[i..end]`: the offset of the
+/// next token, or `Err` with the offset of a comment still open at `end`.
+#[inline]
+fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result::Result<usize, usize> {
+    loop {
+        while i < end && is_ws(buf[i]) {
+            i += 1;
+        }
+        if i + 1 < end && buf[i] == b'/' && buf[i + 1] == b'*' {
+            match memmem::find(&buf[i + 2..end], b"*/") {
+                Some(p) => i += p + 4,
+                None => return Err(i),
+            }
+        } else {
+            return Ok(i);
+        }
+    }
+}
+
+/// Skip whitespace and comments in `buf[i..end]` (`end` if a comment is
+/// still open there).
+#[inline]
+fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+    skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
+}
+
+/// Position of the `;` closing the statement that starts at `i`, honouring
+/// quoted strings (with `''` escapes) and comments.
+#[inline]
+pub(crate) fn stmt_end(buf: &[u8], mut i: usize, end: usize) -> Option<usize> {
+    loop {
+        let p = i + memchr3(b'\'', b';', b'/', &buf[i..end])?;
+        match buf[p] {
+            b';' => return Some(p),
+            b'\'' => {
+                let mut q = p + 1;
+                loop {
+                    let r = q + memchr(b'\'', &buf[q..end])?;
+                    if r + 1 < end && buf[r + 1] == b'\'' {
+                        q = r + 2;
+                    } else {
+                        i = r + 1;
+                        break;
+                    }
+                }
+            }
+            _ => {
+                if p + 1 < end && buf[p + 1] == b'*' {
+                    i = p + 2 + memmem::find(&buf[p + 2..end], b"*/")? + 2;
+                } else {
+                    i = p + 1;
+                }
+            }
+        }
+    }
+}
+
+fn line_of(buf: &[u8], pos: usize) -> usize {
+    memchr::memchr_iter(b'\n', &buf[..pos.min(buf.len())]).count() + 1
+}
+
+fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
+    Error(format!("{what} at line {} (byte {pos})", line_of(buf, pos)))
+}
+
+/// Like [`skip_ws`], but a comment still open at `end` is an error when
+/// `end` is not the end of the buffer (the range is a parallel chunk whose
+/// boundary then cannot be a real statement boundary).
+fn skip_ws_checked(buf: &[u8], i: usize, end: usize, part: bool) -> Result<usize> {
+    match skip_ws_or_open_comment(buf, i, end) {
+        Ok(i) => Ok(i),
+        Err(open) if part || end < buf.len() => Err(err_at(buf, open, "comment crosses a chunk boundary")),
+        Err(_) => Ok(end),
+    }
+}
+
+/// Head of a `#id = TYPE ( ... ) ;` statement.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StmtHead {
+    /// The `#id`.
+    pub id: u64,
+    /// Byte range of the type keyword (as written).
+    pub ty: (usize, usize),
+    /// Offset of the `(` opening the arguments.
+    pub args: usize,
+}
+
+/// Parse the head `#id = TYPE (` of the statement whose `#` is at
+/// `buf[start]`, looking no further than `end`. On failure: the offset and
+/// a description of the problem.
+#[inline]
+pub(crate) fn stmt_head(buf: &[u8], start: usize, end: usize) -> std::result::Result<StmtHead, (usize, &'static str)> {
+    head::<true>(buf, start, end)
+}
+
+/// [`stmt_head`]; with `ID = false` the id digits are only skipped (`id`
+/// is then 0), for callers that already know the id.
+#[inline(always)]
+fn head<const ID: bool>(buf: &[u8], start: usize, end: usize) -> std::result::Result<StmtHead, (usize, &'static str)> {
+    if start >= end || buf[start] != b'#' {
+        return Err((start, "expected '#'"));
+    }
+    let mut j = start + 1;
+    let mut id: u64 = 0;
+    while j < end && buf[j].is_ascii_digit() {
+        if ID {
+            id = id.checked_mul(10).and_then(|v| v.checked_add((buf[j] - b'0') as u64)).ok_or((start, "entity id too large"))?;
+        }
+        j += 1;
+    }
+    if j == start + 1 {
+        return Err((start, "invalid entity id"));
+    }
+    j = skip_ws(buf, j, end);
+    if j >= end || buf[j] != b'=' {
+        return Err((j, "expected '='"));
+    }
+    let ts = skip_ws(buf, j + 1, end);
+    let mut te = ts;
+    while te < end && is_kw(buf[te]) {
+        te += 1;
+    }
+    let a0 = skip_ws(buf, te, end);
+    if a0 >= end || buf[a0] != b'(' {
+        return Err((a0, "expected '('"));
+    }
+    Ok(StmtHead { id, ty: (ts, te), args: a0 })
+}
+
+/// End of the arguments `buf[a0..semi]` without the whitespace before the
+/// closing `;`, so that they end with `)`.
+#[inline]
+fn trim_args(buf: &[u8], a0: usize, semi: usize) -> usize {
+    let mut ae = semi;
+    while ae > a0 && is_ws(buf[ae - 1]) {
+        ae -= 1;
+    }
+    ae
+}
+
+/// [`scan_with`] collecting the statements (tests).
+#[cfg(test)]
+pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
+    scan_with(buf, i, end, |r| out.push(r))
+}
+
+/// Scan `#id=TYPE(...);` statements in `buf[i..end]`, handing each to `f`.
+/// Stops at the final `ENDSEC;` (further `DATA;` sections are followed).
+/// Returns the stop offset.
+///
+/// When `end < buf.len()` the range is one chunk of a parallel scan; a
+/// comment that is still open at `end` is then reported as an error so
+/// that the caller can fall back to a sequential scan (a statement or
+/// string still open at `end` is an error anyway).
+pub(crate) fn scan_with(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+    scan_impl(buf, i, end, false, f)
+}
+
+/// [`scan_with`] over a buffer that is only part of the file, so that its
+/// end is a chunk boundary too (a comment open there is an error).
+pub(crate) fn scan_part(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+    scan_impl(buf, i, end, true, f)
+}
+
+fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut(RawEnt)) -> Result<usize> {
+    loop {
+        i = skip_ws_checked(buf, i, end, part)?;
+        if i >= end {
+            return Ok(end);
+        }
+        if buf[i] == b'#' {
+            let h = stmt_head(buf, i, end).map_err(|(at, what)| err_at(buf, at, what))?;
+            let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
+            f(RawEnt { id: h.id, start: i, ty: h.ty });
+            i = a1 + 1;
+        } else if buf[i..end].starts_with(b"ENDSEC") {
+            let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
+            let n = skip_ws_checked(buf, e + 1, end, part)?;
+            if buf[n..end].starts_with(b"DATA") {
+                i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
+            } else {
+                return Ok(i);
+            }
+        } else {
+            return Err(err_at(buf, i, "unexpected token"));
+        }
+    }
+}
+
+/// Argument range `(a0, a1)` of the statement starting at `start` (its `#`),
+/// re-derived lazily so that the index needs to store only the start.
+pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
+    let a0 = head::<false>(buf, start, buf.len()).ok()?.args;
+    let semi = stmt_end(buf, a0, buf.len())?;
+    Some((a0, trim_args(buf, a0, semi)))
+}
+
+/// Parsed HEADER section.
+#[derive(Debug, Default, Clone)]
+pub struct Header {
+    /// FILE_DESCRIPTION description.
+    pub description: Vec<String>,
+    /// FILE_DESCRIPTION implementation level, e.g. `2;1`.
+    pub implementation_level: String,
+    /// FILE_NAME name.
+    pub name: String,
+    /// FILE_NAME time stamp (as written).
+    pub time_stamp: String,
+    /// FILE_NAME authors.
+    pub author: Vec<String>,
+    /// FILE_NAME organizations.
+    pub organization: Vec<String>,
+    /// FILE_NAME preprocessor version.
+    pub preprocessor_version: String,
+    /// FILE_NAME originating system.
+    pub originating_system: String,
+    /// FILE_NAME authorization.
+    pub authorization: String,
+    /// FILE_SCHEMA identifiers, e.g. `IFC4`.
+    pub schemas: Vec<String>,
+}
+
+fn strs(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::List(l)) => l.iter().filter_map(|x| x.as_str().map(|s| s.into_owned())).collect(),
+        Some(x) => x.as_str().map(|s| vec![s.into_owned()]).unwrap_or_default(),
+        None => vec![],
+    }
+}
+fn str1(v: Option<&Value>) -> String {
+    v.and_then(|x| x.as_str()).map(|s| s.into_owned()).unwrap_or_default()
+}
+
+/// Parse the header; returns it with the offset where DATA content starts.
+///
+/// A leading UTF-8 byte order mark is skipped; offsets stay relative to the
+/// whole buffer.
+pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
+    let bom = if buf.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let mut i = skip_ws(buf, bom, buf.len());
+    if !buf[i..].starts_with(b"ISO-10303-21") {
+        bail!("not a STEP file: missing ISO-10303-21 signature");
+    }
+    i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad signature"))? + 1;
+    i = skip_ws(buf, i, buf.len());
+    if !buf[i..].starts_with(b"HEADER") {
+        bail!("missing HEADER section");
+    }
+    i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad HEADER"))? + 1;
+    let mut h = Header::default();
+    loop {
+        i = skip_ws(buf, i, buf.len());
+        if i >= buf.len() {
+            bail!("unterminated HEADER section");
+        }
+        let e = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "unterminated header entry"))?;
+        if buf[i..].starts_with(b"ENDSEC") {
+            i = e + 1;
+            break;
+        }
+        let mut k = i;
+        while k < e && is_kw(buf[k]) {
+            k += 1;
+        }
+        let name = &buf[i..k];
+        let a0 = skip_ws(buf, k, e);
+        let args = parse_args(&buf[a0..e]).map_err(|er| err_at(buf, i, &er.0))?;
+        match name {
+            b"FILE_DESCRIPTION" => {
+                h.description = strs(args.first());
+                h.implementation_level = str1(args.get(1));
+            }
+            b"FILE_NAME" => {
+                h.name = str1(args.first());
+                h.time_stamp = str1(args.get(1));
+                h.author = strs(args.get(2));
+                h.organization = strs(args.get(3));
+                h.preprocessor_version = str1(args.get(4));
+                h.originating_system = str1(args.get(5));
+                h.authorization = str1(args.get(6));
+            }
+            b"FILE_SCHEMA" => h.schemas = strs(args.first()),
+            _ => {}
+        }
+        i = e + 1;
+    }
+    i = skip_ws(buf, i, buf.len());
+    if !buf[i..].starts_with(b"DATA") {
+        bail!("missing DATA section (line {})", line_of(buf, i));
+    }
+    let d = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad DATA"))? + 1;
+    Ok((h, d))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values() {
+        let a = parse_args(b"('a''b',$,*,#12,.T.,(1,-2.5,3.E-2),IFCLABEL('x'),\"0FF\",1.)").unwrap();
+        assert_eq!(a[0].as_str().unwrap(), "a'b");
+        assert!(a[1].is_null() && a[2].is_null());
+        assert_eq!(a[3].as_ref(), Some(12));
+        assert_eq!(a[4].as_bool(), Some(true));
+        assert_eq!(a[5].as_f64s().unwrap(), vec![1.0, -2.5, 0.03]);
+        assert_eq!(a[6].type_name(), Some("IFCLABEL"));
+        assert_eq!(a[6].as_str().unwrap(), "x");
+        assert_eq!(a[7], Value::Binary(b"0FF"));
+        assert_eq!(a[8], Value::Real(1.0));
+    }
+
+    #[test]
+    fn nested_and_whitespace() {
+        let a = parse_args(b"( ( (1 , 2) ,(3,4) ) , /* c */ #5 )").unwrap();
+        let l = a[0].as_list().unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[1].as_f64s().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(a[1].as_ref(), Some(5));
+        assert!(parse_args(b"()").unwrap().is_empty());
+    }
+
+    #[test]
+    fn errors() {
+        assert!(parse_args(b"(1,").is_err());
+        assert!(parse_args(b"('abc").is_err());
+        assert!(parse_args(b"(#)").is_err());
+    }
+
+    #[test]
+    fn nesting_is_capped() {
+        // 5000 nested lists used to overflow the stack.
+        let deep = format!("{}{}", "(".repeat(5000), ")".repeat(5000));
+        let e = parse_args(deep.as_bytes()).unwrap_err();
+        assert!(e.0.contains("nested deeper"), "{}", e.0);
+        // unterminated, and nested typed parameters
+        assert!(parse_args("(".repeat(100_000).as_bytes()).is_err());
+        let typed = format!("({}1{})", "IFCX(".repeat(5000), ")".repeat(5000));
+        assert!(parse_args(typed.as_bytes()).is_err());
+        // exactly at the cap is fine, and the result can be walked
+        let ok = format!("{}{}", "(".repeat(MAX_NESTING), ")".repeat(MAX_NESTING));
+        let v = Value::List(parse_args(ok.as_bytes()).unwrap());
+        assert_eq!(v.to_string(), ok);
+        assert!(crate::meta::value_json(&v).starts_with("[[["));
+        let over = format!("{}{}", "(".repeat(MAX_NESTING + 1), ")".repeat(MAX_NESTING + 1));
+        assert!(parse_args(over.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn huge_ids_are_errors() {
+        assert_eq!(parse_args(b"(#18446744073709551615)").unwrap()[0].as_ref(), Some(u64::MAX));
+        assert!(parse_args(b"(#18446744073709551616)").is_err());
+        assert!(parse_args(b"(#99999999999999999999999999)").is_err());
+        let mut out = vec![];
+        let src = b"#18446744073709551615=A();";
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out[0].id, u64::MAX);
+        // 2^64 + 1 used to wrap around to #1
+        let src = b"#1=A();#18446744073709551617=B();";
+        let e = scan(src, 0, src.len(), &mut vec![]).unwrap_err();
+        assert!(e.0.contains("too large"), "{}", e.0);
+    }
+
+    #[test]
+    fn open_comment_at_chunk_end() {
+        let src = b"#1=A(); /* ;\n#2=B(); */ #3=C();";
+        let cut = src.iter().position(|&c| c == b'\n').unwrap() + 1;
+        // the first "chunk" ends inside the comment: an error, not a silent stop
+        assert!(scan(src, 0, cut, &mut vec![]).is_err());
+        // the whole buffer is fine
+        let mut out = vec![];
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out.iter().map(|r| r.id).collect::<Vec<_>>(), vec![1, 3]);
+    }
+
+    #[test]
+    fn display_roundtrip() {
+        let src = b"('x',#1,(1.5,2),.T.,$,IFCREAL(2.0))";
+        let a = parse_args(src).unwrap();
+        let s = Value::List(a.clone()).to_string();
+        assert_eq!(parse_args(s.as_bytes()).unwrap(), a);
+    }
+
+    #[test]
+    fn string_decoding() {
+        assert_eq!(decode_string(b"plain"), "plain");
+        assert_eq!(decode_string(b"it''s"), "it's");
+        assert_eq!(decode_string(b"\\X\\E9t\\X\\E9"), "été");
+        assert_eq!(decode_string(b"\\X2\\00E9006C\\X0\\ve"), "élve");
+        assert_eq!(decode_string(b"\\X4\\0001F600\\X0\\"), "😀");
+        assert_eq!(decode_string(b"\\S\\i"), "é");
+        assert_eq!(decode_string(b"a\\\\b"), "a\\b");
+        assert_eq!(decode_string("ü raw".as_bytes()), "ü raw");
+    }
+
+    #[test]
+    fn scanning() {
+        let src = b"#1=IFCA('a;b',/* ; */ 2);\n#20 = IFCB ( 'it''s;' ) ;\nENDSEC;\nDATA;\n#3=IFCC();ENDSEC;END-ISO-10303-21;";
+        let mut out = vec![];
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[1].id, 20);
+        assert_eq!(&src[out[1].ty.0..out[1].ty.1], b"IFCB");
+        let (a0, a1) = args_at(src, out[1].start).unwrap();
+        assert_eq!(&src[a0..a1], b"( 'it''s;' )");
+        assert_eq!(out[2].id, 3);
+    }
+
+    #[test]
+    fn header() {
+        let src = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');\nFILE_NAME('a.ifc','2024-01-01T00:00:00',('me'),('org'),'pp','sys','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n";
+        let (h, d) = parse_header(src).unwrap();
+        assert_eq!(h.schemas, vec!["IFC4"]);
+        assert_eq!(h.implementation_level, "2;1");
+        assert_eq!(h.author, vec!["me"]);
+        assert_eq!(h.originating_system, "sys");
+        assert_eq!(d, src.len() - 1);
+    }
+}

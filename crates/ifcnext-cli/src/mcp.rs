@@ -1,0 +1,253 @@
+//! Model Context Protocol server: `ifcnext mcp` (stdio) and POST /mcp on `ifcnext serve`.
+//!
+//! JSON-RPC 2.0 with the methods an MCP client needs: initialize, ping,
+//! tools/list and tools/call. Each tool is one of the shared operations, run on
+//! a model in the served folder, so agents get the same answers as the CLI,
+//! the HTTP API and the language SDKs.
+
+use crate::workspace::{in_use, Workspace};
+use ifcnext_ops::{ErrorCode, OpError};
+use serde_json::{json, Map, Value as Json};
+use std::io::{self, BufRead, Write};
+
+/// Protocol revisions this server speaks (newest first).
+const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+/// Default and maximum number of records `ifc_elements` returns.
+const DEFAULT_LIMIT: u64 = 100;
+const MAX_LIMIT: u64 = 5000;
+
+const INSTRUCTIONS: &str = "ifcnext answers questions about IFC (BIM) models in a served folder. \
+Start with ifc_list_models, then ifc_info for the schema and the entity types. \
+Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
+and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
+Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first.";
+
+/// How to write `ops` for ifc_edit (the tool description).
+const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save it: in place (atomically) or to `output`. Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
+
+/// How to write `ops` for ifc_create (the tool description).
+const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
+
+fn tools(writable: bool) -> Json {
+    let model = json!({"type": "string", "description": "Model path, as listed by ifc_list_models"});
+    let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes, subtypes included, globs allowed (e.g. [\"IfcWall\", \"IfcDoor*\"]). Omit for all elements."});
+    let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
+    let fields = ifcnext::query::FIELDS.join(", ");
+    let mut list = json!([
+        {
+            "name": "ifc_list_models",
+            "title": "List IFC models",
+            "description": "List the IFC files that can be queried, with size and whether a saved index makes them open instantly.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_info",
+            "title": "Model summary",
+            "description": "Schema, entity count, file size and the number of entities of each IFC type.",
+            "inputSchema": {"type": "object", "properties": {"model": model}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_count",
+            "title": "Count elements",
+            "description": "Count the elements that match the types and filters.",
+            "inputSchema": {"type": "object", "properties": {"model": model, "types": types, "where": filters}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_group",
+            "title": "Group and sum",
+            "description": "Group matching elements by one or more fields and count them; optionally sum numeric properties or quantities per group (e.g. by=[\"storey\"], sum=[\"Qto_WallBaseQuantities.NetVolume\"]).",
+            "inputSchema": {"type": "object", "properties": {
+                "model": model, "types": types, "where": filters,
+                "by": {"type": "array", "items": {"type": "string"}, "description": format!("Fields to group by: {fields}, or Pset.Property")},
+                "sum": {"type": "array", "items": {"type": "string"}, "description": "Numeric fields to sum per group"},
+            }, "required": ["model", "by"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_elements",
+            "title": "Element records",
+            "description": format!("Element records (one flat object per element) matching the types and filters. Record fields: {fields}, plus any Pset.Property / Qto.Quantity. Returns at most `limit` records (default {DEFAULT_LIMIT}, max {MAX_LIMIT}); `truncated` tells whether there are more. Use `select` to keep answers small."),
+            "inputSchema": {"type": "object", "properties": {
+                "model": model, "types": types, "where": filters,
+                "select": {"type": "array", "items": {"type": "string"}, "description": "Fields to return (default: all fields and properties)"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+            }, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_get",
+            "title": "Raw entities",
+            "description": "Raw STEP entities by id (#number): type and attribute values, for following references.",
+            "inputSchema": {"type": "object", "properties": {"model": model, "ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 1000}}, "required": ["model", "ids"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+    ]);
+    if writable {
+        let op = json!({"type": "object", "properties": {"op": {"type": "string"}}, "required": ["op"]});
+        list.as_array_mut().expect("array").push(json!({
+            "name": "ifc_create",
+            "title": "Create an IFC file",
+            "description": CREATE_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "New file, relative to the served folder, ending in .ifc (e.g. \"designs/house.ifc\")"},
+                "ops": {"type": "array", "items": op, "description": "Operations, in order"},
+                "schema": {"type": "string", "enum": ["IFC4", "IFC2X3"], "description": "Default IFC4"},
+                "units": {"type": "string", "enum": ["m", "cm", "mm", "ft", "in"], "description": "Length unit of the numbers in ops (default m)"},
+                "project": {"type": "string"}, "site": {"type": "string"}, "building": {"type": "string"},
+                "author": {"type": "string"}, "organization": {"type": "string"},
+                "overwrite": {"type": "boolean", "description": "Replace an existing file (default false)"},
+            }, "required": ["path", "ops"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        }));
+        list.as_array_mut().expect("array").push(json!({
+            "name": "ifc_edit",
+            "title": "Edit an IFC file",
+            "description": EDIT_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "model": model,
+                "ops": {"type": "array", "items": op, "description": "Operations, in order"},
+                "output": {"type": "string", "description": "Save to this new file (relative to the served folder, ending in .ifc) instead of replacing the model"},
+                "overwrite": {"type": "boolean", "description": "Let `output` replace an existing file (default false)"},
+            }, "required": ["model", "ops"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+        }));
+    }
+    list
+}
+
+/// Run a tool; Ok is the structured result, Err a tool error (reported with isError).
+fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
+    let req = |op: &str| {
+        let mut m = args.clone();
+        m.insert("op".into(), json!(op));
+        Json::Object(m)
+    };
+    match name {
+        "ifc_list_models" => ws.call("models", &req("models")),
+        "ifc_info" => ws.call("info", &req("info")),
+        "ifc_count" => ws.call("count", &req("count")),
+        "ifc_group" => ws.call("group", &req("group")),
+        "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
+        "ifc_create" if ws.is_writable() => {
+            let r = ws.call("create", &req("create")).map_err(in_use)?;
+            // the per-op replies are ids an agent does not need; keep the answer small
+            Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
+        }
+        "ifc_edit" if ws.is_writable() => {
+            let r = ws.call("edit", &req("edit")).map_err(in_use)?;
+            Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
+        }
+        "ifc_elements" => {
+            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+            let mut r = req("elements");
+            r["limit"] = json!(limit + 1); // one more, to know whether there are more
+            let mut records = Vec::new();
+            for rec in ws.stream("elements", &r)? {
+                let out = rec?;
+                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
+            }
+            let truncated = records.len() as u64 > limit;
+            records.truncate(limit as usize);
+            Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
+        }
+        _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
+    }
+}
+
+fn reply(id: &Json, result: Json) -> Json {
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+fn rpc_error(id: &Json, code: i64, message: impl Into<String>) -> Json {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message.into()}})
+}
+
+/// One JSON-RPC message; None for notifications and client responses (no reply).
+pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
+    let Some(obj) = msg.as_object() else {
+        return Some(rpc_error(&Json::Null, -32600, "invalid request: a JSON-RPC message must be an object"));
+    };
+    let id = obj.get("id").cloned();
+    if id.as_ref().is_some_and(|i| !matches!(i, Json::String(_) | Json::Number(_) | Json::Null)) {
+        return Some(rpc_error(&Json::Null, -32600, "invalid request: id must be a string, a number or null"));
+    }
+    let Some(method) = obj.get("method") else {
+        // a response from the client (we send no requests): nothing to answer
+        if obj.contains_key("result") || obj.contains_key("error") {
+            return None;
+        }
+        return Some(rpc_error(&id.unwrap_or(Json::Null), -32600, "invalid request: missing method"));
+    };
+    let Some(method) = method.as_str() else {
+        return Some(rpc_error(&id.unwrap_or(Json::Null), -32600, "invalid request: method must be a string"));
+    };
+    let id = id?; // notifications (initialized, cancelled, ...) need no reply
+    let params = msg.get("params").cloned().unwrap_or(json!({}));
+    Some(match method {
+        "initialize" => {
+            let asked = params.get("protocolVersion").and_then(Json::as_str).unwrap_or(PROTOCOLS[0]);
+            let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[0] };
+            reply(&id, json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "ifcnext", "title": "ifcnext IFC query server", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": INSTRUCTIONS,
+            }))
+        }
+        "ping" => reply(&id, json!({})),
+        "tools/list" => reply(&id, json!({"tools": tools(ws.is_writable())})),
+        "tools/call" => {
+            let Some(name) = params.get("name").and_then(Json::as_str) else {
+                return Some(rpc_error(&id, -32602, "tools/call needs a tool name"));
+            };
+            let empty = Map::new();
+            let args = params.get("arguments").and_then(Json::as_object).unwrap_or(&empty);
+            match call_tool(ws, name, args) {
+                Ok(v) => reply(&id, json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false})),
+                Err(e) if e.code == ErrorCode::UnknownTool => rpc_error(&id, -32602, e.message),
+                Err(e) => reply(&id, json!({"content": [{"type": "text", "text": e.to_json().to_string()}], "isError": true})),
+            }
+        }
+        "resources/list" => reply(&id, json!({"resources": []})),
+        "prompts/list" => reply(&id, json!({"prompts": []})),
+        _ => rpc_error(&id, -32601, format!("method not found: {method}")),
+    })
+}
+
+/// A message or a batch, as bytes; returns the reply text (None: nothing to send).
+pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
+    let msg: Json = match serde_json::from_slice(body) {
+        Ok(m) => m,
+        Err(e) => return Some(rpc_error(&Json::Null, -32700, format!("parse error: {e}")).to_string()),
+    };
+    match msg {
+        Json::Array(batch) if batch.is_empty() => Some(rpc_error(&Json::Null, -32600, "invalid request: empty batch").to_string()),
+        Json::Array(batch) => {
+            let out: Vec<Json> = batch.iter().filter_map(|m| handle(ws, m)).collect();
+            (!out.is_empty()).then(|| Json::Array(out).to_string())
+        }
+        m => handle(ws, &m).map(|r| r.to_string()),
+    }
+}
+
+/// stdio transport: one JSON-RPC message per line on stdin, replies on stdout.
+pub fn run_stdio(ws: &Workspace) -> io::Result<()> {
+    eprintln!("ifcnext {} MCP server on stdio, serving {}", env!("CARGO_PKG_VERSION"), ws.root_display());
+    let stdin = io::stdin();
+    let mut out = io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(r) = handle_bytes(ws, line.as_bytes()) {
+            writeln!(out, "{r}")?;
+            out.flush()?;
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,252 @@
+# Release: push a tag vX.Y.Z (after `python packaging/version.py set X.Y.Z` and a commit).
+#
+#   1. the tag must match the version in every file (packaging/version.py check --tag)
+#   2. build.yml builds and tests every package exactly as CI does
+#   3. a GitHub Release gets every file, and the Go module gets its tag bindings/go/vX.Y.Z
+#   4. each registry is published in its own job, so one failure never blocks the others,
+#      and every job can be re-run: a version that is already published is skipped.
+#      A registry whose secret is not set is skipped with a notice.
+#
+# Dry run (Actions > release > Run workflow): builds, tests and validates everything,
+# runs each registry's own dry run, uploads nothing.
+#
+# All publish jobs (github-release and every registry) use the "release" environment.
+# Without protection rules it is created on first use and does not stop anything, so
+# configure it once (see site/docs/releasing.html, "Release approval"): Settings > Environments > release >
+# Required reviewers, plus Deployment branches and tags = tag v*.*.* and branch main
+# (main for manual dry runs, which also wait for approval), and
+# move the registry secrets into the environment so only approved jobs can read them.
+# build.yml must pass first, including the arm64 / osx-x64 tests on native runners.
+name: release
+
+on:
+  push:
+    # semver tags only (v1.2.3, v1.2.3-rc.1); version.py check --tag still has the last word
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build, test and validate, publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 packaging/version.py check --tag "$GITHUB_REF_NAME"
+          else
+            python3 packaging/version.py check
+            [ "$DRY_RUN" = true ] || { echo "::error::a real release needs a tag v<version>; run manually only as a dry run"; exit 1; }
+          fi
+          echo "version=$(python3 packaging/version.py)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  github-release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - name: checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: create or update the release
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v${{ needs.version.outputs.version }}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "$tag" --generate-notes --verify-tag
+          fi
+
+  # The Go module lives in a subdirectory (module github.com/chuongmep/ifc-next/bindings/go),
+  # so `go get .../bindings/go@vX.Y.Z` needs the tag bindings/go/vX.Y.Z on the same commit.
+  go-module:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: tag bindings/go/v<version> (an existing tag is kept)
+        run: |
+          tag="bindings/go/v$VER"
+          if [ "$DRY_RUN" = true ] || [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "dry run: would push $tag at $GITHUB_SHA"; exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::notice::$tag already exists, kept"; exit 0
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+
+  pypi:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write   # PyPI trusted publishing (no token needed once configured on pypi.org)
+    env:
+      TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - run: mkdir pypi && mv dist/*.whl pypi/ && pip install twine && twine check --strict pypi/*
+      - name: already published?
+        id: have
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ifcnext/$VER/json")
+          echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: env.TOKEN == '' && vars.PYPI_TRUSTED_PUBLISHING != 'true'
+        run: echo "::notice::PYPI_API_TOKEN not set and trusted publishing not enabled (variable PYPI_TRUSTED_PUBLISHING), PyPI skipped"
+      - name: publish
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && (env.TOKEN != '' || vars.PYPI_TRUSTED_PUBLISHING == 'true')
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pypi/
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+      - if: steps.have.outputs.published == 'true'
+        run: echo "::notice::ifcnext $VER is already on PyPI, skipped"
+
+  npm:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write   # npm provenance (public repositories only)
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - uses: actions/setup-node@v7
+        with: { node-version: "20", registry-url: "https://registry.npmjs.org" }
+      - name: already published?
+        id: have
+        run: echo "published=$([ "$(npm view "ifcnext@$VER" version 2>/dev/null)" = "$VER" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: publish
+        if: steps.have.outputs.published != 'true'
+        run: |
+          flags="--access public"
+          [ "${{ github.event.repository.private }}" = false ] && flags="$flags --provenance"
+          if [ "$DRY_RUN" = true ]; then npm publish dist/ifcnext-$VER.tgz $flags --dry-run; exit 0; fi
+          [ -n "$NODE_AUTH_TOKEN" ] || { echo "::notice::NPM_TOKEN not set, npm skipped"; exit 0; }
+          npm publish dist/ifcnext-$VER.tgz $flags
+      - if: steps.have.outputs.published == 'true'
+        run: echo "::notice::ifcnext $VER is already on npm, skipped"
+
+  nuget:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      TOKEN: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "8.0.x" }
+      - name: publish (an existing version is skipped)
+        run: |
+          if [ "$DRY_RUN" = true ]; then unzip -l dist/*.nupkg; exit 0; fi
+          [ -n "$TOKEN" ] || { echo "::notice::NUGET_API_KEY not set, NuGet skipped"; exit 0; }
+          dotnet nuget push "dist/*.nupkg" --api-key "$TOKEN" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  rubygems:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3" }
+      - name: publish (an existing version is skipped)
+        run: |
+          gem spec "dist/ifcnext-$VER.gem" > /dev/null
+          if [ "$DRY_RUN" = true ]; then gem spec "dist/ifcnext-$VER.gem" files; exit 0; fi
+          [ -n "$GEM_HOST_API_KEY" ] || { echo "::notice::RUBYGEMS_API_KEY not set, RubyGems skipped"; exit 0; }
+          if curl -sf "https://rubygems.org/api/v2/rubygems/ifcnext/versions/$VER.json" > /dev/null; then
+            echo "::notice::ifcnext $VER is already on RubyGems, skipped"; exit 0
+          fi
+          gem push "dist/ifcnext-$VER.gem"
+
+  crates:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - name: publish (an existing version is skipped)
+        run: |
+          if [ "$DRY_RUN" = true ]; then cargo publish -p ifcnext --dry-run; exit 0; fi
+          [ -n "$CARGO_REGISTRY_TOKEN" ] || { echo "::notice::CARGO_REGISTRY_TOKEN not set, crates.io skipped"; exit 0; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A "ifcnext-release-ci" "https://crates.io/api/v1/crates/ifcnext/$VER")
+          if [ "$code" = 200 ]; then echo "::notice::ifcnext $VER is already on crates.io, skipped"; exit 0; fi
+          cargo publish -p ifcnext
+
+  maven-central:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+      MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+      MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - name: publish (an existing version is skipped)
+        run: |
+          if [ "$DRY_RUN" = true ]; then python3 packaging/maven_bundle.py --dist dist --out bundle.zip --no-sign; exit 0; fi
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_GPG_PRIVATE_KEY" ]; then
+            echo "::notice::Maven Central secrets not set, Maven Central skipped"; exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://repo1.maven.org/maven2/io/github/chuongmep/ifcnext/$VER/ifcnext-$VER.pom")
+          if [ "$code" = 200 ]; then echo "::notice::ifcnext $VER is already on Maven Central, skipped"; exit 0; fi
+          echo "$MAVEN_GPG_PRIVATE_KEY" | gpg --batch --import
+          python3 packaging/maven_bundle.py --dist dist --out bundle.zip --upload

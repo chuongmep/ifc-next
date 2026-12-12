@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosting · ifcnext docs</title>
+<meta name="description" content="Run your own ifcnext server for a team: one binary or Docker, HTTP API and MCP on one port, token auth, TLS via a reverse proxy.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="self-hosting" data-updated="2026-12-10">
+<main>
+<h1>Self-hosting <span class="tag new">new</span></h1>
+<p class="lead">You can run ifcnext on your own machine or server. Your models never leave your infrastructure. One
+binary serves the <a href="http-api.html">HTTP API</a> and the <a href="mcp.html">MCP server</a> on one port. There is
+no database, no account and no telemetry.</p>
+
+<h2>Choose a setup</h2>
+<div class="cards">
+  <a class="card" href="#on-your-own-computer"><h4>Your computer</h4><p>Agents and scripts on this machine only. No token, nothing exposed.</p></a>
+  <a class="card" href="#docker"><h4>Docker</h4><p>A server for a team: one container, a folder of models, a token.</p></a>
+  <a class="card" href="#linux-service-systemd"><h4>Linux service</h4><p>The binary under systemd, without Docker.</p></a>
+</div>
+
+<h2 id="on-your-own-computer">On your own computer</h2>
+<pre data-lang="sh"><code>cargo build --release -p ifcnext-cli        # or use a release binary
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only</code></pre>
+<p>For an agent on the same computer, you don't need a server: <code>ifcnext mcp --root DIR</code> runs over stdio
+(see <a href="mcp.html#connect-a-client">MCP</a>).</p>
+
+<h2 id="docker">Docker</h2>
+<p>A prebuilt image for <code>linux/amd64</code> and <code>linux/arm64</code> will be published to GitHub Container Registry
+as <code>ghcr.io/chuongmep/ifc-next</code> with the first release. Until then, build it from a clone of the repository and
+give it that name, so the commands below work unchanged:</p>
+<pre data-lang="sh"><code>git clone https://github.com/chuongmep/ifc-next
+cd ifc-next
+docker build -t ifcnext .
+docker tag ifcnext ghcr.io/chuongmep/ifc-next:latest   # the name compose.yaml and the examples use</code></pre>
+<p>Then you need only the
+<a href="https://github.com/chuongmep/ifc-next/blob/main/compose.yaml"><code>compose.yaml</code></a> file and a token.</p>
+<pre data-lang="sh"><code>mkdir ifcnext &amp;&amp; cd ifcnext
+curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
+mkdir models                                         # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
+docker compose up -d                                 # starts the image (pulls it once it is published)
+
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+<p>Or without Compose:</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<p>To serve models straight from a bucket instead of a folder, give the location as <code>--root</code> and the
+credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, Azure, HTTP</a>):</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
+
+<div class="table-wrap"><table>
+<tr><th>Image tag</th><th>Contents</th></tr>
+<tr><td><code>latest</code></td><td>The newest release (the default in <code>compose.yaml</code>)</td></tr>
+<tr><td><code>0.1.0</code>, <code>0.1</code></td><td>A release, or the newest patch of a minor version. Pin one of these in production.</td></tr>
+<tr><td><code>edge</code></td><td>The <code>main</code> branch, rebuilt on every commit</td></tr>
+</table></div>
+
+<p>Every setting goes in <code>.env</code> (see
+<a href="https://github.com/chuongmep/ifc-next/blob/main/.env.example"><code>.env.example</code></a>), so you never edit
+<code>compose.yaml</code>. Run <code>docker compose up -d</code> again after a change.</p>
+<div class="table-wrap"><table>
+<tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>required</td><td>The bearer token clients send (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Image tag</td></tr>
+<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Port on the host</td></tr>
+<tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Folder with the <code>.ifc</code> files, served as <code>/data</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> enables <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> enables <code>create</code> and <code>edit</code> (HTTP and MCP)</td></tr>
+<tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
+<tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Largest model held in memory in MB (a <code>.ifc.gz</code> once unpacked, a model from a bucket); <code>0</code>: no limit</td></tr>
+<tr><td><code>IFCNEXT_LOG</code></td><td><code>info</code></td><td>Log level printed to <code>docker logs</code>: one line per request at <code>info</code>; <a href="logging.html">Logging &amp; bug reports</a></td></tr>
+<tr><td><code>IFCNEXT_CORS</code></td><td>none</td><td>Browser origins allowed to call the API, comma separated</td></tr>
+<tr><td><code>IFCNEXT_USER</code></td><td><code>10001:10001</code></td><td>The <code>uid:gid</code> the server runs as. With writes on, it must own the models folder (see below)</td></tr>
+</table></div>
+<p>For example, a server that accepts uploads and edits:</p>
+<pre data-lang="sh"><code>IFCNEXT_TOKEN=3f9c…
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_ALLOW_WRITE=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id -u):$(id -g)</code></pre>
+<div class="callout">
+<strong>Linux and writes</strong>
+The container writes into the models folder as <code>IFCNEXT_USER</code>. If that user does not own the folder, the
+server prints a warning at start-up and refuses writes with <code>403</code>, naming the fix. Set
+<code>IFCNEXT_USER=$(id -u):$(id -g)</code>, or give the folder to uid 10001 (<code>sudo chown -R 10001:10001 models</code>).
+Docker Desktop on Windows and macOS needs neither.
+</div>
+<ul>
+<li><b>Read-only by default.</b> Until you set <code>IFCNEXT_ALLOW_UPLOAD</code> or <code>IFCNEXT_ALLOW_WRITE</code>, the
+token only lets clients read.</li>
+<li><b>Hardened.</b> The container runs as a non-root user with a read-only root filesystem, no capabilities and
+<code>no-new-privileges</code>. Only the models folder is writable.</li>
+<li><b>Health.</b> The image has a <code>HEALTHCHECK</code> on <code>/health</code>, so <code>docker ps</code> shows
+<code>healthy</code> and orchestrators can wait for it.</li>
+<li><b>Update:</b> <code>docker compose pull &amp;&amp; docker compose up -d</code>. The only state is your files and their
+<code>.ifcx</code> indexes.</li>
+<li><b>Licenses.</b> The image carries <code>COPYING</code>, <code>COPYING.LESSER</code> and
+<code>THIRD-PARTY-LICENSES.txt</code> in <code>/usr/share/licenses/ifcnext/</code>.</li>
+<li><b>Build it yourself:</b> <code>docker build -t ifcnext .</code> from a clone of the repository, then tag it as
+above or set <code>image: ifcnext</code> in <code>compose.yaml</code>.</li>
+</ul>
+
+<h2 id="linux-service-systemd">Linux service (systemd)</h2>
+<pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
+sudo systemctl enable --now ifcnext</code></pre>
+<p><code>deploy/ifcnext.service</code> runs the server as an unprivileged user with a read-only system
+(<code>ProtectSystem=strict</code>). Only the models folder is writable, which uploads need.</p>
+
+<h2 id="https-with-a-reverse-proxy">HTTPS with a reverse proxy</h2>
+<p>ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear
+text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet: only the proxy should reach
+ifcnext's port. <code>ifcnext serve</code> prints a warning when <code>--bind</code> is not a loopback address, because
+its built-in HTTP server limits neither the size of request headers nor the time a client takes to send a request
+(both before the token is checked). The proxy sets those limits.</p>
+<div class="callout warn">
+<strong>Exposing serve beyond localhost</strong>
+Do not put <code>ifcnext serve</code> directly on a public network. Run it behind a reverse proxy such as nginx or Caddy
+that limits request header size, request body size and timeouts (slow clients), and always set a token
+(<code>IFCNEXT_TOKEN</code>), even behind the proxy. Only an identity-aware proxy that authenticates every request
+itself replaces it (<code>--no-auth</code>, see the security model below).
+</div>
+<div class="tabs">
+<div class="panel" data-tab="Caddy">
+<pre data-lang="sh"><code># Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 10s
+            read_body 60s
+        }
+    }
+}
+ifc.example.com {
+    request_body {
+        max_size 1GiB                # largest upload (ifcnext's default: 1024 MB)
+    }
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+</div>
+<div class="panel" data-tab="nginx">
+<pre data-lang="sh"><code>server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 1024m;      # largest upload (ifcnext's default: 1024 MB)
+    large_client_header_buffers 4 16k;
+    client_header_timeout 10s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}</code></pre>
+</div>
+</div>
+
+<h2>Security model</h2>
+<ul>
+<li><b>Local by default.</b> Without <code>--bind</code>, the server listens on <code>127.0.0.1</code> only. Binding any other
+address requires a token (<code>IFCNEXT_TOKEN</code>), or an explicit <code>--no-auth</code> when your proxy already
+authenticates. See <a href="http-api.html#authorization">Authorization</a>.</li>
+<li><b>Read-only unless you say otherwise.</b> Uploads need <code>--allow-upload</code>, and <code>create</code> /
+<code>edit</code> need <code>--allow-write</code>. Without them, a token holder can only read. Writes are atomic: a file
+is replaced only once its new version is complete.</li>
+<li><b>Confined to one folder.</b> Model paths are relative to <code>--root</code>, separated by <code>/</code>
+(<code>\</code> is read as <code>/</code>). Empty, <code>.</code> and <code>..</code> parts, absolute paths, drive
+letters and symlinks that point outside the folder are refused with <code>403 forbidden</code>. Under a bucket or web
+root this also keeps clients away from other paths on the host, other buckets and other containers.</li>
+<li><b>Bounded memory.</b> Local models are memory-mapped. A <code>.ifc.gz</code> (once unpacked) or a model from
+<code>s3://</code>, <code>az://</code> or <code>https://</code> is held in memory, up to <code>--max-model-mb</code>
+(<code>IFCNEXT_MAX_MODEL_MB</code>, default 4096; larger ones get <code>413 too_large</code>). Uploads stop at
+<code>--max-upload-mb</code> (default 1024). Streams are produced in bounded batches, and at most
+<code>--max-models</code> models are kept open.</li>
+<li><b>One token.</b> Everyone with the token has the same access. For per-user access, put the server behind an
+identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) and use <code>--no-auth</code>. For read-only and
+read-write users, run two servers on the same folder, one of them with <code>--allow-write</code> and its own token.</li>
+</ul>
+
+<h2>Large models on a server</h2>
+<ol class="steps">
+<li>Copy the file to the server, or upload it with <code>PUT /v1/files/…</code>.</li>
+<li>Build its index once: <code>ifcnext index /srv/ifc/big.ifc</code>. This took 70 s for a 38 GB file in the
+<a href="benchmarks.html">benchmarks</a>, and later opens take milliseconds.</li>
+<li>Give the machine enough RAM for the parts of the file that queries touch. The operating system pages the file in and
+out as needed, so a model larger than RAM still works, only more slowly.</li>
+</ol>
+
+<h2>Operating it</h2>
+<div class="table-wrap"><table>
+<tr><th>Need</th><th>How</th></tr>
+<tr><td>Health check</td><td><code>GET /health</code>: 200 with the version, never needs a token</td></tr>
+<tr><td>Logs</td><td>One start-up line on stderr. With <code>-v</code> (or <code>IFCNEXT_LOG=info</code>) one line per request, without query, headers or token; or use the proxy's access log. See <a href="logging.html#server-request-logs">Logging</a>.</td></tr>
+<tr><td>Upgrade</td><td>Replace the binary or rebuild the image, then restart. There is no state besides your files and their <code>.ifcx</code> indexes.</td></tr>
+<tr><td>Concurrency</td><td><code>-j N</code> requests work on models at once (default: all cores). A slow client never blocks the others; over 512 requests in progress get <code>503 busy</code>.</td></tr>
+<tr><td>Several folders</td><td>Run one server per folder on different ports, or serve their common parent.</td></tr>
+</table></div>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

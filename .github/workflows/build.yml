@@ -1,0 +1,184 @@
+# Reusable: native library for six platforms -> every package -> each package installed
+# in a clean project on Windows, Linux and macOS, running the documented example.
+# The natives that are cross-compiled (win-arm64, linux-arm64, osx-x64) are also tested
+# on runners of their own architecture (test-arch): cargo test, smoke tests, packages.
+# Called by ci.yml (every push / pull request) and release.yml (before publishing), so a
+# release ships exactly what CI tested.
+name: build packages
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  JAVA_VERSION: "22"
+  KOTLIN_VERSION: "2.1.0"
+  # linux natives: pinned (last versions seen working in CI); bump deliberately
+  ZIG_VERSION: "0.17.1"            # PyPI ziglang
+  CARGO_ZIGBUILD_VERSION: "0.24.1" # PyPI cargo-zigbuild
+
+jobs:
+  natives:
+    name: native ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { rid: win-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
+          - { rid: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, zig: true }
+          - { rid: linux-arm64, os: ubuntu-latest, target: aarch64-unknown-linux-gnu, zig: true }
+          - { rid: osx-x64, os: macos-15, target: x86_64-apple-darwin, macos: "10.12" }
+          - { rid: osx-arm64, os: macos-15, target: aarch64-apple-darwin, macos: "11.0" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: build (glibc 2.17 via zig, so the wheels are manylinux2014)
+        if: matrix.zig
+        run: |
+          pip install ziglang==${{ env.ZIG_VERSION }} cargo-zigbuild==${{ env.CARGO_ZIGBUILD_VERSION }}
+          cargo zigbuild --release -p ifcnext-ffi --target ${{ matrix.target }}.2.17
+      - name: build
+        if: ${{ !matrix.zig }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos }}
+        run: cargo build --release -p ifcnext-ffi --target ${{ matrix.target }}
+      - name: collect
+        shell: bash
+        run: |
+          dest="$GITHUB_WORKSPACE/natives/${{ matrix.rid }}"
+          mkdir -p "$dest"
+          cd target/${{ matrix.target }}/release
+          for f in ifcnext.dll ifcnext.dll.lib ifcnext.lib libifcnext.so libifcnext.dylib libifcnext.a; do
+            if [ -f "$f" ]; then cp "$f" "$dest/"; fi
+          done
+          ls -la "$dest"
+          ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for ${{ matrix.rid }}"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: natives/${{ matrix.rid }}
+          if-no-files-found: error
+
+  packages:
+    needs: natives
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: natives
+      - name: natives/<rid>
+        run: |
+          cd natives && for d in native-*; do mv "$d" "${d#native-}"; done
+          ls -R .
+          test "$(ls | wc -l)" -eq 6 || { echo "::error::expected 6 platforms"; exit 1; }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "20" }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "8.0.x" }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
+      - uses: ./.github/actions/kotlin
+        with: { version: "${{ env.KOTLIN_VERSION }}" }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3" }
+      - run: python packaging/version.py check
+      - name: build every package (fails if any tool is missing)
+        run: python packaging/build.py --natives natives --out dist --strict
+      - name: validate metadata
+        run: |
+          pip install twine
+          twine check --strict dist/*.whl
+          python packaging/maven_bundle.py --dist dist --out "$RUNNER_TEMP/maven-bundle.zip" --no-sign
+          ls -la dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist
+          if-no-files-found: error
+
+  test-packages:
+    name: install packages (${{ matrix.os }})
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - uses: ./.github/actions/toolchains
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          kotlin-version: ${{ env.KOTLIN_VERSION }}
+      - name: install each package in a clean project and run the example
+        run: python packaging/test_packages.py --dist dist --require python,node,bun,nuget,java,kotlin,ruby,php,c,cpp
+
+  # The jobs above run on x64 Windows/Linux and arm64 macOS only; these three natives are
+  # cross-compiled, so test them on their own architecture. Languages are limited to the
+  # toolchains that exist for every one of these runners (Python, Node.js, .NET).
+  test-arch:
+    name: test ${{ matrix.rid }} (${{ matrix.os }})
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, arch: arm64 }
+          - { rid: win-arm64, os: windows-11-arm, arch: arm64 }
+          - { rid: osx-x64, os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "20", architecture: "${{ matrix.arch }}" }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "8.0.x" }
+      - name: the runner and its toolchains are ${{ matrix.rid }}
+        shell: bash
+        run: |
+          got=$(python -c "import sys; sys.path.insert(0, 'packaging'); from test_packages import rid; print(rid())")
+          [ "$got" = "${{ matrix.rid }}" ] || { echo "::error::python reports $got, expected ${{ matrix.rid }}"; exit 1; }
+          rustc -vV | grep '^host:'
+          node -p "process.platform + '-' + process.arch"
+          dotnet --info | grep -iE '^ *(RID|Architecture):' || true
+      - run: cargo test --workspace
+      - name: smoke tests from source (Python, Node.js, .NET)
+        shell: bash
+        run: |
+          cargo build -p ifcnext-ffi
+          case "$RUNNER_OS" in
+            Windows) lib=ifcnext.dll ;; macOS) lib=libifcnext.dylib ;; *) lib=libifcnext.so ;;
+          esac
+          export IFCNEXT_LIB="$GITHUB_WORKSPACE/target/debug/$lib"
+          echo "== python"; python bindings/python/smoke_test.py "$IFCNEXT_FIXTURE"
+          echo "== node";   (cd bindings/node && npm ci --no-audit --no-fund && node smoke_test.js "$IFCNEXT_FIXTURE")
+          echo "== dotnet"; dotnet run --project bindings/dotnet/Smoke -- "$IFCNEXT_FIXTURE"
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: dist }
+      - name: install the published packages (this platform's native) and run the example
+        run: python packaging/test_packages.py --dist dist --only python,node,nuget --require python,node,nuget

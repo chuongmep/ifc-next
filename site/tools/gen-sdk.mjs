@@ -1,0 +1,785 @@
+// Generates one SDK guide page per language: site/docs/sdk-<slug>.html. No dependencies.
+//
+//   node site/tools/gen-sdk.mjs && node site/tools/check.mjs
+//
+// The complete example on each page is the file bindings/<lang>/example.* copied verbatim
+// (check.mjs fails if a page and its file drift apart), and the expected output is
+// bindings/<lang>/example.out or bindings/example_output.txt: the same files that
+// `bindings/test_all.ps1 -Examples` compares the real output against.
+// Edit this file, not the generated pages.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = resolve(site, "..");
+const UPDATED = "2026-12-11";
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const read = (p) => readFileSync(join(repo, p), "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
+const code = (lang, text) => `<pre data-lang="${lang}"><code>${esc(text)}</code></pre>`;
+const shell = (ps, sh) => `<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+${code("ps1", ps)}
+</div>
+<div class="panel" data-tab="Linux / macOS">
+${code("sh", sh)}
+</div>
+</div>`;
+const table = (head, rows) => `<div class="table-wrap"><table>
+${head.some(Boolean) ? `<tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>` : ""}
+${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("\n")}
+</table></div>`;
+const c = (s) => `<code>${esc(s)}</code>`;
+
+// Shared steps --------------------------------------------------------------------------
+
+const BUILD_LIB = `<p>Every binding loads the same native library, built from this repository with a stable Rust
+toolchain (1.87+):</p>
+${code("sh", "cargo build --release -p ifcnext-ffi")}
+${table(["OS", "Library", "Import library / link name"], [
+  ["Windows", c("target\\release\\ifcnext.dll"), c("target\\release\\ifcnext.dll.lib")],
+  ["Linux", c("target/release/libifcnext.so"), c("-lifcnext")],
+  ["macOS", c("target/release/libifcnext.dylib"), c("-lifcnext")],
+])}
+<p>Ship this file next to your program. The library has no runtime dependencies besides the C runtime.</p>`;
+
+const ENV_LIB = shell(
+  `$env:IFCNEXT_LIB = "C:\\path\\to\\ifc-next\\target\\release\\ifcnext.dll"`,
+  `export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS`,
+);
+const LOOKUP = `<p>The binding looks for the library in this order: the ${c("IFCNEXT_LIB")} environment variable (a full
+path), then the copy bundled in the package (${c("native/<os>-<arch>/")}), then the binding's own folder, then the
+system loader path (${c("PATH")} on Windows,
+${c("LD_LIBRARY_PATH")} on Linux, ${c("DYLD_LIBRARY_PATH")} on macOS).</p>
+${ENV_LIB}`;
+const LINKED = (extra) => `<p>This binding links the library at build time (${c("-lifcnext")}), so there is no
+${c("IFCNEXT_LIB")}. At run time the operating system loader must find it: put it next to the executable, or add its
+folder to ${c("PATH")} (Windows), ${c("LD_LIBRARY_PATH")} (Linux) or ${c("DYLD_LIBRARY_PATH")} (macOS).${extra || ""}</p>`;
+
+// Logging and bug reports: the static log and diagnostics helpers of each binding --------
+const LOGGING = {
+  rust: [null, `Rust programs see the library's records through the ${c("log")} crate: install any logger
+(${c("env_logger")}, ${c("tracing-subscriber")}'s log bridge, …) and filter the ${c("ifcnext::")} targets. For a bug
+report, attach ${c("ifcnext doctor --json model.ifc")}.`],
+  c: [`ifcnext_bytes json = {0}, bin = {0};
+/* static operations: no model handle */
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_LOG "\\",\\"level\\":\\"debug\\"}", NULL, 0, &json, &bin);
+ifcnext_free(json);
+ifcnext_call(NULL, "{\\"op\\":\\"" IFCNEXT_OP_DIAGNOSTICS "\\",\\"recent\\":200}", NULL, 0, &json, &bin);
+fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
+ifcnext_free(json);`, `C has no helper layer: send the ${c("log")} and ${c("diagnostics")} operations with a
+${c("NULL")} handle.`],
+  cpp: [`ifcnext::set_log("debug", "ifcnext.log");          // level, file, to_stderr; nullopt keeps a value
+for (const auto& r : ifcnext::log_records(0))          // the records kept in memory
+    std::cout << r.level() << " " << r.message() << "\n";
+ifcnext::stop_log_file();
+std::cout << ifcnext::diagnostics(200) << "\n";       // attach this to bug reports`, `The stderr setting is
+called ${c("to_stderr")}: ${c("stderr")} is a macro on some compilers.`],
+  python: [`import json, ifcnext
+
+ifcnext.set_log("debug", file="ifcnext.log")   # file=None stops writing to a file
+for r in ifcnext.log_records(since=0):         # the records kept in memory
+    print(r["level"], r["message"])
+report = ifcnext.diagnostics(recent=200)       # attach this to bug reports
+print(json.dumps(report, indent=2))`, `Leaving ${c("file")} out keeps the current file (${c("ifcnext.KEEP")}).`],
+  javascript: [`ifcnext.setLog({ level: "debug", file: "ifcnext.log" }); // file: null stops writing to a file
+for (const r of ifcnext.logRecords(0)) console.log(r.level, r.message);
+const report = ifcnext.diagnostics(200);                 // attach this to bug reports
+console.log(JSON.stringify(report, null, 2));`, null],
+  csharp: [`Ifc.SetLog(level: "debug", file: "ifcnext.log");   // null keeps a value
+foreach (var r in Ifc.LogRecords(0)) Console.WriteLine($"{r.Level} {r.Message}");
+Ifc.StopLogFile();
+var report = Ifc.Diagnostics(200);                 // attach this to bug reports
+Console.WriteLine(report.Json.GetRawText());`, null],
+  java: [`Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports`, null],
+  kotlin: [`IfcModel.setLog(level = "debug", file = "ifcnext.log")  // null keeps a value
+IfcModel.logRecords(since = 0).forEach { println("\${it.level} \${it.message}") }
+IfcModel.stopLogFile()
+println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug reports`, null],
+  go: [`ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports`, null],
+  swift: [`_ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
+for r in try logRecords(since: 0) { print(r.level ?? "", r.message ?? "") }
+_ = try stopLogFile()
+print(try diagnostics(recent: 200))                 // attach this to bug reports`, null],
+  ruby: [`Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)`, `Leaving ${c("file")} out keeps the current file (${c("Ifcnext::KEEP")}).`],
+  php: [`Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";`, null],
+};
+const logging = (l) => {
+  const [snippet, note] = LOGGING[l.slug] ?? [null, null];
+  return `<h3 id="logging">Logging and bug reports</h3>
+<p>The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the
+whole process; it never logs model contents or secrets. The ${c("IFCNEXT_LOG")} and ${c("IFCNEXT_LOG_FILE")}
+environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent
+records, last error) is what to attach to a bug report. Details on <a href="logging.html">Logging and diagnostics</a>.</p>
+${snippet ? code(l.hl, snippet) : ""}
+${note ? `<p>${note}</p>` : ""}`;
+};
+
+// Packages ------------------------------------------------------------------------------
+// What users install. packaging/build.py builds these from the CI natives and
+// packaging/test_packages.py installs each one in a clean project and runs the example.
+
+const VER = read("Cargo.toml").match(/\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"/)[1];
+const REPO = "https://github.com/chuongmep/ifc-next";
+const PLATFORMS = "Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64";
+const RELEASES = `<a href="${REPO}/releases">GitHub Releases</a>`;
+// Registries are filled at the first tagged release (.github/workflows/ci.yml); until then the
+// same files are attached to the release and to every CI run (artifact "packages").
+const notYet = (registry, local) => `<div class="callout warn">
+<strong>Before the first release</strong>
+The package is built and tested on every commit, but it is not on ${registry} yet: CI publishes it when version
+${c(VER)} is tagged. Until then take the file from ${RELEASES} (or the ${c("packages")} artifact of a CI run) and
+install it the same way:
+${local}
+</div>`;
+
+const PKG = {
+  rust: {
+    tested: true,
+    install: `${code("sh", "cargo add ifcnext")}
+<p>A Rust crate with no native dependencies: nothing else to install.</p>
+${notYet("crates.io", code("sh", `cargo add ifcnext --git ${REPO}`))}`,
+  },
+  c: {
+    tested: true,
+    install: `<p>Download ${c(`ifcnext-c-${VER}-<platform>.zip`)} for your platform (${c("win-x64")}, ${c("win-arm64")},
+${c("linux-x64")}, ${c("linux-arm64")}, ${c("osx-x64")}, ${c("osx-arm64")}) from ${RELEASES} and unzip it:</p>
+${code("text", `include/ifcnext.h      the C API
+include/ifcnext.hpp    the C++ wrapper (header-only)
+lib/                   shared library, import library (Windows) and static library`)}
+${shell(
+  `cl /I include app.c lib\\ifcnext.dll.lib
+copy lib\\ifcnext.dll .            # the DLL goes next to app.exe`,
+  `cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macOS: -Wl,-rpath,@loader_path/lib`)}`,
+    run: shell(`.\\app.exe C:\\models\\model.ifc`, `./app ./model.ifc`),
+  },
+  cpp: {
+    tested: true,
+    install: `<p>Use the same archive as C: ${c(`ifcnext-c-${VER}-<platform>.zip`)} from ${RELEASES} contains
+${c("include/ifcnext.hpp")}, a header-only C++17 wrapper.</p>
+${shell(
+  `cl /EHsc /std:c++17 /I include app.cpp lib\\ifcnext.dll.lib
+copy lib\\ifcnext.dll .`,
+  `c++ -std=c++17 -I include app.cpp -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app`)}`,
+    run: shell(`.\\app.exe C:\\models\\model.ifc`, `./app ./model.ifc`),
+  },
+  python: {
+    tested: true,
+    install: `${code("sh", "pip install ifcnext")}
+<p>One wheel per platform with the native library inside: ${PLATFORMS}. No compiler, no other package; Python 3.9+,
+including notebooks, Blender, FreeCAD and Dynamo CPython.</p>
+${notYet("PyPI", code("sh", `pip install ifcnext-${VER}-py3-none-win_amd64.whl     # pick the wheel for your platform`))}`,
+    run: shell(`python example.py C:\\models\\model.ifc`, `python3 example.py ./model.ifc`),
+  },
+  javascript: {
+    tested: true,
+    install: `${code("sh", "npm install ifcnext        # or: bun add ifcnext")}
+<p>One package for every platform (${PLATFORMS}); its only dependency, koffi, ships prebuilt binaries. Node.js 18+ or
+Bun 1.1+, no compiler.</p>
+${code("js", `const ifcnext = require("ifcnext");
+// TypeScript / ESM: import * as ifcnext from "ifcnext";`)}
+${notYet("npm", code("sh", `npm install ./ifcnext-${VER}.tgz`))}`,
+    run: shell(`node example.js C:\\models\\model.ifc      # or: bun example.js ...`, `node example.js ./model.ifc               # or: bun example.js ...`),
+  },
+  csharp: {
+    tested: true,
+    install: `${code("sh", "dotnet add package Ifcnext")}
+<p>The package holds the ${c("Ifcnext")} assembly and the native library for ${PLATFORMS}
+(${c("runtimes/<rid>/native/")}); .NET copies the right one to your output. .NET 8+, no unsafe code in your
+project.</p>
+${notYet("nuget.org", code("sh", `dotnet nuget add source ./packages --name local     # the folder with Ifcnext.${VER}.nupkg
+dotnet add package Ifcnext`))}`,
+    run: shell(`dotnet run -- C:\\models\\model.ifc`, `dotnet run -- ./model.ifc`),
+  },
+  java: {
+    install: `${code("xml", `<dependency>
+  <groupId>io.github.chuongmep</groupId>
+  <artifactId>ifcnext</artifactId>
+  <version>${VER}</version>
+</dependency>`)}
+${code("kotlin", `implementation("io.github.chuongmep:ifcnext:${VER}")   // Gradle`)}
+<p>One jar with the native library for ${PLATFORMS}, extracted to a temporary file on first use. Java 22+ (the
+Foreign Function &amp; Memory API); run with ${c("--enable-native-access=ALL-UNNAMED")}.</p>
+${notYet("Maven Central", code("sh", `mvn install:install-file -Dfile=ifcnext-${VER}.jar -DpomFile=ifcnext-${VER}.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-${VER}.jar"))`))}`,
+    run: shell(
+      `javac -cp ifcnext-${VER}.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-${VER}.jar;." Example C:\\models\\model.ifc`,
+      `javac -cp ifcnext-${VER}.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-${VER}.jar:. Example ./model.ifc`),
+  },
+  kotlin: {
+    install: `${code("kotlin", `implementation("io.github.chuongmep:ifcnext-kotlin:${VER}")   // pulls io.github.chuongmep:ifcnext`)}
+<p>Kotlin extensions over the Java package, which carries the native library for ${PLATFORMS}. Java 22+; run with
+${c("--enable-native-access=ALL-UNNAMED")}.</p>
+${notYet("Maven Central", code("kotlin", `implementation(files("libs/ifcnext-${VER}.jar", "libs/ifcnext-kotlin-${VER}.jar"))`))}`,
+  },
+  ruby: {
+    install: `${code("sh", "gem install ifcnext          # or in a Gemfile: gem \"ifcnext\"")}
+<p>One gem with the native library for ${PLATFORMS}. Ruby 3.1+; it uses Fiddle from the standard library, so there
+is nothing to compile.</p>
+${code("rb", `require "ifcnext"`)}
+${notYet("RubyGems", code("sh", `gem install ./ifcnext-${VER}.gem`))}`,
+    run: shell(`ruby example.rb C:\\models\\model.ifc`, `ruby example.rb ./model.ifc`),
+  },
+  php: {
+    install: `<p>${c(`ifcnext-php-${VER}.zip`)} from ${RELEASES} is a Composer package with the native library for
+${PLATFORMS}. Put it in a folder and point Composer at it:</p>
+${code("json", `{
+  "repositories": [{ "type": "artifact", "url": "packages/" }],
+  "require": { "ifcnext/ifcnext": "${VER}" }
+}`)}
+${code("php", `require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";`)}
+<p>PHP 8.1+ with FFI enabled (${c("ffi.enable=1")} in ${c("php.ini")}, or ${c("php -d ffi.enable=1")} for the command
+line).</p>`,
+    run: shell(`php -d ffi.enable=1 example.php C:\\models\\model.ifc`, `php -d ffi.enable=1 example.php ./model.ifc`),
+  },
+};
+
+// Languages -----------------------------------------------------------------------------
+
+const L = [
+  {
+    slug: "rust", name: "Rust", hl: "rs", tested: true,
+    file: "bindings/rust/example.rs", out: "bindings/rust/example.out",
+    mechanism: "The <code>ifcnext</code> crate itself: no FFI, no binding",
+    needs: "Rust 1.87+",
+    binding: "crates/ifcnext (the library crate)",
+    lead: "Rust programs use the engine directly. There is no C ABI in between, so you get typed records and ordinary <code>Result</code> errors.",
+    install: `<p>Add the crate as a path or git dependency (it is not on crates.io yet):</p>
+${code("toml", `[dependencies]
+ifcnext = { path = "../ifc-next/crates/ifcnext" }`)}`,
+    load: `<p>Nothing to load: the engine is compiled into your program.</p>`,
+    run: shell(
+      `cargo run --release -- C:\\models\\model.ifc`,
+      `cargo run --release -- ./model.ifc`),
+    runNote: `In this repository the example is built against the workspace crate with
+${c("rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug/libifcnext.rlib -L target/debug/deps")}.`,
+    outNote: "The last line differs from the other languages: Rust returns the parser's full message instead of an error code.",
+    api: [
+      ["Model::open(path)", "Result&lt;Model&gt;", "Memory-maps the file; uses <code>&lt;file&gt;.ifcx</code> when present"],
+      ["m.schema(), m.len()", "&amp;str, usize", "Schema name and entity count"],
+      ["Query { types, filters, select, limit, .. }", "Query", "Build with <code>..Default::default()</code>"],
+      ["q.count(&amp;m)", "Result&lt;u64&gt;", "Answered from the index when possible"],
+      ["q.run(&amp;m, |r| -&gt; bool)", "Result&lt;()&gt;", "Streams records to a closure; return <code>false</code> to stop"],
+      ["group(&amp;m, &amp;q, &amp;by, &amp;sums)", "Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;", "Group and aggregate"],
+      ["Filter::parse(text)", "Result&lt;Filter&gt;", "The same filter syntax as the CLI <code>--where</code>"],
+    ],
+    stream: "Records are passed to your closure one at a time; nothing is collected unless you collect it. Return <code>false</code> from the closure to stop early. <code>Model</code> unmaps the file when it is dropped.",
+    errors: "Every fallible call returns <code>Result</code>. The error types implement <code>std::error::Error</code>, so <code>?</code> works with <code>Box&lt;dyn Error&gt;</code>, <code>anyhow</code> or <code>thiserror</code>.",
+  },
+  {
+    slug: "c", name: "C", hl: "c", tested: true,
+    file: "bindings/c/example.c", out: "bindings/c/example.out",
+    mechanism: "<code>ifcnext.h</code>: the 8-function C ABI",
+    needs: "Any C99 compiler (MSVC, gcc, clang)",
+    binding: "crates/ifcnext-ffi/include/ifcnext.h",
+    lead: "C talks to the ABI directly: eight functions, JSON requests in, JSON replies out. Every other binding is built on exactly these calls.",
+    install: `<p>Add ${c("crates/ifcnext-ffi/include")} to your include path and link the library. Results are JSON text:
+parse them with the JSON library you already use (cJSON, yyjson, jansson…).</p>`,
+    load: LINKED(),
+    run: shell(
+      `# from a "x64 Native Tools" prompt (MSVC)
+cl /W4 /I ifc-next\\crates\\ifcnext-ffi\\include example.c ifc-next\\target\\release\\ifcnext.dll.lib
+copy ifc-next\\target\\release\\ifcnext.dll .
+.\\example.exe C:\\models\\model.ifc`,
+      `cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \\
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc`),
+    runNote: "The example compiles without warnings with MSVC <code>/W4</code>.",
+    outNote: "C prints the raw JSON replies; the other languages decode them.",
+    api: [
+      ["ifcnext_abi_version()", "uint32_t", "Compare with <code>IFCNEXT_ABI_VERSION</code> at start-up"],
+      ["ifcnext_new(req, &amp;h, &amp;json)", "status", "<code>{\"op\":\"open\",\"path\":…}</code> returns a model handle"],
+      ["ifcnext_call(h, req, in, len, &amp;json, &amp;bin)", "status", "One request, one reply (<code>h</code> may be NULL for stateless ops)"],
+      ["ifcnext_stream(h, req, in, len, &amp;s, &amp;json)", "status", "Starts a stream; request errors are reported here"],
+      ["ifcnext_next(s, &amp;json, &amp;bin)", "0 / 1 / &lt;0", "0 = record, 1 = end, negative = error in <code>json</code>"],
+      ["ifcnext_stream_close(s), ifcnext_close(h)", "void", "Release a stream / a handle"],
+      ["ifcnext_free(bytes)", "void", "Every returned <code>ifcnext_bytes</code> must be freed"],
+    ],
+    stream: "Call <code>ifcnext_next</code> until it returns 1. You may stop early: <code>ifcnext_stream_close</code> releases the stream at any point. Free every <code>ifcnext_bytes</code> you receive, including the empty ones.",
+    errors: "A negative status means failure; the <code>json</code> output then holds <code>{\"error\":{\"code\":…,\"message\":…}}</code>. Request strings are JSON, so escape <code>\\</code> and <code>\"</code> in paths, as the example does (Windows paths contain backslashes).",
+  },
+  {
+    slug: "cpp", name: "C++", hl: "cpp", tested: true,
+    file: "bindings/cpp/example.cpp", out: "bindings/cpp/example.out",
+    mechanism: "Header-only RAII wrapper over the C ABI",
+    needs: "C++17 compiler",
+    binding: "bindings/cpp/ifcnext.hpp",
+    lead: "One header adds RAII handles, range-for streams and exceptions on top of the C ABI. Replies stay JSON text, so you choose the JSON library.",
+    install: `<p>Copy ${c("bindings/cpp/ifcnext.hpp")} into your project (or add ${c("bindings/cpp")} to the include path), add
+${c("crates/ifcnext-ffi/include")} to the include path and link the library.</p>`,
+    load: LINKED(),
+    run: shell(
+      `cl /EHsc /std:c++17 /W4 /I ifc-next\\crates\\ifcnext-ffi\\include /I ifc-next\\bindings\\cpp example.cpp ifc-next\\target\\release\\ifcnext.dll.lib
+copy ifc-next\\target\\release\\ifcnext.dll .
+.\\example.exe C:\\models\\model.ifc`,
+      `c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \\
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc`),
+    runNote: "The example compiles without warnings with MSVC <code>/W4</code>.",
+    outNote: "Replies are printed as JSON text; parse them with nlohmann::json, simdjson or boost::json.",
+    api: [
+      ["ifcnext::Model m(path)", "Model", "Throws <code>ifcnext::Error</code>; closes itself (RAII)"],
+      ["m.info()", "std::string (JSON)", ""],
+      ["m.count(types_json, where_json)", "int64_t", "Arguments are JSON array text, <code>\"\"</code> to omit"],
+      ["m.get({ids…})", "std::string (JSON)", ""],
+      ["m.elements(types_json, where_json, select_json)", "Stream", "Range-for over <code>std::string</code> records"],
+      ["m.call(request_json), m.stream(request_json)", "std::string, Stream", "Any operation"],
+      ["ifcnext::call_static(request_json)", "std::string", "Stateless operations such as <code>version</code>"],
+      ["ifcnext::Error::code(), message()", "const std::string&amp;", ""],
+    ],
+    stream: "<code>Stream</code> owns the native stream and closes it in its destructor, also when you <code>break</code> out of the loop or an exception is thrown. <code>Model</code> must outlive its streams.",
+    errors: "Every failure throws <code>ifcnext::Error</code>; <code>code()</code> is the machine-readable code from the <a href=\"errors.html\">error table</a>.",
+  },
+  {
+    slug: "python", name: "Python", hl: "py", tested: true,
+    file: "bindings/python/example.py", out: "bindings/example_output.txt",
+    mechanism: "ctypes (standard library)",
+    needs: "Python 3.9+; nothing else",
+    binding: "bindings/python/ifcnext.py",
+    lead: "<code>pip install ifcnext</code> and import it. The wheel carries the native library; the binding uses only the standard library, so there is no compiler and no other package.",
+    install: `<p>Copy ${c("bindings/python/ifcnext.py")} into your project (or add its folder to ${c("sys.path")}). It works in
+scripts, notebooks, Blender, FreeCAD, Dynamo CPython and any other embedded Python 3.9+.</p>`,
+    load: LOOKUP,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+python bindings\\python\\example.py C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+python3 bindings/python/example.py ./model.ifc`),
+    api: [
+      ["ifcnext.open(path)", "Model", "Context manager: <code>with ifcnext.open(p) as m:</code>"],
+      ["m.info()", "dict", "schema, entities, bytes, types…"],
+      ["m.count(types=None, where=None)", "int", ""],
+      ["m.get(ids)", "list[dict | None]", "Raw entities by step id"],
+      ["m.elements(types=None, where=None, select=None, limit=None)", "iterator of dict", "Flat element records"],
+      ["m.entities(type=None)", "iterator of dict", "Raw entities"],
+      ["m.call(op, **args), m.stream(op, **args)", "Any, iterator", "Any operation, e.g. <code>m.call(\"group\", by=[\"storey\"])</code>"],
+      ["ifcnext.version(), ifcnext.call(op, **args)", "dict, Any", "Stateless operations"],
+      ["ifcnext.Error", "exception", "<code>.code</code>, <code>.message</code>"],
+    ],
+    stream: "<code>elements()</code> is lazy: records are produced as you iterate, so memory stays flat on any model size. Leaving the loop early releases the native stream; <code>with</code> closes the model.",
+    errors: "Failures raise <code>ifcnext.Error</code> with <code>.code</code>. A bad request raises when the stream is created; the example uses <code>list(...)</code> only to consume it.",
+    extra: `<h2>Pandas and notebooks</h2>
+<p>Records are flat dicts, so they load straight into a DataFrame:
+${c("pd.DataFrame(m.elements(types=[\"IfcDoor\"], select=[\"id\", \"name\", \"storey\"]))")}.</p>`,
+  },
+  {
+    slug: "javascript", name: "JavaScript / TypeScript", short: "Node / Bun", hl: "js", tested: true,
+    file: "bindings/node/example.js", out: "bindings/example_output.txt",
+    mechanism: "<a href=\"https://koffi.dev\">koffi</a> FFI, with <code>.d.ts</code> types",
+    needs: "Node.js 18+ or Bun 1.1+; no compiler",
+    binding: "bindings/node/ifcnext.js + ifcnext.d.ts",
+    lead: "<code>npm install ifcnext</code>: one package with TypeScript declarations and the native library for every platform. It runs unchanged on Node.js and Bun.",
+    install: `<p>Copy ${c("bindings/node/ifcnext.js")} and ${c("ifcnext.d.ts")} into your project, then install the FFI package
+(prebuilt binaries for Windows, Linux and macOS):</p>
+${code("sh", "npm install koffi")}
+<p>TypeScript picks up ${c("ifcnext.d.ts")} automatically: ${c("import * as ifcnext from \"./ifcnext\";")}</p>`,
+    load: LOOKUP,
+    run: shell(
+      `cd bindings\\node; npm install
+$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+node example.js C:\\models\\model.ifc      # or: bun example.js ...`,
+      `cd bindings/node && npm install
+export IFCNEXT_LIB=$PWD/../../target/release/libifcnext.so
+node example.js ./model.ifc               # or: bun example.js ...`),
+    runNote: "Tested on Node.js and on Bun with the same file.",
+    api: [
+      ["ifcnext.open(path)", "Model", "Call <code>m.close()</code> when done"],
+      ["m.info()", "object", ""],
+      ["m.count({ types, where })", "number", ""],
+      ["m.get(ids)", "object[]", ""],
+      ["m.elements({ types, where, select, limit })", "iterator of objects", "Use with <code>for…of</code>"],
+      ["m.entities(type)", "iterator", "Raw entities"],
+      ["m.call(op, args), m.stream(op, args)", "any, iterator", "Any operation"],
+      ["ifcnext.call(op, args)", "any", "Stateless operations such as <code>version</code>"],
+      ["ifcnext.IfcError", "Error subclass", "<code>.code</code>"],
+    ],
+    stream: "<code>elements()</code> is a lazy iterator. <code>break</code>, <code>return</code> or an exception inside <code>for…of</code> closes the native stream. The model is not garbage-collected for you: close it in <code>finally</code>, as the example does.",
+    errors: "Failures throw <code>ifcnext.IfcError</code> with <code>.code</code>; request errors throw when the stream is created.",
+    extra: `<h2>Servers</h2>
+<p>Calls are synchronous and fast for indexed queries (milliseconds). For long scans in a web server, run them in a
+<code>worker_threads</code> worker so the event loop stays free.</p>`,
+  },
+  {
+    slug: "csharp", name: "C# / .NET", hl: "cs", tested: true,
+    file: "bindings/dotnet/Example/Program.cs", out: "bindings/example_output.txt",
+    mechanism: "P/Invoke + System.Text.Json",
+    needs: ".NET 8+",
+    binding: "bindings/dotnet/Ifcnext.cs",
+    lead: "<code>dotnet add package Ifcnext</code>: P/Invoke and System.Text.Json, with the native library for every platform in the package. It works from C#, F# and VB, including Revit, Navisworks and Tekla add-ins on .NET 8.",
+    install: `<p>Add ${c("bindings/dotnet/Ifcnext.cs")} to your project and allow unsafe code. The example project is the whole setup:</p>
+${code("xml", read("bindings/dotnet/Example/Example.csproj"))}`,
+    load: LOOKUP + `<p>For an add-in, copy ${c("ifcnext.dll")} next to your add-in assembly.</p>`,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+dotnet run --project bindings\\dotnet\\Example -- C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+dotnet run --project bindings/dotnet/Example -- ./model.ifc`),
+    api: [
+      ["Model.Open(path)", "Model", "<code>IDisposable</code>: <code>using var m = …</code>"],
+      ["m.Info()", "JsonElement", ""],
+      ["m.Count(types:, where:)", "long", ""],
+      ["m.Get(params long[] ids)", "JsonElement", ""],
+      ["m.Elements(types:, where:, select:, limit:)", "IEnumerable&lt;JsonElement&gt;", "Lazy"],
+      ["m.Entities(type)", "IEnumerable&lt;JsonElement&gt;", "Raw entities"],
+      ["m.Call(op, args), m.Stream(op, args)", "JsonElement, IEnumerable", "<code>args</code> is any object, e.g. an anonymous type"],
+      ["Ifc.Call(op, args), Ifc.Version()", "JsonElement", "Stateless operations"],
+      ["IfcException", "exception", "<code>.Code</code>, <code>.Detail</code>"],
+    ],
+    stream: "<code>Elements()</code> is lazy; leaving a <code>foreach</code> disposes the enumerator and closes the native stream. <code>using</code> closes the model.",
+    errors: "Failures throw <code>IfcException</code> with <code>.Code</code>; request errors throw when the stream is created.",
+  },
+  {
+    slug: "java", name: "Java", hl: "java", tested: false,
+    file: "bindings/java/src/Example.java", out: "bindings/java/example.out",
+    mechanism: "Foreign Function &amp; Memory API (no JNI)",
+    needs: "JDK 22+",
+    binding: "bindings/java/src/dev/ifcnext/Ifcnext.java",
+    lead: "One Java file using the Foreign Function &amp; Memory API: no JNI, no native glue to compile. Replies are JSON strings for the JSON library you already use.",
+    install: `<p>Add ${c("bindings/java/src/dev/ifcnext/Ifcnext.java")} (package ${c("dev.ifcnext")}) to your sources. Run the JVM with
+${c("--enable-native-access=ALL-UNNAMED")} (or your module name) to allow the native calls.</p>`,
+    load: LOOKUP,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+cd bindings\\java
+javac -d out src\\dev\\ifcnext\\Ifcnext.java src\\Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+cd bindings/java
+javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc`),
+    outNote: "Replies are printed as JSON text (Jackson, Gson or org.json can parse them).",
+    api: [
+      ["Ifcnext.open(path)", "Ifcnext.Model", "<code>AutoCloseable</code>"],
+      ["m.info()", "String (JSON)", ""],
+      ["m.count(types, where)", "long", "<code>null</code> to omit a list"],
+      ["m.get(long... ids)", "String (JSON)", ""],
+      ["m.elements(types, where, select[, limit])", "Records", "<code>Iterable&lt;String&gt;</code> + <code>AutoCloseable</code>"],
+      ["m.call(requestJson), m.stream(requestJson)", "String, Records", "Any operation"],
+      ["Ifcnext.version(), Ifcnext.call(requestJson)", "String", "Stateless operations"],
+      ["Ifcnext.IfcException", "RuntimeException", "<code>.code</code> field"],
+    ],
+    stream: "<code>Records</code> is lazy. It closes itself at the end of the stream; use try-with-resources to close it early. try-with-resources on the model closes it.",
+    errors: "Failures throw <code>IfcException</code> (unchecked) with the <code>code</code> field; request errors throw when the stream is created.",
+  },
+  {
+    slug: "kotlin", name: "Kotlin", hl: "kt", tested: false,
+    file: "bindings/kotlin/src/Example.kt", out: "bindings/kotlin/example.out",
+    mechanism: "Idiomatic layer on the Java binding",
+    needs: "Kotlin 1.9+ on JDK 22+",
+    binding: "bindings/kotlin/src/Ifcnext.kt (+ the Java file)",
+    lead: "Named arguments, <code>use { }</code> and <code>Sequence</code> on top of the Java binding.",
+    install: `<p>Add both ${c("bindings/java/src/dev/ifcnext/Ifcnext.java")} and ${c("bindings/kotlin/src/Ifcnext.kt")} (package
+${c("dev.ifcnext.kotlin")}) to your project. Gradle compiles mixed Java/Kotlin sources as-is. Run with
+${c("--enable-native-access=ALL-UNNAMED")}.</p>`,
+    load: LOOKUP,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+javac -d bindings\\java\\out bindings\\java\\src\\dev\\ifcnext\\Ifcnext.java
+kotlinc -cp bindings\\java\\out bindings\\kotlin\\src\\Ifcnext.kt bindings\\kotlin\\src\\Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\\java\\out" ExampleKt C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+javac -d bindings/java/out bindings/java/src/dev/ifcnext/Ifcnext.java
+kotlinc -cp bindings/java/out bindings/kotlin/src/Ifcnext.kt bindings/kotlin/src/Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out ExampleKt ./model.ifc`),
+    outNote: "Replies are printed as JSON text (kotlinx.serialization or Moshi can parse them).",
+    api: [
+      ["IfcModel.open(path)", "IfcModel", "<code>AutoCloseable</code>: <code>.use { m -&gt; }</code>"],
+      ["m.info()", "String (JSON)", ""],
+      ["m.count(types = , where = )", "Long", ""],
+      ["m.get(vararg ids)", "String (JSON)", ""],
+      ["m.elements(types = , where = , select = , limit = )", "Sequence&lt;String&gt;", "Lazy"],
+      ["m.call(request), m.stream(request)", "String, Sequence&lt;String&gt;", "Any operation"],
+      ["IfcModel.version()", "String", ""],
+      ["IfcException", "typealias of the Java exception", "<code>.code</code>"],
+    ],
+    stream: "<code>elements()</code> returns a lazy <code>Sequence</code>; the native stream closes when the sequence is exhausted. <code>use { }</code> closes the model.",
+    errors: "Failures throw <code>IfcException</code> with <code>.code</code>; request errors throw when <code>elements()</code> is called.",
+  },
+  {
+    slug: "go", name: "Go", hl: "go", tested: false,
+    file: "bindings/go/example/main.go", out: "bindings/example_output.txt",
+    mechanism: "cgo",
+    needs: "Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows)",
+    binding: "bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>)",
+    lead: "An idiomatic Go package: <code>(value, error)</code> returns, a <code>Next()/Decode()</code> iterator like <code>database/sql</code>, and <code>errors.As</code> for error codes.",
+    install: `<p>Each release tags the module (${c("bindings/go/vX.Y.Z")}), so you add it with:</p>
+${code("sh", `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z`)}
+<p>The module is not published yet: no release has been tagged. Until then, use the folder with a ${c("replace")}
+directive:</p>
+${code("sh", `go mod edit -require=github.com/chuongmep/ifc-next/bindings/go@v0.0.0 \\
+  -replace=github.com/chuongmep/ifc-next/bindings/go=../ifc-next/bindings/go`)}
+<p>The module carries the C header (${c("ifcnext.h")}) but not the native library. Unzip
+${c("ifcnext-c-<version>-<platform>.zip")} from the release (folder ${c("lib/")}), or build it with
+${c("cargo build --release -p ifcnext-ffi")}, then build with ${c('CGO_LDFLAGS="-L<lib dir>" go build')}.</p>`,
+    load: LINKED(` Tell the Go linker where the library is with ${c("CGO_LDFLAGS")}.`),
+    run: shell(
+      `$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\\ifc-next\\target\\release"
+$env:PATH = "C:\\ifc-next\\target\\release;$env:PATH"
+cd bindings\\go; go run ./example C:\\models\\model.ifc`,
+      `export CGO_LDFLAGS="-L$PWD/target/release"
+export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
+cd bindings/go && go run ./example ./model.ifc`),
+    api: [
+      ["ifcnext.Open(path)", "(*Model, error)", "<code>defer m.Close()</code>"],
+      ["m.Info()", "(Info, error)", "<code>Schema</code>, <code>Entities</code>, <code>Bytes</code>, <code>Types</code>…"],
+      ["m.Count(types, where []string)", "(int64, error)", "<code>nil</code> to omit"],
+      ["m.Get(ids ...uint64)", "([]*Entity, error)", ""],
+      ["m.Elements(Query{Types, Where, Select, Limit})", "(*Records, error)", "<code>Next</code>, <code>Decode</code>, <code>JSON</code>, <code>Err</code>, <code>Close</code>"],
+      ["m.Call(op, args, &amp;out), m.Stream(op, args, nil)", "error, (*Records, error)", "Any operation; <code>out</code> is decoded with encoding/json"],
+      ["ifcnext.Call(op, args, &amp;out)", "error", "Stateless operations such as <code>version</code>"],
+      ["*ifcnext.Error", "error", "<code>.Code</code>, <code>.Message</code>"],
+    ],
+    stream: "Loop with <code>for it.Next()</code>, then check <code>it.Err()</code>. <code>defer it.Close()</code> releases the stream if you stop early. A <code>Records</code> value must stay on one goroutine; separate models can be used from separate goroutines.",
+    errors: "Errors are <code>*ifcnext.Error</code> values; use <code>errors.As(err, &amp;e)</code> to read <code>e.Code</code>.",
+  },
+  {
+    slug: "swift", name: "Swift", hl: "swift", tested: false,
+    file: "bindings/swift/Sources/Example/main.swift", out: "bindings/example_output.txt",
+    mechanism: "SwiftPM system library target over <code>ifcnext.h</code>",
+    needs: "Swift 5.9+ (macOS, Linux, Windows)",
+    binding: "bindings/swift (package with the <code>Ifcnext</code> library product)",
+    lead: "A Swift package: <code>throws</code> for errors, <code>Sequence</code> for streams, <code>[String: Any]</code> results from JSONSerialization.",
+    install: `<p>Add the package as a local dependency in ${c("Package.swift")}:</p>
+${code("swift", `.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")`)}`,
+    load: LINKED(` Pass the folder to the linker with ${c("-Xlinker -L<dir>")}.`),
+    run: shell(
+      `cd bindings\\swift
+swift run -Xlinker -LC:\\ifc-next\\target\\release Example C:\\models\\model.ifc`,
+      `cd bindings/swift
+export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc`),
+    api: [
+      ["try Model(path:)", "Model", "Call <code>close()</code> (or <code>defer</code>)"],
+      ["try m.info()", "[String: Any]", ""],
+      ["try m.count(types:, where:)", "Int", ""],
+      ["try m.get([ids])", "[Any]", ""],
+      ["try m.elements(types:, where:, select:, limit:)", "Records", "<code>Sequence</code> of <code>Result&lt;Any, Error&gt;</code>"],
+      ["try m.call(op, args), try m.stream(op, args)", "Any?, Records", "Any operation"],
+      ["try call(op, args)", "Any?", "Stateless operations such as <code>version</code>"],
+      ["IfcError", "Error", "<code>.code</code>, <code>.message</code>"],
+    ],
+    stream: "Each item of <code>Records</code> is a <code>Result</code>, so an error in the middle of a stream surfaces on that item (<code>try item.get()</code>). The stream closes at its end or when <code>Records</code> is released.",
+    errors: "Functions <code>throw</code> <code>IfcError</code>; catch it with <code>catch let e as IfcError</code> and read <code>e.code</code>.",
+  },
+  {
+    slug: "ruby", name: "Ruby", hl: "rb", tested: false,
+    file: "bindings/ruby/example.rb", out: "bindings/example_output.txt",
+    mechanism: "Fiddle (standard library)",
+    needs: "Ruby 3.1+, no gems",
+    binding: "bindings/ruby/ifcnext.rb",
+    lead: "One file on the standard library's Fiddle: blocks, Enumerable and keyword arguments, no gems to compile.",
+    install: `<p>Copy ${c("bindings/ruby/ifcnext.rb")} into your project and ${c("require_relative \"ifcnext\"")}.</p>`,
+    load: LOOKUP,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+ruby bindings\\ruby\\example.rb C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+ruby bindings/ruby/example.rb ./model.ifc`),
+    api: [
+      ["Ifcnext.open(path) { |m| }", "Model", "With a block, closes the model afterwards"],
+      ["m.info", "Hash", ""],
+      ["m.count(types:, where:)", "Integer", ""],
+      ["m.elements(types:, where:, select:, limit:)", "Enumerable of Hash", "Lazy"],
+      ["m.call(op, **args), m.stream(op, **args)", "Object, Enumerable", "Any operation"],
+      ["Ifcnext.call(op, **args)", "Object", "Stateless operations such as <code>version</code>"],
+      ["Ifcnext::Error", "StandardError", "<code>#code</code>, <code>#detail</code>"],
+    ],
+    stream: "<code>elements</code> is a lazy Enumerable: <code>each</code>, <code>lazy.select</code>, <code>first(10)</code> all read only what they need. The block form of <code>open</code> closes the model.",
+    errors: "Failures raise <code>Ifcnext::Error</code> with <code>#code</code>; request errors raise when the stream is created.",
+  },
+  {
+    slug: "php", name: "PHP", hl: "php", tested: false,
+    file: "bindings/php/example.php", out: "bindings/example_output.txt",
+    mechanism: "FFI extension",
+    needs: "PHP 8.1+ with <code>ffi</code> enabled",
+    binding: "bindings/php/Ifcnext.php",
+    lead: "One file on PHP's FFI extension: named arguments, generators and exceptions.",
+    install: `<p>Copy ${c("bindings/php/Ifcnext.php")} into your project and ${c("require")} it. Enable FFI in ${c("php.ini")}
+(${c("ffi.enable=1")}, or ${c("preload")} for web servers) or per run with ${c("php -d ffi.enable=1")}.</p>`,
+    load: LOOKUP,
+    run: shell(
+      `$env:IFCNEXT_LIB = "C:\\ifc-next\\target\\release\\ifcnext.dll"
+php -d ffi.enable=1 bindings\\php\\example.php C:\\models\\model.ifc`,
+      `export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+php -d ffi.enable=1 bindings/php/example.php ./model.ifc`),
+    api: [
+      ["Model::open($path)", "Model", "Call <code>close()</code> (also done by the destructor)"],
+      ["$m-&gt;info()", "array", ""],
+      ["$m-&gt;count(types:, where:)", "int", ""],
+      ["$m-&gt;elements(types:, where:, select:, limit:)", "Records", "<code>foreach</code>-able, yields arrays"],
+      ["$m-&gt;call($op, $args), $m-&gt;stream($op, $args)", "mixed, Records", "Any operation"],
+      ["Ifcnext\\call($op, $args)", "mixed", "Stateless operations such as <code>version</code>"],
+      ["Ifcnext\\IfcException", "RuntimeException", "<code>-&gt;errorCode</code>, <code>-&gt;detail</code>"],
+    ],
+    stream: "<code>Records</code> is a generator: records are read as <code>foreach</code> asks for them, and the stream closes at the end or on error.",
+    errors: "Failures throw <code>Ifcnext\\IfcException</code>; the code is <code>-&gt;errorCode</code> (PHP reserves <code>getCode()</code> for integers).",
+  },
+];
+
+// Page ------------------------------------------------------------------------------------
+
+function page(l) {
+  const pkg = PKG[l.slug];
+  const src = read(l.file);
+  const out = read(l.out);
+  const badge = l.tested
+    ? `<span class="badge ok">Tested</span>`
+    : `<span class="badge wip">Written, not run yet</span>`;
+  const status = l.tested
+    ? `<div class="callout">
+<strong>Verified</strong>
+The complete example below is ${c(l.file)}, shown unchanged. ${c("bindings/test_all.ps1 -Examples")} builds and runs it
+against the sample model and compares its output with the expected output shown here. Last result on Windows 11 x64:
+output matches.${pkg && pkg.tested ? ` The package was installed in a clean project, with nothing from the repository
+on the path, by ${c("packaging/test_packages.py")}: same output. CI repeats both on Windows, Linux and macOS.` : ""}
+</div>`
+    : `<div class="callout warn">
+<strong>Not run yet</strong>
+This binding and its example follow the same specification as the tested ones and were checked by hand against the
+binding's source, but no ${l.name} toolchain was installed on the test machine, so they have never been compiled or
+run. Install the toolchain and run ${c(`bindings/test_all.ps1 -Examples -Only ${l.file.split("/")[1]}`)}: it reports
+PASS only if the output matches the expected output below exactly.
+</div>`;
+  const rel = (p) => p.replace(/^bindings\//, "");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${l.name} SDK guide · ifcnext docs</title>
+<meta name="description" content="Use ifcnext from ${l.name}: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="sdk-${l.slug}" data-updated="${UPDATED}">
+<main>
+<!-- Generated by site/tools/gen-sdk.mjs from ${l.file}: edit those, not this page. -->
+<h1>${l.name} SDK guide ${badge}</h1>
+<p class="lead">${l.lead}</p>
+${status}
+
+${table(["", ""], [
+  ["Package", {
+    rust: c("cargo add ifcnext"), c: c(`ifcnext-c-${VER}-<platform>.zip`), cpp: c(`ifcnext-c-${VER}-<platform>.zip`),
+    python: c("pip install ifcnext"), javascript: c("npm install ifcnext"), csharp: c("dotnet add package Ifcnext"),
+    java: c("io.github.chuongmep:ifcnext"), kotlin: c("io.github.chuongmep:ifcnext-kotlin"), ruby: c("gem install ifcnext"),
+    php: c(`ifcnext-php-${VER}.zip`) + " (Composer)",
+  }[l.slug] || "none yet: from source"],
+  ["Binding source", l.binding.includes("<") ? l.binding : c(l.binding)],
+  ["Mechanism", l.mechanism],
+  ["Requirements", l.needs],
+  ["Complete example", c(l.file)],
+  ["Other languages", `<a href="bindings.html">all 12 SDKs</a>`],
+])}
+
+<h2>1. Install</h2>
+${pkg ? pkg.install : `<p>${l.name} has no package yet: use the binding from the repository and the native library from the
+C archive (${c(`ifcnext-c-${VER}-<platform>.zip`)} on ${RELEASES}, folder ${c("lib/")}) or
+<a href="#from-source">build it</a>.</p>
+${l.install}
+<h3>Load the library</h3>
+${l.load}`}
+
+<h2>2. Complete example</h2>
+<p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
+and shows how an error arrives. The sections after it explain each part.</p>
+<pre data-lang="${l.hl}" data-source="${l.file}"><code>${esc(src)}</code></pre>
+
+<h3>Run it</h3>
+${pkg && pkg.run ? pkg.run : l.run}
+${l.runNote ? `<p>${l.runNote}</p>` : ""}
+
+<h3>Expected output</h3>
+<p>For the sample model ${c("crates/ifcnext/tests/data/wall_opening.ifc")}${l.outNote ? `. ${l.outNote}` : ""}</p>
+<pre data-source="${l.out}"><code>${esc(out)}</code></pre>
+
+<h2>3. Queries</h2>
+<p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
+${table(["Argument", "Meaning", "Example value"], [
+  [c("types"), "Exact IFC classes; list subtypes yourself (<a href=\"querying.html\">why</a>)", c("[\"IfcWall\", \"IfcSlab\"]")],
+  [c("where"), "Filters, all must match (<a href=\"querying.html\">syntax</a>)", c("[\"storey=Level 1\", \"Pset_WallCommon.IsExternal=true\"]")],
+  [c("select"), "Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)", c("[\"id\", \"name\", \"storey\"]")],
+  [c("limit"), "Stop after N records", c("100")],
+])}
+<p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
+<a href="c-abi.html">operation reference</a>. The example does this for ${c("group")}. New operations added to the
+library work right away, without updating the binding.</p>
+
+<h2>4. Streaming and cleanup</h2>
+<p>${l.stream}</p>
+<p>Open a model once and reuse it: with a saved index (${c("ifcnext index model.ifc")}) opening takes milliseconds even
+for very large files (see <a href="large-models.html">large models</a>).</p>
+
+<h2>5. Errors</h2>
+<p>${l.errors}</p>
+<p>Codes are the same in every language: ${c("bad_request")}, ${c("io")}, ${c("ifc")}, ${c("unknown_op")}, … See the
+<a href="errors.html">error reference</a>.</p>
+${logging(l)}
+
+<h2>6. API reference</h2>
+${table(["Call", "Returns", "Notes"], l.api.map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}
+${l.extra || ""}
+
+<h2 id="writing">7. Create IFC files</h2>
+<p>The binding also writes IFC: a ${c("Writer")} with one method per building operation (storey, wall with doors and
+windows, slab, space, column, beam, box, element, opening, pset) and a one-call ${c("create(path, ops)")}. The smoke
+test of the binding writes a wall with a
+door and a window plus a slab and reads it back. The ${l.name} code and the operation language are on
+<a href="create-ifc.html">Create IFC files</a>.</p>
+
+<h2 id="from-source">Advanced: build from source</h2>
+<p>Only needed to change the engine, to target a platform without a prebuilt library, or to work on the binding
+itself. The packages above already contain everything.</p>
+${l.slug === "rust" ? l.install : `<h3>Build the native library</h3>
+${BUILD_LIB}
+${pkg ? `<h3>Use the binding from the repository</h3>
+${l.install}
+<h3>How the library is found</h3>
+${l.load}
+<h3>Run the example from the repository</h3>
+${l.run}` : ""}`}
+
+<h2>Next steps</h2>
+<div class="cards">
+  <a class="card" href="querying.html"><h4>Querying elements</h4><p>Filters, fields and grouping in detail.</p></a>
+  <a class="card" href="create-ifc.html"><h4>Create IFC files</h4><p>Walls, doors, windows, slabs and rooms.</p></a>
+  <a class="card" href="c-abi.html"><h4>Operations</h4><p>Every operation and its arguments.</p></a>
+  <a class="card" href="bindings.html"><h4>All SDKs</h4><p>Status of the 12 language bindings.</p></a>
+</div>
+<p>Source: ${c(rel(l.file))} in <code>bindings/</code>. Expected output: ${c(rel(l.out))}.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>
+`;
+}
+
+for (const l of L) {
+  writeFileSync(join(site, `docs/sdk-${l.slug}.html`), page(l));
+}
+// the list used by app.js (sidebar) and bindings.html; printed for convenience
+console.log(L.map((l) => `["sdk-${l.slug}", "${l.short || l.name}"${l.tested ? "" : ', "draft"'}],`).join("\n"));
+console.log(`${L.length} pages written`);

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Querying elements · ifcnext docs</title>
+<meta name="description" content="Filter, select, group, sum and count IFC objects with ifcnext elements.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="querying" data-updated="2026-12-08">
+<main>
+<h1>Querying elements</h1>
+<p class="lead"><code>ifcnext elements</code> (alias <code>select</code>) is a small query engine for the objects in an
+IFC model. You choose types, filter on any field or property, pick the output fields, then group, sum or count. Each
+query is one command line, and the output can feed a spreadsheet, a database or an AI agent.</p>
+
+<pre data-lang="sh"><code>ifcnext [-f text|json|ndjson|csv] elements FILE
+        [-t TYPES]          # which object types (globs, comma separated or repeated)
+        [-w FILTER]...      # conditions, all must match
+        [-s FIELDS]         # which fields to output
+        [-g FIELDS [--sum FIELDS]]   # group, count and sum
+        [-l N] [--count]    # stop after N records / print only the count</code></pre>
+
+<p>All examples on this page run on <code>crates/ifcnext/tests/data/wall_opening.ifc</code>, a sample model in the
+repository. It has a project, a site, a building, one storey, a wall with an opening, and a slab. The wall carries
+<code>Pset_WallCommon</code> (<code>IsExternal = true</code>, <code>FireRating = "REI60"</code>) and the quantity
+<code>Qto_WallBaseQuantities.Length = 4000</code>.</p>
+
+<h2>Choosing types</h2>
+<p><code>-t</code> takes entity type names or globs, matched case-insensitively. Several values can be separated by
+commas or given with repeated <code>-t</code> options. Without <code>-t</code>, every object type is included. See
+<a href="concepts.html#objects-the-things-in-the-building">objects</a>.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
+{"id":40,"type":"IFCBUILDING","name":"Building"}
+{"id":50,"type":"IFCBUILDINGSTOREY","name":"Level 1"}</code></pre>
+<div class="callout">
+<strong>Tip: subtypes are explicit</strong>
+IFC2X3 files often use <code>IfcWallStandardCase</code> and IFC4 files use <code>IfcWall</code>. Write <code>-t "IfcWall*"</code> to match both.
+</div>
+
+<h2>Filters</h2>
+<p>Each <code>-w</code> adds one condition. A record must satisfy all of them (logical AND). Quote filters in your
+shell, because <code>&lt;</code>, <code>&gt;</code> and <code>!</code> have special meanings there.</p>
+<div class="table-wrap"><table>
+<tr><th>Syntax</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><code>FIELD=VALUE</code></td><td>Equal. Numbers compare numerically, text case-insensitively. <code>*</code> and <code>?</code> are wildcards.</td><td><code>Pset_WallCommon.FireRating=REI*</code></td></tr>
+<tr><td><code>FIELD!=VALUE</code></td><td>Not equal</td><td><code>storey!=Level 1</code></td></tr>
+<tr><td><code>FIELD~TEXT</code></td><td>Contains (case-insensitive)</td><td><code>material~concrete</code></td></tr>
+<tr><td><code>FIELD&gt;N</code>, <code>&gt;=</code>, <code>&lt;</code>, <code>&lt;=</code></td><td>Ordered comparison: numeric when both sides are numbers, else text</td><td><code>Qto_WallBaseQuantities.Length&gt;=3000</code></td></tr>
+<tr><td><code>FIELD?</code></td><td>The field is present (has a value)</td><td><code>Pset_DoorCommon.FireRating?</code></td></tr>
+<tr><td><code>!FIELD?</code></td><td>The field is missing</td><td><code>!Pset_DoorCommon.FireRating?</code></td></tr>
+</table></div>
+
+<h3>Text and wildcards</h3>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "name~wall" -s id,name
+{"id":100,"name":"Wall 'A'"}
+$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
+{"id":100,"Pset_WallCommon.FireRating":"REI60"}</code></pre>
+<p>Property names are matched exactly first. If that fails, ifcnext falls back to a case-insensitive match, because
+authoring tools are not consistent about capitalisation.</p>
+
+<h3>Numbers and ranges</h3>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
+id,name,Qto_WallBaseQuantities.Length
+100,Wall 'A',4000
+$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
+{"id":100,"type":"IFCWALL"}
+{"id":200,"type":"IFCOPENINGELEMENT"}</code></pre>
+
+<h3>Presence and absence</h3>
+<p>Data quality checks usually look for what is <em>missing</em>:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+{"id":300,"name":"Slab"}</code></pre>
+
+<h2>Selecting fields</h2>
+<p>Without <code>-s</code>, each record contains every field that has a value, including <code>props</code>, the
+nested object of all property sets. With <code>-s</code>, you get exactly the listed fields in that order, with
+<code>null</code> or an empty CSV cell for missing values. Selecting fewer fields is also faster, because ifcnext only
+computes what you ask for. See the <a href="concepts.html#element-records-objects-as-rows">field list</a>.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}</code></pre>
+
+<h2>Grouping, counting and sums</h2>
+<p><code>-g</code> groups by one or more fields and counts each group. <code>--sum</code> adds the numeric totals of
+other fields. This works like SQL's <code>GROUP BY … COUNT(*), SUM(…)</code>:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
+[
+{"count":1,"storey":"Level 1","sum(Qto_WallBaseQuantities.Length)":4000.0}
+]
+$ ifcnext elements crates/ifcnext/tests/data/wall_opening.ifc -g type
+IFCBUILDING	1
+IFCBUILDINGSTOREY	1
+IFCOPENINGELEMENT	1
+IFCPROJECT	1
+IFCSITE	1
+IFCSLAB	1
+IFCWALL	1</code></pre>
+<p><code>--count</code> prints only the number of matches:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}</code></pre>
+
+<h3>Fast paths</h3>
+<p>Some queries never touch the objects themselves:</p>
+<ul>
+  <li><code>--count</code> without filters is answered from the per-type index.</li>
+  <li><code>-g type</code> without filters or sums is answered from the per-type index.</li>
+  <li>Selecting only <code>id</code> and <code>type</code> decodes no attributes.</li>
+</ul>
+<p>On the 35.8 GB benchmark file, the first two take 0.09 s and 0.07 s. See <a href="benchmarks.html">benchmarks</a>.</p>
+
+<h2>Limits and streaming</h2>
+<p><code>-l N</code> stops after N records. ndjson and csv output is produced in batches of 65,536 records, so a consumer that
+stops reading also stops the work. Piping into <code>head</code> is cheap even on huge files:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -l 2 -s id
+{"id":1}
+{"id":30}</code></pre>
+
+<h2>Empty results and errors</h2>
+<p>A query that matches nothing prints nothing and exits with code <b>1</b>, so scripts can test for "found" or "not found".
+A malformed filter exits with code <b>2</b> and a machine-readable error:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -w "bad filter"
+{"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
+<p>See <a href="errors.html">Errors &amp; exit codes</a>.</p>
+
+<h2>Same query, any language</h2>
+<p>The C ABI exposes the same engine as the <code>count</code>, <code>group</code> and <code>elements</code> operations.
+Their arguments are the CLI options as JSON:</p>
+<div class="table-wrap"><table>
+<tr><th>CLI</th><th>ABI request</th></tr>
+<tr><td><code>elements F -t IfcDoor --count</code></td><td><code>{"op":"count","types":["IfcDoor"]}</code></td></tr>
+<tr><td><code>elements F -t IfcDoor -g storey --sum Qto.Area</code></td><td><code>{"op":"group","types":["IfcDoor"],"by":["storey"],"sum":["Qto.Area"]}</code></td></tr>
+<tr><td><code>elements F -w "name=W2" -s id,name -l 10</code></td><td><code>{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}</code> (stream)</td></tr>
+</table></div>
+<p>See <a href="c-abi.html">C ABI &amp; operations</a>, and <a href="recipes.html">Recipes</a> for real-world questions.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+# Changelog
+
+All notable changes to ifcnext are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) with the 0.x rules in
+[docs/ABI.md](docs/ABI.md#compatibility): while the version is 0.x, breaking changes happen only
+when the minor version goes up, and each one is listed here.
+
+## [Unreleased]
+
+The first public release. Nothing has been published to the package registries yet.
+
+### Added
+
+- **Core library** (`ifcnext` crate): a memory-mapped, schema-agnostic reader for IFC2X3, IFC4
+  and IFC4X3 STEP files with a parallel index, a saved `.ifcx` index for instant re-opens, and
+  files larger than RAM.
+- **Queries**: element records with filters, selected fields, grouping and sums; the spatial
+  tree, property sets and quantities.
+- **Geometry**: an own kernel for extrusions, sweeps, breps, tessellations, booleans, openings and
+  mapped items, run in parallel, with export to GLB, OBJ and STL.
+- **Writing** (`ifcnext-write`): a streaming IFC4 / IFC2X3 writer, and building operations (walls
+  with doors and windows, slabs, spaces, columns, beams, property sets) in one JSON language.
+- **Editing** (`ifcnext-edit`): change attributes, properties and quantities, delete and add
+  elements in existing files of any size, saving only the changes on top of the original.
+- **C ABI** of 8 stable functions carrying every feature as a JSON operation, and SDKs on top of
+  it for Rust, C, C++, Python, Node.js / Bun / TypeScript, .NET, Java, Kotlin, Go, Swift, Ruby
+  and PHP.
+- **Browser**: a WebAssembly module and a complete web viewer (streamed geometry in a worker,
+  tiles, budgets and an OPFS cache).
+- **Command line** (`ifcnext`): `info`, `validate`, `elements`, `tree`, `props`, `convert`,
+  `index`, `create`, `edit` and more, with a JSON error contract.
+- **Servers**: `ifcnext serve` (HTTP API under `/v1` and MCP at `/mcp` on one port, token auth,
+  read-only by default) and `ifcnext mcp` (MCP over stdio), plus a `Dockerfile` and
+  `compose.yaml`.
+- Open models from bytes and from streams in every SDK, for example straight from S3, Azure Blob
+  Storage or HTTP, without a temporary file.
+- Models are indexed while their bytes arrive, in the SDK streams and in the browser.
+- The browser streams gzip-compressed models while they download, recognising them by their
+  bytes.
+- The CLI and `ifcnext serve` read models from `https://`, `s3://` and `az://` locations.
+- Project files: `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, this changelog, issue and
+  pull request templates, and the license texts `COPYING` and `COPYING.LESSER`.
+- `max_bytes` on the `open` and `open.stream` operations, and `maxBytes` on `open`, `openBlob`
+  and `openStream` in the browser: the largest model to accept (for gzip, once unpacked); over it,
+  `too_large`.
+- `ifcnext serve` and `ifcnext mcp`: `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`, default 4096), the
+  largest model held in memory (a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`,
+  `https://`).
+- Every package ships `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` (the licenses
+  of the Rust crates in the binaries, made by `packaging/third_party.py` and checked by CI); the
+  Docker image has them in `/usr/share/licenses/ifcnext/`.
+- **Logging and diagnostics.** Nothing is printed by default. `IFCNEXT_LOG` and
+  `IFCNEXT_LOG_FILE` turn the log on in every program; the CLI has `-v` / `-vv` / `-vvv`,
+  `--log-level` and `--log-file`, and `serve -v` logs one line per request. A 500-record log is
+  kept in memory. New static operations `log` (change the log, follow it) and `diagnostics` (a
+  report for bug reports; within ABI version 1; not over HTTP or MCP), `ifcnext doctor [FILE]
+  [--geometry] [--json]`, and in the browser `load(src, { log, onLog })`, `setLog`, `followLog`,
+  `diagnostics` and `version`. The log never contains model contents, environment values,
+  tokens or URL queries.
+- The Go module carries its C header and the license texts, and each release tags it as
+  `bindings/go/vX.Y.Z`, so `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` works.
+
+### Security
+
+- Geometry: shared boolean operands, curves and profiles are built once, and expansion is capped:
+  at most 2^24 triangles per product, mapped representation and solid (over it the product
+  fails), at most 2^22 curve and profile points per representation item (over it the item is
+  dropped with a warning), at most 1000 warnings per product. A small file could make a conversion
+  run for minutes or out of memory.
+- `ifcnext serve`: uploads are limited to 1024 MB by default (`--max-upload-mb`, `0` = no limit);
+  before, there was no limit.
+- `ifcnext serve` / `mcp`: a `.ifc.gz` of a few MB could unpack to many GB in memory; models held
+  in memory are now capped by `--max-model-mb`.
+- `ifcnext serve` / `mcp`: model paths with an empty, `.` or `..` part are refused with
+  `forbidden`, and `\` is read as `/` on every platform, so `..\..\x.ifc` can no longer leave a
+  remote root. `./x.ifc`, accepted before, is now refused.
+- S3 and Azure requests follow no redirect, so signature headers never reach another host; a
+  redirect is an error. Error messages and logs no longer contain URL queries, SAS tokens,
+  session tokens or presigned signatures.
+- `ifcnext serve` prints a warning when `--bind` is not a loopback address: the built-in server
+  limits neither header size nor request time, so put a reverse proxy in front of it.
+- WebAssembly: after a trap the instance refuses every later call (`IfcError` `panic`) instead of
+  running on half-changed state; an allocation that cannot be satisfied throws `too_large`.
+
+### Fixed
+
+- A stream (`elements`) that fails part-way, including by a panic in its worker, ends with an
+  error record, never with a plain end, so a plain end always means a complete result.
+- `open.stream`: a `size` that cannot be reserved is no longer fatal; the bytes are kept as they
+  arrive.
+- Go test: `open.stream` is checked in the `version` reply's operation list.
+- `compose.yaml` and `.env.example`: the upload limit defaults to 1024 MB, like the CLI.

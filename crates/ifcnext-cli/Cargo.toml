@@ -1,0 +1,31 @@
+[package]
+name = "ifcnext-cli"
+description = "Native command line for ifcnext (info, validate, query, tree, props, convert, write) with an HTTP API and an MCP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "ifcnext"
+path = "src/main.rs"
+
+[dependencies]
+ifcnext = { path = "../ifcnext" }
+ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
+clap = { version = "4", features = ["derive", "env"] }
+ifcnext-ops = { path = "../ifcnext-ops" }
+tiny_http = "0.12"
+# reading models from https://, s3:// and az:// (rustls: no OpenSSL to install)
+ureq = "2"
+hmac = "0.12"
+sha2 = "0.10"
+rayon = "1"
+serde_json = "1"
+log = "0.4"
+
+[dev-dependencies]
+serde_json = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

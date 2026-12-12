@@ -1,0 +1,24 @@
+# systemd unit for a self-hosted ifcnext server (Linux, without Docker).
+#   sudo cp target/release/ifcnext /usr/local/bin/
+#   sudo useradd --system --home-dir /srv/ifc ifcnext
+#   sudo cp deploy/ifcnext.service /etc/systemd/system/
+#   sudo systemctl edit ifcnext      # set Environment=IFCNEXT_TOKEN=...
+#   sudo systemctl enable --now ifcnext
+[Unit]
+Description=ifcnext IFC query server (HTTP API + MCP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ifcnext
+ExecStart=/usr/local/bin/ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+Environment=IFCNEXT_TOKEN=change-me
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ifc
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

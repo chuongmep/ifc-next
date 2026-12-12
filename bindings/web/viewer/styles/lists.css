@@ -1,0 +1,117 @@
+/* ifcnext viewer: Lists, rows, chips, empty states and the properties panel. */
+
+/* -------------------------------------------------------------- rows */
+.ifc-list { list-style: none; margin: 0; padding: 2px 8px 10px; }
+.ifc-row {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  min-height: var(--ifc-row-height); padding: 0 8px 0 10px;
+  border-radius: var(--ifc-radius-sm);
+  cursor: pointer;
+  transition: background var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-row + .ifc-row { margin-top: 1px; }
+.ifc-row:hover { background: var(--ifc-hover-solid); }
+.ifc-row[aria-selected="true"] { background: var(--ifc-selected-solid); }
+.ifc-row[aria-selected="true"] .ifc-row-label { color: var(--ifc-accent-ink); font-weight: 600; }
+.ifc-row.off .ifc-row-label, .ifc-row.off .ifc-dot, .ifc-row.off > .ifc-icon { opacity: 0.42; }
+.ifc-row.off .ifc-row-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.ifc-row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* row buttons float over the end of the row (over the count), so names keep their width */
+.ifc-row-actions {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: flex; gap: 1px; padding-left: 14px;
+  background: linear-gradient(to right, transparent, var(--ifc-hover-solid) 12px);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--ifc-fast);
+}
+.ifc-row[aria-selected="true"] .ifc-row-actions { background: linear-gradient(to right, transparent, var(--ifc-selected-solid) 12px); }
+.ifc-row:hover .ifc-row-actions, .ifc-row:focus-within .ifc-row-actions { opacity: 1; pointer-events: auto; }
+.ifc-row-actions .ifc-btn { --ifc-btn-size: 26px; --ifc-btn-radius: var(--ifc-radius-sm); --ifc-btn-icon: 15px; --ifc-btn-hover: color-mix(in srgb, var(--ifc-text) 9%, transparent); }
+.ifc-dot { width: 10px; height: 10px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); }
+.ifc-badge {
+  flex: none; min-width: 24px; padding: 2px 7px; border-radius: 20px;
+  background: var(--ifc-surface-2); color: var(--ifc-text-muted);
+  font-size: var(--ifc-font-size-xs); font-weight: 550; line-height: 1.3; font-variant-numeric: tabular-nums; text-align: center;
+}
+.ifc-row .ifc-badge { background: transparent; color: var(--ifc-text-faint); padding: 0 2px; min-width: 0; }
+
+/* chips: short labels (a type, an id, yes / no) */
+.ifc-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 8px; border-radius: var(--ifc-radius-xs);
+  background: var(--ifc-surface-2); color: var(--ifc-text-muted);
+  font-size: var(--ifc-font-size-xs); font-weight: 600; white-space: nowrap;
+}
+.ifc-chip.accent { background: var(--ifc-accent-soft); color: var(--ifc-accent-ink); }
+.ifc-chip.mono { font-family: var(--ifc-font-mono); font-weight: 500; }
+.ifc-chip.yes { background: color-mix(in srgb, var(--ifc-success) 14%, transparent); color: color-mix(in srgb, var(--ifc-success) 80%, var(--ifc-text)); }
+.ifc-chip.no { background: var(--ifc-surface-2); color: var(--ifc-text-muted); }
+
+/* empty and waiting states */
+.ifc-empty { padding: 28px 16px; color: var(--ifc-text-muted); text-align: center; line-height: 1.5; }
+.ifc-empty > .ifc-icon {
+  box-sizing: content-box; width: 22px; height: 22px; padding: 13px; margin: 0 auto 10px;
+  border-radius: 50%; background: var(--ifc-surface-2); color: var(--ifc-text-faint);
+}
+
+/* -------------------------------------------------------------- properties */
+.ifc-props { padding: 0 0 6px; }
+.ifc-props > .ifc-empty.small { padding: 10px 12px; font-size: var(--ifc-font-size-sm); }
+
+/* a fold per property set: a bar the width of the panel */
+.ifc-group > summary {
+  position: sticky; top: 52px; z-index: 1;
+  display: flex; align-items: center; gap: 8px;
+  height: 30px; padding: 0 10px 0 6px;
+  background: color-mix(in srgb, var(--ifc-surface-2) 70%, var(--ifc-surface-solid));
+  border-bottom: 1px solid var(--ifc-border);
+  font-weight: 600; font-size: 12.5px; cursor: pointer; list-style: none;
+  transition: background var(--ifc-fast);
+}
+.ifc-group > summary:hover { background: var(--ifc-hover-solid); }
+.ifc-group > summary:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: -2px; }
+.ifc-group > summary::-webkit-details-marker { display: none; }
+.ifc-group > summary::before {
+  content: ""; flex: none; width: 0; height: 0; margin: 0 2px 0 3px;
+  border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-top: 5.5px solid var(--ifc-text-muted);
+  transform: rotate(-90deg); transition: transform var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-group[open] > summary::before { transform: none; }
+.ifc-group > summary > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ifc-group > summary .ifc-badge { margin-left: auto; }
+
+/* label (muted, one line) and value (wraps), no box around them */
+.ifc-kv { width: 100%; margin: 0; table-layout: fixed; border-collapse: collapse; }
+.ifc-kv td { padding: 4px 10px; vertical-align: top; font-size: 12.5px; line-height: 1.45; }
+.ifc-kv tr + tr td { border-top: 1px solid color-mix(in srgb, var(--ifc-border) 55%, transparent); }
+.ifc-kv td:first-child {
+  width: 42%; padding-left: 20px; padding-right: 8px; color: var(--ifc-text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ifc-kv td:last-child { position: relative; padding-right: 32px; word-break: break-word; cursor: copy; font-variant-numeric: tabular-nums; }
+.ifc-kv tr:hover td { background: var(--ifc-hover); }
+
+/* copy a value: an icon at the row's right edge, a check for a moment once copied */
+.ifc-copy {
+  position: absolute; right: 6px; top: 2px; width: 22px; height: 22px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: var(--ifc-radius-xs);
+  background: none; color: var(--ifc-text-faint); cursor: pointer; opacity: 0;
+  transition: opacity var(--ifc-fast), color var(--ifc-fast), background var(--ifc-fast);
+}
+.ifc-copy .ifc-icon { grid-area: 1 / 1; width: 14px; height: 14px; transition: opacity 0.16s, transform 0.2s var(--ifc-ease); }
+.ifc-copy .ifc-icon + .ifc-icon { opacity: 0; transform: scale(0.4); stroke-width: 2.6; }
+.ifc-kv tr:hover .ifc-copy, .ifc-copy:focus-visible, .ifc-kv td.copied .ifc-copy { opacity: 1; }
+.ifc-copy:hover { color: var(--ifc-text); background: var(--ifc-hover-solid); }
+.ifc-copy:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 0; }
+.ifc-kv td.copied .ifc-copy { color: var(--ifc-success); background: color-mix(in srgb, var(--ifc-success) 14%, transparent); }
+.ifc-kv td.copied .ifc-copy .ifc-icon:first-child { opacity: 0; transform: scale(0.4); }
+.ifc-kv td.copied .ifc-copy .ifc-icon + .ifc-icon { opacity: 1; transform: none; }
+.ifc-mono { font-family: var(--ifc-font-mono); font-size: 12px; }
+
+/* rows of the multi-selection list in the properties panel */
+.ifc-kv tr.ifc-pick, .ifc-kv tr.ifc-pick td { cursor: pointer; }
+.ifc-kv tr.ifc-pick:hover td:last-child { color: var(--ifc-accent-ink); }
+
+/* a unit after a number: quieter than the number */
+.ifc-unit { color: var(--ifc-text-faint); font-size: 0.92em; margin-left: 1px; }

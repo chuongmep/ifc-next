@@ -1,0 +1,183 @@
+# CI for every push and pull request:
+#   checks       version consistency, packaging unit tests, third-party licenses and
+#                generated docs up to date
+#   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#   msrv         cargo check with the oldest supported Rust (rust-version in Cargo.toml)
+#   bindings     each language's unit tests + smoke tests + documented examples, from source
+#   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
+#                arm64 / Intel-mac natives tested on native runners (build.yml)
+# Docs have their own workflow (docs.yml); publishing is release.yml.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  JAVA_VERSION: "22"
+  KOTLIN_VERSION: "2.1.0"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "20" }
+      - name: one version everywhere
+        run: python packaging/version.py check
+      - name: one Rust toolchain everywhere (rust-toolchain.toml = every workflow)
+        run: |
+          want=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          [ -n "$want" ] || { echo "::error::no channel in rust-toolchain.toml"; exit 1; }
+          bad=$(grep -rnE '^[[:space:]]+toolchain: ' .github/workflows | grep -vF "toolchain: \"$want\"" || true)
+          [ -z "$bad" ] || { echo "::error::workflows must use Rust $want (rust-toolchain.toml):"; echo "$bad"; exit 1; }
+          if grep -rnE 'uses:[[:space:]]+dtolnay/rust-toolchain@stable' .github/workflows; then echo "::error::use the pinned toolchain, not @stable"; exit 1; fi
+      - name: packaging unit tests (and the vendored copies of ifcnext.h and the license files are current)
+        run: python -m unittest discover -s packaging/tests -v
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - name: THIRD-PARTY-LICENSES.txt matches Cargo.lock
+        run: python packaging/third_party.py --check
+      - name: generated SDK pages are committed
+        run: |
+          node site/tools/gen-sdk.mjs > /dev/null
+          git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
+
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: crate is publishable
+        run: cargo publish -p ifcnext --dry-run
+
+  msrv:
+    # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
+    # with rustup, not a `toolchain:` input: the `checks` job requires every `toolchain:` line
+    # to equal rust-toolchain.toml, and `+VERSION` overrides that file here.
+    name: msrv (Rust 1.87)
+    runs-on: ubuntu-latest
+    env:
+      MSRV: "1.87.0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: MSRV equals rust-version in Cargo.toml
+        run: |
+          want=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "${MSRV%.0}" = "$want" ] || { echo "::error::msrv job uses $MSRV, Cargo.toml says rust-version = $want"; exit 1; }
+      - run: rustup toolchain install "$MSRV" --profile minimal
+      - run: cargo "+$MSRV" check --workspace --locked
+
+  web:
+    name: web (WebAssembly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: cargo clippy -p ifcnext-wasm --target wasm32-unknown-unknown -- -D warnings
+      - name: build ifcnext.wasm
+        run: sh bindings/web/build.sh
+      - name: the module needs no imports (runs in any browser)
+        run: node -e "const m=new WebAssembly.Module(require('fs').readFileSync('bindings/web/ifcnext.wasm'));const i=WebAssembly.Module.imports(m);if(i.length){console.error(i);process.exit(1)}"
+      - run: node --test bindings/web/test.mjs
+
+  bindings:
+    name: bindings (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # require: languages whose toolchain this job installs (or the image ships), so a
+        # SKIP fails the job. Not listed: wasm (not testable yet, see bindings/wasm/README.md)
+        # and swift on Windows (no Swift toolchain on the image).
+        include:
+          - os: ubuntu-latest
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
+          - os: windows-latest
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php
+          - os: macos-15
+            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
+    runs-on: ${{ matrix.os }}
+    env:
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+      REQUIRE: ${{ matrix.require }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/toolchains
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          kotlin-version: ${{ env.KOTLIN_VERSION }}
+      - uses: actions/setup-go@v7
+        with: { go-version: "1.22", cache: false }
+      - name: smoke tests (builds the library)
+        shell: pwsh
+        run: ./bindings/test_all.ps1 -Require $env:REQUIRE
+      - name: point the unit tests at the library
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) lib=ifcnext.dll ;; macOS) lib=libifcnext.dylib ;; *) lib=libifcnext.so ;;
+          esac
+          echo "IFCNEXT_LIB=$GITHUB_WORKSPACE/target/debug/$lib" >> "$GITHUB_ENV"
+      - name: unit tests - Python
+        run: python -m unittest discover -s bindings/python -p "test_*.py" -v
+      - name: unit tests - Node.js
+        working-directory: bindings/node
+        run: npm ci --no-audit --no-fund && npm test
+      - name: unit tests - Bun
+        working-directory: bindings/node
+        run: bun test ./test
+      - name: unit tests - .NET
+        run: dotnet test bindings/dotnet/Tests --logger "console;verbosity=normal"
+      - name: unit tests - Go
+        if: runner.os != 'Windows'
+        working-directory: bindings/go
+        shell: bash
+        run: CGO_LDFLAGS="-L$GITHUB_WORKSPACE/target/debug" LD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" DYLD_LIBRARY_PATH="$GITHUB_WORKSPACE/target/debug" go test ./...
+      - name: documented examples
+        shell: pwsh
+        run: ./bindings/test_all.ps1 -NoBuild -Examples -Require $env:REQUIRE
+      - name: summary
+        if: always()
+        shell: bash
+        run: cat target/bindings/results.md target/bindings/examples.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  build:
+    needs: checks
+    uses: ./.github/workflows/build.yml

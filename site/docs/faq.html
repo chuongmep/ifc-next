@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ &amp; troubleshooting · ifcnext docs</title>
+<meta name="description" content="Answers to common questions and problems when using ifcnext.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="docs" data-root="../" data-page="faq" data-updated="2026-12-08">
+<main>
+<h1>FAQ &amp; troubleshooting</h1>
+<p class="lead">Short answers to the questions people ask most often.</p>
+
+<h2>General</h2>
+<h3>Is ifcnext a replacement for IfcOpenShell?</h3>
+<p>For reading, querying, validating file structure and converting geometry, yes, and it is built for very large files.
+It does not replace IfcOpenShell's Python editing API, BCF/IDS tools or EXPRESS rule checking. See the <a href="roadmap.html">roadmap</a>.</p>
+<h3>Which IFC versions are supported?</h3>
+<p>IFC2X3, IFC4 and IFC4X3 STEP files (<code>.ifc</code>). The reader does not depend on a schema, so files that mix vendor
+entities also open. <code>.ifczip</code> and <code>.ifcxml</code> are not read directly: unzip <code>.ifczip</code> first.</p>
+<h3>Does it modify my files?</h3>
+<p>No. ifcnext opens IFC files read-only. The only file it writes on its own is the <code>.ifcx</code> index, and only when
+you run <code>ifcnext index</code>.</p>
+<h3>Can I use it in a commercial, closed-source product?</h3>
+<p>Yes, with the usual LGPL-3.0-or-later conditions. Using the SDK packages, which load ifcnext as a shared library, is
+fine. Changes you make to ifcnext itself and distribute must be shared under the LGPL. If you link it statically (the
+Rust crates, WebAssembly, the static C library), users must be able to relink your program with a modified ifcnext. Ship
+the license notices either way. See <a href="introduction.html#licence">Licence</a> for details (not legal advice).</p>
+
+<h2>Querying</h2>
+<h3>My query returns nothing, but I know the elements exist.</h3>
+<ul>
+  <li>Check the type name: <code>ifcnext info model.ifc --top 0</code>. IFC2X3 files often use <code>IfcWallStandardCase</code>, so use <code>-t "IfcWall*"</code>.</li>
+  <li>Check the property set name in one full record (<code>-f json elements model.ifc -t IfcDoor -l 1</code>). Authoring tools often use their own names instead of <code>Pset_…Common</code>.</li>
+  <li>Text comparison with <code>=</code> is case-insensitive but exact. Use <code>~</code> for "contains" or <code>*</code> wildcards.</li>
+  <li>Exit code 1 with empty output means "nothing matched". It is not an error.</li>
+</ul>
+<h3>Why is <code>storey</code> empty for some elements?</h3>
+<p>The element is not contained in a storey, directly or through its parents, for example elements attached directly to
+the site or building, or nested elements whose host is not contained. <code>container</code> shows the nearest spatial container, whatever its type.</p>
+<h3>How do I query a property whose name contains a dot or spaces?</h3>
+<p>Quote the whole filter: <code>-w "Identity Data.Type Mark=W1"</code>. The text before the first dot is the property set, and the rest is the property name.</p>
+
+<h2>Performance</h2>
+<h3>The first command on a big file is slow, the next ones are fast. Why?</h3>
+<p>Without a saved index, every command scans the file. The second time, the OS has cached the file. Run
+<code>ifcnext index model.ifc</code> once. Every command then opens instantly, even after a reboot.</p>
+<h3>My <code>.ifcx</code> is not used.</h3>
+<p>The IFC file's size or modification time changed after indexing (copying a file can change its modification time), or
+<code>--no-index</code> was given. Run <code>ifcnext index</code> again. <code>ifcnext info</code> shows whether a saved index was used.</p>
+<h3>How much RAM do I need?</h3>
+<p>To build an index: about 7–12 bytes per entity, roughly 10–20% of the file size. To query with a saved index: very little.
+See <a href="large-models.html#memory-sizing">memory sizing</a>.</p>
+<h3>Can I limit CPU usage?</h3>
+<p>Yes: <code>-j 4</code> uses 4 worker threads.</p>
+
+<h2>Geometry</h2>
+<h3>Some elements are missing from my GLB.</h3>
+<p>Check the summary line: <code>failed</code> counts products whose geometry could not be built. Run with <code>-v</code> to
+see which ones and why. <code>IfcSpace</code> and <code>IfcOpeningElement</code> are excluded by default; use
+<code>--exclude ""</code> to include everything, or <code>--include IfcSpace</code>. Products that have only an axis or a
+footprint representation have no body to export.</p>
+<h3>The model is far from the origin, or it jitters in the viewer.</h3>
+<p>Georeferenced models use large coordinates, and 32-bit floats in viewers lose precision there. Export with <code>--center</code>.</p>
+<h3>My viewer says the GLB is too large.</h3>
+<p>GLB is limited to 4 GiB. ifcnext splits the output into <code>.partN.glb</code> files (1.5 GB by default; change it with
+<code>--glb-split-mb</code>). Load all the parts.</p>
+
+<h2>Bindings</h2>
+<h3>"cannot load ifcnext library"</h3>
+<p>Installed from a package (pip, npm, NuGet, …)? The library for Windows, Linux and macOS on x64 and ARM64 is inside;
+this error means your platform is not one of them (for example Linux with glibc older than 2.17, or 32-bit). Using the
+binding from source? Set <code>IFCNEXT_LIB</code> to the full path of <code>ifcnext.dll</code>, <code>libifcnext.so</code> or
+<code>libifcnext.dylib</code>, or put the library next to the binding file or on the system library path.</p>
+<h3>"unknown operation"</h3>
+<p>The library is older than your binding or your code. Check <code>{"op":"version"}</code> for the list of operations and rebuild the library.</p>
+</main>
+<script src="../assets/search-index.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

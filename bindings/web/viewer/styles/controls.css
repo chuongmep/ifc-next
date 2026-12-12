@@ -1,0 +1,179 @@
+/* ifcnext viewer: Surfaces, buttons and tooltips. */
+
+.ifc-surface {
+  background: var(--ifc-surface);
+  backdrop-filter: blur(var(--ifc-blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--ifc-blur)) saturate(1.4);
+  border: 1px solid var(--ifc-border);
+  box-shadow: var(--ifc-shadow);
+}
+
+/* -------------------------------------------------------------- buttons
+   Every button reads its own --ifc-btn-* tokens, so one button, a group or
+   all of them can be restyled without touching the rules below:
+     .ifc-btn[data-id="my-tool"] { --ifc-btn-accent: #7c3aed; --ifc-btn-radius: 50%; } */
+.ifc-btn {
+  --ifc-btn-size: var(--ifc-button-size);
+  --ifc-btn-radius: var(--ifc-button-radius);
+  --ifc-btn-icon: var(--ifc-icon-size);
+  --ifc-btn-accent: var(--ifc-accent);
+  --ifc-btn-color: var(--ifc-text-muted);
+  --ifc-btn-hover: var(--ifc-hover);
+  --ifc-btn-active-bg: color-mix(in srgb, var(--ifc-btn-accent) 14%, transparent);
+  --ifc-btn-active-color: color-mix(in srgb, var(--ifc-btn-accent) 84%, var(--ifc-text));
+  --ifc-btn-active-ring: color-mix(in srgb, var(--ifc-btn-accent) 30%, transparent);
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: var(--ifc-btn-size);
+  height: var(--ifc-btn-size);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ifc-btn-radius);
+  background: transparent;
+  color: var(--ifc-btn-color);
+  font: inherit;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--ifc-fast) var(--ifc-ease), color var(--ifc-fast) var(--ifc-ease),
+    box-shadow var(--ifc-fast) var(--ifc-ease), transform var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-btn > .ifc-icon { width: var(--ifc-btn-icon); height: var(--ifc-btn-icon); }
+.ifc-btn.icon { width: var(--ifc-btn-size); padding: 0; }
+.ifc-btn:hover { background: var(--ifc-btn-hover); color: var(--ifc-text); }
+.ifc-btn:active { transform: scale(0.94); }
+.ifc-btn:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 2px; }
+.ifc-btn[aria-pressed="true"] {
+  background: var(--ifc-btn-active-bg);
+  color: var(--ifc-btn-active-color);
+  box-shadow: inset 0 0 0 1px var(--ifc-btn-active-ring);
+}
+.ifc-btn[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--ifc-btn-accent) 20%, transparent); }
+.ifc-btn[disabled] { opacity: 0.38; pointer-events: none; }
+.ifc-btn.primary, .ifc-btn[data-variant="primary"] {
+  background: var(--ifc-btn-accent);
+  color: var(--ifc-on-accent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ifc-btn-accent) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.ifc-btn.primary:hover, .ifc-btn[data-variant="primary"]:hover { background: color-mix(in srgb, var(--ifc-btn-accent) 88%, #000); }
+.ifc-btn[data-variant="danger"] { --ifc-btn-accent: var(--ifc-danger); --ifc-btn-color: var(--ifc-danger); }
+.ifc-btn[data-variant="danger"]:hover { background: color-mix(in srgb, var(--ifc-danger) 12%, transparent); color: var(--ifc-danger); }
+.ifc-btn.ghost { --ifc-btn-color: var(--ifc-accent-ink); }
+.ifc-btn.outline { box-shadow: inset 0 0 0 1px var(--ifc-border-strong); color: var(--ifc-text); }
+.ifc-btn.outline:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ifc-text) 30%, transparent); }
+
+/* small: panel heads, rows, forms */
+.ifc-btn.small {
+  --ifc-btn-size: var(--ifc-button-size-sm);
+  --ifc-btn-radius: var(--ifc-radius-sm);
+  --ifc-btn-icon: var(--ifc-icon-size-sm);
+  padding: 0 10px;
+  gap: 6px;
+  font-size: var(--ifc-font-size-sm);
+}
+.ifc-btn.small.icon { padding: 0; }
+.ifc-btn.tiny { --ifc-btn-size: 24px; --ifc-btn-radius: var(--ifc-radius-xs); --ifc-btn-icon: 14px; }
+
+/* a count or a dot on the corner */
+.ifc-btn-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ifc-btn-accent);
+  color: var(--ifc-on-accent);
+  box-shadow: 0 0 0 2px var(--ifc-surface-solid);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ifc-btn-badge:empty { min-width: 9px; width: 9px; height: 9px; padding: 0; top: 7px; right: 7px; }
+
+/* -------------------------------------------------------------- tooltips
+   One floating label (ui/tooltip.js) for every element with data-tip. */
+.ifc-tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: var(--ifc-z-menu);
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: var(--ifc-radius-sm);
+  background: var(--ifc-tooltip-bg);
+  color: var(--ifc-tooltip-text);
+  box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.3);
+  font-size: var(--ifc-font-size-sm);
+  font-weight: 550;
+  line-height: 1.35;
+  pointer-events: none;
+  animation: ifc-tip var(--ifc-fast) var(--ifc-ease);
+}
+.ifc-tooltip-row { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.ifc-tooltip-desc { margin-top: 3px; color: color-mix(in srgb, var(--ifc-tooltip-text) 68%, transparent); font-weight: 450; font-size: var(--ifc-font-size-xs); }
+.ifc-keys { display: inline-flex; gap: 3px; margin-left: auto; }
+.ifc-keys kbd, .ifc-kbd {
+  display: inline-grid; place-items: center;
+  min-width: 19px; height: 19px; padding: 0 5px;
+  border-radius: var(--ifc-radius-xs);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, currentColor 18%, transparent);
+  font: 600 10.5px/1 var(--ifc-font);
+}
+@keyframes ifc-tip { from { opacity: 0; } }
+
+/* the section box's cones (one per side) and gizmo (at its centre), over the view */
+:is(.ifc-box-grips, .ifc-section-grips) { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+:is(.ifc-box-grips, .ifc-section-grips)[hidden] { display: none; }
+:is(.ifc-box-grips, .ifc-section-grips) { --ifc-axis-x: #e5484d; --ifc-axis-y: #2f9e5d; --ifc-axis-z: #3e63dd; }
+.axis-x { --axis: var(--ifc-axis-x); }
+.axis-y { --axis: var(--ifc-axis-y); }
+.axis-z { --axis: var(--ifc-axis-z); }
+.ifc-box-grip {
+  position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0;
+  display: grid; place-items: center; pointer-events: auto; cursor: grab; touch-action: none;
+  border: 0; border-radius: 50%; background: none; transform-origin: 50% 50%;
+}
+.ifc-box-cone { width: 32px; height: 32px; overflow: visible; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35)); transition: scale 0.12s; }
+.ifc-box-cone .body { fill: var(--axis); stroke: color-mix(in srgb, var(--axis) 70%, #000); stroke-width: 1; stroke-linejoin: round; }
+.ifc-box-cone .base { fill: color-mix(in srgb, var(--axis) 62%, #000); }
+.ifc-box-grip:hover .ifc-box-cone, .ifc-box-grip:focus-visible .ifc-box-cone, .ifc-box-grip.dragging .ifc-box-cone { scale: 1.22; }
+.ifc-box-grip:focus-visible { outline: 2px solid var(--ifc-focus); outline-offset: 0; }
+.ifc-box-grip.dragging { cursor: grabbing; }
+.ifc-box-grip[hidden] { display: none; }
+
+.ifc-box-gizmo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow, :is(.ifc-box-gizmo, .ifc-section-gizmo) .plane { pointer-events: auto; cursor: grab; touch-action: none; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .hit { stroke: transparent; stroke-width: 16; stroke-linecap: round; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .shaft { stroke: var(--axis); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .head { fill: var(--axis); stroke: color-mix(in srgb, var(--axis) 70%, #000); stroke-width: 1; stroke-linejoin: round; }
+.ifc-box-gizmo .plane { fill: color-mix(in srgb, var(--axis) 55%, transparent); stroke: var(--axis); stroke-width: 1.5; stroke-linejoin: round; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow:hover .shaft, :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow.dragging .shaft { stroke-width: 4.5; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow:hover .head, :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow.dragging .head { filter: brightness(1.15); }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .plane:hover, :is(.ifc-box-gizmo, .ifc-section-gizmo) .plane.dragging { fill: color-mix(in srgb, var(--axis) 85%, transparent); }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .dot { fill: var(--ifc-surface-solid); stroke: var(--ifc-text-muted); stroke-width: 1.5; }
+:is(.ifc-box-gizmo, .ifc-section-gizmo) .dragging { cursor: grabbing; }
+.ifc-box-grips.dragging .ifc-box-grip:not(.dragging), .ifc-box-grips.dragging .ifc-box-gizmo :is(.arrow, .plane):not(.dragging) { opacity: 0.3; }
+/* the section plane's handles: its outline, a double arrow to slide it, a ring per axis to turn it */
+.ifc-section-gizmo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ifc-section-gizmo .outline { fill: color-mix(in srgb, var(--ifc-accent) 10%, transparent); stroke: var(--ifc-accent); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+.ifc-section-gizmo .slide { --axis: var(--ifc-accent); }
+.ifc-section-gizmo .ring { pointer-events: auto; cursor: grab; touch-action: none; }
+.ifc-section-gizmo .ring polyline { fill: none; stroke-linejoin: round; }
+.ifc-section-gizmo .ring .hit { stroke: transparent; stroke-width: 14; }
+.ifc-section-gizmo .ring .line { stroke: var(--axis); stroke-width: 2.5; pointer-events: none; }
+.ifc-section-gizmo .ring:hover .line, .ifc-section-gizmo .ring.dragging .line { stroke-width: 4; }
+.ifc-section-grips.dragging .ifc-section-gizmo :is(.arrow, .ring):not(.dragging) { opacity: 0.3; }
+@media (pointer: coarse) { .ifc-section-gizmo .ring .hit { stroke-width: 24; } }
+@media (pointer: coarse) { .ifc-box-cone { scale: 1.25; } :is(.ifc-box-gizmo, .ifc-section-gizmo) .arrow .hit { stroke-width: 26; } }

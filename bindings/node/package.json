@@ -1,0 +1,43 @@
+{
+  "name": "ifcnext",
+  "version": "0.1.0",
+  "description": "Fast IFC (BIM) queries for Node.js and Bun: the native library is included, no compiler needed",
+  "main": "ifcnext.js",
+  "types": "ifcnext.d.ts",
+  "license": "LGPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test test/ifcnext.test.js",
+    "smoke": "node smoke_test.js"
+  },
+  "dependencies": {
+    "koffi": "^3.4.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./ifcnext.d.ts",
+      "default": "./ifcnext.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chuongmep/ifc-next.git",
+    "directory": "bindings/node"
+  },
+  "keywords": [
+    "ifc",
+    "bim",
+    "step",
+    "building",
+    "construction"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "ifcnext.js",
+    "ifcnext.d.ts",
+    "native/",
+    "README.md"
+  ]
+}
