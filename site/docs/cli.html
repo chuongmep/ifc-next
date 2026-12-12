@@ -18,11 +18,31 @@
 <body class="docs" data-root="../" data-page="cli" data-updated="2026-12-08">
 <main>
 <h1>CLI reference</h1>
-<p class="lead">This is the complete reference of the <code>ifcnext</code> command, version 0.1. To get the same
+<p class="lead">This is the complete reference of the <code>ifcnext</code> command. To get the same
 information from the binary, run <code>ifcnext --help</code>, <code>ifcnext &lt;command&gt; --help</code>, or
 <code>ifcnext describe</code> for JSON.</p>
 
 <pre data-lang="sh"><code>ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] &lt;COMMAND&gt; [ARGS]</code></pre>
+
+<h2 id="install">Install</h2>
+<p>One self-contained executable for Windows, Linux and macOS (x64 and ARM64): no runtime, no compiler. The script
+downloads the latest release, checks it against the release's <code>SHA256SUMS.txt</code> and puts it on your
+<code>PATH</code>, without administrator rights.</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows (PowerShell)">
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex
+# %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe, added to your user PATH (open a new terminal)</code></pre>
+</div>
+<div class="panel" data-tab="Linux / macOS">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh
+# ~/.local/bin/ifcnext</code></pre>
+</div>
+</div>
+<p>Then check it with <code>ifcnext --version</code>. Run the same command again to update. A given version:
+<code>IFCNEXT_VERSION=X.Y.Z</code>; another folder: <code>IFCNEXT_INSTALL=&lt;folder&gt;</code>. Without the script, download
+<code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub
+Releases</a>, or use Docker (<code>ghcr.io/chuongmep/ifc-next</code>) or <code>cargo install ifcnext-cli</code>; see
+<a href="installation.html#cli">Installation</a>. To uninstall, delete the executable.</p>
 
 <h2>Global options</h2>
 <p>Global options can appear before or after the command name.</p>
