@@ -206,7 +206,7 @@ its cache already hold this version?) and, for gzip, one small <code>Range</code
 <p>Pass <code>-</code> as the file to read it from standard input, and give <code>.ifc.gz</code> files as they are.
 Every reading command works this way (<code>info</code>, <code>validate</code>, <code>elements</code>,
 <code>query</code>, <code>tree</code>, <code>props</code>, <code>convert</code>):</p>
-<pre data-verify><code>$ cat crates/ifcnext/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
+<pre data-verify><code>$ cat crates/ifcnext-core/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
 Wall 'A'	Level 1
 Slab	Level 1</code></pre>
 <p>A location in object storage or on a web server works the same way, with no copy on disk and no other tool:</p>

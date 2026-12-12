@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packaging"))
 import build  # noqa: E402
 import maven_bundle  # noqa: E402
+import publish_crates  # noqa: E402
 import version  # noqa: E402
 
 LIBS = {"win-x64": ["ifcnext.dll", "ifcnext.dll.lib", "ifcnext.lib"], "linux-arm64": ["libifcnext.so", "libifcnext.a"], "osx-arm64": ["libifcnext.dylib", "libifcnext.a"]}
@@ -95,7 +96,8 @@ class Wheel(Fixture):
         self.assertIn("License-Expression: LGPL-3.0-or-later\n", meta)
         self.assertNotIn("Classifier: License ::", meta, "PEP 639: the expression replaces license classifiers")
         self.assertNotIn("ifcopenshell", meta.lower(), "independent implementation: not an IfcOpenShell keyword")
-        self.assertIn("Home-page: https://github.com/chuongmep/ifc-next\n", meta)
+        self.assertIn("Project-URL: Homepage, https://github.com/chuongmep/ifc-next\n", meta)
+        self.assertNotIn("Home-page:", meta)  # deprecated: Project-URL replaces it (PEP 753)
 
     def test_wheel_is_reproducible(self):
         a = build.wheel(self.natives, self.out, "win-x64", "1.0.0").read_bytes()
@@ -158,7 +160,8 @@ class Archives(Fixture):
 
 class Copies(unittest.TestCase):
     """Files kept twice because a package cannot reach outside its folder: the Go module
-    (bindings/go) and the crate (crates/ifcnext) are published from their own directories."""
+    (bindings/go) and every crate published to crates.io are published from their own
+    directories."""
 
     def test_go_module_header_is_the_ffi_header(self):
         self.assertEqual((ROOT / "bindings" / "go" / "ifcnext.h").read_bytes(),
@@ -166,7 +169,10 @@ class Copies(unittest.TestCase):
                          "copy crates/ifcnext-ffi/include/ifcnext.h to bindings/go/ifcnext.h")
 
     def test_license_copies(self):
-        for d in ("bindings/go", "crates/ifcnext"):
+        crates = [t.parent.relative_to(ROOT).as_posix() for t in sorted((ROOT / "crates").glob("*/Cargo.toml"))
+                  if "\npublish = false" not in t.read_text(encoding="utf-8")]
+        self.assertIn("crates/ifcnext", crates)
+        for d in ("bindings/go", *crates):
             for name in ("COPYING", "COPYING.LESSER"):
                 self.assertEqual((ROOT / d / name).read_bytes(), (ROOT / name).read_bytes(), f"copy {name} to {d}/")
 
@@ -189,8 +195,11 @@ class Version(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="ifcnext-ver-test-"))
         (self.root / "crates" / "a").mkdir(parents=True)
         (self.root / "bindings" / "node").mkdir(parents=True)
-        (self.root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n\n[profile.release]\nopt-level = 3\n')
-        (self.root / "crates" / "a" / "Cargo.toml").write_text('[package]\nname = "a"\nversion.workspace = true\n')
+        (self.root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n\n'
+                                              '[workspace.dependencies]\nifcnext = { package = "ifcnext-core", path = "crates/core", version = "0.1.0" }\nserde = "1.0.0"\n\n'
+                                              '[profile.release]\nopt-level = 3\n')
+        (self.root / "crates" / "a" / "Cargo.toml").write_text('[package]\nname = "a"\nversion.workspace = true\n\n[dependencies]\n'
+                                                               'ifcnext-write = { path = "../w", version = "0.1.0", optional = true }\nmemchr = { version = "2.7.4" }\n')
         (self.root / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "a"\nversion = "0.1.0"\n\n[[package]]\nname = "memchr"\nversion = "2.7.4"\n')
         (self.root / "bindings" / "node" / "package.json").write_text(json.dumps({"name": "ifcnext", "version": "0.1.0"}))
         (self.root / "bindings" / "node" / "package-lock.json").write_text(json.dumps({"version": "0.1.0", "packages": {"": {"version": "0.1.0"}}}))
@@ -208,6 +217,11 @@ class Version(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("does not match", problems[0])
 
+    def test_dependency_drift_detected(self):
+        toml = self.root / "crates" / "a" / "Cargo.toml"
+        toml.write_text(toml.read_text().replace('version = "0.1.0"', 'version = "0.0.9"'))
+        self.assertTrue(any("dependency ifcnext-write" in p for p in version.check(self.root)))
+
     def test_drift_detected(self):
         (self.root / "bindings" / "node" / "package.json").write_text(json.dumps({"version": "0.0.9"}))
         self.assertTrue(any("package.json" in p for p in version.check(self.root)))
@@ -217,6 +231,10 @@ class Version(unittest.TestCase):
         self.assertEqual(set(version.read_all(self.root).values()), {"1.4.0"})
         lock = (self.root / "Cargo.lock").read_text()
         self.assertIn('name = "memchr"\nversion = "2.7.4"', lock)
+        crate = (self.root / "crates" / "a" / "Cargo.toml").read_text()
+        self.assertIn('version = "1.4.0", optional = true', crate)
+        self.assertIn('memchr = { version = "2.7.4" }', crate)
+        self.assertIn('serde = "1.0.0"', (self.root / "Cargo.toml").read_text())
         self.assertIn("[profile.release]", (self.root / "Cargo.toml").read_text())
 
     def test_set_rejects_non_semver(self):
@@ -256,6 +274,52 @@ class MavenBundle(Fixture):
         (self.out / "ifcnext-1.0.0-javadoc.jar").unlink()
         with self.assertRaises(SystemExit):
             maven_bundle.artifacts(self.out)
+
+
+class Readmes(unittest.TestCase):
+    def test_rust_properties_example_is_on_the_crate_page(self):
+        # crates.io shows crates/ifcnext/README.md; CI builds and runs the example
+        ex = (ROOT / "crates/ifcnext/examples/properties.rs").read_text(encoding="utf-8")
+        code = ex[ex.index("use ifcnext::query"):].rstrip()
+        self.assertIn(code, (ROOT / "crates/ifcnext/README.md").read_text(encoding="utf-8"))
+
+    def test_python_page_is_the_readme(self):
+        src = (ROOT / "packaging/build.py").read_text(encoding="utf-8")
+        self.assertIn('(B / "python" / "README.md").read_text(encoding="utf-8")', src)
+
+
+class PublishCrates(unittest.TestCase):
+    @staticmethod
+    def meta(*pkgs):
+        packages = [{"id": n, "name": n, "version": "1.0.0", "publish": pub,
+                     "dependencies": [{"name": d, "kind": k, "path": "x"} for d, k in deps]} for n, pub, deps in pkgs]
+        return {"workspace_members": [p["id"] for p in packages], "packages": packages}
+
+    def test_dependencies_go_first(self):
+        m = self.meta(("cli", None, [("ops", None), ("core", None)]), ("ops", None, [("core", None), ("edit", None)]),
+                      ("edit", None, [("core", None), ("write", None)]), ("write", None, [("core", "dev")]), ("core", None, []))
+        self.assertEqual([n for n, _ in publish_crates.publish_order(m)], ["core", "write", "edit", "ops", "cli"])
+
+    def test_unpublished_crates_are_left_out(self):
+        m = self.meta(("core", None, []), ("ffi", [], [("core", None)]))
+        self.assertEqual(publish_crates.publish_order(m), [("core", "1.0.0")])
+
+    def test_a_published_crate_cannot_need_an_unpublished_one(self):
+        with self.assertRaises(SystemExit):
+            publish_crates.publish_order(self.meta(("a", None, [("b", None)]), ("b", [], [])))
+
+    def test_the_workspace_order(self):
+        names = [n for n, _ in publish_crates.publish_order(publish_crates.metadata())]
+        self.assertEqual(names[0], "ifcnext-core")
+        self.assertEqual(names[-1], "ifcnext-cli")
+        self.assertLess(names.index("ifcnext-edit"), names.index("ifcnext"))
+        self.assertNotIn("ifcnext-ffi", names)
+
+    def test_rate_limit(self):
+        self.assertIsNone(publish_crates.retry_after("error: 403 Forbidden"))
+        self.assertEqual(publish_crates.retry_after("status 429 Too Many Requests"), 600.0)
+        later = publish_crates.retry_after("429 ... Please try again after Mon, 01 Jan 2001 00:00:00 GMT")
+        self.assertEqual(later, 5)
 
 
 if __name__ == "__main__":

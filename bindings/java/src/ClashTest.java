@@ -1,7 +1,7 @@
-// Clash unit tests on crates/ifcnext/tests/data/clash.ifc (see docs/ABI.md, "clash").
+// Clash unit tests on crates/ifcnext-core/tests/data/clash.ifc (see docs/ABI.md, "clash").
 // javac -d out src/dev/ifcnext/Ifcnext.java src/ClashTest.java
 // java --enable-native-access=ALL-UNNAMED -cp out ClashTest [clash.ifc]
-// The fixture is argv[0], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext/tests/data/clash.ifc
+// The fixture is argv[0], else IFCNEXT_CLASH_FIXTURE, else crates/ifcnext-core/tests/data/clash.ifc
 // found from the working directory upwards.
 import dev.ifcnext.Ifcnext;
 import dev.ifcnext.Ifcnext.IfcException;
@@ -94,10 +94,10 @@ public class ClashTest {
         String env = System.getenv("IFCNEXT_CLASH_FIXTURE");
         if (env != null && !env.isEmpty()) return env;
         for (Path d = Path.of("").toAbsolutePath(); d != null; d = d.getParent()) {
-            Path p = d.resolve(Path.of("crates", "ifcnext", "tests", "data", "clash.ifc"));
+            Path p = d.resolve(Path.of("crates", "ifcnext-core", "tests", "data", "clash.ifc"));
             if (Files.isRegularFile(p)) return p.toString();
         }
-        return Path.of("..", "..", "crates", "ifcnext", "tests", "data", "clash.ifc").toString();
+        return Path.of("..", "..", "crates", "ifcnext-core", "tests", "data", "clash.ifc").toString();
     }
 
     public static void main(String[] args) {

@@ -2,16 +2,16 @@
 
 This page lists geometry bugs reported against upstream
 [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell), many of them
-open for years, and how our kernel (`crates/ifcnext/src/geom/`, `tess.rs`,
+open for years, and how our kernel (`crates/ifcnext-core/src/geom/`, `tess.rs`,
 `mesh.rs`) handles each one.
 
 Every row has a minimal hand-written IFC reproduction in
-`crates/ifcnext/tests/fixtures/upstream/` and a test in
-`crates/ifcnext/tests/upstream.rs`. The tests check analytic volumes,
+`crates/ifcnext-core/tests/fixtures/upstream/` and a test in
+`crates/ifcnext-core/tests/upstream.rs`. The tests check analytic volumes,
 bounding boxes and watertightness. Run them with:
 
 ```
-cargo test -p ifcnext --test upstream
+cargo test -p ifcnext-core --test upstream
 ```
 
 The Status column uses these values:

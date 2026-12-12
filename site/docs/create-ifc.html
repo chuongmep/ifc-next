@@ -185,7 +185,7 @@ for (int i = 0; i &lt; 4; i++) {
 ifcnext_close(w);</code></pre>
 </div>
 <div class="panel" data-tab="Rust">
-<pre data-lang="rust"><code>// ifcnext-write = { path = "...", features = ["json"] }
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [
@@ -195,8 +195,8 @@ let spec = serde_json::json!({
         {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
     ]
 });
-let done = ifcnext_write::json::build(std::fs::File::create("flat.ifc")?, &amp;spec)?;
-println!("{}", done["summary"]);   // or ifcnext_write::Writer for typed calls</code></pre>
+let done = ifcnext::write::json::build(std::fs::File::create("flat.ifc")?, &amp;spec)?;
+println!("{}", done["summary"]);   // or ifcnext::write::Writer for typed calls</code></pre>
 </div>
 <div class="panel" data-tab="Java">
 <pre data-lang="java"><code>import dev.ifcnext.Ifcnext;

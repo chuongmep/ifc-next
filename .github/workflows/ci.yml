@@ -73,8 +73,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: crate is publishable
-        run: cargo publish -p ifcnext --dry-run
+      - name: the example on the crate page runs
+        run: cargo run -p ifcnext --example properties -- crates/ifcnext-core/tests/data/wall_opening.ifc
+      - name: every crate is publishable (packaged and built against the others)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 packaging/publish_crates.py --dry-run
 
   msrv:
     # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
@@ -154,7 +157,7 @@ jobs:
             require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
     runs-on: ${{ matrix.os }}
     env:
-      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
       REQUIRE: ${{ matrix.require }}
     steps:
       - uses: actions/checkout@v7

@@ -30,7 +30,7 @@ PASS only if the output matches the expected output below exactly.
 
 <div class="table-wrap"><table>
 
-<tr><td>Package</td><td><code>ifcnext-php-0.1.0.zip</code> (Composer)</td></tr>
+<tr><td>Package</td><td><code>ifcnext-php-0.2.0.zip</code> (Composer)</td></tr>
 <tr><td>Binding source</td><td><code>bindings/php/Ifcnext.php</code></td></tr>
 <tr><td>Mechanism</td><td>FFI extension</td></tr>
 <tr><td>Requirements</td><td>PHP 8.1+ with <code>ffi</code> enabled</td></tr>
@@ -39,11 +39,11 @@ PASS only if the output matches the expected output below exactly.
 </table></div>
 
 <h2>1. Install</h2>
-<p><code>ifcnext-php-0.1.0.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> is a Composer package with the native library for
+<p><code>ifcnext-php-0.2.0.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> is a Composer package with the native library for
 Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:</p>
 <pre data-lang="json"><code>{
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.1.0" }
+  "require": { "ifcnext/ifcnext": "0.2.0" }
 }</code></pre>
 <pre data-lang="php"><code>require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";</code></pre>
 <p>PHP 8.1+ with FFI enabled (<code>ffi.enable=1</code> in <code>php.ini</code>, or <code>php -d ffi.enable=1</code> for the command
@@ -100,7 +100,7 @@ try {
 
 
 <h3>Expected output</h3>
-<p>For the sample model <code>crates/ifcnext/tests/data/wall_opening.ifc</code></p>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code></p>
 <pre data-source="bindings/example_output.txt"><code>schema IFC4, 69 entities
 walls: 1
 100 Wall 'A' Level 1

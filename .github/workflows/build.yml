@@ -145,7 +145,7 @@ jobs:
           - { rid: osx-x64, os: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.os }}
     env:
-      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext/tests/data/wall_opening.ifc
+      IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master

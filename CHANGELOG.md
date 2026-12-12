@@ -8,7 +8,49 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
-The first public release. Nothing has been published to the package registries yet.
+Version 0.2.0. Rust code written for 0.1 builds unchanged: everything that was in the `ifcnext`
+crate is still at its root.
+
+### Changed
+
+- **One Rust crate for everything.** `ifcnext` now re-exports the core at its root and adds
+  `ifcnext::write`, `ifcnext::edit` and `ifcnext::clash` (features, on by default;
+  `default-features = false` keeps only the reader). The core moved to the `ifcnext-core` crate
+  (`crates/ifcnext-core`). Every part is published to crates.io, dependencies first:
+  `ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext`, `ifcnext-ops` and
+  `ifcnext-cli` (`cargo install ifcnext-cli` installs the `ifcnext` command).
+- **Faster geometry.** Point lists, indexed faces, face bounds and poly loops are read straight
+  from the file text, polygonal face sets share the point list's vertices, and a mapped
+  representation placed without scaling is cleaned up once for every product that places it.
+
+### Added
+
+- The `units` operation (every SDK, HTTP `/v1/units`; Python `Model.units()`): the project's
+  units, and the unit of each `Pset.Property` field, so values can be shown with their unit
+  (`Qto_WallBaseQuantities.Length = 4000 mm`). Rust: `units::Units::of` and `meta::field_units`.
+- The pages on PyPI and crates.io show how to read properties without and with units, filter,
+  group and write; their examples run in the tests (`examples/properties.rs` for Rust).
+- npm is published with `bun publish` (token) or npm trusted publishing (no secret, with
+  provenance); NuGet with trusted publishing (`NuGet/login`) or an API key.
+- `ifcnext serve --bind 127.0.0.1:0` picks a free port; the start-up line names the address
+  actually bound.
+- Python: `ifcnext.__version__`; the wheel lists its documentation, source, issues and changelog
+  links, the supported Python versions (3.9 to 3.14, the oldest and newest tested in CI) and
+  `Typing :: Typed`.
+- Every crate links to docs.rs and carries the license texts. Releases publish to crates.io with a
+  token or with trusted publishing (`packaging/publish_crates.py`, safe to run again).
+
+### Fixed
+
+- CLI tests no longer pick a port and hand it to the server: another test could take it in
+  between, or a TCP self-connect could pass for a started server (flaky `http_create_needs_allow_write`).
+- `ifcnext-ops`: the log file test counts only its own lines, so other tests logging at the same
+  time no longer fail it.
+
+## [0.1.0] - 2026-12-12
+
+The first public release: on crates.io (`ifcnext`) and PyPI (`ifcnext`), with every package
+attached to the GitHub release.
 
 ### Added
 
@@ -60,16 +102,6 @@ The first public release. Nothing has been published to the package registries y
   tokens or URL queries.
 - The Go module carries its C header and the license texts, and each release tags it as
   `bindings/go/vX.Y.Z`, so `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` works.
-- **Faster geometry.** Point lists, indexed faces, face bounds and poly loops are read straight
-  from the file text, polygonal face sets share the point list's vertices, and a mapped
-  representation placed without scaling is cleaned up once for every product that places it.
-- `ifcnext serve --bind 127.0.0.1:0` picks a free port; the start-up line names the address
-  actually bound.
-- Python: `ifcnext.__version__`; the wheel lists its documentation, source, issues and changelog
-  links, the supported Python versions (3.9 to 3.14, the oldest and newest tested in CI) and
-  `Typing :: Typed`.
-- Rust: the `ifcnext` and `ifcnext-write` crates link to docs.rs. Releases publish to crates.io
-  with a token or with trusted publishing.
 
 ### Security
 
@@ -101,5 +133,3 @@ The first public release. Nothing has been published to the package registries y
   arrive.
 - Go test: `open.stream` is checked in the `version` reply's operation list.
 - `compose.yaml` and `.env.example`: the upload limit defaults to 1024 MB, like the CLI.
-- CLI tests no longer pick a port and hand it to the server: another test could take it in
-  between, or a TCP self-connect could pass for a started server (flaky `http_create_needs_allow_write`).

@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/ifcnext", "crates/ifcnext-clash", "crates/ifcnext-cli", "crates/ifcnext-edit", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-wasm", "crates/ifcnext-write"]
+members = ["crates/ifcnext", "crates/ifcnext-core", "crates/ifcnext-clash", "crates/ifcnext-cli", "crates/ifcnext-edit", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-wasm", "crates/ifcnext-write"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "LGPL-3.0-or-later"
 rust-version = "1.87"
@@ -11,6 +11,17 @@ repository = "https://github.com/chuongmep/ifc-next"
 homepage = "https://github.com/chuongmep/ifc-next"
 keywords = ["ifc", "bim", "step", "geometry", "openbim"]
 categories = ["parser-implementations", "science::geo"]
+
+# The workspace's own crates, as the others depend on them. crates.io needs a version
+# next to each path: packaging/version.py keeps it equal to the workspace version.
+# `ifcnext` here is the core (package ifcnext-core), so the crates keep writing
+# `use ifcnext::...`; the published `ifcnext` crate (crates/ifcnext) re-exports it all.
+[workspace.dependencies]
+ifcnext = { package = "ifcnext-core", path = "crates/ifcnext-core", version = "0.2.0" }
+ifcnext-write = { path = "crates/ifcnext-write", version = "0.2.0" }
+ifcnext-edit = { path = "crates/ifcnext-edit", version = "0.2.0" }
+ifcnext-clash = { path = "crates/ifcnext-clash", version = "0.2.0" }
+ifcnext-ops = { path = "crates/ifcnext-ops", version = "0.2.0" }
 
 [profile.release]
 opt-level = 3

@@ -42,13 +42,6 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 <pre data-lang="sh"><code>pip install ifcnext</code></pre>
 <p>One wheel per platform with the native library inside: Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. No compiler, no other package; Python 3.9+,
 including notebooks, Blender, FreeCAD and Dynamo CPython.</p>
-<div class="callout warn">
-<strong>Before the first release</strong>
-The package is built and tested on every commit, but it is not on PyPI yet: CI publishes it when version
-<code>0.1.0</code> is tagged. Until then take the file from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (or the <code>packages</code> artifact of a CI run) and
-install it the same way:
-<pre data-lang="sh"><code>pip install ifcnext-0.1.0-py3-none-win_amd64.whl     # pick the wheel for your platform</code></pre>
-</div>
 
 <h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
@@ -97,7 +90,7 @@ with ifcnext.open(path) as m:                      # closes the model at the end
 
 
 <h3>Expected output</h3>
-<p>For the sample model <code>crates/ifcnext/tests/data/wall_opening.ifc</code></p>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code></p>
 <pre data-source="bindings/example_output.txt"><code>schema IFC4, 69 entities
 walls: 1
 100 Wall 'A' Level 1

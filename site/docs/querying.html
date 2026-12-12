@@ -29,7 +29,7 @@ query is one command line, and the output can feed a spreadsheet, a database or 
         [-g FIELDS [--sum FIELDS]]   # group, count and sum
         [-l N] [--count]    # stop after N records / print only the count</code></pre>
 
-<p>All examples on this page run on <code>crates/ifcnext/tests/data/wall_opening.ifc</code>, a sample model in the
+<p>All examples on this page run on <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code>, a sample model in the
 repository. It has a project, a site, a building, one storey, a wall with an opening, and a slab. The wall carries
 <code>Pset_WallCommon</code> (<code>IsExternal = true</code>, <code>FireRating = "REI60"</code>) and the quantity
 <code>Qto_WallBaseQuantities.Length = 4000</code>.</p>
@@ -38,7 +38,7 @@ repository. It has a project, a site, a building, one storey, a wall with an ope
 <p><code>-t</code> takes entity type names or globs, matched case-insensitively. Several values can be separated by
 commas or given with repeated <code>-t</code> options. Without <code>-t</code>, every object type is included. See
 <a href="concepts.html#objects-the-things-in-the-building">objects</a>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
 {"id":40,"type":"IFCBUILDING","name":"Building"}
 {"id":50,"type":"IFCBUILDINGSTOREY","name":"Level 1"}</code></pre>
 <div class="callout">
@@ -60,24 +60,24 @@ shell, because <code>&lt;</code>, <code>&gt;</code> and <code>!</code> have spec
 </table></div>
 
 <h3>Text and wildcards</h3>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "name~wall" -s id,name
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "name~wall" -s id,name
 {"id":100,"name":"Wall 'A'"}
-$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
 {"id":100,"Pset_WallCommon.FireRating":"REI60"}</code></pre>
 <p>Property names are matched exactly first. If that fails, ifcnext falls back to a case-insensitive match, because
 authoring tools are not consistent about capitalisation.</p>
 
 <h3>Numbers and ranges</h3>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
+<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
 id,name,Qto_WallBaseQuantities.Length
 100,Wall 'A',4000
-$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
 {"id":100,"type":"IFCWALL"}
 {"id":200,"type":"IFCOPENINGELEMENT"}</code></pre>
 
 <h3>Presence and absence</h3>
 <p>Data quality checks usually look for what is <em>missing</em>:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
 {"id":300,"name":"Slab"}</code></pre>
 
 <h2>Selecting fields</h2>
@@ -85,17 +85,17 @@ $ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -w "id>=
 nested object of all property sets. With <code>-s</code>, you get exactly the listed fields in that order, with
 <code>null</code> or an empty CSV cell for missing values. Selecting fewer fields is also faster, because ifcnext only
 computes what you ask for. See the <a href="concepts.html#element-records-objects-as-rows">field list</a>.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
 {"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}</code></pre>
 
 <h2>Grouping, counting and sums</h2>
 <p><code>-g</code> groups by one or more fields and counts each group. <code>--sum</code> adds the numeric totals of
 other fields. This works like SQL's <code>GROUP BY … COUNT(*), SUM(…)</code>:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
 [
 {"count":1,"storey":"Level 1","sum(Qto_WallBaseQuantities.Length)":4000.0}
 ]
-$ ifcnext elements crates/ifcnext/tests/data/wall_opening.ifc -g type
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -g type
 IFCBUILDING	1
 IFCBUILDINGSTOREY	1
 IFCOPENINGELEMENT	1
@@ -104,7 +104,7 @@ IFCSITE	1
 IFCSLAB	1
 IFCWALL	1</code></pre>
 <p><code>--count</code> prints only the number of matches:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
 {
   "count": 2
 }</code></pre>
@@ -121,14 +121,14 @@ IFCWALL	1</code></pre>
 <h2>Limits and streaming</h2>
 <p><code>-l N</code> stops after N records. ndjson and csv output is produced in batches of 65,536 records, so a consumer that
 stops reading also stops the work. Piping into <code>head</code> is cheap even on huge files:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext/tests/data/wall_opening.ifc -l 2 -s id
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
 {"id":1}
 {"id":30}</code></pre>
 
 <h2>Empty results and errors</h2>
 <p>A query that matches nothing prints nothing and exits with code <b>1</b>, so scripts can test for "found" or "not found".
 A malformed filter exits with code <b>2</b> and a machine-readable error:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext/tests/data/wall_opening.ifc -w "bad filter"
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
 {"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
 <p>See <a href="errors.html">Errors &amp; exit codes</a>.</p>
 

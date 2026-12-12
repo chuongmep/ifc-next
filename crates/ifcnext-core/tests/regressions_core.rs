@@ -1,8 +1,8 @@
 //! Regression tests for the STEP lexer, the query engine, the saved index
 //! and property-set indexing.
 
-use ifcnext::query::{Filter, Index, Need, Query, Val};
-use ifcnext::{decode_string, index_path_for, parse_args, Model, OpenOptions};
+use ifcnext_core::query::{Filter, Index, Need, Query, Val};
+use ifcnext_core::{decode_string, index_path_for, parse_args, Model, OpenOptions};
 
 fn file(data: &str) -> Vec<u8> {
     format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}\nENDSEC;\nEND-ISO-10303-21;\n").into_bytes()
@@ -122,12 +122,12 @@ fn property_set_definition_set_is_indexed() {
 #11=IFCWALL('5aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,$,$);
 #25=IFCRELDEFINESBYPROPERTIES('CaS3BCk291UvhgP2a6eflL',$,$,$,(#11),IFCPROPERTYSETDEFINITIONSET((#23)));",
     );
-    let ix = ifcnext::meta::pset_index(&m);
+    let ix = ifcnext_core::meta::pset_index(&m);
     assert_eq!(ix.get(&10), Some(&vec![22, 23]));
     assert_eq!(ix.get(&11), Some(&vec![23]));
     assert_eq!(ids(&m, &["Pset_B.FireRating=EI30"]), vec![10, 11]);
     assert_eq!(ids(&m, &["Pset_A.IsExternal=true"]), vec![10]);
-    let j = ifcnext::meta::properties_json(&m, &ix, 10);
+    let j = ifcnext_core::meta::properties_json(&m, &ix, 10);
     assert_eq!(j, r#"{"Pset_A":{"IsExternal":true},"Pset_B":{"FireRating":"EI30"}}"#);
 }
 

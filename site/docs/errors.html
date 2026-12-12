@@ -35,7 +35,7 @@ parsing prose.</p>
 stdout then contains only data, or nothing:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext -f json info no/such/file.ifc
 {"error":{"code":"io","message":"no/such/file.ifc: …"}}</code></pre>
-<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext/tests/data/geometry.ifc/not-a-dir.ifc
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
 {"error":{"code":"io","message":"…"}}
 $ echo "hello" &gt; notifc.ifc &amp;&amp; ifcnext -f json info notifc.ifc
 {"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}</code></pre>

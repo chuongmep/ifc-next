@@ -1,8 +1,8 @@
 //! `meta::properties_json` and query records read property sets the same way.
 
-use ifcnext::meta;
-use ifcnext::query::{Index, Need, Val};
-use ifcnext::Model;
+use ifcnext_core::meta;
+use ifcnext_core::query::{Index, Need, Val};
+use ifcnext_core::Model;
 
 fn model(data: &str) -> Model {
     let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}\nENDSEC;\nEND-ISO-10303-21;\n");

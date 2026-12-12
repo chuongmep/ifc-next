@@ -3,7 +3,7 @@
     python -m unittest discover -s bindings/python -p "test_*.py" -v
 
 The library comes from IFCNEXT_LIB (or a bundled native/<rid>/ folder). The fixture is
-crates/ifcnext/tests/data/clash.ifc (override with IFCNEXT_CLASH_FIXTURE): one storey,
+crates/ifcnext-core/tests/data/clash.ifc (override with IFCNEXT_CLASH_FIXTURE): one storey,
 Wall A (#36), Wall A copy (#44), Beam 1 (#52) through both walls, Rail 1 (#60) 3 cm from
 the walls and Column far (#68) touching nothing.
 """
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ifcnext  # noqa: E402
 
-FIXTURE = os.environ.get("IFCNEXT_CLASH_FIXTURE") or os.path.join(HERE, "..", "..", "crates", "ifcnext", "tests", "data", "clash.ifc")
+FIXTURE = os.environ.get("IFCNEXT_CLASH_FIXTURE") or os.path.join(HERE, "..", "..", "crates", "ifcnext-core", "tests", "data", "clash.ifc")
 
 W = "1imbKJ$rbU8vnC6J$fTCGl"  # Wall A
 C = "0o_W5bz5zHfQHZwkLdRPL2"  # Wall A copy

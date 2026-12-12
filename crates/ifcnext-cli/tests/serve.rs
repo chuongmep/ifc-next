@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn data_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext/tests/data")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext-core/tests/data")
 }
 
 fn start(extra: &[&str]) -> Server {
@@ -69,6 +69,9 @@ fn http_api() {
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({"count": 1})));
     let (st, _, body) = http(a, "POST", "/v1/group", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall, IfcSlab","by":"storey"}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["rows"].clone()), (200, json!([{"count": 2, "keys": ["Level 1"], "sums": []}])));
+    let (st, _, body) = http(a, "POST", "/v1/units", JSON, br#"{"model":"wall_opening.ifc","fields":["Qto_WallBaseQuantities.Length"]}"#);
+    let u: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((st, &u["project"]["LENGTHUNIT"], &u["fields"]), (200, &json!("mm"), &json!({"Qto_WallBaseQuantities.Length": "mm"})));
     let (st, _, body) = http(a, "POST", "/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":5}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["error"]["code"].clone()), (400, json!("bad_request")));
 

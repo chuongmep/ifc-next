@@ -23,7 +23,7 @@ output. Once you know them, every command and API call follows the same logic.</
 
 <h2>Entities: the raw file</h2>
 <p>An IFC file in STEP format (<code>.ifc</code>) is a list of numbered <em>entity instances</em>:</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext query crates/ifcnext/tests/data/wall_opening.ifc '#100'
+<pre data-lang="sh" data-verify><code>$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
 #100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);</code></pre>
 <p>Each entity has an id (<code>#100</code>), a type (<code>IFCWALL</code>) and positional arguments. Arguments can be strings,
 numbers, enums (<code>.STANDARD.</code>), references to other entities (<code>#101</code>), lists or "unset"
@@ -91,10 +91,10 @@ change. See <a href="large-models.html">Large models</a>.</p>
 <p>In machine formats, errors are also machine-readable. See <a href="errors.html">Errors &amp; exit codes</a>.</p>
 
 <h2>One engine, three doors</h2>
-<p>The same Rust library (<code>crates/ifcnext</code>) is behind every way of using ifcnext:</p>
+<p>The same Rust library (<code>crates/ifcnext-core</code>) is behind every way of using ifcnext:</p>
 <pre><code>                ┌──────────────────────────────┐
  ifcnext CLI ──▶│                              │
- C ABI ────────▶│  crates/ifcnext (Rust)       │──▶ memory-mapped .ifc + .ifcx
+ C ABI ────────▶│  crates/ifcnext-core (Rust)  │──▶ memory-mapped .ifc + .ifcx
  Rust crate ───▶│  parse · index · query · geom│
                 └──────────────────────────────┘
  Python, C#, Java, Go, JS, ... ──▶ C ABI (JSON operations)</code></pre>

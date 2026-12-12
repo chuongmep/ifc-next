@@ -808,7 +808,7 @@ mod served {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    const MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc");
+    const MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
 
     /// A server on a free port: each request is recorded as `METHOD url
     /// authorization` and answered by `answer(method, url)` with a status,

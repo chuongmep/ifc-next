@@ -2,8 +2,8 @@
 //! once, as a shared mesh plus a transform per product, with the same world
 //! geometry as the copied meshes.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::Model;
 use std::sync::Arc;
 
 /// Three columns placing one mapped I-profile (one IfcMappedItem each, as

@@ -55,7 +55,7 @@ in the file's units.
 The one-call form `edit(path, ops, output?, overwrite?)` (`{"op":"edit"}`) runs
 the operations in order and saves only when all of them succeed. A failure names
 the operation, e.g. `ops[0] (delete_element): ...`. Rust uses the
-`ifcnext-edit` crate (`Editor`, `ifcnext_edit::json::edit`) directly.
+`ifcnext::edit` module (`Editor`, `ifcnext::edit::json::edit`) directly.
 
 ```python
 with ifcnext.Editor("flat.ifc") as e:
@@ -76,7 +76,7 @@ check the result. The other languages have the same test written but never run.
 Run with `powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1`
 (`-Only python,node` to pick languages, `-NoBuild` to skip cargo). The script builds
 `ifcnext-ffi` in debug and runs each smoke test on
-`crates/ifcnext/tests/data/wall_opening.ifc`. Each test checks the ABI version, `version`,
+`crates/ifcnext-core/tests/data/wall_opening.ifc`. Each test checks the ABI version, `version`,
 `info` (schema IFC4, 69 entities), `count` (1 IfcWall), `get` (#100 is `Wall 'A'`),
 the `elements` stream (ids 100 and 300), and two errors (a bad filter gives
 `bad_request`; a missing file gives `ifc`/`io`).
@@ -146,8 +146,8 @@ Examples for S3, Azure Blob and HTTP: `site/docs/cloud-storage.html`.
 ## Per-language notes
 
 ### Rust — [`rust/`](rust/)
-Rust uses the engine directly; no binding is involved. Add
-`ifcnext = { path = "<repo>/crates/ifcnext" }` and use `ifcnext::Model::open`,
+Rust uses the engine directly; no binding is involved. Add `ifcnext = "0.2"` (or
+`ifcnext = { path = "<repo>/crates/ifcnext" }`) and use `ifcnext::Model::open`,
 `Model::{schema, len, get, by_type, type_counts}`, and `ifcnext::query::{Query, Filter}`.
 `Query::count` and `Query::run` return the same records as the `elements` operation.
 `smoke.rs` is a complete example. `test_all.ps1` compiles it with `rustc` against

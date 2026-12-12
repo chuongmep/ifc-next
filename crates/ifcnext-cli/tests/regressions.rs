@@ -11,7 +11,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn data(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext/tests/data").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext-core/tests/data").join(name)
 }
 
 fn tmp_root(name: &str) -> PathBuf {

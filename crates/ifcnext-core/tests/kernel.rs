@@ -1,9 +1,9 @@
 //! End-to-end tests on hand-written IFC files with analytically known results.
 
-use ifcnext::export::{self, ExportOptions};
-use ifcnext::geom::{Kernel, Settings, Shape};
-use ifcnext::math::v3;
-use ifcnext::{meta, Model};
+use ifcnext_core::export::{self, ExportOptions};
+use ifcnext_core::geom::{Kernel, Settings, Shape};
+use ifcnext_core::math::v3;
+use ifcnext_core::{meta, Model};
 use std::f64::consts::PI;
 
 fn load(name: &str) -> Model {

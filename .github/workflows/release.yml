@@ -139,50 +139,87 @@ jobs:
       - if: steps.have.outputs.published == 'true'
         run: echo "::notice::ifcnext $VER is already on PyPI, skipped"
 
+  # npm (package ifcnext, the same file for Node.js and Bun). Two ways, the first that is set:
+  # - trusted publishing (variable NPM_TRUSTED_PUBLISHING=true): no secret, with provenance.
+  #   On npmjs.com, ifcnext > Settings > Trusted Publisher: GitHub Actions, user chuongmep,
+  #   repository ifc-next, workflow release.yml, environment release. The package must exist,
+  #   so the first release uses a token.
+  # - bun publish with an npm access token (secret NPM_TOKEN: a granular token with read and
+  #   write on ifcnext, or on all packages for the first publish). Bun does not sign provenance.
   npm:
     needs: [version, build]
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      id-token: write   # npm provenance (public repositories only)
+      contents: read
+      id-token: write   # npm trusted publishing and provenance
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+      TRUSTED: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
       VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
-        with: { node-version: "20", registry-url: "https://registry.npmjs.org" }
+        with: { node-version: "24", registry-url: "https://registry.npmjs.org" }
       - name: already published?
         id: have
-        run: echo "published=$([ "$(npm view "ifcnext@$VER" version 2>/dev/null)" = "$VER" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - name: publish
-        if: steps.have.outputs.published != 'true'
         run: |
-          flags="--access public"
-          [ "${{ github.event.repository.private }}" = false ] && flags="$flags --provenance"
-          if [ "$DRY_RUN" = true ]; then npm publish dist/ifcnext-$VER.tgz $flags --dry-run; exit 0; fi
-          [ -n "$NODE_AUTH_TOKEN" ] || { echo "::notice::NPM_TOKEN not set, npm skipped"; exit 0; }
-          npm publish dist/ifcnext-$VER.tgz $flags
+          if curl -sf -o /dev/null "https://registry.npmjs.org/ifcnext/$VER"; then echo published=true; else echo published=false; fi >> "$GITHUB_OUTPUT"
       - if: steps.have.outputs.published == 'true'
         run: echo "::notice::ifcnext $VER is already on npm, skipped"
+      - name: dry run (npm needs no token for it, bun does)
+        if: env.DRY_RUN == 'true'
+        run: npm publish "dist/ifcnext-$VER.tgz" --access public --dry-run
+      - name: publish (trusted publishing, with provenance)
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED == 'true'
+        run: |
+          npm install -g npm@latest   # trusted publishing needs npm 11.5.1+
+          npm publish "dist/ifcnext-$VER.tgz" --access public
+      - name: publish (bun, token)
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED != 'true'
+        run: |
+          [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::notice::NPM_TOKEN not set and NPM_TRUSTED_PUBLISHING not enabled, npm skipped"; exit 0; }
+          # bun publishes the folder it runs in: the unpacked tarball, exactly what CI tested
+          tar -xzf "dist/ifcnext-$VER.tgz"
+          cd package && bun publish --access public --ignore-scripts --tolerate-republish
 
+  # NuGet (package Ifcnext). Two ways, the first that is set:
+  # - trusted publishing (secret NUGET_USER = the nuget.org profile name, not the e-mail): on
+  #   nuget.org, Account > Trusted Publishing > Create: repository owner chuongmep, repository
+  #   ifc-next, workflow file release.yml, environment release. Works for the first publish too.
+  # - an API key (secret NUGET_API_KEY, scope "Push new packages and package versions", glob Ifcnext).
   nuget:
     needs: [version, build]
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      id-token: write   # NuGet trusted publishing
     env:
-      TOKEN: ${{ secrets.NUGET_API_KEY }}
+      USER: ${{ secrets.NUGET_USER }}
+      KEY: ${{ secrets.NUGET_API_KEY }}
     steps:
       - uses: actions/download-artifact@v8
         with: { name: packages, path: dist }
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: "8.0.x" }
+      - if: env.DRY_RUN == 'true'
+        run: unzip -l dist/*.nupkg
+      - if: env.DRY_RUN != 'true' && env.USER == '' && env.KEY == ''
+        run: echo "::notice::NUGET_USER (trusted publishing) and NUGET_API_KEY not set, NuGet skipped"
+      - name: trusted publishing key (valid 1 hour)
+        id: login
+        if: env.DRY_RUN != 'true' && env.USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
       - name: publish (an existing version is skipped)
-        run: |
-          if [ "$DRY_RUN" = true ]; then unzip -l dist/*.nupkg; exit 0; fi
-          [ -n "$TOKEN" ] || { echo "::notice::NUGET_API_KEY not set, NuGet skipped"; exit 0; }
-          dotnet nuget push "dist/*.nupkg" --api-key "$TOKEN" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        if: env.DRY_RUN != 'true' && (env.USER != '' || env.KEY != '')
+        env:
+          API_KEY: ${{ steps.login.outputs.NUGET_API_KEY || secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "dist/*.nupkg" --api-key "$API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
   rubygems:
     needs: [version, build]
@@ -206,47 +243,44 @@ jobs:
           fi
           gem push "dist/ifcnext-$VER.gem"
 
-  # crates.io: the first publish of a new crate needs a token with the publish-new scope
-  # (secret CARGO_REGISTRY_TOKEN). Once the crate exists, prefer trusted publishing:
-  # crates.io > ifcnext > Settings > Trusted Publishing (repository chuongmep/ifc-next,
-  # workflow release.yml, environment release), set the variable CRATES_TRUSTED_PUBLISHING=true
-  # and delete the token secret.
+  # crates.io: every workspace crate without `publish = false` (ifcnext, ifcnext-core,
+  # ifcnext-write, ifcnext-edit, ifcnext-clash, ifcnext-ops, ifcnext-cli), dependencies
+  # first, a version already there skipped (packaging/publish_crates.py).
+  # A new crate needs a token with the publish-new scope (secret CARGO_REGISTRY_TOKEN,
+  # crate pattern ifcnext*). Once every crate exists, trusted publishing can replace it:
+  # on crates.io, for each crate, Settings > Trusted Publishing (repository chuongmep/ifc-next,
+  # workflow release.yml, environment release); then set the variable
+  # CRATES_TRUSTED_PUBLISHING=true and delete the secret. The token is used when both exist.
   crates:
     needs: [version, build]
     runs-on: ubuntu-latest
     environment: release
+    timeout-minutes: 120   # waits out crates.io's limit on new crates
     permissions:
       contents: read
       id-token: write   # crates.io trusted publishing
     env:
       TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       TRUSTED: ${{ vars.CRATES_TRUSTED_PUBLISHING == 'true' }}
-      VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - name: already published?
-        id: have
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' -A "ifcnext-release-ci" "https://crates.io/api/v1/crates/ifcnext/$VER")
-          echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - run: python3 packaging/publish_crates.py --list
       - if: env.DRY_RUN == 'true'
-        run: cargo publish -p ifcnext --dry-run --locked
-      - if: env.DRY_RUN != 'true' && steps.have.outputs.published == 'true'
-        run: echo "::notice::ifcnext $VER is already on crates.io, skipped"
+        run: python3 packaging/publish_crates.py --dry-run
       - if: env.DRY_RUN != 'true' && env.TOKEN == '' && env.TRUSTED != 'true'
         run: echo "::notice::CARGO_REGISTRY_TOKEN not set and trusted publishing not enabled (variable CRATES_TRUSTED_PUBLISHING), crates.io skipped"
       - name: trusted publishing token
         id: auth
-        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED == 'true'
+        if: env.DRY_RUN != 'true' && env.TOKEN == '' && env.TRUSTED == 'true'
         uses: rust-lang/crates-io-auth-action@v1
       - name: publish
-        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && (env.TOKEN != '' || env.TRUSTED == 'true')
+        if: env.DRY_RUN != 'true' && (env.TOKEN != '' || env.TRUSTED == 'true')
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish -p ifcnext --locked
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: python3 packaging/publish_crates.py
 
   maven-central:
     needs: [version, build]

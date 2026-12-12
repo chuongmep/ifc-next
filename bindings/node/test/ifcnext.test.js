@@ -10,7 +10,7 @@ const path = require("node:path");
 const ifcnext = require("..");
 
 const FIXTURE = process.env.IFCNEXT_FIXTURE ||
-  path.join(__dirname, "..", "..", "..", "crates", "ifcnext", "tests", "data", "wall_opening.ifc");
+  path.join(__dirname, "..", "..", "..", "crates", "ifcnext-core", "tests", "data", "wall_opening.ifc");
 
 describe("stateless", () => {
   test("version", () => {

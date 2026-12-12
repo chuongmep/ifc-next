@@ -3,10 +3,10 @@
 //! analytic volume, the same volume as the BSP boolean, and few triangles.
 //! Cases it does not handle must give exactly the BSP output.
 
-use ifcnext::geom::{boolean, repair, Kernel, Op, Settings, Shape};
-use ifcnext::math::{v3, Tf, V3};
-use ifcnext::mesh::Mesh;
-use ifcnext::Model;
+use ifcnext_core::geom::{boolean, repair, Kernel, Op, Settings, Shape};
+use ifcnext_core::math::{v3, Tf, V3};
+use ifcnext_core::mesh::Mesh;
+use ifcnext_core::Model;
 use std::fmt::Write;
 
 /// An IFC4 model (millimetres) with one host product `#100` and openings.

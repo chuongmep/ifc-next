@@ -422,9 +422,9 @@ impl IndexState {
 /// same as from `from_bytes`.
 ///
 /// ```
-/// # fn main() -> ifcnext::Result<()> {
+/// # fn main() -> ifcnext_core::Result<()> {
 /// let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/wall_opening.ifc")).unwrap();
-/// let mut ix = ifcnext::Indexer::new();
+/// let mut ix = ifcnext_core::Indexer::new();
 /// let mut buf = Vec::new();
 /// for piece in file.chunks(1000) {
 ///     buf.extend_from_slice(piece); // e.g. as it comes off the network

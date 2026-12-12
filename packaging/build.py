@@ -156,7 +156,6 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
     # PEP 639: license files in .dist-info/licenses/, named by License-File
     for p in license_files():
         files[f"{di}/licenses/{p.name}"] = p.read_bytes()
-    usage = 'import ifcnext\n\nwith ifcnext.open("model.ifc") as m:\n    print(m.count(types=["IfcWall"]))\n    for rec in m.elements(types=["IfcDoor"], select=["id", "name", "storey"]):\n        print(rec)'
     meta = "\n".join([
         "Metadata-Version: 2.4",
         "Name: ifcnext",
@@ -177,7 +176,8 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
         f"Requires-Python: >={PY_MIN}",
         "Description-Content-Type: text/markdown",
         "",
-        readme("Python", "pip install ifcnext", usage),
+        # the page on pypi.org; bindings/python/test_ifcnext.py runs its examples
+        (B / "python" / "README.md").read_text(encoding="utf-8"),
     ])
     files[f"{di}/METADATA"] = meta.encode()
     files[f"{di}/WHEEL"] = f"Wheel-Version: 1.0\nGenerator: ifcnext packaging/build.py\nRoot-Is-Purelib: false\nTag: py3-none-{tag}\n".encode()

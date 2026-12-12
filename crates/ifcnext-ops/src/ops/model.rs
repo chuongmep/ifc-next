@@ -8,7 +8,7 @@ use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
-pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "clash", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "units", "clash", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;
@@ -454,6 +454,18 @@ pub fn info(m: &Model, req: &Json) -> Json {
     })
 }
 
+/// `units`: `{"fields"?: ["Pset.Prop", ..]}` → `{"project": {"LENGTHUNIT": "mm", ..},
+/// "fields": {"Pset.Prop": "mm", ..}}`: the project's units by unit type, and the unit of
+/// each property field that has one (as the file states it: on the property, else the
+/// project's unit of the value's kind). Fields without a unit are left out.
+pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
+    let u = ifcnext::units::Units::of(m);
+    let fields = str_list(req, "fields")?.unwrap_or_default();
+    let project: serde_json::Map<String, Json> = u.all().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    let by_field: serde_json::Map<String, Json> = ifcnext::meta::field_units(m, &u, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+    Ok(json!({"project": project, "fields": by_field}))
+}
+
 /// `tree`: the spatial structure, one root per `IfcProject`: `[{id, type, name,
 /// guid, children}]` (aggregated, nested and contained objects, each once).
 pub fn tree(m: &Model) -> Json {
@@ -517,6 +529,7 @@ impl Object for ModelObj {
             "count" => Ok(Out::json(count(m, req)?)),
             "group" => Ok(Out::json(group(m, req)?)),
             "tree" => Ok(Out::json(tree(m))),
+            "units" => Ok(Out::json(units(m, req)?)),
             "clash" => {
                 let name = req.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| crate::ops::clash::model_name(&self.path));
                 crate::ops::clash::run(&[(name.as_str(), m)], req).map(Out::json)
@@ -607,8 +620,20 @@ mod tests {
     }
 
     #[test]
+    fn units_of_the_project_and_of_fields() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
+        let m = Model::from_bytes(std::fs::read(path).unwrap()).unwrap();
+        let fields = ["Qto_WallBaseQuantities.Length", "qto_wallbasequantities.length", "Pset_WallCommon.FireRating", "Nope.X", "name"];
+        let u = units(&m, &json!({"fields": fields})).unwrap();
+        assert_eq!(u["project"]["LENGTHUNIT"], "mm", "{u}");
+        assert_eq!(u["fields"], json!({"Qto_WallBaseQuantities.Length": "mm", "qto_wallbasequantities.length": "mm"}), "{u}");
+        assert_eq!(units(&m, &json!({})).unwrap()["fields"], json!({}));
+        assert!(units(&m, &json!({"fields": 5})).is_err());
+    }
+
+    #[test]
     fn tree_is_the_spatial_structure() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext/tests/data/wall_opening.ifc");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
         let m = Model::from_bytes(std::fs::read(path).unwrap()).unwrap();
         let t = tree(&m);
         let roots = t.as_array().unwrap();

@@ -1,8 +1,8 @@
 //! A mapped representation is tessellated once and cached; its warnings
 //! must reach every product that uses it, not only the first one.
 
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::Model;
+use ifcnext_core::geom::{Kernel, Settings};
+use ifcnext_core::Model;
 
 const IFC: &str = "ISO-10303-21;
 HEADER;

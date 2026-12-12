@@ -6,18 +6,22 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-publish = false
+homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ifcnext-cli"
+keywords = ["ifc", "bim", "cli", "mcp", "openbim"]
+categories = ["command-line-utilities", "science::geo"]
 
 [[bin]]
 name = "ifcnext"
 path = "src/main.rs"
 
 [dependencies]
-ifcnext = { path = "../ifcnext" }
-ifcnext-write = { path = "../ifcnext-write", features = ["json"] }
+ifcnext = { workspace = true }
+ifcnext-write = { workspace = true, features = ["json"] }
 clap = { version = "4", features = ["derive", "env"] }
-ifcnext-ops = { path = "../ifcnext-ops" }
-ifcnext-clash = { path = "../ifcnext-clash" }
+ifcnext-ops = { workspace = true }
+ifcnext-clash = { workspace = true }
 tiny_http = "0.12"
 # reading models from https://, s3:// and az:// (rustls: no OpenSSL to install)
 ureq = "2"

@@ -30,7 +30,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 
 <div class="table-wrap"><table>
 
-<tr><td>Package</td><td><code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code></td></tr>
+<tr><td>Package</td><td><code>ifcnext-c-0.2.0-&lt;platform&gt;.zip</code></td></tr>
 <tr><td>Binding source</td><td><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
 <tr><td>Mechanism</td><td><code>ifcnext.h</code>: the 8-function C ABI</td></tr>
 <tr><td>Requirements</td><td>Any C99 compiler (MSVC, gcc, clang)</td></tr>
@@ -39,7 +39,7 @@ on the path, by <code>packaging/test_packages.py</code>: same output. CI repeats
 </table></div>
 
 <h2>1. Install</h2>
-<p>Download <code>ifcnext-c-0.1.0-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
+<p>Download <code>ifcnext-c-0.2.0-&lt;platform&gt;.zip</code> for your platform (<code>win-x64</code>, <code>win-arm64</code>,
 <code>linux-x64</code>, <code>linux-arm64</code>, <code>osx-x64</code>, <code>osx-arm64</code>) from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and unzip it:</p>
 <pre data-lang="text"><code>include/ifcnext.h      the C API
 include/ifcnext.hpp    the C++ wrapper (header-only)
@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
 <p>The example compiles without warnings with MSVC <code>/W4</code>.</p>
 
 <h3>Expected output</h3>
-<p>For the sample model <code>crates/ifcnext/tests/data/wall_opening.ifc</code>. C prints the raw JSON replies; the other languages decode them.</p>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code>. C prints the raw JSON replies; the other languages decode them.</p>
 <pre data-source="bindings/c/example.out"><code>walls: {"count":1}
 {"id":100,"name":"Wall 'A'","storey":"Level 1"}
 {"id":300,"name":"Slab","storey":"Level 1"}

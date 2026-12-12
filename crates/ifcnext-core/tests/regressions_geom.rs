@@ -1,10 +1,10 @@
 //! Regression tests for geometry-kernel bugs, on small inline IFC files.
 
-use ifcnext::export;
-use ifcnext::geom::{Kernel, Settings, Shape};
-use ifcnext::mesh::Mesh;
-use ifcnext::tess;
-use ifcnext::Model;
+use ifcnext_core::export;
+use ifcnext_core::geom::{Kernel, Settings, Shape};
+use ifcnext_core::mesh::Mesh;
+use ifcnext_core::tess;
+use ifcnext_core::Model;
 use std::f64::consts::PI;
 use std::sync::mpsc;
 use std::time::Duration;

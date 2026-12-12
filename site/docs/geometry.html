@@ -23,7 +23,7 @@
 outward. Output is streamed, so even very large models convert in bounded memory.</p>
 
 <h2>Basic usage</h2>
-<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc model.glb
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
 <p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
 <code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>
@@ -41,9 +41,9 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>
 </table></div>
-<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext/tests/data/geometry.ifc columns.obj --include IfcColumn
+<pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
 1 products, 44 triangles, 0 failed, 0 warnings | parse …
-$ ifcnext convert crates/ifcnext/tests/data/wall_opening.ifc solid.stl --no-openings
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
 2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
 
 <h2>Output formats</h2>
