@@ -1,7 +1,7 @@
 // ifcnext for Node.js (and Bun) via koffi: no native addon to compile.
 //
-//   npm install ifcnext           (the native library for your platform is inside)
-//   const ifcnext = require("ifcnext");
+//   npm install @chuongmep/ifcnext           (the native library for your platform is inside)
+//   const ifcnext = require("@chuongmep/ifcnext");
 //   const m = ifcnext.open("model.ifc");
 //   console.log(m.info().schema, m.count({ types: ["IfcWall"] }));
 //   for (const rec of m.elements({ types: ["IfcWall"], select: ["id", "name"] })) console.log(rec);

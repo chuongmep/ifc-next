@@ -115,7 +115,7 @@ ifcnext.create("flat2.ifc", [{"op": "storey", "name": "L1"},
                              {"op": "slab", "rect": [0, 0, 6, 4], "thickness": 0.2}])</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const ifcnext = require("ifcnext");
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
 
 const w = new ifcnext.Writer("flat.ifc", { units: "mm", project: "Small flat" });
 w.storey("Level 1", 0);

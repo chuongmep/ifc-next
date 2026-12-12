@@ -139,13 +139,14 @@ jobs:
       - if: steps.have.outputs.published == 'true'
         run: echo "::notice::ifcnext $VER is already on PyPI, skipped"
 
-  # npm (package ifcnext, the same file for Node.js and Bun). Two ways, the first that is set:
+  # npm (package @chuongmep/ifcnext: npm refuses "ifcnext" as too close to "i18next"; the same
+  # file for Node.js and Bun; the scope is the npm organization chuongmep). Two ways, the first that is set:
   # - trusted publishing (variable NPM_TRUSTED_PUBLISHING=true): no secret, with provenance.
-  #   On npmjs.com, ifcnext > Settings > Trusted Publisher: GitHub Actions, user chuongmep,
+  #   On npmjs.com, @chuongmep/ifcnext > Settings > Trusted Publisher: GitHub Actions, user chuongmep,
   #   repository ifc-next, workflow release.yml, environment release. The package must exist,
   #   so the first release uses a token.
   # - bun publish with an npm access token (secret NPM_TOKEN: a granular token with read and
-  #   write on ifcnext, or on all packages for the first publish). Bun does not sign provenance.
+  #   write on @chuongmep/ifcnext, or on all packages for the first publish). Bun does not sign provenance.
   npm:
     needs: [version, build]
     runs-on: ubuntu-latest
@@ -166,9 +167,9 @@ jobs:
       - name: already published?
         id: have
         run: |
-          if curl -sf -o /dev/null "https://registry.npmjs.org/ifcnext/$VER"; then echo published=true; else echo published=false; fi >> "$GITHUB_OUTPUT"
+          if curl -sf -o /dev/null "https://registry.npmjs.org/@chuongmep%2fifcnext/$VER"; then echo published=true; else echo published=false; fi >> "$GITHUB_OUTPUT"
       - if: steps.have.outputs.published == 'true'
-        run: echo "::notice::ifcnext $VER is already on npm, skipped"
+        run: echo "::notice::@chuongmep/ifcnext $VER is already on npm, skipped"
       - name: dry run (npm needs no token for it, bun does)
         if: env.DRY_RUN == 'true'
         run: npm publish "dist/ifcnext-$VER.tgz" --access public --dry-run

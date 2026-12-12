@@ -24,7 +24,7 @@ and one native library (<code>ifcnext.dll</code>, <code>libifcnext.so</code> or 
 <div class="callout">
 <strong>Using ifcnext from a programming language?</strong>
 You do not need to build anything: install the package for your language (<code>pip install ifcnext</code>,
-<code>npm install ifcnext</code>, <code>dotnet add package Ifcnext</code>, …). It contains the native library. See
+<code>npm install @chuongmep/ifcnext</code>, <code>dotnet add package Ifcnext</code>, …). It contains the native library. See
 <a href="bindings.html#packaging">SDK packages</a>. This page is for building the CLI and the library yourself.
 </div>
 
@@ -86,7 +86,7 @@ $ [Environment]::SetEnvironmentVariable("Path", "$PWD\target\release;" + [Enviro
 
 <h2>Verify the installation</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext --version
-ifcnext 0.2.0</code></pre>
+ifcnext 0.2.1</code></pre>
 <p>Run the full test suite to confirm that everything works on your platform. It contains unit, integration, CLI and C ABI tests:</p>
 <pre data-lang="sh"><code>$ cargo test --workspace --release</code></pre>
 

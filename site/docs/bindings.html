@@ -33,8 +33,8 @@ Windows 11 x64:</p>
 <tr><td><a href="sdk-c.html">C</a></td><td>C archive</td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td><a href="sdk-cpp.html">C++</a></td><td>C archive</td><td>Header-only RAII wrapper, C++17</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td><a href="sdk-python.html">Python</a></td><td><code>pip install ifcnext</code></td><td>ctypes (standard library)</td><td>none, no compile step</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td>Bun</td><td><code>bun add ifcnext</code></td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
 <tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
@@ -72,7 +72,7 @@ The examples for the tested languages are run by <code>bindings/test_all.ps1 -Ex
 fails if a page and its example file differ.</p>
 <div class="cards">
   <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
-  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>npm install ifcnext</p></a>
+  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>npm install @chuongmep/ifcnext</p></a>
   <a class="card" href="sdk-csharp.html"><h4>C# / .NET</h4><p>dotnet add package Ifcnext</p></a>
   <a class="card" href="sdk-cpp.html"><h4>C++</h4><p>Header-only, RAII, C++17</p></a>
   <a class="card" href="sdk-c.html"><h4>C</h4><p>The 8-function ABI itself</p></a>
@@ -102,7 +102,7 @@ macOS x64/ARM64 is inside, so there is nothing to build and no <code>IFCNEXT_LIB
 <div class="table-wrap"><table>
 <tr><th>Language</th><th>Package</th><th>Clean-install test</th></tr>
 <tr><td>Python</td><td>wheel per platform, <code>pip install ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
-<tr><td>Node.js / Bun</td><td>one npm package, <code>npm install ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>Node.js / Bun</td><td>one npm package, <code>npm install @chuongmep/ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
 <tr><td>.NET</td><td>NuGet <code>Ifcnext</code> (<code>runtimes/&lt;rid&gt;/native</code>)</td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
 <tr><td>C / C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code>: headers + libraries</td><td><span class="badge ok">PASS</span> Windows x64 (MSVC)</td></tr>
 <tr><td>Rust</td><td>crate <code>ifcnext</code></td><td><span class="badge ok">PASS</span> <code>cargo package</code> builds</td></tr>
@@ -123,7 +123,7 @@ to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io (see <a href="releasi
 <strong>Not on the public registries yet</strong>
 No version has been released, so <code>pip install ifcnext</code> and the other registry commands do not work yet.
 Until the first release, install the files from a CI run or a release the same way, for example
-<code>pip install ./ifcnext-0.2.0-py3-none-win_amd64.whl</code>.
+<code>pip install ./ifcnext-0.2.1-py3-none-win_amd64.whl</code>.
 </div>
 </main>
 <script src="../assets/search-index.js"></script>

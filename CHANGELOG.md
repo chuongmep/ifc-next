@@ -8,8 +8,19 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
-Version 0.2.0. Rust code written for 0.1 builds unchanged: everything that was in the `ifcnext`
-crate is still at its root.
+Version 0.2.1.
+
+### Changed
+
+- **npm package renamed to `@chuongmep/ifcnext`** (`npm install @chuongmep/ifcnext`,
+  `bun add @chuongmep/ifcnext`, `require("@chuongmep/ifcnext")`): npm refuses the name
+  `ifcnext` as too close to `i18next`, so 0.2.0 never reached npm. Nothing else changes.
+
+## [0.2.0] - 2026-12-12
+
+On crates.io (all seven crates), PyPI, NuGet and RubyGems, with every package attached to the
+GitHub release. Not on npm (see 0.2.1). Rust code written for 0.1 builds unchanged: everything
+that was in the `ifcnext` crate is still at its root.
 
 ### Changed
 

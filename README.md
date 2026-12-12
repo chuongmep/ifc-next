@@ -44,7 +44,7 @@ What that gets you in practice:
 
 ```sh
 pip install ifcnext            # Python
-npm install ifcnext            # Node.js / Bun / TypeScript
+npm install @chuongmep/ifcnext # Node.js / Bun / TypeScript
 dotnet add package Ifcnext     # .NET
 cargo add ifcnext              # Rust
 ```

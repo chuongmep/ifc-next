@@ -144,6 +144,9 @@ class Archives(Fixture):
             names = set(t.getnames())
         for name in build.LICENSE_FILES:
             self.assertIn(f"package/{name}", names)
+        with tarfile.open(tgz) as t:
+            pkg = json.load(t.extractfile("package/package.json"))
+        self.assertEqual((tgz.name, pkg["name"]), ("ifcnext-1.0.0.tgz", "@chuongmep/ifcnext"))
 
     def test_php_package(self):
         [z_path] = build.build_php(self.natives, self.out, "1.0.0")
