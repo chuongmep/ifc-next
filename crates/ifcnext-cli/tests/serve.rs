@@ -1,45 +1,20 @@
 //! End-to-end: the real `ifcnext serve` (HTTP API + MCP over HTTP) and `ifcnext mcp` (stdio).
+mod common;
+
+use common::{Server, LOCAL};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn data_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ifcnext/tests/data")
 }
 
-struct Server {
-    child: Child,
-    addr: String,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 fn start(extra: &[&str]) -> Server {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let addr = format!("127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
-        .args(["serve", "--root"])
-        .arg(data_dir())
-        .args(["--bind", &addr])
-        .args(extra)
-        .env_remove("IFCNEXT_TOKEN")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let t = Instant::now();
-    while TcpStream::connect(&addr).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Server { child, addr }
+    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).args(extra).env_remove("IFCNEXT_TOKEN"))
 }
 
 /// One HTTP/1.0 request; returns (status, headers, body). HTTP/1.0 keeps the
@@ -183,20 +158,7 @@ fn uploads() {
     let dir = std::env::temp_dir().join(format!("ifcnext_upload_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let addr = format!("127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
-        .args(["serve", "--allow-upload", "--bind", &addr, "--root"])
-        .arg(&dir)
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let s = Server { child, addr };
-    let t = Instant::now();
-    while TcpStream::connect(&s.addr).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
     let (st, _, body) = http(&s.addr, "PUT", "/v1/files/projects/a.ifc", &[("Content-Type", "application/octet-stream")], &ifc);
     assert_eq!(st, 201, "{body}");
@@ -522,18 +484,7 @@ fn mcp_edits_files() {
 #[test]
 fn http_create_needs_allow_write() {
     let dir = tmp_root("http_create");
-    let serve = |extra: &[&str]| {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let addr = format!("127.0.0.1:{port}");
-        let child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", &addr, "--root"]).arg(&dir).args(extra).stderr(Stdio::null()).spawn().unwrap();
-        let s = Server { child, addr };
-        let t = Instant::now();
-        while TcpStream::connect(&s.addr).is_err() {
-            assert!(t.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        s
-    };
+    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
     let body = json!({"path": "a.ifc", "units": "m", "ops": house_ops()}).to_string();
     let s = serve(&[]);
     let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
@@ -574,22 +525,14 @@ fn http_create_needs_allow_write() {
 #[test]
 fn browsers_cannot_drive_a_local_server() {
     let dir = tmp_root("http_csrf");
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let addr = format!("127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
-        .args(["serve", "--allow-write", "--allow-upload", "--cors", "https://app.example.com", "--bind", &addr, "--root"])
-        .arg(&dir)
-        .env_remove("IFCNEXT_TOKEN")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let s = Server { child, addr: addr.clone() };
-    let t = Instant::now();
-    while TcpStream::connect(&s.addr).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let s = common::launch(
+        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+            .args(["serve", "--allow-write", "--allow-upload", "--cors", "https://app.example.com", "--bind", LOCAL, "--root"])
+            .arg(&dir)
+            .env_remove("IFCNEXT_TOKEN"),
+    );
     let a = &s.addr;
+    let port = a.rsplit_once(':').unwrap().1;
     let body = json!({"path": "evil.ifc", "ops": house_ops()}).to_string();
     let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
     // DNS rebinding: the page's host name resolves to 127.0.0.1, but the Host header gives it away
@@ -639,7 +582,7 @@ fn browsers_cannot_drive_a_local_server() {
     assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
     drop(s);
     // `--cors *` without a token would open the server to every page
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--cors", "*", "--bind", &addr, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--cors", "*", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--cors"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -649,25 +592,16 @@ fn browsers_cannot_drive_a_local_server() {
 /// string, status, time, bytes; never a header or the token.
 #[test]
 fn requests_are_logged_without_queries_or_tokens() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let addr = format!("127.0.0.1:{port}");
     let log = std::env::temp_dir().join(format!("ifcnext-serve-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
-    let child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
-        .args(["-v", "serve", "--root"])
-        .arg(data_dir())
-        .args(["--bind", &addr, "--token", "tok-SECRET-123", "--log-file"])
-        .arg(&log)
-        .env_remove("IFCNEXT_LOG")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let s = Server { child, addr };
-    let t = Instant::now();
-    while TcpStream::connect(&s.addr).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20), "server did not start");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let s = common::launch(
+        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+            .args(["-v", "serve", "--root"])
+            .arg(data_dir())
+            .args(["--bind", LOCAL, "--token", "tok-SECRET-123", "--log-file"])
+            .arg(&log)
+            .env_remove("IFCNEXT_LOG"),
+    );
     let auth = [("Authorization", "Bearer tok-SECRET-123")];
     let (st, _, _) = http(&s.addr, "GET", "/v1/count?model=wall_opening.ifc&where=name%3DQUERYSECRET", &auth, b"");
     assert_eq!(st, 200);
