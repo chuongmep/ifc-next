@@ -5,6 +5,7 @@
 //!   GET  /v1/{op}?model=..&types=..   any operation; arguments from the query string
 //!   POST /v1/{op}                     any operation; arguments as a JSON body
 //!   PUT  /v1/files/{path}             upload an .ifc file (only with --allow-upload)
+//!   POST /v1/clash                    clash detection: {"model"|"models", "tests"}
 //!   POST /mcp                         Model Context Protocol (JSON-RPC), unless --no-mcp
 //!
 //! One-reply operations answer `application/json`; `elements` and `entities`
@@ -455,7 +456,7 @@ fn route_health() -> Reply {
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
-            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /mcp"],
+            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "POST /mcp"],
         }),
     )
 }
@@ -501,6 +502,9 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request, method: &Metho
     match method {
         Method::Get if matches!(op.as_str(), "create" | "edit") => {
             return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /v1/{op} with a JSON body")));
+        }
+        Method::Get if op == "clash" => {
+            return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /v1/clash with a JSON body"));
         }
         Method::Get => {}
         Method::Post => {

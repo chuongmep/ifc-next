@@ -44,21 +44,33 @@ pub fn model_name(path: &str) -> String {
     }
 }
 
-/// The static `clash`: open `models` (paths) and check them together.
-pub fn run_files(req: &Json) -> OpResult<Json> {
+/// The `models` of a static `clash` request as (path, name) pairs: each is a
+/// path or `{"path", "name"?}`, named after its file unless named; two models
+/// with the same name (case aside) are refused.
+pub fn model_list(req: &Json) -> OpResult<Vec<(String, String)>> {
     let list = req.get("models").and_then(Json::as_array).filter(|a| !a.is_empty()).ok_or_else(|| bad("missing \"models\": a list of {\"path\", \"name\"?}".into()))?;
-    let tests = tests(req)?;
-    let mut opened: Vec<(String, Model)> = vec![];
+    let mut out: Vec<(String, String)> = vec![];
     for (i, m) in list.iter().enumerate() {
         let (path, name) = match m {
             Json::String(p) => (p.as_str(), None),
             m => (m.get("path").and_then(Json::as_str).ok_or_else(|| bad(format!("models[{i}]: missing \"path\"")))?, m.get("name").and_then(Json::as_str)),
         };
         let name = name.map(str::to_string).unwrap_or_else(|| model_name(path));
-        if opened.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+        if out.iter().any(|(_, n)| n.eq_ignore_ascii_case(&name)) {
             return Err(bad(format!("two models are named {name:?}: give each a \"name\"")));
         }
-        opened.push((name, super::model::open_model(path, None)?));
+        out.push((path.to_string(), name));
+    }
+    Ok(out)
+}
+
+/// The static `clash`: open `models` (paths) and check them together.
+pub fn run_files(req: &Json) -> OpResult<Json> {
+    let list = model_list(req)?;
+    let tests = tests(req)?;
+    let mut opened: Vec<(String, Model)> = vec![];
+    for (path, name) in list {
+        opened.push((name, super::model::open_model(&path, None)?));
     }
     let models: Vec<(&str, &Model)> = opened.iter().map(|(n, m)| (n.as_str(), m)).collect();
     Ok(ifcnext_clash::run(&models, &tests).to_json())

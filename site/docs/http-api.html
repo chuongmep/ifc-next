@@ -47,6 +47,7 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td><code>GET /health</code></td><td>Liveness and version, for load balancers</td><td>never</td><td>always</td></tr>
 <tr><td><code>GET /v1/models</code></td><td>The IFC files under the root, with size and index status</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Run a read operation (table below)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>POST /v1/clash</code></td><td>Clash detection in one model or between several (<a href="#clash-detection">below</a>)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>PUT /v1/files/{path}</code></td><td>Upload or replace an <code>.ifc</code> file</td><td>yes</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Write a new IFC file (<a href="create-ifc.html">Create IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /v1/edit</code></td><td>Edit a model in place or into a new file (<a href="edit-ifc.html">Edit IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
@@ -166,6 +167,19 @@ memory.</p>
 <h3>Raw entities</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/get?model=wall_opening.ifc&amp;ids=100'
 [{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
+
+<h3 id="clash-detection">Clash detection</h3>
+<p><code>POST /v1/clash</code> takes the tests in a JSON body, like <a href="cli.html#clash">ifcnext clash</a>, and
+answers the clash report. Give <code>"model"</code> for one model (<code>"name"</code> names it in the report), or
+<code>"models"</code> to check several together: paths under the root, or <code>{"path","name"}</code>; each test's
+<code>a</code> and <code>b</code> choose models by name.</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/v1/clash</code></pre>
+<p>Open models stay in the server's cache, so running the tests again after a change to one file only reopens that
+file. A path outside the root is refused (<code>403 forbidden</code>) as for any other operation; <code>GET
+/v1/clash</code> answers <code>405</code>, since the tests need a body.</p>
 
 <h2>Writing files</h2>
 <h3>Upload</h3>

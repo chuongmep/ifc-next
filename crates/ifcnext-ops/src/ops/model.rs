@@ -408,6 +408,10 @@ impl Object for StreamModelObj {
     fn stream(self: Arc<Self>, op: &str, req: &Json, input: &[u8]) -> OpResult<Records> {
         self.model()?.clone().stream(op, req, input)
     }
+
+    fn ifc_model(&self) -> Option<&Model> {
+        self.model.get().map(|m| &m.model)
+    }
 }
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
@@ -499,6 +503,10 @@ pub fn elements_array(m: &Model, req: &Json) -> OpResult<String> {
 impl Object for ModelObj {
     fn describe(&self) -> Json {
         json!({"kind": "model", "path": self.path, "schema": self.model.schema(), "entities": self.model.len()})
+    }
+
+    fn ifc_model(&self) -> Option<&Model> {
+        Some(&self.model)
     }
 
     fn call(&self, op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {

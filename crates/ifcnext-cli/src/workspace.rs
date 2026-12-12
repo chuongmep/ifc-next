@@ -353,10 +353,37 @@ impl Workspace {
             "version" => ops::call_static(op, req, &[])?,
             "create" => return self.create(req),
             "edit" => return self.edit(req),
+            "clash" => return self.clash(req),
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };
         serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
+    }
+
+    /// `clash`: one model (`"model"`, as the model operation, `"name"?` for the
+    /// report) or several checked together (`"models"`: paths or `{"path",
+    /// "name"?}`, as the static operation). Every model is a path under the
+    /// root, opened (or taken from the cache) like any other.
+    fn clash(&self, req: &Json) -> OpResult<Json> {
+        if req.get("models").is_none() {
+            let out = self.model(model_arg(req)?)?.call("clash", req, &[])?;
+            return serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()));
+        }
+        if req.get("model").is_some() {
+            return Err(OpError::new(ErrorCode::BadRequest, "give \"model\" (one model) or \"models\" (several), not both"));
+        }
+        let list = ops::clash::model_list(req)?;
+        ops::clash::tests(req)?; // refuse bad tests before opening anything
+        let mut open = Vec::with_capacity(list.len());
+        for (rel, name) in list {
+            open.push((name, self.model(&rel)?));
+        }
+        let mut models = Vec::with_capacity(open.len());
+        for (name, obj) in &open {
+            let m = obj.ifc_model().ok_or_else(|| OpError::new(ErrorCode::Internal, format!("model {name:?} is not loaded")))?;
+            models.push((name.as_str(), m));
+        }
+        ops::clash::run(&models, req)
     }
 
     /// Start a streaming operation (`elements`, `entities`). Logged, as are its records.

@@ -207,6 +207,101 @@ fn uploads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn post(addr: &str, path: &str, body: Value) -> (u16, Value) {
+    let (st, _, body) = http(addr, "POST", path, JSON, body.to_string().as_bytes());
+    (st, serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}")))
+}
+
+// clash.ifc: Wall A and an identical copy, Beam 1 through both, Rail 1 3 cm away, a far column
+const WALL: &str = "1imbKJ$rbU8vnC6J$fTCGl";
+const BEAM: &str = "01GrTtnQ5V0f7ZzvXeFVBS";
+
+#[test]
+fn http_clash() {
+    let s = start(&[]);
+    let a = &s.addr;
+    // one model: the model operation, named after its file (or "name")
+    let (st, r) = post(a, "/v1/clash", json!({"model": "clash.ifc", "tests": [{"kind": "hard"}, {"kind": "clearance", "tolerance": 0.05}, {"kind": "duplicate"}]}));
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((&r["units"], &r["models"], &r["elements"]), (&json!("m"), &json!(["clash"]), &json!(5)));
+    let counts: Vec<&Value> = r["tests"].as_array().unwrap().iter().map(|t| &t["count"]).collect();
+    assert_eq!(counts, [&json!(3), &json!(5), &json!(1)]);
+    let c = &r["tests"][0]["clashes"][1];
+    assert_eq!((&c["a"]["guid"], &c["b"]["guid"], &c["distance"]), (&json!(WALL), &json!(BEAM), &json!(-0.2)));
+    assert_eq!(c["key"], format!("{BEAM}|{WALL}"));
+    let (_, r) = post(a, "/v1/clash", json!({"model": "clash.ifc", "name": "site", "tests": [{"kind": "hard", "limit": 1}]}));
+    assert_eq!((&r["models"], &r["tests"][0]["count"], &r["tests"][0]["listed"]), (&json!(["site"]), &json!(3), &json!(1)));
+
+    // several models, by path under the root (the same file twice, named)
+    let tests = json!([{"kind": "hard", "a": {"models": ["arch"], "types": ["IfcWall"]}, "b": {"models": ["mep"], "types": ["IfcBeam"]}}]);
+    let (st, r) = post(a, "/v1/clash", json!({"models": [{"path": "clash.ifc", "name": "arch"}, {"path": "clash.ifc", "name": "mep"}], "tests": tests}));
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((&r["models"], &r["elements"], &r["tests"][0]["count"]), (&json!(["arch", "mep"]), &json!(3), &json!(2)));
+    let c = &r["tests"][0]["clashes"][0];
+    assert_eq!((&c["a"]["model"], &c["a"]["name"], &c["b"]["model"], &c["b"]["name"]), (&json!("arch"), &json!("Wall A"), &json!("mep"), &json!("Beam 1")));
+    // two different files, named after them
+    let (st, r) = post(a, "/v1/clash", json!({"models": ["clash.ifc", "wall_opening.ifc"], "tests": [{"kind": "duplicate"}]}));
+    assert_eq!((st, &r["models"], &r["elements"]), (200, &json!(["clash", "wall_opening"]), &json!(7)));
+    assert_eq!(r["tests"][0]["count"], 1);
+
+    // errors
+    let err = |body: Value| {
+        let (st, r) = post(a, "/v1/clash", body);
+        (st, r["error"]["code"].as_str().unwrap_or("").to_string(), r["error"]["message"].as_str().unwrap_or("").to_string())
+    };
+    let (st, code, msg) = err(json!({"model": "clash.ifc", "tests": [{"kind": "nope"}]}));
+    assert_eq!((st, code.as_str()), (400, "bad_request"));
+    assert!(msg.contains("unknown kind"), "{msg}");
+    assert_eq!(err(json!({"model": "clash.ifc"})).0, 400);
+    assert_eq!(err(json!({"tests": [{"kind": "hard"}]})).0, 400);
+    let (st, _, msg) = err(json!({"models": ["clash.ifc", "clash.ifc"], "tests": [{"kind": "hard"}]}));
+    assert_eq!(st, 400);
+    assert!(msg.contains("two models are named"), "{msg}");
+    let (st, _, msg) = err(json!({"model": "clash.ifc", "models": ["clash.ifc"], "tests": [{"kind": "hard"}]}));
+    assert_eq!(st, 400);
+    assert!(msg.contains("not both"), "{msg}");
+    assert_eq!(err(json!({"models": [], "tests": [{"kind": "hard"}]})).0, 400);
+    assert_eq!(err(json!({"models": ["clash.ifc", "missing.ifc"], "tests": [{"kind": "hard"}]})).1, "not_found");
+    // nothing outside the root, neither as "model" nor in "models"
+    assert_eq!(err(json!({"model": "../Cargo.toml", "tests": [{"kind": "hard"}]})).1, "forbidden");
+    assert_eq!(err(json!({"models": ["clash.ifc", "../../Cargo.toml"], "tests": [{"kind": "hard"}]})).1, "forbidden");
+    let outside = data_dir().join("clash.ifc").canonicalize().unwrap();
+    assert_eq!(err(json!({"models": [outside.to_string_lossy()], "tests": [{"kind": "hard"}]})).0, 403);
+    // tests go in a body: GET says so
+    let (st, v) = get(a, "/v1/clash?model=clash.ifc");
+    assert_eq!((st, v["error"]["code"].as_str()), (405, Some("method_not_allowed")));
+    assert!(get(a, "/health").1["endpoints"].to_string().contains("POST /v1/clash"));
+}
+
+#[test]
+fn mcp_clash() {
+    let s = start(&[]);
+    let a = &s.addr;
+    let call = |id: u64, args: Value| rpc(a, json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "ifc_clash", "arguments": args}}));
+    let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    let tool = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "ifc_clash").unwrap().clone();
+    assert_eq!(tool["inputSchema"]["required"], json!(["tests"]));
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+
+    let r = call(2, json!({"model": "clash.ifc", "tests": [{"kind": "hard"}]}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let v = &r["result"]["structuredContent"];
+    assert_eq!((&v["models"], &v["tests"][0]["count"], &v["tests"][0]["listed"]), (&json!(["clash"]), &json!(3), &json!(3)));
+    // a test without its own limit lists `limit` clashes (default 50); all are counted
+    let v = &call(3, json!({"model": "clash.ifc", "limit": 2, "tests": [{"kind": "clearance", "tolerance": 0.05}, {"kind": "hard", "limit": 1}]}))["result"]["structuredContent"];
+    assert_eq!((&v["tests"][0]["count"], &v["tests"][0]["listed"]), (&json!(5), &json!(2)));
+    assert_eq!((&v["tests"][1]["count"], &v["tests"][1]["listed"]), (&json!(3), &json!(1)));
+    assert_eq!(v["tests"][0]["clashes"].as_array().unwrap().len(), 2);
+    // several models
+    let v = &call(4, json!({"models": [{"path": "clash.ifc", "name": "arch"}, {"path": "clash.ifc", "name": "mep"}], "tests": [{"kind": "hard", "a": {"models": ["arch"], "types": ["IfcWall"]}, "b": {"models": ["mep"], "types": ["IfcBeam"]}}]}))["result"]["structuredContent"];
+    assert_eq!((&v["models"], &v["tests"][0]["count"]), (&json!(["arch", "mep"]), &json!(2)));
+    // errors are tool errors, and nothing outside the root opens
+    for (id, args) in [(5, json!({"model": "clash.ifc", "tests": [{"kind": "nope"}]})), (6, json!({"models": ["../../Cargo.toml"], "tests": [{"kind": "hard"}]})), (7, json!({"model": "clash.ifc", "tests": []}))] {
+        let r = call(id, args);
+        assert_eq!(r["result"]["isError"], true, "{r}");
+    }
+}
+
 fn rpc(addr: &str, msg: Value) -> Value {
     let (st, _, body) = http(addr, "POST", "/mcp", &[("Content-Type", "application/json")], msg.to_string().as_bytes());
     assert_eq!(st, 200, "{body}");
@@ -225,7 +320,7 @@ fn mcp_over_http() {
     assert_eq!((st, body.as_str()), (202, ""));
     let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_get"]);
+    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_get"]);
 
     let r = rpc(a, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "select": ["id", "name"], "limit": 1}}}));
     assert_eq!(r["result"]["isError"], false);
