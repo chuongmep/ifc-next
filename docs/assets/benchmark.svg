@@ -22,45 +22,45 @@
 <line class="grid" x1="850.0" y1="84" x2="850.0" y2="560" stroke-width="1"/>
 <text class="t2" x="850.0" y="580" font-size="12" text-anchor="middle">1000 s</text>
 <text class="t1" x="28" y="122.0" font-size="14" font-weight="600">Open + parse</text>
-<path class="s0" d="M300,92 h125.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-125.0 z"><title>ifcnext: 26 ms</title></path>
-<text class="t2" x="435.0" y="103" font-size="12">26 ms</text>
+<path class="s0" d="M300,92 h120.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-120.9 z"><title>ifcnext: 23 ms</title></path>
+<text class="t2" x="430.9" y="103" font-size="12">23 ms</text>
 <path class="s1" d="M300,110 h292.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-292.3 z"><title>IFClite: 1.71 s</title></path>
-<text class="t2" x="602.3" y="121" font-size="12">1.71 s  (67×)</text>
-<path class="s2" d="M300,128 h280.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-280.6 z"><title>IfcOpenShell: 1.27 s</title></path>
-<text class="t2" x="590.6" y="139" font-size="12">1.27 s  (50×)</text>
+<text class="t2" x="602.3" y="121" font-size="12">1.71 s  (74×)</text>
+<path class="s2" d="M300,128 h279.5 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-279.5 z"><title>IfcOpenShell: 1.24 s</title></path>
+<text class="t2" x="589.5" y="139" font-size="12">1.24 s  (54×)</text>
 <text class="t1" x="28" y="198.0" font-size="14" font-weight="600">Count 12 classes</text>
-<path class="s0" d="M300,168 h130.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-130.7 z"><title>ifcnext: 29 ms</title></path>
-<text class="t2" x="440.7" y="179" font-size="12">29 ms</text>
+<path class="s0" d="M300,168 h137.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-137.0 z"><title>ifcnext: 35 ms</title></path>
+<text class="t2" x="447.0" y="179" font-size="12">35 ms</text>
 <path class="s1" d="M300,186 h294.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-294.4 z"><title>IFClite: 1.80 s</title></path>
-<text class="t2" x="604.4" y="197" font-size="12">1.80 s  (61×)</text>
-<path class="s2" d="M300,204 h282.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-282.0 z"><title>IfcOpenShell: 1.32 s</title></path>
-<text class="t2" x="592.0" y="215" font-size="12">1.32 s  (45×)</text>
+<text class="t2" x="604.4" y="197" font-size="12">1.80 s  (52×)</text>
+<path class="s2" d="M300,204 h279.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-279.1 z"><title>IfcOpenShell: 1.22 s</title></path>
+<text class="t2" x="589.1" y="215" font-size="12">1.22 s  (35×)</text>
 <text class="t1" x="28" y="274.0" font-size="14" font-weight="600">All properties of every element</text>
-<path class="s0" d="M300,244 h200.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-200.8 z"><title>ifcnext: 171 ms</title></path>
-<text class="t2" x="510.8" y="255" font-size="12">171 ms</text>
+<path class="s0" d="M300,244 h202.3 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-202.3 z"><title>ifcnext: 178 ms</title></path>
+<text class="t2" x="512.3" y="255" font-size="12">178 ms</text>
 <path class="s1" d="M300,262 h315.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-315.0 z"><title>IFClite: 3.02 s</title></path>
-<text class="t2" x="625.0" y="273" font-size="12">3.02 s  (18×)</text>
-<path class="s2" d="M300,280 h335.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-335.1 z"><title>IfcOpenShell: 5.01 s</title></path>
-<text class="t2" x="645.1" y="291" font-size="12">5.01 s  (29×)</text>
+<text class="t2" x="625.0" y="273" font-size="12">3.02 s  (17×)</text>
+<path class="s2" d="M300,280 h332.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-332.9 z"><title>IfcOpenShell: 4.74 s</title></path>
+<text class="t2" x="642.9" y="291" font-size="12">4.74 s  (27×)</text>
 <text class="t1" x="28" y="350.0" font-size="14" font-weight="600">Filtered query (container + property)</text>
-<path class="s0" d="M300,320 h163.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-163.8 z"><title>ifcnext: 68 ms</title></path>
-<text class="t2" x="473.8" y="331" font-size="12">68 ms</text>
+<path class="s0" d="M300,320 h164.9 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-164.9 z"><title>ifcnext: 70 ms</title></path>
+<text class="t2" x="474.9" y="331" font-size="12">70 ms</text>
 <path class="s1" d="M300,338 h303.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-303.6 z"><title>IFClite: 2.27 s</title></path>
-<text class="t2" x="613.6" y="349" font-size="12">2.27 s  (34×)</text>
-<path class="s2" d="M300,356 h298.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-298.6 z"><title>IfcOpenShell: 2.00 s</title></path>
-<text class="t2" x="608.6" y="367" font-size="12">2.00 s  (30×)</text>
+<text class="t2" x="613.6" y="349" font-size="12">2.27 s  (33×)</text>
+<path class="s2" d="M300,356 h296.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-296.6 z"><title>IfcOpenShell: 1.90 s</title></path>
+<text class="t2" x="606.6" y="367" font-size="12">1.90 s  (27×)</text>
 <text class="t1" x="28" y="426.0" font-size="14" font-weight="600">Triangulate every product</text>
-<path class="s0" d="M300,396 h203.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-203.6 z"><title>ifcnext: 184 ms</title></path>
-<text class="t2" x="513.6" y="407" font-size="12">184 ms</text>
+<path class="s0" d="M300,396 h198.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-198.0 z"><title>ifcnext: 160 ms</title></path>
+<text class="t2" x="508.0" y="407" font-size="12">160 ms</text>
 <path class="s1" d="M300,414 h318.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-318.1 z"><title>IFClite: 3.26 s</title></path>
-<text class="t2" x="628.1" y="425" font-size="12">3.26 s  (18×)</text>
+<text class="t2" x="628.1" y="425" font-size="12">3.26 s  (20×)</text>
 <path class="s2" d="M300,432 h399.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-399.4 z"><title>IfcOpenShell: 25.17 s</title></path>
-<text class="t2" x="709.4" y="443" font-size="12">25.17 s  (137×)</text>
+<text class="t2" x="709.4" y="443" font-size="12">25.17 s  (157×)</text>
 <text class="t1" x="28" y="502.0" font-size="14" font-weight="600">Write 20,000 walls with property sets</text>
-<path class="s0" d="M300,472 h230.1 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-230.1 z"><title>ifcnext: 358 ms</title></path>
-<text class="t2" x="540.1" y="483" font-size="12">358 ms</text>
-<path class="s1" d="M300,490 h272.0 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-272.0 z"><title>IFClite: 1.02 s</title></path>
-<text class="t2" x="582.0" y="501" font-size="12">1.02 s  (2.9×)</text>
-<path class="s2" d="M300,508 h364.4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-364.4 z"><title>IfcOpenShell: 10.45 s</title></path>
-<text class="t2" x="674.4" y="519" font-size="12">10.45 s  (29×)</text>
+<path class="s0" d="M300,472 h235.8 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-235.8 z"><title>ifcnext: 413 ms</title></path>
+<text class="t2" x="545.8" y="483" font-size="12">413 ms</text>
+<path class="s1" d="M300,490 h269.7 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-269.7 z"><title>IFClite: 969 ms</title></path>
+<text class="t2" x="579.7" y="501" font-size="12">969 ms  (2.3×)</text>
+<path class="s2" d="M300,508 h360.6 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-360.6 z"><title>IfcOpenShell: 9.50 s</title></path>
+<text class="t2" x="670.6" y="519" font-size="12">9.50 s  (23×)</text>
 </svg>

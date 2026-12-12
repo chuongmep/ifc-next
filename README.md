@@ -32,10 +32,10 @@ browser build) wraps that library.
 
 What that gets you in practice:
 
-- A 34 MB Revit model opens in 25 ms and is fully meshed in 0.19 s. On our benchmark that is 50 to
-  130 times faster than IfcOpenShell.
+- A 34 MB Revit model opens in 24 ms and is fully meshed in 0.16 s. On our benchmark that is 50 to
+  160 times faster than IfcOpenShell.
 - Files are memory-mapped, so memory stays at about 12 bytes per entity. Meshing 80,000 products
-  takes 0.9 s and 330 MB.
+  takes 0.6 s and 330 MB.
 - It reads and writes. You can query properties, quantities and the spatial tree, export GLB, OBJ
   or STL, create new IFC files, and edit very large files without loading them.
 - `ifcnext mcp` lets Claude, VS Code or any other MCP client query, create and edit models.
@@ -129,14 +129,15 @@ viewer in one HTML file.
 
 | 34 MB Revit MEP model | IfcOpenShell 0.9 | IFClite | **ifcnext** |
 |---|--:|--:|--:|
-| Open | 1.27 s | 1.71 s | **0.025 s** |
-| All properties | 5.01 s | 3.02 s | **0.21 s** |
-| Filtered query | 2.00 s | 2.27 s | **0.076 s** |
-| Geometry (all threads) | 25.2 s | 3.26 s | **0.19 s** |
-| Write 20,000 walls | 10.5 s | 1.02 s | **0.52 s** |
+| Open | 1.24 s | 1.71 s | **0.024 s** |
+| All properties | 4.74 s | 3.02 s | **0.21 s** |
+| Filtered query | 1.90 s | 2.27 s | **0.067 s** |
+| Geometry (all threads) | 25.2 s | 3.26 s | **0.16 s** |
+| Write 20,000 walls | 9.50 s | 0.97 s | **0.55 s** |
 
 Each library answers the same question, and a time only counts if the answers match. The numbers
-are the median of 3 fresh processes on Windows 11 with 20 threads. The full report is in
+are the median of 3 fresh processes on Windows 11 with 20 threads; for IfcOpenShell and IFClite, the
+fastest of several sessions. The full report is in
 [bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it.
 
 ## How it compares
