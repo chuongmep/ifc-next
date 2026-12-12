@@ -78,8 +78,8 @@
   // ---------- theme ----------
   var saved = null;
   try { saved = localStorage.getItem("ifcnext-theme"); } catch (e) { /* file:// in some browsers */ }
-  var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
+  // Dark is the site's look; the button switches to light and remembers it.
+  document.documentElement.setAttribute("data-theme", saved || "dark");
 
   var ICON = {
     search: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
