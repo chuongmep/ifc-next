@@ -445,6 +445,25 @@ pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
     out.tri.extend(tris.into_iter().map(|t| [t[0] + b, t[1] + b, t[2] + b]));
 }
 
+/// [`face`] without holes over points that are already in a mesh: `ring`
+/// indexes `pos`, and the triangles (indices into `pos`) go to `tris`. No
+/// vertex is added, so faces that share points share vertices.
+pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
+    if ring.len() < 3 {
+        return;
+    }
+    if ring.len() == 3 {
+        tris.push([ring[0], ring[1], ring[2]]);
+        return;
+    }
+    let outer: Vec<V3> = ring.iter().map(|&i| pos[i as usize]).collect();
+    let Some(n) = newell(&outer).norm() else { return };
+    let u = n.any_perp();
+    let v = n.cross(u);
+    let o2: Vec<P2> = outer.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
+    tris.extend(triangulate(&o2, &[]).into_iter().map(|t| [ring[t[0] as usize], ring[t[1] as usize], ring[t[2] as usize]]));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

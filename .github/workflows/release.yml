@@ -206,25 +206,47 @@ jobs:
           fi
           gem push "dist/ifcnext-$VER.gem"
 
+  # crates.io: the first publish of a new crate needs a token with the publish-new scope
+  # (secret CARGO_REGISTRY_TOKEN). Once the crate exists, prefer trusted publishing:
+  # crates.io > ifcnext > Settings > Trusted Publishing (repository chuongmep/ifc-next,
+  # workflow release.yml, environment release), set the variable CRATES_TRUSTED_PUBLISHING=true
+  # and delete the token secret.
   crates:
     needs: [version, build]
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      id-token: write   # crates.io trusted publishing
     env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      TRUSTED: ${{ vars.CRATES_TRUSTED_PUBLISHING == 'true' }}
       VER: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - name: publish (an existing version is skipped)
+      - name: already published?
+        id: have
         run: |
-          if [ "$DRY_RUN" = true ]; then cargo publish -p ifcnext --dry-run; exit 0; fi
-          [ -n "$CARGO_REGISTRY_TOKEN" ] || { echo "::notice::CARGO_REGISTRY_TOKEN not set, crates.io skipped"; exit 0; }
           code=$(curl -s -o /dev/null -w '%{http_code}' -A "ifcnext-release-ci" "https://crates.io/api/v1/crates/ifcnext/$VER")
-          if [ "$code" = 200 ]; then echo "::notice::ifcnext $VER is already on crates.io, skipped"; exit 0; fi
-          cargo publish -p ifcnext
+          echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: env.DRY_RUN == 'true'
+        run: cargo publish -p ifcnext --dry-run --locked
+      - if: env.DRY_RUN != 'true' && steps.have.outputs.published == 'true'
+        run: echo "::notice::ifcnext $VER is already on crates.io, skipped"
+      - if: env.DRY_RUN != 'true' && env.TOKEN == '' && env.TRUSTED != 'true'
+        run: echo "::notice::CARGO_REGISTRY_TOKEN not set and trusted publishing not enabled (variable CRATES_TRUSTED_PUBLISHING), crates.io skipped"
+      - name: trusted publishing token
+        id: auth
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED == 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: publish
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && (env.TOKEN != '' || env.TRUSTED == 'true')
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish -p ifcnext --locked
 
   maven-central:
     needs: [version, build]

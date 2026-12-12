@@ -128,30 +128,54 @@ impl Mesh {
     /// One pass is enough: every original vertex is inserted at once, and the
     /// centroids it adds are never used as split points (that would cascade
     /// through sliver triangles).
+    ///
+    /// Only open edges are looked at (an edge that two triangles run along in
+    /// opposite directions is sewn already), and only the ends of open edges
+    /// split them: a vertex inside a sewn patch cannot close a gap. The work
+    /// is that of the mesh's borders, not of its whole surface.
     pub fn fix_t_junctions(&mut self, eps: f64) -> bool {
         let n = self.pos.len();
         if n < 4 {
             return false;
         }
         let key = |p: V3, ax: usize| [p.x, p.y, p.z][ax];
-        let orders: Vec<Vec<u32>> = (0..3)
+        // A needle triangle (one vertex on the opposite side) contributes
+        // nothing once its sides are split, but its own vertex can never
+        // split its longest side, which would leave that side unmatched:
+        // needles are dropped, and their edges do not count as sewn.
+        let needle = |t: &[u32; 3]| {
+            let p = [self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]];
+            let l = (0..3).max_by(|&i, &j| (p[(i + 1) % 3] - p[i]).len().total_cmp(&(p[(j + 1) % 3] - p[j]).len())).unwrap();
+            let (pa, d) = (p[l], p[(l + 1) % 3] - p[l]);
+            d.cross(p[(l + 2) % 3] - pa).len() <= eps * d.len()
+        };
+        let needles: Vec<bool> = self.tri.iter().map(needle).collect();
+        let mut balance: FxMap<(u32, u32), i32> = FxMap::default();
+        balance.reserve(self.tri.len() * 3 / 2);
+        for t in self.tri.iter().zip(&needles).filter(|x| !x.1).map(|x| x.0) {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                *balance.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+            }
+        }
+        let mut border = vec![false; n];
+        for (&(a, b), _) in balance.iter().filter(|e| *e.1 != 0) {
+            border[a as usize] = true;
+            border[b as usize] = true;
+        }
+        // the border vertices sorted along each axis, with their coordinate
+        let orders: Vec<Vec<(f64, u32)>> = (0..3)
             .map(|ax| {
-                let mut o: Vec<u32> = (0..n as u32).collect();
-                o.sort_by(|&a, &b| key(self.pos[a as usize], ax).total_cmp(&key(self.pos[b as usize], ax)));
+                let mut o: Vec<(f64, u32)> = (0..n as u32).filter(|&i| border[i as usize]).map(|i| (key(self.pos[i as usize], ax), i)).collect();
+                o.sort_by(|a, b| a.0.total_cmp(&b.0));
                 o
             })
             .collect();
         let mut out = Mesh { pos: self.pos.clone(), tri: Vec::with_capacity(self.tri.len()) };
         let mut on_edge: Vec<(f64, u32)> = Vec::new();
         let mut changed = false;
-        for t in &self.tri {
-            // A needle triangle (one vertex on the opposite side) contributes
-            // nothing once its sides are split, but its own vertex can never
-            // split its longest side, which would leave that side unmatched.
-            let p = [self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]];
-            let l = (0..3).max_by(|&i, &j| (p[(i + 1) % 3] - p[i]).len().total_cmp(&(p[(j + 1) % 3] - p[j]).len())).unwrap();
-            let (pa, d) = (p[l], p[(l + 1) % 3] - p[l]);
-            if d.cross(p[(l + 2) % 3] - pa).len() <= eps * d.len() {
+        for (t, &is_needle) in self.tri.iter().zip(&needles) {
+            if is_needle {
                 changed = true;
                 continue;
             }
@@ -163,17 +187,21 @@ impl Mesh {
                 ring.push(a);
                 let d = pb - pa;
                 let len2 = d.dot(d);
-                if len2 <= eps * eps {
+                if len2 <= eps * eps || balance.get(&(a.min(b), a.max(b))).is_none_or(|&v| v == 0) {
                     continue;
                 }
-                // scan the axis along which this edge is shortest
-                let ext = [(pa.x - pb.x).abs(), (pa.y - pb.y).abs(), (pa.z - pb.z).abs()];
-                let ax = (0..3).min_by(|&i, &j| ext[i].total_cmp(&ext[j])).unwrap();
-                let (lo, hi) = (key(pa, ax).min(key(pb, ax)) - eps, key(pa, ax).max(key(pb, ax)) + eps);
-                let ord = &orders[ax];
-                let start = ord.partition_point(|&i| key(self.pos[i as usize], ax) < lo);
+                // scan the axis whose slab around this edge holds the fewest vertices: the
+                // thinnest slab can hold a whole flat face, the longest a whole model
+                let slab = |ax: usize| {
+                    let (lo, hi) = (key(pa, ax).min(key(pb, ax)) - eps, key(pa, ax).max(key(pb, ax)) + eps);
+                    let ord = &orders[ax];
+                    let start = ord.partition_point(|x| x.0 < lo);
+                    let end = start + ord[start..].partition_point(|x| x.0 <= hi);
+                    start..end
+                };
+                let (ax, range) = (0..3).map(|ax| (ax, slab(ax))).min_by_key(|(_, r)| r.len()).unwrap();
                 on_edge.clear();
-                for &v in ord[start..].iter().take_while(|&&i| key(self.pos[i as usize], ax) <= hi) {
+                for &(_, v) in &orders[ax][range] {
                     if t.contains(&v) {
                         continue;
                     }
@@ -349,6 +377,36 @@ mod tests {
         a.flip();
         a.orient_outward();
         assert!(a.volume() > 0.0);
+    }
+
+    #[test]
+    fn t_junctions_are_sewn_along_open_edges_only() {
+        // a triangle below y = 0 whose top edge meets two triangles above it at P1:
+        // the long edge is open and P1, an end of open edges, splits it
+        let mut m = Mesh::default();
+        let [p0, p1, p2, q, r] = [v3(0., 0., 0.), v3(1., 0., 0.), v3(2., 0., 0.), v3(1., -1., 0.), v3(1., 1., 0.)].map(|p| m.vertex(p));
+        m.tri = vec![[p0, q, p2], [p0, p1, r], [p1, p2, r]];
+        // a vertex lying on the sewn edge P1-R belongs to no open edge: it splits nothing
+        m.vertex(v3(1., 0.5, 0.));
+        let open_edges = |m: &Mesh| {
+            let mut e: FxMap<(u32, u32), i32> = FxMap::default();
+            for t in &m.tri {
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    *e.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                }
+            }
+            e.values().filter(|&&v| v != 0).count()
+        };
+        assert_eq!(open_edges(&m), 7);
+        let area = m.area();
+        assert!(m.fix_t_junctions(1e-9));
+        // the lower triangle became a fan of 4 around its centroid; the upper two are as they were
+        assert_eq!(m.tri.len(), 6);
+        assert_eq!(open_edges(&m), 4, "only the outline is open");
+        assert!((m.area() - area).abs() < 1e-12);
+        // nothing left to sew
+        assert!(!m.fix_t_junctions(1e-9));
     }
 
     #[test]

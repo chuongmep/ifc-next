@@ -227,7 +227,8 @@ struct MappedRep {
     over_budget: bool,
     /// Problems met while building it, repeated for every product using it.
     warnings: Vec<String>,
-    /// The parts' meshes cleaned up once, when the representation is shared.
+    /// The parts' meshes cleaned up once, for the products that place the
+    /// representation as it is (see [`Kernel::item`]).
     shared: OnceLock<Vec<Arc<Mesh>>>,
 }
 
@@ -830,8 +831,10 @@ impl<'m> Kernel<'m> {
             }
             // checked before copying: nested maps would copy the limit again at every level
             budget.take(m.triangles)?;
-            // only a product's own items are shared: nested maps are part of their parent's mesh
-            if depth == 0 && self.shared_reps.contains(&rep) && m.parts.len() <= SHARED_PARTS_MAX {
+            // only a product's own items are shared: nested maps are part of their parent's mesh.
+            // A representation placed without scaling is cleaned up once for all the products
+            // that place it, shared or not: `shape_of` gives each product its copy at the end.
+            if depth == 0 && (self.shared_reps.contains(&rep) || is_rigid(&t)) && m.parts.len() <= SHARED_PARTS_MAX {
                 let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
                 for (i, (p, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
@@ -928,7 +931,13 @@ impl<'m> Kernel<'m> {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
         let fallback = self.product_colors.get(&id).copied();
-        let parts: Vec<Part> = parts.into_iter().map(|w| self.finalize_part(w, weld_eps, fallback)).filter(|p| !p.is_empty()).collect();
+        let parts: Vec<Part> = parts
+            .into_iter()
+            .map(|w| self.finalize_part(w, weld_eps, fallback))
+            .filter(|p| !p.is_empty())
+            // a representation that is not shared was only cleaned up once: the product gets its copy
+            .map(|p| if p.instance.as_ref().is_some_and(|i| !self.shared_reps.contains(&(i.key >> 16))) { p.materialized() } else { p })
+            .collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -986,7 +995,8 @@ impl<'m> Kernel<'m> {
         }
         let rel = inv.mul(&oa.ro(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
         for p in self.body_parts(&oa, warnings)? {
-            let mut cutter = p.mesh.transformed(&rel);
+            // `resolved`: an opening placed as a mapped item has its triangles in the instance
+            let mut cutter = p.resolved().into_owned().transformed(&rel);
             cutter.weld(weld_eps);
             if !cutter.is_closed() {
                 warnings.push(format!("opening #{op} is not a closed solid; skipped"));
@@ -1208,6 +1218,13 @@ fn segment_hits_triangle(s0: V3, s1: V3, p: V3, q: V3, r: V3) -> bool {
     }
     let t = f * e2.dot(qv);
     (0.0..=1.0).contains(&t)
+}
+
+/// Whether `t` moves and turns (or mirrors) without scaling: a mesh cleaned
+/// up before it is placed is then the mesh cleaned up after.
+fn is_rigid(t: &Tf) -> bool {
+    const TOL: f64 = 1e-9;
+    [t.x, t.y, t.z].iter().all(|c| (c.dot(*c) - 1.0).abs() <= TOL) && t.x.dot(t.y).abs() <= TOL && t.y.dot(t.z).abs() <= TOL && t.x.dot(t.z).abs() <= TOL
 }
 
 fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
