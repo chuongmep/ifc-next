@@ -3,6 +3,8 @@
 //! the libraries other programs use (sqlite3, pyarrow, DuckDB, openpyxl, USD,
 //! pygltflib), set `IFCNEXT_CONVERT_READERS` to a Python that has them: the
 //! `readers_agree` test then runs `tests/readers.py` on the outputs.
+//! `IFCNEXT_DUCKDB` (a duckdb program) adds the DuckDB checks. CI sets
+//! `IFCNEXT_CONVERT_REQUIRE=readers,duckdb`, so a missing one fails instead of skipping.
 
 use ifcnext::Model;
 use ifcnext_convert::{convert_bytes, convert_file, Activities, ErrorKind, Format, Options, Report, Table, FORMATS};
@@ -543,7 +545,7 @@ fn duckdb_without_the_program_fails_cleanly() {
 #[test]
 fn duckdb_with_the_program() {
     // IFCNEXT_DUCKDB (or duckdb on the PATH) must be a working duckdb program
-    let Some(prog) = std::env::var_os("IFCNEXT_DUCKDB") else { return };
+    let Some(prog) = std::env::var_os("IFCNEXT_DUCKDB") else { return skipped("duckdb", "IFCNEXT_DUCKDB") };
     let d = scratch("duck");
     let r = convert_file(&wall(), &d.join("w.duckdb"), &Options { duckdb: Some(prog.into()), ..opts() }).unwrap();
     assert_eq!(r.tables.len(), 4);
@@ -570,14 +572,22 @@ fn readers_python() -> Option<PathBuf> {
     std::env::var_os("IFCNEXT_CONVERT_READERS").map(PathBuf::from)
 }
 
+/// A check that needs an outside program is skipped, unless IFCNEXT_CONVERT_REQUIRE
+/// (comma separated) names it: then the missing variable is a failure.
+fn skipped(check: &str, var: &str) {
+    let required = std::env::var("IFCNEXT_CONVERT_REQUIRE").unwrap_or_default();
+    assert!(!required.split(',').any(|c| c.trim() == check), "IFCNEXT_CONVERT_REQUIRE has {check}, but {var} is not set");
+}
+
 #[test]
 fn readers_agree() {
-    let Some(py) = readers_python() else { return };
+    let Some(py) = readers_python() else { return skipped("readers", "IFCNEXT_CONVERT_READERS") };
     let d = scratch("readers");
     for (model, stem) in [(data("wall_opening.ifc"), "wall"), (data("geometry.ifc"), "geometry"), (data("ifc2x3_feet.ifc"), "feet")] {
         let m = Model::open(&model).unwrap();
         for i in FORMATS {
             if i.format == Format::Duckdb && std::env::var_os("IFCNEXT_DUCKDB").is_none() {
+                skipped("duckdb", "IFCNEXT_DUCKDB");
                 continue;
             }
             if i.format == Format::Xer {

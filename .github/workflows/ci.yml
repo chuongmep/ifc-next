@@ -2,6 +2,8 @@
 #   checks       version consistency, packaging unit tests, third-party licenses and
 #                generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#   convert      ifcnext-convert's outputs read back by the libraries other programs use
+#                (sqlite3, pyarrow, DuckDB, openpyxl, USD, pygltflib) and the duckdb program
 #   msrv         cargo check with the oldest supported Rust (rust-version in Cargo.toml)
 #   bindings     each language's unit tests + smoke tests + documented examples, from source
 #   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
@@ -78,6 +80,37 @@ jobs:
       - name: every crate is publishable (packaged and built against the others)
         if: matrix.os == 'ubuntu-latest'
         run: python3 packaging/publish_crates.py --dry-run
+
+  # The converter's own tests read the files back with small readers; this job also
+  # opens them with the real libraries (crates/ifcnext-convert/tests/readers.py) and
+  # writes DuckDB with the real program. IFCNEXT_CONVERT_REQUIRE turns a missing one
+  # into a failure instead of a skip. The Python duckdb and the program are one version.
+  convert:
+    name: convert (independent readers)
+    runs-on: ubuntu-latest
+    env:
+      DUCKDB_VERSION: "2.0.1"
+      IFCNEXT_CONVERT_REQUIRE: readers,duckdb
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: the readers
+        run: |
+          python -m venv "$RUNNER_TEMP/readers"
+          "$RUNNER_TEMP/readers/bin/python" -m pip install --quiet "duckdb==$DUCKDB_VERSION" pyarrow==26.0.1 openpyxl==3.1.5 pygltflib==1.16.5 usd-core==26.11
+          echo "IFCNEXT_CONVERT_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"
+      - name: the duckdb program
+        run: |
+          mkdir -p "$RUNNER_TEMP/duckdb"
+          curl -fsSL "https://github.com/duckdb/duckdb/releases/download/v$DUCKDB_VERSION/duckdb-cli-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP/duckdb"
+          "$RUNNER_TEMP/duckdb/duckdb" --version
+          echo "IFCNEXT_DUCKDB=$RUNNER_TEMP/duckdb/duckdb" >> "$GITHUB_ENV"
+      - run: cargo test -p ifcnext-convert --all-features -- --nocapture
 
   msrv:
     # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
