@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="c4209816d20b">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档</title>
+<meta name="description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档">
+<meta property="og:description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="cloud-storage" data-updated="2026-12-11">
+<main>
+<h1>从 S3、Azure Blob 或 HTTP 读取 IFC <span class="tag">新</span></h1>
+<p class="lead">IFC 文件放在哪里存储最便宜就放在哪里：对象存储（Amazon S3、Azure Blob Storage、Google Cloud
+Storage、MinIO、Cloudflare R2）、普通 Web 服务器或数据库。每个 SDK 都能从字节或流中逐块打开模型，
+无需临时文件，也无需单独处理下载步骤。Gzip 文件（<code>.ifc.gz</code>）边到达边解压。</p>
+
+<ul>
+  <li><strong>从流读取</strong>：程序内存中同一时间只有一块数据（1 MB），模型由引擎持有。</li>
+  <li><strong>普通或 gzip</strong>：根据开头的字节自动识别。IFC 是文本，gzip 通常能把它压缩到原来的 1/5 到 1/10，
+    存储和传输成本也随之下降。</li>
+  <li><strong>同样的模型</strong>：打开后，来自流的模型与从文件打开的模型支持全部相同的操作：
+    <code>info</code>、<code>count</code>、<code>elements</code>、<code>group</code>、<code>get</code>、
+    <code>entities</code>。</li>
+</ul>
+
+<h2 id="in-each-sdk">各 SDK 中的用法</h2>
+<div class="table-wrap"><table>
+<tr><th>语言</th><th>从内存</th><th>从流</th></tr>
+<tr><td>Python</td><td><code>ifcnext.open_bytes(data)</code></td><td><code>ifcnext.open_stream(f, size=None)</code>：任何带 <code>read(n)</code> 的对象，或字节的可迭代对象</td></tr>
+<tr><td>JavaScript</td><td><code>openBytes(buffer)</code></td><td><code>await openStream(stream, { size })</code>：Node Readable、Web ReadableStream、（异步）可迭代对象</td></tr>
+<tr><td>C# / .NET</td><td><code>Model.OpenBytes(span)</code></td><td><code>Model.OpenStream(stream)</code>, <code>await Model.OpenStreamAsync(stream)</code></td></tr>
+<tr><td>Java</td><td><code>Ifcnext.openBytes(bytes)</code></td><td><code>Ifcnext.openStream(inputStream, size, name)</code></td></tr>
+<tr><td>Kotlin</td><td><code>IfcModel.openBytes(bytes)</code></td><td><code>IfcModel.openStream(inputStream, size)</code></td></tr>
+<tr><td>Go</td><td><code>ifcnext.OpenBytes(data, name)</code></td><td><code>ifcnext.OpenReader(r, size, name)</code>：任意 <code>io.Reader</code></td></tr>
+<tr><td>Swift</td><td><code>Model.open(bytes:)</code></td><td><code>Model.open(stream:)</code>（<code>InputStream</code>）、<code>Model.open(pieces:)</code></td></tr>
+<tr><td>Ruby</td><td><code>Ifcnext.open_bytes(data)</code></td><td><code>Ifcnext.open_stream(io, size: nil)</code>：<code>read(n)</code> 或 <code>each</code></td></tr>
+<tr><td>PHP</td><td><code>Model::openBytes($data)</code></td><td><code>Model::openStream($stream, $size)</code>：流资源、PSR-7 流、可迭代对象</td></tr>
+<tr><td>C++</td><td><code>Model::open_bytes(data, len)</code></td><td><code>Model::open_stream(istream)</code>，或用于回调（libcurl）的 <code>ModelLoader</code></td></tr>
+<tr><td>Rust</td><td><code>Model::from_bytes(vec)</code></td><td><code>Model::from_reader(reader)</code></td></tr>
+<tr><td>C</td><td colspan="2"><code>open.stream</code> 对象：见下文 <a href="#c-abi">C ABI</a></td></tr>
+</table></div>
+<p>每个流函数都接受可选的 <code>size</code>（即 <code>Content-Length</code>，对象大小）：
+提供它时，内存只需一次性预留，而不必随数据块到达不断增长。可选的 <code>name</code>
+（例如对象的 URL）会显示为模型的 <code>path</code>。</p>
+
+<h2 id="amazon-s3">Amazon S3</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import boto3, ifcnext
+
+obj = boto3.client("s3").get_object(Bucket="models", Key="tower.ifc.gz")
+with ifcnext.open_stream(obj["Body"], size=obj["ContentLength"], name="s3://models/tower.ifc.gz") as m:
+    print(m.count(types=["IfcWall"]), "walls")</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
+const ifcnext = require("@chuongmep/ifcnext");
+
+const r = await new S3Client({}).send(new GetObjectCommand({ Bucket: "models", Key: "tower.ifc.gz" }));
+const m = await ifcnext.openStream(r.Body, { size: r.ContentLength, name: "s3://models/tower.ifc.gz" });
+console.log(m.count({ types: ["IfcWall"] }), "walls");
+m.close();</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Amazon.S3;
+using Ifcnext;
+
+using var s3 = new AmazonS3Client();
+using var obj = await s3.GetObjectAsync("models", "tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(obj.ResponseStream, obj.ContentLength, "s3://models/tower.ifc.gz");
+Console.WriteLine($"{m.Count(["IfcWall"])} walls");</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>var in = S3Client.create().getObject(b -> b.bucket("models").key("tower.ifc.gz"));
+try (var m = Ifcnext.openStream(in, in.response().contentLength(), "s3://models/tower.ifc.gz")) {
+    System.out.println(m.count(List.of("IfcWall"), null) + " walls");
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>out, err := s3.NewFromConfig(cfg).GetObject(ctx, &amp;s3.GetObjectInput{Bucket: aws.String("models"), Key: aws.String("tower.ifc.gz")})
+if err != nil { return err }
+defer out.Body.Close()
+m, err := ifcnext.OpenReader(out.Body, aws.ToInt64(out.ContentLength), "s3://models/tower.ifc.gz")
+if err != nil { return err }
+defer m.Close()</code></pre>
+</div>
+<div class="panel" data-tab="PHP">
+<pre data-lang="php"><code>$obj = (new Aws\S3\S3Client(['region' =&gt; 'eu-west-1']))-&gt;getObject(['Bucket' =&gt; 'models', 'Key' =&gt; 'tower.ifc.gz']);
+$m = Ifcnext\Model::openStream($obj['Body'], $obj['ContentLength'], 's3://models/tower.ifc.gz');
+echo $m-&gt;count(types: ['IfcWall']), " walls\n";
+$m-&gt;close();</code></pre>
+</div>
+<div class="panel" data-tab="Ruby">
+<pre data-lang="rb"><code>obj = Aws::S3::Client.new.get_object(bucket: "models", key: "tower.ifc.gz")
+Ifcnext.open_stream(obj.body, size: obj.content_length, name: "s3://models/tower.ifc.gz") do |m|
+  puts "#{m.count(types: ["IfcWall"])} walls"
+end</code></pre>
+</div>
+</div>
+<p>兼容 S3 的存储（MinIO、Cloudflare R2、Wasabi、DigitalOcean Spaces）用法相同，只需在客户端上设置 endpoint。</p>
+
+<h2 id="azure-blob-storage">Azure Blob Storage</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>from azure.storage.blob import BlobClient
+import ifcnext
+
+blob = BlobClient.from_connection_string(conn, container_name="models", blob_name="tower.ifc.gz")
+download = blob.download_blob()
+with ifcnext.open_stream(download.chunks(), size=download.size, name=blob.url) as m:
+    print(m.info()["entities"])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const { BlobClient } = require("@azure/storage-blob");
+
+const blob = new BlobClient(conn, "models", "tower.ifc.gz");
+const d = await blob.download();
+const m = await ifcnext.openStream(d.readableStreamBody, { size: d.contentLength, name: blob.url });</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>var blob = new Azure.Storage.Blobs.BlobClient(conn, "models", "tower.ifc.gz");
+await using var stream = await blob.OpenReadAsync();
+using var m = await Model.OpenStreamAsync(stream, name: blob.Uri.ToString());   // size: from the stream when it knows its length</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>BlobClient blob = new BlobClientBuilder().connectionString(conn).containerName("models").blobName("tower.ifc.gz").buildClient();
+try (var m = Ifcnext.openStream(blob.openInputStream(), blob.getProperties().getBlobSize(), blob.getBlobUrl())) {
+    System.out.println(m.info().entities());
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>resp, err := client.DownloadStream(ctx, "models", "tower.ifc.gz", nil)
+if err != nil { return err }
+defer resp.Body.Close()
+m, err := ifcnext.OpenReader(resp.Body, *resp.ContentLength, "azure://models/tower.ifc.gz")</code></pre>
+</div>
+</div>
+
+<h2 id="http-and-your-own-server">HTTP 与自有服务器</h2>
+<p>任意 Web 服务器、CDN 或私有服务器上的模型都可以边下载边读取：</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import urllib.request, ifcnext
+
+with urllib.request.urlopen("https://files.example.com/tower.ifc.gz") as r:
+    m = ifcnext.open_stream(r, size=r.length, name=r.url)</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const r = await fetch("https://files.example.com/tower.ifc.gz");
+const m = await ifcnext.openStream(r.body, { size: Number(r.headers.get("content-length")) || undefined, name: r.url });</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using var http = new HttpClient();
+await using var body = await http.GetStreamAsync("https://files.example.com/tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(body);</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>// libcurl hands the body over in pieces: push them into a ModelLoader
+ifcnext::ModelLoader loader(-1, "https://files.example.com/tower.ifc.gz");
+curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* p, size_t, size_t n, void* l) {
+    static_cast&lt;ifcnext::ModelLoader*&gt;(l)-&gt;append(p, n);
+    return n;
+});
+curl_easy_setopt(curl, CURLOPT_WRITEDATA, &amp;loader);
+curl_easy_perform(curl);
+ifcnext::Model m = loader.finish();</code></pre>
+</div>
+</div>
+<p>如果 HTTP 响应在传输时已压缩（<code>Content-Encoding: gzip</code>），HTTP 客户端通常会在你拿到数据之前就解压；
+原样提供的 <code>.ifc.gz</code> 文件则由引擎解压。</p>
+
+<h2 id="in-the-browser">在浏览器中</h2>
+<p><a href="../../../examples/web-viewer/">Web 查看器</a>和 <code>bindings/web</code> 可以从 URL 或拖入的文件读取模型，
+普通文件和 gzip 均可。Gzip 根据开头的字节识别，因此末尾没有 <code>.gz</code> 的 S3 或 Azure Blob 签名 URL 同样可用。
+浏览器的 <code>DecompressionStream</code> 边下载边解压，直接写入 WebAssembly 内存，浏览器缓存中保存的仍是压缩数据。
+模型也在到达的同时建立索引：对于 1 GB 的模型，查看器在最后一个字节到达后约 0.3 s 即可就绪，而下载完再建索引需要 5 到 6 s。</p>
+<pre data-lang="js"><code>import { load } from "./ifcnext.js";
+const ifc = await load();
+const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
+const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0, null,
+                                   { maxBytes: 1024 * 2 ** 20 });   // optional: refuse models over 1 GB</code></pre>
+<p><code>maxBytes</code>（<code>open</code> 和 <code>openBlob</code> 也支持）按 gzip 文件解压后的字节计数：
+超过该值的模型在读入这么多字节时立即以 <code>IfcError</code> <code>too_large</code> 失败，因此一个解压后达数 GB 的小文件
+占用的内存也不会超过这个上限。WebAssembly 内存无法满足的分配同样抛出 <code>too_large</code>。发生 WebAssembly trap 后实例即损坏：
+之后的每次调用都抛出 <code>IfcError</code> <code>panic</code>，用 <code>load()</code> 获取新实例。<code>lib.diagnostics()</code>
+显示最近的警告和错误（见<a href="logging.html#in-the-browser">日志</a>）。</p>
+<p>对于其他源上的 URL，存储桶需要一条 CORS 规则，允许页面源发起 <code>GET</code> 和 <code>HEAD</code> 请求，最好同时暴露
+<code>ETag</code>：查看器会发送一个 <code>HEAD</code> 请求（缓存里是否已有这个版本？），对于 gzip 还会发送一个小的
+<code>Range</code> 请求以获取解压后的大小。</p>
+
+<h2 id="command-line">命令行</h2>
+<p>把 <code>-</code> 作为文件名即可从标准输入读取，<code>.ifc.gz</code> 文件直接传入即可。
+所有读取类命令都支持这种方式（<code>info</code>、<code>validate</code>、<code>elements</code>、
+<code>query</code>、<code>tree</code>、<code>props</code>、<code>convert</code>）：</p>
+<pre data-verify><code>$ cat crates/ifcnext-core/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
+Wall 'A'	Level 1
+Slab	Level 1</code></pre>
+<p>对象存储或 Web 服务器上的位置用法相同，无需在磁盘上复制，也无需其他工具：</p>
+<pre data-lang="sh"><code>ifcnext info s3://models/tower.ifc.gz
+ifcnext elements az://acme/models/site-a/tower.ifc --type IfcDoor --format csv
+ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."   # presigned or SAS URL</code></pre>
+<p>发往 S3 的请求使用 Signature Version 4 签名，发往 Azure 的请求使用 Shared Key 或 SAS 令牌，凭据都来自常用的
+环境变量；若都未设置，请求为匿名请求（适用于公开的存储桶和容器）：</p>
+<div class="table-wrap"><table>
+<tr><th>存储</th><th>位置</th><th>环境变量</th></tr>
+<tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>、<code>AWS_SECRET_ACCESS_KEY</code>、
+  <code>AWS_SESSION_TOKEN</code>、<code>AWS_REGION</code>（设为存储桶所在区域；ifcnext 也会跟随 S3 自己给出的区域）</td></tr>
+<tr><td>Cloudflare R2、MinIO 及其他兼容 S3 的存储</td><td><code>s3://bucket/key</code></td><td>同 S3，另加
+  <code>AWS_ENDPOINT_URL</code>（R2：<code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>，区域为
+  <code>auto</code>）</td></tr>
+<tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>，
+  或 <code>AZURE_STORAGE_KEY</code>（账户密钥）；Azurite 使用 <code>AZURE_STORAGE_BLOB_ENDPOINT</code></td></tr>
+<tr><td>任意 Web 服务器</td><td><code>https://…</code>、<code>http://…</code></td><td>无：把预签名或 SAS
+  查询参数放进 URL；会遵循 <code>HTTPS_PROXY</code></td></tr>
+</table></div>
+<ul>
+  <li><b>S3 和 Azure 不跟随重定向。</b>这些请求不跟随任何重定向，签名头因此绝不会发往其他主机；重定向（HTTP 3xx）视为错误。
+    <code>https://</code> 位置会跟随重定向（它们不发送任何机密头）。</li>
+  <li><b>消息中不含机密。</b>错误消息和日志中的 URL 不带查询字符串，也绝不包含 SAS 令牌、会话令牌或预签名签名。</li>
+</ul>
+
+<h2 id="serve">在存储桶旁运行服务器</h2>
+<p><code>ifcnext serve</code> 和 <code>ifcnext mcp</code> 的 <code>--root</code> 接受同样的位置。把服务器部署在与存储桶相同的区域：
+模型只在云内部经过一次网络，客户端只收到 JSON 结果。模型在首次使用时读入内存并保留（<code>--max-models</code>）；
+每个模型最多每 30 秒检查一次是否有新版本（一个 <code>HEAD</code> 请求，比较其 ETag）。</p>
+<pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+<p>远程根目录下的模型路径不能包含 <code>..</code>、<code>.</code> 或空段（<code>403
+forbidden</code>），因此客户端无法访问主机上的其他路径、其他存储桶或其他容器。模型在内存中最多可占
+<code>--max-model-mb</code>（默认 4096 MB，<code>0</code> 表示不限）；更大的模型以 <code>too_large</code> 失败。</p>
+<p>远程根目录以只读方式提供：<code>--allow-upload</code> 和 <code>--allow-write</code> 会被拒绝。Web
+文件夹（<code>https://</code>）无法列出内容，因此那里的 <code>/v1/models</code> 为空；但仍可按路径打开模型。</p>
+
+<h2 id="c-abi">C ABI</h2>
+<p>无需新函数：<code>open.stream</code> 是用 <code>ifcnext_new</code> 创建、通过
+<code>ifcnext_call</code> 喂入数据的对象。</p>
+<pre data-lang="c"><code>ifcnext_handle *m = NULL;
+ifcnext_new("{\"op\":\"open.stream\",\"size\":1048576,\"name\":\"s3://models/tower.ifc\"}", &amp;m, &amp;json);
+while ((n = read_some(piece, sizeof piece)) &gt; 0)
+    ifcnext_call(m, "{\"op\":\"append\"}", piece, n, &amp;json, &amp;bin);   /* each piece in order */
+ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &amp;json, &amp;bin);      /* index it: m is now a model */
+ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json, &amp;bin);</code></pre>
+<p>在 <code>open.stream</code> 请求中加入 <code>"max_bytes":N</code>，即可拒绝（解压后）大于 N 字节的模型，错误码为
+<code>too_large</code>。无法预留的 <code>size</code> 不算错误：此时字节按到达顺序保存。在 <code>finish</code> 之前执行模型操作，
+或在其之后调用 <code>append</code>，都会以错误码 <code>bad_request</code> 失败。不是 IFC 的字节或被截断的 gzip 数据会让
+<code>finish</code> 以错误码 <code>ifc</code> 失败。见 <a href="c-abi.html">C ABI 与操作</a>。</p>
+
+<h2 id="how-fast">速度如何</h2>
+<p>模型在字节到达的同时建立索引，gzip 数据则在独立的线程上解压，与程序读取下一块数据并行进行。在网络链路上，两者都被传输时间掩盖：
+最后一个字节到达后不到一秒，模型就能响应查询。下面是在一台机器上用 1 MB 数据块打开一个 1 GB 模型（364,000 面墙），
+从第一个字节计时到模型可以响应查询：</p>
+<div class="table-wrap"><table>
+<tr><th>来源</th><th>传输字节数</th><th>仅传输耗时</th><th>打开耗时</th></tr>
+<tr><td>按路径打开本地文件，普通（内存映射）</td><td>1,033 MB</td><td></td><td>0.36 s</td></tr>
+<tr><td>流，普通，从磁盘读取</td><td>1,033 MB</td><td></td><td>1.1 s</td></tr>
+<tr><td>流，gzip，从磁盘读取</td><td>123 MB</td><td></td><td>1.5 s</td></tr>
+<tr><td>流，普通，经 100 MB/s 链路</td><td>1,033 MB</td><td>10.8 s</td><td>11.0 s</td></tr>
+<tr><td>流，gzip，经 100 MB/s 链路</td><td>123 MB</td><td>1.3 s</td><td>1.6 s</td></tr>
+</table></div>
+<p>当数据经由网络传来时，存储 <code>.ifc.gz</code> 不仅更便宜，也更快：链路只需传输十分之一的字节。可用 <code>gzip -6</code>
+或任意 gzip 库压缩；由多个 gzip 成员组成的文件（<code>cat a.gz b.gz</code>、<code>bgzip</code>）同样可以读取。</p>
+
+<h2 id="memory-and-limits">内存与限制</h2>
+<ul>
+  <li>从流读取的模型以解压后的大小在内存中保存一份。它不像本地文件那样做内存映射，因此远大于 RAM 的文件最好先复制到本地磁盘
+    （或挂载卷）再按路径打开。</li>
+  <li>对于不受你控制的数据，要限制这部分内存，可向 <code>open.stream</code> 传入 <code>max_bytes</code>（在浏览器中为
+    <code>maxBytes</code>）；<code>ifcnext serve</code> 和 <code>ifcnext mcp</code> 使用
+    <code>--max-model-mb</code>。对 gzip 按解压后的字节计数，因此解压后达数 GB 的小文件会在达到上限时立即以
+    <code>too_large</code> 失败。</li>
+  <li>已保存的索引（<code>.ifcx</code>，见<a href="large-models.html">大型模型</a>）只用于按路径打开的文件。来自流的模型在字节到达时
+    就在所有核心上并行建立索引，<code>finish</code> 只需为最后几 MB 建索引。</li>
+  <li>写入器和编辑器仍然基于文件工作：先写入或保存到本地路径，再上传结果。</li>
+  <li>暂不支持读取 <code>.ifczip</code>（zip 压缩包）；请先解压，或改为存储 <code>.ifc.gz</code>。</li>
+</ul>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

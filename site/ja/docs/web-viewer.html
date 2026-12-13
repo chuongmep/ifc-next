@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="b045c7f27a2f">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web ビューアーと UI フレームワーク · ifcnext ドキュメント</title>
+<meta name="description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Web ビューアーと UI フレームワーク · ifcnext ドキュメント">
+<meta property="og:description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="web-viewer" data-updated="2026-12-12">
+<main>
+<h1>Web ビューアーと UI フレームワーク <span class="tag new">new</span></h1>
+<p class="lead"><code>ifcnext-viewer.js</code> は、1 回の呼び出しで使えるブラウザー用の完全な IFC ビューアーです。オービット・パン・ズームができる
+3D ビュー、ツールバー、フローティングパネル、コンテキストメニュー、ナビゲーションキューブ、モデルの空間ツリー、要素タイプ、
+プロパティ、断面、セクションボックス、設定、そしてストリーミング中のジオメトリを表示する読み込み UI を備えています。どの部分も差し替えられます。色やサイズは
+CSS トークン、テキストは翻訳できるテーブル、機能は削除・設定・自作できる拡張機能です。</p>
+
+<div class="cards">
+  <div class="card"><strong>ビューアー</strong><p>3D ビュー、モデル、選択、表示/非表示、カメラ、コマンド、イベント。</p></div>
+  <div class="card"><strong>拡張機能</strong><p>機能はそれぞれ 1 つの拡張機能です。読み込み、解除、設定、自作ができます。</p></div>
+  <div class="card"><strong>UI パーツ</strong><p>ツールバー、パネル、コンテキストメニュー、トースト、読み込み UI。すべてトークンでスタイルを設定します。</p></div>
+  <div class="card"><strong>テーマ</strong><p>ライト、ダーク、自動、または独自のテーマ。どのトークンも実行時に変更できます。</p></div>
+</div>
+
+<h2 id="quick-start">クイックスタート</h2>
+<p>ビューアーは npm パッケージ <code>@chuongmep/ifcnext-web</code> で、three.js（0.160 以降）が必要です。サイズを持つ要素を渡し、
+モデルを開きます。バンドラー（Vite、webpack、esbuild、Next.js）を使う場合:</p>
+<pre data-lang="sh"><code>$ npm install @chuongmep/ifcnext-web three</code></pre>
+<pre data-lang="js"><code>import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+const viewer = await Viewer.create("#app");
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz</code></pre>
+<p>ビルド手順なしで、普通の HTML ページから CDN 経由で使うこともできます:</p>
+<pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+
+&lt;script type="importmap"&gt;
+{ "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+} }
+&lt;/script&gt;
+&lt;script type="module"&gt;
+  import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+  const viewer = await Viewer.create("#app");
+  await viewer.load("models/house.ifc");
+&lt;/script&gt;</code></pre>
+<p>パッケージにはエンジン（<code>ifcnext.wasm</code>、<code>ifcnext-mt.wasm</code>）が含まれており、<code>node_modules</code> からでも
+CDN からでも、スクリプトと同じ場所にあるものを見つけて使います。ワーカーも CDN から起動できます。スクリプトは
+<code>.wasm</code> ファイルとワーカーを URL で読み込むため、バンドラーにはパッケージのファイルをそのままコピーさせてください（Vite の場合は
+<code>optimizeDeps.exclude</code> に追加します）。</p>
+<p><code>Viewer.create</code> はスタイルシート（スクリプトと同じ場所の <code>ifcnext-viewer.css</code>）を読み込み、ワーカーでエンジンを起動し、
+既定の拡張機能を読み込みます。アップロードは一切ありません。ファイルはブラウザー内で WebAssembly によって読み込まれます。
+<code>examples/web-viewer/index.html</code> はこの方法で作った完全なページです（ファイル選択、ドラッグ＆ドロップ、
+URL の <code>?file=</code>）。</p>
+<div class="callout">
+<strong>スレッド</strong>
+<code>Cross-Origin-Opener-Policy: same-origin</code> と
+<code>Cross-Origin-Embedder-Policy: require-corp</code> のヘッダー付きでページを配信すると、エンジンはすべてのコアを使います
+（<code>examples/web-viewer/serve.mjs</code> はそうしています）。ヘッダーがなくても、ワーカーごとに 1 スレッドで動作します。
+</div>
+
+<h2 id="using">ビューアーの使い方</h2>
+<p>この節はビューアーでモデルを見る人向けです。このページの残りは、ビューアーをページに組み込む開発者向けです。以下の内容はすべて、
+既定のオプションの <code>examples/web-viewer</code> で説明どおりに動作します。</p>
+<p>下部のツールバーには左から順に、<strong>ホームビュー</strong>、<strong>オービット</strong>、
+<strong>パン</strong>、<strong>矩形選択</strong>、<strong>ビュー</strong> · <strong>モデル構造</strong>、
+<strong>要素タイプ</strong>、<strong>データテーブル</strong> · <strong>断面</strong>、<strong>セクションボックス</strong> ·
+<strong>プロパティ</strong> · <strong>設定</strong>、そしてツールバーを折りたたむ矢印が並びます。ボタンにポインターを合わせると、
+名前とキーが表示されます。各パネルはタイトルでドラッグして移動、角でサイズ変更、ヘッダーの矢印で折りたたみ、× で閉じることができます。
+再び開くと、前回の位置に表示されます。</p>
+
+<h3 id="use-open">モデルを開く</h3>
+<ol>
+<li>右上の <strong>Open .ifc</strong> をクリックしてファイルを選ぶか、<code>.ifc</code>（または
+<code>.ifc.gz</code>）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: <code>?file=models/house.ifc</code>。</li>
+<li>左下のピルに読み込みの進み具合が表示されます。モデルはすぐに表示され、順に埋まっていきます。残りが届く間も、
+回転、選択、パネルの表示ができます。</li>
+</ol>
+<p>ファイルがコンピューターの外に出ることはありません。ブラウザー内で読み込まれます。</p>
+
+<h3 id="use-move">視点を動かす</h3>
+<ul>
+<li><strong>回転</strong>: 左ボタンでドラッグします。何かを選択していると、それを中心に回転します。</li>
+<li><strong>平行移動</strong>: 右ボタンか中ボタンでドラッグします（または Shift + 左ドラッグ）。</li>
+<li><strong>ズーム</strong>: ホイールでマウス位置の点に向かってズームします。要素をダブルクリックすると、その点まで半分の距離を移動し、そこが回転の中心になります。</li>
+<li><strong>元に戻る</strong>: <strong>ホームビュー</strong>（<kbd>Home</kbd>）で開始時の視点に戻ります。<kbd>F</kbd> でモデル全体を収めます。</li>
+<li><strong>標準ビュー</strong>: <strong>ビュー</strong>ボタン（上、前、右、…、3D ビュー）、キー
+<kbd>T</kbd>、<kbd>1</kbd>、<kbd>3</kbd>、<kbd>I</kbd>、または右上のキューブの面をクリックします。</li>
+<li>タッチスクリーンでは、1 本指で回転、2 本指でピンチしてズーム、ドラッグして移動します。</li>
+</ul>
+<p>マウス操作とキーの一覧は<a href="#navigation">ナビゲーションとショートカット</a>にあります。</p>
+
+<h3 id="use-select">要素を選択してプロパティを読む</h3>
+<ol>
+<li>要素をクリックします。要素が青くなり、ほかは何も変わりません。（代わりにほかをすべて薄く表示するには、
+<strong>設定 › 選択時にほかを薄く表示</strong>をオンにします。）</li>
+<li><strong>プロパティ</strong>パネルが開き、名前、IFC クラス、<code>[STEP id]</code> に続いて、プロパティセットと数量セットごとの折りたたみ、
+最後に識別子（GlobalId など）が表示されます。<strong>プロパティを絞り込み</strong>に入力すると値を探せます。値か、
+その右のコピーアイコンをクリックするとコピーできます。</li>
+<li>Ctrl + クリック（または Shift + クリック）で要素を追加・除外します。複数を選択すると、パネルにはタイプ別の数と一覧が表示されます。
+1 つをクリックすると、そのプロパティが表示されます。</li>
+<li>範囲を選択するには、<kbd>R</kbd> を押して（または Ctrl を押しながら）矩形をドラッグします。左から右へドラッグすると完全に内側にあるもの、
+右から左へドラッグすると接しているものも選択されます。</li>
+<li><kbd>Esc</kbd> で選択を解除します。</li>
+</ol>
+<p>右クリックすると、マウス位置の要素に対するメニューが開きます: <strong>分離表示</strong>、<strong>非表示</strong>、
+同じタイプを<strong>すべて非表示</strong>、<strong>選択部分にズーム</strong>、<strong>選択部分の周りにセクションボックス</strong>、
+<strong>構造で表示</strong>、<strong>プロパティ</strong>、<strong>すべて表示</strong>。</p>
+
+<h3 id="use-tree">構造から要素を探す</h3>
+<ol>
+<li><strong>モデル構造</strong>を開きます。プロジェクト、敷地、建物、階が表示されます。</li>
+<li>階を矢印で開きます。中身はクラスごとのグループにまとまっています: <code>IfcSpace</code>、<code>IfcWall</code>、
+<code>IfcDoor</code>、<code>IfcWindow</code>、…。それぞれに含まれる数が付きます。</li>
+<li><strong>グループをクリック</strong>すると、その全体を選択します。たとえばその階のすべての壁です。矢印で開くと
+個々の要素が見えます。クリックで選択、ダブルクリックでその要素にズームします。</li>
+<li>行の末尾のボタン（ポインターを合わせると表示）で、その行に<strong>ズーム</strong>、<strong>これだけを表示</strong>、
+<strong>非表示</strong>/表示ができます。</li>
+<li><strong>名前、タイプ、#id で絞り込み</strong>に入力すると、ツリーのどこにある行でも探せます（例: <code>door</code>、
+<code>IfcWall</code>、<code>#4512</code>）。</li>
+<li>検索欄の隣のボタンで、ツリーを別の方法でグループ化できます: <strong>レベル</strong>、<strong>カテゴリー</strong>、
+タイプ、<strong>マテリアル</strong>、または入力した任意のフィールドやプロパティ（<code>Pset_WallCommon.FireRating</code>）。</li>
+</ol>
+<p>逆に、ビューで要素をクリックすると、ツリーがその行まで開きます。</p>
+
+<h3 id="use-types">クラス全体の表示と非表示</h3>
+<p><strong>要素タイプ</strong>には、モデルのクラスが色と数とともに一覧表示されます。各行のボタンでクラス全体
+（すべての家具、すべてのスペース、…）を非表示・表示・分離表示できます。<strong>すべて表示</strong>ですべて元に戻ります。</p>
+
+<h3 id="use-hide">非表示、分離表示、再表示</h3>
+<ul>
+<li><kbd>H</kbd> で選択部分を非表示にし、<kbd>Shift</kbd>+<kbd>I</kbd> で選択部分だけを表示します。</li>
+<li><kbd>Shift</kbd>+<kbd>H</kbd>（または右クリックメニューの<strong>すべて表示</strong>）ですべてを再表示します。</li>
+</ul>
+
+<h3 id="use-table">データテーブルを使う</h3>
+<ol>
+<li><strong>データテーブル</strong>を開きます。ビューの下部に、要素ごとに 1 行で表示されます。</li>
+<li><strong>列</strong>で列を追加・削除します: 属性（名前、クラス、タイプ、レベル、マテリアル、GlobalId、…）と、
+モデルのすべてのプロパティと数量です。名前を入力して探すか、それ以外は <code>Pset.Property</code> と入力して Enter を押します。</li>
+<li>ヘッダーをクリックすると並べ替えます。もう一度で降順、3 回目で並べ替えを解除します。ヘッダーの端をドラッグして幅を変えます。</li>
+<li><strong>行を絞り込み</strong>、要素タイプの一覧、<strong>行</strong>（すべて、表示中、選択中の要素）で
+行を絞り込みます。</li>
+<li>行をクリックすると、スプレッドシートと同じ要領でビューの要素が選択されます: Ctrl + クリックで 1 行追加、Shift + クリックで範囲、
+Ctrl + A で表示中のすべての行。ダブルクリック（または Enter）でその要素にズームします。</li>
+<li><strong>エクスポート</strong>で表示中の内容を CSV としてダウンロードするか、スプレッドシートに貼り付けられるようにコピーします。</li>
+</ol>
+
+<h3 id="use-section">断面でモデルを切る</h3>
+<ol>
+<li><strong>断面</strong>をクリックします。モデルが高さの中央で水平に切断されます（平面図の切断）。破線の輪郭が
+断面の位置を示します。</li>
+<li>断面を動かすには、中心の<strong>両矢印</strong>を上下にドラッグするか、パネルの
+<strong>位置</strong>を使います。</li>
+<li>傾けるには、中心の周りの<strong>2 つのリング</strong>のどちらかをドラッグします。Shift を押すと 15° 刻みで回転します。</li>
+<li><strong>軸</strong> X、Y、Z で切断方向を変えます（傾いた断面もまっすぐに戻ります）。<strong>反転</strong>で
+反対側を残します。<strong>リセット</strong>でまっすぐな断面を中央に戻します。</li>
+<li>切断位置が決まったらパネルを閉じます。モデルは切断されたまま、矢印とリングは消えます。切断を取り除くには、
+<strong>断面</strong>を再び開き、<strong>断面</strong>のスイッチをオフにします。</li>
+</ol>
+<p>断面の矢印の方向をまっすぐ見ているとき（平面図の切断を真上から見たとき）は、矢印をドラッグできません。ビューを
+少し回すか、<strong>位置</strong>を使ってください。</p>
+
+<h3 id="use-box">セクションボックスで内部を見る</h3>
+<ol>
+<li><strong>セクションボックス</strong>（<kbd>B</kbd>）をクリックします。モデル全体を囲むボックスが表示され、6 つの面それぞれに
+円錐が付きます。X は赤、Y は緑、Z（上方向）は青です。</li>
+<li><strong>円錐</strong>をドラッグすると、その面を押し引きできます。先に円錐をクリックすると、矢印キーで動かせます
+（Shift: 速く）。</li>
+<li><strong>中心の矢印や四角</strong>をドラッグすると、サイズを変えずにボックス全体を動かせます。</li>
+<li>1 つの部屋や部分をすばやく囲むには、それを選択して <kbd>Shift</kbd>+<kbd>B</kbd> を押します（またはパネルや右クリックメニューの
+<strong>選択部分の周りにセクションボックス</strong>）。</li>
+<li>パネルには、軸ごとの<strong>開始</strong>/<strong>終了</strong>スライダー、<strong>輪郭</strong>、
+モデル全体に戻す<strong>リセット</strong>があります。</li>
+<li>パネルを閉じると、ボックスは残り、ハンドルが隠れます。取り除くには、<strong>セクションボックス</strong>を再び開いて
+オフにします。</li>
+</ol>
+<p>断面とセクションボックスは同時に使えます。どちらも切断します。</p>
+
+<h3 id="use-settings">見た目と操作を変える</h3>
+<p><strong>設定</strong>には、テーマ（ライト、ダーク、自動）、アクセント色・背景色・選択色、
+言語、ズームとオービットの速度、ホイールズームの反転、回転の中心、表示項目（ナビゲーションキューブ、値の横の単位、
+選択時にほかを薄く表示、統計）があります。選択内容はこのブラウザーに保存されます。<strong>既定に戻す</strong>で元に戻せます。</p>
+
+<h2 id="anatomy">全体の構成</h2>
+<pre data-lang="text"><code>Viewer                     the 3D view, model, selection, camera, commands, events
+├── Navigation             mouse, touch and wheel: orbit (around the selection), pan, zoom to the cursor, fly to
+├── Toolbar                groups of buttons: navigation, model, tools, settings
+├── Panel (any number)     floating windows: drag by the title, resize from the corner
+├── ContextMenu            right click; extensions add items
+├── loading UI             top progress bar, splash card, status pill
+└── extensions             ifc.navCube, ifc.modelTree, ifc.modelBrowser, ifc.properties,
+                           ifc.dataTable, ifc.section, ifc.sectionBox, ifc.clash, ifc.settings,
+                           ifc.stats, and yours</code></pre>
+<p>ユーザーができる操作はすべて<a href="#commands">コマンド</a>（<code>viewer.run("view.top")</code>）、起こることはすべて
+<a href="#events">イベント</a>（<code>viewer.on("selection", …)</code>）です。そのため、独自の UI から内部に触れずにビューアーを操作し、
+その状態を追うことができます。</p>
+
+<h3 id="files">ファイル</h3>
+<p>パーツごとに 1 つのモジュールなので、それぞれ単独で読む・差し替える・省くことができます。<code>ifcnext-viewer.js</code> と
+<code>ifcnext-viewer.css</code> がエントリーポイントで、下のファイルをまとめているだけです。</p>
+<pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
+├── ifcnext-viewer.js        export * from "./viewer/index.js"
+├── ifcnext-viewer.css       @import of viewer/styles/*.css
+└── viewer/
+    ├── index.js             registers the built-in extensions, exports every class
+    ├── core/
+    │   ├── viewer.js        Viewer: model, selection, visibility, clipping, camera, commands, loading
+    │   ├── navigation.js    Navigation: pointer, touch and wheel
+    │   ├── defaults.js      Viewer.defaults
+    │   ├── themes.js        light and dark, accents
+    │   ├── views.js         standard view directions
+    │   ├── icons.js         Viewer.icons
+    │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
+    │   ├── dom.js           el(), icon(), prettyType(), colours, storage
+    │   ├── emitter.js       on / once / off / emit
+    │   └── registry.js      extension classes by id
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
+    ├── extensions/          extension.js (base class) and one file per built-in:
+    │                        nav-cube, model-tree, model-browser, properties,
+    │                        data-table, section, section-box, settings, stats
+    ├── i18n/                index.js, en.js, vi.js
+    └── styles/              tokens.css (every token, light and dark), base, controls,
+                             toolbar, panel, forms, lists, tree, table, loading, navcube,
+                             menu, hud, motion</code></pre>
+<p>必要なパーツだけを使うときは直接インポートします（例: <code>import { Panel } from "./viewer/ui/panel.js"</code>）。
+<code>ifcnext-viewer.css</code> の代わりに個別のスタイルシートをリンクすることもできます（<code>tokens.css</code> と <code>base.css</code> は常に必要です）。</p>
+<p><code>ifcnext-viewer.js</code> がエクスポートするのは、<code>Viewer</code>、<code>Extension</code>、<code>PanelExtension</code>、すべての組み込み拡張機能クラス（<code>ModelTreeExtension</code>、<code>PropertiesExtension</code>、…）、UI パーツ（<code>Toolbar</code>、<code>ToolbarGroup</code>、<code>Button</code>、<code>Panel</code>、<code>ContextMenu</code>、<code>Tooltip</code>、<code>Navigation</code>、<code>Emitter</code>）、そしてヘルパーの <code>el</code>、<code>icon</code>、<code>prettyType</code>、<code>cssColor</code>、<code>formatValue</code>、<code>shortcutKeys</code> です。</p>
+
+<h2 id="options">オプション</h2>
+<p>すべて省略可能です。既定値は <code>Viewer.defaults</code> にあります。</p>
+<div class="table-wrap"><table>
+<tr><th>オプション</th><th>既定値</th><th>内容</th></tr>
+<tr><td><code>theme</code></td><td><code>"light"</code></td><td><code>"light"</code>、<code>"dark"</code>、<code>"auto"</code>（システムに従う）、<code>Viewer.defineTheme</code> で定義した名前、または <code>{base, tokens}</code></td></tr>
+<tr><td><code>locale</code></td><td><code>"en"</code></td><td>すべてのテキストの言語: <code>"en"</code>、<code>"vi"</code>、または追加した言語（<a href="#languages">後述</a>）</td></tr>
+<tr><td><code>strings</code></td><td><code>{}</code></td><td>このビューアー用のテキストの上書き。キーごとに、どの言語でも指定できます</td></tr>
+<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>ツールバーの位置: <code>bottom</code>、<code>top</code>、<code>left</code>、<code>right</code>（<code>false</code> で非表示）。または <code>{position, size}</code> で、<code>size</code> は <code>"sm"</code>、<code>"md"</code>、<code>"lg"</code>（ボタン 36、44、52px）。<code>collapsible</code>（既定 <code>true</code>: 末尾の矢印でその矢印だけに折りたたむ）、<code>collapsed</code>（折りたたんだ状態で開始。指定しなければユーザーが残した状態）、<code>remember</code>（既定 <code>true</code>）</td></tr>
+<tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>ホームボタンのビュー: <code>iso</code>、<code>top</code>、<code>front</code>、…、または方向 <code>[x, y, z]</code>（シーンの軸、Y が上）</td></tr>
+<tr><td><code>extensions</code></td><td>組み込みの 8 つ</td><td>起動時に順に読み込む拡張機能: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>。統計ボックスには <code>"ifc.stats"</code> を追加し、ビューだけにするには <code>[]</code> にします。</td></tr>
+<tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>拡張機能 id ごとのオプション。例: <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
+<tr><td><code>shortcuts</code></td><td><a href="#shortcuts">ショートカット</a>を参照</td><td>キー → コマンド id。既定値とマージされるので、<code>{t: null}</code> で 1 つ削除できます</td></tr>
+<tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: 何かを選択している間はそれを中心にオービット。<code>pivot</code>: それ以外のときは中心ではなくマウス位置の点を中心にする</td></tr>
+<tr><td><code>css</code></td><td><code>true</code></td><td><code>ifcnext-viewer.css</code> を読み込みます。URL を指定すると別のファイルを、<code>false</code> では何も読み込みません（自分でリンクします）</td></tr>
+<tr><td><code>contextMenu</code></td><td><code>true</code></td><td>右クリックメニュー</td></tr>
+<tr><td><code>units</code></td><td><code>true</code></td><td>プロパティ、データテーブル、そのエクスポートで値の横に単位を表示します（<code>4,000 mm</code>、<code>19.74 m²</code>）。<code>false</code>: 数値のみ。ユーザーは設定で切り替え、コードからは <code>viewer.setShowUnits(on)</code> を使います。</td></tr>
+<tr><td><code>ghost</code></td><td><code>false</code></td><td>何かを選択している間、ほかのすべての要素を薄く（元の色のまま半透明に）表示し、壁の向こうにあっても選択部分を目立たせます。オフ: 選択部分の色だけが変わります。ユーザーは設定で切り替え、コードからは <code>viewer.setGhost(on)</code> を使います。</td></tr>
+<tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>読み込み開始から表示される左下のステータスピル。最初のジオメトリが表示されるまで中央に出るカード（<a href="#loading">読み込み UI</a>）</td></tr>
+<tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>デバイスピクセル比の上限（高精細ほど遅くなります）</td></tr>
+<tr><td><code>memory</code></td><td>1.5 GB</td><td>ジオメトリ用の GPU メモリ予算。超えると、ビュー外のタイルが解放されます</td></tr>
+<tr><td><code>three</code></td><td><code>import("three")</code></td><td>インポートマップにない場合の three.js モジュール</td></tr>
+<tr><td><code>engine</code>, <code>engineOptions</code></td><td>新しいエンジン</td><td>ビューアー間で <code>IfcEngine</code> を共有する、または <code>IfcEngine.create</code> にオプションを渡す</td></tr>
+<tr><td><code>renderer</code></td><td><code>{}</code></td><td>追加の <code>WebGLRenderer</code> オプション</td></tr>
+<tr><td><code>tokens</code></td><td><code>{}</code></td><td>開始時からのトークンの上書き。<code>setTokens</code> と同じ形式（<a href="#themes">テーマ</a>）</td></tr>
+</table></div>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", {
+  theme: "auto",
+  locale: "vi",
+  toolbar: "left",
+  extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.navCube": { position: "bottom-right" },
+    "ifc.properties": { autoOpen: false },
+    "ifc.settings": { persist: false },
+  },
+  shortcuts: { s: "view.home" },
+  navigation: { zoomSpeed: 1.5, invertZoom: true },
+});</code></pre>
+
+<h2 id="loading">読み込み UI</h2>
+<p>大きなモデルは少しずつ届くため、ビューアーは各段階で何が起きているかをユーザーに示します:</p>
+<div class="table-wrap"><table>
+<tr><th>段階</th><th>表示</th></tr>
+<tr><td>ファイルの読み込みまたはダウンロード</td><td>3D ビューはすぐに表示されます。左下のピルに「Downloading 64 of 166 MB」とパーセンテージが表示され、上端に細いバーが出ます</td></tr>
+<tr><td>準備（インデックス、タイル）</td><td>ピル: 「Preparing the model…」、続いて「Building geometry: 120 of 240 elements」。最初のタイルは小さく（25,000 三角形、以降は前の 2 倍）、モデルはすぐに表示されて順に埋まっていきます</td></tr>
+<tr><td>画面上のジオメトリ</td><td>ピルに「Loading geometry: 9 of 15 parts」と表示され、上のバーは動き続けます</td></tr>
+<tr><td>残りの描画</td><td>表示中のタイルがすべて画面に出るまで、ピルに「Drawing…」と表示されます</td></tr>
+<tr><td>エラー</td><td>中央に、メッセージと閉じるボタンの付いた赤いカード</td></tr>
+</table></div>
+<p>範囲がわかった時点でモデルが画面に収められ、残りの読み込み中もオービット、選択、パネルの表示ができます。
+独自の読み込み UI を作るには、組み込みのものをオフにしてイベントを追います:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { splash: false, status: false });
+viewer.on("model-loading", ({ name }) =&gt; myBar.start(name));
+viewer.on("loading", ({ phase, fraction, text }) =&gt; myBar.update(fraction, text));
+// phase: read, download, cache, prepare, tiles, then stream and draw (every 150 ms), done; fraction may be null
+viewer.on("first-view", () =&gt; myBar.hideOverlay());                                   // first geometry drawn
+viewer.on("model-loaded", ({ name }) =&gt; myBar.done());
+viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
+<p><code>viewer.loading</code> はいつでも同じ状態を保持しています（<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>。ジオメトリのストリーミング中は <code>phase</code> が <code>"stream"</code> で、<code>streamPhase</code> で <code>"stream"</code> と <code>"draw"</code> を区別します）。
+カード、バー、ピルの見た目は <code>.ifc-splash</code>、<code>.ifc-progress</code>、
+<code>.ifc-status</code> クラスで決まります。</p>
+
+<h2 id="themes">テーマとデザイントークン</h2>
+<p>UI の色、サイズ、角の丸み、影、時間はすべて <code>.ifc-viewer</code> 上の CSS カスタムプロパティで、
+<code>--ifc-*</code> という名前です。3D の背景色と選択色もトークンなので、1 か所の変更でビューアー全体の
+スタイルが変わります。JavaScript ではトークンを camelCase で呼びます（<code>--ifc-text-muted</code> → <code>textMuted</code>）。</p>
+<div class="table-wrap"><table>
+<tr><th>トークン</th><th>ライト</th><th>用途</th></tr>
+<tr><td><code>accent</code></td><td><code>#14967e</code></td><td>アクティブなボタン、スイッチ、スライダー、進捗、リンク。<code>accentHover</code>、<code>accentSoft</code>、<code>accentInk</code>（淡い塗りの上のアクセント文字）、<code>focus</code> はこれから合成されます。</td></tr>
+<tr><td><code>onAccent</code></td><td><code>#ffffff</code></td><td>アクセント色の上の文字</td></tr>
+<tr><td><code>canvas</code></td><td><code>#eef1f0</code></td><td>3D ビューの背景</td></tr>
+<tr><td><code>selection</code></td><td><code>#2563eb</code></td><td>選択された要素の色</td></tr>
+<tr><td><code>ghostOpacity</code>, <code>ghostTint</code>, <code>ghost</code></td><td><code>0.25</code>, <code>0</code>, <code>#9aa3ad</code></td><td>何かを選択している間のほかの要素（<code>ghost</code> オプション）: どの程度見えるか、<code>ghost</code> 色をどの程度混ぜるか（1 で単なるグレー）</td></tr>
+<tr><td><code>surface</code>, <code>surfaceSolid</code>, <code>surface2</code>, <code>panelBg</code></td><td>白 90% / 白 / <code>#f3f6f5</code> / 白 97%</td><td>ツールバーとメニュー（ガラス）、不透明な面、入力欄・カード・塗り、パネル</td></tr>
+<tr><td><code>text</code>, <code>textMuted</code>, <code>textFaint</code></td><td><code>#15201d</code> / <code>#5d6b67</code> / <code>#8a9692</code></td><td>本文、ラベル、ヒント</td></tr>
+<tr><td><code>border</code>, <code>borderStrong</code>, <code>hover</code></td><td>半透明</td><td>線、入力欄の枠、ホバー時の塗り</td></tr>
+<tr><td><code>hoverSolid</code>, <code>selectedSolid</code></td><td>合成</td><td>ポインター下の行と選択された行（行のボタンを重ねられるよう不透明）</td></tr>
+<tr><td><code>tooltipBg</code>, <code>tooltipText</code></td><td><code>#1b2522</code> / <code>#f3f7f6</code></td><td>ツールチップ</td></tr>
+<tr><td><code>danger</code>, <code>success</code></td><td><code>#d93a2f</code> / <code>#16a34a</code></td><td>エラーと確認</td></tr>
+<tr><td><code>font</code>, <code>fontMono</code>, <code>fontSize</code>, <code>fontSizeSm</code>, <code>fontSizeXs</code>, <code>line</code></td><td>Inter / system, 13 / 12 / 11px</td><td>文字</td></tr>
+<tr><td><code>radius</code>, <code>radiusMd</code>, <code>radiusSm</code>, <code>radiusXs</code></td><td>6 / 5 / 4 / 3px</td><td>パネル、カードと入力欄、小さなボタンと行、チップとキー</td></tr>
+<tr><td><code>buttonSize</code>, <code>buttonRadius</code>, <code>iconSize</code>, <code>toolbarPadding</code></td><td>44 / 4 / 20 / 6px</td><td>ツールバーのボタン（正方形）とそのアイコン。ツールバーはパネルの <code>radius</code> を使います</td></tr>
+<tr><td><code>buttonSizeSm</code>, <code>iconSizeSm</code>, <code>rowHeight</code>, <code>treeIndent</code></td><td>30 / 16 / 32 / 16px</td><td>小さなボタン（パネルのヘッダー、フォーム）、リストの行、ツリーの階層ごとのインデント</td></tr>
+<tr><td><code>gap</code></td><td>12px</td><td>フローティングパーツと端との距離</td></tr>
+<tr><td><code>panelWidth</code>, <code>panelHeight</code>, <code>navcubeSize</code></td><td>320 / 440 / 78px</td><td>パネルの既定サイズ、ナビゲーションキューブのサイズ</td></tr>
+<tr><td><code>shadow</code>, <code>shadowSm</code>, <code>blur</code>, <code>scrim</code></td><td></td><td>フローティングパーツ、ガラスのぼかし、読み込みカードの背後の覆い</td></tr>
+<tr><td><code>ease</code>, <code>fast</code>, <code>slow</code></td><td>140 / 320ms</td><td>アニメーション（視差効果を減らす設定のユーザーにはオフ）</td></tr>
+<tr><td><code>zHud</code>, <code>zPanel</code>, <code>zToolbar</code>, <code>zOverlay</code>, <code>zMenu</code></td><td>15 … 50</td><td>レイヤーの重なり順</td></tr>
+</table></div>
+<p>変更方法は 4 つあります。手軽なものから順に:</p>
+<pre data-lang="js"><code>// 1. at run time, on top of any theme (null removes an override)
+viewer.setTokens({ accent: "#2563eb", radius: "12px", canvas: "#ffffff" });
+
+// 2. a named theme, usable in options.theme and setTheme
+Viewer.defineTheme("brand", { base: "dark", tokens: { accent: "#e11d48", canvas: "#0b0f14", selection: "#22d3ee" } });
+viewer.setTheme("brand");
+
+// 3. light, dark or auto
+viewer.setTheme("dark");
+
+// 4. read a token, e.g. to colour your page to match
+document.body.style.background = viewer.token("canvas");
+viewer.on("theme", () =&gt; (document.body.style.background = viewer.token("canvas")));</code></pre>
+<p>CSS でも変更できます。JavaScript は不要で、独自のスタイルシートと組み合わせられます:</p>
+<pre data-lang="css"><code>.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
+.ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
+.ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */</code></pre>
+<p>設定パネルでは、ユーザーがテーマ、アクセント色・背景色・選択色、言語、ナビゲーションの速度を選べます。
+選択内容は <code>localStorage</code> に保存されます（<code>persist: false</code> でオフにできます）。</p>
+
+<h2 id="navigation">ナビゲーションとショートカット</h2>
+<div class="table-wrap"><table>
+<tr><th>入力</th><th>動作</th></tr>
+<tr><td>左ドラッグ</td><td>オービット: 何かを選択しているときは選択した要素（クリックした点）を中心に、それ以外はマウス位置の点を中心に回転します。パンツールではパン。</td></tr>
+<tr><td>右ドラッグ、中ドラッグ、Shift + ドラッグ</td><td>パン（動かさずに右クリックするとコンテキストメニューが開きます）</td></tr>
+<tr><td>Ctrl (Cmd) + 左ドラッグ、または選択ツール（<kbd>R</kbd>）での左ドラッグ</td><td>矩形選択。左から右（実線の枠）: 完全に内側にある要素。ほかの要素の陰に隠れたものも含みます。右から左（破線の枠）: 描画どおり、接している要素も含みます。Shift を押すと選択に追加、Alt を押すと選択から除外します。選択ツールでは中ボタンでオービットします。</td></tr>
+<tr><td>ホイール</td><td>マウス位置の点に向かってズーム。面の近くでは減速し、面を突き抜けることはありません</td></tr>
+<tr><td>クリック、Ctrl (Cmd) / Shift + クリック</td><td>選択、選択への追加・除外</td></tr>
+<tr><td>ダブルクリック</td><td>方向を保ったまま、クリックした点まで半分の距離を移動し、そこをオービットの中心にします（何もない場所では何もしません）</td></tr>
+<tr><td>右クリック</td><td>コンテキストメニュー</td></tr>
+<tr><td>1 本指、2 本指</td><td>オービット、ピンチでズーム、ドラッグでパン</td></tr>
+</table></div>
+<p id="shortcuts">既定のキー（ビューアーにフォーカスがあるとき）:</p>
+<div class="table-wrap"><table>
+<tr><th>キー</th><th>コマンド</th><th>キー</th><th>コマンド</th></tr>
+<tr><td><kbd>F</kbd></td><td><code>view.fit</code></td><td><kbd>Home</kbd></td><td><code>view.home</code></td></tr>
+<tr><td><kbd>H</kbd></td><td><code>selection.hide</code></td><td><kbd>Shift</kbd>+<kbd>H</kbd></td><td><code>visibility.showAll</code></td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>I</kbd></td><td><code>selection.isolate</code></td><td><kbd>Esc</kbd></td><td><code>selection.clear</code></td></tr>
+<tr><td><kbd>T</kbd>, <kbd>7</kbd></td><td><code>view.top</code></td><td><kbd>I</kbd></td><td><code>view.iso</code></td></tr>
+<tr><td><kbd>1</kbd></td><td><code>view.front</code></td><td><kbd>3</kbd></td><td><code>view.right</code></td></tr>
+<tr><td><kbd>B</kbd></td><td><code>view.sectionBox</code>（<code>ifc.sectionBox</code> による）</td><td><kbd>Shift</kbd>+<kbd>B</kbd></td><td><code>selection.sectionBox</code>（<code>ifc.sectionBox</code> による）</td></tr>
+<tr><td><kbd>C</kbd></td><td><code>view.clash</code>（<code>ifc.clash</code> による）</td><td></td><td></td></tr>
+<tr><td><kbd>R</kbd></td><td><code>tool.select</code></td><td><kbd>Shift</kbd>+<kbd>F</kbd></td><td><code>view.fitSelection</code></td></tr>
+</table></div>
+<p>キーは <code>ctrl+alt+shift+meta+key</code> の順で、キー名は小文字で書きます:
+<code>{ "ctrl+k": "my.command" }</code>。</p>
+
+<h2 id="commands">コマンド</h2>
+<p>コマンドは名前の付いたアクションです。ボタン、メニュー項目、キーはどれもコマンドを実行するので、1 つの id で 3 つすべてに対応できます。</p>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>動作</th></tr>
+<tr><td><code>view.fit</code></td><td>方向を保ったままモデルを画面に収める</td></tr>
+<tr><td><code>view.home</code></td><td><code>homeView</code> に移動する</td></tr>
+<tr><td><code>view.top</code>, <code>view.bottom</code>, <code>view.front</code>, <code>view.back</code>, <code>view.left</code>, <code>view.right</code>, <code>view.iso</code></td><td>標準ビュー</td></tr>
+<tr><td><code>selection.clear</code>, <code>selection.hide</code>, <code>selection.isolate</code></td><td>選択部分に対する操作</td></tr>
+<tr><td><code>visibility.showAll</code></td><td>すべてを再表示する</td></tr>
+<tr><td><code>tool.orbit</code>, <code>tool.pan</code>, <code>tool.select</code></td><td>左ドラッグの動作: オービット、パン、選択矩形の描画（もう一度 <code>tool.select</code> でオービットに戻る）</td></tr>
+<tr><td><code>view.fitSelection</code></td><td>選択部分にズームする（各要素自身のボックス）</td></tr>
+<tr><td><code>view.sectionBox</code></td><td>セクションボックスを開く・閉じる（<code>ifc.sectionBox</code> による）</td></tr>
+<tr><td><code>selection.sectionBox</code></td><td>Revit の Selection Box と同様に、選択部分の周りにセクションボックスを作る（<code>ifc.sectionBox</code> による）</td></tr>
+</table></div>
+<pre data-lang="js"><code>viewer.addCommand("my.walls", () =&gt; {
+  for (const [type] of viewer.types()) viewer.setTypeVisible(type, type === "IFCWALL");
+});
+viewer.options.shortcuts["w"] = "my.walls";
+viewer.run("my.walls");</code></pre>
+
+<h2 id="events">イベント</h2>
+<p><code>viewer.on(name, fn)</code> はリスナーを削除する関数を返します。<code>once</code> と <code>off</code> は
+通常どおり使えます。</p>
+<div class="table-wrap"><table>
+<tr><th>イベント</th><th>データ</th><th>タイミング</th></tr>
+<tr><td><code>model-loading</code></td><td><code>{name, source}</code></td><td>モデルを開き始めた</td></tr>
+<tr><td><code>loading</code></td><td><code>{phase, done, total, fraction, text}</code></td><td>読み込みの進捗</td></tr>
+<tr><td><code>manifest</code></td><td><code>{manifest}</code></td><td>範囲、タイル、タイプがわかった</td></tr>
+<tr><td><code>tile</code></td><td><code>{index}</code></td><td>ジオメトリのタイルが届いた</td></tr>
+<tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>最初のジオメトリが画面に表示された</td></tr>
+<tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>開き終わった</td></tr>
+<tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>モデルが閉じられた</td></tr>
+<tr><td><code>error</code></td><td><code>{error, name}</code></td><td>開くのに失敗した</td></tr>
+<tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>選択が変わった（<code>product</code>: 最後の要素、または <code>null</code>）</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> または <code>{type, isolated: true}</code></td><td>何かが非表示または表示になった</td></tr>
+<tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>ビューがクリックされた（<code>hit</code>: <code>{product, point}</code> または <code>null</code>）</td></tr>
+<tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>プロパティパネルが要素を読み込んだ</td></tr>
+<tr><td><code>camera</code></td><td><code>{camera}</code></td><td>カメラが動いた</td></tr>
+<tr><td><code>render</code></td><td><code>{complete}</code></td><td>フレームが描画された</td></tr>
+<tr><td><code>resize</code></td><td><code>{width, height}</code></td><td>ビューのサイズが変わった</td></tr>
+<tr><td><code>tool</code></td><td><code>{tool}</code></td><td>オービット、パン、選択のいずれかが選ばれた</td></tr>
+<tr><td><code>select-rect</code></td><td><code>{rect, crossing, found}</code></td><td>矩形選択が終わった（その前に <code>selection</code>）</td></tr>
+<tr><td><code>theme</code>, <code>locale</code></td><td><code>{theme, base}</code>, <code>{locale}</code></td><td>テーマ、トークン、言語が変わった</td></tr>
+<tr><td><code>panel</code></td><td><code>{id, visible, collapsed}</code></td><td>パネルが開いた、閉じた、折りたたまれた、展開された</td></tr>
+<tr><td><code>toolbar</code></td><td><code>{collapsed}</code></td><td>ツールバーが折りたたまれた、展開された</td></tr>
+<tr><td><code>tree-group</code></td><td><code>{group}</code></td><td>空間ツリーのグループ化が変わった</td></tr>
+<tr><td><code>table-columns</code></td><td><code>{columns}</code></td><td>データテーブルの列が変わった</td></tr>
+<tr><td><code>units</code></td><td><code>{show}</code></td><td>単位の表示がオン・オフになった</td></tr>
+<tr><td><code>ghost</code></td><td><code>{ghost}</code></td><td>薄く表示する機能がオン・オフになった</td></tr>
+<tr><td><code>navcube</code></td><td><code>{visible}</code></td><td>ナビゲーションキューブが表示・非表示になった</td></tr>
+<tr><td><code>context-menu</code></td><td><code>{context, items}</code></td><td>メニューが開いた</td></tr>
+<tr><td><code>section</code>, <code>section-box</code>, <code>settings</code></td><td>新しい状態（<code>section-box</code> はワールド座標の <code>Box3</code> である <code>box</code> も渡します）</td><td>断面、セクションボックス、設定の各拡張機能から</td></tr>
+<tr><td><code>extension-loaded</code>, <code>extension-unloaded</code></td><td><code>{id, extension}</code></td><td>拡張機能が読み込まれた、解除された</td></tr>
+<tr><td><code>dispose</code></td><td><code>{}</code></td><td>ビューアーが削除されようとしている</td></tr>
+</table></div>
+
+<h2 id="extensions">拡張機能</h2>
+<p>拡張機能は <code>load()</code> と <code>unload()</code> を持つクラスです。<code>Extension</code> のヘルパーで作ったもの
+（ボタン、パネル、リスナー、メニュー項目、コマンド、オーバーレイ）は、解除時に自動で取り除かれます。</p>
+<pre data-lang="js"><code>import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
+
+class WallCounter extends Extension {
+  load() {
+    const v = this.viewer;
+    // a panel and a toolbar button that opens it
+    this.panel = this.createPanel({ id: "walls", title: "Walls", icon: "layers", height: 160 });
+    const button = this.addButton("tools", { id: "walls", icon: "layers", tooltip: "Wall counter", toggle: true,
+      onClick: () =&gt; this.panel.toggle() });
+    this.panel.on("show", () =&gt; button.setActive(true));
+    this.panel.on("hide", () =&gt; button.setActive(false));
+
+    const count = el("div", { style: { fontSize: "28px", fontWeight: 700 } });
+    this.panel.content.append(count, el("p", { text: "walls in the model" }));
+    const update = () =&gt; (count.textContent = v.types().find(([type]) =&gt; type === "IFCWALL")?.[1] ?? 0);
+    this.listen("model-loaded", update);
+    update();
+
+    // a context menu item and a command with a key
+    this.addCommand("walls.only", () =&gt; this.only(), "shift+w");
+    this.addMenuItems(({ product }) =&gt; [
+      product?.type === "IFCWALL" &amp;&amp; { label: "Only walls", icon: "isolate", onClick: () =&gt; this.only() },
+    ]);
+  }
+  only() {
+    for (const [type] of this.viewer.types()) this.viewer.setTypeVisible(type, type === "IFCWALL");
+  }
+  unload() {
+    this.viewer.showAll();
+  }
+}
+
+Viewer.registerExtension("demo.walls", WallCounter);
+const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.extensions, "demo.walls"] });
+// later: await viewer.unloadExtension("demo.walls");  viewer.getExtension("demo.walls")</code></pre>
+<div class="table-wrap"><table>
+<tr><th><code>Extension</code> のメンバー</th><th>内容</th></tr>
+<tr><td><code>viewer</code>, <code>options</code>, <code>id</code></td><td>ビューアー、渡されたオプション（<code>extensionOptions</code> または <code>loadExtension(id, options)</code> から）、id</td></tr>
+<tr><td><code>load()</code>, <code>unload()</code></td><td>オーバーライドします。<code>async</code> でもかまいません。<code>load</code> で例外を投げるか <code>false</code> を返すと読み込みは失敗し、作ったものは元に戻されます。</td></tr>
+<tr><td><code>addButton(group, spec)</code></td><td>そのグループ内のツールバーの<a href="#toolbar">ボタン</a>（グループがなければ作成）</td></tr>
+<tr><td><code>createPanel(spec)</code></td><td><a href="#panels">パネル</a></td></tr>
+<tr><td><code>listen(event, fn)</code></td><td>ビューアーのイベント</td></tr>
+<tr><td><code>addMenuItems(fn)</code></td><td><a href="#context-menu">コンテキストメニュー</a>のプロバイダー</td></tr>
+<tr><td><code>addCommand(id, run, shortcut?)</code></td><td>コマンドとそのキー</td></tr>
+<tr><td><code>addOverlay(element)</code></td><td>ビューの上に重ねる任意の要素</td></tr>
+<tr><td><code>onCleanup(fn)</code></td><td>解除時に元に戻すその他の処理</td></tr>
+<tr><td><code>t(key, vars)</code></td><td>ビューアーの言語でのテキスト</td></tr>
+<tr><td><code>replaceKeepingFocus(parent, ...children)</code></td><td>内部のフォーカスを失わずに要素の中身を入れ替えます（変更のたびに描き直すパネル用）</td></tr>
+</table></div>
+<p>拡張機能クラスは登録せずに読み込むこともできます: <code>await viewer.loadExtension(WallCounter, options)</code>。その場合は <code>WallCounter.id</code>、なければクラス名で識別されます（<code>viewer.unloadExtension("WallCounter")</code>）。パネルとそれを開くツールバーボタンを持つ機能なら、代わりに <code>PanelExtension</code> を継承し、<code>load()</code> で <code>this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})</code> を呼びます。これで両方（<code>this.panel</code>、<code>this.button</code>）が作られ、パネルの表示中はボタンが押された状態になり、パネルを持つすべての組み込み拡張機能と同じく <code>open</code>、<code>panel</code>、<code>button</code>（ボタンの上書き）オプションを受け取ります。</p>
+
+<h3 id="built-in">組み込み拡張機能</h3>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>内容</th><th>オプション</th><th>メソッド</th></tr>
+<tr><td><code>ifc.navCube</code></td><td>カメラと一緒に回転するキューブ。面をクリックするとそのビューになります。設定のスイッチ（表示）で表示・非表示を切り替え、その選択は保存されます</td><td><code>position</code>（<code>top-right</code>、<code>top-left</code>、<code>bottom-right</code>、<code>bottom-left</code>）、<code>home</code>（<code>true</code>: キューブの下にホームボタン。既定は <code>false</code>、ツールバーにあるため）</td><td><code>setVisible(on)</code>、<code>visible</code>、イベント <code>navcube</code></td></tr>
+<tr><td><code>ifc.modelTree</code></td><td>モデルをツリーで表示します。既定では空間構造です: プロジェクト、敷地、建物、階、スペース、そこに含まれる要素。各階やスペースの下では、スペースと要素がクラスごとのグループにまとまり（IfcSpace、IfcWall、IfcDoor、…。クリックするとまとめて選択）、場所の数はそこに含まれる要素の数です（オプション <code>classes: false</code> で、まとめずにそのまま並べます）。検索欄の隣のボタン（アイコンが現在のグループ化を示す）でメニューを開き、別の方法でグループ化できます: レベル別（その下にカテゴリー）、カテゴリー別、タイプ別、マテリアル別、または入力した任意のフィールドやプロパティ別（<code>object_type</code>、<code>Pset_WallCommon.FireRating</code>、…。モデルからの候補付き）。ユーザーの選択は保存されます。クリックで枝の中のすべてを選択、ダブルクリックでそこにズーム。各行に表示切替・分離表示・ズームのボタン、ヘッダーにすべて展開とすべて折りたたみ、名前・タイプ・<code>#id</code> での絞り込み、矢印キー操作があります。3D で要素をクリックするとツリーがその位置まで開きます。メニューには「Show in structure」があります。</td><td><code>group</code>（最初のグループ化: <code>"structure"</code>（既定）、<code>"level"</code>、<code>"category"</code>、または <code>"type_name"</code>、<code>"material"</code>、<code>"Pset_WallCommon.IsExternal"</code> などのフィールド）、<code>groups</code>（メニューの項目: それらの値、入力用フィールドを表す <code>"custom"</code>、または <code>{value, label, icon}</code>）、<code>remember</code>（既定 <code>true</code>）、<code>expand</code>（最初に開いておく階層数、既定 3）、<code>page</code>（一度に表示する子の数、既定 200）、<code>classes</code>（既定 <code>true</code>: 構造内のクラスグループ）、<code>label(node)</code>、<code>open</code>、<code>panel</code></td><td><code>setGroup(group)</code>, <code>group</code>, <code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>select(node, {add})</code>, <code>zoomTo(node)</code>, <code>tree</code></td></tr>
+<tr><td><code>ifc.modelBrowser</code></td><td>要素タイプを色と数とともに表示。絞り込み、タイプの表示・非表示・分離表示</td><td><code>open</code>、<code>panel</code>（パネルのオプション）</td><td><code>isolateType(type)</code>, <code>panel</code></td></tr>
+<tr><td><code>ifc.properties</code></td><td>選択した要素。パネルのタイトルは要素の名前で、その下に IFC クラスと <code>[STEP id]</code> が表示されます。続いてプロパティセットと数量セットごとの折りたたみ（値と単位。マテリアルレイヤーのものなど複合プロパティや複合数量は <code>Layer: Width</code> の形に展開）、最後に識別子（GlobalId、STEP id、クラス、説明、オブジェクトタイプ、タグ）。ユーザーが閉じた折りたたみは、別の要素に移っても閉じたままです。絞り込みができ、値か右端のコピーアイコン（チェックに変わります）をクリックするとコピーします。複数選択時: タイプごとの数と一覧。1 つをクリックすると表示します。</td><td><code>autoOpen</code>（既定 <code>true</code>: 選択時に開きます。ただしユーザーが閉じた後は、再び開くまで開きません）、<code>open</code>、<code>panel</code></td><td><code>panel</code>、<code>closed</code>（閉じた折りたたみ）</td></tr>
+<tr><td><code>ifc.dataTable</code></td><td>モデルの要素を表（下部のパネル）で表示します。要素ごとに 1 行、フィールドごとに 1 列です。列ボタンには、属性（名前、IFC クラス、タイプ、レベル、マテリアル、GlobalId、…）とモデルのすべてのプロパティと数量がセットごとに検索付きで一覧表示されます。それ以外は <code>Pset.Property</code> と入力して Enter を押します。ヘッダーをクリックすると並べ替え（もう一度で降順、3 回目で並べ替えなし）、端をドラッグすると幅を変えられます。テキスト、要素タイプ、すべて/表示中/選択中の行で絞り込めます。行をクリックすると、スプレッドシートと同じ要領で 3D の要素が選択されます（階のように自身の形状を持たない行は、含まれるものを選択します）: 1 行をクリック、Ctrl (Cmd) + クリックで 1 行追加・除外、Shift + クリックで最後にクリックした行からの範囲、Ctrl + A で表示中のすべての行。ダブルクリックか Enter でその要素にズームし、矢印キーで移動します（Shift で範囲を拡張）。表示中の内容を CSV ファイルとしてエクスポートするか、スプレッドシートに貼り付けられるようにコピーできます。単位を表示している場合（<code>units</code> オプション、設定）、セルとエクスポートの数値に単位が付きます。ヘッダーにはどちらの場合も単位が表示されます。行はページ単位（100、250、500、1,000、すべてをフッターで選択）で、表示範囲の行だけを描画するため、1 万要素でも並べ替え・絞り込み・ページ送りは数ミリ秒で終わります。データはモデルの読み込み後にバックグラウンドで読まれるため、表はすぐに開きます。3D で要素を選択すると、その行がそのページで表示されます。タイプオブジェクト（<code>IfcWallType</code>、…）は除かれます。列、幅、ページサイズは保存されます。</td><td><code>columns</code>（最初の列。既定 <code>["id", "name", "type", "type_name", "storey", "material"]</code>。エンジンの <code>elements</code> の任意のフィールド: <code>id</code>、<code>guid</code>、<code>name</code>、<code>type</code>、<code>type_name</code>、<code>object_type</code>、<code>storey</code>、<code>container</code>、<code>material</code>、<code>tag</code>、<code>description</code>、または <code>Pset.Property</code>）、<code>pageSize</code>（既定 250。0: 1 ページ）、<code>prefetch</code>（既定 <code>true</code>）、<code>typeObjects</code>（既定 <code>false</code>）、<code>remember</code>（既定 <code>true</code>）、<code>open</code>、<code>panel</code></td><td><code>setColumns(fields)</code>, <code>columns</code>, <code>setScope("all" | "visible" | "selected")</code>, <code>setType(type)</code>, <code>setPage(n)</code>, <code>setPageSize(n)</code>, <code>page</code>, <code>pages</code>, <code>reveal(id)</code>, <code>selectAll()</code>, <code>rows()</code>, <code>toCSV()</code>, <code>toTSV()</code>, <code>download(name)</code>, <code>copy()</code>, <code>refresh()</code></td></tr>
+<tr><td><code>ifc.section</code></td><td>モデルの X、Y、Z のいずれかに沿った断面（既定は Z が上で、平面図の切断）。スライダーと反転付き。ツールを開くと断面がオンになり、パネルを閉じても切断は残ります（スイッチでオフ）。パネルを開いている間、ビューでは断面上の両矢印で法線方向にスライドし、2 つのリングで断面自身の軸周りに回転します（<kbd>Shift</kbd>: 15° 刻み）。軸ボタンとリセットでまっすぐに戻ります。</td><td><code>grips</code>（矢印とリング、既定 <code>true</code>）、<code>open</code>、<code>panel</code></td><td><code>set({enabled, axis, t, flip, rotation})</code>（<code>rotation</code>: モデルの軸でのクォータニオン <code>[x, y, z, w]</code>）、<code>reset()</code>、<code>state</code></td></tr>
+<tr><td><code>ifc.sectionBox</code></td><td>セクションボックス（クロップボックス）: モデルの軸（Z が上）で、内側にあるものだけを描画します。ツールを開くとボックスがオンになり、パネルを閉じても切断と輪郭は残ります（再び開くまで円錐とギズモだけが消えます）。スイッチでオフにするか、<code>reset()</code> でモデル全体に戻します。軸ごとに 2 つのスライダー、輪郭、「選択部分の周り」（メニューにもあり）。キー <kbd>B</kbd>。<kbd>Shift</kbd>+<kbd>B</kbd> で選択部分の周りに合わせます（矩形選択の後など）。断面と組み合わせて使えます。ビューでは、各面の円錐（軸の色: X 赤、Y 緑、Z 青）でその面を押し引きします。フォーカスすると矢印キーで動かせます（<kbd>Shift</kbd>: 速く）。中心のギズモでボックス全体を動かします。矢印で軸方向、四角で平面内です。</td><td><code>outline</code>（既定 <code>true</code>）、<code>grips</code>（円錐とギズモ、既定 <code>true</code>）、<code>open</code>、<code>panel</code></td><td><code>set({enabled, min, max, outline})</code>（モデルの X、Y、Z に対する 0..1 の割合）、<code>setBox(box3)</code>、<code>box()</code>、<code>fitSelection()</code>、<code>reset()</code>、<code>state</code></td></tr>
+<tr><td><code>ifc.clash</code></td><td>干渉チェック（<kbd>C</kbd>）。<strong>テスト</strong>: クイックプリセット（すべて、構造 × MEP、MEP のクリアランス、重複）または独自のテスト。種類（ハード、クリアランス、重複）、mm 単位の許容値、両側の要素タイプ（モデルのタイプを検索。<kbd>Enter</kbd> で glob）、ほかの IFC ファイルを追加した場合は両側のモデル、無視するもの（一体の部品、同じレベル上のペア）を指定します。テストは保存され、JSON への保存と JSON からの読み込みができます（<a href="cli.html#clash">CLI</a> の <code>--rules</code> 形式）。<strong>結果</strong>: テストごとのカード（クリックで絞り込み）、未処理/承認済み/解決済み、検索、食い込みの深い順の干渉一覧。1 つをクリック（または <kbd>↑</kbd> <kbd>↓</kbd>）すると、A を赤、B を青でペアを選択し、干渉点に印を付けてカメラを向けます。<kbd>Space</kbd> で承認。分離表示、再実行（なくなった干渉は解決済みになり、承認済みは承認済みのまま）、CSV。スレッド対応モジュールで専用のワーカーで動くため、ビューの応答性は保たれます。パネルを開くとすぐにそこでモデルのメッシュが作られるので（テストの下の行にそう表示されます）、初回の実行はチェックだけで済み、以降の実行はメッシュを再利用します。</td><td><code>open</code>、<code>panel</code></td><td><code>addTest(spec)</code>、<code>run()</code>、<code>focus(i)</code>、<code>tests</code>、<code>results</code></td></tr>
+<tr><td><code>ifc.settings</code></td><td>テーマ、アクセント色、背景、選択色、言語、ナビゲーション、表示（ナビゲーションキューブ、選択時にほかを薄く表示、単位の表示、統計）。言語の一覧は、複数の言語が用意されているときに表示されます。</td><td><code>persist</code>（既定 <code>true</code>）、<code>storageKey</code>、<code>locales</code>、<code>open</code>、<code>panel</code></td><td><code>set(patch)</code>、<code>reset()</code>、<code>values</code>、<code>defaults</code></td></tr>
+<tr><td><code>ifc.stats</code></td><td>スキーマ、要素、三角形、タイル、GPU メモリ、読み込み時間、スレッドを隅に表示。既定では読み込まれません。<code>extensions</code> に追加するか、後から <code>viewer.loadExtension("ifc.stats")</code> を呼びます（ユーザーが設定でオンにすることもできます）</td><td></td><td></td></tr>
+</table></div>
+<p>最初からレベル別にグループ化し、独自のチップを持つ空間ツリー:</p>
+<pre><code>Viewer.create(el, {
+  extensionOptions: {
+    "ifc.modelTree": {
+      group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
+    },
+  },
+});
+viewer.getExtension("ifc.modelTree").setGroup("material"); // later, from your own UI</code></pre>
+<p>ドアの耐火等級と幅のデータテーブルを、単位なしの CSV として保存する例:</p>
+<pre><code>const table = viewer.getExtension("ifc.dataTable");
+table.setColumns(["name", "storey", "Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]);
+table.setType("IFCDOOR");
+viewer.setShowUnits(false);   // "900" rather than "900 mm", in the table and the file
+table.panel.show();
+await table.refresh();
+table.download("doors.csv");</code></pre>
+<p><code>panel</code> オプションは拡張機能のパネルに渡されます（例: <code>{"ifc.properties": {panel: {dock: "left", width: 380}}}</code>）。
+組み込み拡張機能を変えるには、そのクラスを継承し（<code>class MyProps extends PropertiesExtension {…}</code>）、
+<code>Viewer.create</code> の前に同じ id で登録します。</p>
+
+<h2 id="toolbar">ツールバー</h2>
+<p><code>viewer.toolbar</code> は線で区切られたグループ（<code>navigation</code>、<code>model</code>、<code>tools</code>、
+<code>settings</code>）を持ち、グループはボタンを持ちます。</p>
+<p>ボタンは角の丸い正方形です（既定で 44px、アイコン 20px）。トグルボタンは、押された状態をアクセント色の淡い色と細いリングで示します。
+ツールチップには名前、キーで表したショートカット、必要ならもう 1 行の説明が表示されます。</p>
+<pre data-lang="js"><code>const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
+const b = group.addButton({
+  id: "screenshot",
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
+  tooltip: () =&gt; viewer.t("my.shot"),  // text or function (re-read when the language changes)
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
+  toggle: false, active: false,
+  onClick: (event, button) =&gt; viewer.toast("Clicked " + button.id),
+});
+b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
+viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
+viewer.toolbar.removeGroup("export");
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}</code></pre>
+<p><code>onClick</code> の代わりに <code>command</code> を指定すると、ボタンは<a href="#commands">コマンド</a>を実行し、
+ツールチップにそのコマンドのショートカットが表示されます: <code>{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }</code>。</p>
+<p>アイコン: ビューアーを作る前に追加・置き換えます（<code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code>。
+線で描いた 24×24 の SVG の内側のマークアップで、ボタンの色を使います）。または <code>icon</code> として
+<code>&lt;svg viewBox="…"&gt;…&lt;/svg&gt;</code> 全体か要素を渡します。</p>
+<p>ボタンのスタイルを変えるには、CSS でトークンを設定します。各ボタンは自分のトークンを読むので、1 つのボタン、1 つのグループ、
+すべてのボタンのどれにも使えます:</p>
+<pre data-lang="css"><code>.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */</code></pre>
+<p><code>data-tip</code> を持つ要素には同じツールチップが付きます（<code>data-tip-key</code>、
+<code>data-tip-desc</code>、<code>data-tip-side</code> も使えます）。そのため、独自パネルのボタンをツールバーと揃えられます。</p>
+
+<h2 id="panels">パネル</h2>
+<p>パネルはフローティングウィンドウです。タイトルでドラッグ、角でサイズ変更、クリックで最前面に出せます。
+指定した側の最初の空き位置に開き、ユーザーが置いた位置を記憶します。</p>
+<pre data-lang="js"><code>import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
+
+const p = new Panel(viewer, {
+  id: "notes",              // also the key under which its place is saved
+  title: "Notes",           // text or function
+  icon: "info",
+  dock: "left",             // where it opens first: left, right or bottom (centred, above the toolbar)
+  width: 300, height: 240,  // or x, y to place it
+  resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
+  flush: false,             // true: no padding in the body
+});
+p.content.append(el("textarea.ifc-input", { rows: 6 }));
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () =&gt; {} });   // a button in the head
+p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) =&gt; …);
+p.dispose();</code></pre>
+<p>パネル内で使える既製パーツがスタイルシートにあります: <code>.ifc-field</code>（ラベルとコントロールを 1 行に）、
+<code>.ifc-section-title</code>、<code>.ifc-input</code>、<code>.ifc-search</code>、<code>.ifc-segmented</code>、
+<code>.ifc-switch</code>、<code>.ifc-range</code>、<code>.ifc-swatches</code>、<code>.ifc-list</code>、
+<code>.ifc-row</code>（<code>.ifc-row-label</code>、ホバー時に表示するボタン用の <code>.ifc-row-actions</code>、
+<code>.ifc-dot</code> 付き）、<code>.ifc-badge</code>、<code>.ifc-chip</code>（<code>.accent</code>、<code>.mono</code>、
+<code>.yes</code>、<code>.no</code>）、<code>.ifc-kv</code>（キーと値の表）、<code>.ifc-group</code>（折りたためる
+<code>&lt;details&gt;</code>）、<code>.ifc-empty</code>（アイコンと 1 行の文）、<code>.ifc-panel-toolbar</code>（<code>flush</code> パネルの
+スクロール中も上端に残るバー。検索欄用）、<code>.ifc-btn</code>
+（<code>.primary</code>、<code>.outline</code>、<code>.ghost</code>、<code>.small</code>、<code>.tiny</code>、
+<code>.icon</code> 付き）。<code>viewer/extensions/</code> の組み込みパネルはこれらをすべて使っています。</p>
+
+<h2 id="context-menu">コンテキストメニュー</h2>
+<p>プロバイダーは、クリックのコンテキストを受け取って項目を返す関数です。メニューにはすべてのプロバイダーの項目が順に表示されます。
+falsy な項目は飛ばされるので、<code>cond &amp;&amp; item</code> と書けます。</p>
+<pre data-lang="js"><code>const remove = viewer.contextMenu.addProvider(({ product, point }) =&gt; [
+  { separator: true },
+  product &amp;&amp; { label: `Copy GlobalId`, icon: "copy", onClick: async () =&gt; {
+    const { entity } = await viewer.properties(product);   // entity.args[0] is the GlobalId
+    navigator.clipboard.writeText(entity.args[0]);
+  } },
+  { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
+]);
+// open any list of items at a point (the Views button does this)
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });</code></pre>
+
+<h2 id="languages">言語</h2>
+<p>英語とベトナム語が含まれています。すべてのテキストにキーがあり、キーがない場合は英語にフォールバックします。</p>
+<pre data-lang="js"><code>// add a language before or after creating the viewer
+Viewer.strings.de = { ...Viewer.strings.en, "toolbar.home": "Startansicht", "menu.hide": "Ausblenden" };
+viewer.setLocale("de");
+
+// change a few texts for one viewer
+await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
+<p>キーは <code>Viewer.strings.en</code> にあります。<code>{name}</code> 形式のプレースホルダーはビューアーが埋めます。
+<code>viewer.t(key, vars)</code> で現在の言語のテキストを読めるので、独自の UI に使えます。</p>
+
+<h2 id="api">ビューアーのリファレンス</h2>
+<div class="table-wrap"><table>
+<tr><th>メンバー</th><th>内容</th></tr>
+<tr><td><code>Viewer.create(container, options)</code></td><td>ビューアーを作ります（非同期）。<code>container</code>: 要素またはセレクター。</td></tr>
+<tr><td><code>Viewer.registerExtension(id, cls)</code>, <code>unregisterExtension(id)</code>, <code>extensions</code></td><td>拡張機能のレジストリ</td></tr>
+<tr><td><code>Viewer.defineTheme(name, {base, tokens})</code>, <code>themes</code>, <code>accents</code></td><td>テーマ、設定で選べるアクセント色</td></tr>
+<tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>アイコン、テキスト、既定のオプション</td></tr>
+<tr><td><code>load(source, {name, …})</code></td><td>モデルを開きます（開いているものは閉じます）。読み込みが終わると解決します。その他のオプションはエンジンに渡されます（<code>types</code>、<code>exclude</code>、…）。</td></tr>
+<tr><td><code>unload()</code></td><td>モデルを閉じます。実行中の読み込みが後から届けたものは破棄されます</td></tr>
+<tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td><code>IfcTileScene</code>、その名前、わかっている情報（<code>schema</code>、<code>products</code>、…）、読み込み状態</td></tr>
+<tr><td><code>types()</code></td><td>要素タイプ: <code>[[type, count]]</code>、多い順</td></tr>
+<tr><td><code>properties(product)</code></td><td>要素の <code>{entity, properties, units}</code>（非同期。<code>units</code> はセットとプロパティごと: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>）。<code>entity.args</code> は STEP 属性、<code>properties</code> は名前ごとのプロパティセットです</td></tr>
+<tr><td><code>hitTest(x, y)</code></td><td>ビュー上の点の下にある <code>{product, point}</code>、または <code>null</code></td></tr>
+<tr><td><code>select(products, {add, point})</code>, <code>selection</code></td><td>ハンドルか STEP id を選択します（<code>null</code> で解除。<code>add</code>: 現在の選択にこれらを追加・除外。まだ読み込まれていない部分の id は除かれます）。<code>point</code>: 選んだ位置で、オービットの中心になります。選択はハンドル <code>{id, type, tile, row}</code> のリストです。</td></tr>
+<tr><td><code>shortcutLabel(command)</code></td><td>ユーザーに表示する形でのコマンドのショートカット（<code>"Shift+F"</code>）。<code>options.shortcuts</code> から作ります。ショートカットは大文字・小文字や修飾キーの順を問わず書けます（<code>"Shift+Ctrl+E"</code>）</td></tr>
+<tr><td><code>selectionCenter()</code></td><td>何かを選択している間のオービットの中心点</td></tr>
+<tr><td><code>selectionBox()</code></td><td>選択部分のボックス（各要素自身のボックスから作った <code>Box3</code>）、または <code>null</code></td></tr>
+<tr><td><code>selectRect(x0, y0, x1, y1, {mode, add, remove})</code></td><td>ビューの矩形内にあるものを選択します（キャンバス左上からの CSS ピクセル）。<code>mode</code>: <code>"window"</code>、<code>"crossing"</code>、<code>"auto"</code>（ドラッグ方向による）。見つかったハンドルを返します。</td></tr>
+<tr><td><code>hide(products)</code>, <code>show(products)</code>, <code>isolate(products)</code>, <code>showAll()</code></td><td>ハンドルか STEP id の表示/非表示。id はまだ読み込まれていない部分にも使えます。引数なしの場合、<code>hide</code> と <code>isolate</code> は選択部分に作用します。</td></tr>
+<tr><td><code>setClipPlanes(owner, planes)</code></td><td><code>THREE.Plane</code> でビューを切断します。オーナー（<code>"section"</code>、<code>"sectionBox"</code>、独自のもの）ごとに別々に持ち、すべてが適用されます。<code>null</code> でそのオーナーの平面を削除します。</td></tr>
+<tr><td><code>setTypeVisible(type, visible)</code>, <code>isTypeVisible(type)</code></td><td>IFC タイプ（<code>"IFCWALL"</code>）ごとの表示/非表示</td></tr>
+<tr><td><code>fit({box, direction, animate})</code>, <code>setView(view, {animate})</code></td><td>モデルまたはボックスを画面に収める。標準ビューまたは方向（シーンの軸、Y が上）</td></tr>
+<tr><td><code>camera</code>, <code>navigation</code></td><td>three.js のカメラ、<code>Navigation</code>（<code>target</code>、<code>flyTo</code>、<code>setTool</code>、速度）</td></tr>
+<tr><td><code>scene</code>, <code>renderer</code>, <code>canvas</code>, <code>THREE</code></td><td>独自の 3D コンテンツを追加するための three.js オブジェクト（変更後は <code>invalidate()</code> を呼びます）</td></tr>
+<tr><td><code>setTheme(theme)</code>, <code>setTokens(tokens)</code>, <code>token(name)</code></td><td><a href="#themes">テーマとトークン</a></td></tr>
+<tr><td><code>setLocale(locale)</code>, <code>t(key, vars)</code></td><td><a href="#languages">言語</a></td></tr>
+<tr><td><code>setGhost(on)</code>, <code>ghost</code></td><td>何かを選択している間、ほかの要素をグレーで薄く表示します（<code>ghost</code> オプション）</td></tr>
+<tr><td><code>setShowUnits(on)</code>, <code>showUnits</code></td><td>値の横に単位を表示するか、数値のみにするか（<code>units</code> オプション）</td></tr>
+<tr><td><code>formatValue(value, {unit, digits, plain})</code></td><td>ビューアーと同じ形式のプロパティ値: 数値は丸めて（小数 3 桁）言語に応じて桁区切り（<code>plain</code>: 区切りなし）、真偽値は Yes / No、単位を表示している場合は単位付き。独自パネル用です。</td></tr>
+<tr><td><code>addCommand(id, fn)</code>, <code>run(id, …args)</code>, <code>commands</code></td><td><a href="#commands">コマンド</a></td></tr>
+<tr><td><code>toolbar</code>, <code>panels</code>, <code>contextMenu</code></td><td>UI パーツ（<code>panels</code> は id をキーとする <code>Map</code>）</td></tr>
+<tr><td><code>loadExtension(id | class, options)</code>, <code>unloadExtension(id)</code>, <code>getExtension(id)</code></td><td><a href="#extensions">拡張機能</a></td></tr>
+<tr><td><code>toast(text, {kind, ms})</code></td><td>上部に出る短いメッセージ（<code>kind</code>: <code>""</code>、<code>"error"</code>）</td></tr>
+<tr><td><code>root</code>, <code>container</code></td><td>ビューアーの要素（<code>.ifc-viewer</code>）とその親</td></tr>
+<tr><td><code>resize()</code>, <code>invalidate()</code></td><td>サイズを読み直す（自動）、再描画する</td></tr>
+<tr><td><code>options</code>, <code>engine</code>, <code>theme</code>, <code>locale</code></td><td>使用中のオプション（<code>options.shortcuts</code> は実行時に変更可能）、<code>IfcEngine</code>（<a href="#lower-level">下位レベル</a>）、現在のテーマと言語</td></tr>
+<tr><td><code>dispose()</code></td><td>ビューアー、その拡張機能、（ビューアーが作った場合は）エンジンを削除します</td></tr>
+</table></div>
+
+<h2 id="lower-level">下位レベル</h2>
+<p>ビューアーは 2 つのモジュールの上に作られており、それぞれ独自の three.js シーンと UI で単独でも使えます:
+<code>ifcnext-worker.js</code>（<code>IfcEngine</code>: ワーカーでモデルを開いてストリーミングし、ブラウザーキャッシュを持ちます）と
+<code>ifcnext-three.js</code>（<code>IfcTileScene</code>: メモリ予算内でタイルを描画し、GPU で要素をピックし、
+非表示・分離表示・ハイライトします）です。<code>viewer.engine</code> がその <code>IfcEngine</code> で、ジオメトリのほかに
+<code>elements({types, where, select, limit})</code>（フラットなレコード。データテーブルが表示するもの）、
+<code>units(fields)</code>（<code>{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}</code>）、
+<code>group({types, where, by, sum})</code>（フィールドごとの数と合計）、<code>info()</code>、<code>tree()</code>、<code>properties(id)</code> に応答します。<code>bindings/web/README.md</code> と <code>examples/web-viewer</code> を参照してください。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

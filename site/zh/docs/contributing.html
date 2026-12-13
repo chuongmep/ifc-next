@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="2f11dac303d0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>参与贡献 · ifcnext 文档</title>
+<meta name="description" content="如何构建、测试并为 ifcnext 做贡献：开发环境、质量标准、代码位置，以及如何更新本文档。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="参与贡献 · ifcnext 文档">
+<meta property="og:description" content="如何构建、测试并为 ifcnext 做贡献：开发环境、质量标准、代码位置，以及如何更新本文档。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="contributing" data-updated="2026-12-08">
+<main>
+<h1>参与贡献</h1>
+<p class="lead">欢迎各种贡献：附带示例文件的问题报告、几何修复、绑定、导出器和文档。本页介绍如何参与代码开发，以及一项改动在合并前需要满足什么条件。</p>
+
+<h2 id="development-setup">开发环境</h2>
+<pre data-lang="sh"><code>$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ cargo fmt --all</code></pre>
+<p>其他实用命令：</p>
+<pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index</code></pre>
+
+<h2 id="the-quality-bar">质量标准</h2>
+<p>我们的原则是<b>“拿出证据，而不是空口声明”</b>。每项改动都要附带证据：</p>
+<ul>
+  <li><b>缺陷修复</b>要附带一个测试：修复前失败，修复后通过。对于几何问题，在 <code>crates/ifcnext-core/tests/</code> 下添加一个最小的 IFC 测试文件，并对体积、包围盒或封闭性做断言，而不只是“不 panic”。</li>
+  <li><b>性能改动</b>要附带 <code>bench/measure.ps1</code> 或 <code>bench/scale.ps1</code> 的前后对比数据，并证明输出没有变化（例如转换后文件的 SHA-256 哈希一致）。</li>
+  <li><b>新的 CLI 选项</b>会自动出现在 <code>ifcnext describe</code> 中。请在
+  <code>crates/ifcnext-cli/tests/cli.rs</code> 中添加 CLI 测试，并在本网站上为该选项编写文档。</li>
+  <li><b>新的 ABI 操作</b>添加在 <code>crates/ifcnext-ffi/src/ops/</code> 中，列入 <code>docs/ABI.md</code>，并由 ABI 往返测试覆盖。8 个 C 函数保持稳定（参见<a href="c-abi.html#compatibility">兼容性</a>）。</li>
+  <li><b>绑定</b>必须在真实工具链上通过 <code>bindings/test_all.ps1</code>（报告 PASS），才能称为“已测试”。</li>
+  <li>Clippy 在 <code>-D warnings</code> 下无警告。</li>
+</ul>
+
+<h2 id="where-things-live">代码位置</h2>
+<div class="table-wrap"><table>
+<tr><th>要修改……</th><th>编辑</th></tr>
+<tr><td>解析、索引、保存的索引格式</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
+<tr><td>构件记录、筛选、分组</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>某种表示类型的几何</td><td><code>crates/ifcnext-core/src/geom/</code>（<code>solid.rs</code>、<code>profile.rs</code>、<code>curve.rs</code>、<code>csg.rs</code>）</td></tr>
+<tr><td>三角化与网格修复</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
+<tr><td>输出格式</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
+<tr><td>CLI 命令与错误约定</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
+<tr><td>ABI 操作</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>某个语言绑定</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
+<tr><td>某个应用导出器</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
+<tr><td>本网站</td><td><code>site/</code>（见下文）</td></tr>
+</table></div>
+
+<h2 id="sending-a-change">提交改动</h2>
+<ol class="steps">
+<li>Fork 仓库，并从 <code>dev</code> 创建分支：<code>git switch -c my-fix origin/dev</code>。</li>
+<li>提交时签署（<code>git commit -s</code>，参见<a href="#licensing-of-contributions">许可</a>）。</li>
+<li>向 <code>dev</code>（而不是 <code>main</code>）发起 pull request。CI 会在 Windows、Linux 和 macOS 上测试它。</li>
+</ol>
+<p><code>dev</code> 是日常开发的分支。<code>main</code> 是用户拿到的版本：文档网站和每次发布都来自它，
+<code>dev</code> 准备好发布时再合并进去。</p>
+
+<h2 id="reporting-a-bug">报告问题</h2>
+<ol class="steps">
+<li>用 <code>-f json</code> 运行出错的命令，保留完整输出和退出码。</li>
+<li>对于几何问题，运行 <code>cargo run --release --example audit -- file.ifc</code> 并记下受影响的 id（<code>convert</code> 加 <code>-v</code> 也会列出它们）。</li>
+<li>尽可能缩减文件：<code>ifcnext query file.ifc '#id'</code> 会显示相关的实体。</li>
+<li>附上 ifcnext 版本（<code>ifcnext --version</code>）、操作系统，以及导出该文件的应用程序。</li>
+</ol>
+
+<h2 id="working-on-the-docs">编写文档</h2>
+<p>本网站是纯 HTML，只有一个样式表和一个脚本。没有构建步骤，可以直接从磁盘打开，或部署在 GitHub Pages 等任意静态托管上。</p>
+<div class="table-wrap"><table>
+<tr><th>文件</th><th>用途</th></tr>
+<tr><td><code>site/index.html</code></td><td>首页</td></tr>
+<tr><td><code>site/docs/*.html</code></td><td>每个页面一个文件；只包含页面的 <code>&lt;main&gt;</code> 内容</td></tr>
+<tr><td><code>site/assets/app.js</code></td><td>侧边栏（<code>NAV</code> 列表）、顶栏、目录、搜索、标签页、复制按钮、深色模式</td></tr>
+<tr><td><code>site/assets/style.css</code></td><td>所有样式，包括浅色和深色</td></tr>
+<tr><td><code>site/assets/search-index.js</code></td><td>自动生成的搜索索引；请勿编辑</td></tr>
+<tr><td><code>site/tools/check.mjs</code></td><td>检查链接、锚点和导航，运行示例，重建搜索索引</td></tr>
+</table></div>
+<p>要添加页面，复制一个已有页面，修改 <code>data-page</code>、<code>&lt;title&gt;</code> 和内容，将其加入
+<code>app.js</code> 中的 <code>NAV</code>，然后运行检查。给终端示例加上 <code>data-verify</code>，其输出就会与真实程序的输出进行比较。对于会变化的部分（例如耗时），写作 <code>…</code>：</p>
+<pre data-lang="html"><code>&lt;pre data-lang="sh" data-verify&gt;&lt;code&gt;$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…&lt;/code&gt;&lt;/pre&gt;</code></pre>
+<pre data-lang="sh"><code>$ cargo build --release
+$ node site/tools/check.mjs
+# 22 pages, 21 in sidebar, … search entries, … examples run
+# OK</code></pre>
+
+<h2 id="generated-and-copied-files">生成文件与复制文件</h2>
+<ul>
+  <li><code>THIRD-PARTY-LICENSES.txt</code> 列出编译进可执行文件的 Rust crate 的许可证。它由 <code>python packaging/third_party.py</code> 生成，过期时 CI 会失败：修改
+  <code>Cargo.lock</code> 后，运行它并提交结果。</li>
+  <li><code>bindings/go/ifcnext.h</code>、<code>bindings/go/COPYING*</code> 和 <code>crates/ifcnext-core/COPYING*</code> 是
+  <code>crates/ifcnext-ffi/include/ifcnext.h</code> 和根目录 <code>COPYING*</code> 的副本，由打包单元测试保证内容一致。请编辑原文件，然后再复制。</li>
+  <li>SDK 页面（<code>sdk-*.html</code>）由 <code>node site/tools/gen-sdk.mjs</code> 生成，搜索索引由
+  <code>node site/tools/check.mjs</code> 生成。</li>
+</ul>
+
+<h2 id="licensing-of-contributions">贡献的许可</h2>
+<p>ifcnext 采用 LGPL-3.0-or-later 许可，贡献也以相同许可接受（inbound = outbound）。每个提交都必须签署（<code>git commit -s</code> 会添加 <code>Signed-off-by: Your Name &lt;you@example.com&gt;</code>），以证明你同意 <a href="https://developercertificate.org/">Developer Certificate of Origin</a>：改动由你编写，或你有权以该许可提交它。安全问题请私下报告，不要提交 issue：参见仓库根目录的
+<code>SECURITY.md</code>。</p>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

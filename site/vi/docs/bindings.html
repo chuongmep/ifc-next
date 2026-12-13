@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="5cfde86d5e3c">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binding cho các ngôn ngữ · Tài liệu ifcnext</title>
+<meta name="description" content="Dùng ifcnext từ Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby và PHP.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Binding cho các ngôn ngữ · Tài liệu ifcnext">
+<meta property="og:description" content="Dùng ifcnext từ Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby và PHP.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="bindings" data-updated="2026-12-08">
+<main>
+<h1>Binding cho các ngôn ngữ <span class="tag">beta</span></h1>
+<p class="lead">ifcnext dùng được từ 12 họ ngôn ngữ. Mọi binding đều bọc cùng một <a href="c-abi.html">C ABI gồm 8
+hàm</a>. Mỗi binding chỉ vài trăm dòng, và không binding nào phải sửa khi có tính năng mới. Hãy chọn ngôn ngữ mà
+nhóm bạn đang dùng.</p>
+
+<h2 id="status">Trạng thái</h2>
+<p>Mỗi binding có một smoke test. <code>bindings/test_all.ps1</code> build thư viện và chạy mọi test có
+toolchain đã cài. Mỗi test kiểm tra phiên bản ABI, <code>version</code>, <code>info</code>, <code>count</code>,
+<code>get</code>, stream <code>elements</code> và hai trường hợp lỗi trên mô hình mẫu. Kết quả ghi nhận trên
+Windows 11 x64:</p>
+<div class="table-wrap"><table>
+<tr><th>Ngôn ngữ</th><th>Cài đặt</th><th>Cơ chế</th><th>Phụ thuộc</th><th>Trạng thái</th></tr>
+<tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td>Chính crate <code>ifcnext</code></td><td>—</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-c.html">C</a></td><td>Gói nén C</td><td><code>ifcnext.h</code></td><td>—</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-cpp.html">C++</a></td><td>Gói nén C</td><td>Wrapper RAII chỉ gồm header, C++17</td><td>—</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-python.html">Python</a></td><td><code>pip install ifcnext</code></td><td>ctypes (thư viện chuẩn)</td><td>không có, không cần biên dịch</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (build sẵn)</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>Cùng file với Node</td><td>koffi</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>không có</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>không có</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>Xây trên binding Java</td><td>JDK 22+</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>từ mã nguồn</td><td>cgo</td><td>Toolchain C</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>từ mã nguồn</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (thư viện chuẩn), Ruby 3.1+</td><td>không có</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>Extension FFI, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
+<tr><td>WebAssembly</td><td>—</td><td>Bản build WASI + mã JS kết nối</td><td>—</td><td><span class="badge no">Bị chặn</span>: cần ABI xuất ra một allocator</td></tr>
+</table></div>
+<div class="callout warn">
+<strong>"Đã viết, chưa chạy" nghĩa đúng như vậy</strong>
+Các binding đó theo cùng đặc tả và đã được review thủ công, nhưng chưa từng được biên dịch hay chạy, vì
+máy test chưa cài toolchain. Hãy coi chúng là bản nháp. Để nâng cấp một binding, cài toolchain rồi chạy
+<code>bindings/test_all.ps1 -Only &lt;language&gt;</code>. Script tự tìm toolchain trên <code>PATH</code> và không cần thiết lập gì khác.
+</div>
+
+<h2 id="how-every-binding-works">Cách mọi binding hoạt động</h2>
+<ol class="steps">
+<li><b>Nạp</b> <code>ifcnext.dll</code> / <code>libifcnext.so</code> / <code>libifcnext.dylib</code>. Thư viện được tìm trước tiên ở
+biến môi trường <code>IFCNEXT_LIB</code>, rồi trong package (<code>native/&lt;os&gt;-&lt;arch&gt;/</code>), rồi cạnh
+binding, rồi trên đường dẫn của trình nạp hệ thống.</li>
+<li><b>Kiểm tra</b> rằng <code>ifcnext_abi_version()</code> trả về 1.</li>
+<li><b>Lõi chung</b>: <code>call(op, args)</code> và <code>stream(op, args)</code> trên mọi handle. Mỗi buffer trả về được sao chép rồi
+giải phóng, và <code>{"error":{…}}</code> trở thành exception hoặc giá trị lỗi native mang <code>code</code>.</li>
+<li><b>Hàm hỗ trợ có kiểu</b> trên <code>Model</code>: <code>open</code>, <code>info</code>, <code>count</code>, <code>get</code>,
+<code>elements</code> (stream), <code>entities</code> (stream) và <code>close</code>, cùng <code>version</code> không cần trạng thái.</li>
+</ol>
+<p>Nhờ lõi chung, operation thêm vào thư viện sau này dùng được ngay, ví dụ
+<code>m.call("group", by=["storey"])</code>, không cần cập nhật binding.</p>
+
+<h2 id="guides-per-language">Hướng dẫn cho từng ngôn ngữ</h2>
+<p>Mỗi ngôn ngữ có hướng dẫn riêng: cài đặt, nạp thư viện, ví dụ đầy đủ kèm kết quả mong đợi, truy vấn,
+stream, lỗi và bảng API. Mọi ví dụ đều làm cùng một việc, nên bạn có thể so sánh các ngôn ngữ từng dòng.
+Ví dụ của các ngôn ngữ đã test được chạy bằng <code>bindings/test_all.ps1 -Examples</code>, và bước kiểm tra site
+sẽ báo lỗi nếu một trang và file ví dụ của nó khác nhau.</p>
+<div class="cards">
+  <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
+  <a class="card" href="sdk-javascript.html"><h4>JavaScript / TypeScript</h4><p>npm install @chuongmep/ifcnext</p></a>
+  <a class="card" href="sdk-csharp.html"><h4>C# / .NET</h4><p>dotnet add package Ifcnext</p></a>
+  <a class="card" href="sdk-cpp.html"><h4>C++</h4><p>Chỉ gồm header, RAII, C++17</p></a>
+  <a class="card" href="sdk-c.html"><h4>C</h4><p>Chính ABI 8 hàm</p></a>
+  <a class="card" href="sdk-rust.html"><h4>Rust</h4><p>Crate engine, không qua FFI</p></a>
+  <a class="card" href="sdk-java.html"><h4>Java</h4><p>FFM API, JDK 22+ (bản nháp)</p></a>
+  <a class="card" href="sdk-kotlin.html"><h4>Kotlin</h4><p>Trên binding Java (bản nháp)</p></a>
+  <a class="card" href="sdk-go.html"><h4>Go</h4><p>cgo (bản nháp)</p></a>
+  <a class="card" href="sdk-swift.html"><h4>Swift</h4><p>SwiftPM (bản nháp)</p></a>
+  <a class="card" href="sdk-ruby.html"><h4>Ruby</h4><p>gem install ifcnext (bản nháp)</p></a>
+  <a class="card" href="sdk-php.html"><h4>PHP</h4><p>Extension FFI (bản nháp)</p></a>
+</div>
+<p>Mã nguồn của mọi binding, kèm lệnh build cho từng nền tảng, nằm trong <code>bindings/&lt;language&gt;/</code>.
+<code>bindings/README.md</code> có ghi chú cho từng ngôn ngữ.</p>
+
+<h2 id="known-abi-items">Các vấn đề ABI đã biết</h2>
+<p>Việc viết 12 binding trên cùng một ABI đã phát hiện ba vấn đề. Chúng được theo dõi công khai:</p>
+<div class="table-wrap"><table>
+<tr><th>Vấn đề</th><th>Ảnh hưởng</th><th>Trạng thái</th></tr>
+<tr><td>Typedef <code>ifcnext_stream</code> trùng tên với hàm <code>ifcnext_stream()</code>, nên header không biên dịch được dưới dạng C hoặc C++</td><td>C, C++, Swift, Go</td><td><span class="badge ok">Đã sửa</span> chỉ trong header (<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>); ABI nhị phân không đổi</td></tr>
+<tr><td><code>ifcnext_free</code> nhận một struct theo giá trị</td><td>Fiddle của Ruby không truyền được struct theo giá trị, nên phải dựa vào quy ước gọi hàm của nền tảng</td><td><span class="badge wip">Đã lên kế hoạch</span>: thêm <code>ifcnext_free_ptr(ifcnext_bytes*)</code></td></tr>
+<tr><td>WebAssembly cần một allocator được xuất ra và một operation "mở từ bytes"</td><td>WASM</td><td><span class="badge wip">Đã lên kế hoạch</span></td></tr>
+</table></div>
+
+<h2 id="packaging">Đóng gói</h2>
+<p>Bạn cài package rồi dùng: thư viện native cho Windows x64/ARM64, Linux x64/ARM64 (glibc 2.17+) và
+macOS x64/ARM64 có sẵn bên trong, nên không phải build gì và không phải đặt <code>IFCNEXT_LIB</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Ngôn ngữ</th><th>Package</th><th>Test cài đặt sạch</th></tr>
+<tr><td>Python</td><td>mỗi nền tảng một wheel, <code>pip install ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>Node.js / Bun</td><td>một package npm, <code>npm install @chuongmep/ifcnext</code></td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>.NET</td><td>NuGet <code>Ifcnext</code> (<code>runtimes/&lt;rid&gt;/native</code>)</td><td><span class="badge ok">PASS</span> Windows x64</td></tr>
+<tr><td>C / C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code>: header + thư viện</td><td><span class="badge ok">PASS</span> Windows x64 (MSVC)</td></tr>
+<tr><td>Rust</td><td>crate <code>ifcnext</code></td><td><span class="badge ok">PASS</span> <code>cargo package</code> build thành công</td></tr>
+<tr><td>Java / Kotlin</td><td>các jar <code>io.github.chuongmep:ifcnext</code>, <code>ifcnext-kotlin</code></td><td><span class="badge wip">Chỉ trên CI</span></td></tr>
+<tr><td>Ruby</td><td>gem <code>ifcnext</code></td><td><span class="badge wip">Chỉ trên CI</span></td></tr>
+<tr><td>PHP</td><td>Package Composer dạng zip (artifact repository)</td><td><span class="badge wip">Chỉ trên CI</span></td></tr>
+<tr><td>Go</td><td>module <code>github.com/chuongmep/ifc-next/bindings/go</code>, gắn tag theo từng release; thư viện lấy từ gói nén C</td><td>—</td></tr>
+<tr><td>Swift</td><td>chưa có: dùng từ mã nguồn, thư viện lấy từ gói nén C</td><td>—</td></tr>
+</table></div>
+<p>Mọi package đều chứa <code>COPYING</code>, <code>COPYING.LESSER</code> và <code>THIRD-PARTY-LICENSES.txt</code>
+(xem <a href="introduction.html#licence">Giấy phép</a>).</p>
+<p><code>packaging/build.py</code> build mọi package từ các thư viện do CI build, còn
+<code>packaging/test_packages.py</code> cài từng package vào một project trống, không có gì từ repository trên
+path, chạy ví dụ trong tài liệu và so sánh kết quả. CI (<code>.github/workflows/ci.yml</code>) làm việc này trên
+Windows, Linux và macOS cho mọi commit; một tag phiên bản sẽ đính kèm các package vào GitHub Release và phát hành chúng
+lên PyPI, npm, NuGet, Maven Central, RubyGems và crates.io (xem <a href="releasing.html">CI/CD &amp; release</a>).</p>
+<p>Lệnh cài đặt cho từng ngôn ngữ có tại <a href="installation.html#packages">Cài đặt</a>.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

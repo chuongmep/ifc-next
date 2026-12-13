@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="b15aca2e073d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
+<meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Tự triển khai (self-hosting) · Tài liệu ifcnext">
+<meta property="og:description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="self-hosting" data-updated="2026-12-10">
+<main>
+<h1>Tự triển khai (self-hosting) <span class="tag new">mới</span></h1>
+<p class="lead">Bạn có thể chạy ifcnext trên máy hoặc server của mình. Mô hình của bạn không bao giờ rời khỏi hạ tầng của bạn. Một
+binary duy nhất phục vụ cả <a href="http-api.html">HTTP API</a> lẫn <a href="mcp.html">MCP server</a> trên cùng một cổng. Không có
+cơ sở dữ liệu, không cần tài khoản và không có telemetry.</p>
+
+<h2 id="choose-a-setup">Chọn cách thiết lập</h2>
+<div class="cards">
+  <a class="card" href="#on-your-own-computer"><h4>Máy của bạn</h4><p>Chỉ cho agent và script trên máy này. Không cần token, không mở ra ngoài.</p></a>
+  <a class="card" href="#docker"><h4>Docker</h4><p>Một server cho cả nhóm: một container, một thư mục mô hình, một token.</p></a>
+  <a class="card" href="#linux-service-systemd"><h4>Dịch vụ Linux</h4><p>Binary chạy dưới systemd, không cần Docker.</p></a>
+</div>
+
+<h2 id="on-your-own-computer">Trên máy của bạn</h2>
+<pre data-lang="sh"><code># install the command line first: see installation.html
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only</code></pre>
+<p>Với một agent trên cùng máy, bạn không cần server: <code>ifcnext mcp --root DIR</code> chạy qua stdio
+(xem <a href="mcp.html#connect-a-client">MCP</a>).</p>
+
+<h2 id="docker">Docker</h2>
+<p>Mỗi release phát hành một image cho <code>linux/amd64</code> và <code>linux/arm64</code> lên GitHub Container Registry,
+gắn tag theo phiên bản (ví dụ <code>0.2.2</code>), minor version của nó và <code>latest</code>:</p>
+<pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
+<p>Hoặc tự build từ bản clone: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
+<p>Sau đó bạn chỉ cần file
+<a href="https://github.com/chuongmep/ifc-next/blob/main/compose.yaml"><code>compose.yaml</code></a> và một token.</p>
+<pre data-lang="sh"><code>mkdir ifcnext &amp;&amp; cd ifcnext
+curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
+mkdir models                                         # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
+docker compose up -d                                 # starts the image (pulls it once it is published)
+
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+<p>Hoặc không dùng Compose:</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<p>Để phục vụ mô hình trực tiếp từ một bucket thay vì thư mục, truyền vị trí đó cho <code>--root</code> và
+thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.html#serve">Đọc từ S3, Azure, HTTP</a>):</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
+
+<div class="table-wrap"><table>
+<tr><th>Tag image</th><th>Nội dung</th></tr>
+<tr><td><code>latest</code></td><td>Release mới nhất (mặc định trong <code>compose.yaml</code>)</td></tr>
+<tr><td><code>0.2.0</code>, <code>0.2</code></td><td>Một release cụ thể, hoặc bản patch mới nhất của một minor version. Hãy ghim một trong hai khi chạy production.</td></tr>
+<tr><td><code>edge</code></td><td>Nhánh <code>main</code>, build lại ở mỗi commit</td></tr>
+</table></div>
+
+<p>Mọi thiết lập đều nằm trong <code>.env</code> (xem
+<a href="https://github.com/chuongmep/ifc-next/blob/main/.env.example"><code>.env.example</code></a>), nên bạn không bao giờ phải sửa
+<code>compose.yaml</code>. Chạy lại <code>docker compose up -d</code> sau mỗi thay đổi.</p>
+<div class="table-wrap"><table>
+<tr><th>Biến</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>bắt buộc</td><td>Bearer token mà client gửi lên (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Tag image</td></tr>
+<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Cổng trên host</td></tr>
+<tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Thư mục chứa các file <code>.ifc</code>, được phục vụ dưới dạng <code>/data</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> bật <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> bật <code>create</code> và <code>edit</code> (HTTP và MCP)</td></tr>
+<tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng upload lớn nhất, tính bằng MB; <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Mô hình lớn nhất được giữ trong bộ nhớ, tính bằng MB (<code>.ifc.gz</code> sau khi giải nén, mô hình từ bucket); <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>IFCNEXT_LOG</code></td><td><code>info</code></td><td>Mức log in ra <code>docker logs</code>: mỗi request một dòng ở mức <code>info</code>; <a href="logging.html">Logging &amp; báo lỗi</a></td></tr>
+<tr><td><code>IFCNEXT_CORS</code></td><td>không có</td><td>Các origin trình duyệt được phép gọi API, ngăn cách bằng dấu phẩy</td></tr>
+<tr><td><code>IFCNEXT_USER</code></td><td><code>10001:10001</code></td><td><code>uid:gid</code> mà server chạy dưới quyền. Khi bật ghi, user này phải sở hữu thư mục mô hình (xem bên dưới)</td></tr>
+</table></div>
+<p>Ví dụ, một server chấp nhận upload và chỉnh sửa:</p>
+<pre data-lang="sh"><code>IFCNEXT_TOKEN=3f9c…
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_ALLOW_WRITE=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id -u):$(id -g)</code></pre>
+<div class="callout">
+<strong>Linux và quyền ghi</strong>
+Container ghi vào thư mục mô hình dưới quyền <code>IFCNEXT_USER</code>. Nếu user đó không sở hữu thư mục, server
+in cảnh báo lúc khởi động và từ chối ghi với <code>403</code>, kèm cách khắc phục. Hãy đặt
+<code>IFCNEXT_USER=$(id -u):$(id -g)</code>, hoặc giao thư mục cho uid 10001 (<code>sudo chown -R 10001:10001 models</code>).
+Docker Desktop trên Windows và macOS không cần cả hai.
+</div>
+<ul>
+<li><b>Mặc định chỉ đọc.</b> Cho tới khi bạn đặt <code>IFCNEXT_ALLOW_UPLOAD</code> hoặc <code>IFCNEXT_ALLOW_WRITE</code>,
+token chỉ cho phép client đọc.</li>
+<li><b>Đã được gia cố.</b> Container chạy bằng user không phải root, với root filesystem chỉ đọc, không có capability nào và
+<code>no-new-privileges</code>. Chỉ thư mục mô hình là ghi được.</li>
+<li><b>Health.</b> Image có <code>HEALTHCHECK</code> trên <code>/health</code>, nên <code>docker ps</code> hiển thị
+<code>healthy</code> và các orchestrator có thể chờ trạng thái này.</li>
+<li><b>Cập nhật:</b> <code>docker compose pull &amp;&amp; docker compose up -d</code>. Trạng thái duy nhất là các file của bạn và
+chỉ mục <code>.ifcx</code> của chúng.</li>
+<li><b>Giấy phép.</b> Image chứa <code>COPYING</code>, <code>COPYING.LESSER</code> và
+<code>THIRD-PARTY-LICENSES.txt</code> trong <code>/usr/share/licenses/ifcnext/</code>.</li>
+<li><b>Tự build:</b> <code>docker build -t ifcnext .</code> từ bản clone của repository, rồi gắn tag như
+trên hoặc đặt <code>image: ifcnext</code> trong <code>compose.yaml</code>.</li>
+</ul>
+
+<h2 id="linux-service-systemd">Dịch vụ Linux (systemd)</h2>
+<pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
+sudo systemctl enable --now ifcnext</code></pre>
+<p><code>deploy/ifcnext.service</code> chạy server bằng một user không đặc quyền với hệ thống chỉ đọc
+(<code>ProtectSystem=strict</code>). Chỉ thư mục mô hình là ghi được, điều mà upload cần.</p>
+
+<h2 id="https-with-a-reverse-proxy">HTTPS với reverse proxy</h2>
+<p>ifcnext chỉ nói HTTP thường. Hãy đặt nó sau một proxy làm nhiệm vụ terminate TLS, để token không bao giờ đi qua mạng dưới dạng
+văn bản rõ. Bind ifcnext vào <code>127.0.0.1</code> và để proxy đối mặt với internet: chỉ proxy được phép truy cập
+cổng của ifcnext. <code>ifcnext serve</code> in cảnh báo khi <code>--bind</code> không phải địa chỉ loopback, vì
+HTTP server tích hợp của nó không giới hạn kích thước request header cũng như thời gian client gửi request
+(cả hai đều xảy ra trước khi kiểm tra token). Proxy sẽ đặt các giới hạn đó.</p>
+<div class="callout warn">
+<strong>Mở serve ra ngoài localhost</strong>
+Đừng đặt <code>ifcnext serve</code> trực tiếp trên mạng công cộng. Hãy chạy nó sau một reverse proxy như nginx hoặc Caddy
+có giới hạn kích thước request header, kích thước request body và timeout (client chậm), và luôn đặt token
+(<code>IFCNEXT_TOKEN</code>), kể cả khi đứng sau proxy. Chỉ một identity-aware proxy tự xác thực mọi request
+mới thay thế được nó (<code>--no-auth</code>, xem mô hình bảo mật bên dưới).
+</div>
+<div class="tabs">
+<div class="panel" data-tab="Caddy">
+<pre data-lang="sh"><code># Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 10s
+            read_body 60s
+        }
+    }
+}
+ifc.example.com {
+    request_body {
+        max_size 1GiB                # largest upload (ifcnext's default: 1024 MB)
+    }
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+</div>
+<div class="panel" data-tab="nginx">
+<pre data-lang="sh"><code>server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 1024m;      # largest upload (ifcnext's default: 1024 MB)
+    large_client_header_buffers 4 16k;
+    client_header_timeout 10s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}</code></pre>
+</div>
+</div>
+
+<h2 id="security-model">Mô hình bảo mật</h2>
+<ul>
+<li><b>Mặc định chỉ local.</b> Không có <code>--bind</code>, server chỉ lắng nghe trên <code>127.0.0.1</code>. Bind vào bất kỳ địa chỉ
+nào khác đều cần token (<code>IFCNEXT_TOKEN</code>), hoặc ghi rõ <code>--no-auth</code> khi proxy của bạn đã
+xác thực. Xem <a href="http-api.html#authorization">Authorization</a>.</li>
+<li><b>Chỉ đọc trừ khi bạn cho phép.</b> Upload cần <code>--allow-upload</code>, còn <code>create</code> /
+<code>edit</code> cần <code>--allow-write</code>. Không có chúng, người giữ token chỉ đọc được. Việc ghi là atomic: một file
+chỉ bị thay thế khi phiên bản mới của nó đã hoàn chỉnh.</li>
+<li><b>Giới hạn trong một thư mục.</b> Đường dẫn mô hình là tương đối so với <code>--root</code>, ngăn cách bằng <code>/</code>
+(<code>\</code> được hiểu là <code>/</code>). Phần rỗng, <code>.</code> và <code>..</code>, đường dẫn tuyệt đối, ký tự
+ổ đĩa và symlink trỏ ra ngoài thư mục đều bị từ chối với <code>403 forbidden</code>. Với root là bucket hoặc web,
+điều này cũng ngăn client truy cập đường dẫn khác trên host, bucket khác và container khác.</li>
+<li><b>Bộ nhớ có giới hạn.</b> Mô hình cục bộ được memory-map. Một <code>.ifc.gz</code> (sau khi giải nén) hoặc mô hình từ
+<code>s3://</code>, <code>az://</code> hay <code>https://</code> được giữ trong bộ nhớ, tối đa <code>--max-model-mb</code>
+(<code>IFCNEXT_MAX_MODEL_MB</code>, mặc định 4096; lớn hơn sẽ nhận <code>413 too_large</code>). Upload dừng ở
+<code>--max-upload-mb</code> (mặc định 1024). Stream được tạo theo các lô có giới hạn, và tối đa
+<code>--max-models</code> mô hình được giữ mở.</li>
+<li><b>Một token.</b> Mọi người có token đều có cùng quyền truy cập. Để phân quyền theo từng người dùng, đặt server sau một
+identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) và dùng <code>--no-auth</code>. Để có người dùng chỉ đọc và
+người dùng đọc-ghi, chạy hai server trên cùng thư mục, một trong số đó có <code>--allow-write</code> và token riêng.</li>
+</ul>
+
+<h2 id="large-models-on-a-server">Mô hình lớn trên server</h2>
+<ol class="steps">
+<li>Chép file lên server, hoặc upload bằng <code>PUT /v1/files/…</code>.</li>
+<li>Lập chỉ mục một lần: <code>ifcnext index /srv/ifc/big.ifc</code>. Việc này mất 70 s với file 38 GB trong
+<a href="benchmarks.html">benchmark</a>, và các lần mở sau chỉ mất vài mili giây.</li>
+<li>Cấp cho máy đủ RAM cho những phần của file mà truy vấn chạm tới. Hệ điều hành tự nạp và đẩy các trang của file ra vào
+khi cần, nên mô hình lớn hơn RAM vẫn chạy được, chỉ chậm hơn.</li>
+</ol>
+
+<h2 id="operating-it">Vận hành</h2>
+<div class="table-wrap"><table>
+<tr><th>Nhu cầu</th><th>Cách làm</th></tr>
+<tr><td>Health check</td><td><code>GET /health</code>: 200 kèm phiên bản, không bao giờ cần token</td></tr>
+<tr><td>Log</td><td>Một dòng khởi động trên stderr. Với <code>-v</code> (hoặc <code>IFCNEXT_LOG=info</code>) mỗi request một dòng, không kèm query, header hay token; hoặc dùng access log của proxy. Xem <a href="logging.html#server-request-logs">Logging</a>.</td></tr>
+<tr><td>Nâng cấp</td><td>Thay binary hoặc build lại image, rồi khởi động lại. Không có trạng thái nào ngoài các file của bạn và chỉ mục <code>.ifcx</code> của chúng.</td></tr>
+<tr><td>Đồng thời</td><td><code>-j N</code> request xử lý mô hình cùng lúc (mặc định: tất cả các core). Một client chậm không bao giờ chặn các client khác; quá 512 request đang xử lý sẽ nhận <code>503 busy</code>.</td></tr>
+<tr><td>Nhiều thư mục</td><td>Chạy mỗi thư mục một server trên các cổng khác nhau, hoặc phục vụ thư mục cha chung của chúng.</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

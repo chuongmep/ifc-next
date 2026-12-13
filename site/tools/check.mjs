@@ -10,7 +10,9 @@
 //    Expected lines may use "…" for "anything"; a line that is only "…" skips
 //    any number of lines. HTTP examples use localhost:8080: the check starts a real
 //    `ifcnext serve --root crates/ifcnext-core/tests/data` on a private port for them.
-// 4. Writes site/assets/search-index.js (only if its content changed).
+// 4. Translations (site/vi, site/zh, site/ja): every page exists and keeps the English page's
+//    code, inline code, ids, links and tabs (site/tools/i18n.mjs check); stale ones are listed.
+// 5. Writes site/assets/search-index.js and search-index.<lang>.js (only if their content changed).
 //
 // The binary is $IFCNEXT_BIN, else target/release/ifcnext(.exe).
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -18,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve, relative } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { LANGS, checkPage, stalePages } from "./i18n.mjs";
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(site, "..");
@@ -31,7 +34,11 @@ const decode = (s) => s
 const strip = (s) => decode(s.replace(/<[^>]+>/g, ""));
 const slugify = (t) => t.toLowerCase().replace(/[`'"’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const pages = ["index.html", ...readdirSync(join(site, "docs")).filter((f) => f.endsWith(".html")).map((f) => `docs/${f}`)];
+const english = ["index.html", ...readdirSync(join(site, "docs")).filter((f) => f.endsWith(".html")).map((f) => `docs/${f}`)];
+const translated = LANGS.flatMap((l) => english.filter((p) => existsSync(join(site, l, p))).map((p) => `${l}/${p}`));
+const pages = [...english, ...translated];
+const langOf = (p) => (LANGS.find((l) => p.startsWith(l + "/")) || "en");
+const baseOf = (p) => (langOf(p) === "en" ? p : p.slice(3));
 // LF everywhere: a Windows checkout (core.autocrlf) has CRLF pages, the committed files LF
 const html = Object.fromEntries(pages.map((p) => [p, readFileSync(join(site, p), "utf8").replace(/\r\n/g, "\n")]));
 
@@ -65,7 +72,7 @@ const app = readFileSync(join(site, "assets/app.js"), "utf8");
 const navBlock = app.slice(app.indexOf("var NAV"), app.indexOf("var PAGES"));
 const nav = [...navBlock.matchAll(/\["([a-z0-9-]+)", "([^"]+)"/g)].map((m) => m[1]);
 for (const slug of nav) if (!html[`docs/${slug}.html`]) fail("app.js", `sidebar page docs/${slug}.html is missing`);
-for (const p of pages) {
+for (const p of english) {
   if (p === "index.html") continue;
   const slug = p.slice(5, -5);
   if (!nav.includes(slug)) fail(p, "not in the sidebar (app.js NAV)");
@@ -105,7 +112,8 @@ if (run && bin) {
 if (run) {
   if (!bin) fail("examples", "no ifcnext binary: run `cargo build --release` or set IFCNEXT_BIN");
   else {
-    for (const [p, src] of Object.entries(html)) {
+    for (const p of english) {
+      const src = html[p];
       for (const m of src.matchAll(/<pre([^>]*\sdata-verify[^>]*)>(?:<code>)?([\s\S]*?)(?:<\/code>)?<\/pre>/g)) {
         const lines = strip(m[2]).replace(/\r/g, "").split("\n");
         const blocks = [];
@@ -140,7 +148,8 @@ rmSync(scratch, { recursive: true, force: true });
 // 3b. <pre data-source="path"> must show that repository file exactly (SDK guide examples
 // and their expected output, which bindings/test_all.ps1 -Examples checks against real runs)
 let sources = 0;
-for (const [p, src] of Object.entries(html)) {
+for (const p of english) {
+  const src = html[p];
   for (const m of src.matchAll(/<pre[^>]*\sdata-source="([^"]+)"[^>]*>(?:<code>)?([\s\S]*?)(?:<\/code>)?<\/pre>/g)) {
     const file = join(repo, m[1]);
     sources++;
@@ -151,11 +160,21 @@ for (const [p, src] of Object.entries(html)) {
   }
 }
 
-// 4. search index
+// 4. translations
+// a translation older than its English page is only listed (it catches up later); a current one
+// that lost code, ids or links fails
+const stale = LANGS.map((l) => [l, stalePages(l)]).filter(([, s]) => s.length);
+for (const l of LANGS) {
+  const old = new Set((stale.find(([k]) => k === l) || [, []])[1]);
+  for (const p of english) if (!old.has(p)) for (const msg of checkPage(p, l)) fail(`${l}/${p}`, msg);
+}
+
+// 5. search index (one per language)
 const titleOf = (src) => strip((src.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || src.match(/<title>([\s\S]*?)<\/title>/) || ["", ""])[1]).trim();
-const index = [];
+const indexes = Object.fromEntries(["en", ...LANGS].map((l) => [l, []]));
 for (const [p, src] of Object.entries(html)) {
-  if (p === "index.html") continue;
+  if (baseOf(p) === "index.html") continue;
+  const index = indexes[langOf(p)];
   const body = (src.match(/<main[^>]*>([\s\S]*)<\/main>/) || ["", ""])[1]
     .replace(/<script[\s\S]*?<\/script>/g, "");
   const title = titleOf(src);
@@ -171,15 +190,19 @@ for (const [p, src] of Object.entries(html)) {
 }
 // written only when the content changed (line ends ignored), so a check leaves the
 // working tree alone
-const indexFile = join(site, "assets/search-index.js");
-const indexSrc = "// Generated by site/tools/check.mjs — do not edit.\nwindow.IFCNEXT_SEARCH = " + JSON.stringify(index) + ";\n";
-const indexOld = existsSync(indexFile) ? readFileSync(indexFile, "utf8").replace(/\r\n/g, "\n") : null;
-if (indexOld !== indexSrc) {
-  writeFileSync(indexFile, indexSrc);
-  console.log("updated site/assets/search-index.js");
+for (const [l, index] of Object.entries(indexes)) {
+  const name = l === "en" ? "search-index.js" : `search-index.${l}.js`;
+  const indexFile = join(site, "assets", name);
+  const indexSrc = "// Generated by site/tools/check.mjs — do not edit.\nwindow.IFCNEXT_SEARCH = " + JSON.stringify(index) + ";\n";
+  const indexOld = existsSync(indexFile) ? readFileSync(indexFile, "utf8").replace(/\r\n/g, "\n") : null;
+  if (indexOld !== indexSrc) {
+    writeFileSync(indexFile, indexSrc);
+    console.log(`updated site/assets/${name}`);
+  }
 }
 
-console.log(`${pages.length} pages, ${nav.length} in sidebar, ${index.length} search entries, ${ran} examples run, ${sources} embedded files checked`);
+console.log(`${english.length} pages (+${translated.length} translated), ${nav.length} in sidebar, ${indexes.en.length} search entries, ${ran} examples run, ${sources} embedded files checked`);
+for (const [l, list] of stale) console.log(`${l}: ${list.length} translation(s) older than the English page: ${list.join(" ")} (update, then node site/tools/i18n.mjs stamp ${l} <page>)`);
 if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n- ` + problems.join("\n- "));
   process.exit(1);

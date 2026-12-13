@@ -17,6 +17,10 @@ when the minor version goes up, and each one is listed here.
 - Docs: a "Use ifcnext" group with Parse (new), Query, Geometry and Write, each with the command
   line and code, and how values come with and without units; "Data analysis in Python" (new):
   pandas, Polars, DuckDB, Excel, charts, quality checks and take-offs.
+- Docs in Vietnamese, Chinese and Japanese (`/vi/`, `/zh/`, `/ja/`): every page translated, a
+  language menu in the top bar, a search index per language. `site/tools/i18n.mjs` prepares new
+  pages and checks that translations keep the English code, ids and links; `check.mjs` lists the
+  translations that are older than their English page.
 - `@chuongmep/ifcnext-web` on npm: the WebAssembly engine and the web viewer, published by the
   release with the other packages. It also runs from a CDN (jsDelivr), workers included.
 

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="2f11dac303d0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đóng góp · Tài liệu ifcnext</title>
+<meta name="description" content="Cách build, test và đóng góp cho ifcnext: thiết lập môi trường phát triển, tiêu chuẩn chất lượng, code nằm ở đâu, và cách cập nhật tài liệu này.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Đóng góp · Tài liệu ifcnext">
+<meta property="og:description" content="Cách build, test và đóng góp cho ifcnext: thiết lập môi trường phát triển, tiêu chuẩn chất lượng, code nằm ở đâu, và cách cập nhật tài liệu này.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="contributing" data-updated="2026-12-08">
+<main>
+<h1>Đóng góp</h1>
+<p class="lead">Mọi đóng góp đều được hoan nghênh: báo lỗi kèm file mẫu, sửa lỗi hình học, binding, exporter và
+tài liệu. Trang này giải thích cách làm việc với code và một thay đổi cần những gì trước khi được merge.</p>
+
+<h2 id="development-setup">Thiết lập môi trường phát triển</h2>
+<pre data-lang="sh"><code>$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ cargo fmt --all</code></pre>
+<p>Các lệnh hữu ích khác:</p>
+<pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index</code></pre>
+
+<h2 id="the-quality-bar">Tiêu chuẩn chất lượng</h2>
+<p>Nguyên tắc của chúng tôi là <b>"chứng minh, đừng chỉ khẳng định"</b>. Mọi thay đổi đều đi kèm bằng chứng:</p>
+<ul>
+  <li><b>Sửa lỗi</b> phải kèm một test thất bại trước khi sửa và vượt qua sau khi sửa. Với hình học, hãy thêm một fixture IFC tối giản
+  vào <code>crates/ifcnext-core/tests/</code> và assert trên thể tích, bounding box hoặc tính kín, không chỉ là "không panic".</li>
+  <li><b>Thay đổi về hiệu năng</b> phải kèm số liệu trước/sau từ <code>bench/measure.ps1</code> hoặc <code>bench/scale.ps1</code>,
+  và bằng chứng output không đổi (ví dụ: hash SHA-256 của các file đã chuyển đổi trùng nhau).</li>
+  <li><b>Tùy chọn CLI mới</b> tự động xuất hiện trong <code>ifcnext describe</code>. Hãy thêm một CLI test vào
+  <code>crates/ifcnext-cli/tests/cli.rs</code> và viết tài liệu cho tùy chọn đó trên site này.</li>
+  <li><b>Thao tác ABI mới</b> được thêm vào <code>crates/ifcnext-ffi/src/ops/</code>, liệt kê trong <code>docs/ABI.md</code>, và
+  được bao phủ bởi test round-trip của ABI. 8 hàm C giữ ổn định (xem <a href="c-abi.html#compatibility">tương thích</a>).</li>
+  <li><b>Binding</b> phải báo PASS từ <code>bindings/test_all.ps1</code> trên một toolchain thật trước khi được gọi là "đã test".</li>
+  <li>Clippy sạch với <code>-D warnings</code>.</li>
+</ul>
+
+<h2 id="where-things-live">Mọi thứ nằm ở đâu</h2>
+<div class="table-wrap"><table>
+<tr><th>Để thay đổi…</th><th>Sửa</th></tr>
+<tr><td>Phân tích file, chỉ mục, định dạng chỉ mục lưu sẵn</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
+<tr><td>Bản ghi phần tử, bộ lọc, nhóm</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>Hình học cho một kiểu representation</td><td><code>crates/ifcnext-core/src/geom/</code> (<code>solid.rs</code>, <code>profile.rs</code>, <code>curve.rs</code>, <code>csg.rs</code>)</td></tr>
+<tr><td>Tam giác hóa và sửa lưới</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
+<tr><td>Định dạng output</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
+<tr><td>Lệnh CLI và quy ước lỗi</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
+<tr><td>Thao tác ABI</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>Một binding ngôn ngữ</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
+<tr><td>Một exporter cho ứng dụng</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
+<tr><td>Website này</td><td><code>site/</code> (xem bên dưới)</td></tr>
+</table></div>
+
+<h2 id="sending-a-change">Gửi một thay đổi</h2>
+<ol class="steps">
+<li>Fork repository và tạo branch từ <code>dev</code>: <code>git switch -c my-fix origin/dev</code>.</li>
+<li>Commit kèm sign-off (<code>git commit -s</code>, xem <a href="#licensing-of-contributions">giấy phép</a>).</li>
+<li>Mở pull request vào <code>dev</code> (không phải <code>main</code>). CI sẽ test nó trên Windows, Linux và macOS.</li>
+</ol>
+<p><code>dev</code> là nơi diễn ra công việc. <code>main</code> là thứ người dùng nhận được: site tài liệu và mọi release đều đến từ đó,
+và <code>dev</code> được merge vào khi sẵn sàng phát hành.</p>
+
+<h2 id="reporting-a-bug">Báo lỗi</h2>
+<ol class="steps">
+<li>Chạy lệnh bị lỗi với <code>-f json</code> và giữ lại toàn bộ output cùng mã thoát.</li>
+<li>Với vấn đề hình học, chạy <code>cargo run --release --example audit -- file.ifc</code> và ghi lại các id bị ảnh hưởng (<code>-v</code> trên <code>convert</code> cũng liệt kê chúng).</li>
+<li>Thu gọn file nếu có thể: <code>ifcnext query file.ifc '#id'</code> cho thấy các entity liên quan.</li>
+<li>Ghi kèm phiên bản ifcnext (<code>ifcnext --version</code>), hệ điều hành, và ứng dụng nào đã xuất file.</li>
+</ol>
+
+<h2 id="working-on-the-docs">Làm việc với tài liệu</h2>
+<p>Site là HTML thuần với một stylesheet và một script. Không có bước build, và nó chạy được từ ổ đĩa hoặc từ bất kỳ
+static host nào như GitHub Pages.</p>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Mục đích</th></tr>
+<tr><td><code>site/index.html</code></td><td>Trang chủ</td></tr>
+<tr><td><code>site/docs/*.html</code></td><td>Mỗi trang một file; chỉ chứa nội dung <code>&lt;main&gt;</code> của trang</td></tr>
+<tr><td><code>site/assets/app.js</code></td><td>Sidebar (danh sách <code>NAV</code>), thanh trên cùng, mục lục, tìm kiếm, tab, nút sao chép, chế độ tối</td></tr>
+<tr><td><code>site/assets/style.css</code></td><td>Toàn bộ style, sáng và tối</td></tr>
+<tr><td><code>site/assets/search-index.js</code></td><td>Chỉ mục tìm kiếm được sinh tự động; không sửa tay</td></tr>
+<tr><td><code>site/tools/check.mjs</code></td><td>Kiểm tra link, anchor và điều hướng, chạy các ví dụ, xây lại chỉ mục tìm kiếm</td></tr>
+</table></div>
+<p>Để thêm một trang, sao chép một trang có sẵn, đổi <code>data-page</code>, <code>&lt;title&gt;</code> và nội dung, thêm nó vào
+<code>NAV</code> trong <code>app.js</code>, rồi chạy kiểm tra. Đánh dấu một ví dụ terminal bằng <code>data-verify</code> để
+output của nó được so với binary thật. Viết <code>…</code> cho những phần thay đổi giữa các lần chạy, như thời gian:</p>
+<pre data-lang="html"><code>&lt;pre data-lang="sh" data-verify&gt;&lt;code&gt;$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…&lt;/code&gt;&lt;/pre&gt;</code></pre>
+<pre data-lang="sh"><code>$ cargo build --release
+$ node site/tools/check.mjs
+# 22 pages, 21 in sidebar, … search entries, … examples run
+# OK</code></pre>
+
+<h2 id="generated-and-copied-files">File được sinh và file sao chép</h2>
+<ul>
+  <li><code>THIRD-PARTY-LICENSES.txt</code> liệt kê giấy phép của các crate Rust được biên dịch vào binary. File này được
+  sinh bởi <code>python packaging/third_party.py</code>, và CI sẽ thất bại khi nó lỗi thời: sau khi thay đổi
+  <code>Cargo.lock</code>, hãy chạy lệnh đó và commit kết quả.</li>
+  <li><code>bindings/go/ifcnext.h</code>, <code>bindings/go/COPYING*</code> và <code>crates/ifcnext-core/COPYING*</code> là
+  bản sao của <code>crates/ifcnext-ffi/include/ifcnext.h</code> và <code>COPYING*</code> ở thư mục gốc, được các unit test
+  packaging giữ cho giống hệt nhau. Hãy sửa bản gốc, rồi sao chép sang.</li>
+  <li>Các trang SDK (<code>sdk-*.html</code>) được sinh từ <code>node site/tools/gen-sdk.mjs</code> và chỉ mục tìm kiếm
+  từ <code>node site/tools/check.mjs</code>.</li>
+</ul>
+
+<h2 id="licensing-of-contributions">Giấy phép cho các đóng góp</h2>
+<p>ifcnext được cấp phép theo LGPL-3.0-or-later, và các đóng góp được chấp nhận theo cùng giấy phép (inbound = outbound).
+Mọi commit phải có sign-off (<code>git commit -s</code> thêm <code>Signed-off-by: Your Name &lt;you@example.com&gt;</code>) để
+xác nhận <a href="https://developercertificate.org/">Developer Certificate of Origin</a>: bạn là người viết thay đổi hoặc
+có quyền gửi nó theo giấy phép này. Vấn đề bảo mật được báo riêng, không qua issue: xem
+<code>SECURITY.md</code> ở thư mục gốc của repository.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

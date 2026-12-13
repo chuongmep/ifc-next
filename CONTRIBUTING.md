@@ -29,8 +29,22 @@ it first with `cargo build --release -p ifcnext-cli`.
   `bindings/go/COPYING*` and `crates/ifcnext-core/COPYING*` (copies of the root `COPYING*`) are kept
   identical by the packaging unit tests (`python -m unittest discover -s packaging/tests`). Edit
   the original, then copy it.
-- `site/docs/sdk-*.html` come from `node site/tools/gen-sdk.mjs`, and `site/assets/search-index.js`
+- `site/docs/sdk-*.html` come from `node site/tools/gen-sdk.mjs`, and `site/assets/search-index*.js`
   from `node site/tools/check.mjs`; never edit them by hand.
+
+### Translations of the docs
+
+The site is in English, Vietnamese, Chinese and Japanese. English (`site/index.html`,
+`site/docs/`) is the source; `site/vi/`, `site/zh/` and `site/ja/` hold the same pages translated.
+Menu and button labels are in `L10N` in `site/assets/app.js`.
+
+- A translated page keeps the English page's code blocks, inline code, ids, links and tabs exactly;
+  only prose changes. `node site/tools/check.mjs` fails otherwise.
+- New English page: `node site/tools/i18n.mjs prepare vi` (and `zh`, `ja`) copies it into each
+  language folder, ready to translate, and add its title to `L10N`.
+- Changed English page: `check.mjs` lists the translations older than it. Update them (or ask a
+  maintainer), then `node site/tools/i18n.mjs stamp <lang> <page>`. An untranslated change never
+  blocks a pull request: the English page is right, the translation catches up.
 
 ## Branches
 

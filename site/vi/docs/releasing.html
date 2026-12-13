@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="dd360c2e9acf">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI/CD &amp; phát hành · Tài liệu ifcnext</title>
+<meta name="description" content="Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="CI/CD &amp; phát hành · Tài liệu ifcnext">
+<meta property="og:description" content="Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="releasing" data-updated="2026-12-08">
+<main>
+<h1>CI/CD &amp; phát hành <span class="tag new">mới</span></h1>
+<p class="lead">Mỗi commit đều được kiểm thử bằng Rust và bằng từng ngôn ngữ. Mỗi package được build cho sáu nền tảng rồi
+cài vào một project sạch trên Windows, Linux và macOS. Một release là một tag: CI phát hành lên mọi registry. Nếu một
+registry lỗi, các registry khác không bị chặn, và lần chạy lại sẽ bỏ qua những gì đã phát hành.</p>
+
+<div class="callout warn">
+<strong>Trạng thái</strong>
+Mỗi release được phát hành lên GitHub Releases, PyPI, npm, NuGet, RubyGems, crates.io và GitHub Container
+Registry. Maven Central chưa được thiết lập: job của nó vẫn chạy nhưng không upload gì cho tới khi thêm các secret bên dưới.
+</div>
+
+<h2 id="workflows">Workflows</h2>
+<div class="table-wrap"><table>
+<tr><th>File</th><th>Chạy khi</th><th>Làm gì</th></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>mỗi lần push lên <code>main</code> hoặc <code>dev</code>, mỗi pull request</td><td>Kiểm tra phiên bản, unit test của phần đóng gói, <code>THIRD-PARTY-LICENSES.txt</code> và tài liệu sinh tự động phải cập nhật; test Rust + clippy + <code>cargo publish --dry-run</code> trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành; sau đó là <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/build.yml</code></td><td>được ci và release gọi</td><td>Thư viện native cho 6 nền tảng, mọi package, <code>twine check</code>, kiểm tra Maven bundle, test cài đặt sạch của mọi package trên 3 hệ điều hành; các bản native cross-compile (linux-arm64, win-arm64, osx-x64) được test trên runner đúng kiến trúc của chúng</td></tr>
+<tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code> (semver, ví dụ <code>v0.2.0</code>, <code>v0.2.0-rc.1</code>), hoặc chạy tay dưới dạng dry run</td><td>Tag phải khớp phiên bản; <code>build.yml</code>; GitHub Release kèm <code>SHA256SUMS.txt</code>; mỗi registry một job</td></tr>
+<tr><td><code>.github/workflows/docker.yml</code></td><td>push lên <code>main</code>, tag <code>vX.Y.Z</code>; pull request chỉ build</td><td>Image server cho amd64 và arm64 trên GitHub Container Registry: <code>edge</code> từ <code>main</code>, <code>X.Y.Z</code>, <code>X.Y</code> và <code>latest</code> từ một tag</td></tr>
+<tr><td><code>.github/workflows/docs.yml</code></td><td>thay đổi trong <code>site/</code>, <code>bindings/</code>, <code>crates/</code> trên <code>main</code>, <code>dev</code> hoặc một pull request</td><td>Build CLI, kiểm tra mọi link, anchor và ví dụ trên site (việc xuất bản do Cloudflare Pages đảm nhận, xem bên dưới)</td></tr>
+<tr><td><code>.github/dependabot.yml</code></td><td>hằng tuần</td><td>Pull request cập nhật cho actions, Cargo, npm và NuGet. CI test từng cái.</td></tr>
+</table></div>
+
+<h2 id="tests-in-ci">Test trong CI</h2>
+<div class="table-wrap"><table>
+<tr><th>Tầng</th><th>Lệnh</th></tr>
+<tr><td>Engine Rust, CLI, server, writer</td><td><code>cargo test --workspace</code>, <code>cargo clippy -- -D warnings</code></td></tr>
+<tr><td>Binding Python</td><td><code>python -m unittest discover -s bindings/python -p "test_*.py"</code></td></tr>
+<tr><td>Binding Node.js / Bun</td><td><code>npm test</code> (node:test), <code>bun test ./test</code></td></tr>
+<tr><td>Binding .NET</td><td><code>dotnet test bindings/dotnet/Tests</code> (xUnit)</td></tr>
+<tr><td>Binding Go</td><td><code>go test ./...</code></td></tr>
+<tr><td>Cả 12 binding</td><td><code>bindings/test_all.ps1</code> (smoke) và <code>-Examples</code> (đầu ra phải khớp tài liệu). CI truyền <code>-Require</code> với mọi ngôn ngữ nó cài, nên thiếu toolchain sẽ báo lỗi thay vì bị bỏ qua (chỉ wasm, và Swift trên Windows, được phép bỏ qua)</td></tr>
+<tr><td>Bản native arm64 và Intel-mac</td><td>Trên <code>ubuntu-24.04-arm</code>, <code>windows-11-arm</code>, <code>macos-15-intel</code>: <code>cargo test --workspace</code>, smoke test của Python, Node.js và .NET, và <code>test_packages.py --only python,node,nuget</code></td></tr>
+<tr><td>Công cụ đóng gói</td><td><code>python -m unittest discover -s packaging/tests</code>: hash RECORD của wheel, cấu trúc archive, Maven bundle, công cụ quản lý phiên bản</td></tr>
+<tr><td>Package</td><td><code>packaging/test_packages.py</code>: cài từng package vào một project trống, chạy ví dụ, so sánh đầu ra</td></tr>
+<tr><td>Tài liệu</td><td><code>node site/tools/check.mjs</code>: link, anchor, điều hướng, chạy mọi ví dụ</td></tr>
+</table></div>
+<p>Tất cả đều chạy được ở máy local, với cùng các lệnh đó.</p>
+
+<h2 id="make-a-release">Tạo một release</h2>
+<ol class="steps">
+<li><b>Đặt phiên bản</b> ở mọi nơi nó xuất hiện:
+<pre data-lang="sh"><code>python packaging/version.py set 0.2.0
+python packaging/version.py check</code></pre></li>
+<li><b>Commit và merge</b> qua một pull request, để CI chạy trên đó.</li>
+<li><b>Dry run (tùy chọn)</b>: Actions &gt; release &gt; Run workflow với ô "Dry run" được tick. Nó build và test mọi thứ
+và chạy dry run riêng của từng registry (<code>npm publish --dry-run</code>, <code>cargo publish --dry-run</code>, …).
+Không có gì được upload.</li>
+<li><b>Gắn tag</b> cho commit đã merge:
+<pre data-lang="sh"><code>git tag v0.2.0
+git push origin v0.2.0</code></pre></li>
+<li><b>Phê duyệt</b> environment <code>release</code> (xem <a href="#release-approval-once">Phê duyệt release</a>). Sau đó job của từng registry chạy độc lập.</li>
+</ol>
+<p>Tag không khớp phiên bản trong <code>Cargo.toml</code> và <code>package.json</code> sẽ dừng release
+trước khi build bất cứ thứ gì. Nếu một registry lỗi (token hết hạn, sự cố dịch vụ), hãy sửa nguyên nhân và chỉ chạy lại job đó.
+Phiên bản đã phát hành sẽ được bỏ qua, không bao giờ bị push hai lần.</p>
+
+<h2 id="release-approval-once">Phê duyệt release (một lần)</h2>
+<p>Mọi job phát hành trong <code>release.yml</code> (GitHub Release và từng registry) chạy trong environment
+<code>release</code>. GitHub tạo environment này ở lần dùng đầu tiên mà <b>không</b> có bảo vệ, nên cho tới khi được
+cấu hình, bất kỳ tag <code>vX.Y.Z</code> nào được push cũng sẽ phát hành khắp nơi. Trong Settings &gt; Environments &gt; <code>release</code>:</p>
+<ul>
+<li><b>Required reviewers</b>: một hoặc nhiều maintainer. Khi đó mỗi release (và mỗi dry run chạy tay) sẽ chờ phê duyệt
+sau khi <code>build.yml</code> đã pass.</li>
+<li><b>Deployment branches and tags</b>: chỉ những cái được chọn, rule tag <code>v*.*.*</code> và nhánh <code>main</code> (cho dry
+run).</li>
+<li><b>Environment secrets</b>: chuyển các secret của registry bên dưới từ repository secrets sang environment này, để chỉ
+những job đã được phê duyệt mới đọc được.</li>
+</ul>
+<p>Required reviewers trên repository private cần gói trả phí (Team hoặc Enterprise). Có thể thêm một tag ruleset
+(Settings &gt; Rules) để chỉ maintainer mới push được tag <code>v*</code>.</p>
+
+<h2 id="registry-setup-once">Thiết lập registry (một lần)</h2>
+<p>Thêm các mục này trong Settings &gt; Secrets and variables &gt; Actions. Registry chưa có secret sẽ được bỏ qua kèm một thông báo,
+nên bạn có thể bật từng registry một.</p>
+<div class="table-wrap"><table>
+<tr><th>Registry</th><th>Package</th><th>Secret</th><th>Ghi chú</th></tr>
+<tr><td>GitHub Releases</td><td>mọi file + <code>SHA256SUMS.txt</code></td><td>không có</td><td>Luôn bật</td></tr>
+<tr><td>PyPI</td><td><code>ifcnext</code></td><td><code>PYPI_API_TOKEN</code></td><td>Hoặc trusted publishing: thêm workflow này trên pypi.org (workflow <code>release.yml</code>, environment <code>release</code>) và đặt biến <code>PYPI_TRUSTED_PUBLISHING=true</code></td></tr>
+<tr><td>npm (Node.js và Bun)</td><td><code>@chuongmep/ifcnext</code> (npm từ chối <code>ifcnext</code> vì quá giống <code>i18next</code>)</td><td><code>NPM_TOKEN</code></td><td>Phát hành bằng <code>bun publish</code>: một granular access token trên npmjs.com (Access Tokens &gt; Generate New Token &gt; Granular, read and write, packages: all cho release đầu tiên, sau đó chỉ <code>@chuongmep/ifcnext</code>; scope là npm organization <code>chuongmep</code>; tick &ldquo;bypass two-factor authentication&rdquo;). Bun không ký provenance, nên khi package đã tồn tại hãy chuyển sang trusted publishing: trên npmjs.com, <code>@chuongmep/ifcnext</code> &gt; Settings &gt; Trusted Publisher, GitHub Actions (user <code>chuongmep</code>, repository <code>ifc-next</code>, workflow <code>release.yml</code>, environment <code>release</code>); đặt biến <code>NPM_TRUSTED_PUBLISHING=true</code> và xóa secret. Khi đó job chạy <code>npm publish</code> có provenance và không cần secret.</td></tr>
+<tr><td>npm (trình duyệt)</td><td><code>@chuongmep/ifcnext-web</code>, engine WebAssembly và trình xem web</td><td><code>NPM_TOKEN</code></td><td>Cùng job và cùng hai cách như <code>@chuongmep/ifcnext</code>. Token cũng phải được phép phát hành package này (packages: all cho release đầu tiên của nó). Trusted publishing chỉ hoạt động khi package đã tồn tại: phát hành một lần bằng token, rồi thêm cùng Trusted Publisher đó trên <code>@chuongmep/ifcnext-web</code>. Các ví dụ nạp nó từ jsDelivr theo phiên bản mà <code>version.py set</code> ghi vào.</td></tr>
+<tr><td>NuGet</td><td><code>Ifcnext</code></td><td><code>NUGET_USER</code> hoặc <code>NUGET_API_KEY</code></td><td>Trusted publishing, không phải giữ key: trên nuget.org, tên của bạn &gt; Trusted Publishing &gt; Create (repository owner <code>chuongmep</code>, repository <code>ifc-next</code>, workflow file <code>release.yml</code>, environment <code>release</code>), sau đó đặt biến (hoặc secret) <code>NUGET_USER</code> = tên profile nuget.org của bạn (không phải e-mail). Cách này dùng được cả cho release đầu tiên. Hoặc dùng API key: <code>NUGET_API_KEY</code>, scope &ldquo;Push new packages and package versions&rdquo;, glob <code>Ifcnext</code>. Khi đặt cả hai, trusted publishing được dùng.</td></tr>
+<tr><td>RubyGems</td><td><code>ifcnext</code></td><td><code>RUBYGEMS_API_KEY</code></td><td>Chỉ scope push</td></tr>
+<tr><td>crates.io</td><td><code>ifcnext</code> (một crate cho người dùng) và các phần của nó <code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>, <code>ifcnext-ops</code>, <code>ifcnext-cli</code></td><td><code>CARGO_REGISTRY_TOKEN</code></td><td>Mọi crate không có <code>publish = false</code>, dependency trước; phiên bản đã có sẽ được bỏ qua (<code>packaging/publish_crates.py</code>). Release thêm crate mới cần token có scope <code>publish-new</code> và <code>publish-update</code> cùng crate pattern <code>ifcnext*</code>; crates.io giới hạn tốc độ tạo crate mới, và job sẽ chờ khi được yêu cầu. Khi mọi crate đã tồn tại, trusted publishing có thể thay cho token: trên crates.io, với từng crate, Settings &gt; Trusted Publishing (repository <code>chuongmep/ifc-next</code>, workflow <code>release.yml</code>, environment <code>release</code>); đặt biến <code>CRATES_TRUSTED_PUBLISHING=true</code> và xóa secret</td></tr>
+<tr><td>Maven Central</td><td><code>io.github.chuongmep:ifcnext</code>, <code>ifcnext-kotlin</code></td><td><code>MAVEN_CENTRAL_USERNAME</code>, <code>MAVEN_CENTRAL_PASSWORD</code>, <code>MAVEN_GPG_PRIVATE_KEY</code>, <code>MAVEN_GPG_PASSPHRASE</code></td><td>Một user token từ central.sonatype.com. Namespace <code>io.github.chuongmep</code> được xác minh bằng tài khoản GitHub. GPG public key phải có trên một key server.</td></tr>
+</table></div>
+<p>PHP (Composer zip), archive C/C++ và archive dòng lệnh (<code>ifcnext-cli-*</code>, được <code>install.sh</code> / <code>install.ps1</code> sử dụng) được đính kèm vào GitHub Release. Packagist build package từ một
+git repository, nên không mang được thư viện native. Go module nằm trong <code>bindings/go</code>, nên mỗi release
+còn push thêm tag <code>bindings/go/vX.Y.Z</code> trên cùng commit, thứ mà <code>go get
+github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z</code> cần. Swift chưa có package (xem
+<a href="roadmap.html">lộ trình</a>).</p>
+<p>Mọi package đều kèm <code>COPYING</code>, <code>COPYING.LESSER</code> và <code>THIRD-PARTY-LICENSES.txt</code>.
+File cuối được sinh bởi <code>python packaging/third_party.py</code> từ <code>Cargo.lock</code>; CI sẽ lỗi khi nó
+lỗi thời, nên hãy chạy lệnh này và commit sau mỗi lần thay đổi dependency.</p>
+
+<h2 id="docker-image-once">Docker image (một lần)</h2>
+<p>Package mới trên GitHub Container Registry mặc định là private, bất kể repository công khai hay không. Sau lần push image
+đầu tiên, hãy chuyển nó sang public một lần: Package settings của package &gt; Change visibility &gt; Public. Trước đó
+<code>docker pull ghcr.io/chuongmep/ifc-next</code> cần đăng nhập. Image chứa các giấy phép trong
+<code>/usr/share/licenses/ifcnext/</code>.</p>
+
+<h2 id="docs-site">Tài liệu trên Cloudflare Pages</h2>
+<p>Site trong <code>site/</code> là site tĩnh. Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push,
+nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private.</p>
+<div class="table-wrap"><table>
+<tr><th>Push lên</th><th>Kết quả</th></tr>
+<tr><td><code>main</code> (một pull request đã merge)</td><td>Site chính thức được build và thay thế trong vòng một đến hai phút</td></tr>
+<tr><td>bất kỳ nhánh nào khác</td><td>Một bản preview ở địa chỉ riêng (<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>); site chính thức không thay đổi</td></tr>
+</table></div>
+<p>Bước build chạy <code>node site/tools/check.mjs --no-run</code> trước: một link hỏng, một anchor bị thiếu hay một trang bị bỏ sót
+khỏi sidebar sẽ làm build thất bại, và site chính thức giữ nguyên như cũ. Các ví dụ không được chạy ở đó (chúng cần
+binary <code>ifcnext</code>); hãy chạy <code>node site/tools/check.mjs</code> ở local, hoặc để <code>docs.yml</code> chạy, trước khi
+merge.</p>
+<p><code>site/tools/build-demo.sh</code> build engine cho trình duyệt (tự cài Rust nếu máy chưa có) và đặt
+trình xem web vào <code>site/demo/</code>, thư mục nằm trong <code>.gitignore</code>. Nó chưa thuộc quá trình deploy. Để
+xuất bản bản demo, thêm <code>sh site/tools/build-demo.sh &amp;&amp;</code> trước <code>rm -rf site/tools</code> trong
+build command; nó tốn thêm khoảng một phút rưỡi, và rule <code>/demo/*</code> trong <code>site/_headers</code>
+đã đặt trang ở chế độ cross-origin isolated để engine dùng được mọi core.</p>
+<p>Thiết lập một lần, trong Cloudflare dashboard: Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
+repository</b>, chọn repository (GitHub app của Cloudflare cần quyền truy cập nó), rồi:</p>
+<div class="table-wrap"><table>
+<tr><th>Thiết lập</th><th>Giá trị</th></tr>
+<tr><td>Production branch</td><td><code>main</code></td></tr>
+<tr><td>Framework preset</td><td>None</td></tr>
+<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
+<tr><td>Build output directory</td><td><code>site</code></td></tr>
+<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+</table></div>
+<p><code>site/_headers</code> đặt các security header cho mọi trang và <code>site/404.html</code> là trang cho
+địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn <b>Rollback</b> trên một bản
+trước đó. Custom domain được thêm trong mục Custom domains của project. Project tên là <code>ifc-next</code>: site chính thức là <a href="https://ifc-next.pages.dev">ifc-next.pages.dev</a>.</p>
+
+<h2 id="protect-main-recommended">Bảo vệ main (khuyến nghị)</h2>
+<p>Settings &gt; Branches &gt; thêm một rule cho <code>main</code>: bắt buộc qua pull request và bắt buộc các check <code>ci</code> và
+<code>docs</code> phải pass. Khi đó CI kiểm soát mọi thay đổi, kể cả các bản cập nhật của Dependabot.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

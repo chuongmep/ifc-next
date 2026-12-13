@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="508e02188f89">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ロードマップと制限 · ifcnext ドキュメント</title>
+<meta name="description" content="ifcnext がまだカバーしていないこと、既知の制限、次に予定していること。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="ロードマップと制限 · ifcnext ドキュメント">
+<meta property="og:description" content="ifcnext がまだカバーしていないこと、既知の制限、次に予定していること。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="roadmap" data-updated="2026-12-08">
+<main>
+<h1>ロードマップと制限</h1>
+<p class="lead">このページでは、まだカバーしていないことと、次に作る予定のものを挙げます。制限を前もって知っておけば時間の節約になります。</p>
+
+<h2 id="shipped-in-0-1">0.1 でリリース済み</h2>
+<ul class="checks">
+  <li>IFC2X3、IFC4、IFC4X3 に対応した、スキーマに依存しない STEP リーダー</li>
+  <li>アウトオブコアのエンジン：メモリマップされたファイル、並列インデックス、保存済み <code>.ifcx</code> インデックス（35.8 GB まで計測）</li>
+  <li>エージェントとデータ向けの CLI：<code>info</code>、<code>validate</code>、<code>index</code>、<code>query</code>、<code>elements</code>、<code>tree</code>、<code>props</code>、<code>convert</code>、<code>describe</code></li>
+  <li>フィルター、射影、グループ化、合計を備えた要素クエリエンジン</li>
+  <li>ブーリアン演算と堅牢性のための修復を備えたジオメトリカーネル、GLB・OBJ・STL のストリーミング出力</li>
+  <li>JSON 操作を使う固定された C ABI v1</li>
+  <li>Rust、C、C++、Python、Node.js、Bun、.NET のバインディング（テスト済み）</li>
+  <li>IFC ライター：ライブラリ、ABI 操作、<code>ifcnext write</code>（glTF / GLB / OBJ から IFC へ）。往復テスト付き</li>
+  <li><a href="http-api.html">HTTP API</a> と <a href="mcp.html">MCP サーバー</a>（<code>ifcnext serve</code>、<code>ifcnext mcp</code>）。エンドツーエンドと公式の MCP Python SDK でテスト済み</li>
+</ul>
+
+<h2 id="in-progress">進行中</h2>
+<div class="table-wrap"><table>
+<tr><th>項目</th><th>状況</th></tr>
+<tr><td>Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 向けのエクスポーター</td><td><span class="badge wip">実装済み。ホストアプリケーション内ではまだ未実行</span></td></tr>
+<tr><td>Docker イメージ（<code>Dockerfile</code>、<code>compose.yaml</code>）</td><td id="docker-status"><span class="badge wip">CI が amd64 と arm64 向けにビルドとスモークテストを行い、<code>ghcr.io/chuongmep/ifc-next</code> を公開。最初の公開ビルドは保留中</span></td></tr>
+<tr><td>Java、Kotlin、Go、Swift、Ruby、PHP のバインディングを CI で実行</td><td><span class="badge wip">ワークフローは作成済み、まだ未実行</span></td></tr>
+<tr><td>長く未解決だった上流のジオメトリ問題。それぞれ回帰テスト付き</td><td><span class="badge wip">進行中</span></td></tr>
+</table></div>
+
+<h2 id="next">次の予定</h2>
+<ol>
+  <li><b>レジストリの拡充。</b> PyPI、npm、NuGet、crates.io、RubyGems、GHCR でリリース済みで、Go モジュールのタグとコマンドラインのアーカイブもあります。今後は Maven Central、Packagist、SwiftPM のバイナリターゲット、コマンドライン用のパッケージマネージャー（Homebrew、winget）を予定しています。<a href="releasing.html">CI/CD とリリース</a>を参照してください。</li>
+  <li><b>アウトオブコアのジオメトリ。</b> 配置を必要に応じて解決し、<code>convert</code> がクエリと同じようにスケールするようにします。</li>
+  <li><b>ABI の追加。</b> 構造体を値渡しできない FFI 向けの <code>ifcnext_free_ptr</code>、WebAssembly 向けのアロケーターのエクスポートとバイト列からのオープン、ABI 経由のジオメトリ操作（バイナリバッファーとしてのメッシュ）と <code>tree</code> / <code>props</code> 操作。</li>
+  <li><b>列指向の出力。</b> データレイク向けに要素レコードを Arrow / Parquet で書き出します。</li>
+  <li><b>36 GB を超える計測。</b> 十分なディスクを持つマシンで 100 GB 超の計測を行います。</li>
+</ol>
+
+<h2 id="not-covered-compared-with-ifcopenshell">カバーしていないこと（IfcOpenShell との比較）</h2>
+<div class="table-wrap"><table>
+<tr><th>領域</th><th>備考</th></tr>
+<tr><td>Python 編集 API（<code>ifcopenshell.api</code>）</td><td>ifcnext は読み込みと書き出しを行います。モデルをその場で編集することはしません。</td></tr>
+<tr><td>EXPRESS ルールと where ルールの検証</td><td><code>validate</code> がチェックするのはファイル構造（構文、id、参照）だけです</td></tr>
+<tr><td>BCF と IDS</td><td>まだ予定なし</td></tr>
+<tr><td>SVG、Collada、STEP、IGES、HDF5 の出力</td><td>GLB、OBJ、STL のみ</td></tr>
+<tr><td>円柱以外の非平面</td><td>B スプラインなどの曲面は平面の三角形分割にフォールバックします</td></tr>
+<tr><td><code>IfcGridPlacement</code></td><td>未対応</td></tr>
+<tr><td>IFC4.3 のアライメントのジオメトリ</td><td><code>IfcCurveSegment</code> と断面ソリッドは未対応</td></tr>
+<tr><td><code>IfcIndexedColourMap</code></td><td>面ごとの色は無視され、要素の色が使われます</td></tr>
+</table></div>
+
+<h2 id="known-limits">既知の制限</h2>
+<ul>
+  <li>ファイルサイズは 1 TiB まで、異なるタイプ名は 1600 万個まで（<a href="large-models.html#limits">大規模モデル</a>を参照）。</li>
+  <li>BSP ブーリアン演算は一般的な壁と開口に対しては正確です。非常に複雑なオペランドでは OpenCASCADE より多くの三角形を生成することがあります。</li>
+  <li><code>.ifcx</code> インデックスファイルはリトルエンディアンの 64 ビットプラットフォームを前提としています。</li>
+</ul>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

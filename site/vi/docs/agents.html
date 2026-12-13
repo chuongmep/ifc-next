@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="41e4e61b891c">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI agent &amp; tự động hóa · Tài liệu ifcnext</title>
+<meta name="description" content="Dùng ifcnext như một công cụ đáng tin cậy cho AI agent, script và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và output dạng stream.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="AI agent &amp; tự động hóa · Tài liệu ifcnext">
+<meta property="og:description" content="Dùng ifcnext như một công cụ đáng tin cậy cho AI agent, script và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và output dạng stream.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="agents" data-updated="2026-12-08">
+<main>
+<h1>AI agent &amp; tự động hóa</h1>
+<p class="lead">ifcnext được thiết kế để các chương trình gọi tới, kể cả LLM agent. Nó tự mô tả được chính mình, không bao giờ
+trộn dữ liệu với thông báo thừa, báo lỗi theo một dạng cố định và dùng mã thoát ổn định. Agent có thể học cách dùng nó chỉ qua
+một lời gọi và dùng mà không phải đoán.</p>
+<div class="callout">
+<strong>Bạn đang dùng một MCP client?</strong>
+Claude Desktop, Claude Code, VS Code và các MCP client khác có thể kết nối trực tiếp tới <code>ifcnext mcp</code>. Các tool
+đã có sẵn, nên bạn không cần lớp bọc function calling ở dưới. Xem <a href="mcp.html">MCP server</a>.
+</div>
+
+<h2 id="the-contract">Cam kết</h2>
+<div class="table-wrap"><table>
+<tr><th>Bảo đảm</th><th>Chi tiết</th></tr>
+<tr><td>Tự mô tả</td><td><code>ifcnext describe</code> in ra mọi lệnh, tham số, giá trị mặc định, trường bản ghi, toán tử lọc, định dạng và mã thoát dưới dạng JSON. Nội dung được sinh từ bộ phân tích tham số, nên không thể lệch khỏi binary.</td></tr>
+<tr><td>Dữ liệu chỉ ra stdout</td><td>Với <code>json</code>, <code>ndjson</code> và <code>csv</code>, stdout chỉ chứa kết quả. Tiến trình và tóm tắt ghi ra stderr.</td></tr>
+<tr><td>Lỗi có kiểu</td><td>Trên stderr: <code>{"error":{"code":"…","message":"…"}}</code> với các mã <code>bad_input</code>, <code>io</code>, <code>ifc</code>, <code>internal</code></td></tr>
+<tr><td>Mã thoát</td><td><code>0</code> thành công · <code>1</code> không tìm thấy gì / có vấn đề khi kiểm tra hợp lệ · <code>2</code> đầu vào sai · <code>3</code> lỗi nội bộ</td></tr>
+<tr><td>Output có giới hạn</td><td>ndjson và csv được stream theo từng lô. Dùng <code>-l N</code> hoặc <code>| head</code> để giới hạn kích thước kết quả của tool.</td></tr>
+<tr><td>Chỉ đọc</td><td>Không lệnh nào sửa file IFC. Chỉ <code>index</code> ghi, và chỉ ghi file <code>.ifcx</code> của riêng nó.</td></tr>
+</table></div>
+
+<h2 id="discover-the-interface">Khám phá giao diện</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext describe | head -n 5
+{
+  "commands": [
+    {
+      "about": "Header, schema, units and entity statistics",
+      "aliases": [],</code></pre>
+<p>Các khóa cấp cao nhất: <code>name</code>, <code>version</code>, <code>commands</code> (mỗi lệnh có <code>name</code>, <code>about</code>,
+<code>aliases</code> và <code>args</code>), <code>global_args</code>, <code>record_fields</code>, <code>property_fields</code>,
+<code>filter_syntax</code> (toán tử và ví dụ), <code>formats</code>, <code>errors</code>, <code>exit_codes</code> và
+<code>large_files</code>. Mỗi tham số liệt kê <code>long</code>, <code>short</code>, <code>help</code>, <code>default</code>,
+<code>values</code> (các lựa chọn hợp lệ), <code>required</code>, <code>repeatable</code> và <code>positional</code>.</p>
+<div class="callout">
+<strong>Mẹo cho người xây dựng agent</strong>
+Đưa output của <code>ifcnext describe</code> vào system prompt hoặc mô tả tool. Nó chỉ khoảng 15 KB, nên
+agent biết mọi tùy chọn mà không phải thử và sai.
+</div>
+
+<h2 id="a-tool-definition-for-function-calling">Định nghĩa tool cho function calling</h2>
+<p>Hầu hết framework agent cần một JSON Schema cho mỗi tool. Một cách làm tốt là cung cấp một tool cho mỗi loại câu hỏi
+thay vì một shell thô. Đây là ví dụ cho <code>elements</code>:</p>
+<pre data-title="tool: ifc_elements"><code>{
+  "name": "ifc_elements",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "file":     { "type": "string", "description": "Path to the .ifc file" },
+      "types":    { "type": "array", "items": { "type": "string" }, "description": "Entity types or globs, e.g. IfcDoor, IfcWall*" },
+      "where":    { "type": "array", "items": { "type": "string" }, "description": "Filters, all must match" },
+      "select":   { "type": "array", "items": { "type": "string" }, "description": "Fields to return" },
+      "group_by": { "type": "array", "items": { "type": "string" } },
+      "sum":      { "type": "array", "items": { "type": "string" } },
+      "count":    { "type": "boolean" },
+      "limit":    { "type": "integer", "default": 200 }
+    },
+    "required": ["file"]
+  }
+}</code></pre>
+<p>Handler của tool chuyển đầu vào thành danh sách tham số rồi chạy binary. Hãy truyền tham số dưới dạng danh sách, đừng bao giờ ghép thành một
+chuỗi shell, để các bộ lọc chứa <code>&lt;</code>, <code>&gt;</code> hay <code>!</code> không bị shell diễn giải:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, subprocess
+
+def ifc_elements(file, types=(), where=(), select=(), group_by=(), sum=(), count=False, limit=200):
+    args = ["ifcnext", "-f", "ndjson", "elements", file]
+    for t in types:    args += ["-t", t]
+    for w in where:    args += ["-w", w]
+    if select:         args += ["-s", ",".join(select)]
+    if group_by:       args += ["-g", ",".join(group_by)]
+    if sum:            args += ["--sum", ",".join(sum)]
+    if count:          args += ["--count"]
+    elif limit:        args += ["-l", str(limit)]
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode == 1:                       # nothing matched: not an error
+        return []
+    if p.returncode != 0:                       # typed error from stderr
+        raise RuntimeError(json.loads(p.stderr)["error"])
+    return [json.loads(line) for line in p.stdout.splitlines() if line]</code></pre>
+</div>
+<div class="panel" data-tab="TypeScript">
+<pre data-lang="ts"><code>import { spawnSync } from "node:child_process";
+
+export function ifcElements(file: string, o: { types?: string[]; where?: string[]; select?: string[]; limit?: number } = {}) {
+  const args = ["-f", "ndjson", "elements", file];
+  for (const t of o.types ?? []) args.push("-t", t);
+  for (const w of o.where ?? []) args.push("-w", w);
+  if (o.select?.length) args.push("-s", o.select.join(","));
+  args.push("-l", String(o.limit ?? 200));
+  const p = spawnSync("ifcnext", args, { encoding: "utf8" });
+  if (p.status === 1) return [];
+  if (p.status !== 0) throw new Error(JSON.parse(p.stderr).error.message);
+  return p.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}</code></pre>
+</div>
+</div>
+<p>Bên trong một ứng dụng, hãy gọi <a href="c-abi.html">C ABI</a> hoặc một <a href="bindings.html">binding ngôn ngữ</a>
+thay vào đó. Chúng nhận cùng các tham số dưới dạng JSON và không cần khởi động tiến trình.</p>
+
+<h2 id="recommended-agent-strategy">Chiến lược khuyến nghị cho agent</h2>
+<ol class="steps">
+<li><b>Định hướng.</b> Chạy <code>ifcnext -f json info FILE --top 0</code>. Lệnh trả về schema, đơn vị và số lượng của mọi
+kiểu entity. Nhờ đó agent biết, chẳng hạn, tường là <code>IfcWall</code> hay <code>IfcWallStandardCase</code>.</li>
+<li><b>Đếm trước khi liệt kê.</b> Dùng <code>--count</code> hoặc <code>-g type</code> trước. Cả hai lấy từ chỉ mục và trả về tức thì.
+Chỉ liệt kê bản ghi khi số lượng đủ nhỏ để vừa context window.</li>
+<li><b>Chọn trường.</b> Yêu cầu <code>-s id,guid,name,storey,…</code> thay vì bản ghi đầy đủ, vốn chứa mọi bộ thuộc tính.</li>
+<li><b>Tìm tên thuộc tính.</b> Lấy một bản ghi đầy đủ (<code>-t IfcDoor -l 1</code>) để xem mô hình này có những bộ thuộc tính
+nào. Sau đó lọc theo chúng.</li>
+<li><b>Tổng hợp trong tool, không phải trong mô hình AI.</b> Dùng <code>-g</code> và <code>--sum</code> thay vì đọc hàng nghìn
+dòng vào context.</li>
+<li><b>Coi mã thoát 1 là "không có kết quả".</b> Đó không phải là lỗi.</li>
+</ol>
+
+<h2 id="errors-an-agent-should-expect">Các lỗi agent nên lường trước</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements missing.ifc
+{"error":{"code":"io","message":"missing.ifc: …"}}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "storey Level 1"
+{"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
+<p>Nội dung thông báo được viết để agent có thể tự sửa lời gọi của mình, ví dụ bằng cách thêm toán tử
+còn thiếu. Danh sách đầy đủ có trong <a href="errors.html">Lỗi &amp; mã thoát</a>.</p>
+
+<h2 id="ci-and-batch-pipelines">CI và pipeline xử lý hàng loạt</h2>
+<pre data-lang="sh" data-title="Validate every model in a folder (bash)"><code>status=0
+for f in models/*.ifc; do
+  ifcnext -f json validate "$f" > "reports/$(basename "$f").json" || status=1
+done
+exit $status</code></pre>
+<pre data-lang="ps" data-title="Index and export door schedules (PowerShell)"><code>Get-ChildItem models\*.ifc | ForEach-Object {
+  ifcnext index $_.FullName
+  ifcnext -f csv elements $_.FullName -t IfcDoor -s guid,name,storey,type_name,Pset_DoorCommon.FireRating |
+    Set-Content "schedules\$($_.BaseName)-doors.csv" -Encoding utf8
+}</code></pre>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

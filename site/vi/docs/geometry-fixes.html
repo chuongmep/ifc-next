@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="cfd4bc49ffbd">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sửa lỗi hình học · Tài liệu ifcnext</title>
+<meta name="description" content="Các lỗi trong file IFC xuất thực tế mà ifcnext phát hiện và sửa, cùng các vấn đề hình học tồn đọng lâu ở upstream mà nó xử lý, mỗi mục đều có test.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Sửa lỗi hình học · Tài liệu ifcnext">
+<meta property="og:description" content="Các lỗi trong file IFC xuất thực tế mà ifcnext phát hiện và sửa, cùng các vấn đề hình học tồn đọng lâu ở upstream mà nó xử lý, mỗi mục đều có test.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="geometry-fixes" data-updated="2026-12-08">
+<main>
+<h1>Sửa lỗi hình học</h1>
+<p class="lead">File IFC xuất ra hiếm khi hoàn hảo. ifcnext xử lý các lỗi xuất hiện trong file thực tế, để output
+kín nước và có pháp tuyến hướng ra ngoài, và một phần tử hỏng không bao giờ làm dừng quá trình chuyển đổi. Mọi bản sửa trên trang này đều được
+bao phủ bởi test tự động.</p>
+
+<h2 id="repairs-built-into-the-kernel">Các bản sửa có sẵn trong kernel</h2>
+<div class="table-wrap"><table>
+<tr><th>Vấn đề trong file thực tế</th><th>ifcnext làm gì</th></tr>
+<tr><td><code>RefDirection</code> không trực giao hoặc song song, trục có độ dài bằng 0</td><td>Sửa hệ trục bằng trực giao hóa Gram–Schmidt, nếu không được thì dùng trục mặc định của IFC</td></tr>
+<tr><td>Độ sâu đùn âm, khối đùn hướng xuống</td><td>Lật hướng; output luôn có pháp tuyến hướng ra ngoài</td></tr>
+<tr><td>Brep hoặc tessellation bị đảo hướng</td><td>Định hướng lại các shell kín theo thể tích có dấu</td></tr>
+<tr><td>Phép biến đổi đối xứng gương (định thức âm)</td><td>Tự động đảo thứ tự đỉnh tam giác</td></tr>
+<tr><td>Điểm trùng, điểm đóng, điểm thẳng hàng hoặc điểm nhọn trong profile</td><td>Làm sạch các vòng trước khi tam giác hóa</td></tr>
+<tr><td>Hướng vòng sai (vòng ngoài theo chiều kim đồng hồ, lỗ ngược chiều kim đồng hồ)</td><td>Chuẩn hóa hướng</td></tr>
+<tr><td>Biên mặt không có đánh dấu <code>IfcFaceOuterBound</code></td><td>Dùng vòng lớn nhất làm biên ngoài</td></tr>
+<tr><td>Giá trị độ trong mô hình dùng radian (trim, góc xoay)</td><td>Phát hiện và quy đổi</td></tr>
+<tr><td>Đoạn của composite curve được lưu ngược</td><td>Định hướng lại các đoạn để chúng nối liền</td></tr>
+<tr><td>Lỗ mở không kín hoặc suy biến</td><td>Bỏ qua kèm cảnh báo thay vì làm hỏng phần tử chủ</td></tr>
+<tr><td>T-junction sau phép boolean, và tam giác hình kim</td><td>Sửa chúng, để kết quả kín nước</td></tr>
+<tr><td>Đa giác có lỗ chạm nhau dọc theo cạnh chung; đỉnh nằm đúng trên một cạnh</td><td>Ear clipping có dung sai, không tam giác hóa thừa cũng không làm mất mặt</td></tr>
+<tr><td>Tọa độ lớn (mô hình georeference)</td><td>Chạy phép boolean trong không gian đối tượng; <code>--center</code> khi xuất</td></tr>
+<tr><td>Chỉ số ngoài phạm vi, tham chiếu treo, placement vòng lặp</td><td>Bỏ qua hoặc được bảo vệ; không bao giờ panic</td></tr>
+<tr><td>Cây boolean dùng cùng một toán hạng nhiều lần; mapped item, composite curve và profile lồng nhau lặp lại cấp bên dưới</td><td>Xây toán hạng, đường cong hoặc profile dùng chung chỉ một lần. Một product vượt quá 2<sup>24</sup> tam giác sẽ thất bại với lỗi, một item vượt quá 2<sup>22</sup> điểm đường cong bị bỏ kèm cảnh báo (xem <a href="large-models.html#limits">giới hạn</a>)</td></tr>
+</table></div>
+
+<h2 id="found-by-auditing-real-files">Phát hiện qua việc kiểm tra file thực tế</h2>
+<p>Chúng tôi đã chuyển đổi các mô hình thực tế, kể cả file xuất từ Autodesk Revit, và kiểm tra mọi product xem lưới có rỗng,
+hở hay lộn trong ra ngoài không. Ba lỗi lộ ra và đã được sửa, mỗi lỗi kèm một regression test:</p>
+<div class="table-wrap"><table>
+<tr><th>Triệu chứng</th><th>Nguyên nhân</th><th>Cách sửa</th><th>Test</th></tr>
+<tr><td>Tường có lỗ nhỏ sau khi cắt lỗ mở</td><td>Tam giác hình kim (diện tích bằng 0) còn sót lại sau khi sửa T-junction</td><td>Bỏ chúng trong lúc sửa</td><td><code>t_junction_with_needle_triangle</code></td></tr>
+<tr><td>Profile sàn có lỗ tạo ra thừa khoảng 14% tam giác</td><td>Ear clipping giữ lại các đỉnh phẳng và đỉnh nhọn</td><td>Loại bỏ chúng mà không sinh tam giác</td><td><code>holes_bridged_along_shared_lines</code></td></tr>
+<tr><td>Thiếu tam giác trên profile cầu thang</td><td>Một đỉnh nằm đúng trên cạnh bị bỏ sót do làm tròn</td><td>Kiểm tra điểm trong tam giác có dung sai</td><td><code>stair_profile_with_vertices_on_the_nosing_line</code></td></tr>
+</table></div>
+
+<h2 id="long-standing-upstream-issues">Các vấn đề tồn đọng lâu ở upstream</h2>
+<p>Một số vấn đề hình học vẫn mở trong issue tracker của IfcOpenShell suốt nhiều năm. Chúng tôi tái hiện từng vấn đề bằng một file IFC
+tối giản, kiểm tra hành vi của ifcnext, và sửa khi cần. Các mảng đã bao phủ:</p>
+<ul>
+  <li>Swept disk solid: đường dẫn kín, cung bị đảo, thể tích không phụ thuộc hướng, đường dẫn đa giác có bo góc, và lỗ mở dạng swept disk</li>
+  <li>Trimmed curve: đường tròn trim ngược với cờ sense, B-spline trim theo tham số, đường thẳng có trim dùng độ lớn vector</li>
+  <li>Composite curve có các đoạn cùng sense</li>
+  <li>Indexed poly curve có cung phải đi qua điểm giữa của nó</li>
+  <li>Profile: nhiều lỗ rỗng, lỗ rỗng được giữ trên khối đùn vát, hình tròn rỗng thành mỏng, độ dày theo đường tâm, bo góc và mép cánh của thép chữ I, hình chữ nhật bo góc, derived profile</li>
+  <li>Mapped item có tỷ lệ không đồng đều</li>
+  <li>Half-space solid: hướng pháp tuyến và <code>AgreementFlag</code></li>
+</ul>
+<p>Các fixture nằm trong <code>crates/ifcnext-core/tests/fixtures/upstream/</code> và các test trong
+<code>crates/ifcnext-core/tests/upstream.rs</code>. <code>docs/UPSTREAM_FIXES.md</code> liệt kê từng issue upstream kèm link,
+triệu chứng, trạng thái của chúng tôi (đã sửa, vốn đã đúng, hoặc không áp dụng) và test kiểm chứng nó.</p>
+<pre data-lang="sh"><code>$ cargo test -p ifcnext-core --test upstream</code></pre>
+
+<h2 id="audit-your-own-files">Kiểm tra file của chính bạn</h2>
+<p>Repository có sẵn công cụ audit đã dùng để tìm các lỗi này. Nó báo các product có hình học không tạo ra gì,
+lưới hở, khối đặc lộn trong ra ngoài, các cảnh báo, và các kiểu representation item được dùng:</p>
+<pre data-lang="sh"><code>$ cargo run --release --example audit -- path/to/model.ifc</code></pre>
+<p>Nếu nó tìm thấy vấn đề, hãy mở một issue kèm output và, nếu có thể, một file tối giản. Xem <a href="contributing.html">Đóng góp</a>.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="b15aca2e073d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自托管 · ifcnext 文档</title>
+<meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="自托管 · ifcnext 文档">
+<meta property="og:description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="self-hosting" data-updated="2026-12-10">
+<main>
+<h1>自托管 <span class="tag new">新</span></h1>
+<p class="lead">你可以在自己的机器或服务器上运行 ifcnext，模型永远不会离开你的基础设施。一个二进制文件在同一端口上同时提供
+<a href="http-api.html">HTTP API</a> 和 <a href="mcp.html">MCP 服务器</a>。无需数据库，无需账号，也没有遥测。</p>
+
+<h2 id="choose-a-setup">选择部署方式</h2>
+<div class="cards">
+  <a class="card" href="#on-your-own-computer"><h4>你的电脑</h4><p>仅供本机上的智能体和脚本使用。无需令牌，不对外暴露任何内容。</p></a>
+  <a class="card" href="#docker"><h4>Docker</h4><p>面向团队的服务器：一个容器、一个模型文件夹、一个令牌。</p></a>
+  <a class="card" href="#linux-service-systemd"><h4>Linux 服务</h4><p>在 systemd 下运行二进制文件，无需 Docker。</p></a>
+</div>
+
+<h2 id="on-your-own-computer">在你自己的电脑上</h2>
+<pre data-lang="sh"><code># install the command line first: see installation.html
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only</code></pre>
+<p>如果智能体就在同一台电脑上，则无需服务器：<code>ifcnext mcp --root DIR</code> 通过 stdio 运行
+（见 <a href="mcp.html#connect-a-client">MCP</a>）。</p>
+
+<h2 id="docker">Docker</h2>
+<p>每次发布都会向 GitHub Container Registry 推送 <code>linux/amd64</code> 和 <code>linux/arm64</code> 的镜像，
+标签为版本号（如 <code>0.2.2</code>）、对应的次版本号以及 <code>latest</code>：</p>
+<pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
+<p>也可以从克隆的仓库自行构建：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
+<p>之后你只需要
+<a href="https://github.com/chuongmep/ifc-next/blob/main/compose.yaml"><code>compose.yaml</code></a> 文件和一个令牌。</p>
+<pre data-lang="sh"><code>mkdir ifcnext &amp;&amp; cd ifcnext
+curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
+mkdir models                                         # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
+docker compose up -d                                 # starts the image (pulls it once it is published)
+
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+<p>或者不使用 Compose：</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<p>要直接从存储桶而不是文件夹提供模型，把位置作为 <code>--root</code> 传入，凭据用环境变量提供
+（见<a href="cloud-storage.html#serve">从 S3、Azure、HTTP 读取</a>）：</p>
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
+
+<div class="table-wrap"><table>
+<tr><th>镜像标签</th><th>内容</th></tr>
+<tr><td><code>latest</code></td><td>最新发布版本（<code>compose.yaml</code> 中的默认值）</td></tr>
+<tr><td><code>0.2.0</code>、<code>0.2</code></td><td>某个发布版本，或某个次版本的最新补丁。生产环境请固定使用其中之一。</td></tr>
+<tr><td><code>edge</code></td><td><code>main</code> 分支，每次提交都会重新构建</td></tr>
+</table></div>
+
+<p>所有设置都写在 <code>.env</code> 中（见
+<a href="https://github.com/chuongmep/ifc-next/blob/main/.env.example"><code>.env.example</code></a>），因此永远不必编辑
+<code>compose.yaml</code>。修改后再次运行 <code>docker compose up -d</code>。</p>
+<div class="table-wrap"><table>
+<tr><th>变量</th><th>默认值</th><th>含义</th></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>必填</td><td>客户端发送的 bearer 令牌（<a href="http-api.html#authorization">Authorization</a>）</td></tr>
+<tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>镜像标签</td></tr>
+<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>主机上的端口</td></tr>
+<tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>存放 <code>.ifc</code> 文件的文件夹，以 <code>/data</code> 提供</td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>create</code> 和 <code>edit</code>（HTTP 和 MCP）</td></tr>
+<tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>最大上传大小（MB）；<code>0</code> 表示不限</td></tr>
+<tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>内存中可保存的最大模型（MB）（<code>.ifc.gz</code> 按解压后计算，或来自存储桶的模型）；<code>0</code> 表示不限</td></tr>
+<tr><td><code>IFCNEXT_LOG</code></td><td><code>info</code></td><td>输出到 <code>docker logs</code> 的日志级别：<code>info</code> 级别下每个请求一行；见<a href="logging.html">日志与问题报告</a></td></tr>
+<tr><td><code>IFCNEXT_CORS</code></td><td>无</td><td>允许调用 API 的浏览器源，以逗号分隔</td></tr>
+<tr><td><code>IFCNEXT_USER</code></td><td><code>10001:10001</code></td><td>服务器运行时使用的 <code>uid:gid</code>。开启写入时，该用户必须拥有模型文件夹（见下文）</td></tr>
+</table></div>
+<p>例如，一个接受上传和编辑的服务器：</p>
+<pre data-lang="sh"><code>IFCNEXT_TOKEN=3f9c…
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_ALLOW_WRITE=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id -u):$(id -g)</code></pre>
+<div class="callout">
+<strong>Linux 与写入</strong>
+容器以 <code>IFCNEXT_USER</code> 身份写入模型文件夹。如果该用户不拥有此文件夹，服务器会在启动时打印警告，
+并以 <code>403</code> 拒绝写入，同时给出修复方法。设置
+<code>IFCNEXT_USER=$(id -u):$(id -g)</code>，或把文件夹交给 uid 10001（<code>sudo chown -R 10001:10001 models</code>）。
+Windows 和 macOS 上的 Docker Desktop 两者都不需要。
+</div>
+<ul>
+<li><b>默认只读。</b>在设置 <code>IFCNEXT_ALLOW_UPLOAD</code> 或 <code>IFCNEXT_ALLOW_WRITE</code> 之前，
+令牌只允许客户端读取。</li>
+<li><b>安全加固。</b>容器以非 root 用户运行，根文件系统只读，不授予任何 capability，并启用
+<code>no-new-privileges</code>。只有模型文件夹可写。</li>
+<li><b>健康检查。</b>镜像在 <code>/health</code> 上配置了 <code>HEALTHCHECK</code>，因此 <code>docker ps</code> 会显示
+<code>healthy</code>，编排工具也可以等待它就绪。</li>
+<li><b>更新：</b><code>docker compose pull &amp;&amp; docker compose up -d</code>。唯一的状态就是你的文件及其
+<code>.ifcx</code> 索引。</li>
+<li><b>许可证。</b>镜像在 <code>/usr/share/licenses/ifcnext/</code> 中附带 <code>COPYING</code>、<code>COPYING.LESSER</code> 和
+<code>THIRD-PARTY-LICENSES.txt</code>。</li>
+<li><b>自行构建：</b>在克隆的仓库中运行 <code>docker build -t ifcnext .</code>，然后按上文打标签，或在
+<code>compose.yaml</code> 中设置 <code>image: ifcnext</code>。</li>
+</ul>
+
+<h2 id="linux-service-systemd">Linux 服务（systemd）</h2>
+<pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
+sudo systemctl enable --now ifcnext</code></pre>
+<p><code>deploy/ifcnext.service</code> 以非特权用户运行服务器，系统目录只读
+（<code>ProtectSystem=strict</code>）。只有模型文件夹可写，这是上传所需要的。</p>
+
+<h2 id="https-with-a-reverse-proxy">通过反向代理提供 HTTPS</h2>
+<p>ifcnext 只提供普通 HTTP。请把它放在终结 TLS 的代理之后，使令牌绝不会以明文在网络上传输。把 ifcnext 绑定到
+<code>127.0.0.1</code>，由代理面向互联网：只有代理才能访问 ifcnext 的端口。当 <code>--bind</code> 不是回环地址时，
+<code>ifcnext serve</code> 会打印警告，因为其内置 HTTP 服务器既不限制请求头大小，也不限制客户端发送请求的时间
+（两者都发生在检查令牌之前）。这些限制由代理设置。</p>
+<div class="callout warn">
+<strong>在 localhost 之外暴露 serve</strong>
+不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理限制请求头大小、
+请求体大小和超时（慢速客户端），并且始终设置令牌（<code>IFCNEXT_TOKEN</code>），即使在代理之后也是如此。
+只有自行认证每个请求的身份感知代理才能替代令牌（<code>--no-auth</code>，见下文安全模型）。
+</div>
+<div class="tabs">
+<div class="panel" data-tab="Caddy">
+<pre data-lang="sh"><code># Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 10s
+            read_body 60s
+        }
+    }
+}
+ifc.example.com {
+    request_body {
+        max_size 1GiB                # largest upload (ifcnext's default: 1024 MB)
+    }
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+</div>
+<div class="panel" data-tab="nginx">
+<pre data-lang="sh"><code>server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 1024m;      # largest upload (ifcnext's default: 1024 MB)
+    large_client_header_buffers 4 16k;
+    client_header_timeout 10s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}</code></pre>
+</div>
+</div>
+
+<h2 id="security-model">安全模型</h2>
+<ul>
+<li><b>默认仅本地。</b>不指定 <code>--bind</code> 时，服务器只监听 <code>127.0.0.1</code>。绑定其他任何地址都需要令牌
+（<code>IFCNEXT_TOKEN</code>），或在代理已负责认证时显式指定 <code>--no-auth</code>。见
+<a href="http-api.html#authorization">Authorization</a>。</li>
+<li><b>除非另行指定，否则只读。</b>上传需要 <code>--allow-upload</code>，<code>create</code> /
+<code>edit</code> 需要 <code>--allow-write</code>。没有这些选项时，令牌持有者只能读取。写入是原子操作：
+只有新版本完整写好后才会替换文件。</li>
+<li><b>限定在一个文件夹内。</b>模型路径相对于 <code>--root</code>，以 <code>/</code> 分隔
+（<code>\</code> 视为 <code>/</code>）。空段、<code>.</code> 和 <code>..</code>、绝对路径、盘符以及指向文件夹外部的符号链接都会以
+<code>403 forbidden</code> 拒绝。在存储桶或 Web 根目录下，这同样能阻止客户端访问主机上的其他路径、其他存储桶和其他容器。</li>
+<li><b>内存有上限。</b>本地模型采用内存映射。<code>.ifc.gz</code>（解压后）或来自
+<code>s3://</code>、<code>az://</code>、<code>https://</code> 的模型保存在内存中，上限为 <code>--max-model-mb</code>
+（<code>IFCNEXT_MAX_MODEL_MB</code>，默认 4096；更大的返回 <code>413 too_large</code>）。上传在
+<code>--max-upload-mb</code>（默认 1024）处截止。流以有限大小的批次生成，同时最多保持
+<code>--max-models</code> 个模型处于打开状态。</li>
+<li><b>单一令牌。</b>持有令牌的人拥有相同的访问权限。如需按用户控制访问，把服务器放在身份感知代理
+（OAuth2 Proxy、Cloudflare Access、Tailscale）之后并使用 <code>--no-auth</code>。如需区分只读和读写用户，
+在同一文件夹上运行两个服务器，其中一个带 <code>--allow-write</code> 并使用自己的令牌。</li>
+</ul>
+
+<h2 id="large-models-on-a-server">服务器上的大型模型</h2>
+<ol class="steps">
+<li>把文件复制到服务器，或用 <code>PUT /v1/files/…</code> 上传。</li>
+<li>为它构建一次索引：<code>ifcnext index /srv/ifc/big.ifc</code>。在<a href="benchmarks.html">基准测试</a>中，
+一个 38 GB 的文件耗时 70 s，之后每次打开只需几毫秒。</li>
+<li>为机器提供足够的 RAM，以容纳查询所涉及的文件部分。操作系统会按需换入换出文件页，因此大于 RAM 的模型仍然可用，只是更慢。</li>
+</ol>
+
+<h2 id="operating-it">运维</h2>
+<div class="table-wrap"><table>
+<tr><th>需求</th><th>做法</th></tr>
+<tr><td>健康检查</td><td><code>GET /health</code>：返回 200 和版本号，从不需要令牌</td></tr>
+<tr><td>日志</td><td>启动时在 stderr 输出一行。使用 <code>-v</code>（或 <code>IFCNEXT_LOG=info</code>）时每个请求一行，不含查询参数、请求头和令牌；也可以使用代理的访问日志。见<a href="logging.html#server-request-logs">日志</a>。</td></tr>
+<tr><td>升级</td><td>替换二进制文件或重新构建镜像，然后重启。除了你的文件及其 <code>.ifcx</code> 索引外没有任何状态。</td></tr>
+<tr><td>并发</td><td><code>-j N</code> 个请求同时处理模型（默认：所有核心）。慢速客户端绝不会阻塞其他客户端；进行中的请求超过 512 个时返回 <code>503 busy</code>。</td></tr>
+<tr><td>多个文件夹</td><td>每个文件夹在不同端口上运行一个服务器，或者提供它们的公共父目录。</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

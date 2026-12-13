@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="71628c4fe148">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP API · ifcnext ドキュメント</title>
+<meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="HTTP API · ifcnext ドキュメント">
+<meta property="og:description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-10">
+<main>
+<h1>HTTP API</h1>
+<p class="lead"><code>ifcnext serve</code> は、IFC ファイルのフォルダーを小さな JSON API にします。URL パターンはすべての操作で共通、
+認可の方法も 1 つ、エラー形式も 1 つです。操作は CLI、<a href="bindings.html">SDK</a>、<a href="mcp.html">MCP サーバー</a>が
+実行するものと同じなので、同じ答えを返します。</p>
+
+<h2 id="quick-start">クイックスタート</h2>
+<pre data-lang="sh"><code>ifcnext serve --root ./models                                   # http://127.0.0.1:8080
+curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
+# {"count":128}</code></pre>
+<p>自分のマシンではトークンは不要です。サーバーは <code>127.0.0.1</code> だけで待ち受けます。ネットワークに公開するには、
+トークンを追加します（<a href="#authorization">認可</a>を参照）。チームのサーバーなら、
+<a href="self-hosting.html#docker">Docker イメージ</a>を <code>docker compose up -d</code> で起動できます。</p>
+
+<h2 id="overview">概要</h2>
+<div class="table-wrap"><table>
+<tr><td>ベース URL</td><td><code>http://&lt;host&gt;:8080/v1</code></td></tr>
+<tr><td>操作</td><td><code>GET /v1/{op}?arg=…</code>、または引数の JSON オブジェクトを付けた <code>POST /v1/{op}</code></td></tr>
+<tr><td>モデル</td><td><code>model</code> 引数は <code>--root</code> からの相対パスです（例: <code>projects/house.ifc</code>）</td></tr>
+<tr><td>応答</td><td><code>application/json</code>、ストリームの場合は <code>application/x-ndjson</code>（1 行に 1 レコード）</td></tr>
+<tr><td>リクエスト</td><td>POST の本文は <code>application/json</code>、アップロードは <code>application/octet-stream</code></td></tr>
+<tr><td>認可</td><td>サーバーにトークンがある場合は <code>Authorization: Bearer &lt;token&gt;</code></td></tr>
+<tr><td>エラー</td><td><code>{"error":{"code","message"}}</code>。HTTP ステータスは <code>code</code> から決まります</td></tr>
+</table></div>
+
+<h2 id="endpoints">エンドポイント</h2>
+<div class="table-wrap"><table>
+<tr><th>エンドポイント</th><th>用途</th><th>トークン（設定時）</th><th>有効化</th></tr>
+<tr><td><code>GET /health</code></td><td>ロードバランサー向けの死活確認とバージョン</td><td>不要</td><td>常時</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>ルート以下の IFC ファイル。サイズとインデックスの状態付き</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>GET|POST /v1/{op}</code></td><td>読み取り操作の実行（下表）</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>POST /v1/clash</code></td><td>1 つのモデル内、または複数モデル間の干渉チェック（<a href="#clash-detection">後述</a>）</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td><code>.ifc</code> ファイルのアップロードまたは置き換え</td><td>必要</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>POST /v1/create</code></td><td>新しい IFC ファイルの書き出し（<a href="create-ifc.html">IFC の作成</a>）</td><td>必要</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>モデルをその場で、または新しいファイルに編集（<a href="edit-ifc.html">IFC の編集</a>）</td><td>必要</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /mcp</code></td><td>AI エージェント向けの <a href="mcp.html">Model Context Protocol</a></td><td>必要</td><td>有効（<code>--no-mcp</code> で無効）</td></tr>
+</table></div>
+
+<h3 id="read-operations">読み取り操作</h3>
+<div class="table-wrap"><table>
+<tr><th><code>{op}</code></th><th>引数</th><th>応答</th></tr>
+<tr><td><code>info</code></td><td><code>model</code></td><td>スキーマ、エンティティ数、サイズ、タイプごとの数</td></tr>
+<tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
+<tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>キー、数、合計の行</td></tr>
+<tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>生のエンティティ</td></tr>
+<tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>レコードの NDJSON ストリーム</td></tr>
+<tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>生のエンティティの NDJSON ストリーム</td></tr>
+<tr><td><code>version</code></td><td>なし</td><td>ライブラリと ABI のバージョン</td></tr>
+</table></div>
+<p>引数は<a href="c-abi.html">操作リファレンス</a>のものと同じです。フィルター（<code>where</code>）は
+<a href="querying.html">クエリ構文</a>を使います。</p>
+
+<h2 id="authorization">認可</h2>
+<p>サーバーは共有の Bearer トークンを 1 つ使います。実行方法は 3 通りです:</p>
+<div class="table-wrap"><table>
+<tr><th>モード</th><th>起動方法</th><th>呼び出せる相手</th></tr>
+<tr><td><b>ローカル</b>（既定）</td><td><code>ifcnext serve</code></td><td>このマシン上のプログラム。トークンなし。ほかのサイトのブラウザーページはブロックされます（後述）。</td></tr>
+<tr><td><b>トークン</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>トークンを送るクライアント。ローカル以外の <code>--bind</code> にはこのモードが必要です。</td></tr>
+<tr><td><b>プロキシの背後</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>プロキシが通すもの（OAuth2 Proxy、Cloudflare Access、Tailscale、...）。ユーザーごとのアクセス制御にはこれを使います。</td></tr>
+</table></div>
+
+<h3 id="send-the-token">トークンを送る</h3>
+<pre data-lang="sh"><code>export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
+ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models</code></pre>
+<ul>
+<li>トークンは <code>/v1/*</code> と <code>/mcp</code> を保護します。<code>/health</code> は常に公開されています。</li>
+<li>プロセス一覧に表示されないよう、<code>--token</code> ではなく <code>IFCNEXT_TOKEN</code> で渡してください。</li>
+<li>スキームは大文字・小文字を区別せず（<code>Bearer</code>、<code>bearer</code>）、比較はトークンの値にかかわらず同じ時間で行われるため、
+タイミングから値を推測されることはありません。</li>
+<li>トークンがない、または誤っている場合は、<code>WWW-Authenticate: Bearer realm="ifcnext"</code> 付きの <code>401</code> が返ります:</li>
+</ul>
+<pre data-lang="sh"><code>$ curl -si https://ifc.example.com/v1/models
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+WWW-Authenticate: Bearer realm="ifcnext"
+
+{"error":{"code":"unauthorized","message":"missing or wrong bearer token (Authorization: Bearer &lt;token&gt;)"}}</code></pre>
+<ul>
+<li><b>ローテーション</b>は、新しい <code>IFCNEXT_TOKEN</code> を設定して再起動するだけです。ほかに状態はありません。</li>
+<li><b>TLS を使う:</b> サーバーは平文の HTTP で通信するため、トークンがネットワークを通る場合は必ずリバースプロキシの背後に置いてください
+（<a href="self-hosting.html#https-with-a-reverse-proxy">セルフホスト</a>）。</li>
+</ul>
+
+<h3 id="permissions">権限</h3>
+<p>トークンで許可されるのは読み取りです。書き込みはサーバー単位で有効にするため、読み取り専用のデプロイでは、誰がトークンを持っていても
+ファイルを変更できません:</p>
+<div class="table-wrap"><table>
+<tr><th>フラグ</th><th>許可される操作</th><th>フラグがない場合</th></tr>
+<tr><td>（なし）</td><td>すべての読み取り操作、<code>/v1/models</code>、MCP の読み取りツール</td><td></td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td><code>PUT /v1/files/{path}</code></td><td><code>403 forbidden</code></td></tr>
+<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td><code>POST /v1/create</code>、<code>POST /v1/edit</code>、MCP の <code>ifc_create</code> / <code>ifc_edit</code></td><td><code>403 forbidden</code></td></tr>
+</table></div>
+<p>読み書きするパスはすべて <code>--root</code> の内側になければなりません。<code>..</code>、絶対パス、ドライブ文字、外を指すリンクは
+<code>403 forbidden</code> になります。</p>
+
+<h3 id="calling-from-a-browser">ブラウザーからの呼び出し</h3>
+<p>ローカルのサーバーにはトークンがないため、サーバーを呼び出そうとする Web ページから自身を守ります:</p>
+<ul>
+<li><b>Host のチェック。</b>ループバックで待ち受けている場合、<code>Host</code> ヘッダーはサーバーのポート付きの <code>localhost</code>、<code>127.0.0.1</code>、
+<code>[::1]</code> のいずれかでなければなりません。これで DNS リバインディングを防ぎます。</li>
+<li><b>Origin のチェック。</b><code>Origin</code> ヘッダー付きのリクエストは、オリジンがサーバー自身のものか
+<code>--cors</code> に列挙されたものでない限り <code>403</code> になります。</li>
+<li><b>Content-Type。</b>POST の本文は <code>application/json</code>、アップロードは
+<code>application/octet-stream</code> でなければなりません。それ以外は <code>415</code> になるため、普通の HTML フォームからは API に届きません。</li>
+</ul>
+<p>Web アプリから API を呼べるようにするには、そのオリジンを列挙します: <code>--cors https://app.example.com</code>（複数ならカンマ区切り）。
+<code>--cors '*'</code> はトークンと一緒の場合にだけ受け付けます。</p>
+
+<h2 id="arguments">引数</h2>
+<p>短い読み取りにはクエリ文字列付きの GET を、長いものには JSON 本文付きの POST を使います。1 つのリクエストで両方を送ることもでき、
+その場合はマージされます。</p>
+<ul>
+<li>リスト（<code>types</code>、<code>select</code>、<code>by</code>、<code>sum</code>、<code>ids</code>）はカンマ区切りの値を受け取り、
+繰り返し指定もできます: <code>types=IfcWall,IfcSlab</code>。</li>
+<li>フィルターにはカンマが含まれることがあるため、<code>where</code> は 1 パラメーターにつき 1 つのフィルターを受け取ります。複数のフィルターは繰り返し指定し、
+<code>=</code> を <code>%3D</code>、スペースを <code>+</code> にエンコードします: <code>where=storey%3DLevel+1</code>。</li>
+<li>JSON 本文では、リストは配列です: <code>{"types":["IfcWall"],"where":["storey=Level 1"]}</code>。</li>
+</ul>
+
+<h2 id="examples">例</h2>
+<p>これらはドキュメントのチェックのたびに実際のサーバーに対して実行され、出力が一致しなければなりません。</p>
+
+<h3 id="list-models">モデルの一覧</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
+{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+
+<h3 id="count">数える</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
+{"count":1}</code></pre>
+
+<h3 id="group-post-with-a-json-body">グループ化（JSON 本文付きの POST）</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}</code></pre>
+
+<h3 id="stream-records">レコードのストリーミング</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;types=IfcWall,IfcSlab&amp;select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
+<p>レコードは生成されたそばから送られるため、クライアントは残りが届く前に処理でき、サーバーのメモリも一定に保たれます。
+1.09 GB のモデルで、2,220,001 レコード（NDJSON で 139 MB）が 3.1 s でストリーミングされ、サーバーのメモリのピークは 84 MB でした。</p>
+
+<h3 id="filter-and-select-properties">フィルターとプロパティの選択</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=storey%3DLevel+1&amp;where=name~wall&amp;select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}</code></pre>
+
+<h3 id="raw-entities">生のエンティティ</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/get?model=wall_opening.ifc&amp;ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
+
+<h3 id="clash-detection">干渉チェック</h3>
+<p><code>POST /v1/clash</code> は <a href="cli.html#clash">ifcnext clash</a> と同じように JSON 本文でテストを受け取り、
+干渉レポートを返します。1 つのモデルなら <code>"model"</code>（<code>"name"</code> でレポート上の名前を付けます）、
+複数をまとめてチェックするなら <code>"models"</code> を指定します。ルート以下のパス、または <code>{"path","name"}</code> で、各テストの
+<code>a</code> と <code>b</code> は名前でモデルを選びます。</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/v1/clash</code></pre>
+<p>開いたモデルはサーバーのキャッシュに残るため、1 つのファイルを変更した後にテストを再実行しても、開き直すのはそのファイルだけです。
+ほかの操作と同じく、ルート外のパスは拒否されます（<code>403 forbidden</code>）。テストには本文が必要なため、<code>GET
+/v1/clash</code> は <code>405</code> を返します。</p>
+
+<h2 id="writing-files">ファイルの書き込み</h2>
+<h3 id="upload">アップロード</h3>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
+     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
+# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<ul>
+<li>ファイルは一時ファイルにストリーミングされ、完了して初めて本来の場所にリネームされるため、クライアントが書きかけのモデルを見ることはありません。
+接続が切れた場合は <code>400</code> になり、古いファイルが残ります。</li>
+<li>受け付けるのはルート内の <code>.ifc</code> パスだけです。フォルダーは必要に応じて作成されます。</li>
+<li>アップロードは既定で 1024 MB までです。<code>--max-upload-mb N</code> で変更できます（<code>0</code>: 制限なし）。
+それより大きい <code>Content-Length</code> は、1 バイトも読む前に <code>413</code> で拒否されます。</li>
+</ul>
+
+<h3 id="create-and-edit">作成と編集</h3>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
+     https://ifc.example.com/v1/edit</code></pre>
+<p><code>POST /v1/create</code> は <code>{"path","ops",…}</code> を受け取り、<code>201</code> を返します。<code>POST /v1/edit</code> は
+<code>{"model","ops","output"?,"overwrite"?}</code> を受け取ります。どちらも <code>"overwrite":
+true</code> を指定しない限り既存のファイルを置き換えません（<code>409 exists</code>）。同じファイルへの同時編集は順に実行されます。操作の詳細は
+<a href="create-ifc.html">IFC の作成</a>と<a href="edit-ifc.html">IFC の編集</a>にあります。</p>
+
+<h2 id="errors">エラー</h2>
+<p>エラーはすべて同じ形です。分岐には安定した <code>code</code> を使ってください。<code>message</code> は人が読むためのものです。</p>
+<pre data-lang="sh" data-verify><code>$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403</code></pre>
+<p>モデルのパスは <code>--root</code> からの相対パスで、<code>/</code> で区切ります（<code>\</code> も受け付け、
+<code>/</code> として読みます）。空、<code>.</code>、<code>..</code> の部分は拒否されるため、<code>./sub/x.ifc</code> ではなく
+<code>sub/x.ifc</code> と書いてください。</p>
+<div class="table-wrap"><table>
+<tr><th>ステータス</th><th>コード</th><th>意味</th><th>再試行</th></tr>
+<tr><td>400</td><td><code>bad_request</code></td><td>引数の不足、不正なフィルター、壊れた本文、不完全なアップロード、無効なファイル名</td><td>不可。リクエストを修正</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>トークンがない、または誤っている</td><td>不可</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>ルート外のパス、または空・<code>.</code>・<code>..</code> の部分を含むパス、アップロードや書き込みが無効、外部の <code>Host</code> / <code>Origin</code></td><td>不可</td></tr>
+<tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>モデルまたは操作が存在しない</td><td>不可</td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td><td>メソッドの誤り（例: <code>GET /v1/edit</code>）</td><td>不可</td></tr>
+<tr><td>409</td><td><code>exists</code></td><td>対象のファイルが存在し、<code>"overwrite": true</code> が指定されていない</td><td>不可</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>ファイルが使用中、または開いた後に変更された</td><td>可</td></tr>
+<tr><td>413</td><td><code>too_large</code></td><td>アップロードや本文が上限を超えた、またはモデルが <code>--max-model-mb</code> を超えた</td><td>不可</td></tr>
+<tr><td>415</td><td><code>unsupported_media_type</code></td><td><code>Content-Type</code> の誤り</td><td>不可</td></tr>
+<tr><td>422</td><td><code>ifc</code></td><td>ファイルを IFC として読めない</td><td>不可</td></tr>
+<tr><td>500</td><td><code>io</code>, <code>internal</code></td><td>サーバー側の障害</td><td>場合による</td></tr>
+<tr><td>503</td><td><code>busy</code></td><td>処理中のリクエストが多すぎる（512 超）</td><td>可。バックオフ付きで</td></tr>
+</table></div>
+<p>ストリームは開始時点で <code>200</code> を送っているため、途中で起きたエラーは最後の行
+<code>{"error":{…}}</code> として届きます。各行に <code>error</code> キーがないか確認してください。</p>
+
+<h2 id="clients">クライアント</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, os, urllib.request
+
+BASE = "http://localhost:8080/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
+
+def call(op, **args):
+    req = urllib.request.Request(f"{BASE}/{op}", json.dumps(args).encode(),
+                                 {**HEADERS, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        if r.headers.get_content_type() == "application/x-ndjson":
+            return [json.loads(line) for line in r]
+        return json.load(r)
+
+print(call("count", model="wall_opening.ifc", types=["IfcWall"]))   # {'count': 1}
+for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
+    print(rec)</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const BASE = "http://localhost:8080/v1";
+const headers = { "Content-Type": "application/json" };
+if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
+
+async function call(op, args) {
+  const res = await fetch(`${BASE}/${op}`, { method: "POST", headers, body: JSON.stringify(args) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(JSON.parse(text).error.code);
+  return res.headers.get("content-type").includes("ndjson")
+    ? text.split("\n").filter(Boolean).map(JSON.parse)
+    : JSON.parse(text);
+}
+
+console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] }));</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/v1/") };
+if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var res = await http.PostAsJsonAsync("count", new { model = "wall_opening.ifc", types = new[] { "IfcWall" } });
+res.EnsureSuccessStatusCode();
+Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</code></pre>
+</div>
+</div>
+<p>大きなストリームは、まとめてではなく 1 行ずつ読んでください。SDK はこれを自動で行います。
+<a href="bindings.html">バインディング</a>を参照してください。</p>
+
+<h2 id="server-options">サーバーのオプション</h2>
+<p>各オプションは横に書いた環境変数でも設定できます。<a href="self-hosting.html#docker">Docker イメージ</a>はこの方法で設定します。</p>
+<div class="table-wrap"><table>
+<tr><th>オプション</th><th>既定値</th><th>意味</th></tr>
+<tr><td><code>--root DIR</code></td><td><code>.</code></td><td>配信するフォルダー、または <code>s3://bucket/prefix</code>、<code>az://account/container/prefix</code>、<code>https://host/folder</code>（読み取り専用。<a href="cloud-storage.html#serve">S3、Azure、HTTP からの読み込み</a>を参照）</td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>待ち受けアドレス。ローカル以外のアドレスにはトークンか <code>--no-auth</code> が必要で、<a href="self-hosting.html#https-with-a-reverse-proxy">リバースプロキシ</a>を使うよう警告が表示されます</td></tr>
+<tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>なし</td><td><code>Authorization: Bearer T</code> を必須にする</td></tr>
+<tr><td><code>--no-auth</code></td><td>オフ</td><td>独自の認証プロキシの背後で、トークンなしでローカル以外のアドレスで待ち受けることを許可する</td></tr>
+<tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>なし</td><td>API の呼び出しを許可するブラウザーのオリジン</td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td>オフ</td><td><code>PUT /v1/files/{path}</code> を有効にする</td></tr>
+<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>オフ</td><td><code>create</code> と <code>edit</code> を有効にする</td></tr>
+<tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>アップロードの最大サイズ（MB）。<code>0</code>: 制限なし</td></tr>
+<tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>メモリに保持するモデルの最大サイズ（MB）: 展開後の <code>.ifc.gz</code>、または <code>s3://</code>、<code>az://</code>、<code>https://</code> からのモデル。通常のローカルファイルはメモリマップされるため制限されません。超えた場合: <code>413 too_large</code>。<code>0</code>: 制限なし</td></tr>
+<tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>開いたままにするモデルの数。最も長く使われていないものから閉じます</td></tr>
+<tr><td><code>--no-mcp</code></td><td>オフ</td><td><code>/mcp</code> を配信しない</td></tr>
+<tr><td><code>-j N</code></td><td>全コア</td><td>モデルを同時に処理するリクエストの数。遅いクライアントがほかをブロックすることはありません</td></tr>
+<tr><td><code>--no-index</code></td><td>オフ</td><td>保存済みの <code>.ifcx</code> インデックスを無視する（グローバルオプション: <code>ifcnext --no-index serve …</code>）</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>
