@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f62b28f015db">
+<meta name="ifcnext-source" content="e1cb2190e2f4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web ビューアーと UI フレームワーク · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
@@ -54,6 +54,25 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
   const viewer = await Viewer.create("#app");
   await viewer.load("models/house.ifc");
 &lt;/script&gt;</code></pre>
+<p id="embed">jQuery のように、普通の <code>&lt;script&gt;</code> タグ 1 つでも使えます。import map も <code>type="module"</code> も不要です。
+<code>ifcnext-embed.js</code> は自分と同じ場所からビューアーを、jsDelivr から three.js を読み込み、
+<code>data-ifcnext</code> を持つすべての要素を開きます。<code>IfcNext.create(container, options)</code> は <code>Viewer.create</code>
+のオプションに加えて、開くモデル <code>src</code> を受け取り、ビューアーの promise を返します:</p>
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+
+&lt;!-- opened on its own --&gt;
+&lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
+
+&lt;!-- or from your script --&gt;
+&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+&lt;script&gt;
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) =&gt; viewer.on("selection", (e) =&gt; console.log(e)));
+&lt;/script&gt;</code></pre>
+<p>script タグには、別の three.js モジュールを使う <code>data-three="URL"</code> と、自動で何も開かない
+<code>data-auto="false"</code> を指定できます。<code>IfcNext.Viewer</code> と <code>IfcNext.THREE</code> は <code>IfcNext.load()</code>
+の完了後に設定されます。各要素は <code>ifcnext:ready</code>（または <code>ifcnext:error</code>）を発火し、ビューアーを
+<code>element.ifcnextViewer</code> に保持します。</p>
 <p>パッケージにはエンジン（<code>ifcnext.wasm</code>、<code>ifcnext-mt.wasm</code>）が含まれており、<code>node_modules</code> からでも
 CDN からでも、スクリプトと同じ場所にあるものを見つけて使います。ワーカーも CDN から起動できます。スクリプトは
 <code>.wasm</code> ファイルとワーカーを URL で読み込むため、バンドラーにはパッケージのファイルをそのままコピーさせてください（Vite の場合は
@@ -212,6 +231,7 @@ Ctrl + A で表示中のすべての行。ダブルクリック（または Ente
 <pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
 ├── ifcnext-viewer.js        export * from "./viewer/index.js"
 ├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic &lt;script&gt;: window.IfcNext (loads the viewer)
 └── viewer/
     ├── index.js             registers the built-in extensions, exports every class
     ├── core/

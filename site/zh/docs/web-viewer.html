@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f62b28f015db">
+<meta name="ifcnext-source" content="e1cb2190e2f4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web 查看器与 UI 框架 · ifcnext 文档</title>
 <meta name="description" content="基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。">
@@ -50,6 +50,24 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
   const viewer = await Viewer.create("#app");
   await viewer.load("models/house.ifc");
 &lt;/script&gt;</code></pre>
+<p id="embed">也可以像 jQuery 一样，只用一个普通的 <code>&lt;script&gt;</code> 标签：不需要 import map，也不需要 <code>type="module"</code>。
+<code>ifcnext-embed.js</code> 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带
+<code>data-ifcnext</code> 的元素；<code>IfcNext.create(container, options)</code> 接受 <code>Viewer.create</code>
+的选项以及要打开的模型 <code>src</code>，并返回查看器的 promise：</p>
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+
+&lt;!-- opened on its own --&gt;
+&lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
+
+&lt;!-- or from your script --&gt;
+&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+&lt;script&gt;
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) =&gt; viewer.on("selection", (e) =&gt; console.log(e)));
+&lt;/script&gt;</code></pre>
+<p>script 标签可用 <code>data-three="URL"</code> 指定另一个 three.js 模块，用 <code>data-auto="false"</code> 不自动打开任何内容。
+<code>IfcNext.load()</code> 完成后会设置 <code>IfcNext.Viewer</code> 和 <code>IfcNext.THREE</code>；每个元素会触发
+<code>ifcnext:ready</code>（或 <code>ifcnext:error</code>），并把查看器保存在 <code>element.ifcnextViewer</code> 中。</p>
 <p>包中自带引擎（<code>ifcnext.wasm</code>、<code>ifcnext-mt.wasm</code>），并会在脚本旁边找到它，无论来自 <code>node_modules</code> 还是 CDN；worker 同样从 CDN 启动。打包工具必须原样复制包中的文件（Vite：将其加入 <code>optimizeDeps.exclude</code>），因为脚本按 URL 加载 <code>.wasm</code> 文件和 worker。</p>
 <p><code>Viewer.create</code> 会加载样式表（<code>ifcnext-viewer.css</code>，位于脚本旁边），在 worker 中启动引擎并加载默认扩展。不会上传任何内容：文件由 WebAssembly 在浏览器中读取。<code>examples/web-viewer/index.html</code> 是用这种方式构建的完整页面（文件选择、拖放、URL 中的 <code>?file=</code>）。</p>
 <div class="callout">
@@ -160,6 +178,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
 ├── ifcnext-viewer.js        export * from "./viewer/index.js"
 ├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic &lt;script&gt;: window.IfcNext (loads the viewer)
 └── viewer/
     ├── index.js             registers the built-in extensions, exports every class
     ├── core/

@@ -53,6 +53,25 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
   const viewer = await Viewer.create("#app");
   await viewer.load("models/house.ifc");
 &lt;/script&gt;</code></pre>
+<p id="embed">Or with one classic <code>&lt;script&gt;</code> tag, like jQuery: no import map and no <code>type="module"</code>.
+<code>ifcnext-embed.js</code> loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has
+<code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> takes the options of <code>Viewer.create</code>
+plus <code>src</code>, the model to open, and returns a promise of the viewer:</p>
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+
+&lt;!-- opened on its own --&gt;
+&lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
+
+&lt;!-- or from your script --&gt;
+&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+&lt;script&gt;
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) =&gt; viewer.on("selection", (e) =&gt; console.log(e)));
+&lt;/script&gt;</code></pre>
+<p>The script tag takes <code>data-three="URL"</code> for another three.js module and <code>data-auto="false"</code> to open
+nothing on its own. <code>IfcNext.Viewer</code> and <code>IfcNext.THREE</code> are set once <code>IfcNext.load()</code>
+has resolved; each element fires <code>ifcnext:ready</code> (or <code>ifcnext:error</code>) and keeps its viewer in
+<code>element.ifcnextViewer</code>.</p>
 <p>The package carries the engine (<code>ifcnext.wasm</code>, <code>ifcnext-mt.wasm</code>) and finds it next to its
 scripts, from <code>node_modules</code> or from the CDN alike; the workers start from a CDN too. Bundlers must copy the
 package's files as they are (Vite: add it to <code>optimizeDeps.exclude</code>), since the scripts load the
@@ -212,6 +231,7 @@ and follow it without touching its internals.</p>
 <pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
 ├── ifcnext-viewer.js        export * from "./viewer/index.js"
 ├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic &lt;script&gt;: window.IfcNext (loads the viewer)
 └── viewer/
     ├── index.js             registers the built-in extensions, exports every class
     ├── core/

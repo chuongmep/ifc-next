@@ -9,14 +9,27 @@ WebGL typed arrays it can draw directly.
 npm install @chuongmep/ifcnext-web three      # three.js only for the viewer and ifcnext-three.js
 ```
 
-Without a bundler, load it from a CDN with an import map:
-`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js"`.
+Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed.js` loads the
+viewer and three.js, then opens every element with `data-ifcnext`):
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"></script>
+<div data-ifcnext="model.ifc" style="height: 480px"></div>
+<script>
+  // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
+</script>
+```
+
+With ES modules, use an import map instead:
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js"`
+and `"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"`.
 The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
-`/worker` and `/three`.
+`/worker`, `/three` and `/embed`.
 
 | File | What it is |
 |---|---|
 | `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html) |
+| `ifcnext-embed.js` | The viewer from one classic `<script>` tag: `window.IfcNext` (`create(element, { src })`, `load()`), and every element with `data-ifcnext="model.ifc"` opened on its own |
 | `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `elements()`, `units()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |

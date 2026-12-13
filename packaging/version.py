@@ -35,6 +35,9 @@ DOC_VERSIONS = [
     # the web package from a CDN: the sample viewer and the web viewer guide
     ("examples/web-viewer/index.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
     ("site/docs/web-viewer.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
+    # the one-script embed: its usage comment and IfcNext.version
+    ("bindings/web/ifcnext-embed.js", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
+    ("bindings/web/ifcnext-embed.js", re.compile(r'(version: ")(\d+\.\d+\.\d+)(")')),
 ]
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)

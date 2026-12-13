@@ -25,6 +25,9 @@ when the minor version goes up, and each one is listed here.
   translations that are older than their English page.
 - `@chuongmep/ifcnext-web` on npm: the WebAssembly engine and the web viewer, published by the
   release with the other packages. It also runs from a CDN (jsDelivr), workers included.
+- `ifcnext-embed.js` in `@chuongmep/ifcnext-web`: the viewer from one classic `<script>` tag,
+  like jQuery, with no import map and no `type="module"`. `IfcNext.create("#app", { src })`, or
+  `<div data-ifcnext="model.ifc">` opened on its own.
 
 ### Changed
 

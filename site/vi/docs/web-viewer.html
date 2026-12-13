@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f62b28f015db">
+<meta name="ifcnext-source" content="e1cb2190e2f4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trình xem web &amp; UI framework · Tài liệu ifcnext</title>
 <meta name="description" content="Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension.">
@@ -54,6 +54,25 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
   const viewer = await Viewer.create("#app");
   await viewer.load("models/house.ifc");
 &lt;/script&gt;</code></pre>
+<p id="embed">Hoặc chỉ với một thẻ <code>&lt;script&gt;</code> thông thường, giống jQuery: không cần import map, không cần <code>type="module"</code>.
+<code>ifcnext-embed.js</code> nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có
+<code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> nhận các tùy chọn của <code>Viewer.create</code>
+cùng <code>src</code> là mô hình cần mở, và trả về một promise của trình xem:</p>
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+
+&lt;!-- opened on its own --&gt;
+&lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
+
+&lt;!-- or from your script --&gt;
+&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+&lt;script&gt;
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) =&gt; viewer.on("selection", (e) =&gt; console.log(e)));
+&lt;/script&gt;</code></pre>
+<p>Thẻ script nhận <code>data-three="URL"</code> để dùng một module three.js khác và <code>data-auto="false"</code> để không
+tự mở gì. <code>IfcNext.Viewer</code> và <code>IfcNext.THREE</code> có giá trị sau khi <code>IfcNext.load()</code>
+xong; mỗi phần tử phát sự kiện <code>ifcnext:ready</code> (hoặc <code>ifcnext:error</code>) và giữ trình xem của nó trong
+<code>element.ifcnextViewer</code>.</p>
 <p>Gói này mang theo engine (<code>ifcnext.wasm</code>, <code>ifcnext-mt.wasm</code>) và tìm nó cạnh các
 script của mình, dù từ <code>node_modules</code> hay từ CDN; các worker cũng khởi động từ CDN. Bundler phải sao chép
 các file của gói nguyên trạng (Vite: thêm gói vào <code>optimizeDeps.exclude</code>), vì các script nạp
@@ -213,6 +232,7 @@ và theo dõi nó mà không đụng tới phần bên trong.</p>
 <pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
 ├── ifcnext-viewer.js        export * from "./viewer/index.js"
 ├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic &lt;script&gt;: window.IfcNext (loads the viewer)
 └── viewer/
     ├── index.js             registers the built-in extensions, exports every class
     ├── core/
