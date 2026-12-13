@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="463588cf044d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tạo file IFC · Tài liệu ifcnext</title>
+<meta name="description" content="Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP).">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Tạo file IFC · Tài liệu ifcnext">
+<meta property="og:description" content="Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP).">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="create-ifc" data-updated="2026-12-08">
+<main>
+<h1>Tạo file IFC <span class="tag">mới</span></h1>
+<p class="lead">Mô tả một công trình theo cách kiến trúc sư vẫn làm (tường có cửa đi và cửa sổ, sàn, phòng,
+cột, dầm, đồ nội thất) và ifcnext ghi ra một file IFC4 hoặc IFC2X3 hợp lệ. Lỗ mở là các
+<code>IfcOpeningElement</code> thật sự cắt qua tường, cửa đi và cửa sổ lấp vào đó, còn khối lượng cơ bản
+(<code>Qto_*</code>, đã trừ lỗ mở) và <code>Pset_WallCommon</code> được điền sẵn cho bạn.</p>
+
+<p>Cùng một ngôn ngữ thao tác nhỏ gọn dùng được ở mọi nơi:</p>
+<ul>
+  <li><strong>SDK</strong>: một đối tượng <code>Writer</code> (mỗi thao tác một method) và hàm gọi một lần
+    <code>create(path, ops)</code> trong cả 12 ngôn ngữ.</li>
+  <li><strong>CLI</strong>: <code>ifcnext create spec.json -o out.ifc</code>.</li>
+  <li><strong>AI agent</strong>: công cụ MCP <code>ifc_create</code> (xem <a href="mcp.html">MCP server</a>), nên bạn có thể
+    nhờ Claude tạo "một căn hộ 6 × 4 m có một phòng ngủ" và nhận về một file.</li>
+  <li><strong>HTTP</strong>: <code>POST /v1/create</code> trên <code>ifcnext serve --allow-write</code>.</li>
+</ul>
+
+<h2 id="a-small-flat-in-one-command">Một căn hộ nhỏ chỉ với một lệnh</h2>
+<p>Một spec gồm các tùy chọn của writer cộng với danh sách <code>ops</code>, chạy theo thứ tự. Ví dụ này là một căn hộ 6 × 4 m: bốn
+tường ngoài với một cửa ra vào và ba cửa sổ, một tường ngăn có cửa phòng ngủ, sàn và mái, hai phòng,
+một giường và một cột. Chiều dài tính bằng milimét (<code>"units": "mm"</code>).</p>
+<pre data-lang="json" data-source="crates/ifcnext-write/examples/apartment.json"><code>{
+  "schema": "IFC4",
+  "units": "mm",
+  "project": "Small flat",
+  "building": "Block A",
+  "ops": [
+    {"op": "storey", "name": "Level 1", "elevation": 0},
+    {"op": "material", "name": "Concrete", "color": "#B0B0B0"},
+    {"op": "material", "name": "Plaster", "color": "#EDE8DF"},
+
+    {"op": "wall", "name": "South", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 800, "width": 900, "height": 2100, "name": "Entrance"},
+                  {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "East", "start": [6000, 0], "end": [6000, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 1400, "width": 1200, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "North", "start": [6000, 4000], "end": [0, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 3600, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "West", "start": [0, 4000], "end": [0, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete"},
+    {"op": "wall", "name": "Partition", "start": [3500, 0], "end": [3500, 4000], "thickness": 100, "height": 3000,
+     "material": "Plaster",
+     "openings": [{"offset": 2600, "width": 800, "height": 2100, "name": "Bedroom door"}]},
+
+    {"op": "slab", "name": "Floor", "rect": [0, 0, 6000, 4000], "thickness": 200, "material": "Concrete"},
+    {"op": "slab", "name": "Roof", "class": "IfcRoof", "rect": [0, 0, 6000, 4000], "thickness": 200, "elevation": 3200,
+     "material": "Concrete"},
+
+    {"op": "space", "name": "101", "long_name": "Living room", "rect": [0, 0, 3500, 4000], "height": 3000},
+    {"op": "space", "name": "102", "long_name": "Bedroom", "rect": [3500, 0, 6000, 4000], "height": 3000},
+
+    {"op": "box", "class": "IfcFurniture", "name": "Bed", "min": [4000, 1600, 0], "max": [5800, 3600, 500],
+     "color": "#8A6E4B"},
+    {"op": "column", "name": "Corner post", "at": [300, 300], "width": 200, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<p>Ghi file, rồi đọc lại bằng chính công cụ đó:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext validate flat.ifc
+401 entities checked, 0 problem(s)
+$ ifcnext elements flat.ifc -t IfcWall -s name,Qto_WallBaseQuantities.NetSideArea,Qto_WallBaseQuantities.NetVolume
+South	14.31	2.862
+East	10.56	2.112
+North	16.2	3.24
+West	12	2.4
+Partition	10.32	1.032
+$ ifcnext elements flat.ifc -t IfcDoor,IfcWindow -g type
+IFCWINDOW	3
+IFCDOOR	2</code></pre>
+<p>Tường phía nam có kích thước 6 m × 3 m = 18 m²; trừ cửa đi (0.9 × 2.1) và cửa sổ (1.5 × 1.2) còn lại
+14.31 m², tức 2.862 m³ với chiều dày 200 mm. Chuyển sang GLB (<code>ifcnext convert flat.ifc flat.glb</code>) để thấy các lỗ mở.</p>
+
+<h2 id="from-code">Từ code</h2>
+<p>Mỗi SDK có một <code>Writer</code>: mở nó với đường dẫn và tùy chọn, gọi mỗi thao tác một method, rồi
+<code>finish</code> (hoặc đóng nó) để hoàn tất file. Các method nhận giá trị bắt buộc làm tham số, còn các trường
+khác của request thì truyền dưới dạng keyword argument hoặc map. Dưới đây là tường phía nam, sàn và một phòng trong mọi ngôn ngữ:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Writer("flat.ifc", units="mm", project="Small flat") as w:
+    w.storey("Level 1", 0)
+    w.material("Concrete", "#B0B0B0")
+    w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True, material="Concrete",
+           openings=[{"offset": 800, "width": 900, "height": 2100},
+                     {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}])
+    w.slab(200, rect=[0, 0, 6000, 4000], name="Floor")
+    w.space(3000, rect=[0, 0, 6000, 4000], name="101", long_name="Living room")
+print(w.summary)   # {'elements': 4, 'openings': 2, 'spaces': 1, ...}
+
+# or the whole list at once (atomic: no file unless every op succeeds)
+ifcnext.create("flat2.ifc", [{"op": "storey", "name": "L1"},
+                             {"op": "slab", "rect": [0, 0, 6, 4], "thickness": 0.2}])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+
+const w = new ifcnext.Writer("flat.ifc", { units: "mm", project: "Small flat" });
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall([0, 0], [6000, 0], 200, 3000, {
+  external: true, material: "Concrete",
+  openings: [{ offset: 800, width: 900, height: 2100 },
+             { offset: 3800, width: 1500, height: 1200, sill: 900 }],
+});
+w.slab(200, { rect: [0, 0, 6000, 4000], name: "Floor" });
+w.space(3000, { rect: [0, 0, 6000, 4000], name: "101", long_name: "Living room" });
+console.log(w.finish());   // { elements: 4, openings: 2, spaces: 1, ... }
+
+ifcnext.create("flat2.ifc", [{ op: "storey", name: "L1" }, { op: "slab", rect: [0, 0, 6, 4], thickness: 0.2 }]);</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Ifcnext;
+
+using (var w = Writer.Create("flat.ifc", units: "mm", options: new { project = "Small flat" }))
+{
+    w.Storey("Level 1", 0);
+    w.Material("Concrete", "#B0B0B0");
+    w.Wall([0, 0], [6000, 0], 200, 3000, new {
+        external = true, material = "Concrete",
+        openings = new object[] { new { offset = 800, width = 900, height = 2100 },
+                                  new { offset = 3800, width = 1500, height = 1200, sill = 900 } } });
+    w.Slab(200, new { rect = new[] { 0, 0, 6000, 4000 }, name = "Floor" });
+    w.Space(3000, new { rect = new[] { 0, 0, 6000, 4000 }, name = "101", long_name = "Living room" });
+    Console.WriteLine(w.Finish());   // {"elements":4,"openings":2,...}
+}
+
+Ifc.Create("flat2.ifc", new object[] { new { op = "storey", name = "L1" },
+                                       new { op = "slab", rect = new[] { 0, 0, 6, 4 }, thickness = 0.2 } });</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>#include "ifcnext.hpp"
+
+ifcnext::Writer w("flat.ifc", R"({"units":"mm","project":"Small flat"})");
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall({0, 0}, {6000, 0}, 200, 3000, R"({"external":true,"material":"Concrete",
+  "openings":[{"offset":800,"width":900,"height":2100},
+              {"offset":3800,"width":1500,"height":1200,"sill":900}]})");
+w.slab(200, R"({"rect":[0,0,6000,4000],"name":"Floor"})");
+w.space(3000, R"({"rect":[0,0,6000,4000],"name":"101","long_name":"Living room"})");
+std::string summary = w.finish();   // the destructor also finishes
+
+ifcnext::create("flat2.ifc", R"([{"op":"storey","name":"L1"},{"op":"slab","rect":[0,0,6,4],"thickness":0.2}])");</code></pre>
+</div>
+<div class="panel" data-tab="C">
+<pre data-lang="c"><code>ifcnext_handle *w = NULL;
+ifcnext_bytes j = {0}, b = {0};
+ifcnext_new("{\"op\":\"writer.new\",\"path\":\"flat.ifc\",\"units\":\"mm\"}", &amp;w, &amp;j);
+ifcnext_free(j);
+const char *ops[] = {
+    "{\"op\":\"storey\",\"name\":\"Level 1\"}",
+    "{\"op\":\"wall\",\"start\":[0,0],\"end\":[6000,0],\"thickness\":200,\"height\":3000,"
+    "\"openings\":[{\"offset\":800,\"width\":900,\"height\":2100}]}",
+    "{\"op\":\"slab\",\"rect\":[0,0,6000,4000],\"thickness\":200}",
+    "{\"op\":\"finish\"}",
+};
+for (int i = 0; i &lt; 4; i++) {
+    if (ifcnext_call(w, ops[i], NULL, 0, &amp;j, &amp;b) != IFCNEXT_OK) { /* j holds {"error":...} */ }
+    ifcnext_free(j);
+    ifcnext_free(b);
+}
+ifcnext_close(w);</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
+let spec = serde_json::json!({
+    "units": "mm",
+    "ops": [
+        {"op": "storey", "name": "Level 1"},
+        {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+         "openings": [{"offset": 800, "width": 900, "height": 2100}]},
+        {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+    ]
+});
+let done = ifcnext::write::json::build(std::fs::File::create("flat.ifc")?, &amp;spec)?;
+println!("{}", done["summary"]);   // or ifcnext::write::Writer for typed calls</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>import dev.ifcnext.Ifcnext;
+import java.util.List;
+import java.util.Map;
+
+try (var w = new Ifcnext.Writer("flat.ifc", "mm")) {
+    w.storey("Level 1", 0);
+    w.wall(new double[]{0, 0}, new double[]{6000, 0}, 200, 3000, Map.of(
+        "external", true,
+        "openings", List.of(Map.of("offset", 800, "width", 900, "height", 2100))));
+    w.slab(200, new double[]{0, 0, 6000, 4000});
+    System.out.println(w.finish());
+}</code></pre>
+</div>
+<div class="panel" data-tab="Kotlin">
+<pre data-lang="kotlin"><code>import dev.ifcnext.kotlin.writer
+
+val summary = writer("flat.ifc", units = "mm") {
+    storey("Level 1")
+    wall(listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000, fields = mapOf(
+        "external" to true,
+        "openings" to listOf(mapOf("offset" to 800, "width" to 900, "height" to 2100))))
+    slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>w, err := ifcnext.NewWriter("flat.ifc", map[string]any{"units": "mm"})
+if err != nil { log.Fatal(err) }
+defer w.Close()
+w.Storey("Level 1", 0, nil)
+w.Wall([]float64{0, 0}, []float64{6000, 0}, 200, 3000, map[string]any{
+    "external": true,
+    "openings": []map[string]any{{"offset": 800, "width": 900, "height": 2100}}})
+w.Slab(200, map[string]any{"rect": []float64{0, 0, 6000, 4000}})
+summary, err := w.Finish()</code></pre>
+</div>
+<div class="panel" data-tab="Swift">
+<pre data-lang="swift"><code>import Ifcnext
+
+let w = try Writer(path: "flat.ifc", units: "mm")
+_ = try w.storey("Level 1")
+_ = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
+               fields: ["external": true,
+                        "openings": [["offset": 800, "width": 900, "height": 2100]]])
+_ = try w.slab(thickness: 200, fields: ["rect": [0, 0, 6000, 4000]])
+let summary = try w.finish()</code></pre>
+</div>
+<div class="panel" data-tab="Ruby">
+<pre data-lang="ruby"><code>require_relative "ifcnext"
+
+summary = Ifcnext::Writer.open("flat.ifc", units: "mm") do |w|
+  w.storey("Level 1")
+  w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
+         openings: [{ offset: 800, width: 900, height: 2100 }])
+  w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
+end</code></pre>
+</div>
+<div class="panel" data-tab="PHP">
+<pre data-lang="php"><code>require __DIR__ . '/Ifcnext.php';
+
+$w = new Ifcnext\Writer('flat.ifc', units: 'mm');
+$w-&gt;storey('Level 1');
+$w-&gt;wall([0, 0], [6000, 0], 200, 3000, [
+    'external' =&gt; true,
+    'openings' =&gt; [['offset' =&gt; 800, 'width' =&gt; 900, 'height' =&gt; 2100]],
+]);
+$w-&gt;slab(200, [0, 0, 6000, 4000]);
+$summary = $w-&gt;finish();</code></pre>
+</div>
+</div>
+<h2 id="units">Đơn vị</h2>
+<p>Chọn đơn vị chiều dài một lần, khi tạo file: <code>units</code> là <code>m</code> (mặc định),
+<code>cm</code>, <code>mm</code>, <code>ft</code> hoặc <code>in</code>. Mọi tọa độ, chiều dài, chiều dày và chiều cao bạn
+truyền vào đều theo đơn vị đó, và file khai báo đơn vị này, nên mọi trình xem IFC đều hiển thị đúng kích thước. Hãy chọn đơn vị
+mà số liệu của bạn vốn đang dùng: bản vẽ tính bằng milimét thì <code>units="mm"</code>; mô hình tính bằng feet thì <code>units="ft"</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Bạn viết</th><th>Với <code>units="mm"</code></th><th>Với <code>units="m"</code></th></tr>
+<tr><td>Một tường từ <code>[0, 0]</code> đến <code>[6000, 0]</code>, cao <code>3000</code></td><td>Dài 6 m, cao 3 m</td><td>Dài 6 km: sai đơn vị</td></tr>
+<tr><td>Một tường từ <code>[0, 0]</code> đến <code>[6, 0]</code>, cao <code>3</code></td><td>Dài 6 mm: sai đơn vị</td><td>Dài 6 m, cao 3 m</td></tr>
+</table></div>
+<p>Khối lượng cơ bản mà ifcnext điền vào (<code>Qto_WallBaseQuantities.Length</code>, diện tích, thể tích) dùng cùng
+đơn vị đó, và được đọc lại bằng <code>units()</code> như mô tả trong <a href="querying.html#units">Truy vấn: giá trị và
+đơn vị</a>. Thuộc tính bạn thêm bằng <code>pset</code> được lưu nguyên như khi truyền vào: chỉ viết <code>4.5</code> cho 4.5 m trong file
+tính bằng mét.</p>
+
+<h2 id="operations">Các thao tác</h2>
+<p>Chiều dài tính theo <code>units</code> của writer (mặc định <code>m</code>, hoặc <code>mm</code>, <code>cm</code>,
+<code>ft</code>, <code>in</code>). Tọa độ mặt bằng là x/y trong hệ tọa độ thế giới. Cao độ (<code>base</code>,
+<code>elevation</code>, <code>sill</code>, giá trị z của <code>beam</code> và <code>box</code>) tính tương đối so với
+tầng, và một thao tác thuộc về tầng được thêm gần nhất, trừ khi <code>storey</code> chỉ định tầng khác.</p>
+<div class="table-wrap"><table>
+<tr><th>Thao tác</th><th>Bắt buộc</th><th>Tùy chọn</th></tr>
+<tr><td><code>storey</code></td><td><code>name</code></td><td><code>elevation</code>, <code>long_name</code>, <code>psets</code></td></tr>
+<tr><td><code>material</code></td><td><code>name</code></td><td><code>color</code> (<code>"#RRGGBB[AA]"</code> or <code>[r,g,b,a]</code> trong khoảng 0..1), <code>category</code></td></tr>
+<tr><td><code>type</code></td><td><code>class</code> (<code>IfcWallType</code>, <code>IfcDoorType</code>, ...)</td><td><code>name</code>, <code>predefined_type</code>, <code>material</code>, <code>psets</code></td></tr>
+<tr><td><code>wall</code></td><td><code>start</code> [x,y], <code>end</code> [x,y], <code>thickness</code>, <code>height</code></td><td><code>base</code>, <code>external</code>, <code>load_bearing</code>, <code>extend_start</code>, <code>extend_end</code>, <code>openings</code></td></tr>
+<tr><td><code>slab</code></td><td><code>rect</code> [x0,y0,x1,y1] hoặc <code>outline</code> [[x,y],...], <code>thickness</code></td><td><code>elevation</code> (mặt trên, mặc định 0), <code>holes</code>, <code>class</code> (<code>IfcRoof</code>, <code>IfcCovering</code>, ...)</td></tr>
+<tr><td><code>space</code></td><td><code>rect</code> hoặc <code>outline</code>, <code>height</code></td><td><code>name</code> (số phòng), <code>long_name</code>, <code>base</code></td></tr>
+<tr><td><code>column</code></td><td><code>at</code> [x,y], <code>height</code>, <code>width</code> (+ <code>depth</code>) hoặc <code>diameter</code></td><td><code>rotation</code> (độ), <code>base</code></td></tr>
+<tr><td><code>beam</code></td><td><code>start</code> [x,y,z], <code>end</code> [x,y,z], <code>width</code>, <code>height</code></td><td><code>justify</code> (<code>center</code>, <code>top</code>, <code>bottom</code>)</td></tr>
+<tr><td><code>box</code></td><td><code>class</code> (<code>IfcFurniture</code>, <code>IfcSanitaryTerminal</code>, ...), <code>min</code> [x,y,z], <code>max</code> [x,y,z]</td><td></td></tr>
+<tr><td><code>element</code></td><td><code>class</code></td><td>hình học bất kỳ theo tọa độ thế giới: <code>extrusions</code>, <code>items</code>, <code>mesh</code>, <code>placement</code></td></tr>
+<tr><td><code>opening</code></td><td><code>host</code> (id phần tử), hình học</td><td><code>fill</code>: một id phần tử hoặc một request tạo phần tử</td></tr>
+<tr><td><code>pset</code></td><td><code>element</code>, <code>name</code>, <code>properties</code> hoặc <code>quantities</code></td><td></td></tr>
+</table></div>
+<p>Mọi thao tác tạo phần tử còn nhận <code>name</code>, <code>description</code>, <code>tag</code>,
+<code>material</code> và <code>type</code> (theo tên hoặc id), <code>color</code>, <code>psets</code>
+(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>, và <code>key</code>, một id ổn định
+của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần export. Giá trị của bạn được ưu tiên hơn
+giá trị tính toán. Request và reply đầy đủ của từng thao tác nằm trong <code>docs/ABI.md</code> (Writer).</p>
+
+<h3 id="openings">Cửa đi, cửa sổ và lỗ mở</h3>
+<p><code>openings</code> của một tường có dạng <code>{offset, width, height, sill?, kind?, name?, fill?}</code>.
+<code>offset</code> đo dọc theo tường từ <code>start</code> đến mép gần của lỗ mở. Mỗi lỗ mở là một
+<code>IfcOpeningElement</code> xuyên qua tường, được lấp bằng <code>IfcDoor</code> khi <code>sill</code> bằng 0 (mặc
+định), ngược lại bằng <code>IfcWindow</code>. Đặt <code>kind</code> là <code>door</code>, <code>window</code> hoặc
+<code>opening</code> để tự chọn; <code>"fill": false</code> hoặc <code>kind: "opening"</code> để lại một lỗ trống, còn
+<code>"fill": {"name": "D01", "type": "Single door"}</code> thêm các trường cho cửa đi hoặc cửa sổ. Reply của tường liệt kê
+các id: <code>{"id", "guid", "openings": [{"id", "fill"}]}</code>.</p>
+
+<h3 id="errors">Lỗi</h3>
+<p>Một request sai sẽ thất bại với <code>bad_request</code> và nêu tên thao tác, ví dụ
+<code>ops[3] (wall): wall needs "height"</code>. <code>create</code> ghi vào một file tạm và chỉ đổi tên nó
+khi mọi thao tác đều thành công, nên lỗi không bao giờ để lại một mô hình ghi dở. File đã tồn tại sẽ bị từ chối, trừ khi
+bạn truyền <code>overwrite</code>.</p>
+
+<h2 id="from-an-ai-agent">Từ một AI agent</h2>
+<p><code>ifcnext mcp --root ./models</code> cung cấp <code>ifc_create</code> bên cạnh các công cụ truy vấn (khởi động với
+<code>--read-only</code> để ẩn nó). Phần mô tả của công cụ dạy agent các thao tác ở trên, nên một prompt như
+<em>"Tạo designs/flat.ifc: một căn hộ 6 × 4 m, cao 3 m, cửa ra vào ở phía nam, một phòng ngủ ở phía đông
+có cửa sổ"</em> sẽ cho ra một file mà agent có thể kiểm tra ngay bằng <code>ifc_count</code> hoặc
+<code>ifc_elements</code>. Đường dẫn phải nằm trong <code>--root</code> và kết thúc bằng <code>.ifc</code>. Với
+<code>ifcnext serve</code>, công cụ này và <code>POST /v1/create</code> chỉ có khi bật <code>--allow-write</code>.</p>
+
+<h2 id="lower-level">Mức thấp hơn</h2>
+<p>Với các trình export đã có sẵn hình học (Revit, Blender, glTF), hãy dùng <code>element</code> với
+<code>mesh</code> hoặc <code>extrusions</code> và placement của riêng bạn; xem <a href="ifc-export.html">Export IFC từ
+bất kỳ ứng dụng nào</a>. Có thể kết hợp cả hai mức trong cùng một file.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

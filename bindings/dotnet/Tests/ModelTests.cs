@@ -194,6 +194,20 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Tree()
+    {
+        var roots = m.Tree();
+        var root = Assert.Single(roots);
+        Assert.Equal(("IFCPROJECT", "Demo École"), (root.Type, root.Name));
+        var storey = root.Children[0].Children[0].Children[0];
+        Assert.Equal(("IFCBUILDINGSTOREY", "Level 1"), (storey.Type, storey.Name));
+        Assert.Equal(new[] { (100L, "IFCWALL", "Wall 'A'"), (300L, "IFCSLAB", "Slab") },
+            storey.Children.Select(c => (c.Id, c.Type, c.Name)).ToArray());
+        Assert.Equal(22, storey.Children[0].Guid.Length);
+        Assert.Empty(storey.Children[0].Children);
+    }
+
+    [Fact]
     public void GenericGroup()
     {
         var rows = m.Call("group", new { by = new[] { "type" } }).GetProperty("rows").EnumerateArray()

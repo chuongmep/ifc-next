@@ -235,6 +235,8 @@ class Model extends Handle {
   getEntity(id) { return this.get([id])[0]; }
   /** Count (and sum) elements grouped by fields, like SQL GROUP BY. */
   group({ by, types, where, sum } = {}) { return this.call("group", { by, types, where, sum }); }
+  /** The spatial structure: one root per IfcProject, each node {id, type, name, guid, children}. */
+  tree() { return this.call("tree"); }
   /** Clash detection in this model: `tests` = [{ kind: "hard" | "clearance" | "duplicate", ... }];
    *  `name` is the model's name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", { tests, name }); }

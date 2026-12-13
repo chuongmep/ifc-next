@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="bc12f9f6b8e3">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>インストール · ifcnext ドキュメント</title>
+<meta name="description" content="Windows、Linux、macOS に ifcnext のコマンドラインと各言語のパッケージをインストールします。コンパイラー不要、ビルド不要。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="インストール · ifcnext ドキュメント">
+<meta property="og:description" content="Windows、Linux、macOS に ifcnext のコマンドラインと各言語のパッケージをインストールします。コンパイラー不要、ビルド不要。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="installation" data-updated="2026-12-08">
+<main>
+<h1>インストール</h1>
+<p class="lead">ifcnext をどう使うかを選び、コマンドを 1 つ実行するだけです。どのダウンロードにも必要なものがすべて含まれています。コンパイラーもビルドも不要です。</p>
+
+<div class="table-wrap"><table>
+<tr><th>ifcnext を使いたい環境</th><th>やること</th></tr>
+<tr><td>コマンドライン、または AI エージェント（Claude、VS Code など）</td><td><a href="#cli">コマンドラインをインストール</a>（下記のコマンド 1 つ）</td></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td></tr>
+<tr><td>JavaScript / TypeScript（Node.js、Bun）</td><td><code>npm install @chuongmep/ifcnext</code></td></tr>
+<tr><td>ブラウザー（WebAssembly、ウェブビューアー）</td><td><code>npm install @chuongmep/ifcnext-web</code></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td></tr>
+<tr><td>Java、Kotlin、C、C++、Go、PHP、Swift</td><td><a href="#packages">GitHub Releases からダウンロード</a></td></tr>
+<tr><td>チーム用のサーバー</td><td>Docker：<a href="self-hosting.html#docker">セルフホスト</a>を参照</td></tr>
+</table></div>
+
+<h2 id="cli">コマンドライン</h2>
+<p>ターミナルを開き、お使いのシステム用の行を貼り付けます。<code>ifcnext</code> という 1 つのファイルが、自分のユーザーだけにインストールされます（管理者権限は不要）。</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows">
+<p><b>PowerShell</b> で：</p>
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex</code></pre>
+<p>その後、コマンドが見つかるように新しいターミナルを開きます。</p>
+</div>
+<div class="panel" data-tab="macOS / Linux">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh</code></pre>
+</div>
+</div>
+<p id="verify">動作を確認します。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext --version
+ifcnext 0.2.2</code></pre>
+<p>後で更新するには、同じインストールコマンドをもう一度実行します。次は<a href="quickstart.html">クイックスタート</a>へ。または <a href="mcp.html#connect-a-client">MCP</a> で AI エージェントを接続します。</p>
+
+<h2 id="packages">各言語のライブラリ</h2>
+<p>各ガイドは、インストール手順とそのままコピーできる完全な例から始まります。</p>
+<div class="table-wrap"><table>
+<tr><th>言語</th><th>インストール</th><th>ガイド</th></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td><td><a href="sdk-python.html">Python</a></td></tr>
+<tr><td>JavaScript / TypeScript</td><td><code>npm install @chuongmep/ifcnext</code> または <code>bun add @chuongmep/ifcnext</code></td><td><a href="sdk-javascript.html">JavaScript</a></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td><td><a href="sdk-csharp.html">C#</a></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td><td><a href="sdk-rust.html">Rust</a></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td><td><a href="sdk-ruby.html">Ruby</a></td></tr>
+<tr><td>Java、Kotlin</td><td><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>.jar</code></td><td><a href="sdk-java.html">Java</a>、<a href="sdk-kotlin.html">Kotlin</a></td></tr>
+<tr><td>C、C++</td><td><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code></td><td><a href="sdk-c.html">C</a>、<a href="sdk-cpp.html">C++</a></td></tr>
+<tr><td>Go</td><td><code>go get github.com/chuongmep/ifc-next/bindings/go</code> と C の zip</td><td><a href="sdk-go.html">Go</a></td></tr>
+<tr><td>PHP</td><td><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-php-&lt;version&gt;.zip</code></td><td><a href="sdk-php.html">PHP</a></td></tr>
+<tr><td>Swift</td><td><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> のソースと C の zip</td><td><a href="sdk-swift.html">Swift</a></td></tr>
+</table></div>
+<p>対応システム：Windows、macOS、Linux。x64 と ARM64（Apple Silicon を含む）。</p>
+
+<h2 id="more-options">その他のオプション</h2>
+<details>
+<summary>特定のバージョンや別のフォルダーにインストールする</summary>
+<p>インストールコマンドを実行する前に次を設定します：特定のバージョンなら <code>IFCNEXT_VERSION=0.2.2</code>、別のフォルダーなら
+<code>IFCNEXT_INSTALL=&lt;folder&gt;</code>。スクリプトはダウンロードしたファイルをリリースの
+<code>SHA256SUMS.txt</code> と照合します。インストール先は <code>~/.local/bin</code>（macOS、Linux）または
+<code>%LOCALAPPDATA%\Programs\ifcnext</code>（Windows。ユーザーの <code>PATH</code> に追加されます）です。</p>
+</details>
+<details>
+<summary>コマンドラインを手動でダウンロードする</summary>
+<p><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> から <code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;.zip</code>（Windows）または <code>.tar.gz</code>（macOS、Linux）をダウンロードして展開し、<code>ifcnext</code> を <code>PATH</code> の通ったフォルダーに置きます。macOS でブラウザーからダウンロードしたファイルは、一度だけ
+<code>xattr -d com.apple.quarantine ifcnext</code> が必要です。</p>
+</details>
+<details>
+<summary>Docker または Cargo</summary>
+<p>Docker：<code>docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc</code>。イメージは既定で HTTP サーバーを起動します（<a href="self-hosting.html#docker">セルフホスト</a>）。Rust ユーザーは
+<code>cargo install ifcnext-cli</code> でコンパイルすることもできます。</p>
+</details>
+<details>
+<summary>アンインストール</summary>
+<p>実行ファイルを削除します（<code>~/.local/bin/ifcnext</code>、Windows ではフォルダー <code>%LOCALAPPDATA%\Programs\ifcnext</code>）。
+ifcnext が自分で書き込むのは、モデルの隣に置かれる <code>&lt;model&gt;.ifcx</code> インデックスファイルだけで、これは削除してかまいません。</p>
+</details>
+<p>ifcnext 自体を開発する場合は、<a href="build-from-source.html">ソースからビルド</a>を参照してください。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

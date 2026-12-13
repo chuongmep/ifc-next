@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="bc12f9f6b8e3">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cài đặt · Tài liệu ifcnext</title>
+<meta name="description" content="Cài công cụ dòng lệnh ifcnext và package cho ngôn ngữ của bạn trên Windows, Linux và macOS: không cần compiler, không phải build gì.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Cài đặt · Tài liệu ifcnext">
+<meta property="og:description" content="Cài công cụ dòng lệnh ifcnext và package cho ngôn ngữ của bạn trên Windows, Linux và macOS: không cần compiler, không phải build gì.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="installation" data-updated="2026-12-08">
+<main>
+<h1>Cài đặt</h1>
+<p class="lead">Chọn cách bạn muốn dùng ifcnext và chạy một lệnh. Mỗi bản tải về đã chứa sẵn mọi thứ
+cần thiết: không cần compiler, không phải build gì.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Tôi muốn dùng ifcnext từ</th><th>Làm thế này</th></tr>
+<tr><td>Dòng lệnh, hoặc một AI agent (Claude, VS Code…)</td><td><a href="#cli">Cài công cụ dòng lệnh</a> (một lệnh, bên dưới)</td></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td></tr>
+<tr><td>JavaScript / TypeScript (Node.js, Bun)</td><td><code>npm install @chuongmep/ifcnext</code></td></tr>
+<tr><td>Trong trình duyệt (WebAssembly, trình xem web)</td><td><code>npm install @chuongmep/ifcnext-web</code></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td></tr>
+<tr><td>Java, Kotlin, C, C++, Go, PHP, Swift</td><td><a href="#packages">Tải từ GitHub Releases</a></td></tr>
+<tr><td>Một server cho cả nhóm</td><td>Docker: xem <a href="self-hosting.html#docker">Tự host</a></td></tr>
+</table></div>
+
+<h2 id="cli">Dòng lệnh</h2>
+<p>Mở terminal và dán dòng lệnh cho hệ điều hành của bạn. Lệnh cài một file duy nhất, <code>ifcnext</code>, chỉ cho người dùng của bạn
+(không cần quyền quản trị).</p>
+<div class="tabs">
+<div class="panel" data-tab="Windows">
+<p>Trong <b>PowerShell</b>:</p>
+<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex</code></pre>
+<p>Sau đó mở một terminal mới để lệnh được nhận ra.</p>
+</div>
+<div class="panel" data-tab="macOS / Linux">
+<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh</code></pre>
+</div>
+</div>
+<p id="verify">Kiểm tra xem nó đã chạy chưa:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext --version
+ifcnext 0.2.2</code></pre>
+<p>Để cập nhật sau này, chạy lại đúng lệnh cài đặt đó. Tiếp theo: <a href="quickstart.html">Bắt đầu nhanh</a>, hoặc kết nối
+một AI agent qua <a href="mcp.html#connect-a-client">MCP</a>.</p>
+
+<h2 id="packages">Thư viện cho từng ngôn ngữ</h2>
+<p>Mỗi hướng dẫn bắt đầu bằng bước cài đặt và một ví dụ đầy đủ bạn có thể sao chép.</p>
+<div class="table-wrap"><table>
+<tr><th>Ngôn ngữ</th><th>Cài đặt</th><th>Hướng dẫn</th></tr>
+<tr><td>Python</td><td><code>pip install ifcnext</code></td><td><a href="sdk-python.html">Python</a></td></tr>
+<tr><td>JavaScript / TypeScript</td><td><code>npm install @chuongmep/ifcnext</code> hoặc <code>bun add @chuongmep/ifcnext</code></td><td><a href="sdk-javascript.html">JavaScript</a></td></tr>
+<tr><td>C# / .NET</td><td><code>dotnet add package Ifcnext</code></td><td><a href="sdk-csharp.html">C#</a></td></tr>
+<tr><td>Rust</td><td><code>cargo add ifcnext</code></td><td><a href="sdk-rust.html">Rust</a></td></tr>
+<tr><td>Ruby</td><td><code>gem install ifcnext</code></td><td><a href="sdk-ruby.html">Ruby</a></td></tr>
+<tr><td>Java, Kotlin</td><td>file <code>.jar</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-java.html">Java</a>, <a href="sdk-kotlin.html">Kotlin</a></td></tr>
+<tr><td>C, C++</td><td><code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-c.html">C</a>, <a href="sdk-cpp.html">C++</a></td></tr>
+<tr><td>Go</td><td><code>go get github.com/chuongmep/ifc-next/bindings/go</code> và file zip C</td><td><a href="sdk-go.html">Go</a></td></tr>
+<tr><td>PHP</td><td><code>ifcnext-php-&lt;version&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a></td><td><a href="sdk-php.html">PHP</a></td></tr>
+<tr><td>Swift</td><td>mã nguồn từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> và file zip C</td><td><a href="sdk-swift.html">Swift</a></td></tr>
+</table></div>
+<p>Hệ điều hành được hỗ trợ: Windows, macOS và Linux, trên x64 và ARM64 (kể cả Apple Silicon).</p>
+
+<h2 id="more-options">Tùy chọn khác</h2>
+<details>
+<summary>Cài một phiên bản cụ thể, hoặc vào thư mục khác</summary>
+<p>Đặt các biến sau trước khi chạy lệnh cài: <code>IFCNEXT_VERSION=0.2.2</code> cho một phiên bản cụ thể,
+<code>IFCNEXT_INSTALL=&lt;folder&gt;</code> cho thư mục khác. Script kiểm tra bản tải về với
+<code>SHA256SUMS.txt</code> của release. Nó cài vào <code>~/.local/bin</code> (macOS, Linux) hoặc
+<code>%LOCALAPPDATA%\Programs\ifcnext</code> (Windows, được thêm vào <code>PATH</code> của người dùng).</p>
+</details>
+<details>
+<summary>Tải công cụ dòng lệnh bằng tay</summary>
+<p>Tải <code>ifcnext-cli-&lt;version&gt;-&lt;platform&gt;.zip</code> (Windows) hoặc <code>.tar.gz</code> (macOS, Linux) từ
+<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>, giải nén và đặt <code>ifcnext</code> vào một thư mục nằm trong <code>PATH</code>. Trên macOS, file tải bằng trình duyệt
+cần chạy <code>xattr -d com.apple.quarantine ifcnext</code> một lần.</p>
+</details>
+<details>
+<summary>Docker hoặc Cargo</summary>
+<p>Docker: <code>docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc</code>; image
+mặc định khởi động HTTP server (<a href="self-hosting.html#docker">Tự host</a>). Người dùng Rust cũng có thể biên dịch bằng
+<code>cargo install ifcnext-cli</code>.</p>
+</details>
+<details>
+<summary>Gỡ cài đặt</summary>
+<p>Xóa file thực thi (<code>~/.local/bin/ifcnext</code>, hoặc thư mục <code>%LOCALAPPDATA%\Programs\ifcnext</code> trên Windows).
+ifcnext không tự ghi gì khác ngoài các file chỉ mục <code>&lt;model&gt;.ifcx</code> cạnh các mô hình của bạn, mà bạn có thể
+xóa.</p>
+</details>
+<p>Bạn đang phát triển chính ifcnext? Xem <a href="build-from-source.html">Build từ mã nguồn</a>.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

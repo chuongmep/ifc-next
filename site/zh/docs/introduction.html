@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="1f995b423aeb">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>简介 · ifcnext 文档</title>
+<meta name="description" content="ifcnext 是什么、适合谁用，以及它目前能做什么。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="简介 · ifcnext 文档">
+<meta property="og:description" content="ifcnext 是什么、适合谁用，以及它目前能做什么。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="introduction" data-updated="2026-12-08">
+<main>
+<h1>简介</h1>
+<p class="lead">ifcnext 是一个面向 IFC（BIM 行业的开放文件格式）的开源工具包。它用一个小巧的可执行文件读取、校验、查询和转换任意大小的 IFC 模型。它的所有功能也都通过稳定的 C 接口提供，因此你可以在任何编程语言中使用它，也可以让 AI 智能体使用它。</p>
+
+<div class="cards">
+  <a class="card" href="quickstart.html"><h4>快速入门</h4><p>五分钟内从零开始完成第一次查询。</p></a>
+  <a class="card" href="cli.html"><h4>CLI 参考</h4><p>每个命令、选项和输出格式。</p></a>
+  <a class="card" href="large-models.html"><h4>大型模型</h4><p>如何处理数十甚至数百 GB 的文件。</p></a>
+  <a class="card" href="agents.html"><h4>AI 智能体</h4><p>类型化的约定，让智能体安全地驱动 ifcnext。</p></a>
+</div>
+
+<h2 id="why-ifcnext-exists">为什么要有 ifcnext</h2>
+<p>真实项目中的 IFC 文件体积大、不规范，处理起来很慢。一座高楼或一个基础设施模型可能达到数十 GB。常见工具要先把整个文件载入内存，才能回答“3 层有多少扇门”这样简单的问题。建模工具导出的文件还带有几何缺陷：拉伸方向反转、壳体不封闭、环的方向错误，以及声明为弧度却用度数表示的单位。</p>
+<p>ifcnext 用 Rust 从零编写，正是为了解决这些问题：</p>
+<ul>
+  <li><b>文件大小不应成为问题。</b>文件被内存映射并并行建立索引。索引可以保存，之后即使重新打开 36 GB 的模型也只需 0.07 秒。参见<a href="benchmarks.html">基准测试</a>。</li>
+  <li><b>提问应该只需一行。</b>一种小巧的查询语言可以筛选、投影、分组和汇总对象及其属性。参见<a href="querying.html">查询</a>。</li>
+  <li><b>机器是一等用户。</b>脚本和 AI 智能体可以得到 JSON、NDJSON 和 CSV 输出、类型化错误以及稳定的退出码。<code>ifcnext describe</code> 以 JSON 输出整个接口。参见 <a href="agents.html">AI 智能体</a>。</li>
+  <li><b>几何应该开箱即用。</b>真实导出文件中发现的缺陷会被自动修复，输出的网格水密且法线朝外。参见<a href="geometry-fixes.html">几何修复</a>。</li>
+  <li><b>任意语言，只写一次。</b>一个由 8 个函数组成的冻结 C ABI，以 JSON 操作的形式承载所有功能。参见 <a href="c-abi.html">C ABI</a> 和<a href="bindings.html">绑定</a>。</li>
+</ul>
+
+<h2 id="who-it-is-for">适合谁用</h2>
+<div class="table-wrap"><table>
+<tr><th>你是……</th><th>用 ifcnext 来……</th><th>从这里开始</th></tr>
+<tr><td>BIM 协调员 / 工程师</td><td>检查模型、统计和列出构件、找出缺失的属性、将明细表导出为 CSV</td><td><a href="quickstart.html">快速入门</a>、<a href="recipes.html">实用示例</a></td></tr>
+<tr><td>数据 / 平台工程师</td><td>将 IFC 导入数据湖或数据库，在 CI 中批量校验</td><td><a href="large-models.html">大型模型</a>、<a href="cli.html">CLI</a></td></tr>
+<tr><td>软件开发者</td><td>在你的应用中嵌入 IFC 读取、查询和几何功能，使用任意语言</td><td><a href="c-abi.html">C ABI</a>、<a href="bindings.html">绑定</a></td></tr>
+<tr><td>AI / 自动化开发者</td><td>为智能体提供一个可靠的工具，回答关于 BIM 模型的问题</td><td><a href="agents.html">AI 智能体</a></td></tr>
+<tr><td>查看器 / 可视化开发者</td><td>将 IFC 转换为 GLB、OBJ 或 STL，对超大模型进行流式处理和拆分</td><td><a href="geometry.html">几何</a></td></tr>
+</table></div>
+
+<h2 id="what-it-can-do-today">目前能做什么</h2>
+<div class="table-wrap"><table>
+<tr><th>功能</th><th>状态</th><th>说明</th></tr>
+<tr><td>读取 IFC2X3、IFC4、IFC4X3（STEP 物理文件）</td><td><span class="badge ok">稳定</span></td><td>与 schema 无关；无需生成代码</td></tr>
+<tr><td>校验语法、重复 id、悬空引用</td><td><span class="badge ok">稳定</span></td><td><code>ifcnext validate</code></td></tr>
+<tr><td>保存的索引、外存访问</td><td><span class="badge ok">稳定</span></td><td>已在最大 35.8 GB 的文件上实测；格式上限 1 TiB</td></tr>
+<tr><td>构件查询：筛选、选择、分组、汇总</td><td><span class="badge ok">稳定</span></td><td><code>ifcnext elements</code>，ABI <code>elements</code> / <code>count</code> / <code>group</code></td></tr>
+<tr><td>空间树、属性集</td><td><span class="badge ok">稳定</span></td><td><code>tree</code>, <code>props</code></td></tr>
+<tr><td>几何转换为 GLB / OBJ / STL，支持布尔运算</td><td><span class="badge ok">稳定</span></td><td>流式处理；GLB 拆分为小于 4 GiB 的多个部分</td></tr>
+<tr><td>带 JSON 操作的 C ABI</td><td><span class="badge ok">稳定 v1</span></td><td>8 个函数，带版本号</td></tr>
+<tr><td>12 种语言的绑定</td><td><span class="badge wip">Beta</span></td><td>各语言状态见<a href="bindings.html">绑定</a></td></tr>
+<tr><td>写入 IFC，Revit、ArchiCAD 等的导出器</td><td><span class="badge wip">Beta</span></td><td>参见<a href="ifc-export.html">导出 IFC</a></td></tr>
+<tr><td>IfcOpenShell 编辑 API、BCF、IDS、EXPRESS 规则检查</td><td><span class="badge no">暂无计划</span></td><td>参见<a href="roadmap.html">路线图</a></td></tr>
+</table></div>
+
+<h2 id="how-it-relates-to-ifcopenshell">与 IfcOpenShell 的关系</h2>
+<p><a href="https://github.com/IfcOpenShell/IfcOpenShell">IfcOpenShell</a> 是开源 IFC 工具包的标杆，基于 OpenCASCADE 和 CGAL 用 C++ 构建，并提供丰富的 Python API。ifcnext 是一个独立实现，用纯 Rust 从零编写，在读取、几何和转换方面（即 <code>IfcConvert</code> 所做的事）覆盖了相近的范围。它与 IfcOpenShell 没有共享任何代码，也没有隶属关系。它的主要依赖是
+<code>memchr</code>、<code>rayon</code>、<code>memmap2</code>、<code>clap</code> 和 <code>serde_json</code>。ifcnext
+并不能直接替代 IfcOpenShell 的 Python API。它是一个用于读取、查询、转换和导出的快速引擎，专为自动化和超大文件设计。</p>
+
+
+<h2 id="licence">许可</h2>
+<p>ifcnext 采用 <b>LGPL-3.0-or-later</b> 许可。简而言之（不构成法律建议）：</p>
+<ul>
+<li><b>闭源应用可以使用它。</b>SDK 包以独立的共享库（<code>.dll</code>、
+<code>.so</code>、<code>.dylib</code>）形式加载 ifcnext，这种用法在专有软件中是允许的。</li>
+<li><b>对 ifcnext 本身的修改</b>如果对外分发，必须以 LGPL 提供。</li>
+<li><b>静态链接</b>（Rust crate、WebAssembly 模块、C 静态库）也是允许的，但你必须让用户能够用修改过的 ifcnext 重新链接你的程序（LGPL-3.0 第 4d 条），例如提供你的目标文件。</li>
+<li><b>随程序附带声明文件</b>：<code>COPYING</code>、<code>COPYING.LESSER</code> 和
+<code>THIRD-PARTY-LICENSES.txt</code>。</li>
+</ul>
+<p>每个包（wheel、npm、NuGet、gem、jar、PHP 和 C/C++ 压缩包）都包含这三个文件，Docker 镜像则将它们放在 <code>/usr/share/licenses/ifcnext/</code> 中。<code>THIRD-PARTY-LICENSES.txt</code> 列出编译进可执行文件的 Rust crate 的许可证。</p>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

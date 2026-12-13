@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="fa798cf306a2">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sửa file IFC · Tài liệu ifcnext</title>
+<meta name="description" content="Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP).">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Sửa file IFC · Tài liệu ifcnext">
+<meta property="og:description" content="Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP).">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="edit-ifc" data-updated="2026-12-08">
+<main>
+<h1>Sửa file IFC <span class="tag">mới</span></h1>
+<p class="lead">Mở một file IFC2X3 hoặc IFC4 có sẵn, thay đổi giá trị thuộc tính, property và khối lượng, xóa
+phần tử, thêm tường, sàn hay cột mới vào các tầng của nó, rồi lưu lại, ghi đè tại chỗ hoặc ra một file mới. File không bao giờ
+bị nạp vào bộ nhớ: mọi entity bạn không động tới đều được chép nguyên từng byte từ bản gốc.</p>
+
+<p>Các thao tác giống nhau ở mọi nơi:</p>
+<ul>
+  <li><strong>SDK</strong>: một đối tượng <code>Editor</code> trong mọi ngôn ngữ, và hàm gọi một lần
+    <code>edit(input, output, ops)</code>.</li>
+  <li><strong>CLI</strong>: <code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>.</li>
+  <li><strong>AI agent</strong>: MCP tool <code>ifc_edit</code> (xem <a href="mcp.html">MCP server</a>).</li>
+  <li><strong>HTTP</strong>: <code>POST /v1/edit</code> trên <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>, sau đó
+    <code>ifcnext_call</code> (xem <a href="c-abi.html">C ABI</a>).</li>
+</ul>
+
+<h2 id="operations">Các thao tác</h2>
+<p>Phần tử được chỉ định bằng <code>#id</code> (một số hoặc <code>"#51"</code>) hoặc bằng GlobalId.</p>
+<div class="table-wrap"><table>
+<tr><th>Thao tác</th><th>Trường</th><th>Tác dụng</th></tr>
+<tr><td><code>set_attribute</code></td><td><code>id</code>, <code>attribute</code> (tên hoặc chỉ số) và <code>value</code>, hoặc <code>attributes</code> {name: value}</td><td>Đặt các thuộc tính trực tiếp (<code>Name</code>, <code>Description</code>, <code>Tag</code>, <code>PredefinedType</code>, …). Chấp nhận chuỗi, số, enum (<code>".SOLID."</code>), tham chiếu (<code>"#12"</code>) và <code>null</code> (<code>$</code>).</td></tr>
+<tr><td><code>set_property</code></td><td><code>element</code>, <code>pset</code>, <code>name</code> và <code>value</code>, hoặc <code>properties</code> {name: value}</td><td>Cập nhật một giá trị, thêm nó vào bộ thuộc tính của phần tử, hoặc tạo bộ thuộc tính. Bộ dùng chung với phần tử khác sẽ được sao chép trước, để các phần tử đó giữ nguyên giá trị. <code>null</code> xóa một thuộc tính, và bộ rỗng sẽ bị xóa.</td></tr>
+<tr><td><code>set_quantity</code></td><td><code>element</code>, <code>qto</code>, <code>name</code> và <code>value</code> (<code>kind</code>: length, area, volume, count, weight, time), hoặc <code>quantities</code></td><td>Tương tự cho các bộ khối lượng (<code>IfcElementQuantity</code>). Nếu không có kind, giữ nguyên loại của khối lượng hiện có, hoặc đoán từ tên (<code>…Area</code> → area).</td></tr>
+<tr><td><code>delete_element</code> (<code>delete</code>)</td><td><code>id</code> hoặc <code>ids</code></td><td>Xóa phần tử và những gì chỉ thuộc về nó: các lỗ mở cùng cửa đi và cửa sổ lấp vào đó, các bộ phận nó gộp (aggregate), placement và hình dạng của nó, và các bộ thuộc tính không ai khác dùng. Mọi quan hệ nhắc tới phần tử đều được cập nhật, và bị xóa khi trở nên rỗng.</td></tr>
+<tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td>Như trong <a href="create-ifc.html">Tạo file IFC</a>, với <code>storey</code> là tên một tầng có sẵn</td><td>Thêm phần tử mới. Tọa độ tính tương đối với placement của tầng, nên khớp với mô hình hiện có bất kể tọa độ site của nó là gì. Owner history, geometry context, các tầng, vật liệu và type hiện có đều được dùng lại.</td></tr>
+<tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>Đọc entity ở trạng thái hiện tại (đã có thay đổi của bạn), và đếm những gì đã thay đổi.</td></tr>
+<tr><td><code>save</code></td><td><code>path</code>?</td><td>Ghi file. Không có đường dẫn thì thay thế bản gốc một cách nguyên tử (ghi một file tạm, sync rồi đổi tên) và bạn có thể tiếp tục sửa.</td></tr>
+</table></div>
+<p>Entity mới được đánh số sau id lớn nhất trong file. Một thao tác thất bại sẽ trả về lỗi và giữ nguyên
+bản sửa như trước đó, và không có gì được ghi xuống đĩa cho tới khi bạn lưu.</p>
+
+<h2 id="renovating-the-small-flat">Cải tạo căn hộ nhỏ</h2>
+<p>Bắt đầu từ căn hộ trong <a href="create-ifc.html">Tạo file IFC</a>, spec này bỏ tường ngăn (cửa đi phòng ngủ
+cũng bị bỏ theo), đổi tên sàn, đặt cấp chống cháy cho tường phía nam, thay đổi một khối lượng và thêm một
+cột:</p>
+<pre data-lang="json" data-source="crates/ifcnext-edit/examples/renovate.json"><code>{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "set_attribute", "id": 294, "attributes": {"Name": "Ground floor", "Tag": "SL-01"}},
+    {"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "properties": {"FireRating": "REI60", "AcousticRating": "45 dB"}},
+    {"op": "set_quantity", "element": 294, "qto": "Qto_SlabBaseQuantities", "name": "Width", "value": 250},
+    {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+$ ifcnext validate flat2.ifc
+397 entities checked, 0 problem(s)
+$ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
+IFCWALL	South	REI60
+IFCDOOR	Entrance
+IFCWALL	East
+IFCWALL	North
+IFCWALL	West
+IFCSLAB	Ground floor
+IFCCOLUMN	Corner post
+IFCCOLUMN	New column</code></pre>
+<p>Bỏ <code>-o</code> để sửa file tại chỗ. File output đã tồn tại chỉ bị thay thế khi có
+<code>--overwrite</code>, và <code>-</code> đọc các thao tác từ stdin.</p>
+
+<h2 id="from-code">Từ code</h2>
+<p><code>Editor</code> giữ file gốc được map và các thay đổi của bạn trong bộ nhớ cho tới khi lưu. Mỗi thao tác là
+một method nhận cùng các trường như JSON ở trên (<code>set_properties</code> và <code>set_quantities</code> nhận một map):</p>
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+    ed.set_attribute(294, "Name", "Ground floor")
+    ed.delete(245)
+    ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+    ed.save()                      # atomically, in place; or ed.save("flat2.ifc")
+
+ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call</code></pre>
+<p>Xem các trang SDK để làm tương tự trong các ngôn ngữ khác. Từ C, mở một editor bằng
+<code>{"op":"editor.open","path":"flat.ifc"}</code> và gửi từng thao tác dưới dạng JSON tới <code>ifcnext_call</code>.</p>
+
+<h2 id="units">Đơn vị</h2>
+<p>File đã sửa giữ nguyên đơn vị của nó. Các con số bạn đặt (khối lượng, thuộc tính dạng số, tọa độ của phần tử mới)
+được ghi đúng như bạn đưa vào, theo đơn vị của file, nên hãy đọc đơn vị trước và quy đổi giá trị của bạn sang đơn vị đó:</p>
+<pre data-lang="py"><code>with ifcnext.open("flat.ifc") as m:
+    length_unit = m.units()["project"]["LENGTHUNIT"]      # e.g. "mm"
+
+TO_M = {"mm": 0.001, "cm": 0.01, "m": 1, "ft": 0.3048, "in": 0.0254}
+new_length_m = 4.2
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_quantity(100, "Qto_WallBaseQuantities", "Length", new_length_m / TO_M[length_unit])   # 4200 in a mm file
+    ed.save()</code></pre>
+
+<h2 id="for-ai-agents">Cho AI agent</h2>
+<p><code>ifcnext mcp --root DIR</code> cung cấp <code>ifc_edit</code> (trừ khi có <code>--read-only</code>);
+<code>ifcnext serve</code> chỉ cung cấp nó, cùng <code>POST /v1/edit</code>, khi có <code>--allow-write</code>. Tool nhận
+<code>model</code>, <code>ops</code>, và tùy chọn <code>output</code> và <code>overwrite</code>, rồi trả về
+kết quả của từng thao tác. Một prompt như <em>"Đặt cấp chống cháy của mọi tường ngoài trong tower.ifc thành REI90"</em>
+cho phép agent tìm các tường bằng <code>ifc_elements</code> và sửa chúng bằng một lời gọi <code>ifc_edit</code>. Đường dẫn
+luôn nằm trong <code>--root</code>.</p>
+
+<h2 id="big-files">File lớn</h2>
+<p>Chi phí sửa tỷ lệ với lượng thay đổi của bạn, không phải kích thước file: khi mở, file được map; các chỉ mục cần thiết (bộ
+thuộc tính nào thuộc phần tử nào, GlobalId) được xây ở lần dùng đầu tiên bằng một lượt quét song song; và khi lưu, các
+khoảng byte không đổi được stream sang file mới.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

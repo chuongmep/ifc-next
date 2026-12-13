@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="ff1204905a32">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP server cho AI agent · Tài liệu ifcnext</title>
+<meta name="description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="MCP server cho AI agent · Tài liệu ifcnext">
+<meta property="og:description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-08">
+<main>
+<h1>MCP server cho AI agent <span class="tag new">mới</span></h1>
+<p class="lead">ifcnext có sẵn một server <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. Claude
+và các MCP client khác có thể liệt kê, đếm, nhóm và đọc trực tiếp các phần tử của mô hình IFC. Câu trả lời lấy từ
+chỉ mục, nên agent nhận được con số tổng chính xác từ một mô hình 1 GB trong vài mili giây, thay vì đoán từ một mẫu.</p>
+
+<div class="callout">
+<strong>Đã kiểm chứng</strong>
+MCP Python SDK chính thức (<code>mcp</code> 1.28.1) đã kết nối tới <code>ifcnext mcp</code> (stdio) và tới
+<code>ifcnext serve</code> (<code>/mcp</code>, streamable HTTP), rồi liệt kê các tool và gọi chúng. Các test Rust trong
+<code>crates/ifcnext-cli/tests/serve.rs</code> bao phủ cả hai transport, và ví dụ stdio bên dưới được chạy ở mỗi lần kiểm tra
+tài liệu.
+</div>
+
+<h2 id="two-ways-to-run-it">Hai cách chạy</h2>
+<div class="table-wrap"><table>
+<tr><th>Transport</th><th>Lệnh</th><th>Dùng khi</th></tr>
+<tr><td>stdio</td><td><code>ifcnext mcp --root DIR</code></td><td>Agent chạy trên cùng máy với các mô hình (Claude Desktop, Claude Code, VS Code, Cursor…). Không có gì lắng nghe trên mạng.</td></tr>
+<tr><td>Streamable HTTP</td><td><code>ifcnext serve --root DIR</code>, endpoint <code>/mcp</code></td><td>Các mô hình nằm trên một server bạn <a href="self-hosting.html">tự host</a>, dùng chung cho một nhóm hoặc cho agent từ xa. <a href="http-api.html">HTTP API</a> chạy trên cùng cổng.</td></tr>
+</table></div>
+
+<h2 id="connect-a-client">Kết nối một client</h2>
+<div class="tabs">
+<div class="panel" data-tab="Claude Code">
+<pre data-lang="sh"><code># local models (stdio)
+claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+
+# a self-hosted server (HTTP)
+claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"</code></pre>
+</div>
+<div class="panel" data-tab="Claude Desktop">
+<p>Thêm đoạn này vào <code>claude_desktop_config.json</code> (Settings → Developer → Edit config), rồi khởi động lại Claude Desktop:</p>
+<pre data-lang="json"><code>{
+  "mcpServers": {
+    "ifcnext": {
+      "command": "C:\\tools\\ifcnext.exe",
+      "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+    }
+  }
+}</code></pre>
+</div>
+<div class="panel" data-tab="VS Code">
+<p><code>.vscode/mcp.json</code> trong workspace của bạn:</p>
+<pre data-lang="json"><code>{
+  "servers": {
+    "ifcnext": {
+      "type": "stdio",
+      "command": "ifcnext",
+      "args": ["mcp", "--root", "${workspaceFolder}/models"]
+    }
+  }
+}</code></pre>
+</div>
+<div class="panel" data-tab="Any client">
+<p>stdio: chạy <code>ifcnext mcp --root DIR</code>. Client ghi mỗi dòng một thông điệp JSON-RPC vào stdin và đọc
+phản hồi từ stdout. Log được ghi ra stderr.</p>
+<p>HTTP: POST các thông điệp JSON-RPC tới <code>https://HOST/mcp</code> kèm <code>Authorization: Bearer TOKEN</code>. Phản hồi là
+<code>application/json</code>, còn notification nhận <code>202 Accepted</code>.</p>
+</div>
+</div>
+
+<h2 id="tools">Các tool</h2>
+<p>Các tool truy vấn chỉ đọc (<code>readOnlyHint</code>) và làm việc trên các file nằm dưới <code>--root</code>.
+<code>ifc_create</code> ghi file mới vào đó, còn <code>ifc_edit</code> sửa file có sẵn (ghi đè tại chỗ, hoặc ra một file
+mới). Cả hai đều có trong <code>ifcnext mcp</code> trừ khi bạn truyền <code>--read-only</code>, và trong
+<code>ifcnext serve</code> chỉ khi có <code>--allow-write</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Tool</th><th>Tham số</th><th>Trả về</th></tr>
+<tr><td><code>ifc_list_models</code></td><td>không có</td><td>Đường dẫn mô hình, kích thước, và mỗi mô hình đã có chỉ mục lưu sẵn hay chưa</td></tr>
+<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, số entity, số lượng theo từng kiểu IFC</td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu)</td></tr>
+<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Tối đa <code>limit</code> bản ghi (mặc định 100, tối đa 5000) và cờ <code>truncated</code></td></tr>
+<tr><td><code>ifc_clash</code></td><td><code>model</code> hoặc <code>models</code>, <code>tests</code>, <code>limit</code></td><td>Phát hiện va chạm (hard, clearance, trùng lặp) trong một mô hình hoặc giữa nhiều mô hình, như <a href="cli.html#clash">ifcnext clash</a>: mọi va chạm đều được đếm, <code>limit</code> va chạm đầu tiên của mỗi test (mặc định 50) được liệt kê kèm cả hai phần tử, khoảng cách và một khóa ổn định</td></tr>
+<tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity STEP thô, để lần theo các tham chiếu</td></tr>
+<tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>Ghi một file <code>.ifc</code> mới (tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, đồ nội thất) và trả về bản tóm tắt; xem <a href="create-ifc.html">Tạo file IFC</a></td></tr>
+<tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>Sửa một mô hình (thuộc tính, property, khối lượng, xóa phần tử, thêm phần tử vào các tầng của nó) và lưu nguyên tử (atomic) tại chỗ hoặc ra <code>output</code>; trả về những gì đã thay đổi và kết quả của từng thao tác; xem <a href="edit-ifc.html">Sửa file IFC</a></td></tr>
+</table></div>
+<p>Mỗi kết quả được trả về cả dưới dạng <code>structuredContent</code> lẫn dạng văn bản JSON. Lỗi trong một tool, như bộ lọc sai hay
+mô hình không tồn tại, được trả về dưới dạng kết quả có <code>isError: true</code> kèm <a href="errors.html">mã lỗi</a> thông thường, để
+agent đọc thông báo và tự sửa. Cú pháp lọc giống trong
+<a href="querying.html">hướng dẫn truy vấn</a>. Phần <code>instructions</code> của server và mô tả của các tool giải thích cú pháp này
+cho agent.</p>
+
+<h2 id="try-it-by-hand">Thử bằng tay</h2>
+<p>Một phiên MCP chỉ là JSON-RPC thuần, nên bạn có thể điều khiển server stdio bằng <code>printf</code>:</p>
+<pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
+ifcnext 0.2.2 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.2.2"}}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
+<p>Dòng đầu tiên là log khởi động trên stderr; stdout chỉ chứa JSON-RPC. Các thông điệp tương tự cũng dùng được qua HTTP:</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}</code></pre>
+
+<h2 id="what-agents-can-answer">Agent có thể trả lời những gì</h2>
+<ul>
+<li>"Mỗi tầng có bao nhiêu cửa đi?" dùng <code>ifc_group</code> với <code>types=["IfcDoor"]</code> và <code>by=["storey"]</code>.</li>
+<li>"Tổng thể tích thực của tường ngoài" dùng <code>ifc_group</code> với
+<code>where=["Pset_WallCommon.IsExternal=true"]</code> và <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code>.</li>
+<li>"Cửa đi nào không có thuộc tính cấp chống cháy?" dùng <code>ifc_elements</code> với
+<code>where=["!Pset_DoorCommon.FireRating?"]</code>.</li>
+<li>"So sánh hai phiên bản của mô hình" gọi <code>ifc_group</code> trên cả hai file rồi so sánh kết quả.</li>
+<li>"Có ống gió nào đâm vào dầm không, và ở đâu?" dùng <code>ifc_clash</code> với
+<code>models=["arch.ifc","mep.ifc"]</code> và một test hard từ <code>IfcDuct*</code> tới <code>IfcBeam</code>, rồi
+<code>ifc_elements</code> trên các id nó trả về.</li>
+</ul>
+
+<h2 id="protocol-details">Chi tiết giao thức</h2>
+<ul>
+<li>Các phiên bản giao thức 2025-06-18, 2025-03-26 và 2024-11-05. Server trả lời bằng phiên bản client yêu cầu
+nếu hỗ trợ, nếu không thì dùng phiên bản mới nhất.</li>
+<li>Các method: <code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>, cùng với
+<code>resources/list</code> và <code>prompts/list</code> rỗng. Chấp nhận JSON-RPC batch.</li>
+<li>Thông điệp không phải là một đối tượng request JSON-RPC (một số, một chuỗi, một batch rỗng <code>[]</code>,
+<code>method</code> không phải chuỗi, <code>id</code> là đối tượng hoặc mảng) nhận lỗi <code>-32600</code> Invalid Request; một batch
+gồm các thông điệp như vậy nhận một mảng lỗi. Các response do client gửi lên bị bỏ qua.</li>
+<li>HTTP: server không bao giờ chủ động đẩy dữ liệu, nên <code>GET /mcp</code> trả 405 và mọi phản hồi là một JSON response duy nhất. Khi
+đặt token, <code>/mcp</code> yêu cầu token giống như <code>/v1</code>.</li>
+</ul>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

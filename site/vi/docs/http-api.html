@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="71628c4fe148">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP API · Tài liệu ifcnext</title>
+<meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="HTTP API · Tài liệu ifcnext">
+<meta property="og:description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-10">
+<main>
+<h1>HTTP API</h1>
+<p class="lead"><code>ifcnext serve</code> biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi
+thao tác, một cách xác thực và một định dạng lỗi. Các thao tác này giống hệt những gì CLI,
+<a href="bindings.html">SDK</a> và <a href="mcp.html">MCP server</a> chạy, nên chúng trả về cùng kết quả.</p>
+
+<h2 id="quick-start">Bắt đầu nhanh</h2>
+<pre data-lang="sh"><code>ifcnext serve --root ./models                                   # http://127.0.0.1:8080
+curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
+# {"count":128}</code></pre>
+<p>Trên máy của bạn thì không cần token: server chỉ lắng nghe trên <code>127.0.0.1</code>. Để mở ra mạng,
+hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server cho cả nhóm,
+<a href="self-hosting.html#docker">Docker image</a> chạy bằng <code>docker compose up -d</code>.</p>
+
+<h2 id="overview">Tổng quan</h2>
+<div class="table-wrap"><table>
+<tr><td>URL gốc</td><td><code>http://&lt;host&gt;:8080/v1</code></td></tr>
+<tr><td>Thao tác</td><td><code>GET /v1/{op}?arg=…</code> hoặc <code>POST /v1/{op}</code> với một JSON object chứa các đối số</td></tr>
+<tr><td>Mô hình</td><td>Đối số <code>model</code> là đường dẫn tương đối so với <code>--root</code>, ví dụ <code>projects/house.ifc</code></td></tr>
+<tr><td>Phản hồi</td><td><code>application/json</code>, hoặc <code>application/x-ndjson</code> (mỗi dòng một bản ghi) cho stream</td></tr>
+<tr><td>Yêu cầu</td><td>Body của POST là <code>application/json</code>; file tải lên là <code>application/octet-stream</code></td></tr>
+<tr><td>Xác thực</td><td><code>Authorization: Bearer &lt;token&gt;</code> khi server có đặt token</td></tr>
+<tr><td>Lỗi</td><td><code>{"error":{"code","message"}}</code>, với HTTP status ánh xạ từ <code>code</code></td></tr>
+</table></div>
+
+<h2 id="endpoints">Endpoint</h2>
+<div class="table-wrap"><table>
+<tr><th>Endpoint</th><th>Mục đích</th><th>Cần token (nếu đặt)</th><th>Bật bằng</th></tr>
+<tr><td><code>GET /health</code></td><td>Trạng thái sống và phiên bản, cho load balancer</td><td>không bao giờ</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>Các file IFC trong thư mục gốc, kèm kích thước và trạng thái chỉ mục</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|POST /v1/{op}</code></td><td>Chạy một thao tác đọc (bảng bên dưới)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>POST /v1/clash</code></td><td>Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình (<a href="#clash-detection">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td>Tải lên hoặc thay thế một file <code>.ifc</code></td><td>có</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>POST /v1/create</code></td><td>Ghi một file IFC mới (<a href="create-ifc.html">Tạo IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>Sửa một mô hình tại chỗ hoặc ra file mới (<a href="edit-ifc.html">Sửa IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /mcp</code></td><td><a href="mcp.html">Model Context Protocol</a> cho AI agent</td><td>có</td><td>bật (<code>--no-mcp</code> để tắt)</td></tr>
+</table></div>
+
+<h3 id="read-operations">Thao tác đọc</h3>
+<div class="table-wrap"><table>
+<tr><th><code>{op}</code></th><th>Đối số</th><th>Phản hồi</th></tr>
+<tr><td><code>info</code></td><td><code>model</code></td><td>Schema, số entity, kích thước và số lượng theo từng loại</td></tr>
+<tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
+<tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>Các hàng gồm key, số lượng và tổng</td></tr>
+<tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity thô</td></tr>
+<tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Stream NDJSON các bản ghi</td></tr>
+<tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>Stream NDJSON các entity thô</td></tr>
+<tr><td><code>version</code></td><td>không có</td><td>Phiên bản thư viện và ABI</td></tr>
+</table></div>
+<p>Các đối số giống như trong <a href="c-abi.html">tham chiếu thao tác</a>. Bộ lọc (<code>where</code>) dùng
+<a href="querying.html">cú pháp truy vấn</a>.</p>
+
+<h2 id="authorization">Xác thực</h2>
+<p>Server dùng một bearer token chung. Có ba cách chạy:</p>
+<div class="table-wrap"><table>
+<tr><th>Chế độ</th><th>Khởi động bằng</th><th>Ai gọi được</th></tr>
+<tr><td><b>Cục bộ</b> (mặc định)</td><td><code>ifcnext serve</code></td><td>Các chương trình trên máy này. Không cần token. Trang web từ site khác bị chặn (xem bên dưới).</td></tr>
+<tr><td><b>Token</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>Client gửi kèm token. Chế độ này bắt buộc cho mọi <code>--bind</code> không phải cục bộ.</td></tr>
+<tr><td><b>Sau proxy của bạn</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>Bất cứ ai proxy của bạn cho qua (OAuth2 Proxy, Cloudflare Access, Tailscale, ...). Dùng cách này để phân quyền theo từng người dùng.</td></tr>
+</table></div>
+
+<h3 id="send-the-token">Gửi token</h3>
+<pre data-lang="sh"><code>export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
+ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models</code></pre>
+<ul>
+<li>Token bảo vệ <code>/v1/*</code> và <code>/mcp</code>. <code>/health</code> luôn mở.</li>
+<li>Truyền nó qua <code>IFCNEXT_TOKEN</code> thay vì <code>--token</code>, để nó không lộ ra trong danh sách tiến trình.</li>
+<li>Scheme không phân biệt hoa thường (<code>Bearer</code>, <code>bearer</code>), và phép so sánh mất cùng một khoảng thời gian
+với mọi token, nên không thể đoán giá trị của nó qua thời gian phản hồi.</li>
+<li>Thiếu token hoặc sai token sẽ nhận <code>401</code> kèm <code>WWW-Authenticate: Bearer realm="ifcnext"</code>:</li>
+</ul>
+<pre data-lang="sh"><code>$ curl -si https://ifc.example.com/v1/models
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+WWW-Authenticate: Bearer realm="ifcnext"
+
+{"error":{"code":"unauthorized","message":"missing or wrong bearer token (Authorization: Bearer &lt;token&gt;)"}}</code></pre>
+<ul>
+<li><b>Xoay vòng</b> bằng cách đặt <code>IFCNEXT_TOKEN</code> mới rồi khởi động lại; không có trạng thái nào khác.</li>
+<li><b>Dùng TLS:</b> server chỉ nói HTTP thuần, nên hãy đặt nó sau reverse proxy mỗi khi token đi qua mạng
+(<a href="self-hosting.html#https-with-a-reverse-proxy">Tự host</a>).</li>
+</ul>
+
+<h3 id="permissions">Quyền</h3>
+<p>Token cấp quyền đọc. Quyền ghi được bật theo từng server, nên một bản triển khai chỉ đọc không thể thay đổi file dù ai đang giữ
+token:</p>
+<div class="table-wrap"><table>
+<tr><th>Cờ</th><th>Cho phép</th><th>Nếu không có</th></tr>
+<tr><td>(không có)</td><td>Mọi thao tác đọc, <code>/v1/models</code>, các công cụ đọc của MCP</td><td></td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td><code>PUT /v1/files/{path}</code></td><td><code>403 forbidden</code></td></tr>
+<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td><code>POST /v1/create</code>, <code>POST /v1/edit</code>, MCP <code>ifc_create</code> / <code>ifc_edit</code></td><td><code>403 forbidden</code></td></tr>
+</table></div>
+<p>Mọi đường dẫn, dù đọc hay ghi, phải nằm trong <code>--root</code>. <code>..</code>, đường dẫn tuyệt đối, ký tự ổ đĩa và liên kết
+dẫn ra ngoài đều nhận <code>403 forbidden</code>.</p>
+
+<h3 id="calling-from-a-browser">Gọi từ trình duyệt</h3>
+<p>Server cục bộ không có token, nên nó tự bảo vệ trước các trang web cố gọi tới nó:</p>
+<ul>
+<li><b>Kiểm tra Host.</b> Khi bind vào loopback, header <code>Host</code> phải là <code>localhost</code>, <code>127.0.0.1</code>
+hoặc <code>[::1]</code> kèm cổng của server. Điều này chặn DNS rebinding.</li>
+<li><b>Kiểm tra Origin.</b> Yêu cầu có header <code>Origin</code> sẽ nhận <code>403</code>, trừ khi origin là của chính server
+hoặc được liệt kê trong <code>--cors</code>.</li>
+<li><b>Content type.</b> Body của POST phải là <code>application/json</code> và file tải lên phải là
+<code>application/octet-stream</code>. Mọi kiểu khác nhận <code>415</code>, nên một form HTML thông thường không chạm tới được API.</li>
+</ul>
+<p>Để web app của bạn gọi được API, hãy liệt kê origin của nó: <code>--cors https://app.example.com</code> (ngăn cách bằng dấu phẩy nếu
+có nhiều). <code>--cors '*'</code> chỉ được chấp nhận khi đi kèm token.</p>
+
+<h2 id="arguments">Đối số</h2>
+<p>Dùng GET với query string cho các lệnh đọc ngắn, và POST với JSON body cho mọi thứ dài. Bạn có thể gửi cả hai trong một yêu cầu;
+chúng sẽ được gộp lại.</p>
+<ul>
+<li>Danh sách (<code>types</code>, <code>select</code>, <code>by</code>, <code>sum</code>, <code>ids</code>) nhận các giá trị ngăn cách bằng dấu phẩy
+và có thể lặp lại: <code>types=IfcWall,IfcSlab</code>.</li>
+<li><code>where</code> nhận một bộ lọc cho mỗi tham số, vì bộ lọc có thể chứa dấu phẩy. Lặp lại nó cho nhiều bộ lọc, và
+mã hóa <code>=</code> thành <code>%3D</code>, dấu cách thành <code>+</code>: <code>where=storey%3DLevel+1</code>.</li>
+<li>Trong JSON body, danh sách là mảng: <code>{"types":["IfcWall"],"where":["storey=Level 1"]}</code>.</li>
+</ul>
+
+<h2 id="examples">Ví dụ</h2>
+<p>Các ví dụ này được chạy với một server thật mỗi lần kiểm tra tài liệu, và đầu ra phải khớp.</p>
+
+<h3 id="list-models">Liệt kê mô hình</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
+{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+
+<h3 id="count">Đếm</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
+{"count":1}</code></pre>
+
+<h3 id="group-post-with-a-json-body">Nhóm (POST với JSON body)</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}</code></pre>
+
+<h3 id="stream-records">Stream bản ghi</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;types=IfcWall,IfcSlab&amp;select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
+<p>Bản ghi được gửi ngay khi tạo ra, nên client có thể xử lý trước khi phần còn lại về tới và bộ nhớ của server
+luôn ổn định. Với một mô hình 1.09 GB, 2,220,001 bản ghi (139 MB NDJSON) được stream trong 3.1 s với bộ nhớ server đỉnh là
+84 MB.</p>
+
+<h3 id="filter-and-select-properties">Lọc và chọn thuộc tính</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=storey%3DLevel+1&amp;where=name~wall&amp;select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}</code></pre>
+
+<h3 id="raw-entities">Entity thô</h3>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/get?model=wall_opening.ifc&amp;ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
+
+<h3 id="clash-detection">Phát hiện va chạm</h3>
+<p><code>POST /v1/clash</code> nhận các phép kiểm tra trong JSON body, giống <a href="cli.html#clash">ifcnext clash</a>, và
+trả về báo cáo va chạm. Truyền <code>"model"</code> cho một mô hình (<code>"name"</code> đặt tên cho nó trong báo cáo), hoặc
+<code>"models"</code> để kiểm tra nhiều mô hình cùng lúc: đường dẫn trong thư mục gốc, hoặc <code>{"path","name"}</code>; <code>a</code>
+và <code>b</code> của mỗi phép kiểm tra chọn mô hình theo tên.</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/v1/clash</code></pre>
+<p>Mô hình đã mở được giữ trong cache của server, nên chạy lại phép kiểm tra sau khi sửa một file chỉ mở lại đúng
+file đó. Đường dẫn nằm ngoài thư mục gốc bị từ chối (<code>403 forbidden</code>) như với mọi thao tác khác; <code>GET
+/v1/clash</code> trả về <code>405</code>, vì phép kiểm tra cần body.</p>
+
+<h2 id="writing-files">Ghi file</h2>
+<h3 id="upload">Tải lên</h3>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
+     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
+# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<ul>
+<li>File được stream vào một file tạm và chỉ được đổi tên vào đúng chỗ khi đã hoàn tất, nên client không bao giờ thấy
+một mô hình ghi dở. Kết nối bị ngắt sẽ nhận <code>400</code> và file cũ được giữ nguyên.</li>
+<li>Chỉ chấp nhận đường dẫn <code>.ifc</code> nằm trong thư mục gốc. Thư mục được tạo khi cần.</li>
+<li>Mặc định file tải lên giới hạn 1024 MB; đổi bằng <code>--max-upload-mb N</code> (<code>0</code>: không giới hạn).
+<code>Content-Length</code> lớn hơn bị từ chối với <code>413</code> trước khi đọc bất kỳ byte nào.</li>
+</ul>
+
+<h3 id="create-and-edit">Tạo và chỉnh sửa</h3>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
+     https://ifc.example.com/v1/edit</code></pre>
+<p><code>POST /v1/create</code> nhận <code>{"path","ops",…}</code> và trả về <code>201</code>. <code>POST /v1/edit</code> nhận
+<code>{"model","ops","output"?,"overwrite"?}</code>. Cả hai đều từ chối thay thế file đã tồn tại trừ khi có <code>"overwrite":
+true</code> (<code>409 exists</code>). Các lần sửa đồng thời trên cùng một file chạy lần lượt. Các thao tác được
+mô tả trong <a href="create-ifc.html">Tạo IFC</a> và <a href="edit-ifc.html">Sửa IFC</a>.</p>
+
+<h2 id="errors">Lỗi</h2>
+<p>Mọi lỗi đều có cùng dạng. Hãy rẽ nhánh theo <code>code</code>, vốn ổn định; <code>message</code> là để người đọc.</p>
+<pre data-lang="sh" data-verify><code>$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403</code></pre>
+<p>Đường dẫn mô hình là tương đối so với <code>--root</code> và ngăn cách bằng <code>/</code> (<code>\</code> được chấp nhận và đọc như
+<code>/</code>). Phần rỗng, <code>.</code> và <code>..</code> bị từ chối, nên hãy viết <code>sub/x.ifc</code>, không phải
+<code>./sub/x.ifc</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Status</th><th>Mã</th><th>Ý nghĩa</th><th>Thử lại?</th></tr>
+<tr><td>400</td><td><code>bad_request</code></td><td>Thiếu đối số, bộ lọc sai, body sai định dạng, tải lên chưa hoàn tất, tên file không hợp lệ</td><td>không, hãy sửa yêu cầu</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>Thiếu token hoặc sai token</td><td>không</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, <code>.</code> hay <code>..</code>, tải lên hoặc ghi đang tắt, <code>Host</code> / <code>Origin</code> lạ</td><td>không</td></tr>
+<tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>Không có mô hình đó, hoặc không có thao tác đó</td><td>không</td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td><td>Sai method, ví dụ <code>GET /v1/edit</code></td><td>không</td></tr>
+<tr><td>409</td><td><code>exists</code></td><td>File đích đã tồn tại và không có <code>"overwrite": true</code></td><td>không</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở</td><td>có</td></tr>
+<tr><td>413</td><td><code>too_large</code></td><td>File tải lên hoặc body vượt giới hạn, hoặc mô hình vượt <code>--max-model-mb</code></td><td>không</td></tr>
+<tr><td>415</td><td><code>unsupported_media_type</code></td><td>Sai <code>Content-Type</code></td><td>không</td></tr>
+<tr><td>422</td><td><code>ifc</code></td><td>Không đọc được file dưới dạng IFC</td><td>không</td></tr>
+<tr><td>500</td><td><code>io</code>, <code>internal</code></td><td>Lỗi phía server</td><td>có thể</td></tr>
+<tr><td>503</td><td><code>busy</code></td><td>Quá nhiều yêu cầu đang xử lý (trên 512)</td><td>có, kèm backoff</td></tr>
+</table></div>
+<p>Một stream đã gửi <code>200</code> ngay khi bắt đầu, nên lỗi xảy ra giữa chừng sẽ đến dưới dạng dòng cuối cùng,
+<code>{"error":{…}}</code>. Hãy kiểm tra key <code>error</code> trên từng dòng.</p>
+
+<h2 id="clients">Client</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, os, urllib.request
+
+BASE = "http://localhost:8080/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
+
+def call(op, **args):
+    req = urllib.request.Request(f"{BASE}/{op}", json.dumps(args).encode(),
+                                 {**HEADERS, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        if r.headers.get_content_type() == "application/x-ndjson":
+            return [json.loads(line) for line in r]
+        return json.load(r)
+
+print(call("count", model="wall_opening.ifc", types=["IfcWall"]))   # {'count': 1}
+for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
+    print(rec)</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const BASE = "http://localhost:8080/v1";
+const headers = { "Content-Type": "application/json" };
+if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
+
+async function call(op, args) {
+  const res = await fetch(`${BASE}/${op}`, { method: "POST", headers, body: JSON.stringify(args) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(JSON.parse(text).error.code);
+  return res.headers.get("content-type").includes("ndjson")
+    ? text.split("\n").filter(Boolean).map(JSON.parse)
+    : JSON.parse(text);
+}
+
+console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] }));</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/v1/") };
+if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var res = await http.PostAsJsonAsync("count", new { model = "wall_opening.ifc", types = new[] { "IfcWall" } });
+res.EnsureSuccessStatusCode();
+Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</code></pre>
+</div>
+</div>
+<p>Với stream lớn, hãy đọc phản hồi từng dòng thay vì đọc hết một lần. Các SDK làm sẵn việc này; xem
+<a href="bindings.html">Binding</a>.</p>
+
+<h2 id="server-options">Tùy chọn server</h2>
+<p>Mỗi tùy chọn cũng có thể đặt bằng biến môi trường ghi bên cạnh, đó là cách
+<a href="self-hosting.html#docker">Docker image</a> được cấu hình.</p>
+<div class="table-wrap"><table>
+<tr><th>Tùy chọn</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
+<tr><td><code>--root DIR</code></td><td><code>.</code></td><td>Thư mục được phục vụ, hoặc <code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>, <code>https://host/folder</code>: chỉ đọc, xem <a href="cloud-storage.html#serve">Đọc từ S3, Azure, HTTP</a></td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Địa chỉ lắng nghe. Địa chỉ không phải cục bộ cần token hoặc <code>--no-auth</code>, và in cảnh báo khuyên dùng <a href="self-hosting.html#https-with-a-reverse-proxy">reverse proxy</a></td></tr>
+<tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>không có</td><td>Yêu cầu <code>Authorization: Bearer T</code></td></tr>
+<tr><td><code>--no-auth</code></td><td>tắt</td><td>Cho phép bind không cục bộ mà không cần token, khi đặt sau auth proxy của riêng bạn</td></tr>
+<tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>không có</td><td>Các origin trình duyệt được phép gọi API</td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td>tắt</td><td>Bật <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>tắt</td><td>Bật <code>create</code> và <code>edit</code></td></tr>
+<tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng tải lên tối đa theo MB; <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Dung lượng tối đa theo MB của mô hình giữ trong bộ nhớ: một <code>.ifc.gz</code> sau khi giải nén, hoặc mô hình từ <code>s3://</code>, <code>az://</code>, <code>https://</code>. File cục bộ thông thường được memory-map và không bị giới hạn. Vượt quá: <code>413 too_large</code>; <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước</td></tr>
+<tr><td><code>--no-mcp</code></td><td>tắt</td><td>Không phục vụ <code>/mcp</code></td></tr>
+<tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác</td></tr>
+<tr><td><code>--no-index</code></td><td>tắt</td><td>Bỏ qua các chỉ mục <code>.ifcx</code> đã lưu (một tùy chọn toàn cục: <code>ifcnext --no-index serve …</code>)</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

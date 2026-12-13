@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="e8af770dabb1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khái niệm cốt lõi · Tài liệu ifcnext</title>
+<meta name="description" content="Entity, đối tượng, bản ghi phần tử, chỉ mục và các định dạng output trong ifcnext.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Khái niệm cốt lõi · Tài liệu ifcnext">
+<meta property="og:description" content="Entity, đối tượng, bản ghi phần tử, chỉ mục và các định dạng output trong ifcnext.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="concepts" data-updated="2026-12-08">
+<main>
+<h1>Khái niệm cốt lõi</h1>
+<p class="lead">Năm ý tưởng giải thích cách ifcnext hoạt động: entity, đối tượng, bản ghi phần tử, chỉ mục và output cho
+máy. Khi đã nắm được chúng, mọi lệnh và lời gọi API đều theo cùng một logic.</p>
+
+<h2 id="entities-the-raw-file">Entity: file thô</h2>
+<p>Một file IFC ở định dạng STEP (<code>.ifc</code>) là một danh sách các <em>entity instance</em> được đánh số:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);</code></pre>
+<p>Mỗi entity có một id (<code>#100</code>), một kiểu (<code>IFCWALL</code>) và các tham số theo vị trí. Tham số có thể là chuỗi,
+số, enum (<code>.STANDARD.</code>), tham chiếu tới entity khác (<code>#101</code>), danh sách hoặc "chưa đặt"
+(<code>$</code>). <code>ifcnext query</code> in entity đúng như chúng xuất hiện trong file. Chọn chúng theo id,
+theo kiểu, hoặc theo một glob như <code>Ifc*Type</code>.</p>
+<p>ifcnext <b>không phụ thuộc schema</b>. Nó không sinh class từ các schema EXPRESS. Nó dựa vào vị trí của thuộc tính,
+vốn giống nhau giữa IFC2X3, IFC4 và IFC4X3. Mọi file thuộc họ này đều chạy được, kể cả file dùng
+entity riêng của từng hãng.</p>
+
+<h2 id="objects-the-things-in-the-building">Đối tượng: những thứ trong công trình</h2>
+<p>Phần lớn entity chỉ là phần "ống nước": điểm, hướng, placement, quan hệ. <b>Đối tượng</b> là những entity con người
+quan tâm: project, site, building, tầng, tường, cửa đi, không gian, và các đối tượng type như
+<code>IfcWallType</code>. ifcnext coi một entity là đối tượng khi nó là rooted (thuộc tính đầu tiên là một GlobalId 22 ký tự)
+và không phải là quan hệ (<code>IfcRel*</code>) hay định nghĩa thuộc tính (<code>IfcPropertySet</code>,
+<code>IfcElementQuantity</code>, template).</p>
+<p>Một <b>product</b> là đối tượng có hình học. Nó có GlobalId, một <code>ObjectPlacement</code> và một
+<code>Representation</code> trỏ tới một <code>IfcProductDefinitionShape</code>. Product là thứ
+<code>convert</code> chuyển thành lưới.</p>
+
+<h2 id="element-records-objects-as-rows">Bản ghi phần tử: đối tượng thành các dòng</h2>
+<p><code>ifcnext elements</code> và thao tác ABI <code>elements</code> làm phẳng mỗi đối tượng thành một bản ghi. Một bản ghi
+gom các thông tin mà IFC trải ra trên nhiều entity quan hệ:</p>
+<div class="table-wrap"><table>
+<tr><th>Trường</th><th>Ý nghĩa</th><th>Lấy từ</th></tr>
+<tr><td><code>id</code></td><td>STEP id (<code>100</code> cho <code>#100</code>)</td><td>chính entity</td></tr>
+<tr><td><code>type</code></td><td>Kiểu entity, viết hoa (<code>IFCWALL</code>)</td><td>chính entity</td></tr>
+<tr><td><code>guid</code></td><td>GlobalId (22 ký tự)</td><td>thuộc tính 1</td></tr>
+<tr><td><code>name</code>, <code>description</code>, <code>object_type</code></td><td>Name, Description, ObjectType</td><td>thuộc tính 3, 4, 5</td></tr>
+<tr><td><code>tag</code></td><td>Tag (thường là id phần tử của phần mềm thiết kế)</td><td>thuộc tính 8 của IfcElement</td></tr>
+<tr><td><code>container</code></td><td>Tên của container không gian gần nhất</td><td><code>IfcRelContainedInSpatialStructure</code></td></tr>
+<tr><td><code>storey</code></td><td>Tên của tầng chứa đối tượng</td><td>quan hệ chứa, rồi đi ngược lên qua <code>IfcRelAggregates</code> / <code>IfcRelNests</code></td></tr>
+<tr><td><code>type_name</code></td><td>Tên của đối tượng type (ví dụ "Basic Wall: 200mm")</td><td><code>IfcRelDefinesByType</code></td></tr>
+<tr><td><code>material</code></td><td>Tên vật liệu, qua các layer set, profile set và constituent set</td><td><code>IfcRelAssociatesMaterial</code></td></tr>
+<tr><td><code>props</code></td><td>Mọi bộ thuộc tính và bộ khối lượng dưới dạng một đối tượng lồng nhau</td><td><code>IfcRelDefinesByProperties</code>, thuộc tính của type</td></tr>
+<tr><td><code>Pset.Prop</code></td><td>Một thuộc tính hoặc khối lượng bất kỳ, ví dụ <code>Pset_WallCommon.FireRating</code></td><td>giống <code>props</code>; nếu không khớp chính xác thì tên được so khớp không phân biệt hoa thường</td></tr>
+</table></div>
+<p>Trong một bản ghi JSON đầy đủ, các trường không có giá trị bị bỏ qua. Khi bạn chọn trường tường minh bằng <code>-s</code>,
+giá trị thiếu xuất hiện dưới dạng <code>null</code>, và trong CSV thì để trống, nên mọi dòng có cùng cấu trúc. Bản ghi được tính lười. Nếu bạn chỉ
+chọn <code>id,type</code>, không thuộc tính nào được giải mã. Nếu không trường hay bộ lọc nào cần bộ thuộc tính, chỉ mục thuộc tính
+không bao giờ được xây. Đó là lý do <code>--count</code> trên một file 36 GB chỉ mất 0.09 s.</p>
+
+<h2 id="the-index">Chỉ mục</h2>
+<p>ifcnext không bao giờ đọc toàn bộ file vào bộ nhớ. Nó <b>memory-map</b> file: hệ điều hành nạp các trang khi
+cần và có thể loại bỏ chúng bất cứ lúc nào. Để tìm entity nhanh, nó xây một chỉ mục gồm ba phần:</p>
+<ul>
+  <li>Với mỗi id, offset byte của entity và kiểu của nó, gói trong một word 64 bit. Dùng bảng dense khi
+  các id liên tục, và bảng sparse đã sắp xếp khi không liên tục.</li>
+  <li>Với mỗi kiểu, danh sách các entity của nó (vị trí 32 bit, hoặc 64 bit khi file có hơn 4 tỷ entity).</li>
+  <li>Tên các kiểu.</li>
+</ul>
+<p>Chi phí khoảng 7–12 byte mỗi entity. Việc xây chỉ mục chạy song song và stream qua file theo từng lô.
+<code>ifcnext index model.ifc</code> lưu chỉ mục thành <code>model.ifc.ifcx</code>. Các lệnh sau đó memory-map file này
+thay vì quét lại. Chỉ mục lưu kích thước và thời điểm sửa đổi của file IFC, và bị bỏ qua rồi xây lại khi chúng
+thay đổi. Xem <a href="large-models.html">Mô hình lớn</a>.</p>
+
+<h2 id="output-formats">Định dạng output</h2>
+<p>Mọi lệnh đều có thể in cho người đọc hoặc cho máy. Chọn bằng tùy chọn toàn cục <code>-f</code> / <code>--format</code>, đặt trước lệnh:</p>
+<div class="table-wrap"><table>
+<tr><th>Định dạng</th><th>Dạng</th><th>Dùng cho</th></tr>
+<tr><td><code>text</code> (mặc định)</td><td>Căn lề, dễ đọc</td><td>Terminal</td></tr>
+<tr><td><code>json</code></td><td>Một tài liệu JSON</td><td>Kết quả nhỏ, API</td></tr>
+<tr><td><code>ndjson</code></td><td>Mỗi dòng một đối tượng JSON, dạng stream</td><td>Kết quả lớn, pipe, agent, <code>| head</code></td></tr>
+<tr><td><code>csv</code></td><td>Header cộng các dòng, dạng stream</td><td>Bảng tính, cơ sở dữ liệu, pandas</td></tr>
+</table></div>
+<p>Ở các định dạng cho máy, lỗi cũng đọc được bằng máy. Xem <a href="errors.html">Lỗi &amp; mã thoát</a>.</p>
+
+<h2 id="one-engine-three-doors">Một engine, ba cửa vào</h2>
+<p>Cùng một thư viện Rust (<code>crates/ifcnext-core</code>) đứng sau mọi cách dùng ifcnext:</p>
+<pre><code>                ┌──────────────────────────────┐
+ ifcnext CLI ──▶│                              │
+ C ABI ────────▶│  crates/ifcnext-core (Rust)  │──▶ memory-mapped .ifc + .ifcx
+ Rust crate ───▶│  parse · index · query · geom│
+                └──────────────────────────────┘
+ Python, C#, Java, Go, JS, ... ──▶ C ABI (JSON operations)</code></pre>
+<p>Một truy vấn cho ra cùng các bản ghi dù nó đến từ <code>ifcnext elements</code>, từ stream
+<code>elements</code> của ABI, hay từ một binding ngôn ngữ.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

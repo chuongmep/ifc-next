@@ -19,6 +19,10 @@ Ifcnext.open(file) do |m|
   ent = m.get_entity(100)
   check ent && ent["type"] == "IFCWALL" && ent["id"] == 100, "get_entity #{ent}"
   check m.get_entity(99_999_999).nil?, "get_entity missing"
+  roots = m.tree
+  storey = roots[0]["children"][0]["children"][0]["children"][0]
+  check roots.size == 1 && roots[0]["type"] == "IFCPROJECT" && storey["name"] == "Level 1" &&
+        storey["children"].map { |c| c["id"] } == [100, 300] && storey["children"][1]["type"] == "IFCSLAB", "tree #{roots}"
   g = m.group(by: ["storey"], types: %w[IfcWall IfcSlab])
   check g["by"] == ["storey"] && g["rows"].size == 1 && g["rows"][0]["count"] == 2, "group #{g}"
   begin

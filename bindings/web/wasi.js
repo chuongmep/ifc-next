@@ -8,6 +8,18 @@
 
 const isNode = typeof process !== "undefined" && !!process.versions?.node;
 
+/**
+ * A module worker for the script at `url`. Browsers only start workers from the page's own origin,
+ * so when the package is served from a CDN the worker is a same-origin blob that imports the script
+ * (the CDN must allow CORS, as jsDelivr and unpkg do). Inside, `import.meta.url` is still `url`.
+ */
+export function moduleWorker(url) {
+  const here = typeof location !== "undefined" ? location.origin : url.origin;
+  if (url.origin === here) return new Worker(url, { type: "module" });
+  const blob = new Blob([`import ${JSON.stringify(url.href)};`], { type: "text/javascript" });
+  return new Worker(URL.createObjectURL(blob), { type: "module" });
+}
+
 /** WASI preview1 calls the module needs, over `memory()` (a WebAssembly.Memory getter). */
 export function wasiImports(memory) {
   const dv = () => new DataView(memory().buffer);
@@ -70,7 +82,7 @@ async function newWorker() {
     w.unref();
     return { post: (m) => w.postMessage(m), once: (f) => w.once("message", f), terminate: () => w.terminate() };
   }
-  const w = new Worker(url, { type: "module" });
+  const w = moduleWorker(url);
   return { post: (m) => w.postMessage(m), once: (f) => w.addEventListener("message", (e) => f(e.data), { once: true }), terminate: () => w.terminate() };
 }
 

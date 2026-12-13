@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="e1896cde3d3f">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C ABI 与操作 · ifcnext 文档</title>
+<meta name="description" content="ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="C ABI 与操作 · ifcnext 文档">
+<meta property="og:description" content="ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="c-abi" data-updated="2026-12-08">
+<main>
+<h1>C ABI 与操作</h1>
+<p class="lead">一个原生库只暴露 <b>8 个冻结的 C 函数</b>。每项功能都是通过这些函数发送的一个 JSON <em>操作</em>。
+语言绑定只需封送字符串和缓冲区，因此只写一次，就能自动获得每一项新功能。</p>
+
+<pre><code> your code (Python, C#, Java, Go, JS, …)
+        │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
+        ▼
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
+        │
+        ▼
+ operation registry (Rust)  →  model · query · geometry · writer
+        │
+        ▼  JSON result  (+ binary side buffer for meshes, GLB, arrays)</code></pre>
+
+<h2 id="the-library">库文件</h2>
+<div class="table-wrap"><table>
+<tr><th>平台</th><th>动态库</th><th>静态库</th><th>头文件</th></tr>
+<tr><td>Windows</td><td><code>ifcnext.dll</code> + 导入库 <code>ifcnext.dll.lib</code></td><td><code>ifcnext.lib</code></td><td rowspan="3"><code>crates/ifcnext-ffi/include/ifcnext.h</code></td></tr>
+<tr><td>Linux</td><td><code>libifcnext.so</code></td><td><code>libifcnext.a</code></td></tr>
+<tr><td>macOS</td><td><code>libifcnext.dylib</code></td><td><code>libifcnext.a</code></td></tr>
+</table></div>
+<p>每次发布都会附带包含头文件和这些库的 <code>ifcnext-c-&lt;version&gt;-&lt;platform&gt;.zip</code>（<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>）。如需自行构建，见<a href="build-from-source.html#native-library">从源码构建</a>。</p>
+
+<h2 id="functions">函数</h2>
+<pre data-lang="c" data-title="ifcnext.h (declarations)"><code>#define IFCNEXT_ABI_VERSION 1
+#define IFCNEXT_OK     0   /* success                              */
+#define IFCNEXT_END    1   /* ifcnext_next: no more records        */
+#define IFCNEXT_ERROR (-1) /* details in the JSON output           */
+#define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
+
+typedef struct ifcnext_handle ifcnext_handle;          /* a model, a writer, ... */
+struct ifcnext_stream;                                  /* a lazy record sequence */
+typedef struct ifcnext_stream ifcnext_stream_t;
+typedef struct ifcnext_bytes { uint8_t *ptr; size_t len; } ifcnext_bytes;
+
+uint32_t ifcnext_abi_version(void);
+int32_t  ifcnext_new(const char *request, ifcnext_handle **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_call(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                      ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t  ifcnext_stream(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                        struct ifcnext_stream **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_next(struct ifcnext_stream *s, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+void     ifcnext_stream_close(struct ifcnext_stream *s);
+void     ifcnext_close(ifcnext_handle *h);
+void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
+<div class="table-wrap"><table>
+<tr><th>函数</th><th>用途</th></tr>
+<tr><td><code>ifcnext_abi_version</code></td><td>返回 ABI 版本，必须等于 <code>IFCNEXT_ABI_VERSION</code>；绑定在加载库时会检查它。</td></tr>
+<tr><td><code>ifcnext_new</code></td><td>创建对象：<code>{"op":"open","path":…}</code> 打开模型，<code>{"op":"writer.new",…}</code> 创建 IFC 写入器，<code>{"op":"editor.open","path":…}</code> 打开文件进行编辑。<code>out_json</code> 描述新对象。</td></tr>
+<tr><td><code>ifcnext_call</code></td><td>执行一个操作。对于 <code>version</code> 等无状态操作，<code>h</code> 可以为 <code>NULL</code>。<code>in</code> 是可选的二进制输入。</td></tr>
+<tr><td><code>ifcnext_stream</code></td><td>启动一个惰性的记录流。在调用 <code>ifcnext_next</code> 之前不做任何计算。</td></tr>
+<tr><td><code>ifcnext_next</code></td><td>取下一条记录：有数据时返回 <code>IFCNEXT_OK</code>，取完时返回 <code>IFCNEXT_END</code>，出错时返回负值。中途失败的流以错误结束，绝不会返回 <code>IFCNEXT_END</code>，因此 <code>IFCNEXT_END</code> 总是表示结果完整。</td></tr>
+<tr><td><code>ifcnext_stream_close</code>、<code>ifcnext_close</code></td><td>释放流或对象。流会保持其对象存活，因此先关闭模型也是安全的。</td></tr>
+<tr><td><code>ifcnext_free</code></td><td>释放返回给你的每个 <code>ifcnext_bytes</code>。允许传入空值。</td></tr>
+</table></div>
+<div class="callout">
+<strong>为什么是 <code>struct ifcnext_stream</code>？</strong>
+在 C 中，typedef 名与函数名共用一个命名空间，因此名为 <code>ifcnext_stream</code> 的 typedef 会与函数
+<code>ifcnext_stream()</code> 冲突。请写 <code>struct ifcnext_stream *</code>，或使用别名
+<code>ifcnext_stream_t</code>。该头文件无论作为 C 还是 C++ 都能干净地编译。
+</div>
+
+<h2 id="protocol">协议</h2>
+<ul>
+  <li><b>请求</b>是带 <code>"op"</code> 字段的 UTF-8 JSON 对象。未知字段会被忽略，因此新增的可选参数绝不会破坏旧的调用方。</li>
+  <li><b>响应</b>是 UTF-8 JSON。大块数据（顶点、索引、GLB 字节）通过二进制旁路缓冲区传递，由 JSON 描述，
+  例如 <code>{"bin":{"layout":…,"offsets":…}}</code>。</li>
+  <li><b>错误</b>返回状态 <code>-1</code>，JSON 输出中带 <code>{"error":{"code":"…","message":"…"}}</code>。
+  错误码有 <code>bad_request</code>、<code>unknown_op</code>、<code>not_implemented</code>、<code>ifc</code>、
+  <code>io</code> 和 <code>too_large</code>。状态 <code>-2</code> 加错误码 <code>panic</code> 表示在边界处捕获了内部错误。
+  panic 绝不会越界进入你的进程。</li>
+  <li><b>内存</b>：你收到的每个缓冲区都归你所有，用 <code>ifcnext_free</code> 释放。
+  你传入的字符串会被复制，所有权仍归你。</li>
+  <li><b>线程</b>：同一句柄上的读操作可以在多个线程中并发执行。每个流同一时间只能在一个线程中使用。</li>
+  <li><b>功能探测</b>：<code>{"op":"version"}</code>（句柄为 <code>NULL</code>）返回 ABI 版本、crate 版本和操作列表。</li>
+  <li><b>日志</b>：默认不输出任何内容。设置 <code>IFCNEXT_LOG</code> 和 <code>IFCNEXT_LOG_FILE</code>，或调用静态的
+  <code>log</code> 操作（<code>IFCNEXT_OP_LOG</code>）即可开启；<code>diagnostics</code>
+  （<code>IFCNEXT_OP_DIAGNOSTICS</code>）返回用于问题报告的诊断信息。两者都是在 ABI 版本 1 内新增的。见
+  <a href="logging.html">日志与问题报告</a>。</li>
+</ul>
+
+<h2 id="operations-abi-v1">操作（ABI v1）</h2>
+<div class="table-wrap"><table>
+<tr><th>对象</th><th>操作</th><th>类别</th><th>请求 → 结果</th></tr>
+<tr><td>—</td><td><code>version</code></td><td>call</td><td>ABI 版本、crate 版本、操作列表（<code>static_ops</code>：以 <code>NULL</code> 句柄调用的操作）</td></tr>
+<tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>：修改日志设置，读取内存中的日志。见<a href="logging.html">日志与问题报告</a></td></tr>
+<tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → 版本、平台、线程、日志设置、已设置变量的名称、最近的记录、最后一个错误。用于问题报告；见<a href="logging.html#reporting-a-bug">报告问题</a></td></tr>
+<tr><td>—</td><td><code>clash</code></td><td>call</td><td><code>{"models":[path | {"path","name"?}],"tests":[…]}</code> → 同样的报告，多个模型一起检查；每个测试的 <code>a</code> / <code>b</code> 按名称选择模型</td></tr>
+<tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
+<tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>：用 <code>append</code> 逐块喂入、再以 <code>finish</code> 结束的模型。见<a href="cloud-storage.html#c-abi">从 S3、Azure、HTTP 读取</a></td></tr>
+<tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema、实体数量、字节数、各类型数量</td></tr>
+<tr><td>model</td><td><code>get</code></td><td>call</td><td><code>{"ids":[1,2]}</code> → <code>{"id","type","args"}</code> 数组</td></tr>
+<tr><td>model</td><td><code>entities</code></td><td>stream</td><td><code>{"type"?}</code> → 每条记录一个原始实体</td></tr>
+<tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>。无筛选时只用索引。</td></tr>
+<tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
+<tr><td>model</td><td><code>clash</code></td><td>call</td><td><code>{"tests":[…],"name"?}</code> → 碰撞报告：<code>{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}</code>。测试的写法同 <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → 空间结构，每个 <code>IfcProject</code> 一个根：<code>[{"id","type","name","guid","children":[…]}]</code>（同 <a href="cli.html">ifcnext tree</a>）</td></tr>
+<tr><td>model</td><td><code>units</code></td><td>call</td><td><code>{"fields"?:["Pset.Prop",…]}</code> → <code>{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}</code>：项目的单位，以及每个带单位的属性字段的单位</td></tr>
+<tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → 构件记录（见<a href="concepts.html#element-records-objects-as-rows">字段</a>）</td></tr>
+<tr><td>writer</td><td><code>writer.new</code>、<code>writer.*</code></td><td>new / call</td><td>写入 IFC。见<a href="ifc-export.html">导出 IFC</a> <span class="tag">beta</span></td></tr>
+<tr><td>editor</td><td><code>editor.open</code>、<code>set_attribute</code>、<code>set_property</code>、<code>set_quantity</code>、<code>delete_element</code>、writer 的各项操作、<code>save</code>；静态的 <code>edit</code></td><td>new / call</td><td>编辑现有文件。见<a href="edit-ifc.html">编辑 IFC 文件</a> <span class="tag">新</span></td></tr>
+</table></div>
+<p><code>max_bytes</code> 是可接受的最大模型字节数：对 <code>.ifc.gz</code> 指解压后的数据，因此解压后达数 GB 的小文件在读入这么多字节时即被拒绝；
+对普通文件则指文件大小。更大的模型以 <code>too_large</code> 失败。不提供、<code>null</code> 或 <code>0</code> 表示不限。
+处理来自不可信来源的模型时请设置它。</p>
+<p>原始实体记录形如 <code>{"id":12,"type":"IFCWALL","args":[…]}</code>。在 <code>args</code> 中，引用是
+<code>"#12"</code> 这样的字符串，未设置的值为 <code>null</code>，枚举是不带修饰的字符串。其结构与
+<code>ifcnext -f json query</code> 的输出相同。</p>
+
+<h2 id="example-in-c">C 示例</h2>
+<p>该程序用 MSVC 分别以 C 和 C++ 编译（<code>/W4</code>，头文件无警告），并链接
+<code>ifcnext.dll</code> 运行。输出如下。</p>
+<pre data-lang="c" data-title="example.c"><code>#include &lt;stdio.h&gt;
+#include "ifcnext.h"
+
+/* print a returned buffer as text and release it */
+static void show(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc &lt; 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 3;
+    ifcnext_bytes json = {0}, bin = {0};
+    char req[1024];
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", argv[1]);
+
+    ifcnext_handle *model = NULL;
+    if (ifcnext_new(req, &amp;model, &amp;json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    show("opened: ", json);
+
+    if (ifcnext_call(model, "{\"op\":\"count\",\"types\":[\"IfcWall*\"]}", NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+        show("walls: ", json);
+    ifcnext_free(bin);
+
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"select\":[\"id\",\"type\",\"name\"],\"limit\":3}";
+    if (ifcnext_stream(model, q, NULL, 0, &amp;s, &amp;json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    ifcnext_free(json);
+    int rc;
+    while ((rc = ifcnext_next(s, &amp;json, &amp;bin)) == IFCNEXT_OK) { show("  ", json); ifcnext_free(bin); }
+    if (rc &lt; 0) show("error: ", json);
+    ifcnext_stream_close(s);
+    ifcnext_close(model);
+    return 0;
+}</code></pre>
+<pre data-lang="sh" data-title="Build and run"><code># Windows (Developer PowerShell)
+$ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dll.lib
+# Linux / macOS
+$ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
+
+$ example crates/ifcnext-core/tests/data/wall_opening.ifc
+opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
+walls: {"count":1}
+  {"id":1,"type":"IFCPROJECT","name":"Demo École"}
+  {"id":30,"type":"IFCSITE","name":"Site"}
+  {"id":40,"type":"IFCBUILDING","name":"Building"}</code></pre>
+
+<h2 id="using-the-rust-crate-directly">直接使用 Rust crate</h2>
+<p>在 Rust 中无需使用 ABI，直接依赖 <code>ifcnext</code> crate 即可。该程序已针对示例文件编译并运行：</p>
+<pre data-lang="rs" data-title="main.rs"><code>use ifcnext::query::{Filter, Query};
+use ifcnext::Model;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let path = std::env::args().nth(1).expect("usage: example FILE");
+    let m = Model::open(&amp;path)?; // uses FILE.ifcx when present
+    println!("{} entities, schema {}", m.len(), m.schema());
+
+    // raw entities by type
+    for wall in m.by_type("IFCWALL") {
+        let args = wall.args()?;
+        println!("#{} name={:?}", wall.id(), args.get(2).and_then(|v| v.as_str()));
+    }
+
+    // element records: the same engine as `ifcnext elements`
+    let q = Query {
+        types: vec!["IfcWall*".into(), "IfcSlab".into()],
+        filters: vec![Filter::parse("!Pset_WallCommon.FireRating?")?],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        limit: None,
+    };
+    println!("{} match", q.count(&amp;m)?);
+    q.run(&amp;m, |r| {
+        println!("{}", r.to_json(q.select.as_deref()));
+        true // return false to stop early
+    })?;
+    Ok(())
+}</code></pre>
+<pre data-title="Output"><code>69 entities, schema IFC4
+#100 name=Some("Wall 'A'")
+1 match
+{"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
+<pre data-title="Cargo.toml"><code>[dependencies]
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }</code></pre>
+
+<h2 id="compatibility">兼容性</h2>
+<ul>
+  <li><b>0.x 版本。</b>只有次版本号升高时（0.1 到 0.2）才会有破坏性变更，每一项都列在
+  <a href="https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md">变更日志</a>中。补丁版本绝不会破坏任何东西。</li>
+  <li><b>C 函数保持稳定。</b>这 8 个函数、它们的签名和 ABI 版本 1 都不会改变。若对它们做破坏性变更，将作为 ABI 版本 2 发布，
+  而 <code>ifcnext_abi_version()</code> 能让绑定拒绝它不认识的库。</li>
+  <li><b>JSON 操作在次版本内只增不减。</b>新功能表现为新的操作、新的可选请求字段或新的结果字段。旧绑定可以继续工作，
+  并能通过 <code>version</code> 发现新操作。删除或重命名操作或字段属于破坏性变更。</li>
+  <li><b>忽略不认识的内容。</b>客户端必须忽略无法识别的结果字段，库也会忽略未知的请求字段。</li>
+</ul>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

@@ -32,6 +32,9 @@ DOC_VERSIONS = [
     ("site/docs/installation.html", re.compile(r"(<code>IFCNEXT_VERSION=)(\d+\.\d+\.\d+)(</code>)")),
     ("site/assets/app.js", re.compile(r"(ifcnext <small>v)(\d+\.\d+\.\d+)(</small>)")),
     ("site/docs/self-hosting.html", re.compile(r"(tagged with the version \(such as <code>)(\d+\.\d+\.\d+)(</code>)")),
+    # the web package from a CDN: the sample viewer and the web viewer guide
+    ("examples/web-viewer/index.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
+    ("site/docs/web-viewer.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
 ]
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)
@@ -63,9 +66,10 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
     for toml in manifests(root):
         for d in INTERNAL_DEP.finditer(toml.read_text(encoding="utf-8")):
             found[f"{toml.relative_to(root).as_posix()} (dependency {d.group(2)})"] = d.group(3)
-    pkg = root / "bindings" / "node" / "package.json"
-    if pkg.exists():
-        found["bindings/node/package.json"] = json.loads(pkg.read_text(encoding="utf-8"))["version"]
+    for rel in ("bindings/node/package.json", "bindings/web/package.json"):
+        pkg = root / rel
+        if pkg.exists():
+            found[rel] = json.loads(pkg.read_text(encoding="utf-8"))["version"]
     lock = root / "bindings" / "node" / "package-lock.json"
     if lock.exists():
         d = json.loads(lock.read_text(encoding="utf-8"))
@@ -117,7 +121,7 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
         if out != text:
             toml.write_text(out, encoding="utf-8", newline="\n")
             changed.append(f"{toml.relative_to(root).as_posix()} (dependencies)")
-    for name in ("package.json", "package-lock.json"):
+    for name in ("package.json", "package-lock.json", "../web/package.json"):
         p = root / "bindings" / "node" / name
         if not p.exists():
             continue
@@ -126,7 +130,7 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
         if name == "package-lock.json" and "" in d.get("packages", {}):
             d["packages"][""]["version"] = new
         p.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-        changed.append(f"bindings/node/{name}")
+        changed.append(p.resolve().relative_to(root.resolve()).as_posix())
     p = root / "Cargo.lock"
     if p.exists():
         text = p.read_text(encoding="utf-8")

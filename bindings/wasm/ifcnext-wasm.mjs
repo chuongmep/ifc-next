@@ -179,6 +179,7 @@ class Model {
   entities(type) { return this.stream("entities", { type }); }
   getEntity(id) { return this.get([id])[0]; }
   group(q) { return this.call("group", q); }
+  tree() { return this.call("tree"); }
   /** Clash detection in this model; `name` is its name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", name === null || name === undefined ? { tests } : { tests, name }); }
   close() { if (this.h) { this.rt.x.ifcnext_close(this.h); this.h = 0; } }

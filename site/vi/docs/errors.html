@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="69358c96e847">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lỗi &amp; mã thoát · Tài liệu ifcnext</title>
+<meta name="description" content="Mã lỗi, cấu trúc lỗi JSON và mã thoát của CLI và C ABI ifcnext.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Lỗi &amp; mã thoát · Tài liệu ifcnext">
+<meta property="og:description" content="Mã lỗi, cấu trúc lỗi JSON và mã thoát của CLI và C ABI ifcnext.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="errors" data-updated="2026-12-08">
+<main>
+<h1>Lỗi &amp; mã thoát</h1>
+<p class="lead">ifcnext báo lỗi theo cùng một dạng ở mọi nơi, để script và agent xử lý được mà không phải
+phân tích câu chữ.</p>
+
+<h2 id="cli-exit-codes">Mã thoát của CLI</h2>
+<div class="table-wrap"><table>
+<tr><th>Mã</th><th>Ý nghĩa</th><th>Nguyên nhân thường gặp</th><th>Cần làm gì</th></tr>
+<tr><td><code>0</code></td><td>Thành công</td><td>—</td><td>—</td></tr>
+<tr><td><code>1</code></td><td>Không tìm thấy gì, hoặc có vấn đề khi kiểm tra hợp lệ</td><td><code>elements</code> hoặc <code>query</code> không khớp gì; <code>validate</code> tìm thấy vấn đề</td><td>Không phải crash. Hãy coi là "rỗng" hoặc "mô hình không hợp lệ".</td></tr>
+<tr><td><code>2</code></td><td>Đầu vào sai</td><td>File không tồn tại hoặc không đọc được, tùy chọn không xác định, bộ lọc sai cú pháp, header IFC không đọc được</td><td>Sửa lời gọi hoặc file. Thông báo cho biết sai ở đâu.</td></tr>
+<tr><td><code>3</code></td><td>Lỗi nội bộ</td><td>Một bug trong ifcnext</td><td>Hãy báo lỗi kèm lệnh và, nếu có thể, file.</td></tr>
+</table></div>
+
+<h2 id="cli-error-shape">Cấu trúc lỗi của CLI</h2>
+<p>Với <code>-f json</code>, <code>ndjson</code> hoặc <code>csv</code>, lỗi được in ra <b>stderr</b> dưới dạng một dòng JSON.
+Khi đó stdout chỉ chứa dữ liệu, hoặc không có gì:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" &gt; notifc.ifc &amp;&amp; ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}</code></pre>
+<p>Ở định dạng <code>text</code>, cùng thông báo đó được in cho người đọc dưới dạng <code>error: …</code>.</p>
+<div class="callout warn">
+<strong>Một ngoại lệ: cú pháp tham số</strong>
+Tùy chọn không xác định và tham số còn thiếu bị bộ phân tích tham số từ chối trước khi ifcnext chạy. Chúng luôn được in dưới dạng
+văn bản, kèm hướng dẫn sử dụng, và thoát với mã 2, kể cả khi có <code>-f json</code>. Agent có thể tránh chúng bằng cách xây lời gọi từ
+<code>ifcnext describe</code>.
+</div>
+<div class="table-wrap"><table>
+<tr><th>Mã</th><th>Ý nghĩa</th></tr>
+<tr><td><code>bad_input</code></td><td>Tham số hoặc cú pháp bộ lọc không hợp lệ</td></tr>
+<tr><td><code>io</code></td><td>Không mở, đọc hoặc ghi được file</td></tr>
+<tr><td><code>ifc</code></td><td>File không phải là file IFC/STEP dùng được</td></tr>
+<tr><td><code>internal</code></td><td>Lỗi không lường trước (mã thoát 3)</td></tr>
+</table></div>
+
+<h2 id="c-abi-status-and-error-codes">Status và mã lỗi của C ABI</h2>
+<div class="table-wrap"><table>
+<tr><th>Status</th><th>Hằng số</th><th>Ý nghĩa</th></tr>
+<tr><td><code>0</code></td><td><code>IFCNEXT_OK</code></td><td>Thành công; <code>out_json</code> chứa kết quả</td></tr>
+<tr><td><code>1</code></td><td><code>IFCNEXT_END</code></td><td>Chỉ với <code>ifcnext_next</code>: stream đã hết</td></tr>
+<tr><td><code>-1</code></td><td><code>IFCNEXT_ERROR</code></td><td><code>out_json</code> chứa <code>{"error":{"code","message"}}</code></td></tr>
+<tr><td><code>-2</code></td><td><code>IFCNEXT_PANIC</code></td><td>Lỗi nội bộ được bắt tại ranh giới; mã <code>panic</code></td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>Mã lỗi ABI</th><th>Ý nghĩa</th></tr>
+<tr><td><code>bad_request</code></td><td>JSON không hợp lệ, thiếu <code>op</code>, sai kiểu tham số, bộ lọc sai cú pháp</td></tr>
+<tr><td><code>unknown_op</code></td><td>Thao tác không tồn tại cho đối tượng này. Kiểm tra bằng <code>{"op":"version"}</code>.</td></tr>
+<tr><td><code>not_implemented</code></td><td>Thao tác đã được lên kế hoạch nhưng chưa có trong bản build này</td></tr>
+<tr><td><code>ifc</code></td><td>Vấn đề trong dữ liệu IFC</td></tr>
+<tr><td><code>io</code></td><td>Vấn đề về hệ thống file</td></tr>
+<tr><td><code>too_large</code></td><td>Mô hình lớn hơn <code>max_bytes</code> mà request đưa ra (với gzip, tính sau khi giải nén)</td></tr>
+<tr><td><code>panic</code></td><td>Lỗi nội bộ, với status <code>-2</code></td></tr>
+</table></div>
+
+<p>Để xem điều gì dẫn tới một lỗi, hãy bật log (<code>-vv</code>, hoặc <code>IFCNEXT_LOG=debug</code>) hoặc đọc các bản ghi
+gần nhất bằng <code>ifcnext doctor</code> hay thao tác <code>diagnostics</code>: xem
+<a href="logging.html">Log &amp; báo lỗi</a>.</p>
+
+<h2 id="common-messages">Các thông báo thường gặp</h2>
+<div class="table-wrap"><table>
+<tr><th>Thông báo</th><th>Cách sửa</th></tr>
+<tr><td><code>filter "…": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;, &lt;=) or FIELD? / !FIELD?</code></td><td>Thêm một toán tử, và đặt bộ lọc trong dấu nháy ở shell: <code>-w "storey=Level 1"</code></td></tr>
+<tr><td>Output rỗng và mã thoát là 1</td><td>Không có gì khớp. Kiểm tra tên kiểu bằng <code>ifcnext info FILE --top 0</code> và tên thuộc tính bằng một bản ghi đầy đủ (<code>-l 1</code>).</td></tr>
+<tr><td>Chỉ mục <code>.ifcx</code> không được dùng</td><td>File IFC đã thay đổi sau khi lập chỉ mục (kích thước hoặc thời gian), hoặc có <code>--no-index</code>. Chạy lại <code>ifcnext index</code>.</td></tr>
+<tr><td><code>convert</code> báo <code>failed</code> &gt; 0</td><td>Một số product có hình học không dùng được. Chạy với <code>-vv</code> để xem là những product nào và vì sao, hoặc
+<code>ifcnext doctor --geometry FILE</code> để có danh sách lỗi. Phần còn lại của mô hình vẫn được ghi.</td></tr>
+<tr><td><code>geometry exceeds the limit of 16777216 triangles</code></td><td>Product (hoặc một mapped representation nó dùng) sẽ tạo ra hơn 2<sup>24</sup> tam giác, thường do các mapped item lồng nhau nhân số lượng lên. Product bị bỏ qua; xem <a href="large-models.html#limits">giới hạn</a>.</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

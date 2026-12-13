@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="1951dd3723ec">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>常见问题与故障排除 · ifcnext 文档</title>
+<meta name="description" content="使用 ifcnext 时常见问题的解答。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="常见问题与故障排除 · ifcnext 文档">
+<meta property="og:description" content="使用 ifcnext 时常见问题的解答。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="faq" data-updated="2026-12-08">
+<main>
+<h1>常见问题与故障排除</h1>
+<p class="lead">对最常被问到的问题的简短解答。</p>
+
+<h2 id="general">一般问题</h2>
+<h3 id="is-ifcnext-a-replacement-for-ifcopenshell">ifcnext 能替代 IfcOpenShell 吗？</h3>
+<p>在读取、查询、校验文件结构和转换几何方面，可以，而且它专为超大文件而设计。它不能替代 IfcOpenShell 的 Python 编辑 API、BCF/IDS 工具或 EXPRESS 规则检查。参见<a href="roadmap.html">路线图</a>。</p>
+<h3 id="which-ifc-versions-are-supported">支持哪些 IFC 版本？</h3>
+<p>IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（<code>.ifc</code>）。读取器不依赖 schema，因此混有厂商自定义实体的文件也能打开。<code>.ifczip</code> 和 <code>.ifcxml</code> 不能直接读取：请先解压 <code>.ifczip</code>。</p>
+<h3 id="does-it-modify-my-files">它会修改我的文件吗？</h3>
+<p>不会。ifcnext 以只读方式打开 IFC 文件。它唯一会自行写入的文件是 <code>.ifcx</code> 索引，而且只在你运行 <code>ifcnext index</code> 时写入。</p>
+<h3 id="can-i-use-it-in-a-commercial-closed-source-product">可以在商业闭源产品中使用它吗？</h3>
+<p>可以，需遵守 LGPL-3.0-or-later 的常规条件。使用以共享库形式加载 ifcnext 的 SDK 包是没问题的。你对 ifcnext 本身所做的修改如果对外分发，必须以 LGPL 共享。如果静态链接（Rust crate、WebAssembly、C 静态库），用户必须能够用修改过的 ifcnext 重新链接你的程序。无论哪种方式，都要附带许可声明。详见<a href="introduction.html#licence">许可</a>（不构成法律建议）。</p>
+
+<h2 id="querying">查询</h2>
+<h3 id="my-query-returns-nothing-but-i-know-the-elements-exist">查询没有返回结果，但我确定这些构件存在。</h3>
+<ul>
+  <li>检查类型名称：<code>ifcnext info model.ifc --top 0</code>。IFC2X3 文件经常使用 <code>IfcWallStandardCase</code>，因此请用 <code>-t "IfcWall*"</code>。</li>
+  <li>在一条完整记录中检查属性集名称（<code>-f json elements model.ifc -t IfcDoor -l 1</code>）。建模工具经常使用自己的名称，而不是 <code>Pset_…Common</code>。</li>
+  <li>用 <code>=</code> 比较文本时不区分大小写，但要求完全匹配。要表示“包含”，请用 <code>~</code> 或 <code>*</code> 通配符。</li>
+  <li>退出码为 1 且输出为空表示“没有匹配项”。这不是错误。</li>
+</ul>
+<h3 id="why-is-storey-empty-for-some-elements">为什么有些构件的 <code>storey</code> 为空？</h3>
+<p>该构件没有直接或通过其父级包含在某个楼层中，例如直接挂在场地或建筑上的构件，或宿主未被包含的嵌套构件。<code>container</code> 显示最近的空间容器，不论其类型。</p>
+<h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">如何查询名称中带点号或空格的属性？</h3>
+<p>给整个筛选条件加上引号：<code>-w "Identity Data.Type Mark=W1"</code>。第一个点号之前的文本是属性集，其余部分是属性名称。</p>
+
+<h2 id="performance">性能</h2>
+<h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">在大文件上第一条命令很慢，之后的很快，为什么？</h3>
+<p>没有保存的索引时，每条命令都要扫描文件。第二次时，操作系统已经缓存了文件。运行一次
+<code>ifcnext index model.ifc</code>，之后每条命令都能瞬间打开，即使重启之后也是如此。</p>
+<h3 id="my-ifcx-is-not-used">我的 <code>.ifcx</code> 没有被使用。</h3>
+<p>建立索引后 IFC 文件的大小或修改时间发生了变化（复制文件可能会改变修改时间），或者指定了
+<code>--no-index</code>。请重新运行 <code>ifcnext index</code>。<code>ifcnext info</code> 会显示是否使用了保存的索引。</p>
+<h3 id="how-much-ram-do-i-need">需要多少内存？</h3>
+<p>建立索引：每个实体约 7–12 字节，大致为文件大小的 10–20%。使用保存的索引查询：极少。参见<a href="large-models.html#memory-sizing">内存估算</a>。</p>
+<h3 id="can-i-limit-cpu-usage">可以限制 CPU 使用率吗？</h3>
+<p>可以：<code>-j 4</code> 使用 4 个 worker 线程。</p>
+
+<h2 id="geometry">几何</h2>
+<h3 id="some-elements-are-missing-from-my-glb">我的 GLB 中缺少一些构件。</h3>
+<p>查看摘要行：<code>failed</code> 统计的是几何无法构建的产品数。用 <code>-v</code> 运行可以查看是哪些产品及原因。<code>IfcSpace</code> 和 <code>IfcOpeningElement</code> 默认被排除；用
+<code>--exclude ""</code> 包含所有内容，或用 <code>--include IfcSpace</code>。只有轴线或平面轮廓表示的产品没有可导出的实体。</p>
+<h3 id="the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer">模型离原点很远，或在查看器中抖动。</h3>
+<p>地理参考模型使用很大的坐标，查看器中的 32 位浮点数在这种范围内会丢失精度。请用 <code>--center</code> 导出。</p>
+<h3 id="my-viewer-says-the-glb-is-too-large">查看器提示 GLB 太大。</h3>
+<p>GLB 的上限是 4 GiB。ifcnext 会把输出拆分为多个 <code>.partN.glb</code> 文件（默认 1.5 GB；可用
+<code>--glb-split-mb</code> 修改）。请加载所有部分。</p>
+
+<h2 id="bindings">绑定</h2>
+<h3 id="cannot-load-ifcnext-library">“cannot load ifcnext library”</h3>
+<p>通过包（pip、npm、NuGet…）安装的？包中已包含适用于 x64 和 ARM64 上 Windows、Linux 和 macOS 的库；出现这个错误说明你的平台不在其中（例如 glibc 低于 2.17 的 Linux，或 32 位系统）。从源码使用绑定？将 <code>IFCNEXT_LIB</code> 设为 <code>ifcnext.dll</code>、<code>libifcnext.so</code> 或
+<code>libifcnext.dylib</code> 的完整路径，或者把库放在绑定文件旁边或系统库路径中。</p>
+<h3 id="unknown-operation">“unknown operation”</h3>
+<p>库的版本比你的绑定或代码旧。查看 <code>{"op":"version"}</code> 中的操作列表，并重新构建库。</p>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

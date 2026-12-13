@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="fa798cf306a2">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IFC ファイルの編集 · ifcnext ドキュメント</title>
+<meta name="description" content="既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="IFC ファイルの編集 · ifcnext ドキュメント">
+<meta property="og:description" content="既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="edit-ifc" data-updated="2026-12-08">
+<main>
+<h1>IFC ファイルの編集 <span class="tag">新機能</span></h1>
+<p class="lead">既存の IFC2X3 または IFC4 ファイルを開き、属性値、プロパティ、数量を変更し、要素を削除し、階に新しい壁・スラブ・柱を追加して、その場または新しいファイルに保存します。ファイルはメモリに読み込まれません。手を付けなかったエンティティはすべて元のファイルからバイト単位でそのままコピーされます。</p>
+
+<p>同じ操作がどこでも使えます。</p>
+<ul>
+  <li><strong>SDK</strong>：すべての言語の <code>Editor</code> オブジェクトと、1 回の呼び出しで済む
+    <code>edit(input, output, ops)</code>。</li>
+  <li><strong>CLI</strong>：<code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>。</li>
+  <li><strong>AI エージェント</strong>：MCP ツール <code>ifc_edit</code>（<a href="mcp.html">MCP サーバー</a>を参照）。</li>
+  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> の <code>POST /v1/edit</code>。</li>
+  <li><strong>C ABI</strong>：<code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code> の後に
+    <code>ifcnext_call</code>（<a href="c-abi.html">C ABI</a> を参照）。</li>
+</ul>
+
+<h2 id="operations">操作</h2>
+<p>要素は <code>#id</code>（数値または <code>"#51"</code>）か GlobalId で指定します。</p>
+<div class="table-wrap"><table>
+<tr><th>操作</th><th>フィールド</th><th>内容</th></tr>
+<tr><td><code>set_attribute</code></td><td><code>id</code>、<code>attribute</code>（名前またはインデックス）と <code>value</code>、または <code>attributes</code> {name: value}</td><td>直接属性（<code>Name</code>、<code>Description</code>、<code>Tag</code>、<code>PredefinedType</code>、…）を設定します。文字列、数値、列挙値（<code>".SOLID."</code>）、参照（<code>"#12"</code>）、<code>null</code>（<code>$</code>）を受け付けます。</td></tr>
+<tr><td><code>set_property</code></td><td><code>element</code>、<code>pset</code>、<code>name</code> と <code>value</code>、または <code>properties</code> {name: value}</td><td>値を 1 つ更新するか、要素のセットに追加するか、セットを新規作成します。ほかの要素と共有されているセットは先にコピーされるため、ほかの要素の値は変わりません。<code>null</code> でプロパティを削除し、空になったセットは削除されます。</td></tr>
+<tr><td><code>set_quantity</code></td><td><code>element</code>、<code>qto</code>、<code>name</code> と <code>value</code>（<code>kind</code>：length、area、volume、count、weight、time）、または <code>quantities</code></td><td>数量セット（<code>IfcElementQuantity</code>）に対して同じことを行います。kind を省略すると既存の数量の種類が維持されるか、名前から推定されます（<code>…Area</code> → area）。</td></tr>
+<tr><td><code>delete_element</code>（<code>delete</code>）</td><td><code>id</code> または <code>ids</code></td><td>要素と、その要素だけに属するものを削除します：開口とそれを埋めるドアや窓、集約している部品、配置と形状、ほかで使われていないプロパティセット。それらを参照していたリレーションはすべて更新され、空になれば削除されます。</td></tr>
+<tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td><a href="create-ifc.html">IFC ファイルの作成</a>と同じ。<code>storey</code> で既存の階を指定</td><td>新しい要素を追加します。座標は階の配置からの相対値なので、敷地の座標がどうであれ既存のモデルと揃います。既存の所有履歴、ジオメトリコンテキスト、階、材料、タイプが再利用されます。</td></tr>
+<tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>エンティティを現在の状態（変更を反映した状態）で読み、変更された件数を数えます。</td></tr>
+<tr><td><code>save</code></td><td><code>path</code>?</td><td>ファイルを書き出します。パスを省略すると元のファイルをアトミックに置き換え（一時ファイルを書き込み、同期してからリネーム）、そのまま編集を続けられます。</td></tr>
+</table></div>
+<p>新しいエンティティには、ファイル内の最大 id の次から番号が振られます。操作が失敗するとエラーが返り、編集は操作前の状態のまま残ります。保存するまでディスクには何も書き込まれません。</p>
+
+<h2 id="renovating-the-small-flat">小さな住戸を改修する</h2>
+<p><a href="create-ifc.html">IFC ファイルの作成</a>の住戸から始め、この仕様で間仕切り壁を削除し（寝室のドアも一緒に削除されます）、床スラブの名前を変え、南の壁に耐火等級を付け、数量を変更し、柱を追加します。</p>
+<pre data-lang="json" data-source="crates/ifcnext-edit/examples/renovate.json"><code>{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "set_attribute", "id": 294, "attributes": {"Name": "Ground floor", "Tag": "SL-01"}},
+    {"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "properties": {"FireRating": "REI60", "AcousticRating": "45 dB"}},
+    {"op": "set_quantity", "element": 294, "qto": "Qto_SlabBaseQuantities", "name": "Width", "value": 250},
+    {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+$ ifcnext validate flat2.ifc
+397 entities checked, 0 problem(s)
+$ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
+IFCWALL	South	REI60
+IFCDOOR	Entrance
+IFCWALL	East
+IFCWALL	North
+IFCWALL	West
+IFCSLAB	Ground floor
+IFCCOLUMN	Corner post
+IFCCOLUMN	New column</code></pre>
+<p><code>-o</code> を省略するとファイルをその場で変更します。既存の出力ファイルは
+<code>--overwrite</code> を指定したときだけ置き換えられ、<code>-</code> で操作を stdin から読みます。</p>
+
+<h2 id="from-code">コードから</h2>
+<p><code>Editor</code> は保存するまで元のファイルをマップしたまま、変更をメモリに保持します。各操作は上の JSON と同じフィールドを受け取るメソッドです（<code>set_properties</code> と <code>set_quantities</code> はマップを受け取ります）。</p>
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+    ed.set_attribute(294, "Name", "Ground floor")
+    ed.delete(245)
+    ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+    ed.save()                      # atomically, in place; or ed.save("flat2.ifc")
+
+ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call</code></pre>
+<p>ほかの言語での書き方は各 SDK のページを参照してください。C からは
+<code>{"op":"editor.open","path":"flat.ifc"}</code> でエディターを開き、各操作を JSON で <code>ifcnext_call</code> に送ります。</p>
+
+<h2 id="units">単位</h2>
+<p>編集したファイルは元の単位を保ちます。設定する数値（数量、数値のプロパティ、新しい要素の座標）は、ファイルの単位で指定したとおりに書き込まれます。まず単位を読み、値をその単位に変換してください。</p>
+<pre data-lang="py"><code>with ifcnext.open("flat.ifc") as m:
+    length_unit = m.units()["project"]["LENGTHUNIT"]      # e.g. "mm"
+
+TO_M = {"mm": 0.001, "cm": 0.01, "m": 1, "ft": 0.3048, "in": 0.0254}
+new_length_m = 4.2
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_quantity(100, "Qto_WallBaseQuantities", "Length", new_length_m / TO_M[length_unit])   # 4200 in a mm file
+    ed.save()</code></pre>
+
+<h2 id="for-ai-agents">AI エージェント向け</h2>
+<p><code>ifcnext mcp --root DIR</code> は <code>ifc_edit</code> を提供します（<code>--read-only</code> を指定しない限り）。
+<code>ifcnext serve</code> は <code>--allow-write</code> を指定したときだけ、これと <code>POST /v1/edit</code> を提供します。引数は
+<code>model</code>、<code>ops</code>、省略可能な <code>output</code> と <code>overwrite</code> で、すべての操作の結果を返します。<em>「tower.ifc のすべての外壁の耐火等級を REI90 にして」</em>のようなプロンプトなら、エージェントは <code>ifc_elements</code> で壁を見つけ、1 回の <code>ifc_edit</code> 呼び出しで変更します。パスは <code>--root</code> の内側に限られます。</p>
+
+<h2 id="big-files">大きなファイル</h2>
+<p>編集のコストはファイルの大きさではなく変更の大きさで決まります。開くときはファイルをマップするだけで、必要なインデックス（どのプロパティセットがどの要素に属するか、GlobalId）は初回使用時に並列スキャンで作られ、保存時は変更されていないバイト範囲を新しいファイルにストリーミングします。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

@@ -169,6 +169,21 @@ class UnitsResult(TypedDict):
     {"Qto_WallBaseQuantities.Length": "mm"}; text, booleans and counts are left out."""
 
 
+class TreeNode(TypedDict):
+    """One node of `Model.tree()`: a project, site, building, storey, space or element."""
+
+    id: int
+    """STEP id (`#12` is 12)."""
+    type: str
+    """IFC type, upper-case (e.g. "IFCBUILDINGSTOREY")."""
+    name: str
+    """The Name attribute ("" when unset)."""
+    guid: str
+    """IFC GlobalId ("" when absent)."""
+    children: List["TreeNode"]
+    """What the node aggregates, nests or contains, sorted by id (empty for a leaf)."""
+
+
 class ClashItem(TypedDict):
     """One element of a `Clash`."""
 
@@ -1203,6 +1218,25 @@ class Model(Handle):
             A `UnitsResult` dict: project (unit type to symbol), fields (field to symbol).
         """
         return self.call("units", fields=list(fields or []))
+
+    def tree(self) -> list[TreeNode]:
+        """The spatial structure: project, site, building, storeys, spaces and the elements in them.
+
+        One root per IfcProject. Each node has id, type, name, guid and children (what it
+        aggregates, nests or contains, each object once)::
+
+            def show(node, depth=0):
+                print("  " * depth + f"{node['type']} {node['name']}")
+                for child in node["children"]:
+                    show(child, depth + 1)
+
+            for root in m.tree():
+                show(root)
+
+        Returns:
+            A list of `TreeNode` dicts, one per project.
+        """
+        return self.call("tree")
 
     def clash(self, tests: Sequence[Mapping[str, Any]], name: str | None = None) -> ClashReport:
         """Clash detection inside this model: hard clashes, clearance, duplicates.

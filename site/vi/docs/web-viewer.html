@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="b045c7f27a2f">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trình xem web &amp; UI framework · Tài liệu ifcnext</title>
+<meta name="description" content="Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Trình xem web &amp; UI framework · Tài liệu ifcnext">
+<meta property="og:description" content="Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="web-viewer" data-updated="2026-12-12">
+<main>
+<h1>Trình xem web &amp; UI framework <span class="tag new">mới</span></h1>
+<p class="lead"><code>ifcnext-viewer.js</code> là một trình xem IFC hoàn chỉnh cho trình duyệt chỉ với một lệnh gọi: khung nhìn 3D với xoay, kéo và
+thu phóng, thanh công cụ, các panel nổi, menu ngữ cảnh, khối điều hướng, cây cấu trúc mô hình, loại phần tử,
+thuộc tính, mặt cắt, hộp cắt, cài đặt và giao diện tải hiển thị hình học ngay khi nó được stream về. Mọi phần đều thay được: màu sắc và kích thước
+là CSS token, văn bản là các bảng bạn có thể dịch, và tính năng là các extension bạn có thể gỡ bỏ, cấu hình hoặc tự viết.</p>
+
+<div class="cards">
+  <div class="card"><strong>Viewer</strong><p>Khung nhìn 3D, mô hình, chọn, hiển thị, camera, lệnh và sự kiện.</p></div>
+  <div class="card"><strong>Extension</strong><p>Mỗi tính năng là một extension. Nạp, gỡ, cấu hình hoặc tự viết.</p></div>
+  <div class="card"><strong>Thành phần UI</strong><p>Thanh công cụ, panel, menu ngữ cảnh, thông báo và giao diện tải, tất cả đều định kiểu bằng token.</p></div>
+  <div class="card"><strong>Theme</strong><p>Sáng, tối, tự động hoặc của riêng bạn; token nào cũng đổi được lúc chạy.</p></div>
+</div>
+
+<h2 id="quick-start">Bắt đầu nhanh</h2>
+<p>Trình xem là gói npm <code>@chuongmep/ifcnext-web</code> và cần three.js (0.160 trở lên). Hãy cung cấp cho nó một
+phần tử có kích thước, rồi mở một mô hình. Với bundler (Vite, webpack, esbuild, Next.js):</p>
+<pre data-lang="sh"><code>$ npm install @chuongmep/ifcnext-web three</code></pre>
+<pre data-lang="js"><code>import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+const viewer = await Viewer.create("#app");
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz</code></pre>
+<p>Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:</p>
+<pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
+
+&lt;script type="importmap"&gt;
+{ "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+} }
+&lt;/script&gt;
+&lt;script type="module"&gt;
+  import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+  const viewer = await Viewer.create("#app");
+  await viewer.load("models/house.ifc");
+&lt;/script&gt;</code></pre>
+<p>Gói này mang theo engine (<code>ifcnext.wasm</code>, <code>ifcnext-mt.wasm</code>) và tìm nó cạnh các
+script của mình, dù từ <code>node_modules</code> hay từ CDN; các worker cũng khởi động từ CDN. Bundler phải sao chép
+các file của gói nguyên trạng (Vite: thêm gói vào <code>optimizeDeps.exclude</code>), vì các script nạp
+file <code>.wasm</code> và worker theo URL.</p>
+<p><code>Viewer.create</code> nạp stylesheet (<code>ifcnext-viewer.css</code>, cạnh script), khởi động engine
+trong các worker và nạp các extension mặc định. Không có gì được tải lên: file được WebAssembly đọc ngay trong trình duyệt.
+<code>examples/web-viewer/index.html</code> là một trang đầy đủ xây dựng theo cách này (chọn file, kéo thả,
+<code>?file=</code> trên URL).</p>
+<div class="callout">
+<strong>Thread</strong>
+Phục vụ trang với các header <code>Cross-Origin-Opener-Policy: same-origin</code> và
+<code>Cross-Origin-Embedder-Policy: require-corp</code> thì engine dùng mọi nhân CPU
+(<code>examples/web-viewer/serve.mjs</code> làm vậy). Thiếu chúng nó vẫn chạy, với một thread cho mỗi worker.
+</div>
+
+<h2 id="using">Sử dụng trình xem</h2>
+<p>Phần này dành cho người xem mô hình trong trình xem; phần còn lại của trang dành cho lập trình viên muốn nhúng
+nó vào một trang. Mọi thứ dưới đây hoạt động như mô tả trong <code>examples/web-viewer</code> với các tùy chọn mặc định.</p>
+<p>Thanh công cụ ở dưới cùng chứa, từ trái sang phải: <strong>Về góc nhìn ban đầu</strong>, <strong>Xoay</strong>,
+<strong>Di chuyển</strong>, <strong>Chọn theo khung</strong>, <strong>Góc nhìn</strong> · <strong>Cấu trúc mô hình</strong>,
+<strong>Loại phần tử</strong>, <strong>Bảng dữ liệu</strong> · <strong>Mặt cắt</strong>, <strong>Hộp cắt</strong> ·
+<strong>Thuộc tính</strong> · <strong>Cài đặt</strong>, sau đó là một mũi tên để thu gọn thanh công cụ. Trỏ vào một nút để
+xem tên và phím tắt của nó. Mỗi panel có thể di chuyển bằng thanh tiêu đề, đổi kích thước từ góc, thu gọn bằng mũi tên ở
+đầu panel và đóng bằng ×; lần mở sau nó hiện lại đúng chỗ bạn để.</p>
+
+<h3 id="use-open">Mở mô hình</h3>
+<ol>
+<li>Bấm <strong>Open .ifc</strong> ở góc trên bên phải và chọn file, hoặc thả một file <code>.ifc</code> (hoặc
+<code>.ifc.gz</code>) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: <code>?file=models/house.ifc</code>.</li>
+<li>Một nhãn tròn ở góc dưới bên trái cho biết tiến độ tải. Mô hình xuất hiện sau giây lát rồi dần đầy đủ; bạn có thể
+xoay, chọn và mở panel trong khi phần còn lại đang về.</li>
+</ol>
+<p>File không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.</p>
+
+<h3 id="use-move">Di chuyển</h3>
+<ul>
+<li><strong>Xoay</strong>: kéo bằng chuột trái. Khi có phần tử được chọn, khung nhìn xoay quanh nó.</li>
+<li><strong>Dịch ngang</strong>: kéo bằng chuột phải hoặc chuột giữa (hoặc Shift + kéo chuột trái).</li>
+<li><strong>Thu phóng</strong>: con lăn thu phóng về phía điểm dưới con trỏ. Nhấp đúp vào một phần tử sẽ tiến nửa đường về phía nó, và điểm đó trở thành tâm xoay.</li>
+<li><strong>Quay về</strong>: <strong>Về góc nhìn ban đầu</strong> (<kbd>Home</kbd>) trở về điểm bắt đầu; <kbd>F</kbd> đóng khung toàn bộ mô hình.</li>
+<li><strong>Khung nhìn chuẩn</strong>: nút <strong>Góc nhìn</strong> (Trên, Trước, Phải, …, 3D), các phím
+<kbd>T</kbd>, <kbd>1</kbd>, <kbd>3</kbd>, <kbd>I</kbd>, hoặc bấm vào một mặt của khối lập phương ở góc trên bên phải.</li>
+<li>Trên màn hình cảm ứng: một ngón để xoay, hai ngón để chụm thu phóng và kéo để dịch.</li>
+</ul>
+<p>Mọi thao tác chuột và phím được liệt kê ở <a href="#navigation">Điều hướng và phím tắt</a>.</p>
+
+<h3 id="use-select">Chọn phần tử và đọc thuộc tính</h3>
+<ol>
+<li>Bấm vào một phần tử. Nó chuyển sang màu xanh; mọi thứ khác giữ nguyên. (Muốn làm mờ phần còn lại, hãy bật
+<strong>Cài đặt › Làm mờ phần còn lại khi chọn</strong>.)</li>
+<li>Panel <strong>Thuộc tính</strong> mở ra với tên, lớp IFC và <code>[STEP id]</code>, rồi một mục thu gọn
+cho mỗi bộ thuộc tính và bộ khối lượng, cuối cùng là các định danh (GlobalId, …). Gõ vào <strong>Lọc
+thuộc tính</strong> để tìm một giá trị; bấm vào giá trị, hoặc biểu tượng sao chép bên phải, để sao chép.</li>
+<li>Ctrl + bấm (hoặc Shift + bấm) để thêm hoặc bớt phần tử. Khi chọn nhiều, panel đếm chúng theo loại và
+liệt kê ra: bấm vào một phần tử để xem thuộc tính của nó.</li>
+<li>Để chọn một vùng, nhấn <kbd>R</kbd> (hoặc giữ Ctrl) và kéo một hình chữ nhật. Kéo từ trái sang phải sẽ lấy những gì
+nằm trọn bên trong; từ phải sang trái, lấy cả những gì nó chạm vào.</li>
+<li><kbd>Esc</kbd> bỏ chọn.</li>
+</ol>
+<p>Bấm chuột phải mở menu cho phần tử dưới con trỏ: <strong>Chỉ hiện phần tử này</strong>, <strong>Ẩn</strong>,
+<strong>Ẩn tất cả</strong> cùng loại, <strong>Phóng tới vùng chọn</strong>, <strong>Hộp cắt quanh
+đối tượng chọn</strong>, <strong>Hiện trong cấu trúc</strong>, <strong>Thuộc tính</strong>, <strong>Hiện tất cả</strong>.</p>
+
+<h3 id="use-tree">Tìm phần tử trong cấu trúc</h3>
+<ol>
+<li>Mở <strong>Cấu trúc mô hình</strong>. Nó hiển thị dự án, khu đất, công trình và các tầng.</li>
+<li>Mở một tầng bằng mũi tên. Nội dung của tầng được nhóm theo từng lớp: <code>IfcSpace</code>, <code>IfcWall</code>,
+<code>IfcDoor</code>, <code>IfcWindow</code>, …, mỗi nhóm kèm số lượng.</li>
+<li><strong>Bấm vào một nhóm</strong> để chọn tất cả, ví dụ mọi bức tường của tầng đó. Mở nhóm bằng mũi tên để xem
+từng phần tử; bấm để chọn, nhấp đúp để thu phóng tới nó.</li>
+<li>Các nút ở cuối hàng (hiện khi bạn trỏ vào) để <strong>phóng tới</strong>, <strong>chỉ hiện
+mục này</strong>, và <strong>ẩn</strong> hoặc hiện nó.</li>
+<li>Gõ vào <strong>Lọc theo tên, loại hoặc #id</strong> để tìm hàng ở bất kỳ đâu trong cây (ví dụ <code>door</code>,
+<code>IfcWall</code> hoặc <code>#4512</code>).</li>
+<li>Nút cạnh ô tìm kiếm nhóm cây theo cách khác: theo <strong>Tầng</strong>, <strong>Loại</strong>,
+loại, <strong>Vật liệu</strong>, hoặc bất kỳ trường hay thuộc tính nào bạn gõ (<code>Pset_WallCommon.FireRating</code>).</li>
+</ol>
+<p>Theo chiều ngược lại, bấm vào một phần tử trong khung nhìn sẽ mở cây tới đúng hàng của nó.</p>
+
+<h3 id="use-types">Hiện và ẩn cả lớp</h3>
+<p><strong>Loại phần tử</strong> liệt kê các lớp của mô hình cùng màu và số lượng. Các nút trên mỗi hàng
+ẩn, hiện hoặc cô lập cả một lớp (toàn bộ nội thất, toàn bộ không gian, …); <strong>Hiện tất cả</strong> đưa mọi thứ trở lại.</p>
+
+<h3 id="use-hide">Ẩn, cô lập và hiện lại</h3>
+<ul>
+<li><kbd>H</kbd> ẩn phần chọn; <kbd>Shift</kbd>+<kbd>I</kbd> chỉ hiện phần chọn.</li>
+<li><kbd>Shift</kbd>+<kbd>H</kbd> (hoặc <strong>Hiện tất cả</strong> trong menu chuột phải) hiện lại mọi thứ.</li>
+</ul>
+
+<h3 id="use-table">Làm việc với bảng dữ liệu</h3>
+<ol>
+<li>Mở <strong>Bảng dữ liệu</strong>: mỗi phần tử một hàng, nằm dọc theo cạnh dưới khung nhìn.</li>
+<li><strong>Cột</strong> thêm hoặc bớt cột: thuộc tính gốc (tên, lớp, loại, tầng, vật liệu, GlobalId, …) và
+mọi thuộc tính, khối lượng của mô hình. Gõ tên để tìm, hoặc <code>Pset.Property</code> rồi Enter cho trường bất kỳ khác.</li>
+<li>Bấm vào tiêu đề cột để sắp xếp; bấm lần nữa để giảm dần, lần thứ ba để bỏ sắp xếp. Kéo mép tiêu đề để đổi độ rộng.</li>
+<li><strong>Lọc dòng</strong>, danh sách loại phần tử và <strong>Dòng</strong> (tất cả, đang hiện hoặc đang chọn)
+thu hẹp các hàng.</li>
+<li>Bấm vào hàng sẽ chọn phần tử tương ứng trong khung nhìn, như trong bảng tính: Ctrl + bấm thêm một hàng, Shift + bấm chọn một dải,
+Ctrl + A chọn mọi hàng đang hiện. Nhấp đúp (hoặc Enter) thu phóng tới phần tử.</li>
+<li><strong>Xuất</strong> tải những gì đang hiện về dưới dạng CSV, hoặc sao chép để dán vào bảng tính.</li>
+</ol>
+
+<h3 id="use-section">Cắt mô hình bằng mặt cắt</h3>
+<ol>
+<li>Bấm <strong>Mặt cắt</strong>. Mô hình bị cắt ngang ở giữa chiều cao: một mặt cắt bằng. Một đường viền nét đứt
+cho thấy vị trí mặt phẳng.</li>
+<li>Để di chuyển mặt phẳng, kéo <strong>mũi tên hai chiều</strong> ở tâm lên hoặc xuống, hoặc dùng
+<strong>Vị trí</strong> trong panel.</li>
+<li>Để nghiêng, kéo một trong <strong>hai vòng tròn</strong> quanh tâm; giữ Shift để xoay theo bước 15°.</li>
+<li><strong>Trục</strong> X, Y hoặc Z cắt theo hướng khác (và dựng thẳng lại mặt phẳng đã nghiêng); <strong>Đảo phía cắt</strong>
+giữ lại nửa còn lại; <strong>Đặt lại</strong> đưa một mặt phẳng thẳng về giữa.</li>
+<li>Đóng panel khi mặt cắt đã ở đúng chỗ: mô hình vẫn bị cắt, còn mũi tên và vòng tròn biến mất. Để bỏ
+mặt cắt, mở lại <strong>Mặt cắt</strong> và tắt <strong>Mặt phẳng cắt</strong>.</li>
+</ol>
+<p>Khi bạn nhìn thẳng dọc theo mũi tên của mặt phẳng (mặt cắt bằng nhìn từ trên xuống), không kéo được mũi tên; hãy xoay
+khung nhìn một chút, hoặc dùng <strong>Vị trí</strong>.</p>
+
+<h3 id="use-box">Nhìn vào bên trong bằng hộp cắt</h3>
+<ol>
+<li>Bấm <strong>Hộp cắt</strong> (<kbd>B</kbd>). Một hộp bao quanh toàn bộ mô hình xuất hiện, với một hình nón trên mỗi
+mặt trong sáu mặt: đỏ cho X, xanh lá cho Y, xanh dương cho Z (hướng lên).</li>
+<li>Kéo một <strong>hình nón</strong> để đẩy hoặc kéo mặt đó. Bấm vào hình nón trước để di chuyển nó bằng phím mũi tên
+(Shift: nhanh hơn).</li>
+<li>Kéo <strong>các mũi tên hoặc hình vuông ở tâm</strong> để dời cả hộp mà không đổi kích thước.</li>
+<li>Để bao nhanh một phòng hay một bộ phận: chọn nó, rồi nhấn <kbd>Shift</kbd>+<kbd>B</kbd> (hoặc <strong>Hộp cắt
+quanh đối tượng chọn</strong> trong panel hoặc menu chuột phải).</li>
+<li>Panel có một cặp thanh trượt <strong>từ</strong> / <strong>đến</strong> cho mỗi trục, <strong>Đường viền</strong>, và
+<strong>Đặt lại</strong> về toàn bộ mô hình.</li>
+<li>Đóng panel để giữ hộp và ẩn các tay nắm. Để bỏ hộp, mở lại <strong>Hộp cắt</strong> và
+tắt nó.</li>
+</ol>
+<p>Có thể dùng mặt cắt và hộp cắt cùng lúc; cả hai đều cắt.</p>
+
+<h3 id="use-settings">Đổi giao diện và cách điều khiển</h3>
+<p><strong>Cài đặt</strong> chứa theme (sáng, tối hoặc tự động), màu nhấn, màu nền và màu chọn,
+ngôn ngữ, tốc độ thu phóng và xoay, đảo chiều con lăn, tâm xoay của khung nhìn, và những gì được hiển thị (khối
+điều hướng, đơn vị cạnh giá trị, làm mờ phần còn lại khi chọn, thống kê). Lựa chọn của bạn được lưu trong
+trình duyệt này; <strong>Khôi phục mặc định</strong> hoàn tác chúng.</p>
+
+<h2 id="anatomy">Cách các phần ghép lại</h2>
+<pre data-lang="text"><code>Viewer                     the 3D view, model, selection, camera, commands, events
+├── Navigation             mouse, touch and wheel: orbit (around the selection), pan, zoom to the cursor, fly to
+├── Toolbar                groups of buttons: navigation, model, tools, settings
+├── Panel (any number)     floating windows: drag by the title, resize from the corner
+├── ContextMenu            right click; extensions add items
+├── loading UI             top progress bar, splash card, status pill
+└── extensions             ifc.navCube, ifc.modelTree, ifc.modelBrowser, ifc.properties,
+                           ifc.dataTable, ifc.section, ifc.sectionBox, ifc.clash, ifc.settings,
+                           ifc.stats, and yours</code></pre>
+<p>Mọi việc người dùng làm được đều là một <a href="#commands">lệnh</a> (<code>viewer.run("view.top")</code>), và mọi điều
+xảy ra đều là một <a href="#events">sự kiện</a> (<code>viewer.on("selection", …)</code>), nên UI của riêng bạn có thể điều khiển trình xem
+và theo dõi nó mà không đụng tới phần bên trong.</p>
+
+<h3 id="files">Các file</h3>
+<p>Mỗi phần một module, nên từng phần có thể đọc, thay thế hoặc bỏ đi riêng. <code>ifcnext-viewer.js</code> và
+<code>ifcnext-viewer.css</code> là điểm vào; chúng chỉ gom các file bên dưới.</p>
+<pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
+├── ifcnext-viewer.js        export * from "./viewer/index.js"
+├── ifcnext-viewer.css       @import of viewer/styles/*.css
+└── viewer/
+    ├── index.js             registers the built-in extensions, exports every class
+    ├── core/
+    │   ├── viewer.js        Viewer: model, selection, visibility, clipping, camera, commands, loading
+    │   ├── navigation.js    Navigation: pointer, touch and wheel
+    │   ├── defaults.js      Viewer.defaults
+    │   ├── themes.js        light and dark, accents
+    │   ├── views.js         standard view directions
+    │   ├── icons.js         Viewer.icons
+    │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
+    │   ├── dom.js           el(), icon(), prettyType(), colours, storage
+    │   ├── emitter.js       on / once / off / emit
+    │   └── registry.js      extension classes by id
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
+    ├── extensions/          extension.js (base class) and one file per built-in:
+    │                        nav-cube, model-tree, model-browser, properties,
+    │                        data-table, section, section-box, settings, stats
+    ├── i18n/                index.js, en.js, vi.js
+    └── styles/              tokens.css (every token, light and dark), base, controls,
+                             toolbar, panel, forms, lists, tree, table, loading, navcube,
+                             menu, hud, motion</code></pre>
+<p>Import trực tiếp một phần khi bạn chỉ cần nó, ví dụ <code>import { Panel } from "./viewer/ui/panel.js"</code>,
+hoặc liên kết từng stylesheet thay cho <code>ifcnext-viewer.css</code> (luôn cần <code>tokens.css</code> và <code>base.css</code>).</p>
+<p><code>ifcnext-viewer.js</code> export <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, mọi lớp extension có sẵn (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), các thành phần UI (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) và các hàm tiện ích <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> và <code>shortcutKeys</code>.</p>
+
+<h2 id="options">Tùy chọn</h2>
+<p>Tất cả đều không bắt buộc. Giá trị mặc định nằm trong <code>Viewer.defaults</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Tùy chọn</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
+<tr><td><code>theme</code></td><td><code>"light"</code></td><td><code>"light"</code>, <code>"dark"</code>, <code>"auto"</code> (theo hệ thống), một tên từ <code>Viewer.defineTheme</code>, hoặc <code>{base, tokens}</code></td></tr>
+<tr><td><code>locale</code></td><td><code>"en"</code></td><td>Ngôn ngữ của mọi văn bản: <code>"en"</code>, <code>"vi"</code> hoặc một ngôn ngữ bạn thêm (<a href="#languages">bên dưới</a>)</td></tr>
+<tr><td><code>strings</code></td><td><code>{}</code></td><td>Ghi đè văn bản cho trình xem này, theo key, ở bất kỳ ngôn ngữ nào</td></tr>
+<tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Cạnh đặt thanh công cụ: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> ẩn nó); hoặc <code>{position, size}</code> với <code>size</code> là <code>"sm"</code>, <code>"md"</code> hoặc <code>"lg"</code> (nút 36, 44 hoặc 52px); <code>collapsible</code> (mặc định <code>true</code>: một mũi tên ở cuối thu gọn thanh về chỉ còn mũi tên đó), <code>collapsed</code> (bắt đầu ở dạng thu gọn; nếu không thì như người dùng để lại), <code>remember</code> (mặc định <code>true</code>)</td></tr>
+<tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>Khung nhìn của các nút về gốc: <code>iso</code>, <code>top</code>, <code>front</code>, … hoặc một hướng <code>[x, y, z]</code> (theo trục của scene, Y hướng lên)</td></tr>
+<tr><td><code>extensions</code></td><td>tám extension có sẵn</td><td>Các extension nạp khi khởi động, theo thứ tự: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>. Thêm <code>"ifc.stats"</code> để có hộp thống kê; <code>[]</code> cho một khung nhìn trống.</td></tr>
+<tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Tùy chọn theo id của từng extension, ví dụ <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
+<tr><td><code>shortcuts</code></td><td>xem <a href="#shortcuts">phím tắt</a></td><td>Phím → id lệnh; được gộp với mặc định, nên <code>{t: null}</code> sẽ bỏ một phím</td></tr>
+<tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: khi có phần tử được chọn, xoay quanh nó; <code>pivot</code>: nếu không thì xoay quanh điểm dưới con trỏ thay vì tâm</td></tr>
+<tr><td><code>css</code></td><td><code>true</code></td><td>Nạp <code>ifcnext-viewer.css</code>; một URL thì nạp file khác; <code>false</code> không nạp gì (tự bạn liên kết)</td></tr>
+<tr><td><code>contextMenu</code></td><td><code>true</code></td><td>Menu chuột phải</td></tr>
+<tr><td><code>units</code></td><td><code>true</code></td><td>Hiện đơn vị cạnh giá trị (<code>4,000 mm</code>, <code>19.74 m²</code>) trong thuộc tính, bảng dữ liệu và file xuất; <code>false</code>: chỉ số trần. Người dùng bật tắt trong Cài đặt; từ code dùng <code>viewer.setShowUnits(on)</code>.</td></tr>
+<tr><td><code>ghost</code></td><td><code>false</code></td><td>Khi có phần tử được chọn, làm mờ mọi phần tử khác (trong suốt, giữ màu riêng), để phần chọn nổi bật kể cả khi nằm sau tường. Tắt: chỉ phần chọn đổi màu. Người dùng bật tắt trong Cài đặt; từ code dùng <code>viewer.setGhost(on)</code>.</td></tr>
+<tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>Nhãn trạng thái ở góc dưới bên trái, từ lúc bắt đầu tải; một thẻ ở giữa cho tới khi hình học đầu tiên hiện ra (<a href="#loading">giao diện tải</a>)</td></tr>
+<tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>Giới hạn tỷ lệ điểm ảnh của thiết bị (nét hơn thì chậm hơn)</td></tr>
+<tr><td><code>memory</code></td><td>1.5 GB</td><td>Ngân sách bộ nhớ GPU cho hình học; vượt quá thì các tile ngoài tầm nhìn được giải phóng</td></tr>
+<tr><td><code>three</code></td><td><code>import("three")</code></td><td>Module three.js, nếu nó không có trong import map</td></tr>
+<tr><td><code>engine</code>, <code>engineOptions</code></td><td>một engine mới</td><td>Dùng chung một <code>IfcEngine</code> giữa các trình xem, hoặc truyền tùy chọn cho <code>IfcEngine.create</code></td></tr>
+<tr><td><code>renderer</code></td><td><code>{}</code></td><td>Tùy chọn bổ sung cho <code>WebGLRenderer</code></td></tr>
+<tr><td><code>tokens</code></td><td><code>{}</code></td><td>Ghi đè token ngay từ đầu, như <code>setTokens</code> (<a href="#themes">theme</a>)</td></tr>
+</table></div>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", {
+  theme: "auto",
+  locale: "vi",
+  toolbar: "left",
+  extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.navCube": { position: "bottom-right" },
+    "ifc.properties": { autoOpen: false },
+    "ifc.settings": { persist: false },
+  },
+  shortcuts: { s: "view.home" },
+  navigation: { zoomSpeed: 1.5, invertZoom: true },
+});</code></pre>
+
+<h2 id="loading">Giao diện tải</h2>
+<p>Mô hình lớn về theo từng phần, nên trình xem cho người dùng biết điều gì đang diễn ra ở mỗi giai đoạn:</p>
+<div class="table-wrap"><table>
+<tr><th>Giai đoạn</th><th>Hiển thị</th></tr>
+<tr><td>Đọc hoặc tải file</td><td>Khung nhìn 3D có ngay; nhãn ở góc dưới bên trái ghi “Đang tải 64 / 166 MB” kèm phần trăm; một thanh mảnh chạy dọc cạnh trên</td></tr>
+<tr><td>Chuẩn bị (chỉ mục, tile)</td><td>Nhãn: “Đang chuẩn bị mô hình…”, rồi “Đang dựng hình học: 120 / 240 phần tử”. Tile đầu tiên nhỏ (25,000 tam giác, mỗi tile sau lớn gấp đôi), nên mô hình hiện ra trong giây lát rồi dần đầy đủ</td></tr>
+<tr><td>Hình học lên màn hình</td><td>Nhãn ghi “Đang tải hình học: 9 / 15 phần”, và thanh trên cùng tiếp tục chạy</td></tr>
+<tr><td>Vẽ phần còn lại</td><td>Nhãn ghi “Đang vẽ…” cho tới khi mọi tile nhìn thấy được đã lên màn hình</td></tr>
+<tr><td>Lỗi</td><td>Một thẻ đỏ ở giữa với thông báo lỗi và nút Bỏ qua</td></tr>
+</table></div>
+<p>Mô hình được đóng khung ngay khi biết phạm vi của nó, và bạn có thể xoay, chọn và mở panel trong khi phần còn lại
+đang tải. Để tự làm giao diện tải, hãy tắt giao diện có sẵn và theo dõi các sự kiện:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { splash: false, status: false });
+viewer.on("model-loading", ({ name }) =&gt; myBar.start(name));
+viewer.on("loading", ({ phase, fraction, text }) =&gt; myBar.update(fraction, text));
+// phase: read, download, cache, prepare, tiles, then stream and draw (every 150 ms), done; fraction may be null
+viewer.on("first-view", () =&gt; myBar.hideOverlay());                                   // first geometry drawn
+viewer.on("model-loaded", ({ name }) =&gt; myBar.done());
+viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
+<p><code>viewer.loading</code> giữ cùng trạng thái đó vào bất kỳ lúc nào (<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>; trong lúc hình học đang stream, <code>phase</code> là <code>"stream"</code> và <code>streamPhase</code> phân biệt <code>"stream"</code> với <code>"draw"</code>).
+Giao diện của thẻ, thanh và nhãn đến từ các lớp <code>.ifc-splash</code>, <code>.ifc-progress</code> và
+<code>.ifc-status</code>.</p>
+
+<h2 id="themes">Theme và design token</h2>
+<p>Mọi màu sắc, kích thước, bo góc, đổ bóng và thời lượng của UI đều là một CSS custom property trên <code>.ifc-viewer</code>,
+có tên <code>--ifc-*</code>. Nền 3D và màu chọn cũng là token, nên chỉ một thay đổi là đổi kiểu toàn bộ
+trình xem. Trong JavaScript, token được đặt tên theo camelCase (<code>--ifc-text-muted</code> → <code>textMuted</code>).</p>
+<div class="table-wrap"><table>
+<tr><th>Token</th><th>Sáng</th><th>Công dụng</th></tr>
+<tr><td><code>accent</code></td><td><code>#14967e</code></td><td>Nút đang bật, công tắc, thanh trượt, tiến độ, liên kết. <code>accentHover</code>, <code>accentSoft</code>, <code>accentInk</code> (chữ màu nhấn trên nền nhạt) và <code>focus</code> được pha từ nó.</td></tr>
+<tr><td><code>onAccent</code></td><td><code>#ffffff</code></td><td>Chữ trên nền màu nhấn</td></tr>
+<tr><td><code>canvas</code></td><td><code>#eef1f0</code></td><td>Nền của khung nhìn 3D</td></tr>
+<tr><td><code>selection</code></td><td><code>#2563eb</code></td><td>Màu của phần tử được chọn</td></tr>
+<tr><td><code>ghostOpacity</code>, <code>ghostTint</code>, <code>ghost</code></td><td><code>0.25</code>, <code>0</code>, <code>#9aa3ad</code></td><td>Các phần tử khác khi có phần tử được chọn (tùy chọn <code>ghost</code>): hiện rõ bao nhiêu, và pha bao nhiêu màu <code>ghost</code> vào (1 là xám trơn)</td></tr>
+<tr><td><code>surface</code>, <code>surfaceSolid</code>, <code>surface2</code>, <code>panelBg</code></td><td>trắng, 90% / trắng / <code>#f3f6f5</code> / trắng, 97%</td><td>Thanh công cụ và menu (kính mờ); bề mặt đục; ô nhập, thẻ và nền tô; panel</td></tr>
+<tr><td><code>text</code>, <code>textMuted</code>, <code>textFaint</code></td><td><code>#15201d</code> / <code>#5d6b67</code> / <code>#8a9692</code></td><td>Chữ, nhãn, gợi ý</td></tr>
+<tr><td><code>border</code>, <code>borderStrong</code>, <code>hover</code></td><td>trong mờ</td><td>Đường kẻ, viền ô nhập, nền khi rê chuột</td></tr>
+<tr><td><code>hoverSolid</code>, <code>selectedSolid</code></td><td>pha trộn</td><td>Hàng dưới con trỏ và hàng được chọn (đục, để nút của hàng đặt lên được)</td></tr>
+<tr><td><code>tooltipBg</code>, <code>tooltipText</code></td><td><code>#1b2522</code> / <code>#f3f7f6</code></td><td>Tooltip</td></tr>
+<tr><td><code>danger</code>, <code>success</code></td><td><code>#d93a2f</code> / <code>#16a34a</code></td><td>Lỗi và xác nhận</td></tr>
+<tr><td><code>font</code>, <code>fontMono</code>, <code>fontSize</code>, <code>fontSizeSm</code>, <code>fontSizeXs</code>, <code>line</code></td><td>Inter / hệ thống, 13 / 12 / 11px</td><td>Kiểu chữ</td></tr>
+<tr><td><code>radius</code>, <code>radiusMd</code>, <code>radiusSm</code>, <code>radiusXs</code></td><td>6 / 5 / 4 / 3px</td><td>Panel; thẻ và ô nhập; nút nhỏ và hàng; chip và phím</td></tr>
+<tr><td><code>buttonSize</code>, <code>buttonRadius</code>, <code>iconSize</code>, <code>toolbarPadding</code></td><td>44 / 4 / 20 / 6px</td><td>Nút thanh công cụ (vuông) và biểu tượng của chúng; thanh công cụ dùng <code>radius</code> của panel</td></tr>
+<tr><td><code>buttonSizeSm</code>, <code>iconSizeSm</code>, <code>rowHeight</code>, <code>treeIndent</code></td><td>30 / 16 / 32 / 16px</td><td>Nút nhỏ (đầu panel, form), hàng của danh sách, độ thụt mỗi cấp của cây</td></tr>
+<tr><td><code>gap</code></td><td>12px</td><td>Khoảng cách của các phần nổi tới mép</td></tr>
+<tr><td><code>panelWidth</code>, <code>panelHeight</code>, <code>navcubeSize</code></td><td>320 / 440 / 78px</td><td>Kích thước panel mặc định, kích thước khối điều hướng</td></tr>
+<tr><td><code>shadow</code>, <code>shadowSm</code>, <code>blur</code>, <code>scrim</code></td><td></td><td>Các phần nổi; độ mờ kính; lớp phủ sau thẻ tải</td></tr>
+<tr><td><code>ease</code>, <code>fast</code>, <code>slow</code></td><td>140 / 320ms</td><td>Chuyển động (tắt cho người dùng yêu cầu giảm chuyển động)</td></tr>
+<tr><td><code>zHud</code>, <code>zPanel</code>, <code>zToolbar</code>, <code>zOverlay</code>, <code>zMenu</code></td><td>15 … 50</td><td>Thứ tự xếp chồng các lớp</td></tr>
+</table></div>
+<p>Bốn cách thay đổi chúng, từ nhanh nhất đến đầy đủ nhất:</p>
+<pre data-lang="js"><code>// 1. at run time, on top of any theme (null removes an override)
+viewer.setTokens({ accent: "#2563eb", radius: "12px", canvas: "#ffffff" });
+
+// 2. a named theme, usable in options.theme and setTheme
+Viewer.defineTheme("brand", { base: "dark", tokens: { accent: "#e11d48", canvas: "#0b0f14", selection: "#22d3ee" } });
+viewer.setTheme("brand");
+
+// 3. light, dark or auto
+viewer.setTheme("dark");
+
+// 4. read a token, e.g. to colour your page to match
+document.body.style.background = viewer.token("canvas");
+viewer.on("theme", () =&gt; (document.body.style.background = viewer.token("canvas")));</code></pre>
+<p>Hoặc trong CSS, không cần JavaScript và dùng được với stylesheet của riêng bạn:</p>
+<pre data-lang="css"><code>.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
+.ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
+.ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */</code></pre>
+<p>Panel cài đặt cho người dùng chọn theme, màu nhấn, màu nền và màu chọn, ngôn ngữ và tốc độ
+điều hướng; lựa chọn được lưu trong <code>localStorage</code> (tắt bằng <code>persist: false</code>).</p>
+
+<h2 id="navigation">Điều hướng và phím tắt</h2>
+<div class="table-wrap"><table>
+<tr><th>Thao tác</th><th>Tác dụng</th></tr>
+<tr><td>Kéo chuột trái</td><td>Xoay: quanh phần tử được chọn (điểm đã bấm vào) khi có phần chọn, nếu không thì quanh điểm dưới con trỏ. Với công cụ Kéo thì dịch.</td></tr>
+<tr><td>Kéo chuột phải, kéo chuột giữa, Shift + kéo</td><td>Dịch (bấm chuột phải không di chuyển sẽ mở menu ngữ cảnh)</td></tr>
+<tr><td>Ctrl (Cmd) + kéo chuột trái, hoặc kéo chuột trái với công cụ Chọn (<kbd>R</kbd>)</td><td>Chọn bằng hình chữ nhật. Trái sang phải (khung liền): các phần tử nằm trọn bên trong, kể cả những phần tử bị che sau phần tử khác. Phải sang trái (khung nét đứt): cả những gì nó chạm vào, theo hình đã vẽ. Giữ Shift để thêm vào phần chọn, Alt để bớt ra. Với công cụ Chọn, chuột giữa dùng để xoay.</td></tr>
+<tr><td>Con lăn</td><td>Thu phóng về phía điểm dưới con trỏ; chậm lại khi gần bề mặt và không bao giờ xuyên qua</td></tr>
+<tr><td>Bấm; Ctrl (Cmd) / Shift + bấm</td><td>Chọn; thêm vào hoặc bớt khỏi phần chọn</td></tr>
+<tr><td>Nhấp đúp</td><td>Bay nửa đường về phía điểm được bấm, giữ nguyên hướng; điểm đó thành tâm xoay (không có tác dụng trên vùng trống)</td></tr>
+<tr><td>Bấm chuột phải</td><td>Menu ngữ cảnh</td></tr>
+<tr><td>Một ngón; hai ngón</td><td>Xoay; chụm để thu phóng và kéo để dịch</td></tr>
+</table></div>
+<p id="shortcuts">Phím mặc định (khi trình xem đang có focus):</p>
+<div class="table-wrap"><table>
+<tr><th>Phím</th><th>Lệnh</th><th>Phím</th><th>Lệnh</th></tr>
+<tr><td><kbd>F</kbd></td><td><code>view.fit</code></td><td><kbd>Home</kbd></td><td><code>view.home</code></td></tr>
+<tr><td><kbd>H</kbd></td><td><code>selection.hide</code></td><td><kbd>Shift</kbd>+<kbd>H</kbd></td><td><code>visibility.showAll</code></td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>I</kbd></td><td><code>selection.isolate</code></td><td><kbd>Esc</kbd></td><td><code>selection.clear</code></td></tr>
+<tr><td><kbd>T</kbd>, <kbd>7</kbd></td><td><code>view.top</code></td><td><kbd>I</kbd></td><td><code>view.iso</code></td></tr>
+<tr><td><kbd>1</kbd></td><td><code>view.front</code></td><td><kbd>3</kbd></td><td><code>view.right</code></td></tr>
+<tr><td><kbd>B</kbd></td><td><code>view.sectionBox</code> (từ <code>ifc.sectionBox</code>)</td><td><kbd>Shift</kbd>+<kbd>B</kbd></td><td><code>selection.sectionBox</code> (từ <code>ifc.sectionBox</code>)</td></tr>
+<tr><td><kbd>C</kbd></td><td><code>view.clash</code> (từ <code>ifc.clash</code>)</td><td></td><td></td></tr>
+<tr><td><kbd>R</kbd></td><td><code>tool.select</code></td><td><kbd>Shift</kbd>+<kbd>F</kbd></td><td><code>view.fitSelection</code></td></tr>
+</table></div>
+<p>Phím được viết dạng <code>ctrl+alt+shift+meta+key</code> theo đúng thứ tự đó, phím chính viết thường:
+<code>{ "ctrl+k": "my.command" }</code>.</p>
+
+<h2 id="commands">Lệnh</h2>
+<p>Lệnh là một hành động có tên: nút, mục menu và phím đều chạy lệnh, nên một id dùng được cho cả ba.</p>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>Tác dụng</th></tr>
+<tr><td><code>view.fit</code></td><td>Đóng khung mô hình, giữ nguyên hướng</td></tr>
+<tr><td><code>view.home</code></td><td>Về <code>homeView</code></td></tr>
+<tr><td><code>view.top</code>, <code>view.bottom</code>, <code>view.front</code>, <code>view.back</code>, <code>view.left</code>, <code>view.right</code>, <code>view.iso</code></td><td>Khung nhìn chuẩn</td></tr>
+<tr><td><code>selection.clear</code>, <code>selection.hide</code>, <code>selection.isolate</code></td><td>Áp dụng cho phần chọn</td></tr>
+<tr><td><code>visibility.showAll</code></td><td>Hiện lại mọi thứ</td></tr>
+<tr><td><code>tool.orbit</code>, <code>tool.pan</code>, <code>tool.select</code></td><td>Tác dụng của kéo chuột trái: xoay, dịch, hoặc vẽ hình chữ nhật chọn (<code>tool.select</code> lần nữa thì quay lại xoay)</td></tr>
+<tr><td><code>view.fitSelection</code></td><td>Thu phóng tới phần chọn (theo hộp bao riêng của từng phần tử)</td></tr>
+<tr><td><code>view.sectionBox</code></td><td>Mở hoặc đóng hộp cắt (từ <code>ifc.sectionBox</code>)</td></tr>
+<tr><td><code>selection.sectionBox</code></td><td>Một hộp cắt quanh phần chọn, như Selection Box của Revit (từ <code>ifc.sectionBox</code>)</td></tr>
+</table></div>
+<pre data-lang="js"><code>viewer.addCommand("my.walls", () =&gt; {
+  for (const [type] of viewer.types()) viewer.setTypeVisible(type, type === "IFCWALL");
+});
+viewer.options.shortcuts["w"] = "my.walls";
+viewer.run("my.walls");</code></pre>
+
+<h2 id="events">Sự kiện</h2>
+<p><code>viewer.on(name, fn)</code> trả về một hàm để gỡ listener; <code>once</code> và <code>off</code> hoạt động
+như thường lệ.</p>
+<div class="table-wrap"><table>
+<tr><th>Sự kiện</th><th>Dữ liệu</th><th>Khi nào</th></tr>
+<tr><td><code>model-loading</code></td><td><code>{name, source}</code></td><td>Bắt đầu mở một mô hình</td></tr>
+<tr><td><code>loading</code></td><td><code>{phase, done, total, fraction, text}</code></td><td>Tiến độ tải</td></tr>
+<tr><td><code>manifest</code></td><td><code>{manifest}</code></td><td>Đã biết phạm vi, các tile và các loại</td></tr>
+<tr><td><code>tile</code></td><td><code>{index}</code></td><td>Một tile hình học vừa về</td></tr>
+<tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>Hình học đầu tiên đã lên màn hình</td></tr>
+<tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>Mở xong</td></tr>
+<tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>Mô hình đã đóng</td></tr>
+<tr><td><code>error</code></td><td><code>{error, name}</code></td><td>Mở thất bại</td></tr>
+<tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>Phần chọn thay đổi (<code>product</code>: phần tử cuối, hoặc <code>null</code>)</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> hoặc <code>{type, isolated: true}</code></td><td>Có gì đó bị ẩn hoặc được hiện</td></tr>
+<tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>Một cú bấm trên khung nhìn (<code>hit</code>: <code>{product, point}</code> hoặc <code>null</code>)</td></tr>
+<tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>Panel thuộc tính đã đọc một phần tử</td></tr>
+<tr><td><code>camera</code></td><td><code>{camera}</code></td><td>Camera đã di chuyển</td></tr>
+<tr><td><code>render</code></td><td><code>{complete}</code></td><td>Một khung hình đã được vẽ</td></tr>
+<tr><td><code>resize</code></td><td><code>{width, height}</code></td><td>Khung nhìn đổi kích thước</td></tr>
+<tr><td><code>tool</code></td><td><code>{tool}</code></td><td>Đã chọn xoay, dịch hoặc chọn</td></tr>
+<tr><td><code>select-rect</code></td><td><code>{rect, crossing, found}</code></td><td>Kết thúc chọn bằng hình chữ nhật (trước đó là <code>selection</code>)</td></tr>
+<tr><td><code>theme</code>, <code>locale</code></td><td><code>{theme, base}</code>, <code>{locale}</code></td><td>Theme, token hoặc ngôn ngữ thay đổi</td></tr>
+<tr><td><code>panel</code></td><td><code>{id, visible, collapsed}</code></td><td>Một panel được mở, đóng, thu gọn hoặc mở rộng</td></tr>
+<tr><td><code>toolbar</code></td><td><code>{collapsed}</code></td><td>Thanh công cụ được thu gọn hoặc mở rộng</td></tr>
+<tr><td><code>tree-group</code></td><td><code>{group}</code></td><td>Cây cấu trúc được nhóm theo cách khác</td></tr>
+<tr><td><code>table-columns</code></td><td><code>{columns}</code></td><td>Các cột của bảng dữ liệu thay đổi</td></tr>
+<tr><td><code>units</code></td><td><code>{show}</code></td><td>Đơn vị được bật hoặc tắt</td></tr>
+<tr><td><code>ghost</code></td><td><code>{ghost}</code></td><td>Chế độ làm mờ được bật hoặc tắt</td></tr>
+<tr><td><code>navcube</code></td><td><code>{visible}</code></td><td>Khối điều hướng được hiện hoặc ẩn</td></tr>
+<tr><td><code>context-menu</code></td><td><code>{context, items}</code></td><td>Menu đã mở</td></tr>
+<tr><td><code>section</code>, <code>section-box</code>, <code>settings</code></td><td>trạng thái mới (<code>section-box</code> còn trả về <code>box</code>, một <code>Box3</code> trong hệ tọa độ thế giới)</td><td>Từ các extension mặt cắt, hộp cắt và cài đặt</td></tr>
+<tr><td><code>extension-loaded</code>, <code>extension-unloaded</code></td><td><code>{id, extension}</code></td><td>Một extension được nạp hoặc gỡ</td></tr>
+<tr><td><code>dispose</code></td><td><code>{}</code></td><td>Trình xem đang bị gỡ bỏ</td></tr>
+</table></div>
+
+<h2 id="extensions">Extension</h2>
+<p>Extension là một lớp có <code>load()</code> và <code>unload()</code>. Những gì nó tạo bằng các hàm tiện ích của
+<code>Extension</code> (nút, panel, listener, mục menu, lệnh, overlay) sẽ được tự động gỡ khi nó unload.</p>
+<pre data-lang="js"><code>import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
+
+class WallCounter extends Extension {
+  load() {
+    const v = this.viewer;
+    // a panel and a toolbar button that opens it
+    this.panel = this.createPanel({ id: "walls", title: "Walls", icon: "layers", height: 160 });
+    const button = this.addButton("tools", { id: "walls", icon: "layers", tooltip: "Wall counter", toggle: true,
+      onClick: () =&gt; this.panel.toggle() });
+    this.panel.on("show", () =&gt; button.setActive(true));
+    this.panel.on("hide", () =&gt; button.setActive(false));
+
+    const count = el("div", { style: { fontSize: "28px", fontWeight: 700 } });
+    this.panel.content.append(count, el("p", { text: "walls in the model" }));
+    const update = () =&gt; (count.textContent = v.types().find(([type]) =&gt; type === "IFCWALL")?.[1] ?? 0);
+    this.listen("model-loaded", update);
+    update();
+
+    // a context menu item and a command with a key
+    this.addCommand("walls.only", () =&gt; this.only(), "shift+w");
+    this.addMenuItems(({ product }) =&gt; [
+      product?.type === "IFCWALL" &amp;&amp; { label: "Only walls", icon: "isolate", onClick: () =&gt; this.only() },
+    ]);
+  }
+  only() {
+    for (const [type] of this.viewer.types()) this.viewer.setTypeVisible(type, type === "IFCWALL");
+  }
+  unload() {
+    this.viewer.showAll();
+  }
+}
+
+Viewer.registerExtension("demo.walls", WallCounter);
+const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.extensions, "demo.walls"] });
+// later: await viewer.unloadExtension("demo.walls");  viewer.getExtension("demo.walls")</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Thành viên của <code>Extension</code></th><th>Ý nghĩa</th></tr>
+<tr><td><code>viewer</code>, <code>options</code>, <code>id</code></td><td>Trình xem, các tùy chọn được truyền (từ <code>extensionOptions</code> hoặc <code>loadExtension(id, options)</code>), id</td></tr>
+<tr><td><code>load()</code>, <code>unload()</code></td><td>Ghi đè; có thể là <code>async</code>. Ném lỗi hoặc trả về <code>false</code> từ <code>load</code> sẽ làm việc nạp thất bại và hoàn tác những gì nó đã tạo.</td></tr>
+<tr><td><code>addButton(group, spec)</code></td><td>Một <a href="#toolbar">nút</a> trên thanh công cụ trong nhóm đó (tạo nhóm nếu chưa có)</td></tr>
+<tr><td><code>createPanel(spec)</code></td><td>Một <a href="#panels">panel</a></td></tr>
+<tr><td><code>listen(event, fn)</code></td><td>Một sự kiện của trình xem</td></tr>
+<tr><td><code>addMenuItems(fn)</code></td><td>Một provider cho <a href="#context-menu">menu ngữ cảnh</a></td></tr>
+<tr><td><code>addCommand(id, run, shortcut?)</code></td><td>Một lệnh và phím tắt của nó</td></tr>
+<tr><td><code>addOverlay(element)</code></td><td>Một phần tử bất kỳ đặt trên khung nhìn</td></tr>
+<tr><td><code>onCleanup(fn)</code></td><td>Bất kỳ thứ gì khác cần hoàn tác khi unload</td></tr>
+<tr><td><code>t(key, vars)</code></td><td>Một văn bản theo ngôn ngữ của trình xem</td></tr>
+<tr><td><code>replaceKeepingFocus(parent, ...children)</code></td><td>Đổ lại nội dung một phần tử mà không mất focus bên trong (cho các panel được vẽ lại sau mỗi thay đổi)</td></tr>
+</table></div>
+<p>Một lớp extension cũng có thể được nạp mà không cần đăng ký: <code>await viewer.loadExtension(WallCounter, options)</code>; khi đó nó được nhận diện bằng <code>WallCounter.id</code>, hoặc nếu không có thì bằng tên lớp (<code>viewer.unloadExtension("WallCounter")</code>). Với một tính năng có panel và một nút trên thanh công cụ để mở nó, hãy kế thừa <code>PanelExtension</code> và gọi <code>this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})</code> trong <code>load()</code>: nó tạo cả hai (<code>this.panel</code>, <code>this.button</code>), giữ nút ở trạng thái nhấn khi panel đang hiện, và nhận các tùy chọn <code>open</code>, <code>panel</code> và <code>button</code> (ghi đè cho nút), như mọi extension có sẵn có panel.</p>
+
+<h3 id="built-in">Các extension có sẵn</h3>
+<div class="table-wrap"><table>
+<tr><th>Id</th><th>Ý nghĩa</th><th>Tùy chọn</th><th>Phương thức</th></tr>
+<tr><td><code>ifc.navCube</code></td><td>Một khối lập phương xoay theo camera; bấm vào một mặt để có khung nhìn đó. Công tắc trong Cài đặt (Hiển thị) hiện hoặc ẩn nó; lựa chọn được ghi nhớ</td><td><code>position</code> (<code>top-right</code>, <code>top-left</code>, <code>bottom-right</code>, <code>bottom-left</code>), <code>home</code> (<code>true</code>: một nút về gốc dưới khối; mặc định <code>false</code>, vì thanh công cụ đã có)</td><td><code>setVisible(on)</code>, <code>visible</code>; sự kiện <code>navcube</code></td></tr>
+<tr><td><code>ifc.modelTree</code></td><td>Mô hình dưới dạng cây. Mặc định là cấu trúc không gian: dự án, khu đất, công trình, tầng, không gian và các phần tử trong đó; dưới mỗi tầng hoặc không gian, các không gian và phần tử của nó được nhóm theo lớp (IfcSpace, IfcWall, IfcDoor, …: bấm vào một nhóm để chọn tất cả), và số đếm của một vị trí là số phần tử trong đó (tùy chọn <code>classes: false</code> liệt kê chúng theo thứ tự gốc). Nút cạnh ô tìm kiếm (biểu tượng cho biết cách nhóm hiện tại) mở menu để nhóm theo cách khác: theo tầng (rồi hạng mục), theo hạng mục, theo loại, theo vật liệu, hoặc theo bất kỳ trường hay thuộc tính nào được gõ vào (<code>object_type</code>, <code>Pset_WallCommon.FireRating</code>, …, có gợi ý từ mô hình). Lựa chọn của người dùng được ghi nhớ. Bấm để chọn mọi thứ trong một nhánh, nhấp đúp để thu phóng tới nó; nút mắt, cô lập và thu phóng trên mỗi hàng; mở rộng tất cả và thu gọn tất cả ở đầu panel; lọc theo tên, loại hoặc <code>#id</code>; phím mũi tên. Bấm vào một phần tử trong 3D sẽ mở cây tới nó; menu có “Hiện trong cấu trúc”.</td><td><code>group</code> (cách nhóm ban đầu: <code>"structure"</code> (mặc định), <code>"level"</code>, <code>"category"</code> hoặc một trường như <code>"type_name"</code>, <code>"material"</code>, <code>"Pset_WallCommon.IsExternal"</code>), <code>groups</code> (các mục của menu: những giá trị đó, <code>"custom"</code> cho một trường tự gõ, hoặc <code>{value, label, icon}</code>), <code>remember</code> (mặc định <code>true</code>), <code>expand</code> (số cấp mở sẵn, mặc định 3), <code>page</code> (số con hiện cùng lúc, mặc định 200), <code>classes</code> (mặc định <code>true</code>: các nhóm theo lớp trong cấu trúc), <code>label(node)</code>, <code>open</code>, <code>panel</code></td><td><code>setGroup(group)</code>, <code>group</code>, <code>reveal(id)</code>, <code>expandAll(on)</code>, <code>idsOf(node)</code>, <code>find(id)</code>, <code>select(node, {add})</code>, <code>zoomTo(node)</code>, <code>tree</code></td></tr>
+<tr><td><code>ifc.modelBrowser</code></td><td>Các loại phần tử cùng màu và số lượng; lọc; hiện, ẩn và cô lập một loại</td><td><code>open</code>, <code>panel</code> (tùy chọn panel)</td><td><code>isolateType(type)</code>, <code>panel</code></td></tr>
+<tr><td><code>ifc.properties</code></td><td>Phần tử được chọn: tiêu đề panel là tên của nó, bên dưới là lớp IFC và <code>[STEP id]</code>. Tiếp theo là một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng (giá trị kèm đơn vị; thuộc tính và khối lượng phức hợp, như của một lớp vật liệu, được làm phẳng thành <code>Layer: Width</code>), rồi các định danh (GlobalId, STEP id, lớp, mô tả, object type, tag). Mục nào người dùng đã đóng sẽ giữ nguyên đóng khi chuyển sang phần tử khác. Lọc; bấm vào giá trị, hoặc biểu tượng sao chép ở mép phải (nó chuyển thành dấu tích), để sao chép. Khi chọn nhiều: số lượng mỗi loại và danh sách, bấm vào một phần tử để xem nó.</td><td><code>autoOpen</code> (mặc định <code>true</code>: mở khi có phần chọn, nhưng không mở lại sau khi người dùng đã đóng, cho tới khi họ tự mở lại), <code>open</code>, <code>panel</code></td><td><code>panel</code>, <code>closed</code> (các mục đã đóng)</td></tr>
+<tr><td><code>ifc.dataTable</code></td><td>Các phần tử của mô hình dưới dạng bảng (một panel dọc cạnh dưới): mỗi phần tử một hàng, mỗi trường một cột. Nút cột liệt kê các thuộc tính gốc (tên, lớp IFC, loại, tầng, vật liệu, GlobalId, …) và mọi thuộc tính, khối lượng của mô hình, theo bộ, kèm ô tìm kiếm; gõ <code>Pset.Property</code> rồi Enter cho trường bất kỳ khác. Bấm vào tiêu đề để sắp xếp (lần nữa: giảm dần, lần thứ ba: bỏ sắp xếp), kéo mép để đổi độ rộng. Lọc theo văn bản, theo loại phần tử, và theo hàng tất cả / đang hiện / đang chọn. Hàng chọn phần tử tương ứng trong 3D như trong bảng tính (hàng không có hình riêng, như một tầng, sẽ chọn những gì nó chứa): bấm một hàng, Ctrl (Cmd) + bấm để thêm hoặc bớt một hàng, Shift + bấm để chọn các hàng từ hàng bấm trước đó, Ctrl + A cho mọi hàng đang hiện; nhấp đúp hoặc Enter thu phóng tới phần tử, phím mũi tên để di chuyển (với Shift: mở rộng vùng chọn). Xuất những gì đang hiện thành file CSV hoặc sao chép để dán vào bảng tính. Số có kèm đơn vị khi bật hiển thị đơn vị (tùy chọn <code>units</code>, Cài đặt), cả trong ô lẫn file xuất; tiêu đề cột luôn hiện đơn vị. Hàng được chia trang (100, 250, 500, 1,000 hoặc tất cả, chọn ở chân bảng), và chỉ các hàng trong tầm nhìn mới được vẽ: sắp xếp, lọc và chuyển trang chỉ mất vài mili giây với mười nghìn phần tử. Dữ liệu được đọc ngầm ngay khi mô hình tải xong, nên bảng mở ra tức thì. Chọn một phần tử trong 3D sẽ đưa hàng của nó vào tầm nhìn, đúng trang. Các type object (<code>IfcWallType</code>, …) bị loại ra. Cột, độ rộng và kích thước trang được ghi nhớ.</td><td><code>columns</code> (các cột ban đầu, mặc định <code>["id", "name", "type", "type_name", "storey", "material"]</code>; bất kỳ trường nào trong <code>elements</code> của engine: <code>id</code>, <code>guid</code>, <code>name</code>, <code>type</code>, <code>type_name</code>, <code>object_type</code>, <code>storey</code>, <code>container</code>, <code>material</code>, <code>tag</code>, <code>description</code>, hoặc <code>Pset.Property</code>), <code>pageSize</code> (mặc định 250; 0: một trang), <code>prefetch</code> (mặc định <code>true</code>), <code>typeObjects</code> (mặc định <code>false</code>), <code>remember</code> (mặc định <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>setColumns(fields)</code>, <code>columns</code>, <code>setScope("all" | "visible" | "selected")</code>, <code>setType(type)</code>, <code>setPage(n)</code>, <code>setPageSize(n)</code>, <code>page</code>, <code>pages</code>, <code>reveal(id)</code>, <code>selectAll()</code>, <code>rows()</code>, <code>toCSV()</code>, <code>toTSV()</code>, <code>download(name)</code>, <code>copy()</code>, <code>refresh()</code></td></tr>
+<tr><td><code>ifc.section</code></td><td>Một mặt cắt theo trục X, Y hoặc Z của mô hình (Z hướng lên, mặc định: mặt cắt bằng) với thanh trượt và nút đảo. Mở công cụ sẽ bật mặt phẳng; đóng panel vẫn giữ mặt cắt (công tắc mới tắt nó). Trong khung nhìn, khi panel đang mở: mũi tên hai chiều ở mặt phẳng trượt nó theo pháp tuyến, và hai vòng tròn xoay nó quanh các trục riêng (<kbd>Shift</kbd>: bước 15°); các nút trục và Đặt lại dựng thẳng nó.</td><td><code>grips</code> (mũi tên và vòng tròn, mặc định <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>set({enabled, axis, t, flip, rotation})</code> (<code>rotation</code>: một quaternion <code>[x, y, z, w]</code> theo trục của mô hình), <code>reset()</code>, <code>state</code></td></tr>
+<tr><td><code>ifc.sectionBox</code></td><td>Một hộp cắt (crop box): chỉ những gì bên trong mới được vẽ, theo trục của mô hình (Z hướng lên). Mở công cụ sẽ bật hộp; đóng panel vẫn giữ phần cắt và đường viền (chỉ các hình nón và gizmo biến mất cho tới khi mở lại). Tắt bằng công tắc, hoặc <code>reset()</code> về toàn bộ mô hình. Hai thanh trượt cho mỗi trục, đường viền, “quanh phần chọn” (cũng có trong menu); phím <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> ôm hộp quanh phần chọn (ví dụ sau khi chọn bằng hình chữ nhật). Dùng chung được với mặt cắt. Trong khung nhìn, một hình nón trên mỗi mặt (tô màu theo trục: X đỏ, Y xanh lá, Z xanh dương) đẩy hoặc kéo mặt đó; focus vào một hình nón để dùng phím mũi tên (<kbd>Shift</kbd>: nhanh hơn). Ở tâm có một gizmo để dời cả hộp: mũi tên của nó dời theo một trục, hình vuông dời trong một mặt phẳng.</td><td><code>outline</code> (mặc định <code>true</code>), <code>grips</code> (các hình nón và gizmo, mặc định <code>true</code>), <code>open</code>, <code>panel</code></td><td><code>set({enabled, min, max, outline})</code> (tỷ lệ 0..1 theo X, Y, Z của mô hình), <code>setBox(box3)</code>, <code>box()</code>, <code>fitSelection()</code>, <code>reset()</code>, <code>state</code></td></tr>
+<tr><td><code>ifc.clash</code></td><td>Phát hiện va chạm (clash) (<kbd>C</kbd>). <strong>Phép kiểm tra</strong>: các preset nhanh (tất cả, kết cấu × MEP, khoảng hở MEP, trùng lặp) hoặc tự định nghĩa: kiểu (cứng, khoảng hở, trùng lặp), dung sai theo mm, các loại phần tử của mỗi bên (tìm trong các loại của mô hình; một glob với <kbd>Enter</kbd>), mô hình của mỗi bên khi đã thêm các file IFC khác, và những gì cần bỏ qua (các bộ phận thuộc về nhau, các cặp cùng tầng). Phép kiểm tra được ghi nhớ, và có thể lưu ra hoặc nạp từ JSON (định dạng <code>--rules</code> của <a href="cli.html#clash">CLI</a>). <strong>Kết quả</strong>: một thẻ cho mỗi phép kiểm tra (bấm để lọc), mở / đã duyệt / đã xử lý, tìm kiếm, các va chạm sâu nhất lên đầu; bấm vào một va chạm (hoặc <kbd>↑</kbd> <kbd>↓</kbd>) để chọn cặp đó, A màu đỏ và B màu xanh, có đánh dấu điểm va chạm và camera hướng vào; <kbd>Space</kbd> để duyệt; cô lập, chạy lại (va chạm không còn sẽ thành đã xử lý, va chạm đã duyệt vẫn giữ đã duyệt), CSV. Chạy trong worker riêng với module đa luồng, nên khung nhìn vẫn mượt. Mô hình được tạo lưới (mesh) ở đó ngay khi panel mở (một dòng dưới danh sách kiểm tra báo điều này), nên lần chạy đầu chỉ việc kiểm tra; các lần sau dùng lại lưới.</td><td><code>open</code>, <code>panel</code></td><td><code>addTest(spec)</code>, <code>run()</code>, <code>focus(i)</code>, <code>tests</code>, <code>results</code></td></tr>
+<tr><td><code>ifc.settings</code></td><td>Theme, màu nhấn, màu nền, màu chọn, ngôn ngữ, điều hướng, hiển thị (khối điều hướng, làm mờ phần còn lại khi chọn, hiện đơn vị, thống kê). Danh sách ngôn ngữ chỉ hiện khi có nhiều hơn một ngôn ngữ.</td><td><code>persist</code> (mặc định <code>true</code>), <code>storageKey</code>, <code>locales</code>, <code>open</code>, <code>panel</code></td><td><code>set(patch)</code>, <code>reset()</code>, <code>values</code>, <code>defaults</code></td></tr>
+<tr><td><code>ifc.stats</code></td><td>Schema, số phần tử, tam giác, tile, bộ nhớ GPU, thời gian tải, thread, ở một góc. Không nạp mặc định: thêm nó vào <code>extensions</code>, hoặc gọi <code>viewer.loadExtension("ifc.stats")</code> sau (người dùng cũng có thể bật trong Cài đặt)</td><td></td><td></td></tr>
+</table></div>
+<p>Cây cấu trúc nhóm theo tầng ngay từ đầu, với các chip riêng:</p>
+<pre><code>Viewer.create(el, {
+  extensionOptions: {
+    "ifc.modelTree": {
+      group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
+    },
+  },
+});
+viewer.getExtension("ifc.modelTree").setGroup("material"); // later, from your own UI</code></pre>
+<p>Bảng dữ liệu các cửa đi với cấp chống cháy và chiều rộng, lưu thành CSV không kèm đơn vị:</p>
+<pre><code>const table = viewer.getExtension("ifc.dataTable");
+table.setColumns(["name", "storey", "Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]);
+table.setType("IFCDOOR");
+viewer.setShowUnits(false);   // "900" rather than "900 mm", in the table and the file
+table.panel.show();
+await table.refresh();
+table.download("doors.csv");</code></pre>
+<p>Tùy chọn <code>panel</code> được chuyển cho panel của extension, ví dụ <code>{"ifc.properties": {panel: {dock: "left", width: 380}}}</code>.
+Để thay đổi một extension có sẵn, hãy kế thừa lớp của nó: <code>class MyProps extends PropertiesExtension {…}</code>, rồi đăng ký
+dưới cùng id trước <code>Viewer.create</code>.</p>
+
+<h2 id="toolbar">Thanh công cụ</h2>
+<p><code>viewer.toolbar</code> chứa các nhóm (<code>navigation</code>, <code>model</code>, <code>tools</code>,
+<code>settings</code>), ngăn cách bằng một đường kẻ; mỗi nhóm chứa các nút.</p>
+<p>Nút hình vuông bo góc (mặc định 44px, biểu tượng 20px). Nút dạng bật/tắt thể hiện trạng thái nhấn
+bằng sắc màu nhấn và một vòng viền mảnh; tooltip cho biết tên, phím tắt dưới dạng phím và, nếu muốn, thêm một
+dòng nữa.</p>
+<pre data-lang="js"><code>const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
+const b = group.addButton({
+  id: "screenshot",
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
+  tooltip: () =&gt; viewer.t("my.shot"),  // text or function (re-read when the language changes)
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
+  toggle: false, active: false,
+  onClick: (event, button) =&gt; viewer.toast("Clicked " + button.id),
+});
+b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
+viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
+viewer.toolbar.removeGroup("export");
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}</code></pre>
+<p>Dùng <code>command</code> thay cho <code>onClick</code>, nút sẽ chạy một <a href="#commands">lệnh</a> và
+tooltip hiện phím tắt của lệnh đó: <code>{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }</code>.</p>
+<p>Biểu tượng: thêm hoặc thay chúng trước khi tạo trình xem, <code>Viewer.icons.camera = '&lt;path d="…"/&gt;'</code> (phần
+markup bên trong của một SVG 24×24 vẽ bằng nét: nó lấy màu của nút), hoặc truyền cả một
+<code>&lt;svg viewBox="…"&gt;…&lt;/svg&gt;</code> hay một phần tử làm <code>icon</code>.</p>
+<p>Để đổi kiểu nút, đặt token của chúng trong CSS; mỗi nút đọc token riêng, nên cách này dùng được cho một nút, một nhóm hoặc
+tất cả:</p>
+<pre data-lang="css"><code>.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */</code></pre>
+<p>Phần tử nào có <code>data-tip</code> cũng nhận cùng kiểu tooltip (với <code>data-tip-key</code>,
+<code>data-tip-desc</code> và <code>data-tip-side</code>), nên các nút trong panel của bạn có thể đồng bộ với thanh công cụ.</p>
+
+<h2 id="panels">Panel</h2>
+<p>Panel là một cửa sổ nổi: kéo bằng tiêu đề, đổi kích thước từ góc, bấm vào để đưa lên trước.
+Nó mở ở chỗ trống đầu tiên bên cạnh của mình, và nhớ vị trí người dùng để lại.</p>
+<pre data-lang="js"><code>import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
+
+const p = new Panel(viewer, {
+  id: "notes",              // also the key under which its place is saved
+  title: "Notes",           // text or function
+  icon: "info",
+  dock: "left",             // where it opens first: left, right or bottom (centred, above the toolbar)
+  width: 300, height: 240,  // or x, y to place it
+  resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
+  flush: false,             // true: no padding in the body
+});
+p.content.append(el("textarea.ifc-input", { rows: 6 }));
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () =&gt; {} });   // a button in the head
+p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) =&gt; …);
+p.dispose();</code></pre>
+<p>Bên trong panel, stylesheet có sẵn các thành phần: <code>.ifc-field</code> (một nhãn và một control trên cùng một dòng),
+<code>.ifc-section-title</code>, <code>.ifc-input</code>, <code>.ifc-search</code>, <code>.ifc-segmented</code>,
+<code>.ifc-switch</code>, <code>.ifc-range</code>, <code>.ifc-swatches</code>, <code>.ifc-list</code> và
+<code>.ifc-row</code> (với <code>.ifc-row-label</code>, <code>.ifc-row-actions</code> cho các nút hiện khi rê chuột,
+<code>.ifc-dot</code>), <code>.ifc-badge</code>, <code>.ifc-chip</code> (<code>.accent</code>, <code>.mono</code>,
+<code>.yes</code>, <code>.no</code>), <code>.ifc-kv</code> (bảng key-value), <code>.ifc-group</code> (một
+<code>&lt;details&gt;</code> thu gọn được), <code>.ifc-empty</code> (một biểu tượng và một dòng chữ), <code>.ifc-panel-toolbar</code> (một thanh
+luôn ở trên cùng của panel <code>flush</code> khi cuộn, dành cho ô tìm kiếm) và <code>.ifc-btn</code>
+(với <code>.primary</code>, <code>.outline</code>, <code>.ghost</code>, <code>.small</code>, <code>.tiny</code>,
+<code>.icon</code>). Các panel có sẵn trong <code>viewer/extensions/</code> dùng tất cả các thành phần này.</p>
+
+<h2 id="context-menu">Menu ngữ cảnh</h2>
+<p>Provider là một hàm nhận ngữ cảnh của cú bấm và trả về các mục; menu hiển thị các mục của mọi provider theo
+thứ tự. Mục falsy được bỏ qua, nên <code>cond &amp;&amp; item</code> dùng được.</p>
+<pre data-lang="js"><code>const remove = viewer.contextMenu.addProvider(({ product, point }) =&gt; [
+  { separator: true },
+  product &amp;&amp; { label: `Copy GlobalId`, icon: "copy", onClick: async () =&gt; {
+    const { entity } = await viewer.properties(product);   // entity.args[0] is the GlobalId
+    navigator.clipboard.writeText(entity.args[0]);
+  } },
+  { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
+]);
+// open any list of items at a point (the Views button does this)
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });</code></pre>
+
+<h2 id="languages">Ngôn ngữ</h2>
+<p>Có sẵn tiếng Anh và tiếng Việt. Mỗi văn bản có một key; key bị thiếu sẽ dùng tiếng Anh.</p>
+<pre data-lang="js"><code>// add a language before or after creating the viewer
+Viewer.strings.de = { ...Viewer.strings.en, "toolbar.home": "Startansicht", "menu.hide": "Ausblenden" };
+viewer.setLocale("de");
+
+// change a few texts for one viewer
+await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
+<p>Các key nằm trong <code>Viewer.strings.en</code>. Placeholder dạng <code>{name}</code> được trình xem điền vào.
+<code>viewer.t(key, vars)</code> đọc một văn bản theo ngôn ngữ hiện tại, cho UI của riêng bạn.</p>
+
+<h2 id="api">Tham chiếu Viewer</h2>
+<div class="table-wrap"><table>
+<tr><th>Thành viên</th><th>Ý nghĩa</th></tr>
+<tr><td><code>Viewer.create(container, options)</code></td><td>Tạo một trình xem (async). <code>container</code>: một phần tử hoặc một selector.</td></tr>
+<tr><td><code>Viewer.registerExtension(id, cls)</code>, <code>unregisterExtension(id)</code>, <code>extensions</code></td><td>Sổ đăng ký extension</td></tr>
+<tr><td><code>Viewer.defineTheme(name, {base, tokens})</code>, <code>themes</code>, <code>accents</code></td><td>Theme; các màu nhấn có trong cài đặt</td></tr>
+<tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>Biểu tượng, văn bản, tùy chọn mặc định</td></tr>
+<tr><td><code>load(source, {name, …})</code></td><td>Mở một mô hình (đóng mô hình đang mở). Resolve khi đã tải xong. Các tùy chọn khác được chuyển cho engine (<code>types</code>, <code>exclude</code>, …).</td></tr>
+<tr><td><code>unload()</code></td><td>Đóng mô hình; dữ liệu mà một lần tải còn đang chạy gửi về sẽ bị bỏ</td></tr>
+<tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td><code>IfcTileScene</code>, tên của nó, những gì đã biết về nó (<code>schema</code>, <code>products</code>, …), trạng thái tải</td></tr>
+<tr><td><code>types()</code></td><td>Các loại phần tử: <code>[[type, count]]</code>, nhiều nhất trước</td></tr>
+<tr><td><code>properties(product)</code></td><td><code>{entity, properties, units}</code> của một phần tử (async; <code>units</code> theo bộ và thuộc tính: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>): <code>entity.args</code> là các thuộc tính STEP của nó, <code>properties</code> là các bộ thuộc tính theo tên</td></tr>
+<tr><td><code>hitTest(x, y)</code></td><td><code>{product, point}</code> dưới một điểm của khung nhìn, hoặc <code>null</code></td></tr>
+<tr><td><code>select(products, {add, point})</code>, <code>selection</code></td><td>Chọn theo handle hoặc STEP id (<code>null</code> bỏ chọn; <code>add</code>: bật/tắt các mục này trong phần chọn hiện tại; id của các phần chưa tải sẽ bị bỏ qua); <code>point</code>: điểm được chọn, làm tâm xoay. Phần chọn là danh sách các handle <code>{id, type, tile, row}</code>.</td></tr>
+<tr><td><code>shortcutLabel(command)</code></td><td>Phím tắt của một lệnh như hiển thị cho người dùng (<code>"Shift+F"</code>), lấy từ <code>options.shortcuts</code>; phím tắt có thể viết hoa thường và thứ tự phím bổ trợ tùy ý (<code>"Shift+Ctrl+E"</code>)</td></tr>
+<tr><td><code>selectionCenter()</code></td><td>Điểm mà phép xoay quay quanh khi có phần chọn</td></tr>
+<tr><td><code>selectionBox()</code></td><td>Hộp bao của phần chọn (một <code>Box3</code> từ hộp bao riêng của từng phần tử), hoặc <code>null</code></td></tr>
+<tr><td><code>selectRect(x0, y0, x1, y1, {mode, add, remove})</code></td><td>Chọn những gì nằm trong một hình chữ nhật của khung nhìn (pixel CSS tính từ góc trên bên trái canvas). <code>mode</code>: <code>"window"</code>, <code>"crossing"</code> hoặc <code>"auto"</code> (theo hướng kéo). Trả về các handle tìm được.</td></tr>
+<tr><td><code>hide(products)</code>, <code>show(products)</code>, <code>isolate(products)</code>, <code>showAll()</code></td><td>Hiển thị của handle hoặc STEP id; id cũng dùng được cho các phần của mô hình chưa tải. Không truyền đối số thì <code>hide</code> và <code>isolate</code> áp dụng cho phần chọn.</td></tr>
+<tr><td><code>setClipPlanes(owner, planes)</code></td><td>Cắt khung nhìn bằng các <code>THREE.Plane</code>; mỗi owner (<code>"section"</code>, <code>"sectionBox"</code>, của bạn) có bộ riêng, tất cả cùng áp dụng. <code>null</code> gỡ bộ của một owner.</td></tr>
+<tr><td><code>setTypeVisible(type, visible)</code>, <code>isTypeVisible(type)</code></td><td>Hiển thị theo loại IFC (<code>"IFCWALL"</code>)</td></tr>
+<tr><td><code>fit({box, direction, animate})</code>, <code>setView(view, {animate})</code></td><td>Đóng khung mô hình hoặc một hộp; một khung nhìn chuẩn hoặc một hướng (theo trục của scene, Y hướng lên)</td></tr>
+<tr><td><code>camera</code>, <code>navigation</code></td><td>Camera three.js; đối tượng <code>Navigation</code> (<code>target</code>, <code>flyTo</code>, <code>setTool</code>, tốc độ)</td></tr>
+<tr><td><code>scene</code>, <code>renderer</code>, <code>canvas</code>, <code>THREE</code></td><td>Các đối tượng three.js, để thêm nội dung 3D của riêng bạn (gọi <code>invalidate()</code> sau khi thay đổi)</td></tr>
+<tr><td><code>setTheme(theme)</code>, <code>setTokens(tokens)</code>, <code>token(name)</code></td><td><a href="#themes">Theme và token</a></td></tr>
+<tr><td><code>setLocale(locale)</code>, <code>t(key, vars)</code></td><td><a href="#languages">Ngôn ngữ</a></td></tr>
+<tr><td><code>setGhost(on)</code>, <code>ghost</code></td><td>Làm xám các phần tử khác khi có phần chọn (tùy chọn <code>ghost</code>)</td></tr>
+<tr><td><code>setShowUnits(on)</code>, <code>showUnits</code></td><td>Đơn vị cạnh giá trị, hoặc chỉ số trần (tùy chọn <code>units</code>)</td></tr>
+<tr><td><code>formatValue(value, {unit, digits, plain})</code></td><td>Một giá trị thuộc tính như trình xem hiển thị: số được làm tròn (3 chữ số thập phân) và phân nhóm theo ngôn ngữ (<code>plain</code>: không phân nhóm), boolean thành Có / Không, thêm đơn vị khi bật hiển thị đơn vị. Dành cho panel của riêng bạn.</td></tr>
+<tr><td><code>addCommand(id, fn)</code>, <code>run(id, …args)</code>, <code>commands</code></td><td><a href="#commands">Lệnh</a></td></tr>
+<tr><td><code>toolbar</code>, <code>panels</code>, <code>contextMenu</code></td><td>Các thành phần UI (<code>panels</code> là một <code>Map</code> theo id)</td></tr>
+<tr><td><code>loadExtension(id | class, options)</code>, <code>unloadExtension(id)</code>, <code>getExtension(id)</code></td><td><a href="#extensions">Extension</a></td></tr>
+<tr><td><code>toast(text, {kind, ms})</code></td><td>Một thông báo ngắn ở trên cùng (<code>kind</code>: <code>""</code>, <code>"error"</code>)</td></tr>
+<tr><td><code>root</code>, <code>container</code></td><td>Phần tử của trình xem (<code>.ifc-viewer</code>) và phần tử cha của nó</td></tr>
+<tr><td><code>resize()</code>, <code>invalidate()</code></td><td>Đọc lại kích thước (tự động); vẽ lại</td></tr>
+<tr><td><code>options</code>, <code>engine</code>, <code>theme</code>, <code>locale</code></td><td>Các tùy chọn đang dùng (<code>options.shortcuts</code> có thể đổi lúc chạy), <code>IfcEngine</code> (<a href="#lower-level">tầng thấp hơn</a>), theme và ngôn ngữ hiện tại</td></tr>
+<tr><td><code>dispose()</code></td><td>Gỡ trình xem, các extension của nó và engine (nếu nó tự tạo)</td></tr>
+</table></div>
+
+<h2 id="lower-level">Tầng thấp hơn</h2>
+<p>Trình xem được xây trên hai module mà bạn cũng có thể dùng riêng, với scene three.js và UI của riêng bạn:
+<code>ifcnext-worker.js</code> (<code>IfcEngine</code>: mở và stream mô hình trong các worker, có cache trên trình duyệt) và
+<code>ifcnext-three.js</code> (<code>IfcTileScene</code>: vẽ các tile trong một ngân sách bộ nhớ, chọn phần tử trên GPU,
+ẩn, cô lập và làm nổi bật chúng). <code>viewer.engine</code> chính là <code>IfcEngine</code> đó: ngoài hình học, nó còn trả lời
+<code>elements({types, where, select, limit})</code> (bản ghi phẳng, những gì bảng dữ liệu hiển thị),
+<code>units(fields)</code> (<code>{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}</code>),
+<code>group({types, where, by, sum})</code> (đếm và cộng tổng theo trường), <code>info()</code>, <code>tree()</code> và <code>properties(id)</code>. Xem <code>bindings/web/README.md</code> và <code>examples/web-viewer</code>.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

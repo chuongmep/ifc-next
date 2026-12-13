@@ -33,6 +33,10 @@ check($ids === [100, 300], 'elements ' . json_encode($ids));
 $ent = $m->getEntity(100);
 check($ent !== null && $ent['type'] === 'IFCWALL' && $ent['id'] === 100, 'getEntity ' . json_encode($ent));
 check($m->getEntity(99999999) === null, 'getEntity missing');
+$roots = $m->tree();
+$storey = $roots[0]['children'][0]['children'][0]['children'][0];
+check(count($roots) === 1 && $roots[0]['type'] === 'IFCPROJECT' && $storey['name'] === 'Level 1'
+    && array_column($storey['children'], 'id') === [100, 300] && $storey['children'][1]['type'] === 'IFCSLAB', 'tree ' . json_encode($roots));
 $g = $m->group(['storey'], types: ['IfcWall', 'IfcSlab']);
 check($g['by'] === ['storey'] && count($g['rows']) === 1 && $g['rows'][0]['count'] === 2, 'group ' . json_encode($g));
 try {

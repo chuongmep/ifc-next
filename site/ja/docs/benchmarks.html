@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="4ffcfdebb644">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ベンチマーク · ifcnext ドキュメント</title>
+<meta name="description" content="1 GB から 35.8 GB の IFC ファイルで計測した ifcnext の性能とメモリ使用量。計測方法と再現手順付き。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="ベンチマーク · ifcnext ドキュメント">
+<meta property="og:description" content="1 GB から 35.8 GB の IFC ファイルで計測した ifcnext の性能とメモリ使用量。計測方法と再現手順付き。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="benchmarks" data-updated="2026-12-08">
+<main>
+<h1>ベンチマーク</h1>
+<p class="lead">このページの数値はすべて、<code>bench/</code> のスクリプトを使い、1 台のマシンでリリースビルドを計測したものです。明記していない限り、外挿した値はありません。生の結果は <code>bench/RESULTS.md</code> にあります。</p>
+
+<h2 id="setup">環境</h2>
+<div class="table-wrap"><table>
+<tr><th>項目</th><th>値</th></tr>
+<tr><td>マシン</td><td>Windows 11、20 論理コア、64 GB RAM、NVMe SSD</td></tr>
+<tr><td>ビルド</td><td><code>cargo build --release</code></td></tr>
+<tr><td>モデル</td><td>合成モデル。<code>cargo run --release --example gen -- out.ifc CELLS</code> で生成。各セルには開口 2 つ付きの壁、マップされた柱、スラブ、三角形分割された家具が 1 つずつあります。エンティティあたり約 61 バイトで、実際の書き出しファイルに典型的な値です。</td></tr>
+<tr><td>計測</td><td><code>bench/measure.ps1</code>：プロセスの経過時間、ピークのプライベートメモリ、ピークのワーキングセット。<code>bench/scale.ps1</code> は 1 つのファイルですべての手順を実行します</td></tr>
+<tr><td>注意</td><td>一部の計測中は同じマシンでほかのビルドが動いていたため、時間は控えめな値です</td></tr>
+</table></div>
+<div class="callout">
+<strong>プライベートメモリとワーキングセット</strong>
+<b>プライベートメモリ</b>はプロセス自身が所有するもの、つまりインデックスとヒープです。マシンのサイズを決めるときに見るべき数値です。
+<b>ワーキングセット</b>は、メモリマップされたファイルのページも数えます。それらのページはキャッシュで、OS が共有し、メモリが必要になれば取り戻します。
+</div>
+
+<h2 id="scaling-1-gb-35-8-gb">スケーリング：1 GB → 35.8 GB</h2>
+<p>時間／ピークのプライベートメモリ：</p>
+<div class="table-wrap"><table>
+<tr><th>手順</th><th class="num">1.0 GB<br>1630 万エンティティ</th><th class="num">10.4 GB<br>1 億 6300 万エンティティ</th><th class="num">35.8 GB<br>5 億 5000 万エンティティ</th></tr>
+<tr><td><code>info</code>、保存済みインデックスなしでスキャン</td><td class="num">0.52 s / 312 MB</td><td class="num">10.5 s / 1108 MB</td><td class="num">77.2 s / 1157 MB</td></tr>
+<tr><td><code>query #id</code>、スキャン</td><td class="num">0.53 s / 311 MB</td><td class="num">11.0 s / 1108 MB</td><td class="num">80.2 s / 1158 MB</td></tr>
+<tr><td><code>index</code>（スキャン＋ <code>.ifcx</code> の保存）</td><td class="num">0.70 s / 311 MB</td><td class="num">23.7 s / 1107 MB</td><td class="num">69.7 s / 1158 MB</td></tr>
+<tr><td>保存済みインデックスありの <code>info</code></td><td class="num">0.07 s / 4 MB</td><td class="num">0.07 s / 26 MB</td><td class="num"><b>0.07 s / 0 MB</b></td></tr>
+<tr><td>保存済みインデックスありの <code>query #id</code></td><td class="num">0.08 s / 1 MB</td><td class="num">0.09 s / 0 MB</td><td class="num"><b>0.08 s / 1 MB</b></td></tr>
+<tr><td><code>elements -t IfcWall --count</code></td><td class="num">0.48 s / 64 MB ¹</td><td class="num">0.10 s / 0 MB</td><td class="num"><b>0.09 s / 1 MB</b></td></tr>
+<tr><td><code>elements</code> 壁、名前フィルター、<code>--limit 5</code></td><td class="num">0.23 s / 9 MB</td><td class="num">0.75 s / 56 MB</td><td class="num">4.89 s / 183 MB ²</td></tr>
+<tr><td><code>elements -g type</code>（全オブジェクト）</td><td class="num">1.34 s / 83 MB ¹</td><td class="num">0.07 s / 26 MB</td><td class="num"><b>0.07 s / 86 MB</b></td></tr>
+<tr><td><code>validate</code>（全エンティティをデコード）</td><td class="num">0.82 s / 6 MB</td><td class="num">10.9 s / 28 MB</td><td class="num">56.0 s / 88 MB</td></tr>
+</table></div>
+<p>¹ 件数とタイプ別グループがインデックスから答えられるようになる前に計測した値です。10 GB では、この変更の前は同じ 2 つの手順に 6.3 s と 17.5 s かかっていました。<br>
+² 最初の 5 件の一致は 36 GB のファイルの奥にあるため、上限に達するまでにコールドキャッシュからより多くを読み込みます。</p>
+<p>35.8 GB のファイルで 9 つの手順すべてが正常に終了しました（終了コード 0）。<code>validate</code> は 550,000,015 個のエンティティをすべてデコードし、問題 0 件と報告しました。保存済みインデックスは 6.6 GB でした。</p>
+
+<h3 id="reading-the-numbers">数値の読み方</h3>
+<ul>
+  <li><b>保存済みインデックスがあれば、コストはファイルサイズに比例して増えなくなります。</b> 開く、数える、タイプ別にグループ化する、のいずれも 1 GB から 36 GB まで 0.07〜0.09 s です。</li>
+  <li><b>スキャン時のメモリは 10 GB を超えると横ばいになります。</b> バッチ化されたストリーミングのインデックス作成により、1 億 6300 万エンティティでも 5 億 5000 万エンティティでもプライベートメモリは約 1.1 GB です。</li>
+  <li><b>大きなサイズでは、最初のスキャンは I/O に律速されます。</b> 36 GB のファイルとそのほかすべてはページキャッシュに収まらなかったため、そのスキャンは SSD から読み込みました（約 0.5 GB/s。キャッシュに載った 10 GB のファイルでは約 1 GB/s）。</li>
+</ul>
+
+<h2 id="old-engine-vs-new-engine-1-gb">旧エンジンと新エンジンの比較（1 GB）</h2>
+<p>以前の ifcnext はファイル全体を RAM に読み込んでいました。現在のバージョンはメモリマップします。</p>
+<div class="table-wrap"><table>
+<tr><th>手順</th><th class="num">旧：時間／プライベートメモリ</th><th class="num">新：時間／プライベートメモリ</th></tr>
+<tr><td><code>info</code></td><td class="num">2.08 s / 1784 MB</td><td class="num">0.52 s / 312 MB</td></tr>
+<tr><td><code>query #id</code></td><td class="num">1.04 s / 1728 MB</td><td class="num">0.53 s / 311 MB</td></tr>
+<tr><td>保存済みインデックスありの <code>query #id</code></td><td class="num">該当なし</td><td class="num">0.08 s / 1 MB</td></tr>
+<tr><td>STL への <code>convert</code>（148 万プロダクト、1 億 1300 万三角形）</td><td class="num">57.9 s / 2001 MB</td><td class="num">54.1 s / 334 MB</td></tr>
+</table></div>
+<p>2 つの STL 出力（各 5,661,000,084 バイト）は同じ SHA-256 ハッシュです。書き直しで変わったのはメモリ使用量であり、結果ではありません。</p>
+
+<h2 id="geometry-throughput">ジオメトリのスループット</h2>
+<p>56 MB のモデル、88 万エンティティ、8 万プロダクト（うち 4 万はそれぞれ開口 2 つ付き）、出力 530 万三角形：</p>
+<div class="table-wrap"><table>
+<tr><th>手順</th><th class="num">時間</th></tr>
+<tr><td>解析とインデックス作成</td><td class="num">0.06 s</td></tr>
+<tr><td>ブーリアン演算を含むジオメトリ、20 スレッド</td><td class="num">0.47 s</td></tr>
+<tr><td>ジオメトリ、1 スレッド</td><td class="num">4.3 s</td></tr>
+<tr><td>GLB / STL / OBJ の書き出し</td><td class="num">0.39 s / 0.15 s / 0.94 s</td></tr>
+</table></div>
+
+<h2 id="what-is-projected-not-measured">計測ではなく推定の値</h2>
+<ul>
+  <li>35.8 GB を超えるファイル。テストマシンには、ファイルとそのインデックスを置くディスク容量がありませんでした。インデックス作成のコストはエンティティ数に比例する（1 つあたり約 7〜12 バイト）ため、500 GB のファイル（約 80 億エンティティ）なら、一度インデックスを作るのに約 60〜90 GB の RAM が必要で、その後はほとんど不要です。</li>
+  <li>10 GB を超えるジオメトリ変換。配置はまずモデル全体について解決されるため、convert のメモリは配置の数に応じて増えます（<a href="large-models.html#limits">制限</a>を参照）。</li>
+</ul>
+
+<h2 id="reproduce">再現する</h2>
+<pre data-lang="ps"><code># 1. build
+$ cargo build --release
+# 2. generate a model: about 2.7 KB and 44 entities per cell, so 370000 cells ≈ 1 GB
+$ cargo run --release --example gen -- C:\bench\g1g.ifc 370000
+# 3. run every step and print one JSON line per step
+$ bench\scale.ps1 -Exe target\release\ifcnext.exe -File C:\bench\g1g.ifc</code></pre>
+<p>出力の各行には <code>file_gb</code>、<code>step</code>、<code>seconds</code>、<code>peak_private_MB</code>、
+<code>peak_ws_MB</code>、<code>exit</code> と出力の先頭行が含まれるので、各手順が実際に処理を行ったことを確認できます。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="463588cf044d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IFC ファイルの作成 · ifcnext ドキュメント</title>
+<meta name="description" content="壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="IFC ファイルの作成 · ifcnext ドキュメント">
+<meta property="og:description" content="壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="create-ifc" data-updated="2026-12-08">
+<main>
+<h1>IFC ファイルの作成 <span class="tag">new</span></h1>
+<p class="lead">建築家と同じ感覚で建物を記述すると（ドアと窓のある壁、床スラブ、部屋、柱、梁、家具）、ifcnext が有効な
+IFC4 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の
+<code>IfcOpeningElement</code> で、ドアと窓がそこを埋めます。基本数量（<code>Qto_*</code>、開口控除後）と
+<code>Pset_WallCommon</code> も自動で設定されます。</p>
+
+<p>同じ小さな操作言語がどこでも使えます。</p>
+<ul>
+  <li><strong>SDK</strong>：<code>Writer</code> オブジェクト（操作ごとに 1 メソッド）と、1 回の呼び出しで済む
+    <code>create(path, ops)</code> を全 12 言語で提供しています。</li>
+  <li><strong>CLI</strong>：<code>ifcnext create spec.json -o out.ifc</code>。</li>
+  <li><strong>AI エージェント</strong>：MCP ツール <code>ifc_create</code>（<a href="mcp.html">MCP サーバー</a>を参照）。Claude に
+    「寝室のある 6 × 4 m の住戸」と頼めばファイルが得られます。</li>
+  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> 上の <code>POST /v1/create</code>。</li>
+</ul>
+
+<h2 id="a-small-flat-in-one-command">コマンド 1 つで小さな住戸を作る</h2>
+<p>スペックは、ライターのオプションと、順に実行される <code>ops</code> リストからなります。この例は 6 × 4 m の住戸です。玄関ドアと
+3 つの窓がある外壁 4 枚、寝室ドアのある間仕切り壁、床と屋根、2 つの部屋、ベッド 1 台、柱 1 本で構成されます。長さの単位はミリメートルです（<code>"units": "mm"</code>）。</p>
+<pre data-lang="json" data-source="crates/ifcnext-write/examples/apartment.json"><code>{
+  "schema": "IFC4",
+  "units": "mm",
+  "project": "Small flat",
+  "building": "Block A",
+  "ops": [
+    {"op": "storey", "name": "Level 1", "elevation": 0},
+    {"op": "material", "name": "Concrete", "color": "#B0B0B0"},
+    {"op": "material", "name": "Plaster", "color": "#EDE8DF"},
+
+    {"op": "wall", "name": "South", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 800, "width": 900, "height": 2100, "name": "Entrance"},
+                  {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "East", "start": [6000, 0], "end": [6000, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 1400, "width": 1200, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "North", "start": [6000, 4000], "end": [0, 4000], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete",
+     "openings": [{"offset": 3600, "width": 1500, "height": 1200, "sill": 900}]},
+    {"op": "wall", "name": "West", "start": [0, 4000], "end": [0, 0], "thickness": 200, "height": 3000,
+     "external": true, "material": "Concrete"},
+    {"op": "wall", "name": "Partition", "start": [3500, 0], "end": [3500, 4000], "thickness": 100, "height": 3000,
+     "material": "Plaster",
+     "openings": [{"offset": 2600, "width": 800, "height": 2100, "name": "Bedroom door"}]},
+
+    {"op": "slab", "name": "Floor", "rect": [0, 0, 6000, 4000], "thickness": 200, "material": "Concrete"},
+    {"op": "slab", "name": "Roof", "class": "IfcRoof", "rect": [0, 0, 6000, 4000], "thickness": 200, "elevation": 3200,
+     "material": "Concrete"},
+
+    {"op": "space", "name": "101", "long_name": "Living room", "rect": [0, 0, 3500, 4000], "height": 3000},
+    {"op": "space", "name": "102", "long_name": "Bedroom", "rect": [3500, 0, 6000, 4000], "height": 3000},
+
+    {"op": "box", "class": "IfcFurniture", "name": "Bed", "min": [4000, 1600, 0], "max": [5800, 3600, 500],
+     "color": "#8A6E4B"},
+    {"op": "column", "name": "Corner post", "at": [300, 300], "width": 200, "height": 3000, "material": "Concrete"}
+  ]
+}</code></pre>
+<p>書き出して、同じツールで読み戻します。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext validate flat.ifc
+401 entities checked, 0 problem(s)
+$ ifcnext elements flat.ifc -t IfcWall -s name,Qto_WallBaseQuantities.NetSideArea,Qto_WallBaseQuantities.NetVolume
+South	14.31	2.862
+East	10.56	2.112
+North	16.2	3.24
+West	12	2.4
+Partition	10.32	1.032
+$ ifcnext elements flat.ifc -t IfcDoor,IfcWindow -g type
+IFCWINDOW	3
+IFCDOOR	2</code></pre>
+<p>南の壁は 6 m × 3 m = 18 m² です。ドア（0.9 × 2.1）と窓（1.5 × 1.2）を差し引くと
+14.31 m² が残り、厚さ 200 mm で 2.862 m³ になります。GLB に変換すると（<code>ifcnext convert flat.ifc flat.glb</code>）開口を目で確認できます。</p>
+
+<h2 id="from-code">コードから</h2>
+<p>各 SDK には <code>Writer</code> があります。パスとオプションを指定して開き、操作ごとに 1 つのメソッドを呼び、
+<code>finish</code>（またはクローズ）でファイルを完成させます。メソッドは必須の値を引数で受け取り、それ以外の
+リクエストフィールドはキーワード引数またはマップで受け取ります。南の壁、床、部屋 1 つを全言語で示します。</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.Writer("flat.ifc", units="mm", project="Small flat") as w:
+    w.storey("Level 1", 0)
+    w.material("Concrete", "#B0B0B0")
+    w.wall([0, 0], [6000, 0], thickness=200, height=3000, external=True, material="Concrete",
+           openings=[{"offset": 800, "width": 900, "height": 2100},
+                     {"offset": 3800, "width": 1500, "height": 1200, "sill": 900}])
+    w.slab(200, rect=[0, 0, 6000, 4000], name="Floor")
+    w.space(3000, rect=[0, 0, 6000, 4000], name="101", long_name="Living room")
+print(w.summary)   # {'elements': 4, 'openings': 2, 'spaces': 1, ...}
+
+# or the whole list at once (atomic: no file unless every op succeeds)
+ifcnext.create("flat2.ifc", [{"op": "storey", "name": "L1"},
+                             {"op": "slab", "rect": [0, 0, 6, 4], "thickness": 0.2}])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+
+const w = new ifcnext.Writer("flat.ifc", { units: "mm", project: "Small flat" });
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall([0, 0], [6000, 0], 200, 3000, {
+  external: true, material: "Concrete",
+  openings: [{ offset: 800, width: 900, height: 2100 },
+             { offset: 3800, width: 1500, height: 1200, sill: 900 }],
+});
+w.slab(200, { rect: [0, 0, 6000, 4000], name: "Floor" });
+w.space(3000, { rect: [0, 0, 6000, 4000], name: "101", long_name: "Living room" });
+console.log(w.finish());   // { elements: 4, openings: 2, spaces: 1, ... }
+
+ifcnext.create("flat2.ifc", [{ op: "storey", name: "L1" }, { op: "slab", rect: [0, 0, 6, 4], thickness: 0.2 }]);</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Ifcnext;
+
+using (var w = Writer.Create("flat.ifc", units: "mm", options: new { project = "Small flat" }))
+{
+    w.Storey("Level 1", 0);
+    w.Material("Concrete", "#B0B0B0");
+    w.Wall([0, 0], [6000, 0], 200, 3000, new {
+        external = true, material = "Concrete",
+        openings = new object[] { new { offset = 800, width = 900, height = 2100 },
+                                  new { offset = 3800, width = 1500, height = 1200, sill = 900 } } });
+    w.Slab(200, new { rect = new[] { 0, 0, 6000, 4000 }, name = "Floor" });
+    w.Space(3000, new { rect = new[] { 0, 0, 6000, 4000 }, name = "101", long_name = "Living room" });
+    Console.WriteLine(w.Finish());   // {"elements":4,"openings":2,...}
+}
+
+Ifc.Create("flat2.ifc", new object[] { new { op = "storey", name = "L1" },
+                                       new { op = "slab", rect = new[] { 0, 0, 6, 4 }, thickness = 0.2 } });</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>#include "ifcnext.hpp"
+
+ifcnext::Writer w("flat.ifc", R"({"units":"mm","project":"Small flat"})");
+w.storey("Level 1", 0);
+w.material("Concrete", "#B0B0B0");
+w.wall({0, 0}, {6000, 0}, 200, 3000, R"({"external":true,"material":"Concrete",
+  "openings":[{"offset":800,"width":900,"height":2100},
+              {"offset":3800,"width":1500,"height":1200,"sill":900}]})");
+w.slab(200, R"({"rect":[0,0,6000,4000],"name":"Floor"})");
+w.space(3000, R"({"rect":[0,0,6000,4000],"name":"101","long_name":"Living room"})");
+std::string summary = w.finish();   // the destructor also finishes
+
+ifcnext::create("flat2.ifc", R"([{"op":"storey","name":"L1"},{"op":"slab","rect":[0,0,6,4],"thickness":0.2}])");</code></pre>
+</div>
+<div class="panel" data-tab="C">
+<pre data-lang="c"><code>ifcnext_handle *w = NULL;
+ifcnext_bytes j = {0}, b = {0};
+ifcnext_new("{\"op\":\"writer.new\",\"path\":\"flat.ifc\",\"units\":\"mm\"}", &amp;w, &amp;j);
+ifcnext_free(j);
+const char *ops[] = {
+    "{\"op\":\"storey\",\"name\":\"Level 1\"}",
+    "{\"op\":\"wall\",\"start\":[0,0],\"end\":[6000,0],\"thickness\":200,\"height\":3000,"
+    "\"openings\":[{\"offset\":800,\"width\":900,\"height\":2100}]}",
+    "{\"op\":\"slab\",\"rect\":[0,0,6000,4000],\"thickness\":200}",
+    "{\"op\":\"finish\"}",
+};
+for (int i = 0; i &lt; 4; i++) {
+    if (ifcnext_call(w, ops[i], NULL, 0, &amp;j, &amp;b) != IFCNEXT_OK) { /* j holds {"error":...} */ }
+    ifcnext_free(j);
+    ifcnext_free(b);
+}
+ifcnext_close(w);</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
+let spec = serde_json::json!({
+    "units": "mm",
+    "ops": [
+        {"op": "storey", "name": "Level 1"},
+        {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+         "openings": [{"offset": 800, "width": 900, "height": 2100}]},
+        {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+    ]
+});
+let done = ifcnext::write::json::build(std::fs::File::create("flat.ifc")?, &amp;spec)?;
+println!("{}", done["summary"]);   // or ifcnext::write::Writer for typed calls</code></pre>
+</div>
+<div class="panel" data-tab="Java">
+<pre data-lang="java"><code>import dev.ifcnext.Ifcnext;
+import java.util.List;
+import java.util.Map;
+
+try (var w = new Ifcnext.Writer("flat.ifc", "mm")) {
+    w.storey("Level 1", 0);
+    w.wall(new double[]{0, 0}, new double[]{6000, 0}, 200, 3000, Map.of(
+        "external", true,
+        "openings", List.of(Map.of("offset", 800, "width", 900, "height", 2100))));
+    w.slab(200, new double[]{0, 0, 6000, 4000});
+    System.out.println(w.finish());
+}</code></pre>
+</div>
+<div class="panel" data-tab="Kotlin">
+<pre data-lang="kotlin"><code>import dev.ifcnext.kotlin.writer
+
+val summary = writer("flat.ifc", units = "mm") {
+    storey("Level 1")
+    wall(listOf(0, 0), listOf(6000, 0), thickness = 200, height = 3000, fields = mapOf(
+        "external" to true,
+        "openings" to listOf(mapOf("offset" to 800, "width" to 900, "height" to 2100))))
+    slab(thickness = 200, rect = listOf(0, 0, 6000, 4000))
+}</code></pre>
+</div>
+<div class="panel" data-tab="Go">
+<pre data-lang="go"><code>w, err := ifcnext.NewWriter("flat.ifc", map[string]any{"units": "mm"})
+if err != nil { log.Fatal(err) }
+defer w.Close()
+w.Storey("Level 1", 0, nil)
+w.Wall([]float64{0, 0}, []float64{6000, 0}, 200, 3000, map[string]any{
+    "external": true,
+    "openings": []map[string]any{{"offset": 800, "width": 900, "height": 2100}}})
+w.Slab(200, map[string]any{"rect": []float64{0, 0, 6000, 4000}})
+summary, err := w.Finish()</code></pre>
+</div>
+<div class="panel" data-tab="Swift">
+<pre data-lang="swift"><code>import Ifcnext
+
+let w = try Writer(path: "flat.ifc", units: "mm")
+_ = try w.storey("Level 1")
+_ = try w.wall(start: [0, 0], end: [6000, 0], thickness: 200, height: 3000,
+               fields: ["external": true,
+                        "openings": [["offset": 800, "width": 900, "height": 2100]]])
+_ = try w.slab(thickness: 200, fields: ["rect": [0, 0, 6000, 4000]])
+let summary = try w.finish()</code></pre>
+</div>
+<div class="panel" data-tab="Ruby">
+<pre data-lang="ruby"><code>require_relative "ifcnext"
+
+summary = Ifcnext::Writer.open("flat.ifc", units: "mm") do |w|
+  w.storey("Level 1")
+  w.wall([0, 0], [6000, 0], thickness: 200, height: 3000, external: true,
+         openings: [{ offset: 800, width: 900, height: 2100 }])
+  w.slab(thickness: 200, rect: [0, 0, 6000, 4000])
+end</code></pre>
+</div>
+<div class="panel" data-tab="PHP">
+<pre data-lang="php"><code>require __DIR__ . '/Ifcnext.php';
+
+$w = new Ifcnext\Writer('flat.ifc', units: 'mm');
+$w-&gt;storey('Level 1');
+$w-&gt;wall([0, 0], [6000, 0], 200, 3000, [
+    'external' =&gt; true,
+    'openings' =&gt; [['offset' =&gt; 800, 'width' =&gt; 900, 'height' =&gt; 2100]],
+]);
+$w-&gt;slab(200, [0, 0, 6000, 4000]);
+$summary = $w-&gt;finish();</code></pre>
+</div>
+</div>
+<h2 id="units">単位</h2>
+<p>長さの単位はファイル作成時に一度だけ選びます。<code>units</code> は <code>m</code>（既定）、
+<code>cm</code>、<code>mm</code>、<code>ft</code>、<code>in</code> のいずれかです。渡す座標、長さ、厚さ、高さはすべてその単位で解釈され、
+ファイルにも単位が宣言されるので、どの IFC ビューアーでも正しい大きさで表示されます。手元の数値と同じ単位を選んでください。ミリメートルの図面なら
+<code>units="mm"</code>、フィートのモデルなら <code>units="ft"</code> です。</p>
+<div class="table-wrap"><table>
+<tr><th>書いた値</th><th><code>units="mm"</code> の場合</th><th><code>units="m"</code> の場合</th></tr>
+<tr><td><code>[0, 0]</code> から <code>[6000, 0]</code> までの壁、高さ <code>3000</code></td><td>長さ 6 m、高さ 3 m</td><td>長さ 6 km：単位の誤り</td></tr>
+<tr><td><code>[0, 0]</code> から <code>[6, 0]</code> までの壁、高さ <code>3</code></td><td>長さ 6 mm：単位の誤り</td><td>長さ 6 m、高さ 3 m</td></tr>
+</table></div>
+<p>ifcnext が設定する基本数量（<code>Qto_WallBaseQuantities.Length</code>、面積、体積）も同じ単位で、
+<a href="querying.html#units">クエリ：値と単位</a>で説明しているとおり <code>units()</code> で読み戻せます。
+<code>pset</code> で追加したプロパティは指定した値のまま保存されます。4.5 m を <code>4.5</code> と書いてよいのはメートル単位のファイルだけです。</p>
+
+<h2 id="operations">操作</h2>
+<p>長さはライターの <code>units</code>（既定は <code>m</code>、ほかに <code>mm</code>、<code>cm</code>、
+<code>ft</code>、<code>in</code>）で表します。平面座標はワールドの x/y です。高さ（<code>base</code>、
+<code>elevation</code>、<code>sill</code>、<code>beam</code> と <code>box</code> の z）は階からの相対値で、
+<code>storey</code> で別の階を指定しない限り、操作は最後に追加した階に属します。</p>
+<div class="table-wrap"><table>
+<tr><th>操作</th><th>必須</th><th>任意</th></tr>
+<tr><td><code>storey</code></td><td><code>name</code></td><td><code>elevation</code>, <code>long_name</code>, <code>psets</code></td></tr>
+<tr><td><code>material</code></td><td><code>name</code></td><td><code>color</code>（<code>"#RRGGBB[AA]"</code> または 0..1 の <code>[r,g,b,a]</code>）、<code>category</code></td></tr>
+<tr><td><code>type</code></td><td><code>class</code>（<code>IfcWallType</code>、<code>IfcDoorType</code> など）</td><td><code>name</code>、<code>predefined_type</code>、<code>material</code>、<code>psets</code></td></tr>
+<tr><td><code>wall</code></td><td><code>start</code> [x,y]、<code>end</code> [x,y]、<code>thickness</code>、<code>height</code></td><td><code>base</code>、<code>external</code>、<code>load_bearing</code>、<code>extend_start</code>、<code>extend_end</code>、<code>openings</code></td></tr>
+<tr><td><code>slab</code></td><td><code>rect</code> [x0,y0,x1,y1] または <code>outline</code> [[x,y],...]、<code>thickness</code></td><td><code>elevation</code>（上面、既定 0）、<code>holes</code>、<code>class</code>（<code>IfcRoof</code>、<code>IfcCovering</code> など）</td></tr>
+<tr><td><code>space</code></td><td><code>rect</code> または <code>outline</code>、<code>height</code></td><td><code>name</code>（部屋番号）、<code>long_name</code>、<code>base</code></td></tr>
+<tr><td><code>column</code></td><td><code>at</code> [x,y]、<code>height</code>、<code>width</code>（＋ <code>depth</code>）または <code>diameter</code></td><td><code>rotation</code>（度）、<code>base</code></td></tr>
+<tr><td><code>beam</code></td><td><code>start</code> [x,y,z]、<code>end</code> [x,y,z]、<code>width</code>、<code>height</code></td><td><code>justify</code>（<code>center</code>、<code>top</code>、<code>bottom</code>）</td></tr>
+<tr><td><code>box</code></td><td><code>class</code>（<code>IfcFurniture</code>、<code>IfcSanitaryTerminal</code> など）、<code>min</code> [x,y,z]、<code>max</code> [x,y,z]</td><td></td></tr>
+<tr><td><code>element</code></td><td><code>class</code></td><td>ワールド座標の任意のジオメトリ：<code>extrusions</code>、<code>items</code>、<code>mesh</code>、<code>placement</code></td></tr>
+<tr><td><code>opening</code></td><td><code>host</code>（要素 ID）、ジオメトリ</td><td><code>fill</code>：要素 ID または要素リクエスト</td></tr>
+<tr><td><code>pset</code></td><td><code>element</code>、<code>name</code>、<code>properties</code> または <code>quantities</code></td><td></td></tr>
+</table></div>
+<p>すべての要素操作は、ほかに <code>name</code>、<code>description</code>、<code>tag</code>、
+<code>material</code> と <code>type</code>（名前または ID）、<code>color</code>、<code>psets</code>
+（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、そして <code>key</code> を受け取ります。
+これはユーザー側の安定した ID（Revit の UniqueId やデータベースのキーなど）で、エクスポートのたびに同じ GlobalId を生成します。
+指定した値は計算値より優先されます。各操作のリクエストと応答の全容は <code>docs/ABI.md</code>（Writer）にあります。</p>
+
+<h3 id="openings">ドア、窓、開口</h3>
+<p>壁の <code>openings</code> は <code>{offset, width, height, sill?, kind?, name?, fill?}</code> です。
+<code>offset</code> は壁に沿って <code>start</code> から開口の手前の端までの距離です。各開口は壁を貫通する
+<code>IfcOpeningElement</code> で、<code>sill</code> が 0（既定）なら <code>IfcDoor</code>、それ以外なら
+<code>IfcWindow</code> で埋められます。<code>kind</code> に <code>door</code>、<code>window</code>、
+<code>opening</code> を指定して選ぶこともできます。<code>"fill": false</code> または <code>kind: "opening"</code> にすると穴だけが残り、
+<code>"fill": {"name": "D01", "type": "Single door"}</code> でドアや窓にフィールドを追加できます。壁の応答には
+ID が列挙されます：<code>{"id", "guid", "openings": [{"id", "fill"}]}</code>。</p>
+
+<h3 id="errors">エラー</h3>
+<p>不正なリクエストは <code>bad_request</code> で失敗し、操作名を示します。例：
+<code>ops[3] (wall): wall needs "height"</code>。<code>create</code> は一時ファイルに書き込み、すべての操作が成功したときにだけ
+リネームするので、失敗しても書きかけのモデルが残ることはありません。既存のファイルは <code>overwrite</code>
+を指定しない限り拒否されます。</p>
+
+<h2 id="from-an-ai-agent">AI エージェントから</h2>
+<p><code>ifcnext mcp --root ./models</code> は、クエリツールと並べて <code>ifc_create</code> を提供します（隠すには
+<code>--read-only</code> で起動します）。ツールの説明文が上記の操作をエージェントに教えるので、
+<em>「designs/flat.ifc を作成して。6 × 4 m、高さ 3 m の住戸で、南側に玄関ドア、東側に窓付きの寝室」</em>のようなプロンプトから
+ファイルが生成され、エージェントはすぐに <code>ifc_count</code> や
+<code>ifc_elements</code> で確認できます。パスは <code>--root</code> の内側に限られ、<code>.ifc</code> で終わる必要があります。
+<code>ifcnext serve</code> では、このツールと <code>POST /v1/create</code> は <code>--allow-write</code> を付けたときだけ有効です。</p>
+
+<h2 id="lower-level">低レベル API</h2>
+<p>すでにジオメトリを持つエクスポーター（Revit、Blender、glTF）では、<code>mesh</code> または
+<code>extrusions</code> と独自の配置を指定して <code>element</code> を使います。<a href="ifc-export.html">任意のアプリから IFC をエクスポート</a>を参照してください。
+両方のレベルを 1 つのファイルで混在させられます。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

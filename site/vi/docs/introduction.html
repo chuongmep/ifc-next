@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="1f995b423aeb">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giới thiệu · Tài liệu ifcnext</title>
+<meta name="description" content="ifcnext là gì, dành cho ai, và hiện nay làm được những gì.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Giới thiệu · Tài liệu ifcnext">
+<meta property="og:description" content="ifcnext là gì, dành cho ai, và hiện nay làm được những gì.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="introduction" data-updated="2026-12-08">
+<main>
+<h1>Giới thiệu</h1>
+<p class="lead">ifcnext là bộ công cụ mã nguồn mở cho IFC, định dạng file mở của ngành BIM. Nó đọc, kiểm tra hợp lệ, truy vấn
+và chuyển đổi mô hình IFC với mọi kích thước chỉ bằng một binary nhỏ. Mọi chức năng của nó cũng được cung cấp qua một giao diện C
+ổn định, nên bạn có thể dùng nó từ bất kỳ ngôn ngữ lập trình nào và từ AI agent.</p>
+
+<div class="cards">
+  <a class="card" href="quickstart.html"><h4>Bắt đầu nhanh</h4><p>Từ con số không tới truy vấn đầu tiên trong năm phút.</p></a>
+  <a class="card" href="cli.html"><h4>Tham chiếu CLI</h4><p>Mọi lệnh, tùy chọn và định dạng output.</p></a>
+  <a class="card" href="large-models.html"><h4>Mô hình lớn</h4><p>Cách làm việc với file hàng chục hay hàng trăm GB.</p></a>
+  <a class="card" href="agents.html"><h4>AI agent</h4><p>Các quy ước có kiểu giúp agent điều khiển ifcnext an toàn.</p></a>
+</div>
+
+<h2 id="why-ifcnext-exists">Vì sao có ifcnext</h2>
+<p>File IFC từ dự án thực tế thường lớn, thiếu nhất quán và chậm khi làm việc. Một mô hình tòa tháp hay công trình hạ tầng có thể
+lên tới hàng chục gigabyte. Các công cụ phổ biến nạp toàn bộ file vào bộ nhớ trước khi trả lời được một câu hỏi đơn giản
+như tầng 3 có bao nhiêu cửa đi. File xuất từ các phần mềm thiết kế còn mang theo lỗi hình học:
+khối đùn bị lật, shell hở, vòng có hướng sai, và đơn vị độ trong khi khai báo là radian.</p>
+<p>ifcnext được viết từ đầu bằng Rust để giải quyết những vấn đề này:</p>
+<ul>
+  <li><b>Kích thước không nên là vấn đề.</b> File được memory-map và lập chỉ mục song song. Chỉ mục có thể được lưu lại, và khi đó mở lại
+  ngay cả một mô hình 36 GB cũng chỉ mất 0.07 giây. Xem <a href="benchmarks.html">benchmark</a>.</li>
+  <li><b>Câu hỏi chỉ nên cần một dòng.</b> Một ngôn ngữ truy vấn nhỏ giúp lọc, chọn trường, nhóm và tính tổng các đối tượng cùng
+  thuộc tính của chúng. Xem <a href="querying.html">truy vấn</a>.</li>
+  <li><b>Máy móc là người dùng hạng nhất.</b> Script và AI agent nhận output JSON, NDJSON và CSV, lỗi có kiểu và mã thoát
+  ổn định. <code>ifcnext describe</code> in toàn bộ giao diện dưới dạng JSON. Xem <a href="agents.html">AI agent</a>.</li>
+  <li><b>Hình học phải chạy được ngay.</b> Các lỗi gặp trong file xuất thực tế được sửa tự động, và output
+  kín nước, có pháp tuyến hướng ra ngoài. Xem <a href="geometry-fixes.html">sửa lỗi hình học</a>.</li>
+  <li><b>Mọi ngôn ngữ, chỉ viết một lần.</b> Một C ABI cố định gồm 8 hàm mang mọi tính năng dưới dạng thao tác JSON.
+  Xem <a href="c-abi.html">C ABI</a> và <a href="bindings.html">binding</a>.</li>
+</ul>
+
+<h2 id="who-it-is-for">Dành cho ai</h2>
+<div class="table-wrap"><table>
+<tr><th>Bạn là…</th><th>Dùng ifcnext để…</th><th>Bắt đầu với</th></tr>
+<tr><td>Điều phối viên / kỹ sư BIM</td><td>Kiểm tra mô hình, đếm và liệt kê phần tử, tìm thuộc tính còn thiếu, xuất bảng thống kê ra CSV</td><td><a href="quickstart.html">Bắt đầu nhanh</a>, <a href="recipes.html">Công thức</a></td></tr>
+<tr><td>Kỹ sư dữ liệu / nền tảng</td><td>Nạp IFC vào data lake hoặc cơ sở dữ liệu, chạy kiểm tra hợp lệ hàng loạt trong CI</td><td><a href="large-models.html">Mô hình lớn</a>, <a href="cli.html">CLI</a></td></tr>
+<tr><td>Lập trình viên phần mềm</td><td>Nhúng khả năng đọc, truy vấn và hình học IFC vào ứng dụng của bạn, bằng bất kỳ ngôn ngữ nào</td><td><a href="c-abi.html">C ABI</a>, <a href="bindings.html">Binding</a></td></tr>
+<tr><td>Người xây dựng AI / tự động hóa</td><td>Cho agent một công cụ đáng tin cậy để trả lời câu hỏi về mô hình BIM</td><td><a href="agents.html">AI agent</a></td></tr>
+<tr><td>Lập trình viên trình xem / trực quan hóa</td><td>Chuyển IFC sang GLB, OBJ hoặc STL, dạng stream và chia nhỏ cho mô hình rất lớn</td><td><a href="geometry.html">Hình học</a></td></tr>
+</table></div>
+
+<h2 id="what-it-can-do-today">Hiện nay làm được những gì</h2>
+<div class="table-wrap"><table>
+<tr><th>Khả năng</th><th>Trạng thái</th><th>Chi tiết</th></tr>
+<tr><td>Đọc IFC2X3, IFC4, IFC4X3 (STEP physical file)</td><td><span class="badge ok">Ổn định</span></td><td>Không phụ thuộc schema; không có code sinh tự động</td></tr>
+<tr><td>Kiểm tra cú pháp, id trùng lặp, tham chiếu treo</td><td><span class="badge ok">Ổn định</span></td><td><code>ifcnext validate</code></td></tr>
+<tr><td>Chỉ mục lưu sẵn, truy cập out-of-core</td><td><span class="badge ok">Ổn định</span></td><td>Đã đo trên file tới 35.8 GB; giới hạn định dạng 1 TiB</td></tr>
+<tr><td>Truy vấn phần tử: lọc, chọn, nhóm, tính tổng</td><td><span class="badge ok">Ổn định</span></td><td><code>ifcnext elements</code>, ABI <code>elements</code> / <code>count</code> / <code>group</code></td></tr>
+<tr><td>Cây không gian, bộ thuộc tính</td><td><span class="badge ok">Ổn định</span></td><td><code>tree</code>, <code>props</code></td></tr>
+<tr><td>Hình học sang GLB / OBJ / STL có phép boolean</td><td><span class="badge ok">Ổn định</span></td><td>Dạng stream; GLB được chia thành các phần dưới 4 GiB</td></tr>
+<tr><td>C ABI với thao tác JSON</td><td><span class="badge ok">Ổn định v1</span></td><td>8 hàm, có đánh phiên bản</td></tr>
+<tr><td>Binding cho 12 ngôn ngữ</td><td><span class="badge wip">Beta</span></td><td>Xem <a href="bindings.html">binding</a> để biết trạng thái của từng ngôn ngữ</td></tr>
+<tr><td>Ghi IFC, exporter cho Revit, ArchiCAD và các ứng dụng khác</td><td><span class="badge wip">Beta</span></td><td>Xem <a href="ifc-export.html">xuất IFC</a></td></tr>
+<tr><td>API chỉnh sửa kiểu IfcOpenShell, BCF, IDS, kiểm tra luật EXPRESS</td><td><span class="badge no">Chưa có kế hoạch</span></td><td>Xem <a href="roadmap.html">lộ trình</a></td></tr>
+</table></div>
+
+<h2 id="how-it-relates-to-ifcopenshell">Quan hệ với IfcOpenShell</h2>
+<p><a href="https://github.com/IfcOpenShell/IfcOpenShell">IfcOpenShell</a> là bộ công cụ IFC mã nguồn mở tham chiếu,
+viết bằng C++ trên OpenCASCADE và CGAL, với một Python API phong phú. ifcnext là một bản hiện thực độc lập, viết từ
+đầu bằng Rust thuần, bao phủ phạm vi tương tự về đọc, hình học và chuyển đổi (những gì <code>IfcConvert</code> làm).
+Nó không dùng chung code với IfcOpenShell và không liên kết với dự án đó. Các phụ thuộc chính của nó là
+<code>memchr</code>, <code>rayon</code>, <code>memmap2</code>, <code>clap</code> và <code>serde_json</code>. ifcnext
+không phải là bản thay thế trực tiếp cho IfcOpenShell Python API. Nó là một engine nhanh để đọc, truy vấn, chuyển đổi và
+xuất, được thiết kế cho tự động hóa và cho file rất lớn.</p>
+
+
+<h2 id="licence">Giấy phép</h2>
+<p>ifcnext được cấp phép theo <b>LGPL-3.0-or-later</b>. Tóm tắt, và không phải tư vấn pháp lý:</p>
+<ul>
+<li><b>Ứng dụng mã nguồn đóng được phép dùng.</b> Các package SDK nạp ifcnext như một thư viện chia sẻ riêng (<code>.dll</code>,
+<code>.so</code>, <code>.dylib</code>), và cách dùng này được phép trong phần mềm độc quyền.</li>
+<li><b>Thay đổi đối với chính ifcnext</b> mà bạn phân phối phải được công bố theo LGPL.</li>
+<li><b>Liên kết tĩnh</b> (các crate Rust, module WebAssembly, thư viện C tĩnh) cũng được phép, nhưng khi đó bạn phải
+cho phép người dùng liên kết lại chương trình của bạn với một ifcnext đã sửa đổi (LGPL-3.0 mục 4d), ví dụ bằng cách cung cấp các object file.</li>
+<li><b>Kèm theo các thông báo</b> trong chương trình của bạn: <code>COPYING</code>, <code>COPYING.LESSER</code> và
+<code>THIRD-PARTY-LICENSES.txt</code>.</li>
+</ul>
+<p>Mọi package (wheel, npm, NuGet, gem, jar, các file zip PHP và C/C++) đều chứa ba file này, và Docker image
+có chúng trong <code>/usr/share/licenses/ifcnext/</code>. <code>THIRD-PARTY-LICENSES.txt</code> liệt kê giấy phép của các
+crate Rust được biên dịch vào binary.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

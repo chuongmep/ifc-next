@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="ca3d8fca504e">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ifcnext — 查询、校验和转换任意大小的 IFC</title>
+<meta name="description" content="ifcnext 是一个快速、几乎零依赖的 Rust IFC（BIM）文件工具包：0.07 s 打开 36 GB 的模型，像数据库一样查询，转换几何，并可在任意语言或 AI 智能体中使用。">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="ifcnext — 查询、校验和转换任意大小的 IFC">
+<meta property="og:description" content="ifcnext 是一个快速、几乎零依赖的 Rust IFC（BIM）文件工具包：0.07 s 打开 36 GB 的模型，像数据库一样查询，转换几何，并可在任意语言或 AI 智能体中使用。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body data-root="../" data-page="home">
+<main>
+
+<section class="hero">
+  <h1 class="rise">向你的 BIM 模型提任何问题。<span>毫秒级给出答案。</span></h1>
+  <p class="lede rise rise-3">ifcnext 用一个小巧的二进制文件读取、检查、查询和转换 IFC 文件。
+  可以在命令行中使用，在你自己的代码中调用，也可以交给 AI 智能体来驱动。</p>
+  <p class="links rise rise-3">无依赖，不限文件大小。· <a href="docs/quickstart.html">快速入门</a> · <a href="docs/benchmarks.html">基准测试</a></p>
+  <div class="choices rise rise-4">
+    <a class="tile brand" href="docs/quickstart.html">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg>
+      <h3 id="query-a-model-in-five-minutes">五分钟查询一个模型</h3>
+      <p>安装二进制文件，打开示例文件，对其中的构件计数、筛选和导出。</p>
+      <span class="go">开始快速入门</span></a>
+    <a class="tile" href="docs/bindings.html">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>
+      <h3 id="use-it-from-your-code">在你的代码中使用</h3>
+      <p>Python、JavaScript、C#、C++、Rust 等，共用一个原生库。</p>
+      <span class="go">选择你的语言</span></a>
+  </div>
+<pre data-lang="sh" data-title="Terminal"><code># index a huge model once, then every question is instant
+$ ifcnext index tower.ifc
+$ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
+$ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
+$ ifcnext convert tower.ifc tower.glb</code></pre>
+</section>
+
+<section class="section overview">
+  <h2 id="one-engine-every-way-in">一个引擎，多种入口</h2>
+  <p class="sub">IFC 模型进入同一个 Rust 引擎，由它完成解析、查询、网格化和写入。你可以通过
+  AI 智能体（MCP）、12 种语言的 SDK、HTTP API、命令行和浏览器来使用它。</p>
+  <img src="../assets/overview.svg" width="1200" height="560" alt="ifcnext：IFC 模型进入同一个 Rust 引擎（解析、查询、几何、写入，一个 C ABI）；你可以通过 AI 智能体（MCP）、12 种 SDK、HTTP API、命令行和浏览器（WASM）使用它">
+</section>
+
+<section class="section">
+  <h2 id="measured-on-one-workstation">在一台工作站上实测</h2>
+  <p class="sub">一个 35.8 GB、包含 5.5 亿个实体的文件，使用 <code>bench/scale.ps1</code> 运行。
+  测试方法和原始输出见<a href="docs/benchmarks.html">基准测试</a>页面。</p>
+  <div class="grid4">
+    <div class="tile stat"><b>0.07 s</b><span>借助已保存的索引打开文件</span></div>
+    <div class="tile stat"><b>0.09 s</b><span>统计其中 1250 万面墙</span></div>
+    <div class="tile stat"><b>~1.1 GB</b><span>首次扫描时的峰值内存</span></div>
+    <div class="tile stat"><b>5.7×</b><span>内存比我们旧的全内存引擎更少，输出相同</span></div>
+  </div>
+</section>
+
+<section class="section">
+  <h2 id="how-it-works">工作原理</h2>
+  <p class="sub">只需建一次索引，之后每个问题都只是一次查找。</p>
+  <div class="grid3">
+    <a class="tile" href="docs/installation.html"><span class="num">1</span><h3 id="install-one-binary">安装一个二进制文件</h3><p>一条命令，或按你的语言使用 <code>pip</code> / <code>npm</code> / <code>dotnet</code> / <code>cargo</code>。无需 OpenCASCADE，无需系统库。</p></a>
+    <a class="tile" href="docs/large-models.html"><span class="num">2</span><h3 id="index-the-model">为模型建索引</h3><p><code>ifcnext index</code> 对文件做内存映射，并在旁边保存索引。</p></a>
+    <a class="tile" href="docs/querying.html"><span class="num">3</span><h3 id="ask-questions">提出问题</h3><p>筛选、分组、求和、计数。以文本、JSON、NDJSON 或 CSV 返回结果。</p></a>
+  </div>
+</section>
+
+<section class="section">
+  <h2 id="what-it-can-do">它能做什么</h2>
+  <p class="sub">CLI、C 库和每个绑定背后都是同一个引擎。</p>
+  <div class="grid2">
+    <div class="tile"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><h3 id="files-bigger-than-your-ram">比内存还大的文件</h3><p>内存映射，从不复制。已测试至 36 GB，按 1 TiB 设计。</p></div>
+    <div class="tile"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M6 12h12M10 19h4"/></svg><h3 id="a-query-language-for-bim">面向 BIM 的查询语言</h3><p>类型、属性、属性集、工程量、楼层或材料，都能写进一个筛选条件。</p></div>
+    <div class="tile"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg><h3 id="geometry-from-real-exports">处理真实导出文件的几何</h3><p>拉伸、扫掠、brep 和洞口，并修正真实文件中常见的错误。</p></div>
+    <div class="tile"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><h3 id="write-ifc-from-your-app-beta">从你的应用写出 IFC <span class="tag">beta</span></h3><p>我们自研的写入器，为 Revit、ArchiCAD 等的导出器提供支持。</p></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="split">
+    <div>
+      <h3 id="ask-the-model-a-question-get-rows-back">向模型提问，得到数据行</h3>
+      <p>每个对象都成为一条扁平记录：属性、楼层、类型、材料以及每个
+      <code>Pset.Property</code>。只计算查询涉及的内容。</p>
+      <ul class="checks">
+        <li>各楼层没有防火等级的门</li>
+        <li>按构件类型统计的混凝土净体积</li>
+        <li>所有外墙导出为 CSV，供电子表格使用</li>
+      </ul>
+      <p><a href="docs/querying.html">查询指南 →</a></p>
+    </div>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+{"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}</code></pre>
+  </div>
+</section>
+
+<section class="section">
+  <div class="split">
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json validate crates/ifcnext-core/tests/data/broken.ifc
+{
+  "entities": 3,
+  "problem_count": 3,
+  "problems": [
+    "duplicate id #1",
+    "#2: dangling reference #99",
+    "#3: syntax error at offset 8 in `((0.,0.)`"
+  ],
+  "valid": false
+}</code></pre>
+    <div>
+      <h3 id="output-that-scripts-and-agents-can-rely-on">脚本和智能体可以信赖的输出</h3>
+      <p>每条命令都有稳定的 JSON 结构。错误以 JSON 返回，错误码为 <code>bad_input</code>、<code>io</code>、
+      <code>ifc</code> 和 <code>internal</code>，退出码为 0 到 3。调用一次 <code>ifcnext describe</code>，智能体就能学会整个工具。</p>
+      <p>Claude 等 MCP 客户端通过 <code>ifcnext mcp</code> 连接；团队可通过 <code>ifcnext serve</code>（一个由你自己托管的 HTTP API）共享模型。</p>
+      <p><a href="docs/agents.html">AI 智能体与自动化 →</a> · <a href="docs/mcp.html">MCP 服务器 →</a> ·
+      <a href="docs/self-hosting.html">自托管 →</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <h2 id="the-same-engine-in-your-language">在你的语言中使用同一个引擎</h2>
+  <p class="sub">安装包即可（<code>pip install ifcnext</code>、<code>npm install @chuongmep/ifcnext</code>、<code>dotnet add package Ifcnext</code> 等）。
+  原生库已内置，无需构建。<a href="docs/bindings.html">各语言测试状态 →</a></p>
+  <div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext                      # pip install ifcnext
+
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)</code></pre>
+</div>
+<div class="panel" data-tab="Node / TypeScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");     // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open("model.ifc");
+console.log(m.count({ types: ["IfcWall"] }));
+for (const rec of m.elements({ types: ["IfcDoor"], select: ["guid", "name"] })) console.log(rec);
+m.close();</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>// dotnet add package Ifcnext
+using var m = Ifcnext.Model.Open("model.ifc");
+Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
+foreach (var rec in m.Elements(types: new[] { "IfcDoor" })) Console.WriteLine(rec);</code></pre>
+</div>
+<div class="panel" data-tab="C++">
+<pre data-lang="cpp"><code>#include "ifcnext.hpp"                 // C/C++ archive, header-only
+
+ifcnext::Model m("model.ifc");
+std::cout &lt;&lt; m.count(R"(["IfcWall"])") &lt;&lt; "\n";
+for (const auto&amp; rec : m.elements(R"(["IfcDoor"])")) std::cout &lt;&lt; rec &lt;&lt; "\n";</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rs"><code>let m = ifcnext::Model::open("model.ifc")?;
+let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
+println!("{}", q.count(&amp;m)?);</code></pre>
+</div>
+  </div>
+  <div class="badges" aria-label="分步指南">
+    <a class="pill" href="docs/sdk-python.html">Python</a><a class="pill" href="docs/sdk-javascript.html">JavaScript</a>
+    <a class="pill" href="docs/sdk-csharp.html">C#</a><a class="pill" href="docs/sdk-cpp.html">C++</a>
+    <a class="pill" href="docs/sdk-c.html">C</a><a class="pill" href="docs/sdk-rust.html">Rust</a>
+    <a class="pill draft" href="docs/sdk-java.html" title="已编写，等待工具链测试">Java</a>
+    <a class="pill draft" href="docs/sdk-kotlin.html" title="已编写，等待工具链测试">Kotlin</a>
+    <a class="pill draft" href="docs/sdk-go.html" title="已编写，等待工具链测试">Go</a>
+    <a class="pill draft" href="docs/sdk-swift.html" title="已编写，等待工具链测试">Swift</a>
+    <a class="pill draft" href="docs/sdk-ruby.html" title="已编写，等待工具链测试">Ruby</a>
+    <a class="pill draft" href="docs/sdk-php.html" title="已编写，等待工具链测试">PHP</a>
+  </div>
+</section>
+
+<section class="closing">
+  <h2 id="ready-to-open-a-model">准备好打开一个模型了吗？</h2>
+  <p>从克隆仓库到第一次查询只需五分钟。</p>
+  <div class="cta"><a class="btn primary" href="docs/quickstart.html">开始快速入门 →</a><a class="btn" href="docs/introduction.html">阅读文档</a></div>
+</section>
+
+</main>
+<footer class="footer"><div class="inner">
+  <div><b>ifcnext</b><br>开源 IFC 工具包 · LGPL-3.0-or-later<br>独立的 Rust 实现，与 IfcOpenShell 无关联。</div>
+  <div class="cols">
+    <div><h6>文档</h6><a href="docs/quickstart.html">快速开始</a><a href="docs/cli.html">CLI 参考</a><a href="docs/c-abi.html">C ABI</a><a href="docs/recipes.html">实用示例</a></div>
+    <div><h6>项目</h6><a href="docs/architecture.html">架构</a><a href="docs/benchmarks.html">性能测试</a><a href="docs/roadmap.html">路线图</a><a href="docs/contributing.html">参与贡献</a></div>
+  </div>
+</div></footer>
+<script src="../assets/search-index.zh.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

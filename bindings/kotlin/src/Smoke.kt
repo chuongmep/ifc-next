@@ -29,6 +29,10 @@ fun main(args: Array<String>) {
                 recs.any { it.id == 300L },
             "elements $recs",
         )
+        val roots = m.tree()
+        val storey = roots[0].children[0].children[0].children[0]
+        check(roots.size == 1 && roots[0].type == "IFCPROJECT" && storey.name == "Level 1" &&
+            storey.children.map { it.id } == listOf(100L, 300L) && storey.children[1].type == "IFCSLAB", "tree $roots")
         val g = m.group(by = listOf("storey"), types = listOf("IfcWall", "IfcSlab"))
         check(g.by == listOf("storey") && g.rows.size == 1 && g.rows[0].count == 2L && g.rows[0].keys == listOf("Level 1"), "group $g")
         val hard = m.clash(listOf(mapOf("kind" to "hard")))

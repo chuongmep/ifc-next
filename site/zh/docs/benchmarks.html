@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="4ffcfdebb644">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>基准测试 · ifcnext 文档</title>
+<meta name="description" content="ifcnext 在 1 GB 到 35.8 GB 的 IFC 文件上实测的性能和内存占用，附测试方法和复现步骤。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="基准测试 · ifcnext 文档">
+<meta property="og:description" content="ifcnext 在 1 GB 到 35.8 GB 的 IFC 文件上实测的性能和内存占用，附测试方法和复现步骤。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="benchmarks" data-updated="2026-12-08">
+<main>
+<h1>基准测试</h1>
+<p class="lead">本页所有数字都是用 <code>bench/</code> 中的脚本，在同一台机器上用 release 构建测得的。除非特别说明，没有任何外推。原始结果见 <code>bench/RESULTS.md</code>。</p>
+
+<h2 id="setup">测试环境</h2>
+<div class="table-wrap"><table>
+<tr><th>项目</th><th>值</th></tr>
+<tr><td>机器</td><td>Windows 11，20 个逻辑核心，64 GB 内存，NVMe SSD</td></tr>
+<tr><td>构建</td><td><code>cargo build --release</code></td></tr>
+<tr><td>模型</td><td>合成模型，用 <code>cargo run --release --example gen -- out.ifc CELLS</code> 生成。每个单元包含一面带两个洞口的墙、一根映射柱、一块楼板和一件三角网格家具。平均每个实体约 61 字节，与真实导出文件相当。</td></tr>
+<tr><td>测量方法</td><td><code>bench/measure.ps1</code>：进程的挂钟时间、峰值私有内存和峰值工作集；<code>bench/scale.ps1</code> 在同一文件上运行所有步骤</td></tr>
+<tr><td>注意</td><td>部分测试期间同一台机器上还在运行其他构建，因此这些时间偏保守</td></tr>
+</table></div>
+<div class="callout">
+<strong>私有内存与工作集</strong>
+<b>私有内存</b>是进程自己拥有的内存：索引和堆。配置机器时应以它为准。
+<b>工作集</b>还包括内存映射文件的页面。这些页面属于缓存：操作系统会共享它们，并在需要内存时收回。
+</div>
+
+<h2 id="scaling-1-gb-35-8-gb">扩展性：1 GB → 35.8 GB</h2>
+<p>时间 / 峰值私有内存：</p>
+<div class="table-wrap"><table>
+<tr><th>步骤</th><th class="num">1.0 GB<br>1630 万个实体</th><th class="num">10.4 GB<br>1.63 亿个实体</th><th class="num">35.8 GB<br>5.5 亿个实体</th></tr>
+<tr><td><code>info</code>，无保存索引时扫描</td><td class="num">0.52 s / 312 MB</td><td class="num">10.5 s / 1108 MB</td><td class="num">77.2 s / 1157 MB</td></tr>
+<tr><td><code>query #id</code>，扫描</td><td class="num">0.53 s / 311 MB</td><td class="num">11.0 s / 1108 MB</td><td class="num">80.2 s / 1158 MB</td></tr>
+<tr><td><code>index</code>（扫描 + 保存 <code>.ifcx</code>）</td><td class="num">0.70 s / 311 MB</td><td class="num">23.7 s / 1107 MB</td><td class="num">69.7 s / 1158 MB</td></tr>
+<tr><td><code>info</code>，使用保存的索引</td><td class="num">0.07 s / 4 MB</td><td class="num">0.07 s / 26 MB</td><td class="num"><b>0.07 s / 0 MB</b></td></tr>
+<tr><td><code>query #id</code>，使用保存的索引</td><td class="num">0.08 s / 1 MB</td><td class="num">0.09 s / 0 MB</td><td class="num"><b>0.08 s / 1 MB</b></td></tr>
+<tr><td><code>elements -t IfcWall --count</code></td><td class="num">0.48 s / 64 MB ¹</td><td class="num">0.10 s / 0 MB</td><td class="num"><b>0.09 s / 1 MB</b></td></tr>
+<tr><td><code>elements</code> 墙，名称筛选，<code>--limit 5</code></td><td class="num">0.23 s / 9 MB</td><td class="num">0.75 s / 56 MB</td><td class="num">4.89 s / 183 MB ²</td></tr>
+<tr><td><code>elements -g type</code>（所有对象）</td><td class="num">1.34 s / 83 MB ¹</td><td class="num">0.07 s / 26 MB</td><td class="num"><b>0.07 s / 86 MB</b></td></tr>
+<tr><td><code>validate</code>（解码每个实体）</td><td class="num">0.82 s / 6 MB</td><td class="num">10.9 s / 28 MB</td><td class="num">56.0 s / 88 MB</td></tr>
+</table></div>
+<p>¹ 测于计数和按类型分组改为由索引回答之前。在 10 GB 文件上，这两个步骤在该改动之前分别耗时 6.3 s 和 17.5 s。<br>
+² 前五个匹配项位于 36 GB 文件的更深处，因此在达到上限之前需要从冷缓存读取更多内容。</p>
+<p>35.8 GB 文件上的全部 9 个步骤都成功完成（退出码 0）。<code>validate</code> 解码了全部 550,000,015 个实体，报告 0 个问题。保存的索引为 6.6 GB。</p>
+
+<h3 id="reading-the-numbers">如何解读这些数字</h3>
+<ul>
+  <li><b>有了保存的索引，开销不再随文件大小增长。</b>从 1 GB 到 36 GB，打开、计数和按类型分组都只需 0.07–0.09 s。</li>
+  <li><b>超过 10 GB 后，扫描内存保持平稳。</b>无论 1.63 亿还是 5.5 亿个实体，私有内存都约为 1.1 GB，这得益于分批的流式索引。</li>
+  <li><b>文件很大时，首次扫描受 I/O 限制。</b>36 GB 的文件加上其他内容放不进页缓存，因此那次扫描是从 SSD 读取的（约 0.5 GB/s，而已缓存的 10 GB 文件约为 1 GB/s）。</li>
+</ul>
+
+<h2 id="old-engine-vs-new-engine-1-gb">旧引擎与新引擎对比（1 GB）</h2>
+<p>ifcnext 的旧版本会把整个文件读入内存，当前版本则对其进行内存映射：</p>
+<div class="table-wrap"><table>
+<tr><th>步骤</th><th class="num">旧：时间 / 私有内存</th><th class="num">新：时间 / 私有内存</th></tr>
+<tr><td><code>info</code></td><td class="num">2.08 s / 1784 MB</td><td class="num">0.52 s / 312 MB</td></tr>
+<tr><td><code>query #id</code></td><td class="num">1.04 s / 1728 MB</td><td class="num">0.53 s / 311 MB</td></tr>
+<tr><td><code>query #id</code>，使用保存的索引</td><td class="num">不适用</td><td class="num">0.08 s / 1 MB</td></tr>
+<tr><td><code>convert</code> 为 STL（148 万个产品，1.13 亿个三角形）</td><td class="num">57.9 s / 2001 MB</td><td class="num">54.1 s / 334 MB</td></tr>
+</table></div>
+<p>两个 STL 输出（各 5,661,000,084 字节）的 SHA-256 哈希相同。重写改变的是内存占用，而不是结果。</p>
+
+<h2 id="geometry-throughput">几何吞吐量</h2>
+<p>56 MB 模型，88 万个实体，8 万个产品（其中 4 万个各带两个洞口），输出 530 万个三角形：</p>
+<div class="table-wrap"><table>
+<tr><th>步骤</th><th class="num">时间</th></tr>
+<tr><td>解析和建立索引</td><td class="num">0.06 s</td></tr>
+<tr><td>几何（含布尔运算），20 线程</td><td class="num">0.47 s</td></tr>
+<tr><td>几何，1 线程</td><td class="num">4.3 s</td></tr>
+<tr><td>写入 GLB / STL / OBJ</td><td class="num">0.39 s / 0.15 s / 0.94 s</td></tr>
+</table></div>
+
+<h2 id="what-is-projected-not-measured">哪些是推算而非实测</h2>
+<ul>
+  <li>大于 35.8 GB 的文件。测试机器没有足够的磁盘空间同时存放文件及其索引。建立索引的开销与实体数量成线性关系（每个约 7–12 字节），因此一个 500 GB 的文件（≈ 80 亿个实体）首次建立索引大约需要 60–90 GB 内存，之后几乎不需要。</li>
+  <li>超过 10 GB 的几何转换。定位会先针对整个模型解析，因此 convert 的内存随定位数量增长（参见<a href="large-models.html#limits">限制</a>）。</li>
+</ul>
+
+<h2 id="reproduce">复现</h2>
+<pre data-lang="ps"><code># 1. build
+$ cargo build --release
+# 2. generate a model: about 2.7 KB and 44 entities per cell, so 370000 cells ≈ 1 GB
+$ cargo run --release --example gen -- C:\bench\g1g.ifc 370000
+# 3. run every step and print one JSON line per step
+$ bench\scale.ps1 -Exe target\release\ifcnext.exe -File C:\bench\g1g.ifc</code></pre>
+<p>每行输出包含 <code>file_gb</code>、<code>step</code>、<code>seconds</code>、<code>peak_private_MB</code>、
+<code>peak_ws_MB</code>、<code>exit</code> 以及输出的前几行，便于你确认每个步骤确实完成了实际工作。</p>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

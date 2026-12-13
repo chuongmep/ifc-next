@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="5f197f675c0b">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>解析：打开并查看模型 · ifcnext 文档</title>
+<meta name="description" content="在命令行或 Python、JavaScript、C# 中打开 IFC 模型，进行校验，查看其结构和单位。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="解析：打开并查看模型 · ifcnext 文档">
+<meta property="og:description" content="在命令行或 Python、JavaScript、C# 中打开 IFC 模型，进行校验，查看其结构和单位。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="parse" data-updated="2026-12-13">
+<main>
+<h1>解析：打开并查看模型</h1>
+<p class="lead">拿到 IFC 文件后的第一件事：打开它，看看里面有什么，检查它是否完好，并弄清楚其中的数字用的是什么单位。本页在命令行以及
+Python、JavaScript 和 C# 中逐一演示每个步骤。</p>
+
+<p>所有示例都使用示例模型 <code>crates/ifcnext-core/tests/data/wall_opening.ifc</code>：一个楼层，包含一面墙（带一个洞口）和一块楼板，长度单位为毫米。可以用
+<code>curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc</code>
+下载它，跟着操作。</p>
+
+<h2 id="open">1. 打开模型并查看内容</h2>
+<p><code>ifcnext info</code> 输出文件头、schema、单位以及每种类型的实体数量。
+<code>--top N</code> 限制类型列表的长度。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+file          …wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         in memory (…)
+open time     …
+types         37
+           6  IFCLOCALPLACEMENT
+           5  IFCCARTESIANPOINT
+           4  IFCAXIS2PLACEMENT3D</code></pre>
+<p>可以这样解读：文件是 IFC4，有 37 种类型共 69 个实体，<b>一个长度单位为 0.001 m</b>，因此其中存储的所有长度都以毫米计。加上
+<code>-f json</code> 可以得到相同内容的 JSON，便于脚本使用。</p>
+
+<p>在代码中，打开模型一次，在提问期间保持打开。打开速度很快，关闭会释放内存：</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:      # closed at the end of the block
+    info = m.info()
+    print(info["schema"], info["entities"], "entities")
+    print(info["type_count"], "types")           # 37 types
+    print(info["types"]["IFCWALL"])              # entities per type: 1</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("wall_opening.ifc");
+try {
+  const info = m.info();
+  console.log(info.schema, info.entities, "entities");
+} finally {
+  m.close();
+}</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Ifcnext;
+
+using var m = Model.Open("wall_opening.ifc");   // disposed (closed) at the end
+var info = m.Info();
+Console.WriteLine($"{info.Schema} {info.Entities} entities");</code></pre>
+</div>
+</div>
+<p>模型也可以来自内存或数据流（下载、数据库、云存储），无需临时文件：
+<code>ifcnext.open_bytes(data)</code>、<code>ifcnext.open_stream(f)</code>。参见
+<a href="cloud-storage.html">从 S3、Azure、HTTP 读取</a>。</p>
+
+<h2 id="check">2. 检查文件是否完好</h2>
+<p><code>ifcnext validate</code> 读取每个实体，报告语法错误、重复 id 以及指向不存在实体的引用。文件无问题时退出码为 0，发现问题时为 1，因此适合放进脚本或
+CI 任务中。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc
+69 entities checked, 0 problem(s)</code></pre>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)</code></pre>
+
+<h2 id="structure">3. 查看结构</h2>
+<p><code>ifcnext tree</code> 输出空间结构：项目、场地、建筑、楼层、空间以及放置在其中的构件。这是了解模型组织方式最快的办法。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"</code></pre>
+<p>在代码中，<code>tree()</code> 以节点形式返回相同的内容，节点包含 <code>id</code>、<code>type</code>、<code>name</code>、
+<code>guid</code> 和 <code>children</code>，可直接用于树形视图：</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>def show(node, depth=0):
+    print("  " * depth + node["type"], node["name"])
+    for child in node["children"]:
+        show(child, depth + 1)
+
+for root in m.tree():
+    show(root)</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+for (const root of m.tree()) show(root);</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>void Show(TreeNode node, int depth = 0)
+{
+    Console.WriteLine($"{new string(' ', depth * 2)}{node.Type} {node.Name}");
+    foreach (var child in node.Children) Show(child, depth + 1);
+}
+foreach (var root in m.Tree()) Show(root);</code></pre>
+</div>
+</div>
+
+<h2 id="one-element">4. 查看单个构件</h2>
+<p>每个实体都有一个编号，即它的 STEP id（<code>#100</code>）。<code>ifcnext query</code> 输出原始实体，
+<code>ifcnext props</code> 输出它的属性集和工程量：</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]</code></pre>
+<p>这面墙长 4000。4000 什么？这就是下一步要弄清的。</p>
+
+<h2 id="units">5. 弄清单位</h2>
+<p>IFC 文件存储的是纯数字。单位为整个项目声明一次（这里是毫米，常见的还有米或英尺），有时也会在单个属性上声明。ifcnext <b>按原样</b>返回数字，不会在背后做任何舍入或换算，并单独告诉你单位：</p>
+<div class="table-wrap"><table>
+<tr><th>数据</th><th>单位</th></tr>
+<tr><td>属性和工程量（<code>Qto_WallBaseQuantities.Length</code>、面积、体积）</td><td>按存储的单位：项目单位，或属性上指定的单位。用 <code>units()</code> 查询。</td></tr>
+<tr><td><code>convert</code> 输出的几何（GLB、OBJ、STL）和碰撞结果</td><td>始终为米，无论文件使用什么单位</td></tr>
+<tr><td>你写入或编辑的文件</td><td>创建文件时选择的单位（<code>units="mm"</code>），默认为米</td></tr>
+</table></div>
+<p><code>units()</code> 给出项目单位，以及你所询问的每个属性的单位。不是度量值的属性（文本、真/假、计数）没有单位，不会列出：</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"])
+print(u["project"])   # {'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}
+print(u["fields"])    # {'Qto_WallBaseQuantities.Length': 'mm'}</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const u = m.call("units", { fields: ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"] });
+console.log(u.project);  // { LENGTHUNIT: 'mm', PLANEANGLEUNIT: 'rad' }
+console.log(u.fields);   // { 'Qto_WallBaseQuantities.Length': 'mm' }</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>var u = m.Call("units", new { fields = new[] { "Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal" } });
+Console.WriteLine(u.GetProperty("project"));   // {"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}
+Console.WriteLine(u.GetProperty("fields"));    // {"Qto_WallBaseQuantities.Length":"mm"}</code></pre>
+</div>
+</div>
+<p>如何使用带单位和不带单位的值，请参见
+<a href="querying.html#units">查询：值与单位</a>中的实际查询示例。</p>
+
+<h2 id="big-files">6. 大文件：只建一次索引</h2>
+<p>模型在打开时会被扫描。对于数百 MB 甚至更大的文件，保存一次索引；之后每次打开只需几毫秒：</p>
+<pre data-lang="sh"><code>$ ifcnext index tower.ifc       # writes tower.ifc.ifcx next to it
+$ ifcnext info tower.ifc        # opens instantly from now on</code></pre>
+<p>各 SDK 会自动使用已保存的索引。参见<a href="large-models.html">大型模型</a>。</p>
+
+<h2 id="next">下一步</h2>
+<div class="cards">
+  <a class="card" href="querying.html"><h4>查询</h4><p>筛选、选择、分组和汇总构件，可带或不带单位。</p></a>
+  <a class="card" href="geometry.html"><h4>几何</h4><p>将网格导出为 GLB、OBJ 或 STL。</p></a>
+  <a class="card" href="create-ifc.html"><h4>写入</h4><p>创建新的 IFC 文件，编辑已有文件。</p></a>
+  <a class="card" href="python-data.html"><h4>Python 数据分析</h4><p>pandas、Polars、DuckDB、Excel 和图表。</p></a>
+</div>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

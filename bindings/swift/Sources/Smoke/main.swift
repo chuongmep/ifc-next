@@ -27,6 +27,10 @@ do {
         ids.append(Int(rec.id ?? -1))
     }
     check(ids.sorted() == [100, 300], "elements \(ids)")
+    let roots = try m.tree()
+    let storey = roots[0].children[0].children[0].children[0]
+    check(roots.count == 1 && roots[0].type == "IFCPROJECT" && storey.name == "Level 1" &&
+          storey.children.map { $0.id } == [100, 300] && storey.children[1].type == "IFCSLAB", "tree \(roots)")
     let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
     check(g.by == ["storey"] && g.rows.count == 1 && g.rows[0].count == 2 && g.rows[0].keys == ["Level 1"], "group \(g)")
     let cr = try m.clash(tests: [["kind": "hard"]])

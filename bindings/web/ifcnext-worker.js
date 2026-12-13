@@ -24,6 +24,7 @@
 //   resumes where it stopped. It is terminated when done, which gives all of
 //   its WebAssembly memory back at once (wasm memory never shrinks otherwise).
 import { load, decodeChunk, gzipSize } from "./ifcnext.js";
+import { moduleWorker } from "./wasi.js";
 
 /** Bump when the chunk format or layout changes: older cache entries are ignored. */
 const CACHE_FORMAT = 3;
@@ -245,7 +246,7 @@ export class IfcEngine {
 /** A worker and its requests. */
 class Port {
   constructor() {
-    this.worker = new Worker(new URL(import.meta.url), { type: "module" });
+    this.worker = moduleWorker(new URL(import.meta.url));
     this.pending = new Map();
     this.next = 1;
     this.worker.onmessage = (e) => {

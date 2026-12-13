@@ -65,6 +65,8 @@ final class IfcException extends \RuntimeException
  *   "Pset_WallCommon.IsExternal" under its own key.
  * - GroupResult (Model::group): by (the grouping fields); sum (the summed properties, in the
  *   order of each row's sums); rows (one GroupRow per group).
+ * - TreeNode (Model::tree): id (STEP id); type (IFC type, upper-case); name ("" when unset);
+ *   guid ("" when absent); children (what it aggregates, nests or contains, sorted by id).
  * - GroupRow: keys (the group's values of the "by" fields, "" when an element has none);
  *   count (number of elements in the group); sums (sums of the "sum" properties; empty
  *   when no sum was asked).
@@ -163,6 +165,7 @@ final class IfcException extends \RuntimeException
  * }
  * @psalm-type GroupRow = array{keys: list<string>, count: int, sums: list<float|int>}
  * @psalm-type GroupResult = array{by: list<string>, sum: list<string>, rows: list<GroupRow>}
+ * @psalm-type TreeNode = array{id: int, type: string, name: string, guid: string, children: list<mixed>}
  * @psalm-type ClashItem = array{model: string, id: int, guid: string, type: string, name: string|null, storey: string|null}
  * @psalm-type Clash = array{key: string, a: ClashItem, b: ClashItem, distance: float|int, point: list<float|int>, box: list<list<float|int>>}
  * @psalm-type ClashTestResult = array{
@@ -841,6 +844,7 @@ final class Records implements \IteratorAggregate
  * @psalm-import-type EntityRecord from Types
  * @psalm-import-type ElementRecord from Types
  * @psalm-import-type GroupResult from Types
+ * @psalm-import-type TreeNode from Types
  * @psalm-import-type ClashReport from Types
  */
 final class Model extends Handle
@@ -1015,6 +1019,17 @@ final class Model extends Handle
     public function group(array $by, ?array $types = null, ?array $where = null, ?array $sum = null): array
     {
         return $this->call('group', ['by' => $by, 'types' => $types, 'where' => $where, 'sum' => $sum]);
+    }
+
+    /**
+     * The spatial structure: project, site, building, storeys, spaces and the elements in them.
+     *
+     * @return list<TreeNode> One root per IfcProject; each object appears once.
+     * @throws IfcException When the model is closed.
+     */
+    public function tree(): array
+    {
+        return $this->call('tree');
     }
 
     /**

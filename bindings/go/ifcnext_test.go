@@ -365,6 +365,15 @@ func TestTypedModel(t *testing.T) {
 		t.Fatalf("entities: %v %v", ents, es.Err())
 	}
 
+	roots, err := m.Tree()
+	if err != nil || len(roots) != 1 || roots[0].Type != "IFCPROJECT" || roots[0].Name != "Demo École" {
+		t.Fatalf("tree: %+v %v", roots, err)
+	}
+	if storey := roots[0].Children[0].Children[0].Children[0]; storey.Name != "Level 1" || len(storey.Children) != 2 ||
+		storey.Children[0].ID != 100 || storey.Children[1].Type != "IFCSLAB" || len(storey.Children[0].GUID) != 22 {
+		t.Fatalf("tree storey: %+v", storey)
+	}
+
 	g, err := m.Group([]string{"storey"}, []string{"IfcWall", "IfcSlab"}, nil, nil)
 	if err != nil || len(g.By) != 1 || g.By[0] != "storey" || len(g.Rows) != 1 {
 		t.Fatalf("group: %+v %v", g, err)

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="edc9c4337f3d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>架构 · ifcnext 文档</title>
+<meta name="description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="架构 · ifcnext 文档">
+<meta property="og:description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="architecture" data-updated="2026-12-08">
+<main>
+<h1>架构</h1>
+<p class="lead">ifcnext 核心小、外层薄。一个 Rust 库完成全部工作，CLI、C ABI 和各语言绑定都是其上的薄层。本页面向贡献者，以及想知道它为什么快的人。</p>
+
+<h2 id="repository-layout">仓库结构</h2>
+<div class="table-wrap"><table>
+<tr><th>路径</th><th>内容</th></tr>
+<tr><td><code>crates/ifcnext-core</code></td><td>核心库：STEP 解析器、索引、模型、查询、元数据、单位、几何内核、导出器</td></tr>
+<tr><td><code>crates/ifcnext</code></td><td>Rust 用户添加的 crate：重新导出 <code>ifcnext-core</code>，并将 <code>ifcnext-write</code>、<code>-edit</code>、<code>-clash</code> 作为模块提供</td></tr>
+<tr><td><code>crates/ifcnext-cli</code></td><td><code>ifcnext</code> 可执行程序：参数解析、输出格式、错误约定、<code>describe</code></td></tr>
+<tr><td><code>crates/ifcnext-ffi</code></td><td>C ABI：8 个函数、操作注册表（<code>src/ops/</code>）、头文件 <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext-write</code></td><td>流式 IFC 写入器 <span class="tag">beta</span></td></tr>
+<tr><td><code>bindings/</code></td><td>每种语言一个文件夹，外加 <code>test_all.ps1</code></td></tr>
+<tr><td><code>bench/</code></td><td>扩展性基准测试及结果</td></tr>
+<tr><td><code>docs/</code>, <code>site/</code></td><td>Markdown 参考文档和本网站</td></tr>
+</table></div>
+
+<h2 id="library-modules">库模块</h2>
+<div class="table-wrap"><table>
+<tr><th>模块</th><th>职责</th></tr>
+<tr><td><code>step.rs</code></td><td>零拷贝 STEP 分词器：语句扫描（<code>memchr</code>）、将参数解码为借用文件缓冲区的值、字符串解码（<code>\X2\</code>、<code>\X\</code>、<code>\S\</code>）</td></tr>
+<tr><td><code>model.rs</code></td><td>内存映射文件、并行索引构建器、稠密/稀疏 id 表、按类型的位置表、保存的索引（<code>.ifcx</code>）</td></tr>
+<tr><td><code>query.rs</code></td><td>构件记录、筛选语言、select/group/sum、基于索引的快速路径</td></tr>
+<tr><td><code>meta.rs</code></td><td>文件头、单位、空间树、属性集</td></tr>
+<tr><td><code>geom/</code></td><td>几何内核：定位、轮廓（<code>profile.rs</code>）、曲线（<code>curve.rs</code>）、实体和 B-rep（<code>solid.rs</code>）、布尔运算（<code>csg.rs</code>）</td></tr>
+<tr><td><code>tess.rs</code>, <code>mesh.rs</code></td><td>多边形三角化（支持孔洞的耳切法）、网格焊接、定向、T 型接缝修复</td></tr>
+<tr><td><code>export.rs</code></td><td>流式 OBJ、STL 和 GLB 写入器</td></tr>
+<tr><td><code>math.rs</code></td><td>向量、变换，以及内核所需的少量线性代数</td></tr>
+</table></div>
+
+<h2 id="reading-a-file">读取文件</h2>
+<ol class="steps">
+<li><b>映射。</b>文件通过 <code>memmap2</code> 进行内存映射，不做任何复制。操作系统在页面被访问时加载它们，内存紧张时可以将其换出。</li>
+<li><b>文件头。</b>解析文件头部分，获取 schema、描述和应用程序信息。</li>
+<li><b>切分。</b>DATA 部分按语句边界（<code>;</code> 后跟新的 <code>#</code>）切成多个块。</li>
+<li><b>并行扫描。</b>每个块由一个 rayon worker 用 <code>memchr</code> 扫描 <code>#id=TYPE(</code>。回调函数将每个实体的偏移量和类型记录到紧凑的批次中。没有逐实体的向量，也不解析参数。</li>
+<li><b>合并。</b>按顺序合并各批次。如果某个 id 出现两次，以第一次为准，并统计重复项。在极少数情况下块边界落在多行字符串内部，此时改用顺序扫描，因此正确性从不依赖运气。</li>
+<li><b>布局。</b>id 紧凑时组成稠密表（<code>slot = id − base</code>），否则组成有序稀疏表。每个槽是一个 <code>u64</code>：<code>(offset &lt;&lt; 24) | type_id</code>。按类型的位置列表（CSR）使 <code>by_type</code> 的复杂度为 O(count)。</li>
+<li><b>惰性解码。</b>读取实体时（<code>args_at</code>）才根据其偏移量重新定位参数范围，并在此时才解码。</li>
+</ol>
+
+<h3 id="the-saved-index">保存的索引</h3>
+<p><code>ifcnext index</code> 把同样的表写入 <code>&lt;file&gt;.ifcx</code>：一个魔数、格式版本、IFC 文件的长度和修改时间，以及按 8 字节对齐的各个段。打开时，索引被内存映射，并通过 <code>Store&lt;T&gt;</code> 抽象直接使用，它要么是自有的 <code>Vec</code>，要么是映射的切片。这就是打开 36 GB 模型只需 0.07 s 且几乎不占内存的原因。索引先写入临时文件再重命名，因此写入是原子的。</p>
+
+<h2 id="queries">查询</h2>
+<p>查询根据所选字段和筛选条件计算出一个 <code>Need</code> 集合：特性、属性、空间、类型、材料。然后只构建所需的关系映射（例如为 <code>storey</code> 构建
+<code>IfcRelContainedInSpatialStructure</code>），并以每批 65,536 条的方式将记录流式发送到一个可以提前停止的接收端。没有筛选条件的 <code>count</code> 和 <code>group by type</code> 直接由按类型索引回答，无需读取任何实体。</p>
+
+<h2 id="geometry-pipeline">几何流水线</h2>
+<pre><code> products ──▶ placements (resolved once, cached)
+          ──▶ representation items ──▶ profiles / curves / solids / breps
+          ──▶ mapped items: meshed once, instanced with a transform
+          ──▶ openings: BSP booleans in object space
+          ──▶ repair: weld, orient by signed volume, fix T-junctions
+          ──▶ batch of 4,096 shapes ──▶ writer thread (GLB / OBJ / STL)</code></pre>
+<p>产品通过 rayon 并行生成网格。每个产品相互隔离：单个产品中的错误或 panic 会被捕获并计数，转换继续进行。布尔运算在构件的局部坐标系中进行，因此数百万米量级的地理参考坐标不会破坏浮点精度。</p>
+
+<h2 id="the-abi-layer">ABI 层</h2>
+<p><code>ifcnext-ffi</code> 在 <code>Object</code> trait 之后实现各种对象（模型、写入器），该 trait 提供
+<code>describe</code>、<code>call</code> 和 <code>stream</code>。每个导出函数都包裹在一个守卫中，它捕获 panic 并转换为状态 <code>-2</code>。流持有其对象的 <code>Arc</code>，因此在流仍被读取时也可以关闭模型。流式操作运行在通过有界通道连接的 worker 线程上，因此调用方迭代时内存始终有界。</p>
+
+<h2 id="key-decisions">关键决策</h2>
+<div class="table-wrap"><table>
+<tr><th>决策</th><th>原因</th><th>代价</th></tr>
+<tr><td>与 schema 无关、基于位置的访问</td><td>无需代码生成；任何 IFC2X3/IFC4/IFC4X3 文件都能用；可执行文件小</td><td>没有逐实体的编译期类型，也不做 EXPRESS 规则校验</td></tr>
+<tr><td>内存映射而非读取</td><td>文件大小受磁盘限制，而不是内存</td><td>首次扫描的性能取决于操作系统页缓存和磁盘速度</td></tr>
+<tr><td>偏移量 + 类型打包在一个 <code>u64</code> 中</td><td>每个实体约 12 字节索引</td><td>文件大小上限 1 TiB，类型名上限 16 M</td></tr>
+<tr><td>在冻结的 ABI 上使用 JSON 操作</td><td>绑定只需写一次；新增功能永远不会破坏它们</td><td>每次调用有 JSON 编码开销；批量数据使用二进制旁路缓冲区</td></tr>
+<tr><td>自研 BSP 布尔运算和三角化</td><td>不依赖 OpenCASCADE；对墙和洞口而言确定且快速</td><td>在非常复杂的操作对象上可能比 OpenCASCADE 生成更多三角形；圆柱面以外的非平面曲面采用近似</td></tr>
+<tr><td>惰性记录字段</td><td>在超大文件上，计数和窄字段选择依然很快</td><td>第一个需要属性的查询要承担构建属性索引的开销</td></tr>
+</table></div>
+</main>
+<script src="../../assets/search-index.zh.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

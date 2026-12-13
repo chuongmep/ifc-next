@@ -89,6 +89,15 @@ describe("model", () => {
     assert.ok(Array.isArray(e.args));
     assert.equal(m.getEntity(999999), null);
   });
+  test("tree", () => {
+    const roots = m.tree();
+    assert.deepEqual(roots.map((r) => [r.type, r.name]), [["IFCPROJECT", "Demo École"]]);
+    const storey = roots[0].children[0].children[0].children[0];
+    assert.deepEqual([storey.type, storey.name], ["IFCBUILDINGSTOREY", "Level 1"]);
+    assert.deepEqual(storey.children.map((c) => [c.id, c.type, c.name]), [[100, "IFCWALL", "Wall 'A'"], [300, "IFCSLAB", "Slab"]]);
+    assert.equal(storey.children[0].guid.length, 22);
+    assert.deepEqual(storey.children[0].children, []);
+  });
   test("group", () => {
     const g = m.group({ by: ["storey"], types: ["IfcWall"], sum: ["Qto_WallBaseQuantities.NetVolume"] });
     assert.deepEqual(g.by, ["storey"]);

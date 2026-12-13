@@ -425,6 +425,14 @@ module Ifcnext
     # @raise [Error] when a field or filter is invalid (bad_request) or the model is closed.
     def group(by:, types: nil, where: nil, sum: nil) = call("group", by: by, types: types, where: where, sum: sum)
 
+    # The spatial structure: project, site, building, storeys, spaces and the elements in them.
+    #   m.tree.each { |root| puts "#{root["type"]} #{root["name"]}" }
+    # @return [Array<Hash{String=>Object}>] one root per IfcProject; each node is {"id" => Integer,
+    #   "type" => String (upper-case), "name" => String ("" when unset), "guid" => String ("" when absent),
+    #   "children" => Array<Hash>} (what it aggregates, nests or contains, sorted by id).
+    # @raise [Error] when the model is closed.
+    def tree = call("tree")
+
     # Clash detection inside this model: hard clashes, clearance, duplicates.
     #   m.clash([{ "kind" => "clearance", "tolerance" => 0.05, "a" => { "types" => ["IfcPipeSegment"] } }])
     # @param tests [Array<Hash>] the tests, each { "kind" => "hard" | "clearance" | "duplicate", "name",

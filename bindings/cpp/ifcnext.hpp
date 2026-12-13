@@ -751,6 +751,26 @@ public:
     }
 };
 
+/// One node of Model::tree(): a project, site, building, storey, space or element.
+class TreeNode : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// STEP id (#12 is 12).
+    int64_t id() const { return int_field("id"); }
+    /// IFC type, upper-case (e.g. "IFCBUILDINGSTOREY").
+    std::string type() const { return str_field("type"); }
+    /// The Name attribute ("" when unset).
+    std::string name() const { return str_field("name"); }
+    /// IFC GlobalId ("" when absent).
+    std::string guid() const { return str_field("guid"); }
+    /// What the node aggregates, nests or contains, sorted by id (empty for a leaf).
+    std::vector<TreeNode> children() const {
+        std::vector<TreeNode> out;
+        for (const Json& c : json["children"].values()) out.emplace_back(c);
+        return out;
+    }
+};
+
 /// One element of a Clash.
 class ClashItem : public JsonView {
 public:
@@ -1722,6 +1742,15 @@ public:
         if (!where.empty()) r += ",\"where\":" + detail::string_array(where);
         if (!sum.empty()) r += ",\"sum\":" + detail::string_array(sum);
         return GroupResult(call(r + "}"));
+    }
+
+    /// The spatial structure: project, site, building, storeys, spaces and the elements in them.
+    /// One root per IfcProject; each object appears once.
+    std::vector<TreeNode> tree() const {
+        JsonView reply(call("{\"op\":\"tree\"}"));
+        std::vector<TreeNode> out;
+        for (const Json& n : reply.json.values()) out.emplace_back(n);
+        return out;
     }
 
     /// Runs clash tests on this model alone (ifcnext::clash() checks several files together).

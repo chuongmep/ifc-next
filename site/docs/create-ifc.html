@@ -268,9 +268,20 @@ $w-&gt;slab(200, [0, 0, 6000, 4000]);
 $summary = $w-&gt;finish();</code></pre>
 </div>
 </div>
-<p>Every binding's smoke test (<code>bindings/test_all.ps1</code>, run in CI on Linux, macOS and Windows) writes a wall
-with a door and a window plus a slab, reads the file back and checks for 4 elements, 2 openings and the door and
-window.</p>
+<h2 id="units">Units</h2>
+<p>Choose the length unit once, when you create the file: <code>units</code> is <code>m</code> (the default),
+<code>cm</code>, <code>mm</code>, <code>ft</code> or <code>in</code>. Every coordinate, length, thickness and height you
+pass is in that unit, and the file declares it, so any IFC viewer shows the right size. Pick the unit your numbers
+already come in: drawings in millimetres, <code>units="mm"</code>; a model in feet, <code>units="ft"</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>You write</th><th>With <code>units="mm"</code></th><th>With <code>units="m"</code></th></tr>
+<tr><td>A wall from <code>[0, 0]</code> to <code>[6000, 0]</code>, height <code>3000</code></td><td>6 m long, 3 m high</td><td>6 km long: wrong unit</td></tr>
+<tr><td>A wall from <code>[0, 0]</code> to <code>[6, 0]</code>, height <code>3</code></td><td>6 mm long: wrong unit</td><td>6 m long, 3 m high</td></tr>
+</table></div>
+<p>The base quantities ifcnext fills in (<code>Qto_WallBaseQuantities.Length</code>, areas, volumes) are in the same
+unit, and read back with <code>units()</code> as described in <a href="querying.html#units">Querying: values and
+units</a>. Properties you add with <code>pset</code> are stored as given: write <code>4.5</code> for 4.5 m only in a file
+in metres.</p>
 
 <h2>Operations</h2>
 <p>Lengths are in the writer's <code>units</code> (<code>m</code> by default, or <code>mm</code>, <code>cm</code>,

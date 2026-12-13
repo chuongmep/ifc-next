@@ -51,6 +51,15 @@ module Ifcnext
     "rows" => Array[group_row]            # one row per group
   }
 
+  # One node of Model#tree: a project, site, building, storey, space or element.
+  type tree_node = {
+    "id" => Integer,                      # STEP id
+    "type" => String,                     # IFC type, upper-case (e.g. "IFCBUILDINGSTOREY")
+    "name" => String,                     # the Name attribute ("" when unset)
+    "guid" => String,                     # IFC GlobalId ("" when absent)
+    "children" => Array[tree_node]        # what it aggregates, nests or contains, sorted by id
+  }
+
   # One element of a clash.
   type clash_item = {
     "model" => String,                    # name of the model the element is in
@@ -315,6 +324,8 @@ module Ifcnext
     def entities: (?type: String?) -> Records[entity_record]
     # Counts (and sums) elements grouped by fields, like SQL GROUP BY.
     def group: (by: Array[String], ?types: Array[String]?, ?where: Array[String]?, ?sum: Array[String]?) -> group_result
+    # The spatial structure: one root per IfcProject.
+    def tree: () -> Array[tree_node]
     # Clash detection inside this model: hard clashes, clearance, duplicates.
     def clash: (Array[Hash[untyped, untyped]] tests, ?name: String?) -> clash_report
   end

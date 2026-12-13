@@ -11,14 +11,18 @@
       ["installation", "Installation"],
       ["concepts", "Core concepts"],
     ]],
+    ["Use ifcnext", [
+      ["parse", "Parse: open and inspect", "new"],
+      ["querying", "Query: filter, group, units"],
+      ["geometry", "Geometry: export meshes"],
+      ["create-ifc", "Write: create IFC files"],
+      ["edit-ifc", "Write: edit IFC files"],
+      ["python-data", "Data analysis in Python", "new"],
+    ]],
     ["Guides", [
-      ["querying", "Querying elements"],
       ["large-models", "Large models (100+ GB)"],
-      ["cloud-storage", "Read from S3, Azure, HTTP", "new"],
-      ["geometry", "Geometry & conversion"],
-      ["web-viewer", "Web viewer & UI framework", "new"],
-      ["create-ifc", "Create IFC files", "new"],
-      ["edit-ifc", "Edit IFC files", "new"],
+      ["cloud-storage", "Read from S3, Azure, HTTP"],
+      ["web-viewer", "Web viewer & UI framework"],
       ["agents", "AI agents & automation"],
       ["recipes", "Recipes"],
     ]],
@@ -63,7 +67,67 @@
     ]],
   ];
   var PAGES = [];
-  NAV.forEach(function (s) { s[1].forEach(function (p) { PAGES.push({ slug: p[0], title: p[1], tag: p[2], section: s[0] }); }); });
+  // ---------- languages: site/<lang>/ holds the translated pages (site/tools/i18n.mjs) ----------
+  var LANGS = [["en", "English", "EN"], ["vi", "Tiếng Việt", "VI"], ["zh", "中文", "中文"], ["ja", "日本語", "日本語"]];
+  var L10N = {
+    vi: {
+      ui: { docs: "Tài liệu", selfhost: "Tự host", benchmarks: "Hiệu năng", roadmap: "Lộ trình", search: "Tìm trong tài liệu",
+        github: "Mã nguồn trên GitHub", theme: "Đổi giao diện sáng/tối", menu: "Menu", prev: "← Trang trước", next: "Trang sau →",
+        toc: "Trong trang này", copy: "Sao chép", copied: "Đã chép", noresults: "Không có kết quả cho", lang: "Ngôn ngữ",
+        new: "mới", beta: "beta", draft: "nháp" },
+      sections: { "Get started": "Bắt đầu", "Use ifcnext": "Dùng ifcnext", "Guides": "Hướng dẫn", "Reference": "Tham chiếu",
+        "Integrations": "Tích hợp", "Servers": "Máy chủ", "SDK guides": "Hướng dẫn SDK", "Project": "Dự án" },
+      pages: { introduction: "Giới thiệu", quickstart: "Bắt đầu nhanh", installation: "Cài đặt", concepts: "Khái niệm cốt lõi",
+        parse: "Đọc: mở và xem model", querying: "Truy vấn: lọc, nhóm, đơn vị", geometry: "Hình học: xuất mesh",
+        "create-ifc": "Ghi: tạo file IFC", "edit-ifc": "Ghi: sửa file IFC", "python-data": "Phân tích dữ liệu bằng Python",
+        "large-models": "Model lớn (100+ GB)", "cloud-storage": "Đọc từ S3, Azure, HTTP", "web-viewer": "Web viewer & UI framework",
+        agents: "AI agent & tự động hoá", recipes: "Công thức mẫu", cli: "Tham chiếu CLI", "c-abi": "C ABI & các thao tác",
+        errors: "Lỗi & mã thoát", logging: "Log & báo lỗi", bindings: "Binding cho các ngôn ngữ", "ifc-export": "Xuất IFC từ mọi ứng dụng",
+        "self-hosting": "Tự host", "http-api": "HTTP API", mcp: "MCP server cho AI agent", architecture: "Kiến trúc",
+        benchmarks: "Đo hiệu năng", "geometry-fixes": "Sửa lỗi hình học", roadmap: "Lộ trình & giới hạn", faq: "Hỏi đáp & xử lý sự cố",
+        contributing: "Đóng góp", "build-from-source": "Build từ mã nguồn", releasing: "CI/CD & phát hành" }
+    },
+    zh: {
+      ui: { docs: "文档", selfhost: "自托管", benchmarks: "性能测试", roadmap: "路线图", search: "搜索文档",
+        github: "GitHub 上的源代码", theme: "切换深色模式", menu: "菜单", prev: "← 上一页", next: "下一页 →",
+        toc: "本页内容", copy: "复制", copied: "已复制", noresults: "没有找到结果：", lang: "语言",
+        new: "新", beta: "测试版", draft: "草稿" },
+      sections: { "Get started": "入门", "Use ifcnext": "使用 ifcnext", "Guides": "指南", "Reference": "参考",
+        "Integrations": "集成", "Servers": "服务器", "SDK guides": "SDK 指南", "Project": "项目" },
+      pages: { introduction: "简介", quickstart: "快速开始", installation: "安装", concepts: "核心概念",
+        parse: "解析：打开并查看模型", querying: "查询：筛选、分组、单位", geometry: "几何：导出网格",
+        "create-ifc": "写入：创建 IFC 文件", "edit-ifc": "写入：编辑 IFC 文件", "python-data": "用 Python 做数据分析",
+        "large-models": "大型模型（100+ GB）", "cloud-storage": "从 S3、Azure、HTTP 读取", "web-viewer": "Web 查看器与 UI 框架",
+        agents: "AI 智能体与自动化", recipes: "实用示例", cli: "CLI 参考", "c-abi": "C ABI 与操作",
+        errors: "错误与退出码", logging: "日志与错误报告", bindings: "语言绑定", "ifc-export": "从任意应用导出 IFC",
+        "self-hosting": "自托管", "http-api": "HTTP API", mcp: "面向 AI 智能体的 MCP 服务器", architecture: "架构",
+        benchmarks: "性能测试", "geometry-fixes": "几何修复", roadmap: "路线图与限制", faq: "常见问题与故障排除",
+        contributing: "参与贡献", "build-from-source": "从源码构建", releasing: "CI/CD 与发布" }
+    },
+    ja: {
+      ui: { docs: "ドキュメント", selfhost: "セルフホスト", benchmarks: "ベンチマーク", roadmap: "ロードマップ", search: "ドキュメントを検索",
+        github: "GitHub のソースコード", theme: "ダークモードの切り替え", menu: "メニュー", prev: "← 前へ", next: "次へ →",
+        toc: "このページの内容", copy: "コピー", copied: "コピーしました", noresults: "該当する結果がありません：", lang: "言語",
+        new: "新着", beta: "ベータ", draft: "ドラフト" },
+      sections: { "Get started": "はじめに", "Use ifcnext": "ifcnext を使う", "Guides": "ガイド", "Reference": "リファレンス",
+        "Integrations": "連携", "Servers": "サーバー", "SDK guides": "SDK ガイド", "Project": "プロジェクト" },
+      pages: { introduction: "概要", quickstart: "クイックスタート", installation: "インストール", concepts: "基本概念",
+        parse: "読み込み：モデルを開いて確認する", querying: "クエリ：フィルター、グループ化、単位", geometry: "ジオメトリ：メッシュの書き出し",
+        "create-ifc": "書き込み：IFC ファイルの作成", "edit-ifc": "書き込み：IFC ファイルの編集", "python-data": "Python でデータ分析",
+        "large-models": "大規模モデル（100 GB 以上）", "cloud-storage": "S3・Azure・HTTP から読み込む", "web-viewer": "Web ビューアーと UI フレームワーク",
+        agents: "AI エージェントと自動化", recipes: "レシピ集", cli: "CLI リファレンス", "c-abi": "C ABI と操作",
+        errors: "エラーと終了コード", logging: "ログとバグ報告", bindings: "言語バインディング", "ifc-export": "あらゆるアプリから IFC を書き出す",
+        "self-hosting": "セルフホスト", "http-api": "HTTP API", mcp: "AI エージェント向け MCP サーバー", architecture: "アーキテクチャ",
+        benchmarks: "ベンチマーク", "geometry-fixes": "ジオメトリの修正", roadmap: "ロードマップと制限", faq: "FAQ とトラブルシューティング",
+        contributing: "コントリビュート", "build-from-source": "ソースからビルド", releasing: "CI/CD とリリース" }
+    }
+  };
+  var LANG = (document.documentElement.getAttribute("lang") || "en").slice(0, 2);
+  if (!L10N[LANG]) LANG = "en";
+  var T = L10N[LANG] || { ui: {}, sections: {}, pages: {} };
+  var ui = function (key, en) { return T.ui[key] || en; };
+  var langPrefix = LANG === "en" ? "" : LANG + "/";
+  NAV.forEach(function (s) { s[1].forEach(function (p) { PAGES.push({ slug: p[0], title: T.pages[p[0]] || p[1], tag: p[2], section: T.sections[s[0]] || s[0] }); }); });
   window.IFCNEXT_NAV = NAV;
 
   // The source repository (top-bar GitHub button). Change it here only.
@@ -74,7 +138,7 @@
   var root = body.getAttribute("data-root") || "";
   var current = body.getAttribute("data-page") || "";
   var isDocs = body.classList.contains("docs");
-  var docHref = function (slug) { return root + "docs/" + slug + ".html"; };
+  var docHref = function (slug) { return root + langPrefix + "docs/" + slug + ".html"; };
 
   // ---------- theme ----------
   var saved = null;
@@ -93,29 +157,43 @@
   var top = document.createElement("header");
   top.className = "topbar";
   top.innerHTML =
-    (isDocs ? '<button class="iconbtn menu-btn" aria-label="Menu">' + ICON.menu + "</button>" : "") +
-    '<a class="logo" href="' + root + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.2.2</small></a>" +
+    (isDocs ? '<button class="iconbtn menu-btn" aria-label="' + ui("menu", "Menu") + '">' + ICON.menu + "</button>" : "") +
+    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.2.2</small></a>" +
     '<nav class="topnav">' +
-    '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">Docs</a>" +
+    '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">" + ui("docs", "Docs") + "</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +
     '<a href="' + docHref("bindings") + '">SDK</a>' +
     '<a href="' + docHref("http-api") + '">API</a>' +
     '<a href="' + docHref("mcp") + '">MCP</a>' +
-    '<a href="' + docHref("self-hosting") + '">Self-host</a>' +
-    '<a href="' + docHref("benchmarks") + '">Benchmarks</a>' +
-    '<a href="' + docHref("roadmap") + '">Roadmap</a>' +
+    '<a href="' + docHref("self-hosting") + '">' + ui("selfhost", "Self-host") + '</a>' +
+    '<a href="' + docHref("benchmarks") + '">' + ui("benchmarks", "Benchmarks") + '</a>' +
+    '<a href="' + docHref("roadmap") + '">' + ui("roadmap", "Roadmap") + '</a>' +
     "</nav><span class=\"spacer\"></span>" +
     '<div class="search">' + ICON.search +
-    '<input type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off">' +
+    '<input type="search" placeholder="' + ui("search", "Search docs") + '" aria-label="' + ui("search", "Search docs") + '" autocomplete="off">' +
     '<span class="hint"><kbd>/</kbd></span><div class="results" role="listbox"></div></div>' +
-    '<a class="iconbtn github" href="' + REPO + '" target="_blank" rel="noopener" aria-label="Source code on GitHub" title="Source code on GitHub">' + ICON.github + "</a>" +
-    '<button class="iconbtn theme" aria-label="Toggle dark mode" title="Toggle dark mode">' + ICON.moon + "</button>";
+    '<a class="iconbtn github" href="' + REPO + '" target="_blank" rel="noopener" aria-label="' + ui("github", "Source code on GitHub") + '" title="' + ui("github", "Source code on GitHub") + '">' + ICON.github + "</a>" +
+    '<select class="lang" aria-label="' + ui("lang", "Language") + '" title="' + ui("lang", "Language") + '">' +
+    LANGS.map(function (l) { return '<option value="' + l[0] + '"' + (l[0] === LANG ? " selected" : "") + ">" + l[1] + "</option>"; }).join("") + "</select>" +
+    '<button class="iconbtn theme" aria-label="' + ui("theme", "Toggle dark mode") + '" title="' + ui("theme", "Toggle dark mode") + '">' + ICON.moon + "</button>";
   body.insertBefore(top, body.firstChild);
 
   top.querySelector(".theme").addEventListener("click", function () {
     var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("ifcnext-theme", next); } catch (e) { /* ignore */ }
+  });
+  // the same page in another language (same anchor); short names on phones
+  var langSel = top.querySelector(".lang");
+  if (window.matchMedia) {
+    var narrow = window.matchMedia("(max-width: 520px)");
+    var names = function () { LANGS.forEach(function (l, i) { langSel.options[i].textContent = narrow.matches ? l[2] : l[1]; }); };
+    names();
+    if (narrow.addEventListener) narrow.addEventListener("change", names);
+  }
+  langSel.addEventListener("change", function (e) {
+    var l = e.target.value, pre = l === "en" ? "" : l + "/";
+    location.href = root + pre + (isDocs && current ? "docs/" + current + ".html" : "index.html") + location.hash;
   });
   var menuBtn = top.querySelector(".menu-btn");
   if (menuBtn) menuBtn.addEventListener("click", function () { body.classList.toggle("nav-open"); });
@@ -136,10 +214,10 @@
     side.className = "sidebar";
     var html = "";
     NAV.forEach(function (s) {
-      html += "<h4>" + s[0] + "</h4>";
+      html += "<h4>" + (T.sections[s[0]] || s[0]) + "</h4>";
       s[1].forEach(function (p) {
         html += '<a href="' + docHref(p[0]) + '"' + (p[0] === current ? ' class="active" aria-current="page"' : "") + ">" +
-          p[1] + (p[2] ? ' <span class="tag ' + p[2] + '">' + p[2] + "</span>" : "") + "</a>";
+          (T.pages[p[0]] || p[1]) + (p[2] ? ' <span class="tag ' + p[2] + '">' + ui(p[2], p[2]) + "</span>" : "") + "</a>";
       });
     });
     side.innerHTML = html;
@@ -156,20 +234,20 @@
     if (idx >= 0) {
       var crumb = document.createElement("div");
       crumb.className = "breadcrumb";
-      crumb.textContent = "Docs / " + PAGES[idx].section;
+      crumb.textContent = ui("docs", "Docs") + " / " + PAGES[idx].section;
       main.insertBefore(crumb, main.firstChild);
       var pager = document.createElement("div");
       pager.className = "pager";
       var prev = PAGES[idx - 1], next = PAGES[idx + 1];
       pager.innerHTML =
-        (prev ? '<a class="prev" href="' + docHref(prev.slug) + '"><small>← Previous</small>' + prev.title + "</a>" : "") +
-        (next ? '<a class="next" href="' + docHref(next.slug) + '"><small>Next →</small>' + next.title + "</a>" : "");
+        (prev ? '<a class="prev" href="' + docHref(prev.slug) + '"><small>' + ui("prev", "← Previous") + '</small>' + prev.title + "</a>" : "") +
+        (next ? '<a class="next" href="' + docHref(next.slug) + '"><small>' + ui("next", "Next →") + '</small>' + next.title + "</a>" : "");
       main.appendChild(pager);
     }
 
     // heading anchors + toc
     var heads = main.querySelectorAll("h2, h3");
-    var tocHtml = heads.length ? "<h5>On this page</h5>" : "";
+    var tocHtml = heads.length ? "<h5>" + ui("toc", "On this page") + "</h5>" : "";
     heads.forEach(function (h) {
       if (!h.id) h.id = slugify(h.textContent);
       var a = document.createElement("a");
@@ -327,14 +405,14 @@
     if (lang === "sh" || lang === "ps") code.innerHTML = hlShell(text, lang, pre.hasAttribute("data-verify"));
     else if (KW[lang] || lang === "json" || lang === "xml" || lang === "toml" || lang === "css") code.innerHTML = hlCode(text, lang);
     var btn = document.createElement("button");
-    btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
+    btn.className = "copy"; btn.type = "button"; btn.textContent = ui("copy", "Copy");
     btn.addEventListener("click", function () {
       var text = (code.innerText || code.textContent);
       if (lang === "sh" || lang === "ps") {
         var cmds = text.split("\n").filter(function (l) { return /^\$ /.test(l); }).map(function (l) { return l.slice(2); });
         if (cmds.length) text = cmds.join("\n");
       }
-      var done = function () { btn.textContent = "Copied"; btn.classList.add("done"); setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1400); };
+      var done = function () { btn.textContent = ui("copied", "Copied"); btn.classList.add("done"); setTimeout(function () { btn.textContent = ui("copy", "Copy"); btn.classList.remove("done"); }, 1400); };
       if (navigator.clipboard) navigator.clipboard.writeText(text.trim()).then(done, function () {});
       else { var ta = document.createElement("textarea"); ta.value = text.trim(); document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { /* ignore */ } ta.remove(); }
     });
@@ -390,7 +468,7 @@
     });
     hits.sort(function (a, b) { return b.s - a.s; });
     hits = hits.slice(0, 12);
-    if (!hits.length) { box.innerHTML = '<div class="empty">No results for “' + esc(q) + "”</div>"; box.classList.add("open"); return; }
+    if (!hits.length) { box.innerHTML = '<div class="empty">' + ui("noresults", "No results for") + ' “' + esc(q) + "”</div>"; box.classList.add("open"); return; }
     var re = new RegExp("(" + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "gi");
     var mark = function (s) { return esc(s).replace(re, "<mark>$1</mark>"); };
     box.innerHTML = hits.map(function (r) {

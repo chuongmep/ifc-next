@@ -122,7 +122,7 @@ language works in all of them. A ✅ means CI runs that language's tests. The de
 
 ### In the browser
 
-[`bindings/web`](bindings/web/README.md) compiles the engine to WebAssembly. The page reads the
+[`bindings/web`](bindings/web/README.md) (`npm install @chuongmep/ifcnext-web`) compiles the engine to WebAssembly. The page reads the
 `.ifc` itself and hands three.js (or any WebGL engine) ready-to-draw buffers, with no server and no
 conversion step. To see it working, open [`examples/web-viewer`](examples/web-viewer/), a complete
 viewer in one HTML file.

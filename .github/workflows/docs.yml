@@ -41,3 +41,8 @@ jobs:
           git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
       - name: links, anchors, navigation and examples
         run: node site/tools/check.mjs
+      - name: the site in a browser (every page, every language, desktop and phone)
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright-core
+          npx playwright-core install --with-deps chromium
+          node site/tools/e2e.mjs

@@ -45,6 +45,12 @@ int main(int argc, char** argv) {
             auto ent = m.get_entity(100);
             CHECK(ent && ent->id() == 100 && !ent->type().empty(), "get_entity");
             CHECK(!m.get_entity(999999), "get_entity missing");
+            auto roots = m.tree();
+            CHECK(roots.size() == 1 && roots[0].type() == "IFCPROJECT", "tree roots");
+            auto storey = roots[0].children()[0].children()[0].children()[0];
+            CHECK(storey.name() == "Level 1" && storey.children().size() == 2 && storey.children()[0].id() == 100
+                      && storey.children()[1].type() == "IFCSLAB" && storey.children()[0].guid().size() == 22,
+                  "tree storey " + storey);
             auto groups = m.group({"storey"}, {"IfcWall", "IfcSlab"});
             CHECK(groups.by().size() == 1 && groups.rows().size() == 1 && groups.rows()[0].count() == 2, "group " + groups);
             auto cr = m.clash(R"([{"kind":"hard"}])");
