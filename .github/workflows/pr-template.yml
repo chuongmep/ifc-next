@@ -1,0 +1,23 @@
+# Every pull request description follows .github/pull_request_template.md, whoever (or
+# whatever AI agent) opened it: Summary, Type of Change, How to Test and the whole Checklist.
+# Runs again when the description is edited. The rules: .github/scripts/check_pr_body.py.
+name: pr-template
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  description:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - name: the description follows the template
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$BODY" | python3 .github/scripts/check_pr_body.py
