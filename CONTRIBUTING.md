@@ -32,8 +32,15 @@ it first with `cargo build --release -p ifcnext-cli`.
 - `site/docs/sdk-*.html` come from `node site/tools/gen-sdk.mjs`, and `site/assets/search-index.js`
   from `node site/tools/check.mjs`; never edit them by hand.
 
+## Branches
+
+- `dev` is where work happens. Open your pull request against `dev`, not `main`.
+- `main` is what users get: the docs site and every release come from it. `dev` is merged into
+  `main` when it is ready to ship.
+
 ## Pull requests
 
+- Target the `dev` branch (on GitHub, set "base" to `dev` when you open the pull request).
 - A bug fix comes with a test that fails before the fix and passes after it. A geometry fix adds a
   minimal IFC fixture under `crates/ifcnext-core/tests/`.
 - A performance change comes with before/after numbers and proof that the output is unchanged.

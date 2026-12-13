@@ -1,22 +1,26 @@
-# Weekly update pull requests; CI runs on each, so an update that breaks a package or a
+# Weekly update pull requests against dev; CI runs on each, so an update that breaks a package or a
 # binding fails before it is merged.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: cargo
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
     groups:
       cargo: { patterns: ["*"] }
   - package-ecosystem: npm
     directory: /bindings/node
+    target-branch: dev
     schedule: { interval: weekly }
   - package-ecosystem: nuget
     directory: /bindings/dotnet/Tests
+    target-branch: dev
     schedule: { interval: weekly }
     groups:
       test-sdk: { patterns: ["*"] }

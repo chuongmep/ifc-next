@@ -1,4 +1,4 @@
-# CI for every push and pull request:
+# CI for every push to main or dev, and every pull request:
 #   checks       version consistency, packaging unit tests, third-party licenses and
 #                generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
@@ -11,7 +11,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 

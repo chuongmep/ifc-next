@@ -31,11 +31,11 @@ Registry. Maven Central is not set up yet: its job runs but uploads nothing unti
 <h2>Workflows</h2>
 <div class="table-wrap"><table>
 <tr><th>File</th><th>Runs on</th><th>What it does</th></tr>
-<tr><td><code>.github/workflows/ci.yml</code></td><td>every push to <code>main</code>, every pull request</td><td>Version check, packaging unit tests, <code>THIRD-PARTY-LICENSES.txt</code> and generated docs up to date; Rust tests + clippy + <code>cargo publish --dry-run</code> on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>every push to <code>main</code> or <code>dev</code>, every pull request</td><td>Version check, packaging unit tests, <code>THIRD-PARTY-LICENSES.txt</code> and generated docs up to date; Rust tests + clippy + <code>cargo publish --dry-run</code> on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then <code>build.yml</code></td></tr>
 <tr><td><code>.github/workflows/build.yml</code></td><td>called by ci and release</td><td>Native library for 6 platforms, every package, <code>twine check</code>, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture</td></tr>
 <tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code> (semver, e.g. <code>v0.2.0</code>, <code>v0.2.0-rc.1</code>), or by hand as a dry run</td><td>Tag must match the version; <code>build.yml</code>; GitHub Release with <code>SHA256SUMS.txt</code>; one job per registry</td></tr>
 <tr><td><code>.github/workflows/docker.yml</code></td><td>pushes to <code>main</code>, tags <code>vX.Y.Z</code>; pull requests build only</td><td>Server image for amd64 and arm64 on GitHub Container Registry: <code>edge</code> from <code>main</code>, <code>X.Y.Z</code>, <code>X.Y</code> and <code>latest</code> from a tag</td></tr>
-<tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code></td><td>Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below)</td></tr>
+<tr><td><code>.github/workflows/docs.yml</code></td><td>changes to <code>site/</code>, <code>bindings/</code>, <code>crates/</code> on <code>main</code>, <code>dev</code> or a pull request</td><td>Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below)</td></tr>
 <tr><td><code>.github/dependabot.yml</code></td><td>weekly</td><td>Update pull requests for actions, Cargo, npm and NuGet. CI tests each one.</td></tr>
 </table></div>
 

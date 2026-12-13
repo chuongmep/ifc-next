@@ -1,3 +1,5 @@
+<!-- Pull requests go to the `dev` branch, not `main` (see CONTRIBUTING.md). -->
+
 ## What and why
 
 <!-- What does this change, and why? Link the issue it fixes, if any. -->

@@ -62,6 +62,15 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <tr><td>This website</td><td><code>site/</code> (see below)</td></tr>
 </table></div>
 
+<h2>Sending a change</h2>
+<ol class="steps">
+<li>Fork the repository and branch off <code>dev</code>: <code>git switch -c my-fix origin/dev</code>.</li>
+<li>Commit with sign-off (<code>git commit -s</code>, see <a href="#licensing-of-contributions">licensing</a>).</li>
+<li>Open a pull request against <code>dev</code> (not <code>main</code>). CI tests it on Windows, Linux and macOS.</li>
+</ol>
+<p><code>dev</code> is where work happens. <code>main</code> is what users get: the docs site and every release come from it,
+and <code>dev</code> is merged into it when it is ready to ship.</p>
+
 <h2>Reporting a bug</h2>
 <ol class="steps">
 <li>Run the failing command with <code>-f json</code> and keep the full output and exit code.</li>

@@ -9,7 +9,7 @@ name: docs
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
   pull_request:
     paths: ["site/**", "bindings/**", "crates/**", "Cargo.*", ".github/workflows/docs.yml"]
