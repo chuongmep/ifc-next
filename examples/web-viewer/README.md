@@ -33,15 +33,20 @@ itself is a header and one call to `Viewer.create`.
 
 ## Run it
 
-From the repository root:
+The page uses the published package `@chuongmep/ifcnext-web` from a CDN (the import
+map at the top of `index.html`), so it runs with nothing to build. From the repository root:
 
 ```powershell
-bindings/web/build.ps1                     # builds ifcnext.wasm and ifcnext-mt.wasm (sh bindings/web/build.sh)
-node examples/web-viewer/serve.mjs 8000    # serves the repository with the headers threads need
+node examples/web-viewer/serve.mjs 8000    # serves the page with the headers threads need
 ```
 
 Open <http://localhost:8000/> and click **Open the sample apartment**, or drop
 your own file (`.ifc` or `.ifc.gz`).
+
+Working on the viewer itself? Build the repository's `bindings/web` first
+(`bindings/web/build.ps1`, or `sh bindings/web/build.sh`): `serve.mjs` then serves
+that build instead of the CDN, so your changes show on reload. `--cdn` keeps the
+published package.
 
 Any static server works too (`py -m http.server`, caddy, nginx, ...). The engine
 then runs on one thread. Threads need these two response headers on the page:
@@ -51,16 +56,17 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-The page loads three.js from a CDN (jsDelivr). To run offline, install `three` and
-change the import map at the top of `index.html`.
+The page loads ifcnext and three.js from a CDN (jsDelivr). To run offline,
+`npm install @chuongmep/ifcnext-web three` and point the import map at `node_modules`.
 
 ## In your own app
 
-Copy the files of `bindings/web` (the `.js` and `.css` files, the `viewer/`
-folder, `ifcnext.wasm` and `ifcnext-mt.wasm`) next to your code, then:
+```powershell
+npm install @chuongmep/ifcnext-web three
+```
 
 ```js
-import { Viewer } from "./ifcnext-viewer.js";
+import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 const viewer = await Viewer.create(document.getElementById("app"), { theme: "dark", locale: "vi" });
 await viewer.load(file);
 ```
@@ -72,8 +78,8 @@ Or, with your own UI, use the engine and the tile scene directly:
 
 ```js
 import * as THREE from "three";
-import { IfcEngine } from "./ifcnext-worker.js";
-import { IfcTileScene } from "./ifcnext-three.js";
+import { IfcEngine } from "@chuongmep/ifcnext-web/worker";
+import { IfcTileScene } from "@chuongmep/ifcnext-web/three";
 
 const engine = await IfcEngine.create();
 IfcTileScene.warm(THREE, renderer, scene, camera);

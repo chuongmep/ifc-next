@@ -5,9 +5,18 @@ WebAssembly on the user's machine: no server, no upload, no conversion to glTF o
 any other format. It parses the STEP file, tessellates the geometry and hands
 WebGL typed arrays it can draw directly.
 
+```sh
+npm install @chuongmep/ifcnext-web three      # three.js only for the viewer and ifcnext-three.js
+```
+
+Without a bundler, load it from a CDN with an import map:
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js"`.
+The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
+`/worker` and `/three`.
+
 | File | What it is |
 |---|---|
-| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [site/docs/web-viewer.html](../../site/docs/web-viewer.html) |
+| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html) |
 | `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `elements()`, `units()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
 | `ifcnext-three.js` | Optional three.js helpers: `IfcScene` (a whole model in two draw calls), `IfcStreamScene` (chunks as they arrive) and `IfcTileScene` (tiles loaded, drawn and dropped within time and memory budgets) |
@@ -18,7 +27,7 @@ WebGL typed arrays it can draw directly.
 ## The viewer
 
 ```js
-import { Viewer } from "./ifcnext-viewer.js";   // three.js comes from an import map ("three")
+import { Viewer } from "@chuongmep/ifcnext-web/viewer";   // and three.js ("three")
 const viewer = await Viewer.create("#app");
 await viewer.load("model.ifc");
 ```
@@ -46,9 +55,9 @@ viewer/
 ```
 
 The full guide (options, tokens, events, commands, extension, toolbar, panel and
-menu APIs): [site/docs/web-viewer.html](../../site/docs/web-viewer.html).
+menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
 
-## Build
+## Build (from the repository)
 
 ```powershell
 bindings/web/build.ps1      # or: sh bindings/web/build.sh
@@ -60,7 +69,7 @@ targets. It does not need wasm-bindgen, wasm-pack, Emscripten or a WASI SDK.
 ## Use
 
 ```js
-import { load } from "./ifcnext.js";
+import { load } from "@chuongmep/ifcnext-web";
 
 const ifc = await load();                          // fetches ./ifcnext.wasm
 const model = ifc.open(await file.arrayBuffer());  // a File from <input type=file> or a drop

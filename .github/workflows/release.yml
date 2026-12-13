@@ -186,6 +186,27 @@ jobs:
           tar -xzf "dist/ifcnext-$VER.tgz"
           cd package && bun publish --access public --ignore-scripts --tolerate-republish
 
+      # @chuongmep/ifcnext-web, the browser package: the same two ways. For trusted publishing,
+      # set the Trusted Publisher on that package too (after a first publish with the token).
+      - name: web package already published?
+        id: web
+        run: |
+          if curl -sf -o /dev/null "https://registry.npmjs.org/@chuongmep%2fifcnext-web/$VER"; then echo published=true; else echo published=false; fi >> "$GITHUB_OUTPUT"
+      - name: web package, dry run
+        if: env.DRY_RUN == 'true'
+        run: npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public --dry-run
+      - name: web package, publish (trusted publishing, with provenance)
+        if: env.DRY_RUN != 'true' && steps.web.outputs.published != 'true' && env.TRUSTED == 'true'
+        run: |
+          npm install -g npm@latest
+          npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public
+      - name: web package, publish (bun, token)
+        if: env.DRY_RUN != 'true' && steps.web.outputs.published != 'true' && env.TRUSTED != 'true'
+        run: |
+          [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::notice::NPM_TOKEN not set, @chuongmep/ifcnext-web skipped"; exit 0; }
+          rm -rf package && tar -xzf "dist/chuongmep-ifcnext-web-$VER.tgz"
+          cd package && bun publish --access public --ignore-scripts --tolerate-republish
+
   # NuGet (package Ifcnext). Two ways, the first that is set:
   # - trusted publishing (variable or secret NUGET_USER = the nuget.org profile name, not the e-mail): on
   #   nuget.org, Account > Trusted Publishing > Create: repository owner chuongmep, repository

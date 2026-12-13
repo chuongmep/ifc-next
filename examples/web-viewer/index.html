@@ -49,8 +49,11 @@
   body.loaded #drop { display: none; }
   body.dragging.loaded #drop { display: grid; }
 </style>
+<!-- The viewer is the npm package @chuongmep/ifcnext-web, here from a CDN. serve.mjs swaps in
+     the repository's own bindings/web when it is built (bindings/web/build.ps1). -->
 <script type="importmap">
 { "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
@@ -77,7 +80,7 @@
 </main>
 
 <script type="module">
-import { Viewer } from "../../bindings/web/ifcnext-viewer.js";
+import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const $ = (s) => document.querySelector(s);
 

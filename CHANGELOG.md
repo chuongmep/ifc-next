@@ -14,8 +14,16 @@ when the minor version goes up, and each one is listed here.
   C++) and `Model::tree()` in Rust: the spatial structure (project, site, building, storeys,
   spaces and the elements in them) as typed nodes with id, type, name, guid and children.
 - Docs: syntax highlighting in every code block; a "Spatial tree" section on each SDK page.
+- Docs: a "Use ifcnext" group with Parse (new), Query, Geometry and Write, each with the command
+  line and code, and how values come with and without units; "Data analysis in Python" (new):
+  pandas, Polars, DuckDB, Excel, charts, quality checks and take-offs.
+- `@chuongmep/ifcnext-web` on npm: the WebAssembly engine and the web viewer, published by the
+  release with the other packages. It also runs from a CDN (jsDelivr), workers included.
 
 ### Changed
+
+- The web viewer example and guide use the published package (`@chuongmep/ifcnext-web/viewer`)
+  instead of a path into the repository; `serve.mjs` serves the repository's build when there is one.
 
 - SDK pages start with installing and using the SDK; the test report and the table of internals
   are gone.

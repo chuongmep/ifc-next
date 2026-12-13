@@ -80,8 +80,31 @@ jobs:
           path: cli/${{ matrix.rid }}
           if-no-files-found: error
 
+  # the browser package @chuongmep/ifcnext-web: both WebAssembly modules, tested, packed
+  web:
+    name: web package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1" # = rust-toolchain.toml
+          targets: wasm32-unknown-unknown, wasm32-wasip1-threads
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with: { node-version: "22" }
+      - run: sh bindings/web/build.sh
+      - run: node --test bindings/web/test.mjs
+      - name: npm pack (chuongmep-ifcnext-web-X.tgz)
+        run: mkdir -p web-dist && cd bindings/web && npm pack --pack-destination ../../web-dist && ls -la ../../web-dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-package
+          path: web-dist
+          if-no-files-found: error
+
   packages:
-    needs: natives
+    needs: [natives, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -114,6 +137,8 @@ jobs:
       - run: python packaging/version.py check
       - name: build every package (fails if any tool is missing)
         run: python packaging/build.py --natives natives --cli cli --out dist --strict
+      - uses: actions/download-artifact@v8
+        with: { name: web-package, path: dist }
       - name: validate metadata
         run: |
           pip install twine

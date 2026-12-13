@@ -31,19 +31,32 @@ are CSS tokens, texts are tables you can translate, and features are extensions 
 </div>
 
 <h2 id="quick-start">Quick start</h2>
-<p>The viewer needs three.js (0.160 or later) and the files of <code>bindings/web</code>, served over HTTP. Give it an
-element with a size, then open a model:</p>
+<p>The viewer is the npm package <code>@chuongmep/ifcnext-web</code> and needs three.js (0.160 or later). Give it an
+element with a size, then open a model. With a bundler (Vite, webpack, esbuild, Next.js):</p>
+<pre data-lang="sh"><code>$ npm install @chuongmep/ifcnext-web three</code></pre>
+<pre data-lang="js"><code>import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+const viewer = await Viewer.create("#app");
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz</code></pre>
+<p>Or in a plain HTML page, with no build step, from a CDN:</p>
 <pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
 
 &lt;script type="importmap"&gt;
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.2.2/ifcnext-viewer.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+} }
 &lt;/script&gt;
 &lt;script type="module"&gt;
-  import { Viewer } from "./bindings/web/ifcnext-viewer.js";
+  import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
   const viewer = await Viewer.create("#app");
-  await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+  await viewer.load("models/house.ifc");
 &lt;/script&gt;</code></pre>
+<p>The package carries the engine (<code>ifcnext.wasm</code>, <code>ifcnext-mt.wasm</code>) and finds it next to its
+scripts, from <code>node_modules</code> or from the CDN alike; the workers start from a CDN too. Bundlers must copy the
+package's files as they are (Vite: add it to <code>optimizeDeps.exclude</code>), since the scripts load the
+<code>.wasm</code> files and workers by URL.</p>
 <p><code>Viewer.create</code> loads the stylesheet (<code>ifcnext-viewer.css</code>, next to the script), starts the engine
 in workers and loads the default extensions. Nothing is uploaded: the file is read in the browser by WebAssembly.
 <code>examples/web-viewer/index.html</code> is a full page built this way (file picker, drag and drop,
@@ -196,7 +209,7 @@ and follow it without touching its internals.</p>
 <h3 id="files">Files</h3>
 <p>One module per part, so each can be read, replaced or left out on its own. <code>ifcnext-viewer.js</code> and
 <code>ifcnext-viewer.css</code> are the entry points; they only gather the files below.</p>
-<pre data-lang="text"><code>bindings/web/
+<pre data-lang="text"><code>@chuongmep/ifcnext-web (bindings/web in the repository)
 ├── ifcnext-viewer.js        export * from "./viewer/index.js"
 ├── ifcnext-viewer.css       @import of viewer/styles/*.css
 └── viewer/
@@ -421,7 +434,7 @@ as usual.</p>
 <h2 id="extensions">Extensions</h2>
 <p>An extension is a class with <code>load()</code> and <code>unload()</code>. What it makes with the helpers of
 <code>Extension</code> (buttons, panels, listeners, menu items, commands, overlays) is removed for it when it unloads.</p>
-<pre data-lang="js"><code>import { Viewer, Extension, el } from "./bindings/web/ifcnext-viewer.js";
+<pre data-lang="js"><code>import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
 
 class WallCounter extends Extension {
   load() {
@@ -554,7 +567,7 @@ all of them:</p>
 <h2 id="panels">Panels</h2>
 <p>A panel is a floating window: drag it by its title, resize it from its corner, bring it to the front by clicking
 it. It opens at the first free place on its side, and remembers where the user left it.</p>
-<pre data-lang="js"><code>import { Panel, el } from "./bindings/web/ifcnext-viewer.js";
+<pre data-lang="js"><code>import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
 
 const p = new Panel(viewer, {
   id: "notes",              // also the key under which its place is saved
