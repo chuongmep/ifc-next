@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="4c0a91d6aa09">
+<meta name="ifcnext-source" content="cced4a403cbb">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C++ から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -110,6 +110,31 @@ error: bad_request</code></pre>
 <p>型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は
 <a href="c-abi.html">操作リファレンス</a>のとおりです。例では <code>group</code> でこれを行っています。ライブラリに追加された
 新しい操作は、バインディングを更新しなくてもすぐに使えます。</p>
+<h3 id="units">プロパティ値：単位あり・単位なし</h3>
+<p>プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。
+<code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
+単位付きで表示するには <code>m.units(fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
+その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。</p>
+<pre data-lang="cpp"><code>std::vector&lt;std::string&gt; fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto&amp; w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto&amp; f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v-&gt;is_string() ? v-&gt;as_string() : v-&gt;dump();
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; '\n';                               // without unit
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; (unit.count(f) ? " " + unit[f] : "") &lt;&lt; '\n'; // with unit
+    }
+}
+
+std::cout &lt;&lt; "length unit: " &lt;&lt; m.units().project()["LENGTHUNIT"] &lt;&lt; '\n';</code></pre>
+<p>サンプルモデルでの出力：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは
+<a href="querying.html#units">値と単位</a>を参照してください。</p>
 
 <h2 id="tree">4. 空間ツリー</h2>
 <p><code>m.tree()</code> はモデルの構造をツリーとして返します。プロジェクト、次にサイト、
@@ -185,6 +210,7 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>任意の操作</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td><code>version</code> などの状態を持たない操作</td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>
 <tr><td><code>m.tree()</code></td><td>std::vector&lt;TreeNode&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>
 </table></div>

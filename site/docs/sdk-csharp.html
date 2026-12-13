@@ -88,6 +88,31 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>m.Units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="cs"><code>string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Units(fields).Fields; // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    foreach (var f in fields)
+    {
+        Console.WriteLine($"{w.Name} {f} = {w[f]}");                                           // without unit
+        Console.WriteLine($"{w.Name} {f} = {w[f]} {unit.GetValueOrDefault(f, "")}".TrimEnd()); // with unit
+    }
+}
+
+Console.WriteLine($"length unit: {m.Units().Project["LENGTHUNIT"]}");</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.Tree()</code> returns the model's structure as a tree: the project, then site,
@@ -173,6 +198,7 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 <tr><td><code>m.Call(op, args), m.Stream(op, args)</code></td><td>JsonElement, IEnumerable</td><td><code>args</code> is any object, e.g. an anonymous type</td></tr>
 <tr><td><code>Ifc.Call(op, args), Ifc.Version()</code></td><td>JsonElement</td><td>Stateless operations</td></tr>
 <tr><td><code>IfcException</code></td><td>exception</td><td><code>.Code</code>, <code>.Detail</code></td></tr>
+<tr><td><code>m.Units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.Tree()</code></td><td>IReadOnlyList&lt;TreeNode&gt;</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="869688140d05">
+<meta name="ifcnext-source" content="7b86cc92e09f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 PHP 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -110,6 +110,29 @@ error: bad_request</code></pre>
 <p>没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见
 <a href="c-abi.html">操作参考</a>。示例中的 <code>group</code> 就是这样调用的。库中新增的操作
 可以直接使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>$m-&gt;units($fields)</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="php"><code>$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m-&gt;units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' =&gt; 'mm']: text has no unit
+foreach ($m-&gt;elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m-&gt;units()['project']['LENGTHUNIT'], "\n";</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>$m-&gt;tree()</code> 以树的形式返回模型结构：项目，其下是场地、
@@ -185,6 +208,7 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>任意操作</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>无状态操作，例如 <code>version</code></td></tr>
+<tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>Ifcnext\IfcException</code></td><td>RuntimeException</td><td><code>-&gt;errorCode</code>, <code>-&gt;detail</code></td></tr>
 <tr><td><code>$m->tree()</code></td><td>list&lt;array&gt;</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>

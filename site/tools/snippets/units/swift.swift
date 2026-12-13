@@ -1,0 +1,12 @@
+let fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+let unit = try m.units(fields).fields // ["Qto_WallBaseQuantities.Length": "mm"]: text has no unit
+for w in try m.elements(types: ["IfcWall"], select: ["name"] + fields) {
+    for f in fields {
+        let value = w.value(f).map { "\($0)" } ?? ""
+        print("\(w.name ?? "") \(f) = \(value)")                                                        // without unit
+        print("\(w.name ?? "") \(f) = \(value) \(unit[f] ?? "")".trimmingCharacters(in: .whitespaces)) // with unit
+    }
+}
+
+let project = try m.units().project
+print("length unit: \(project["LENGTHUNIT"] ?? "")")

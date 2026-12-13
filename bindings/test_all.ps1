@@ -16,6 +16,12 @@
   site/docs/sdk-<lang>.html) instead of the smoke test, and compare its output with
   bindings/<lang>/example.out if present, else bindings/example_output.txt.
 
+.PARAMETER Snippets
+  Run the code snippets of the SDK pages (site/tools/snippets/<set>/<lang>.*: clash on
+  clash.ifc, units on wall_opening.ifc), each wrapped in a small program that opens the model,
+  and compare the output with <lang>.out if present, else output.txt; a <lang>.contains file
+  instead lists text the output must contain.
+
 .PARAMETER Require
   Languages that must not be SKIPPED: a skip (missing toolchain) counts as FAIL for them.
   Names as in the summary table; "bun" means "node (bun)"; "all" means every language
@@ -26,12 +32,14 @@
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Examples
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Only python,node
+  powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Snippets
   powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1 -Require python,node,dotnet
 #>
 param(
     [string[]]$Only = @(),
     [switch]$NoBuild,
     [switch]$Examples,
+    [switch]$Snippets,
     [string[]]$Require = @()
 )
 
@@ -98,13 +106,15 @@ function S([string]$smoke, [string]$example) { if ($Examples) { $example } else 
 
 # A C/C++ compiler: cl via vcvars (MSVC), else gcc/clang on PATH.
 # $name: the program (default: the smoke test or the example); clash_test runs on clash.ifc
-function Get-CCommand([string]$lang, [string]$name = '') {
+function Get-CCommand([string]$lang, [string]$name = '', [string]$src = '', [string]$fix = '') {
     $base = if ($name) { $name } else { S 'smoke' 'example' }
-    $fix = if ($name -eq 'clash_test') { $ClashFixture } else { $Fixture }
-    $src = Join-Path $B ("$lang\" + $base + $(if ($lang -eq 'c') { '.c' } else { '.cpp' }))
-    $dir = Join-Path $Out $lang
+    if (-not $fix) { $fix = if ($name -eq 'clash_test') { $ClashFixture } else { $Fixture } }
+    if (-not $src) { $src = Join-Path $B ("$lang\" + $base + $(if ($lang -eq 'c') { '.c' } else { '.cpp' })) }
+    $dir = Split-Path -Parent $src
+    if ($dir.StartsWith($B)) { $dir = Join-Path $Out $lang }
     New-Item -ItemType Directory -Force $dir | Out-Null
     $exe = Join-Path $dir ($base + $(if ($Win) { '.exe' } else { '' }))
+    $cppInc = Join-Path $B 'cpp'
     if ($Win) {
         $vcvars = $null
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -117,14 +127,14 @@ function Get-CCommand([string]$lang, [string]$name = '') {
         if ($pre -ne $null -and ((Has 'cl') -or $vcvars)) {
             $std = if ($lang -eq 'cpp') { '/EHsc /std:c++17' } else { '' }
             $import = Join-Path $LibDir 'ifcnext.dll.lib'
-            return "${pre}cl /nologo /W3 $std /I $(Q $Inc) /Fe:$(Q $exe) $(Q $src) $(Q $import) && $(Q $exe) $(Q $fix)"
+            return "${pre}cl /nologo /W3 $std /I $(Q $Inc) /I $(Q $cppInc) /Fe:$(Q $exe) /Fo:$(Q ($exe + '.obj')) $(Q $src) $(Q $import) && $(Q $exe) $(Q $fix)"
         }
     }
     $cc = if ($lang -eq 'c') { @('gcc', 'clang', 'cc') } else { @('g++', 'clang++', 'c++') }
     foreach ($c in $cc) {
         if (Has $c) {
             $std = if ($lang -eq 'cpp') { '-std=c++17' } else { '' }
-            return "$c $std -I $(Q $Inc) $(Q $src) -L $(Q $LibDir) -lifcnext -o $(Q $exe) && $(Q $exe) $(Q $fix)"
+            return "$c $std -I $(Q $Inc) -I $(Q $cppInc) $(Q $src) -L $(Q $LibDir) -lifcnext -o $(Q $exe) && $(Q $exe) $(Q $fix)"
         }
     }
     return $null
@@ -240,6 +250,99 @@ $clashTests = @{
     'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\clash_test.php')) $CF" } }
 }
 
+# Snippets of the SDK pages (-Snippets): each set's code wrapped in a program that opens the model
+# as `m` (`$m` in PHP); same plan shape. $code is the snippet, $dir a fresh folder for the program.
+$Snip = Join-Path $Root 'site\tools\snippets'
+function Write-File([string]$path, [string]$text) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
+    [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"))
+}
+function Fwd([string]$p) { $p.Replace('\', '/') }
+function Indent([string]$code, [string]$pad) { ($code -split "`r?`n" | ForEach-Object { if ($_) { $pad + $_ } else { '' } }) -join "`n" }
+$snippetRuns = @{
+    'python' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 't.py') "import sys`nsys.path.insert(0, r`"$(Join-Path $B 'python')`")`nimport ifcnext`nm = ifcnext.open(sys.argv[1])`n$code`n"
+        @{ Line = "$(Get-Python) $(Q (Join-Path $dir 't.py')) $(Q $fix)" } }
+    'node' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 't.js') "const ifcnext = require($(ConvertTo-Json (Join-Path $B 'node\ifcnext.js')));`nconst m = ifcnext.open(process.argv[2]);`n$code`n"
+        @{ Line = "node $(Q (Join-Path $dir 't.js')) $(Q $fix)" } }
+    'dotnet' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 'Snippet.csproj') "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup><Compile Include=`"$(Join-Path $B 'dotnet\Ifcnext.cs')`" /></ItemGroup></Project>"
+        Write-File (Join-Path $dir 'Program.cs') "using Ifcnext;`nusing var m = Model.Open(args[0]);`n$code`n"
+        @{ Line = "dotnet build -v q -nologo -o $(Q (Join-Path $dir 'bin')) && dotnet $(Q (Join-Path $dir 'bin\Snippet.dll')) $(Q $fix)"; Cwd = $dir } }
+    'java' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 'Snippet.java') "import dev.ifcnext.Ifcnext;`nimport java.util.*;`n`npublic class Snippet {`n    public static void main(String[] args) throws Exception {`n        try (Ifcnext.Model m = Ifcnext.open(args[0])) {`n$(Indent $code '            ')`n        }`n    }`n}`n"
+        $cls = Join-Path $dir 'classes'
+        @{ Line = "javac -d $(Q $cls) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $dir 'Snippet.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $cls) Snippet $(Q $fix)" } }
+    'kotlin' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 'Snippet.kt') "import dev.ifcnext.kotlin.*`n`nfun main(args: Array<String>) {`n    IfcModel.open(args[0]).use { m ->`n$(Indent $code '        ')`n    }`n}`n"
+        $jar = Join-Path $dir 'snippet.jar'
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $dir 'Snippet.kt')) -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) SnippetKt $(Q $fix)" } }
+    'go' = { param($code, $dir, $fix)
+        $mod = 'github.com/chuongmep/ifc-next/bindings/go'
+        Write-File (Join-Path $dir 'go.mod') "module snippet`n`ngo 1.21`n`nrequire $mod v0.0.0`n`nreplace $mod => $(Fwd (Join-Path $B 'go'))`n"
+        Write-File (Join-Path $dir 'main.go') "package main`n`nimport (`n`t`"fmt`"`n`t`"os`"`n`t`"strings`"`n`n`tifcnext `"$mod`"`n)`n`nvar _ = strings.TrimSpace`n`nfunc main() {`n`tif err := run(); err != nil {`n`t`tfmt.Println(`"error:`", err)`n`t`tos.Exit(1)`n`t}`n}`n`nfunc run() error {`n`tm, err := ifcnext.Open(os.Args[1])`n`tif err != nil {`n`t`treturn err`n`t}`n`tdefer m.Close()`n$(Indent $code "`t")`n`treturn nil`n}`n"
+        @{ Line = "go run . $(Q $fix)"; Cwd = $dir } }
+    'swift' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 'Package.swift') "// swift-tools-version:5.9`nimport PackageDescription`n`nlet package = Package(`n    name: `"Snippet`",`n    dependencies: [.package(path: `"$(Fwd (Join-Path $B 'swift'))`")],`n    targets: [.executableTarget(name: `"Snippet`", dependencies: [.product(name: `"Ifcnext`", package: `"swift`")])]`n)`n"
+        Write-File (Join-Path $dir 'Sources\Snippet\main.swift') "import Foundation`nimport Ifcnext`n`nlet m = try Model(path: CommandLine.arguments[1])`n$code`n"
+        @{ Line = "swift run --scratch-path $(Q (Join-Path $dir '.build')) -Xlinker -L$(Q $LibDir) Snippet $(Q $fix)"; Cwd = $dir } }
+    'ruby' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 't.rb') "require `"ifcnext`"`n`nm = Ifcnext.open(ARGV.fetch(0))`n$code`n"
+        @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $dir 't.rb')) $(Q $fix)" } }
+    'php' = { param($code, $dir, $fix)
+        Write-File (Join-Path $dir 't.php') "<?php`nrequire $(ConvertTo-Json (Join-Path $B 'php\Ifcnext.php'));`n`nuse Ifcnext\Model;`n`n`$m = Model::open(`$argv[1]);`n$code`n"
+        @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $dir 't.php')) $(Q $fix)" } }
+    'c' = { param($code, $dir, $fix)
+        $src = Join-Path $dir 'snippet.c'
+        Write-File $src ("#include <stdio.h>`n#include `"ifcnext.h`"`n`nint main(int argc, char **argv) {`n    char path[2048], open_req[4096];`n    size_t n = 0;`n    if (argc < 2) return 2;`n    for (const char *c = argv[1]; *c && n + 2 < sizeof path; c++) {`n        if (*c == '\\' || *c == '`"') path[n++] = '\\';`n        path[n++] = *c;`n    }`n    path[n] = '\0';`n    snprintf(open_req, sizeof open_req, `"{\`"op\`":\`"open\`",\`"path\`":\`"%s\`"}`", path);`n    ifcnext_handle *m = NULL;`n    ifcnext_bytes open_err = {0};`n    if (ifcnext_new(open_req, &m, &open_err) != IFCNEXT_OK) return 1;`n    ifcnext_free(open_err);`n    {`n" + (Indent $code '        ') + "`n    }`n    ifcnext_close(m);`n    return 0;`n}`n")
+        $l = Get-CCommand 'c' 'snippet' $src $fix
+        if ($l) { @{ Line = $l; Cwd = $dir } } else { @{ Skip = 'no C compiler' } } }
+    'cpp' = { param($code, $dir, $fix)
+        $src = Join-Path $dir 'snippet.cpp'
+        Write-File $src "#include <iostream>`n#include <string>`n#include <vector>`n`n#include `"ifcnext.hpp`"`n`nint main(int, char** argv) {`n    ifcnext::Model m(argv[1]);`n$(Indent $code '    ')`n}`n"
+        $l = Get-CCommand 'cpp' 'snippet' $src $fix
+        if ($l) { @{ Line = $l; Cwd = $dir } } else { @{ Skip = 'no C++ compiler' } } }
+    'rust' = { param($code, $dir, $fix)
+        $uses = @($code -split "`r?`n" | Where-Object { $_ -match '^use ' })
+        $body = (@($code -split "`r?`n" | Where-Object { $_ -notmatch '^use ' }) -join "`n").Trim()
+        Write-File (Join-Path $dir 'Cargo.toml') "[package]`nname = `"snippet-$(Split-Path -Leaf (Split-Path -Parent $dir))`"`nversion = `"0.0.0`"`nedition = `"2021`"`npublish = false`n`n[dependencies]`nifcnext = { path = $(ConvertTo-Json (Join-Path $Root 'crates\ifcnext')) }`nserde_json = `"1`"`n`n[workspace]`n"
+        Write-File (Join-Path $dir 'src\main.rs') (($uses -join "`n") + "`n`nfn main() -> Result<(), Box<dyn std::error::Error>> {`n    let m = ifcnext::Model::open(std::env::args().nth(1).ok_or(`"usage: snippet <model.ifc>`")?)?;`n" + (Indent $body '    ') + "`n    Ok(())`n}`n")
+        @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $dir 'Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) -- $(Q $fix)" } }
+}
+$snippetFiles = @{ python = 'python.py'; node = 'javascript.js'; dotnet = 'csharp.cs'; java = 'java.java'; kotlin = 'kotlin.kt'; go = 'go.go'
+    swift = 'swift.swift'; ruby = 'ruby.rb'; php = 'php.php'; c = 'c.c'; cpp = 'cpp.cpp'; rust = 'rust.rs' }
+$snippetSets = [ordered]@{ clash = $ClashFixture; units = $Fixture }
+
+# Runs every snippet set of one language; returns the result text.
+function Invoke-Snippets([string]$name) {
+    if (-not $snippetRuns.Contains($name)) { return 'PASS (no snippets: same code as another row)' }
+    $bad = @()
+    foreach ($set in $snippetSets.Keys) {
+        $file = Join-Path $Snip "$set\$($snippetFiles[$name])"
+        if (-not (Test-Path $file)) { continue }
+        $base = $file -replace '\.[^.\\/]+$', ''
+        $dir = Join-Path $Out "snippets\$set\$name"
+        if (Test-Path $dir) { Get-ChildItem $dir -Exclude '.build', 'bin', 'obj', 'target' | Remove-Item -Recurse -Force }
+        $plan = & $snippetRuns[$name] ([IO.File]::ReadAllText($file).TrimEnd()) $dir $snippetSets[$set]
+        if ($plan.Skip) { $bad += "$set skipped: $($plan.Skip)"; continue }
+        Write-Host "== $name snippet: $set"
+        $r = Invoke-Line $plan.Line $(if ($plan.Cwd) { $plan.Cwd } else { $Root })
+        if ($r.Text) { Write-Host $r.Text }
+        $got = @(($r.Text -split "\r?\n") | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -ne '' })
+        if (Test-Path "$base.contains") {
+            $missing = @((Get-Content "$base.contains") | Where-Object { $_ -and -not $r.Text.Contains($_) })
+            if ($r.Code -ne 0 -or $missing.Count) { $bad += "$set (exit $($r.Code); missing: $($missing -join ', '))" }
+            continue
+        }
+        $f = if (Test-Path "$base.out") { "$base.out" } else { Join-Path (Split-Path -Parent $file) 'output.txt' }
+        $want = @((Get-Content $f) | Where-Object { $_ -ne '' })
+        $tail = if ($got.Count -ge $want.Count) { $got[($got.Count - $want.Count)..($got.Count - 1)] } else { $got }
+        if ($r.Code -ne 0 -or (($tail -join "`n") -cne ($want -join "`n"))) { $bad += "$set (exit $($r.Code), output differs from $(Split-Path -Leaf $f))" }
+    }
+    if ($bad.Count) { "FAIL ($($bad -join '; '))" } else { "PASS (snippets: $(@($snippetSets.Keys) -join ', '))" }
+}
+
 # -Require: "bun" is the short name of "node (bun)"; unknown names are a usage error
 function Get-ShortName([string]$name) { if ($name -match '\((\w+)\)$') { $Matches[1] } else { $name } }
 $known = @($tests.Keys | ForEach-Object { Get-ShortName $_ }) + @($tests.Keys) + @('all')
@@ -257,6 +360,11 @@ foreach ($name in $tests.Keys) {
     if ($plan.Skip) {
         $results[$name] = if (Test-Required $name) { "FAIL (required, but skipped: $($plan.Skip))" } else { "SKIPPED ($($plan.Skip))" }
     } else {
+        if ($Snippets) {
+            $results[$name] = Invoke-Snippets $name
+            Write-Host "-> $($results[$name])"
+            continue
+        }
         $cwd = if ($plan.Cwd) { $plan.Cwd } else { $Root }
         $r = Invoke-Line $plan.Line $cwd
         if ($r.Text) { Write-Host $r.Text }
@@ -289,6 +397,6 @@ Write-Host "| Language | Result |"
 Write-Host "|---|---|"
 foreach ($k in $results.Keys) { Write-Host "| $k | $($results[$k]) |" }
 $summary = ($results.Keys | ForEach-Object { "| $_ | $($results[$_]) |" }) -join "`n"
-[IO.File]::WriteAllText((Join-Path $Out $(S 'results.md' 'examples.md')), "| Language | Result |`n|---|---|`n$summary`n")
+[IO.File]::WriteAllText((Join-Path $Out $(if ($Snippets) { 'snippets.md' } else { S 'results.md' 'examples.md' })), "| Language | Result |`n|---|---|`n$summary`n")
 if ($results.Values | Where-Object { $_ -like 'FAIL*' }) { exit 1 }
 exit 0

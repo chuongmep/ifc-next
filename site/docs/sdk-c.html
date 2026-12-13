@@ -154,6 +154,22 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>{"op":"units","fields":[…]}</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="c"><code>/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code> returns the model's structure as a tree: the project, then site,
@@ -226,6 +242,7 @@ ifcnext_free(json);</code></pre>
 <tr><td><code>ifcnext_next(s, &amp;json, &amp;bin)</code></td><td>0 / 1 / &lt;0</td><td>0 = record, 1 = end, negative = error in <code>json</code></td></tr>
 <tr><td><code>ifcnext_stream_close(s), ifcnext_close(h)</code></td><td>void</td><td>Release a stream / a handle</td></tr>
 <tr><td><code>ifcnext_free(bytes)</code></td><td>void</td><td>Every returned <code>ifcnext_bytes</code> must be freed</td></tr>
+<tr><td><code>{"op":"units","fields":[…]}</code></td><td>JSON text</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code></td><td>JSON text</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a4ddd1965cd1">
+<meta name="ifcnext-source" content="1080578ff336">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Java SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Java から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -113,6 +113,31 @@ error: bad_request</code></pre>
 <p>型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は
 <a href="c-abi.html">操作リファレンス</a>のとおりです。例では <code>group</code> でこれを行っています。ライブラリに追加された
 新しい操作は、バインディングを更新しなくてもすぐに使えます。</p>
+<h3 id="units">プロパティ値：単位あり・単位なし</h3>
+<p>プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。
+<code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
+単位付きで表示するには <code>m.units(fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
+その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。</p>
+<pre data-lang="java"><code>List&lt;String&gt; fields = List.of("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating");
+Map&lt;String, String&gt; unit = m.units(fields).fields(); // {Qto_WallBaseQuantities.Length=mm}: text has no unit
+List&lt;String&gt; select = new ArrayList&lt;&gt;(List.of("name"));
+select.addAll(fields);
+for (Ifcnext.ElementRecord w : m.elements(List.of("IfcWall"), null, select)) {
+    for (String f : fields) {
+        System.out.println(w.name() + " " + f + " = " + w.get(f));                                         // without unit
+        System.out.println((w.name() + " " + f + " = " + w.get(f) + " " + unit.getOrDefault(f, "")).strip()); // with unit
+    }
+}
+
+System.out.println("length unit: " + m.units().project().get("LENGTHUNIT"));</code></pre>
+<p>サンプルモデルでの出力：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは
+<a href="querying.html#units">値と単位</a>を参照してください。</p>
 
 <h2 id="tree">4. 空間ツリー</h2>
 <p><code>m.tree()</code> はモデルの構造をツリーとして返します。プロジェクト、次にサイト、
@@ -187,6 +212,7 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 <tr><td><code>Ifcnext.clash(models, tests)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(requestJson), m.stream(requestJson)</code></td><td>String, Records</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext.version(), Ifcnext.call(requestJson)</code></td><td>String</td><td>状態を持たない操作</td></tr>
+<tr><td><code>m.units(fields)</code></td><td>Ifcnext.UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>Ifcnext.IfcException</code></td><td>RuntimeException</td><td><code>.code</code> フィールド</td></tr>
 <tr><td><code>m.tree()</code></td><td>List&lt;Ifcnext.TreeNode&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>
 </table></div>

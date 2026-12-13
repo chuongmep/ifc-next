@@ -99,27 +99,20 @@ library work right away, without updating the binding.</p>
 <code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
 unit, ask <code>m.units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
 unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
-<pre data-lang="py"><code># Without units: every property of each wall, as plain numbers, text and booleans
-for w in m.elements(types=["IfcWall"], select=["name", "props"]):
-    for pset, props in w["props"].items():
-        for name, value in props.items():
-            print(w["name"], f"{pset}.{name} =", value)
-
-# With units: select the fields, then ask units() what each one is measured in
-fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
-unit = m.units(fields)["fields"]            # {"Qto_WallBaseQuantities.Length": "mm"}
+<pre data-lang="py"><code>fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]  # {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
 for w in m.elements(types=["IfcWall"], select=["name", *fields]):
     for f in fields:
-        print(w["name"], f"{f} =", f"{w[f]} {unit.get(f, '')}".strip())
+        print(w["name"], f, "=", w[f])                                 # without unit
+        print(w["name"], f, "=", f"{w[f]} {unit.get(f, '')}".strip())  # with unit
 
-print(m.units()["project"])                 # {"LENGTHUNIT": "mm", "PLANEANGLEUNIT": "rad"}</code></pre>
+print("length unit:", m.units()["project"]["LENGTHUNIT"])</code></pre>
 <p>For the sample model it prints:</p>
-<pre><code>Wall 'A' Pset_WallCommon.IsExternal = True
-Wall 'A' Pset_WallCommon.FireRating = REI60
-Wall 'A' Qto_WallBaseQuantities.Length = 4000
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
 Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
 Wall 'A' Pset_WallCommon.FireRating = REI60
-{'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}</code></pre>
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
 <p>Values are not converted: a length in a model in millimetres is in millimetres. See
 <a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 

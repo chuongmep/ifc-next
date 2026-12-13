@@ -98,6 +98,29 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>m.units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="js"><code>const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.units(fields).fields; // { "Qto_WallBaseQuantities.Length": "mm" }: text has no unit
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  for (const f of fields) {
+    console.log(w.name, f, "=", w[f]);                              // without unit
+    console.log(w.name, f, "=", `${w[f]} ${unit[f] ?? ""}`.trim()); // with unit
+  }
+}
+
+console.log("length unit:", m.units().project.LENGTHUNIT);</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.tree()</code> returns the model's structure as a tree: the project, then site,
@@ -177,6 +200,7 @@ console.log(JSON.stringify(report, null, 2));</code></pre>
 <tr><td><code>m.call(op, args), m.stream(op, args)</code></td><td>any, iterator</td><td>Any operation</td></tr>
 <tr><td><code>ifcnext.call(op, args)</code></td><td>any</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>ifcnext.IfcError</code></td><td>Error subclass</td><td><code>.code</code></td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.tree()</code></td><td>TreeNode[]</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 <h2>Servers</h2>

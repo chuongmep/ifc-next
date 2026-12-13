@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9b33cc946737">
+<meta name="ifcnext-source" content="9da30276c63a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -156,6 +156,45 @@ error: bad_request</code></pre>
 <p>没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见
 <a href="c-abi.html">操作参考</a>。示例中的 <code>group</code> 就是这样调用的。库中新增的操作
 可以直接使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>m.Units(fields)</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="go"><code>fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>m.Tree()</code> 以树的形式返回模型结构：项目，其下是场地、
@@ -249,6 +288,7 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>ifcnext.Clash(models, tests)</code></td><td>(ClashReport, error)</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>任意操作；<code>out</code> 由 encoding/json 解码</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>无状态操作，例如 <code>version</code></td></tr>
+<tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>*ifcnext.Error</code></td><td>error</td><td><code>.Code</code>, <code>.Message</code></td></tr>
 <tr><td><code>m.Tree()</code></td><td>([]TreeNode, error)</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>

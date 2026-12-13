@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="4c0a91d6aa09">
+<meta name="ifcnext-source" content="cced4a403cbb">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C++ 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -110,6 +110,31 @@ error: bad_request</code></pre>
 <p>没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见
 <a href="c-abi.html">操作参考</a>。示例中的 <code>group</code> 就是这样调用的。库中新增的操作
 可以直接使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>m.units(fields)</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="cpp"><code>std::vector&lt;std::string&gt; fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto&amp; w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto&amp; f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v-&gt;is_string() ? v-&gt;as_string() : v-&gt;dump();
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; '\n';                               // without unit
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; (unit.count(f) ? " " + unit[f] : "") &lt;&lt; '\n'; // with unit
+    }
+}
+
+std::cout &lt;&lt; "length unit: " &lt;&lt; m.units().project()["LENGTHUNIT"] &lt;&lt; '\n';</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>m.tree()</code> 以树的形式返回模型结构：项目，其下是场地、
@@ -185,6 +210,7 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>任意操作</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td>无状态操作，例如 <code>version</code></td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>
 <tr><td><code>m.tree()</code></td><td>std::vector&lt;TreeNode&gt;</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>

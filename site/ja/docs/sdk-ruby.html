@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8d3bd6de7d5c">
+<meta name="ifcnext-source" content="752ec0c9fb7b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ruby SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Ruby から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -94,6 +94,29 @@ error: bad_request</code></pre>
 <tr><td><code>limit</code></td><td>N 件のレコードで停止</td><td><code>100</code></td></tr>
 </table></div>
 <p>型付きヘルパーのない操作は、<a href="c-abi.html">操作リファレンス</a>にある操作名と引数を使い、汎用の call を通して呼び出します。例では <code>group</code> でこれを行っています。ライブラリに追加された新しい操作は、バインディングを更新しなくてもすぐに使えます。</p>
+<h3 id="units">プロパティ値：単位あり・単位なし</h3>
+<p>プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。
+<code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
+単位付きで表示するには <code>m.units(fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
+その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。</p>
+<pre data-lang="rb"><code>fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"] # {"Qto_WallBaseQuantities.Length" =&gt; "mm"}: text has no unit
+m.elements(types: ["IfcWall"], select: ["name", *fields]).each do |w|
+  fields.each do |f|
+    puts "#{w["name"]} #{f} = #{w[f]}"                 # without unit
+    puts "#{w["name"]} #{f} = #{w[f]} #{unit[f]}".strip # with unit
+  end
+end
+
+puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"</code></pre>
+<p>サンプルモデルでの出力：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは
+<a href="querying.html#units">値と単位</a>を参照してください。</p>
 
 <h2 id="tree">4. 空間ツリー</h2>
 <p><code>m.tree</code> はモデルの構造をツリーとして返します：プロジェクト、次に敷地、建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは <code>id</code>、<code>type</code>、<code>name</code>、
@@ -162,6 +185,7 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>Ifcnext.clash(models, tests)</code></td><td>Hash</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td><code>version</code> などの状態を持たない操作</td></tr>
+<tr><td><code>m.units(fields)</code></td><td>Hash</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>Ifcnext::Error</code></td><td>StandardError</td><td><code>#code</code>, <code>#detail</code></td></tr>
 <tr><td><code>m.tree</code></td><td>Array&lt;Hash&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>
 </table></div>

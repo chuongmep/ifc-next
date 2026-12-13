@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="869688140d05">
+<meta name="ifcnext-source" content="7b86cc92e09f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -110,6 +110,29 @@ error: bad_request</code></pre>
 <p>型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は
 <a href="c-abi.html">操作リファレンス</a>のとおりです。例では <code>group</code> でこれを行っています。ライブラリに追加された
 新しい操作は、バインディングを更新しなくてもすぐに使えます。</p>
+<h3 id="units">プロパティ値：単位あり・単位なし</h3>
+<p>プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。
+<code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
+単位付きで表示するには <code>$m-&gt;units($fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
+その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。</p>
+<pre data-lang="php"><code>$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m-&gt;units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' =&gt; 'mm']: text has no unit
+foreach ($m-&gt;elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m-&gt;units()['project']['LENGTHUNIT'], "\n";</code></pre>
+<p>サンプルモデルでの出力：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは
+<a href="querying.html#units">値と単位</a>を参照してください。</p>
 
 <h2 id="tree">4. 空間ツリー</h2>
 <p><code>$m-&gt;tree()</code> はモデルの構造をツリーとして返します。プロジェクト、次にサイト、
@@ -185,6 +208,7 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td><code>version</code> などの状態を持たない操作</td></tr>
+<tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>Ifcnext\IfcException</code></td><td>RuntimeException</td><td><code>-&gt;errorCode</code>, <code>-&gt;detail</code></td></tr>
 <tr><td><code>$m->tree()</code></td><td>list&lt;array&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>
 </table></div>

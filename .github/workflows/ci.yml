@@ -200,10 +200,13 @@ jobs:
       - name: documented examples
         shell: pwsh
         run: ./bindings/test_all.ps1 -NoBuild -Examples -Require $env:REQUIRE
+      - name: snippets of the SDK pages (clash, units)
+        shell: pwsh
+        run: ./bindings/test_all.ps1 -NoBuild -Snippets -Require $env:REQUIRE
       - name: summary
         if: always()
         shell: bash
-        run: cat target/bindings/results.md target/bindings/examples.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+        run: cat target/bindings/results.md target/bindings/examples.md target/bindings/snippets.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
   build:
     needs: checks

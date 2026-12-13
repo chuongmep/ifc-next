@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc3b1fb757d9">
+<meta name="ifcnext-source" content="dc8a83acc04d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附完整示例及预期输出。">
@@ -154,6 +154,22 @@ error: bad_request</code></pre>
 </table></div>
 <p>没有类型化辅助函数的操作，通过通用调用传入操作名及其参数，写法同<a href="c-abi.html">操作参考</a>。
 示例中的 <code>group</code> 就是这样调用的。库中新增的操作可以立即使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>{"op":"units","fields":[…]}</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="c"><code>/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code> 以树的形式返回模型结构：项目，然后是场地、建筑、楼层和空间，
@@ -218,6 +234,7 @@ ifcnext_free(json);</code></pre>
 <tr><td><code>ifcnext_stream(h, req, in, len, &amp;s, &amp;json)</code></td><td>状态值</td><td>启动流；请求错误在此报告</td></tr>
 <tr><td><code>ifcnext_next(s, &amp;json, &amp;bin)</code></td><td>0 / 1 / &lt;0</td><td>0 = 记录，1 = 结束，负值 = 错误，详情在 <code>json</code> 中</td></tr>
 <tr><td><code>ifcnext_stream_close(s), ifcnext_close(h)</code></td><td>void</td><td>释放流 / 句柄</td></tr>
+<tr><td><code>{"op":"units","fields":[…]}</code></td><td>JSON text</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>ifcnext_free(bytes)</code></td><td>void</td><td>返回的每个 <code>ifcnext_bytes</code> 都必须释放</td></tr>
 <tr><td><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code></td><td>JSON 文本</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>

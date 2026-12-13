@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="4c0a91d6aa09">
+<meta name="ifcnext-source" content="cced4a403cbb">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn C++ SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C++: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -110,6 +110,31 @@ error: bad_request</code></pre>
 <p>Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong
 <a href="c-abi.html">tài liệu tham chiếu operation</a>. Ví dụ làm vậy với <code>group</code>. Operation mới thêm vào
 thư viện dùng được ngay, không cần cập nhật binding.</p>
+<h3 id="units">Giá trị thuộc tính, có và không có đơn vị</h3>
+<p>Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn
+<code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
+đơn vị, gọi <code>m.units(fields)</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
+đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.</p>
+<pre data-lang="cpp"><code>std::vector&lt;std::string&gt; fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto&amp; w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto&amp; f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v-&gt;is_string() ? v-&gt;as_string() : v-&gt;dump();
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; '\n';                               // without unit
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; (unit.count(f) ? " " + unit[f] : "") &lt;&lt; '\n'; // with unit
+    }
+}
+
+std::cout &lt;&lt; "length unit: " &lt;&lt; m.units().project()["LENGTHUNIT"] &lt;&lt; '\n';</code></pre>
+<p>Với mô hình mẫu, kết quả là:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem
+<a href="querying.html#units">Giá trị và đơn vị</a> để biết bộ lọc so sánh giá trị thế nào.</p>
 
 <h2 id="tree">4. Cây không gian</h2>
 <p><code>m.tree()</code> trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất,
@@ -185,6 +210,7 @@ là <code>to_stderr</code>: <code>stderr</code> là một macro trên một số
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>Mọi operation</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>
 <tr><td><code>m.tree()</code></td><td>std::vector&lt;TreeNode&gt;</td><td><a href="#tree">Cây không gian</a></td></tr>
 </table></div>

@@ -155,6 +155,45 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>m.Units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="go"><code>fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.Tree()</code> returns the model's structure as a tree: the project, then site,
@@ -254,6 +293,7 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>Any operation; <code>out</code> is decoded with encoding/json</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>*ifcnext.Error</code></td><td>error</td><td><code>.Code</code>, <code>.Message</code></td></tr>
+<tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.Tree()</code></td><td>([]TreeNode, error)</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 

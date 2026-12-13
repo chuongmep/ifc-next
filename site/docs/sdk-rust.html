@@ -108,6 +108,40 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. <code>ifcnext::units::Units::of(&amp;m)</code> gives the project's units.</p>
+<pre data-lang="rs"><code>use ifcnext::query::{Query, Val};
+
+let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
+let units = ifcnext::units::Units::of(&amp;m);
+// {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+let unit: std::collections::HashMap&lt;String, String&gt; = ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields).into_iter().collect();
+let mut select = vec!["name".to_string()];
+select.extend(fields.iter().cloned());
+let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
+q.run(&amp;m, |w| {
+    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    for f in &amp;fields {
+        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let u = unit.get(f).map(String::as_str).unwrap_or("");
+        println!("{name} {f} = {value}");                                   // without unit
+        println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit
+    }
+    true
+})?;
+
+println!("length unit: {}", units.symbol("LENGTHUNIT").unwrap_or(""));</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.tree()</code> returns the model's structure as a tree: the project, then site,
@@ -193,6 +227,7 @@ report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Group and aggregate</td></tr>
 <tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Clash detection in one model or several (feature <code>clash</code>, on by default); <code>ifcnext::clash::tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report</td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>The same filter syntax as the CLI <code>--where</code></td></tr>
+<tr><td><code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code></td><td>Vec&lt;(String, String)&gt;</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.tree()</code></td><td>Vec&lt;meta::Node&gt;</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 

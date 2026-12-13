@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ecaa0518a209">
+<meta name="ifcnext-source" content="1c103f3f01b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Rust SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -109,6 +109,40 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;
 <p>Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong
 <a href="c-abi.html">tài liệu tham chiếu operation</a>. Ví dụ làm vậy với <code>group</code>. Operation mới thêm vào
 thư viện dùng được ngay, không cần cập nhật binding.</p>
+<h3 id="units">Giá trị thuộc tính, có và không có đơn vị</h3>
+<p>Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn
+<code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
+đơn vị, gọi <code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
+đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. <code>ifcnext::units::Units::of(&amp;m)</code> cho biết đơn vị của dự án.</p>
+<pre data-lang="rs"><code>use ifcnext::query::{Query, Val};
+
+let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
+let units = ifcnext::units::Units::of(&amp;m);
+// {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+let unit: std::collections::HashMap&lt;String, String&gt; = ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields).into_iter().collect();
+let mut select = vec!["name".to_string()];
+select.extend(fields.iter().cloned());
+let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
+q.run(&amp;m, |w| {
+    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    for f in &amp;fields {
+        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let u = unit.get(f).map(String::as_str).unwrap_or("");
+        println!("{name} {f} = {value}");                                   // without unit
+        println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit
+    }
+    true
+})?;
+
+println!("length unit: {}", units.symbol("LENGTHUNIT").unwrap_or(""));</code></pre>
+<p>Với mô hình mẫu, kết quả là:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem
+<a href="querying.html#units">Giá trị và đơn vị</a> để biết bộ lọc so sánh giá trị thế nào.</p>
 
 <h2 id="tree">4. Cây không gian</h2>
 <p><code>m.tree()</code> trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất,
@@ -188,6 +222,7 @@ lỗi, hãy đính kèm <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>q.run(&amp;m, |r| -&gt; bool)</code></td><td>Result&lt;()&gt;</td><td>Đưa bản ghi vào closure dạng stream; trả về <code>false</code> để dừng</td></tr>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Nhóm và tổng hợp</td></tr>
 <tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Phát hiện va chạm (clash) trong một hoặc nhiều mô hình (feature <code>clash</code>, bật sẵn); <code>ifcnext::clash::tests_from_json</code> đọc các phép kiểm tra, <code>.to_json()</code> cho ra báo cáo</td></tr>
+<tr><td><code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code></td><td>Vec&lt;(String, String)&gt;</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>Cùng cú pháp lọc với <code>--where</code> của CLI</td></tr>
 <tr><td><code>m.tree()</code></td><td>Vec&lt;meta::Node&gt;</td><td><a href="#tree">Cây không gian</a></td></tr>
 </table></div>

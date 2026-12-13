@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc3b1fb757d9">
+<meta name="ifcnext-source" content="dc8a83acc04d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn C SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi.">
@@ -155,6 +155,22 @@ error: bad_request</code></pre>
 <p>Thao tác không có helper riêng được gọi qua lời gọi chung, với tên thao tác và tham số như trong
 <a href="c-abi.html">tài liệu tham chiếu thao tác</a>. Ví dụ làm như vậy với <code>group</code>. Thao tác mới thêm vào
 thư viện dùng được ngay, không cần cập nhật binding.</p>
+<h3 id="units">Giá trị thuộc tính, có và không có đơn vị</h3>
+<p>Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn
+<code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
+đơn vị, gọi <code>{"op":"units","fields":[…]}</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
+đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.</p>
+<pre data-lang="c"><code>/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>Với mô hình mẫu, kết quả là:</p>
+<pre><code>{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}</code></pre>
+<p>Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem
+<a href="querying.html#units">Giá trị và đơn vị</a> để biết bộ lọc so sánh giá trị thế nào.</p>
 
 <h2 id="tree">4. Cây không gian</h2>
 <p><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code> trả về cấu trúc của mô hình dưới dạng cây: project, rồi site,
@@ -221,6 +237,7 @@ ifcnext_free(json);</code></pre>
 <tr><td><code>ifcnext_stream(h, req, in, len, &amp;s, &amp;json)</code></td><td>status</td><td>Bắt đầu một stream; lỗi request được báo tại đây</td></tr>
 <tr><td><code>ifcnext_next(s, &amp;json, &amp;bin)</code></td><td>0 / 1 / &lt;0</td><td>0 = bản ghi, 1 = kết thúc, âm = lỗi trong <code>json</code></td></tr>
 <tr><td><code>ifcnext_stream_close(s), ifcnext_close(h)</code></td><td>void</td><td>Giải phóng một stream / một handle</td></tr>
+<tr><td><code>{"op":"units","fields":[…]}</code></td><td>JSON text</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>ifcnext_free(bytes)</code></td><td>void</td><td>Mọi <code>ifcnext_bytes</code> được trả về đều phải giải phóng</td></tr>
 <tr><td><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code></td><td>Văn bản JSON</td><td><a href="#tree">Cây không gian</a></td></tr>
 </table></div>

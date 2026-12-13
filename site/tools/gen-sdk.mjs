@@ -7,7 +7,7 @@
 // bindings/<lang>/example.out or bindings/example_output.txt: the same files that
 // `bindings/test_all.ps1 -Examples` compares the real output against.
 // Edit this file, not the generated pages.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -765,42 +765,38 @@ if (ifcnext_call(m, "{\\"op\\":\\"tree\\"}", NULL, 0, &json, &bin) == IFCNEXT_OK
 ifcnext_free(json);
 ifcnext_free(bin);`],
 };
-// Property values with and without their units, per SDK: [call, returns, code, output].
-// Languages without an entry get no section yet.
+// Property values with and without their units, per SDK: [snippet file, call, returns]. The code is in
+// site/tools/snippets/units/<file>; output.txt is what it prints for wall_opening.ifc (<slug>.out if different).
 const UNITS = {
-  python: ["m.units(fields)", "UnitsResult (dict)", `# Without units: every property of each wall, as plain numbers, text and booleans
-for w in m.elements(types=["IfcWall"], select=["name", "props"]):
-    for pset, props in w["props"].items():
-        for name, value in props.items():
-            print(w["name"], f"{pset}.{name} =", value)
-
-# With units: select the fields, then ask units() what each one is measured in
-fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
-unit = m.units(fields)["fields"]            # {"Qto_WallBaseQuantities.Length": "mm"}
-for w in m.elements(types=["IfcWall"], select=["name", *fields]):
-    for f in fields:
-        print(w["name"], f"{f} =", f"{w[f]} {unit.get(f, '')}".strip())
-
-print(m.units()["project"])                 # {"LENGTHUNIT": "mm", "PLANEANGLEUNIT": "rad"}`, `Wall 'A' Pset_WallCommon.IsExternal = True
-Wall 'A' Pset_WallCommon.FireRating = REI60
-Wall 'A' Qto_WallBaseQuantities.Length = 4000
-Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
-Wall 'A' Pset_WallCommon.FireRating = REI60
-{'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}`],
+  python: ["python.py", "m.units(fields)", "UnitsResult (dict)"],
+  javascript: ["javascript.js", "m.units(fields)", "UnitsResult"],
+  csharp: ["csharp.cs", "m.Units(fields)", "UnitsResult"],
+  java: ["java.java", "m.units(fields)", "Ifcnext.UnitsResult"],
+  kotlin: ["kotlin.kt", "m.units(fields)", "UnitsResult"],
+  go: ["go.go", "m.Units(fields)", "(UnitsResult, error)"],
+  swift: ["swift.swift", "try m.units(fields)", "UnitsResult"],
+  ruby: ["ruby.rb", "m.units(fields)", "Hash"],
+  php: ["php.php", "$m->units($fields)", "array"],
+  cpp: ["cpp.cpp", "m.units(fields)", "UnitsResult"],
+  rust: ["rust.rs", "ifcnext::meta::field_units(&m, &units, &fields)", "Vec&lt;(String, String)&gt;"],
+  c: ["c.c", "{\"op\":\"units\",\"fields\":[…]}", "JSON text"],
 };
 const unitsSection = (l) => {
-  const u = UNITS[l.slug];
-  if (!u) return "";
-  const [call, , src, out] = u;
+  const [file, call] = UNITS[l.slug];
+  const dir = "site/tools/snippets/units/";
+  const out = existsSync(join(repo, dir + l.slug + ".out")) ? dir + l.slug + ".out" : dir + "output.txt";
+  const project = l.slug === "rust"
+    ? `${c("ifcnext::units::Units::of(&m)")} gives the project's units.`
+    : "Without fields it gives only the project's units.";
   return `
 <h3 id="units">Property values, with and without units</h3>
 <p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
 ${c("props")} for every property set of an element, or one field as ${c("Pset.Property")}. To show a number with its
 unit, ask ${c(call)}: it gives the unit of each field that has one (the unit named on the property, else the project's
-unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
-${code(l.hl, src)}
+unit for that kind of value). Text, booleans and counts have no unit. ${project}</p>
+${code(l.hl, read(dir + file))}
 <p>For the sample model it prints:</p>
-<pre><code>${esc(out)}</code></pre>
+<pre><code>${esc(read(out))}</code></pre>
 <p>Values are not converted: a length in a model in millimetres is in millimetres. See
 <a href="querying.html#units">Values and units</a> for how filters compare values.</p>`;
 };
@@ -940,7 +936,7 @@ for very large files (see <a href="large-models.html">large models</a>).</p>
 ${logging(l)}
 
 <h2>8. API reference</h2>
-${table(["Call", "Returns", "Notes"], [...l.api, ...(UNITS[l.slug] ? [[UNITS[l.slug][0], UNITS[l.slug][1], "<a href=\"#units\">Property values and units</a>"]] : []), [TREE[l.slug][0], TREE[l.slug][1], "<a href=\"#tree\">Spatial tree</a>"]].map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}
+${table(["Call", "Returns", "Notes"], [...l.api, [esc(UNITS[l.slug][1]), UNITS[l.slug][2], "<a href=\"#units\">Property values and units</a>"], [TREE[l.slug][0], TREE[l.slug][1], "<a href=\"#tree\">Spatial tree</a>"]].map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}
 ${l.extra || ""}
 
 <h2 id="writing">9. Create IFC files</h2>
