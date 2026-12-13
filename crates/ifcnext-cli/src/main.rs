@@ -17,6 +17,7 @@ use error::Fail;
 use serde_json::json;
 use std::process::ExitCode;
 
+mod access;
 mod cli;
 mod cmd;
 mod config;
@@ -26,6 +27,7 @@ mod http;
 mod httpd;
 mod mcp;
 mod output;
+mod registry;
 mod remote;
 mod workspace;
 mod write;
@@ -81,6 +83,8 @@ fn main() -> ExitCode {
         Cmd::Create { spec, output, overwrite } => cmd::create_edit::create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => cmd::create_edit::edit(&cx, &file, &spec, output, overwrite),
         Cmd::Mcp { root, max_models, allow_write, read_only, max_model_mb, memory_mb } => cmd::serve::mcp(&root, max_models, max_model_mb, memory_mb, allow_write && !read_only, cx.no_index),
+        Cmd::Keys(c) => cmd::keys::keys(c),
+        Cmd::Projects(c) => cmd::keys::projects(c),
         Cmd::Describe => cmd::describe::run(),
         Cmd::Doctor { file, geometry, json } => cmd::doctor::run(&cx, file.as_deref(), geometry, json),
     }));

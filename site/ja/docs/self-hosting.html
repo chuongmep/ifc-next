@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="46cac82a327c">
+<meta name="ifcnext-source" content="d544e40c5b54">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -333,8 +333,8 @@ dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
 <p>ifcnext が話すのは平文の HTTP です。トークンが平文のままネットワークを通らないよう、TLS を終端するプロキシの背後に置いてください。
 ifcnext は <code>127.0.0.1</code> にバインドし、インターネットにはプロキシを向けます。ifcnext のポートに到達できるのはプロキシだけにすべきです。
 <code>--bind</code> がループバックアドレスでない場合、<code>ifcnext serve</code> は警告を出します。組み込みの HTTP サーバーには固定の制限
-（リクエスト行と各ヘッダーは 8 KiB、ヘッダーは 100 個まで、ヘッダー部分の送信は 30 s 以内、開いている接続は <code>--max-connections</code> 個まで）がありますが、
-TLS、レート制限、クライアントごとの制限はありません。それらはプロキシが加えます。</p>
+（リクエスト行と各ヘッダーは 8 KiB、ヘッダーは 100 個まで、ヘッダー部分の送信は 30 s 以内、開いている接続は <code>--max-connections</code> 個まで）と、API キーごと・アドレスごとの<a href="http-api.html#rate-limits">レート制限</a>がありますが、
+TLS はなく、クライアントにかけられる時間の制限もありません。それらはプロキシが加えます。</p>
 <div class="callout warn">
 <strong>serve を localhost 以外に公開する場合</strong>
 <code>ifcnext serve</code> を直接パブリックネットワークに置かないでください。TLS を終端し、クライアントごとにリクエストレートとボディサイズを制限する

@@ -10,6 +10,29 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Projects and API keys for `ifcnext serve`. A project (`POST /v1/projects`, or
+  `ifcnext projects create`) groups the models whose path starts with its id, with its own routes:
+  `/v1/projects/{p}/models[/{folder}]` lists them, `PUT|GET|DELETE /v1/projects/{p}/models/{path}`
+  uploads, reads and deletes a model (`?version=N`), and `/v1/projects/{p}/models/{path}/{op}`
+  runs any operation on it; `DELETE /v1/projects/{p}?cascade=true` deletes it with its models. An
+  API key (`POST /v1/auth/api-keys`, or `ifcnext keys create`, sent as `X-API-Key` or
+  `Authorization: Bearer`) has permissions (`read`, `write`, `admin`) over scopes (`full_access`,
+  `project:hospital`, `project:hospital/Block A`), and may expire (`expires_in_days`). It is shown
+  once: the store keeps its SHA-256 in `.ifcnext/keys`, so every server on the store accepts it, and
+  `DELETE /v1/auth/api-keys/{key_id}` revokes it without a restart. Scopes are checked on every
+  model a request reads or writes, by path or id, over REST and MCP; `GET /v1/models` and
+  `GET /v1/projects` list only what the key may read; `GET /v1/auth/status` shows the caller. The
+  server's token stays the admin.
+- Rate limits: `--rate-limit` (`IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; 1000
+  requests a minute, `0` turns it off) per API key, and a key may have its own;
+  `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`; 100) per client address without a key
+  and for wrong credentials. Replies carry `RateLimit-Limit`, `RateLimit-Remaining` and
+  `RateLimit-Reset`; over the limit, `429 rate_limited` with `Retry-After`.
+- One list shape for projects, models, versions and keys: `limit` (100, at most 1000), `offset`,
+  `search`, `sort_by`, `order`, `fields`, answered as `{"data", "pagination": {"total", "limit",
+  "offset", "returned", "has_more", "next_offset"}, "filters_applied"}`. Models also take `under`,
+  `created_after` and `created_before`; records of stored files add `name`, `created_at` and
+  `stored_bytes`.
 - Self-hosting: `ifcnext serve --config ifcnext.toml` serves several environments (dev, staging,
   prod) from one file, each on its own port with its own store, token and storage credentials, so
   one machine runs them all and `--env prod` runs one per machine with the same file. Secrets are
@@ -54,6 +77,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- `ifcnext serve` limits each API key to 1000 requests a minute and each address without a key to
+  100 by default (`0` turns a limit off; the server's token is not limited), and `GET /v1/models`
+  answers at most 1000 models a page (its reply adds `pagination`: follow `next_offset`).
 - Uploads, `create` and `edit` no longer replace files in the folder: the result is a new version
   under `.ifcnext/files`, and an edit no longer needs `"overwrite": true` to save over the model it
   edits. Files already in the folder are still served and edited by path (an edit of one is saved

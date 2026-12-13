@@ -333,8 +333,8 @@ dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
 text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet: only the proxy should reach
 ifcnext's port. <code>ifcnext serve</code> prints a warning when <code>--bind</code> is not a loopback address. Its
 built-in HTTP server has fixed limits (request line and each header 8 KiB, 100 headers, 30 s to send the head,
-<code>--max-connections</code> open connections), but no TLS, no rate limits and no per-client limits: the proxy adds
-those.</p>
+<code>--max-connections</code> open connections) and a <a href="http-api.html#rate-limits">rate limit</a> per API key
+and per address, but no TLS and no limit on how long a client takes: the proxy adds those.</p>
 <div class="callout warn">
 <strong>Exposing serve beyond localhost</strong>
 Do not put <code>ifcnext serve</code> directly on a public network. Run it behind a reverse proxy such as nginx or Caddy

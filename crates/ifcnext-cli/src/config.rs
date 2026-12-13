@@ -56,6 +56,8 @@ struct Settings {
     max_model_mb: Option<u64>,
     max_models: Option<usize>,
     max_connections: Option<u64>,
+    rate_limit: Option<u32>,
+    rate_limit_anonymous: Option<u32>,
     memory_mb: Option<u64>,
     cache_dir: Option<PathBuf>,
     cache_max_mb: Option<u64>,
@@ -101,6 +103,10 @@ pub struct Site {
     pub max_model_mb: u64,
     pub max_models: usize,
     pub max_connections: u64,
+    /// Requests per minute per key (0: no limit).
+    pub rate_limit: u32,
+    /// Requests per minute per client without a key (0: no limit).
+    pub rate_limit_anonymous: u32,
     /// The memory its open models may take, in MB (0: no limit); `None`: a
     /// share of what the server may use (see `serve`).
     pub memory_mb: Option<u64>,
@@ -117,6 +123,8 @@ pub struct Defaults {
     pub max_model_mb: u64,
     pub max_models: usize,
     pub max_connections: u64,
+    pub rate_limit: u32,
+    pub rate_limit_anonymous: u32,
     pub cache_dir: PathBuf,
     pub cache_max_mb: u64,
 }
@@ -174,6 +182,8 @@ fn site(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -
         max_model_mb: pick!(max_model_mb).unwrap_or(d.max_model_mb),
         max_models: pick!(max_models).unwrap_or(d.max_models),
         max_connections: pick!(max_connections).unwrap_or(d.max_connections),
+        rate_limit: pick!(rate_limit).unwrap_or(d.rate_limit),
+        rate_limit_anonymous: pick!(rate_limit_anonymous).unwrap_or(d.rate_limit_anonymous),
         // only an environment's own: [defaults] memory_mb is the whole server's
         memory_mb: own.memory_mb,
         cache_dir: pick!(cache_dir).map(|c| base.join(c)).unwrap_or_else(|| d.cache_dir.clone()),
@@ -187,7 +197,7 @@ mod tests {
     use super::*;
 
     fn defaults() -> Defaults {
-        Defaults { bind: "127.0.0.1:8080".into(), max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, cache_dir: "/tmp/c".into(), cache_max_mb: 10240 }
+        Defaults { bind: "127.0.0.1:8080".into(), max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, cache_dir: "/tmp/c".into(), cache_max_mb: 10240 }
     }
 
     fn load_str(text: &str, only: &[&str]) -> Result<Vec<Site>, String> {

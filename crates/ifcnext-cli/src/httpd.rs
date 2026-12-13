@@ -157,12 +157,18 @@ pub struct Request<'c> {
     http11: bool,
     headers: Vec<Header>,
     body_length: Option<u64>,
+    /// The address of the client (of the proxy, behind one).
+    peer: Option<std::net::IpAddr>,
     r: &'c mut Reader,
     w: &'c mut Writer,
     st: &'c mut State,
 }
 
 impl Request<'_> {
+    /// The address the connection comes from (behind a proxy: the proxy's).
+    pub fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        self.peer
+    }
     pub fn method(&self) -> &str {
         &self.method
     }
@@ -559,6 +565,7 @@ fn connection(stream: TcpStream, handler: &(dyn Fn(Request<'_>) + Sync)) {
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let Ok(out) = stream.try_clone() else { return };
+    let peer = stream.peer_addr().ok().map(|a| a.ip());
     let mut r = BufReader::with_capacity(IO_BUFFER, stream);
     let mut w = BufWriter::with_capacity(IO_BUFFER, out);
     loop {
@@ -579,7 +586,7 @@ fn connection(stream: TcpStream, handler: &(dyn Fn(Request<'_>) + Sync)) {
             Err(HeadError(None)) => break,
         };
         let mut st = State { framing, expect_continue, close, responded: false };
-        let req = Request { method: head.method, url: head.url, http11: head.http11, headers: head.headers, body_length, r: &mut r, w: &mut w, st: &mut st };
+        let req = Request { method: head.method, url: head.url, http11: head.http11, headers: head.headers, body_length, peer, r: &mut r, w: &mut w, st: &mut st };
         // a panic in one request must not take the server down
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(req))).is_err();
         if !st.responded {

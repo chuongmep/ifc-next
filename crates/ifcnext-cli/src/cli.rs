@@ -65,6 +65,80 @@ pub enum Format {
 }
 
 #[derive(Subcommand)]
+pub enum KeysCmd {
+    /// Make a key: prints it once (`ifk_...`)
+    Create {
+        /// The store: a folder, or s3://, gs://, az:// (credentials from the environment)
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// Who or what uses it (e.g. "ci", "Anna, structural")
+        #[arg(long)]
+        name: String,
+        /// read, write (with read), admin (everything, projects and keys too); comma separated
+        #[arg(long, value_delimiter = ',', default_value = "read")]
+        permissions: Vec<String>,
+        /// full_access, project:ID or project:ID/FOLDER (repeat, or comma separated)
+        #[arg(long = "scope", value_delimiter = ',', default_value = "full_access")]
+        scopes: Vec<String>,
+        /// Stops working after this many days (default: never)
+        #[arg(long)]
+        expires_in_days: Option<u64>,
+        /// Its own requests per minute, instead of the server's --rate-limit
+        #[arg(long)]
+        rate_limit: Option<u32>,
+    },
+    /// The keys (never their secrets)
+    List {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+    },
+    /// Stop a key from working
+    Revoke {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// The key's id (`ifcnext keys list`)
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ProjectsCmd {
+    /// Make a project: its models are the paths that start with ID/
+    Create {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// Lower case letters, digits, - and _ (e.g. hospital)
+        id: String,
+        /// A name to show (default: the id)
+        #[arg(long)]
+        name: Option<String>,
+        /// What it is
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// The projects
+    List {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+    },
+    /// Delete a project that has no models (--cascade: its models too)
+    Delete {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// The project's id
+        id: String,
+        /// Also delete every model of it (every version)
+        #[arg(long)]
+        cascade: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum Cmd {
     /// Header, schema, units and entity statistics
     Info {
@@ -225,6 +299,17 @@ pub enum Cmd {
         #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
         memory_mb: Option<MemoryMb>,
     },
+    /// API keys of a store (what `ifcnext serve` accepts besides its token)
+    ///
+    /// A key has permissions (read, write, admin) over scopes (full_access,
+    /// project:ID, project:ID/FOLDER). The store keeps a hash: the key is
+    /// printed once, when it is made. Servers on the store see a change
+    /// within seconds, without a restart.
+    #[command(subcommand)]
+    Keys(KeysCmd),
+    /// Projects of a store: named groups of models (`<id>/...`)
+    #[command(subcommand)]
+    Projects(ProjectsCmd),
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
     /// Print a report to attach to a bug report: version, platform, log settings, recent log records
@@ -436,6 +521,8 @@ const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must no
 
 /// `--max-connections` when not given.
 pub const DEFAULT_MAX_CONNECTIONS: u64 = 512;
+pub const DEFAULT_RATE_LIMIT: u32 = 1000;
+pub const DEFAULT_RATE_LIMIT_ANONYMOUS: u32 = 100;
 
 /// `--cache-max-mb` when not given: 10 GiB of models copied from object storage.
 pub const DEFAULT_CACHE_MAX_MB: u64 = 10 << 10;
@@ -513,6 +600,12 @@ pub struct ServeArgs {
     /// Connections served at once; more are answered 503
     #[arg(long, env = "IFCNEXT_MAX_CONNECTIONS", default_value_t = DEFAULT_MAX_CONNECTIONS, value_parser = clap::value_parser!(u64).range(1..=65536))]
     pub max_connections: u64,
+    /// Requests per minute per API key (a key may have its own); 0: no limit. The server's own token is not limited
+    #[arg(long, env = "IFCNEXT_RATE_LIMIT", default_value_t = DEFAULT_RATE_LIMIT, value_parser = clap::value_parser!(u32).range(0..=1_000_000))]
+    pub rate_limit: u32,
+    /// Requests per minute per client address without an API key, and for wrong credentials; 0: no limit
+    #[arg(long, env = "IFCNEXT_RATE_LIMIT_ANONYMOUS", default_value_t = DEFAULT_RATE_LIMIT_ANONYMOUS, value_parser = clap::value_parser!(u32).range(0..=1_000_000))]
+    pub rate_limit_anonymous: u32,
 }
 
 #[cfg(test)]

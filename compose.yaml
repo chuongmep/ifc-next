@@ -31,6 +31,9 @@ services:
       IFCNEXT_MEMORY_MB: ${IFCNEXT_MEMORY_MB:-}
       IFCNEXT_LOG: ${IFCNEXT_LOG:-info}
       IFCNEXT_CORS: ${IFCNEXT_CORS:-}
+      # requests a minute per API key, and per address without one; 0: no limit
+      IFCNEXT_RATE_LIMIT: ${IFCNEXT_RATE_LIMIT:-1000}
+      IFCNEXT_RATE_LIMIT_ANONYMOUS: ${IFCNEXT_RATE_LIMIT_ANONYMOUS:-100}
       # a bucket instead of the models folder: s3://bucket/prefix, gs://..., az://...
       # (with its AWS_*, GCS_HMAC_* or AZURE_STORAGE_* variables in .env: one block per provider there)
       IFCNEXT_ROOT: ${IFCNEXT_STORE:-/data}

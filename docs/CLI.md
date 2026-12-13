@@ -55,6 +55,8 @@ session tokens or presigned signatures.
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
+| `keys create\|list\|revoke --root STORE` | API keys of a store, for `serve`: `create --name N [--permissions read,write,admin] [--scope full_access\|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]` prints the key once; see [Projects and API keys](#projects-and-api-keys) |
+| `projects create\|list\|delete --root STORE` | projects of a store: `create ID [--name] [--description]`; `delete` refuses a project with models |
 | `describe` | machine-readable description of everything above |
 
 ## convert
@@ -188,13 +190,46 @@ sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Wri
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
 `IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
-`IFCNEXT_MAX_MODELS`, `IFCNEXT_CORS`, `IFCNEXT_ROOT`, `IFCNEXT_BIND`, `IFCNEXT_CACHE_DIR` and
-`IFCNEXT_CACHE_MAX_MB`; without `--bind`, `PORT` (set by PaaS hosts) means `0.0.0.0:$PORT`. `create` answers 201.
+`IFCNEXT_MAX_MODELS`, `IFCNEXT_CORS`, `IFCNEXT_ROOT`, `IFCNEXT_BIND`, `IFCNEXT_CACHE_DIR`,
+`IFCNEXT_CACHE_MAX_MB` and `IFCNEXT_RATE_LIMIT`; without `--bind`, `PORT` (set by PaaS hosts) means `0.0.0.0:$PORT`. `create` answers 201.
 
 `--config ifcnext.toml` (`IFCNEXT_CONFIG`) serves the environments of a file instead, each with its
 own bind, store, token and storage credentials (see `ifcnext.example.toml`); `--env a,b`
 (`IFCNEXT_ENV`) serves some of them. In a file every environment needs a token or
 `no_auth = true`. `--check` opens every store, checks the settings, prints them and exits.
+
+### Projects and API keys
+
+A project (`POST /v1/projects` `{"project_id","project_name"?,"description"?}`, or
+`ifcnext projects create`) groups the models whose path starts with its id: `hospital/Block A/ARC.ifc`
+is in `hospital`. Its routes are `GET|PATCH|DELETE /v1/projects/P` (delete: only without models,
+else `409`; `?cascade=true` deletes its models first),
+`GET /v1/projects/P/models[/FOLDER]`, `PUT|GET|DELETE /v1/projects/P/models/PATH` (`?version=N`),
+`GET .../PATH/versions`, `GET .../PATH/content` and `GET|POST .../PATH/OP` (any operation on the
+model). Every list (projects, models, versions, keys) takes `limit` (100, at most 1000),
+`offset`, `search`, `sort_by`, `order` (`asc`, `desc`) and `fields`, and answers
+`{"data","pagination":{"total","limit","offset","returned","has_more","next_offset"},"filters_applied"}`.
+Models also take `under`, `created_after` and `created_before`; `GET /v1/models` keeps `models`
+for the items (up to 1000 by default).
+
+An API key (`POST /v1/auth/api-keys`
+`{"name","permissions"?:["read"],"scopes"?:["full_access"],"expires_in_days"?,"rate_limit"?}`, or
+`ifcnext keys create`) is `ifk_ID_SECRET`, sent as `X-API-Key: ...` or `Authorization: Bearer ...`;
+the store keeps its SHA-256 in `.ifcnext/keys/ID.json`, so it is shown once. Permissions are `read`
+(list, download, query, convert to a download, clash), `write` (and upload, create, edit, delete)
+and `admin` (everything, projects and keys too); scopes are `full_access`, `project:ID` or
+`project:ID/FOLDER`, checked on every model a request names, by path or id, over REST and MCP:
+`403` outside them, `404` for a project the key has none on. `GET /v1/auth/status` shows the
+caller. `DELETE /v1/auth/api-keys/ID` revokes a key (other servers on the store see it within 2 s,
+or 30 s for a bucket).
+
+`--rate-limit N` (1000; `IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; `0` = off): requests
+a minute per key (or its own `rate_limit`). `--rate-limit-anonymous N` (100;
+`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`): per client address without a key, and for
+wrong credentials (not for clients on the machine itself of a server without a token). The
+server's token is not counted. Replies carry `RateLimit-Limit`,
+`RateLimit-Remaining` and `RateLimit-Reset`; over it, `429 rate_limited` with `Retry-After`.
+Behind a proxy on the same machine the address is the last one in `X-Forwarded-For`.
 
 ### Files
 

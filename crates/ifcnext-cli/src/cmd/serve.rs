@@ -140,7 +140,7 @@ fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
     // PaaS hosts (Render, Railway, Cloud Run, Heroku) say which port to use in PORT
     let bind = a.bind.clone().unwrap_or_else(|| std::env::var("PORT").ok().filter(|p| p.parse::<u16>().is_ok()).map_or_else(|| "127.0.0.1:8080".to_string(), |p| format!("0.0.0.0:{p}")));
     let cache_dir = a.cache_dir.clone().unwrap_or_else(default_cache_dir);
-    let d = config::Defaults { bind, max_upload_mb: a.max_upload_mb, max_model_mb: a.max_model_mb, max_models: a.max_models, max_connections: a.max_connections, cache_dir, cache_max_mb: a.cache_max_mb };
+    let d = config::Defaults { bind, max_upload_mb: a.max_upload_mb, max_model_mb: a.max_model_mb, max_models: a.max_models, max_connections: a.max_connections, rate_limit: a.rate_limit, rate_limit_anonymous: a.rate_limit_anonymous, cache_dir, cache_max_mb: a.cache_max_mb };
     if let Some(path) = &a.config {
         return config::load(path, &a.env, &d);
     }
@@ -159,6 +159,8 @@ fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
         max_model_mb: d.max_model_mb,
         max_models: d.max_models,
         max_connections: d.max_connections,
+        rate_limit: d.rate_limit,
+        rate_limit_anonymous: d.rate_limit_anonymous,
         cache_dir: d.cache_dir,
             cache_max_mb: d.cache_max_mb,
             memory_mb: None,
@@ -227,6 +229,8 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
         local: !public && s.token.as_deref().is_none_or(str::is_empty),
         port: 0,
         max_connections: usize::try_from(s.max_connections).unwrap_or(usize::MAX),
+        rate_limit: s.rate_limit,
+        rate_limit_anonymous: s.rate_limit_anonymous,
     };
     Ok((ws, cfg))
 }
@@ -255,6 +259,14 @@ fn default_cache_dir() -> std::path::PathBuf {
 }
 
 /// The served folder (`--root`): a local folder, or `s3://`, `az://`, `https://`.
+/// The store `root` (a folder, or a bucket with the credentials in the
+/// environment), checked, for `ifcnext keys` and `ifcnext projects`.
+pub fn open_store(root: &Path) -> Result<Workspace, Fail> {
+    let ws = workspace(root, 1)?;
+    ws.check().map_err(|e| Fail::input(format!("--root: {}", e.message)))?;
+    Ok(ws)
+}
+
 fn workspace(root: &Path, max_models: usize) -> Result<Workspace, Fail> {
     // a URL is named without its query (a SAS token, a presigned signature)
     let shown = root.to_str().and_then(crate::remote::Location::parse).map_or_else(|| root.display().to_string(), |l| l.to_string());

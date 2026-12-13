@@ -43,7 +43,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// Where the files live, below the store's root.
 pub const DIR: &str = ".ifcnext/files";
 /// Uploads being received in a local store (bytes of a file not yet added).
-const TMP: &str = ".ifcnext/tmp";
+pub(crate) const TMP: &str = ".ifcnext/tmp";
 /// How long a listing of a local / remote store is trusted before it is read again
 /// (another server may have added or deleted files).
 const LOCAL_TTL: Duration = Duration::from_secs(2);
@@ -122,7 +122,7 @@ pub enum Store<'a> {
 }
 
 impl Store<'_> {
-    fn loc(&self, rel: &str) -> OpResult<Location> {
+    pub(crate) fn loc(&self, rel: &str) -> OpResult<Location> {
         match self {
             Store::Remote(base, _) => base.join(rel),
             Store::Local(_) => Err(OpError::new(ErrorCode::Internal, "a local store has no locations")),

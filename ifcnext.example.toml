@@ -31,6 +31,9 @@ max_upload_mb = 1024    # 0: no limit
 # max_model_mb = 4096   # largest model unpacked (a .ifc.gz) or read from a bucket
 # max_models = 16       # models kept open
 # max_connections = 512
+# rate_limit = 1000     # requests a minute per API key (0: no limit); the token above is
+#                       # not limited. Keys: ifcnext keys create
+# rate_limit_anonymous = 100  # per address without a key, and for wrong keys
 # cache_dir = "/var/cache/ifcnext"  # where models in object storage are kept on disk
 # cache_max_mb = 10240
 

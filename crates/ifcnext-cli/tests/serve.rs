@@ -1118,3 +1118,136 @@ fn config_environments_need_a_token() {
     assert_eq!(check("[env.prod]\nbind = \"127.0.0.1:0\"\nstore = \".\"\nno_auth = true\n").0, Some(0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Projects, API keys with permissions over scopes (a project or a folder of
+/// one), standard lists (limit, offset, search, sort_by, order, fields),
+/// rate limits, and revoking a key.
+#[test]
+fn projects_keys_and_rate_limits() {
+    let dir = tmp_root("access");
+    let token = "an-admin-token-of-32-characters-or-more";
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--rate-limit", "1000", "--rate-limit-anonymous", "3", "--token", token, "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let a = &s.addr;
+    let call = |key: &str, method: &str, path: &str, body: &[u8]| {
+        let ct = if method == "PUT" { "application/octet-stream" } else { "application/json" };
+        let (st, head, b) = http(a, method, path, &[("X-API-Key", key), ("Content-Type", ct)], body);
+        (st, head, serde_json::from_str::<Value>(&b).unwrap_or(Value::Null))
+    };
+    let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+
+    // projects: made by the admin (the server's token, here as X-API-Key)
+    let (st, _, p) = call(token, "POST", "/v1/projects", br#"{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}"#);
+    assert_eq!((st, p["project_name"].as_str(), p["model_count"].as_u64()), (201, Some("City hospital"), Some(0)), "{p}");
+    assert!(p["created_at"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"hospital"}"#).0, 409);
+    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"Bad Id"}"#).0, 400);
+    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"school"}"#).0, 201);
+    for (project, rest) in [("hospital", "Block%20A/ARC.ifc"), ("hospital", "Block%20A/STR.ifc"), ("hospital", "Block%20B/ARC.ifc"), ("school", "ARC.ifc")] {
+        let (st, _, v) = call(token, "PUT", &format!("/v1/projects/{project}/models/{rest}"), &ifc);
+        assert_eq!(st, 201, "{rest}: {v}");
+    }
+    assert_eq!(call(token, "PUT", "/v1/projects/nope/models/a.ifc", &ifc).0, 404, "a project must exist");
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital", b"");
+    assert_eq!(v["model_count"], 3, "{v}");
+    let (_, _, v) = call(token, "GET", "/v1/projects?search=hosp&fields=project_id,model_count", b"");
+    assert_eq!(v["data"], json!([{"project_id": "hospital", "model_count": 3}]), "{v}");
+
+    // the standard list: limit, offset, search, sort_by, order, fields
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1", b"");
+    assert_eq!(v["pagination"], json!({"total": 2, "limit": 1, "offset": 0, "returned": 1, "has_more": true, "next_offset": 1}), "{v}");
+    assert_eq!(v["data"][0]["path"], "hospital/Block A/STR.ifc");
+    assert_eq!(v["filters_applied"]["under"], "block a");
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1&offset=1", b"");
+    assert_eq!((v["data"][0]["path"].as_str(), &v["pagination"]["has_more"], &v["pagination"]["next_offset"]), (Some("hospital/Block A/ARC.ifc"), &json!(false), &Value::Null));
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?search=arc&fields=path,name", b"");
+    assert_eq!(v["data"], json!([{"name": "ARC.ifc", "path": "hospital/Block A/ARC.ifc"}, {"name": "ARC.ifc", "path": "hospital/Block B/ARC.ifc"}]), "{v}");
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models/Block%20B", b"");
+    assert_eq!(v["pagination"]["total"], 1, "a folder of the project: its models");
+    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?created_after=2000-01-01&created_before=2000-01-02", b"");
+    assert_eq!(v["pagination"]["total"], 0);
+    assert_eq!(call(token, "GET", "/v1/projects/hospital/models?sort_by=colour", b"").0, 400);
+    assert_eq!(call(token, "GET", "/v1/projects/hospital/models?limit=5000", b"").0, 400);
+
+    // a key that may read one folder of one project
+    let (st, _, k) = call(token, "POST", "/v1/auth/api-keys", br#"{"name":"viewer","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":30,"rate_limit":6}"#);
+    assert_eq!(st, 201, "{k}");
+    let viewer = k["api_key"].as_str().unwrap().to_string();
+    assert!(viewer.starts_with("ifk_") && k.get("hash").is_none() && k["status"] == "active" && k["expires_at"].is_string(), "{k}");
+    assert!(k["key_preview"].as_str().unwrap().ends_with(&viewer[viewer.len() - 4..]));
+    let stored = std::fs::read_to_string(dir.join(format!(".ifcnext/keys/{}.json", k["key_id"].as_str().unwrap()))).unwrap();
+    assert!(!stored.contains(viewer.rsplit('_').next().unwrap()), "only a hash is stored");
+    let (st, head, me) = call(&viewer, "GET", "/v1/auth/status", b"");
+    assert_eq!((st, me["auth_type"].as_str(), me["name"].as_str(), me["scopes"].clone()), (200, Some("api_key"), Some("viewer"), json!(["project:hospital/Block A"])));
+    assert!(head.contains("RateLimit-Limit: 6") && head.contains("RateLimit-Remaining: 5"), "{head}");
+    // Authorization: Bearer works too
+    let (_, _, b) = http(a, "GET", "/v1/models", &[("Authorization", &format!("Bearer {viewer}"))], b"");
+    let v: Value = serde_json::from_str(&b).unwrap();
+    let seen: Vec<&str> = v["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect();
+    assert_eq!(seen, ["hospital/Block A/ARC.ifc", "hospital/Block A/STR.ifc"], "{v}");
+    let (st, _, v) = call(&viewer, "GET", "/v1/projects", b"");
+    assert_eq!((st, v["pagination"]["total"].as_u64()), (200, Some(1)), "only the projects it has a scope on");
+    let (st, _, v) = call(&viewer, "GET", "/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall", b"");
+    assert_eq!((st, v), (200, json!({"count": 1})));
+    let (st, _, v) = call(&viewer, "GET", "/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"");
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("forbidden")), "another folder");
+    assert_eq!(call(&viewer, "PUT", "/v1/projects/hospital/models/Block%20A/X.ifc", &ifc).0, 403, "read only");
+    // the 7th request of the minute: over its own limit
+    let (st, head, v) = call(&viewer, "GET", "/v1/auth/status", b"");
+    assert_eq!((st, v["error"]["code"].as_str()), (429, Some("rate_limited")), "{head}");
+    assert!(head.contains("Retry-After: "), "{head}");
+
+    // a key that may write a project, but not read another
+    let (_, _, w) = call(token, "POST", "/v1/auth/api-keys", br#"{"name":"ci","permissions":"read,write","scopes":["project:hospital"]}"#);
+    let writer = w["api_key"].as_str().unwrap().to_string();
+    assert_eq!(call(&writer, "GET", "/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"").0, 200);
+    assert_eq!(call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc).0, 201);
+    let (st, _, v) = call(&writer, "GET", "/v1/count?model=school/ARC.ifc&types=IfcWall", b"");
+    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("forbidden")), "{v}");
+    assert_eq!(call(&writer, "PUT", "/v1/files/school/x.ifc", &ifc).0, 403, "uploads outside its scopes");
+    assert_eq!(call(&writer, "GET", "/v1/projects/school", b"").0, 404, "a project it may not see");
+    let school_id = call(token, "GET", "/v1/projects/school/models/ARC.ifc", b"").2["id"].as_str().unwrap().to_string();
+    assert_eq!(call(&writer, "GET", &format!("/v1/files/{school_id}"), b"").0, 403, "by id too");
+    assert_eq!(call(&writer, "GET", &format!("/v1/info?model={school_id}"), b"").0, 403, "by id too");
+    assert_eq!(call(&writer, "POST", "/v1/projects", br#"{"project_id":"x"}"#).0, 403, "projects need admin");
+    assert_eq!(call(&writer, "GET", "/v1/auth/api-keys", b"").0, 403, "keys need admin");
+    // versions: newest first, version_from / version_to, a version's bytes
+    call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
+    call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
+    let (_, _, v) = call(&writer, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc", b"");
+    assert_eq!((v["version"].as_u64(), v["version_count"].as_u64()), (Some(3), Some(3)), "{v}");
+    let (_, _, v) = call(&writer, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc/versions?version_from=2&fields=version", b"");
+    assert_eq!((v["data"].clone(), v["latest_version"].as_u64()), (json!([{"version": 3}, {"version": 2}]), Some(3)), "{v}");
+    let (st, _, _) = http(a, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc/content?version=1", &[("X-API-Key", &writer)], b"");
+    assert_eq!(st, 200);
+    assert_eq!(call(&writer, "DELETE", "/v1/projects/hospital/models/Block%20C/MEP.ifc?version=1", b"").0, 200);
+    // MCP sees what the key may see
+    let (_, _, v) = http(a, "POST", "/mcp", &[("X-API-Key", &writer), ("Content-Type", "application/json")], json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"school/ARC.ifc","types":["IfcWall"]}}}).to_string().as_bytes());
+    assert!(v.contains("may not read"), "{v}");
+
+    // a project with models is deleted only with cascade
+    assert_eq!(call(token, "DELETE", "/v1/projects/school", b"").0, 409);
+    let (st, _, v) = call(token, "DELETE", "/v1/projects/school?cascade=true", b"");
+    assert_eq!((st, v["models_deleted"].as_u64()), (200, Some(1)), "{v}");
+    assert_eq!(call(token, "GET", "/v1/projects/school", b"").0, 404);
+    // a revoked key stops working at once
+    let (st, _, v) = call(token, "DELETE", &format!("/v1/auth/api-keys/{}", w["key_id"].as_str().unwrap()), b"");
+    assert_eq!((st, v["status"].as_str()), (200, Some("success")));
+    assert_eq!(call(&writer, "GET", "/v1/auth/status", b"").0, 401);
+    let (_, _, keys) = call(token, "GET", "/v1/auth/api-keys", b"");
+    assert_eq!((keys["pagination"]["total"].as_u64(), keys["data"][0]["name"].as_str()), (Some(1), Some("viewer")));
+    // wrong keys are counted per address (here 3 a minute): guessing is slow
+    let codes: Vec<u16> = (0..4).map(|_| call("ifk_0000000000000000_nope", "GET", "/v1/auth/status", b"").0).collect();
+    assert_eq!(codes, [401, 401, 429, 429], "the revoked key above was the first of the 3");
+    drop(s);
+
+    // the command line manages the same store
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "create", "--name", "cli", "--scope", "project:hospital", "--root"]).arg(&dir).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let made: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(made["api_key"].as_str().unwrap().starts_with("ifk_") && made["permissions"] == json!(["read"]));
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "list", "--root"]).arg(&dir).output().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["pagination"]["total"], 2);
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "create", "--name", "x", "--scope", "project:nope", "--root"]).arg(&dir).output().unwrap();
+    assert!(!out.status.success(), "a scope on a project that does not exist");
+    let _ = std::fs::remove_dir_all(&dir);
+}

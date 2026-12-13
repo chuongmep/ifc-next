@@ -40,6 +40,8 @@ pub enum ErrorCode {
     UnsupportedMediaType,
     /// Too many requests in progress.
     Busy,
+    /// Too many requests from this caller in a while (HTTP 429): retry after `Retry-After`.
+    RateLimited,
     /// A bug: an invariant of ifcnext itself failed.
     Internal,
     /// The browser module was given a handle that is not open.
@@ -65,6 +67,7 @@ impl ErrorCode {
             ErrorCode::TooLarge => "too_large",
             ErrorCode::UnsupportedMediaType => "unsupported_media_type",
             ErrorCode::Busy => "busy",
+            ErrorCode::RateLimited => "rate_limited",
             ErrorCode::Internal => "internal",
             ErrorCode::BadHandle => "bad_handle",
         }

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="040f2675c647">
+<meta name="ifcnext-source" content="6622b004abc3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -38,7 +38,10 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <tr><td>Mô hình</td><td>Đối số <code>model</code> là đường dẫn tương đối so với <code>--root</code>, ví dụ <code>projects/house.ifc</code></td></tr>
 <tr><td>Phản hồi</td><td><code>application/json</code>, hoặc <code>application/x-ndjson</code> (mỗi dòng một bản ghi) cho stream</td></tr>
 <tr><td>Yêu cầu</td><td>Body của POST là <code>application/json</code>; file tải lên là <code>application/octet-stream</code></td></tr>
-<tr><td>Xác thực</td><td><code>Authorization: Bearer &lt;token&gt;</code> khi server có đặt token</td></tr>
+<tr><td>Xác thực</td><td><code>X-API-Key: &lt;API key or token&gt;</code> hoặc <code>Authorization: Bearer &lt;…&gt;</code> khi server có đặt token (<a href="#api-keys">API key</a>)</td></tr>
+<tr><td>Dự án</td><td><code>/v1/projects/{p}/models/{path}</code>: các mô hình của một dự án là những đường dẫn bắt đầu bằng id của nó (<a href="#projects">Dự án</a>)</td></tr>
+<tr><td>Danh sách</td><td><code>limit</code>, <code>offset</code>, <code>search</code>, <code>sort_by</code>, <code>order</code>, <code>fields</code>; phản hồi <code>{"data", "pagination", "filters_applied"}</code> (<a href="#lists">Danh sách</a>)</td></tr>
+<tr><td>Giới hạn tốc độ</td><td>1000 yêu cầu mỗi phút cho mỗi key, 100 cho mỗi địa chỉ không có key; mọi phản hồi đều có header <code>RateLimit-*</code> (<a href="#rate-limits">Giới hạn tốc độ</a>)</td></tr>
 <tr><td>Lỗi</td><td><code>{"error":{"code","message"}}</code>, với HTTP status ánh xạ từ <code>code</code></td></tr>
 </table></div>
 
@@ -46,7 +49,16 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Mục đích</th><th>Cần token (nếu đặt)</th><th>Bật bằng</th></tr>
 <tr><td><code>GET /health</code></td><td>Trạng thái sống và phiên bản, cho load balancer</td><td>không bao giờ</td><td>luôn bật</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>Các mô hình IFC trong thư mục gốc: đường dẫn, kích thước, trạng thái chỉ mục, và với các <a href="#files">file</a> thì có id và phiên bản</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/auth/status</code></td><td>Người gọi là ai: token của server, một key (kèm quyền và phạm vi của nó), hay ẩn danh</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|POST /v1/projects</code></td><td>Các dự án người gọi được xem; tạo một dự án (admin)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|PATCH|DELETE /v1/projects/{p}</code></td><td>Một dự án, kèm <code>model_count</code> của nó; đổi tên hoặc mô tả; xóa nó (<code>?cascade=true</code>: cùng các mô hình của nó) (admin)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models[/{folder}]</code></td><td>Các mô hình của nó, <a href="#lists">có lọc, sắp xếp và chia trang</a></td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>PUT /v1/projects/{p}/models/{path}</code></td><td>Tải lên một phiên bản mới của một mô hình trong dự án</td><td>có</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET|DELETE /v1/projects/{p}/models/{path}</code></td><td>Bản ghi mới nhất của nó (<code>?version=N</code>: phiên bản đó); xóa mọi phiên bản, hoặc <code>?version=N</code></td><td>có</td><td>luôn bật / <code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/versions</code>, <code>/content</code></td><td>Các phiên bản của nó; nội dung file (<code>?version=N</code>)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|POST /v1/projects/{p}/models/{path}/{op}</code></td><td>Mọi thao tác trên mô hình: <code>…/ARC.ifc/count?types=IfcWall</code></td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|POST /v1/auth/api-keys</code>, <code>GET|DELETE /v1/auth/api-keys/{key_id}</code></td><td>Liệt kê, tạo, đọc và thu hồi <a href="#api-keys">API key</a> (admin)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>Các mô hình IFC trong thư mục gốc mà người gọi được đọc: đường dẫn, kích thước, trạng thái chỉ mục, và với các <a href="#files">file</a> thì có id và phiên bản; cùng bộ lọc như của một dự án</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Chạy một thao tác đọc (bảng bên dưới)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình (<a href="#clash-detection">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>Mô hình dưới dạng CSV, Excel, SQLite, Parquet, GLB, ... (tải xuống; <a href="#convert">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
@@ -75,7 +87,9 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <a href="querying.html">cú pháp truy vấn</a>.</p>
 
 <h2 id="authorization">Xác thực</h2>
-<p>Server dùng một bearer token chung. Có ba cách chạy:</p>
+<p>Mọi yêu cầu trừ <code>/health</code> đều được xác thực: bằng token của server (được làm mọi thứ), bằng một
+<a href="#api-keys">API key</a> (quyền và phạm vi của nó cho biết nó được đọc hoặc ghi những gì), hoặc không cần gì trên server cục bộ.
+Có ba cách chạy:</p>
 <div class="table-wrap"><table>
 <tr><th>Chế độ</th><th>Khởi động bằng</th><th>Ai gọi được</th></tr>
 <tr><td><b>Cục bộ</b> (mặc định)</td><td><code>ifcnext serve</code></td><td>Các chương trình trên máy này. Không cần token. Trang web từ site khác bị chặn (xem bên dưới).</td></tr>
@@ -102,16 +116,18 @@ HTTP/1.1 401 Unauthorized
 Content-Type: application/json
 WWW-Authenticate: Bearer realm="ifcnext"
 
-{"error":{"code":"unauthorized","message":"missing or wrong bearer token (Authorization: Bearer &lt;token&gt;)"}}</code></pre>
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: &lt;API key&gt; or Authorization: Bearer &lt;token or API key&gt;"}}</code></pre>
 <ul>
-<li><b>Xoay vòng</b> bằng cách đặt <code>IFCNEXT_TOKEN</code> mới rồi khởi động lại; không có trạng thái nào khác.</li>
+<li><b>Xoay vòng</b> bằng cách đặt <code>IFCNEXT_TOKEN</code> mới rồi khởi động lại. Hãy giữ token cho những người vận hành
+server, và cấp cho mọi người khác một <a href="#api-keys">API key</a>: mỗi key được thu hồi riêng, không cần khởi động lại.</li>
 <li><b>Dùng TLS:</b> server chỉ nói HTTP thuần, nên hãy đặt nó sau reverse proxy mỗi khi token đi qua mạng
 (<a href="self-hosting.html#https-with-a-reverse-proxy">Tự host</a>).</li>
 </ul>
 
 <h3 id="permissions">Quyền</h3>
-<p>Token cấp quyền đọc. Quyền ghi được bật theo từng server, nên một bản triển khai chỉ đọc không thể thay đổi file dù ai đang giữ
-token:</p>
+<p>Có hai thứ quyết định một yêu cầu được làm gì. Server quyết định những kiểu ghi nào tồn tại, nên một bản triển khai chỉ đọc
+không thể thay đổi file dù ai gọi tới. Token hoặc key của người gọi quyết định nó được đọc và ghi những mô hình nào
+(<a href="#scopes">Quyền và phạm vi</a>).</p>
 <div class="table-wrap"><table>
 <tr><th>Cờ</th><th>Cho phép</th><th>Nếu không có</th></tr>
 <tr><td>(không có)</td><td>Mọi thao tác đọc, <code>/v1/models</code>, các công cụ đọc của MCP</td><td></td></tr>
@@ -134,6 +150,136 @@ hoặc được liệt kê trong <code>--cors</code>.</li>
 <p>Để web app của bạn gọi được API, hãy liệt kê origin của nó: <code>--cors https://app.example.com</code> (ngăn cách bằng dấu phẩy nếu
 có nhiều). <code>--cors '*'</code> chỉ được chấp nhận khi đi kèm token.</p>
 
+<h2 id="projects">Dự án và API key</h2>
+<p>Một <b>dự án</b> gom các mô hình của một công việc: các mô hình của nó là những đường dẫn bắt đầu bằng id của nó, nên
+<code>hospital/Block A/ARC.ifc</code> thuộc dự án <code>hospital</code>. Một <b>API key</b> thuộc về một người hoặc một
+chương trình và có <b>quyền</b> (permission) trên các <b>phạm vi</b> (scope): nó được làm gì, và ở đâu. Cả hai được lưu trong kho
+(<code>.ifcnext/projects</code>, <code>.ifcnext/keys</code>), không cần cơ sở dữ liệu, nên mọi server trên cùng thư mục hoặc
+bucket đều dùng chung.</p>
+<pre data-lang="sh"><code>ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"</code></pre>
+<p>Có thể làm điều tương tự mà không cần server đang chạy, ngay trên kho:</p>
+<pre data-lang="sh"><code>ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
+
+<h3 id="project-routes">Dự án</h3>
+<div class="table-wrap"><table>
+<tr><th>Yêu cầu</th><th>Tác dụng</th></tr>
+<tr><td><code>POST /v1/projects</code></td><td><code>{"project_id", "project_name"?, "description"?}</code>: <code>201</code> kèm dự án. Id gồm 1 đến 64 ký tự chữ thường, chữ số, <code>-</code> và <code>_</code> (admin)</td></tr>
+<tr><td><code>GET /v1/projects</code></td><td>Các dự án người gọi được xem, dưới dạng một <a href="#lists">danh sách</a>: <code>search</code> (id và tên), <code>sort_by</code> <code>created_at</code> (mặc định, mới nhất trước), <code>updated_at</code>, <code>project_id</code>, <code>project_name</code>, <code>model_count</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}</code></td><td><code>{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}</code></td></tr>
+<tr><td><code>PATCH /v1/projects/{p}</code></td><td><code>{"project_name"?, "description"?}</code> (admin)</td></tr>
+<tr><td><code>DELETE /v1/projects/{p}</code></td><td>Chỉ với dự án không có mô hình nào (nếu không: <code>409</code>); <code>?cascade=true</code> xóa mọi phiên bản của các mô hình của nó trước (admin, <code>--allow-upload</code>)</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models[/{folder}]</code></td><td>Các mô hình của nó, dưới dạng một <a href="#lists">danh sách</a> (bên dưới)</td></tr>
+<tr><td><code>PUT /v1/projects/{p}/models/{path}</code></td><td>Tải lên một phiên bản mới (<code>201</code>); <code>If-None-Match: *</code> từ chối một đường dẫn đã có file</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}</code></td><td>Phiên bản mới nhất của nó (<code>?version=N</code>: phiên bản đó), kèm <code>version_count</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/versions</code></td><td>Các phiên bản của nó, dưới dạng một <a href="#lists">danh sách</a>: mới nhất trước, <code>version_from</code>, <code>version_to</code>; phản hồi có thêm <code>version_count</code> và <code>latest_version</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/content</code></td><td>Nội dung file (<code>?version=N</code>), được nén cho client chấp nhận gzip</td></tr>
+<tr><td><code>DELETE /v1/projects/{p}/models/{path}</code></td><td>Mọi phiên bản, hoặc <code>?version=N</code> (<code>--allow-upload</code>)</td></tr>
+<tr><td><code>GET|POST /v1/projects/{p}/models/{path}/{op}</code></td><td>Mọi thao tác trên nó (<code>info</code>, <code>count</code>, <code>elements</code>, <code>convert</code>, <code>clash</code>, <code>edit</code>, ...): mô hình lấy từ URL</td></tr>
+</table></div>
+
+<h3 id="api-keys">API key</h3>
+<p>Một key có dạng <code>ifk_&lt;key_id&gt;_&lt;secret&gt;</code>, gửi dưới dạng <code>X-API-Key: ifk_...</code> hoặc
+<code>Authorization: Bearer ifk_...</code>. Kho chỉ giữ SHA-256 của secret, không bao giờ giữ secret, nên key chỉ hiện một lần,
+lúc được tạo: hãy cất nó trong một trình quản lý secret. <code>POST /v1/auth/api-keys</code> (admin) nhận:</p>
+<div class="table-wrap"><table>
+<tr><th>Trường</th><th>Ý nghĩa</th></tr>
+<tr><td><code>name</code></td><td>Bắt buộc: ai hoặc cái gì dùng key (<code>"ci"</code>, <code>"Anna, structural"</code>)</td></tr>
+<tr><td><code>permissions</code></td><td><code>["read"]</code> (mặc định), <code>"write"</code>, <code>"admin"</code> (<a href="#scopes">Quyền và phạm vi</a>)</td></tr>
+<tr><td><code>scopes</code></td><td><code>["full_access"]</code> (mặc định), hoặc <code>"project:&lt;id&gt;"</code>, <code>"project:&lt;id&gt;/&lt;folder&gt;"</code></td></tr>
+<tr><td><code>expires_in_days</code>, hoặc <code>expires_at</code></td><td>Số ngày cho tới khi key hết hiệu lực, hoặc một ngày hay thời điểm UTC (<code>2027-06-30</code>); bỏ trống cả hai: key không bao giờ hết hạn</td></tr>
+<tr><td><code>rate_limit</code></td><td>Số yêu cầu mỗi phút riêng của key, thay cho <code>--rate-limit</code> của server</td></tr>
+</table></div>
+<pre data-lang="sh"><code>HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}</code></pre>
+<ul>
+<li><code>GET /v1/auth/api-keys</code> liệt kê các key dưới dạng một <a href="#lists">danh sách</a> (<code>search</code> trong tên),
+cùng các trường đó nhưng không có <code>api_key</code>; <code>status</code> là <code>active</code> hoặc <code>expired</code>.
+<code>GET /v1/auth/api-keys/{key_id}</code> trả về một key.</li>
+<li><code>DELETE /v1/auth/api-keys/{key_id}</code> thu hồi một key: server này từ chối nó ngay lập tức, các server khác trên
+cùng kho trong vòng 2 giây (thư mục) hoặc 30 giây (bucket).</li>
+<li><code>GET /v1/auth/status</code> cho client biết nó là ai: <code>auth_enabled</code>, <code>auth_type</code>
+(<code>api_key</code>, <code>token</code> hoặc <code>anonymous</code>), và với một key thì có các trường của key.</li>
+<li>Chỉ token của server và các key <code>admin</code> mới quản lý được key và dự án; mọi key khác nhận <code>403</code>.</li>
+</ul>
+
+<h3 id="scopes">Quyền và phạm vi</h3>
+<p>Một key được làm những gì quyền của nó cho phép, trên các mô hình mà phạm vi của nó bao gồm:</p>
+<div class="table-wrap"><table>
+<tr><th>Quyền</th><th>Cho phép</th></tr>
+<tr><td><code>read</code></td><td>Liệt kê, tải xuống, truy vấn (<code>info</code>, <code>count</code>, <code>elements</code>, ...), chuyển đổi thành file tải xuống, clash</td></tr>
+<tr><td><code>write</code></td><td>Đọc, và cả tải lên, <code>create</code>, <code>edit</code> và xóa (khi server cho phép: <code>--allow-upload</code>, <code>--allow-write</code>)</td></tr>
+<tr><td><code>admin</code></td><td>Mọi thứ, trên mọi mô hình bất kể phạm vi: cả dự án và key</td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>Phạm vi</th><th>Bao gồm</th></tr>
+<tr><td><code>full_access</code></td><td>Mọi mô hình, thuộc dự án hay không</td></tr>
+<tr><td><code>project:hospital</code></td><td>Các mô hình của <code>hospital</code></td></tr>
+<tr><td><code>project:hospital/Block A</code></td><td>Chỉ các mô hình trong <code>hospital/Block A/</code> (không gồm <code>hospital/Block AB/</code>)</td></tr>
+</table></div>
+<p>Chúng được kiểm tra trên mọi mô hình mà một yêu cầu đọc hoặc ghi, dù nó được gọi tên theo cách nào (đường dẫn, id file,
+<code>models</code> của một clash, <code>output</code> của một lần sửa hay chuyển đổi), và cả qua MCP. Mô hình key không được
+chạm tới nhận <code>403 forbidden</code>; dự án key không có phạm vi nào thì coi như không tồn tại với nó (<code>404</code>), và
+<code>GET /v1/models</code> cùng <code>GET /v1/projects</code> chỉ liệt kê những gì nó được đọc. Đường dẫn được so sánh không
+phân biệt hoa thường, giống cách kho so sánh chúng. Để có quyền khác nhau trên các dự án khác nhau, hãy tạo mỗi dự án một key.</p>
+
+<h3 id="lists">Danh sách: chia trang, tìm kiếm, sắp xếp, trường</h3>
+<p>Mọi danh sách (dự án, mô hình của chúng, phiên bản, API key) nhận cùng các đối số và trả lời theo cùng một cách:</p>
+<div class="table-wrap"><table>
+<tr><th>Đối số</th><th>Ý nghĩa</th></tr>
+<tr><td><code>limit</code></td><td>Số mục mỗi trang: mặc định 100, từ 1 đến 1000</td></tr>
+<tr><td><code>offset</code></td><td>Số mục bỏ qua: <code>next_offset</code> của trang trước</td></tr>
+<tr><td><code>search</code></td><td>Các mục có tên chứa chuỗi này, không phân biệt hoa thường (với mô hình là tên file)</td></tr>
+<tr><td><code>sort_by</code>, <code>order</code></td><td>Một trường của các mục, và <code>asc</code> hoặc <code>desc</code>; trường <code>*_at</code> sắp xếp mới nhất trước nếu không chỉ định khác</td></tr>
+<tr><td><code>fields</code></td><td>Các trường của mỗi mục cần trả về: <code>fields=path,bytes</code></td></tr>
+</table></div>
+<p>Mô hình còn nhận <code>under</code> (một thư mục của dự án), <code>created_after</code> và <code>created_before</code>
+(một ngày hoặc một thời điểm UTC; các file được ghi qua API), và <code>sort_by</code> <code>path</code> (mặc định),
+<code>name</code>, <code>created_at</code>, <code>bytes</code> hoặc <code>version</code>. <code>GET /v1/models</code> cũng
+nhận các đối số này, kèm <code>project_id</code>.</p>
+<pre data-lang="sh"><code>$ curl -s -H "$AUTH" "https://ifc.example.com/v1/projects/hospital/models?under=Block%20A&amp;sort_by=created_at&amp;limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
+<p>Khi <code>has_more</code> là <code>false</code> thì không còn trang nào nữa. <code>GET /v1/models</code> (và công cụ MCP
+<code>ifc_list_models</code>) giữ tên cũ cho các mục, <code>models</code>, và mặc định liệt kê tới 1000 mục.</p>
+
+<h3 id="rate-limits">Giới hạn tốc độ</h3>
+<p>Mỗi API key được gửi <code>--rate-limit</code> yêu cầu mỗi phút (<code>IFCNEXT_RATE_LIMIT</code>,
+<code>rate_limit</code> trong <code>ifcnext.toml</code>; mặc định 1000), hoặc theo <code>rate_limit</code> của chính key.
+Yêu cầu không có key trên server không có token, cùng các token hoặc key sai, được đếm theo địa chỉ client với giới hạn
+<code>--rate-limit-anonymous</code> (<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>, <code>rate_limit_anonymous</code>; mặc định
+100), nên việc đoán key trở nên chậm; trên server không có token, client chạy ngay trên máy đó (một viewer hay một script trên <code>localhost</code>) không bị đếm. <code>0</code> tắt một giới hạn. Token của chính server không bị đếm. Sau một reverse proxy
+trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong <code>X-Forwarded-For</code>.</p>
+<p>Mọi phản hồi được đếm đều cho biết người gọi đang ở mức nào (<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit headers</a>), và khi vượt giới hạn server trả về <code>429</code>:</p>
+<pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}</code></pre>
+<p>Một key có thể dùng hết hạn mức cả phút cùng lúc (burst), sau đó được một yêu cầu mỗi <code>60 / limit</code> giây.
+<code>RateLimit-Reset</code> là số giây cho tới khi hạn mức đầy trở lại; với <code>429</code>, là số giây cho tới khi được
+gửi yêu cầu tiếp theo.</p>
+
 <h2 id="arguments">Đối số</h2>
 <p>Dùng GET với query string cho các lệnh đọc ngắn, và POST với JSON body cho mọi thứ dài. Bạn có thể gửi cả hai trong một yêu cầu;
 chúng sẽ được gộp lại.</p>
@@ -150,7 +296,7 @@ mã hóa <code>=</code> thành <code>%3D</code>, dấu cách thành <code>+</cod
 
 <h3 id="list-models">Liệt kê mô hình</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
-{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}</code></pre>
 
 <h3 id="count">Đếm</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
@@ -262,15 +408,16 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.if
 <div class="table-wrap"><table>
 <tr><th>Status</th><th>Mã</th><th>Ý nghĩa</th><th>Thử lại?</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>Thiếu đối số, bộ lọc sai, body sai định dạng, tải lên chưa hoàn tất, tên file không hợp lệ</td><td>không, hãy sửa yêu cầu</td></tr>
-<tr><td>401</td><td><code>unauthorized</code></td><td>Thiếu token hoặc sai token</td><td>không</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, <code>.</code> hay <code>..</code>, tải lên hoặc ghi đang tắt, <code>Host</code> / <code>Origin</code> lạ</td><td>không</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>Token hoặc API key bị thiếu, sai, đã thu hồi hoặc đã hết hạn</td><td>không</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, <code>.</code> hay <code>..</code>, tải lên hoặc ghi đang tắt, <code>Host</code> / <code>Origin</code> lạ, mô hình nằm ngoài phạm vi hoặc quyền của key, quản lý dự án hoặc key mà không có admin key</td><td>không</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>Không có mô hình đó, hoặc không có thao tác đó</td><td>không</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Sai method, ví dụ <code>GET /v1/edit</code></td><td>không</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>File đích đã tồn tại và không có <code>"overwrite": true</code></td><td>không</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở</td><td>có</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở; không thể xóa một dự án vẫn còn mô hình</td><td>có</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>File tải lên hoặc body vượt giới hạn, hoặc mô hình vượt <code>--max-model-mb</code></td><td>không</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Sai <code>Content-Type</code></td><td>không</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>Không đọc được file dưới dạng IFC</td><td>không</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>Vượt <a href="#rate-limits">giới hạn tốc độ</a> của key hoặc của địa chỉ</td><td>có, sau <code>Retry-After</code> giây</td></tr>
 <tr><td>500</td><td><code>io</code>, <code>internal</code></td><td>Lỗi phía server</td><td>có thể</td></tr>
 <tr><td>503</td><td><code>busy</code></td><td>Quá nhiều yêu cầu đang xử lý (trên 512)</td><td>có, kèm backoff</td></tr>
 </table></div>
@@ -345,6 +492,8 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng tải lên tối đa theo MB; <code>0</code>: không giới hạn</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Dung lượng tối đa theo MB của mô hình giữ trong bộ nhớ: một <code>.ifc.gz</code> sau khi giải nén, hoặc mô hình từ <code>s3://</code>, <code>az://</code>, <code>https://</code>. File cục bộ thông thường được memory-map và không bị giới hạn. Vượt quá: <code>413 too_large</code>; <code>0</code>: không giới hạn</td></tr>
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Số kết nối được phục vụ cùng lúc; vượt quá, kết nối mới nhận <code>503</code> và bị đóng</td></tr>
+<tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>Số yêu cầu mỗi phút cho mỗi API key (<a href="#rate-limits">Giới hạn tốc độ</a>); <code>0</code>: không giới hạn. Token của server không bị giới hạn</td></tr>
+<tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>Số yêu cầu mỗi phút cho mỗi địa chỉ không có key, và cho thông tin xác thực sai; <code>0</code>: không giới hạn</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước</td></tr>
 <tr><td><code>--no-mcp</code></td><td>tắt</td><td>Không phục vụ <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác</td></tr>

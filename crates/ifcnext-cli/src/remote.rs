@@ -672,7 +672,12 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 
 /// Now, in UTC: `2026-12-13T10:00:00Z`.
 pub fn utc_now() -> String {
-    let (y, m, d, hh, mm, ss, _) = Stamp::now().parts();
+    utc_after(0)
+}
+
+/// `secs` from now, in UTC, as [`utc_now`].
+pub fn utc_after(secs: u64) -> String {
+    let (y, m, d, hh, mm, ss, _) = Stamp { secs: Stamp::now().secs.saturating_add(secs) }.parts();
     format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
 }
 

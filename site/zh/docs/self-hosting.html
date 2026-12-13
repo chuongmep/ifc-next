@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="46cac82a327c">
+<meta name="ifcnext-source" content="d544e40c5b54">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -318,8 +318,8 @@ dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
 <p>ifcnext 只提供普通 HTTP。请把它放在终结 TLS 的代理之后，使令牌绝不会以明文在网络上传输。把 ifcnext 绑定到
 <code>127.0.0.1</code>，由代理面向互联网：只有代理才能访问 ifcnext 的端口。当 <code>--bind</code> 不是回环地址时，
 <code>ifcnext serve</code> 会打印警告。其内置 HTTP 服务器有固定限制（请求行和每个请求头 8 KiB、100 个请求头、
-发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），但没有 TLS、没有速率限制，也没有按客户端的限制：
-这些由代理补充。</p>
+发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），并有按 API 密钥和按地址的<a href="http-api.html#rate-limits">速率限制</a>，
+但没有 TLS，也不限制客户端耗时多久：这些由代理补充。</p>
 <div class="callout warn">
 <strong>在 localhost 之外暴露 serve</strong>
 不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理终结 TLS，

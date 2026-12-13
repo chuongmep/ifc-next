@@ -37,7 +37,10 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td>Models</td><td>The <code>model</code> argument is a path relative to <code>--root</code>, for example <code>projects/house.ifc</code></td></tr>
 <tr><td>Replies</td><td><code>application/json</code>, or <code>application/x-ndjson</code> (one record per line) for streams</td></tr>
 <tr><td>Requests</td><td>POST bodies are <code>application/json</code>; uploads are <code>application/octet-stream</code></td></tr>
-<tr><td>Authorization</td><td><code>Authorization: Bearer &lt;token&gt;</code> when the server has a token</td></tr>
+<tr><td>Authorization</td><td><code>X-API-Key: &lt;API key or token&gt;</code> or <code>Authorization: Bearer &lt;…&gt;</code> when the server has a token (<a href="#api-keys">API keys</a>)</td></tr>
+<tr><td>Projects</td><td><code>/v1/projects/{p}/models/{path}</code>: a project's models are the paths that start with its id (<a href="#projects">Projects</a>)</td></tr>
+<tr><td>Lists</td><td><code>limit</code>, <code>offset</code>, <code>search</code>, <code>sort_by</code>, <code>order</code>, <code>fields</code>; replies <code>{"data", "pagination", "filters_applied"}</code> (<a href="#lists">Lists</a>)</td></tr>
+<tr><td>Rate limit</td><td>1000 requests a minute per key, 100 per address without one; every reply has <code>RateLimit-*</code> headers (<a href="#rate-limits">Rate limits</a>)</td></tr>
 <tr><td>Errors</td><td><code>{"error":{"code","message"}}</code>, with the HTTP status mapped from <code>code</code></td></tr>
 </table></div>
 
@@ -45,7 +48,16 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Purpose</th><th>Token, if set</th><th>Enabled by</th></tr>
 <tr><td><code>GET /health</code></td><td>Liveness and version, for load balancers</td><td>never</td><td>always</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>The IFC models under the root: path, size, index status, and for <a href="#files">files</a> their id and version</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /v1/auth/status</code></td><td>Who the caller is: the server's token, a key (its permissions and scopes), or anonymous</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET|POST /v1/projects</code></td><td>The projects the caller may see; create one (admin)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET|PATCH|DELETE /v1/projects/{p}</code></td><td>A project, with its <code>model_count</code>; rename or describe it; delete it (<code>?cascade=true</code>: with its models) (admin)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models[/{folder}]</code></td><td>Its models, <a href="#lists">filtered, sorted and in pages</a></td><td>yes</td><td>always</td></tr>
+<tr><td><code>PUT /v1/projects/{p}/models/{path}</code></td><td>Upload a new version of a model of the project</td><td>yes</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET|DELETE /v1/projects/{p}/models/{path}</code></td><td>Its latest record (<code>?version=N</code>: that one); delete every version, or <code>?version=N</code></td><td>yes</td><td>always / <code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/versions</code>, <code>/content</code></td><td>Its versions; its bytes (<code>?version=N</code>)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET|POST /v1/projects/{p}/models/{path}/{op}</code></td><td>Any operation on the model: <code>…/ARC.ifc/count?types=IfcWall</code></td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET|POST /v1/auth/api-keys</code>, <code>GET|DELETE /v1/auth/api-keys/{key_id}</code></td><td>List, create, read and revoke <a href="#api-keys">API keys</a> (admin)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>The IFC models under the root the caller may read: path, size, index status, and for <a href="#files">files</a> their id and version; the same filters as a project's</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Run a read operation (table below)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Clash detection in one model or between several (<a href="#clash-detection">below</a>)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>The model as CSV, Excel, SQLite, Parquet, GLB, ... (a download; <a href="#convert">below</a>)</td><td>yes</td><td>always</td></tr>
@@ -74,7 +86,9 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <a href="querying.html">query syntax</a>.</p>
 
 <h2 id="authorization">Authorization</h2>
-<p>The server uses one shared bearer token. There are three ways to run it:</p>
+<p>Every request but <code>/health</code> is authenticated: by the server's token (it may do everything), by an
+<a href="#api-keys">API key</a> (its permissions and scopes say what it may read or write), or by nothing on a local server.
+There are three ways to run it:</p>
 <div class="table-wrap"><table>
 <tr><th>Mode</th><th>Start with</th><th>Who can call it</th></tr>
 <tr><td><b>Local</b> (default)</td><td><code>ifcnext serve</code></td><td>Programs on this machine. No token. Browser pages from other sites are blocked (see below).</td></tr>
@@ -101,16 +115,18 @@ HTTP/1.1 401 Unauthorized
 Content-Type: application/json
 WWW-Authenticate: Bearer realm="ifcnext"
 
-{"error":{"code":"unauthorized","message":"missing or wrong bearer token (Authorization: Bearer &lt;token&gt;)"}}</code></pre>
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: &lt;API key&gt; or Authorization: Bearer &lt;token or API key&gt;"}}</code></pre>
 <ul>
-<li><b>Rotate</b> by setting a new <code>IFCNEXT_TOKEN</code> and restarting; there is no other state.</li>
+<li><b>Rotate</b> by setting a new <code>IFCNEXT_TOKEN</code> and restarting. Keep the token for the people who run the
+server, and give everyone else an <a href="#api-keys">API key</a>: a key is revoked on its own, without a restart.</li>
 <li><b>Use TLS:</b> the server speaks plain HTTP, so put it behind a reverse proxy whenever the token crosses a network
 (<a href="self-hosting.html#https-with-a-reverse-proxy">Self-hosting</a>).</li>
 </ul>
 
 <h3>Permissions</h3>
-<p>A token grants reads. Writes are turned on per server, so a read-only deployment cannot change files whoever holds the
-token:</p>
+<p>Two things decide what a request may do. The server decides which kinds of writes exist at all, so a read-only
+deployment cannot change files whoever calls it. The caller's token or key decides which models it may read and write
+(<a href="#scopes">Permissions and scopes</a>).</p>
 <div class="table-wrap"><table>
 <tr><th>Flag</th><th>Allows</th><th>Without it</th></tr>
 <tr><td>(none)</td><td>Every read operation, <code>/v1/models</code>, MCP read tools</td><td></td></tr>
@@ -133,6 +149,136 @@ or is listed in <code>--cors</code>.</li>
 <p>To let your web app call the API, list its origin: <code>--cors https://app.example.com</code> (comma-separated for
 several). <code>--cors '*'</code> is accepted only together with a token.</p>
 
+<h2 id="projects">Projects and API keys</h2>
+<p>A <b>project</b> groups the models of one job: its models are the paths that start with its id, so
+<code>hospital/Block A/ARC.ifc</code> is in project <code>hospital</code>. An <b>API key</b> belongs to one person or
+program and has <b>permissions</b> over <b>scopes</b>: what it may do, and where. Both are kept in the store
+(<code>.ifcnext/projects</code>, <code>.ifcnext/keys</code>), with no database, so every server on the same folder or
+bucket shares them.</p>
+<pre data-lang="sh"><code>ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"</code></pre>
+<p>The same can be done without a server running, on the store itself:</p>
+<pre data-lang="sh"><code>ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
+
+<h3 id="project-routes">Projects</h3>
+<div class="table-wrap"><table>
+<tr><th>Request</th><th>Does</th></tr>
+<tr><td><code>POST /v1/projects</code></td><td><code>{"project_id", "project_name"?, "description"?}</code>: <code>201</code> with the project. The id is 1 to 64 lower case letters, digits, <code>-</code> and <code>_</code> (admin)</td></tr>
+<tr><td><code>GET /v1/projects</code></td><td>The projects the caller may see, as a <a href="#lists">list</a>: <code>search</code> (id and name), <code>sort_by</code> <code>created_at</code> (default, newest first), <code>updated_at</code>, <code>project_id</code>, <code>project_name</code>, <code>model_count</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}</code></td><td><code>{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}</code></td></tr>
+<tr><td><code>PATCH /v1/projects/{p}</code></td><td><code>{"project_name"?, "description"?}</code> (admin)</td></tr>
+<tr><td><code>DELETE /v1/projects/{p}</code></td><td>Only a project without models (<code>409</code> otherwise); <code>?cascade=true</code> deletes every version of its models first (admin, <code>--allow-upload</code>)</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models[/{folder}]</code></td><td>Its models, as a <a href="#lists">list</a> (below)</td></tr>
+<tr><td><code>PUT /v1/projects/{p}/models/{path}</code></td><td>Upload a new version (<code>201</code>); <code>If-None-Match: *</code> refuses a path that is taken</td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}</code></td><td>Its latest version (<code>?version=N</code>: that one), with <code>version_count</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/versions</code></td><td>Its versions, as a <a href="#lists">list</a>: newest first, <code>version_from</code>, <code>version_to</code>; the reply adds <code>version_count</code> and <code>latest_version</code></td></tr>
+<tr><td><code>GET /v1/projects/{p}/models/{path}/content</code></td><td>Its bytes (<code>?version=N</code>), compressed for clients that accept gzip</td></tr>
+<tr><td><code>DELETE /v1/projects/{p}/models/{path}</code></td><td>Every version, or <code>?version=N</code> (<code>--allow-upload</code>)</td></tr>
+<tr><td><code>GET|POST /v1/projects/{p}/models/{path}/{op}</code></td><td>Any operation on it (<code>info</code>, <code>count</code>, <code>elements</code>, <code>convert</code>, <code>clash</code>, <code>edit</code>, ...): the model comes from the URL</td></tr>
+</table></div>
+
+<h3 id="api-keys">API keys</h3>
+<p>A key is <code>ifk_&lt;key_id&gt;_&lt;secret&gt;</code>, sent as <code>X-API-Key: ifk_...</code> or
+<code>Authorization: Bearer ifk_...</code>. The store keeps the SHA-256 of the secret, never the secret, so the key is
+shown once, when it is made: keep it in a secret manager. <code>POST /v1/auth/api-keys</code> (admin) takes:</p>
+<div class="table-wrap"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>Required: who or what uses it (<code>"ci"</code>, <code>"Anna, structural"</code>)</td></tr>
+<tr><td><code>permissions</code></td><td><code>["read"]</code> (default), <code>"write"</code>, <code>"admin"</code> (<a href="#scopes">Permissions and scopes</a>)</td></tr>
+<tr><td><code>scopes</code></td><td><code>["full_access"]</code> (default), or <code>"project:&lt;id&gt;"</code>, <code>"project:&lt;id&gt;/&lt;folder&gt;"</code></td></tr>
+<tr><td><code>expires_in_days</code>, or <code>expires_at</code></td><td>Days until it stops working, or a date or UTC time (<code>2027-06-30</code>); leave both out: it never expires</td></tr>
+<tr><td><code>rate_limit</code></td><td>Its own requests per minute, instead of the server's <code>--rate-limit</code></td></tr>
+</table></div>
+<pre data-lang="sh"><code>HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}</code></pre>
+<ul>
+<li><code>GET /v1/auth/api-keys</code> lists the keys as a <a href="#lists">list</a> (<code>search</code> in the name),
+the same fields without <code>api_key</code>; <code>status</code> is <code>active</code> or <code>expired</code>.
+<code>GET /v1/auth/api-keys/{key_id}</code> is one.</li>
+<li><code>DELETE /v1/auth/api-keys/{key_id}</code> revokes one: this server refuses it at once, other servers on the
+same store within 2 seconds (a folder) or 30 seconds (a bucket).</li>
+<li><code>GET /v1/auth/status</code> tells a client who it is: <code>auth_enabled</code>, <code>auth_type</code>
+(<code>api_key</code>, <code>token</code> or <code>anonymous</code>), and for a key its fields.</li>
+<li>Only the server's token and <code>admin</code> keys manage keys and projects; any other key gets <code>403</code>.</li>
+</ul>
+
+<h3 id="scopes">Permissions and scopes</h3>
+<p>A key may do what its permissions say, on the models its scopes cover:</p>
+<div class="table-wrap"><table>
+<tr><th>Permission</th><th>Allows</th></tr>
+<tr><td><code>read</code></td><td>List, download, query (<code>info</code>, <code>count</code>, <code>elements</code>, ...), convert to a download, clash</td></tr>
+<tr><td><code>write</code></td><td>Read, and also upload, <code>create</code>, <code>edit</code> and delete (when the server allows those: <code>--allow-upload</code>, <code>--allow-write</code>)</td></tr>
+<tr><td><code>admin</code></td><td>Everything, on every model whatever its scopes: projects and keys too</td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>Scope</th><th>Covers</th></tr>
+<tr><td><code>full_access</code></td><td>Every model, in a project or not</td></tr>
+<tr><td><code>project:hospital</code></td><td>The models of <code>hospital</code></td></tr>
+<tr><td><code>project:hospital/Block A</code></td><td>The models under <code>hospital/Block A/</code> only (not <code>hospital/Block AB/</code>)</td></tr>
+</table></div>
+<p>They are checked on every model a request reads or writes, however it names it (a path, a file id, the
+<code>models</code> of a clash, the <code>output</code> of an edit or a conversion) and through MCP as well. A model the key
+may not reach gets <code>403 forbidden</code>; a project it has no scope on does not exist for it (<code>404</code>), and
+<code>GET /v1/models</code> and <code>GET /v1/projects</code> list only what it may read. Paths are compared without case,
+as the store compares them. For different permissions on different projects, make one key each.</p>
+
+<h3 id="lists">Lists: pages, search, sort, fields</h3>
+<p>Every list (projects, their models, versions, API keys) takes the same arguments and answers the same way:</p>
+<div class="table-wrap"><table>
+<tr><th>Argument</th><th>Meaning</th></tr>
+<tr><td><code>limit</code></td><td>Items per page: 100 by default, 1 to 1000</td></tr>
+<tr><td><code>offset</code></td><td>Items to skip: the <code>next_offset</code> of the page before</td></tr>
+<tr><td><code>search</code></td><td>Items whose name holds it, without case (for models, the file name)</td></tr>
+<tr><td><code>sort_by</code>, <code>order</code></td><td>A field of the items, and <code>asc</code> or <code>desc</code>; a <code>*_at</code> field sorts newest first unless told otherwise</td></tr>
+<tr><td><code>fields</code></td><td>The fields of each item to return: <code>fields=path,bytes</code></td></tr>
+</table></div>
+<p>Models also take <code>under</code> (a folder of the project), <code>created_after</code> and <code>created_before</code>
+(a date or a UTC time; files written through the API), and <code>sort_by</code> <code>path</code> (default),
+<code>name</code>, <code>created_at</code>, <code>bytes</code> or <code>version</code>. <code>GET /v1/models</code> takes
+them too, with <code>project_id</code>.</p>
+<pre data-lang="sh"><code>$ curl -s -H "$AUTH" "https://ifc.example.com/v1/projects/hospital/models?under=Block%20A&amp;sort_by=created_at&amp;limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
+<p>When <code>has_more</code> is <code>false</code> there are no more pages. <code>GET /v1/models</code> (and the MCP tool
+<code>ifc_list_models</code>) keep their name for the items, <code>models</code>, and list up to 1000 by default.</p>
+
+<h3 id="rate-limits">Rate limits</h3>
+<p>Each API key may send <code>--rate-limit</code> requests a minute (<code>IFCNEXT_RATE_LIMIT</code>,
+<code>rate_limit</code> in <code>ifcnext.toml</code>; 1000 by default), or the <code>rate_limit</code> of the key.
+Requests without a key on a server without a token, and wrong tokens or keys, are counted per client address against
+<code>--rate-limit-anonymous</code> (<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>, <code>rate_limit_anonymous</code>; 100 by
+default), which makes guessing keys slow; clients on the machine itself (a viewer or a script on <code>localhost</code>) of a server without a token are not counted. <code>0</code> turns a limit off. The server's own token is not counted. Behind a
+reverse proxy on the same machine the address is the one the proxy adds last to <code>X-Forwarded-For</code>.</p>
+<p>Every counted reply says where the caller stands (<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit headers</a>), and past the limit the server answers <code>429</code>:</p>
+<pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}</code></pre>
+<p>A key may spend its whole minute at once (a burst), then gets one request every <code>60 / limit</code> seconds.
+<code>RateLimit-Reset</code> is the seconds until its full allowance is back; on a <code>429</code>, until the next
+request is allowed.</p>
+
 <h2>Arguments</h2>
 <p>Use GET with a query string for short reads, and POST with a JSON body for anything long. You can send both in one request;
 they are merged.</p>
@@ -149,7 +295,7 @@ encode <code>=</code> as <code>%3D</code> and a space as <code>+</code>: <code>w
 
 <h3>List models</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
-{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}</code></pre>
 
 <h3>Count</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
@@ -261,15 +407,16 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.if
 <div class="table-wrap"><table>
 <tr><th>Status</th><th>Code</th><th>Meaning</th><th>Retry?</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>Missing argument, bad filter, malformed body, incomplete upload, invalid file name</td><td>no, fix the request</td></tr>
-<tr><td>401</td><td><code>unauthorized</code></td><td>Token missing or wrong</td><td>no</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>Path outside the root or with an empty, <code>.</code> or <code>..</code> part, uploads or writes turned off, foreign <code>Host</code> / <code>Origin</code></td><td>no</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>Token or API key missing, wrong, revoked or expired</td><td>no</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Path outside the root or with an empty, <code>.</code> or <code>..</code> part, uploads or writes turned off, foreign <code>Host</code> / <code>Origin</code>, a model outside the key's scopes or permissions, managing projects or keys without an admin key</td><td>no</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>No such model, or no such operation</td><td>no</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Wrong method, for example <code>GET /v1/edit</code></td><td>no</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>The target file exists and <code>"overwrite": true</code> was not given</td><td>no</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>The file is in use, or changed since it was opened</td><td>yes</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>The file is in use, or changed since it was opened; a project that still has models cannot be deleted</td><td>yes</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>Upload or body over the limit, or a model over <code>--max-model-mb</code></td><td>no</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Wrong <code>Content-Type</code></td><td>no</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>The file cannot be read as IFC</td><td>no</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>Over the <a href="#rate-limits">rate limit</a> of the key or the address</td><td>yes, after <code>Retry-After</code> seconds</td></tr>
 <tr><td>500</td><td><code>io</code>, <code>internal</code></td><td>Server-side failure</td><td>maybe</td></tr>
 <tr><td>503</td><td><code>busy</code></td><td>Too many requests in progress (over 512)</td><td>yes, with backoff</td></tr>
 </table></div>
@@ -344,6 +491,8 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Largest model held in memory in MB: a <code>.ifc.gz</code> once unpacked, or a model from <code>s3://</code>, <code>az://</code>, <code>https://</code>. Plain local files are memory-mapped and not limited. Over it: <code>413 too_large</code>; <code>0</code>: no limit</td></tr>
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Connections served at once; past it a new connection gets <code>503</code> and is closed</td></tr>
+<tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>Requests a minute per API key (<a href="#rate-limits">Rate limits</a>); <code>0</code>: no limit. The server's token is not limited</td></tr>
+<tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>Requests a minute per address without a key, and for wrong credentials; <code>0</code>: no limit</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Models kept open; the least recently used one closes first</td></tr>
 <tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Requests that work on models at the same time. A slow client never blocks the others</td></tr>
