@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="eff254102921">
+<meta name="ifcnext-source" content="9bd6e67a961f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swift SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Swift から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -119,7 +119,7 @@ error: bad_request</code></pre>
 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは <code>id</code>、<code>type</code>、<code>name</code>、
 <code>guid</code>、<code>children</code> を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。</p>
 <pre data-lang="swift"><code>func show(_ node: TreeNode, _ depth: Int = 0) {
-    print(String(repeating: "  ", count: depth) + "(node.type) (node.name)")
+    print(String(repeating: "  ", count: depth) + "\(node.type) \(node.name)")
     node.children.forEach { show($0, depth + 1) }
 }
 
@@ -132,12 +132,34 @@ try m.tree().forEach { show($0) }</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. ストリーミングと後片付け</h2>
+<h2 id="clash">5. 干渉チェック</h2>
+<p><code>try m.clash(tests:)</code> はモデル内の要素同士をチェックします。各テストには <code>kind</code> があります：<code>hard</code>（要素が重なる）、<code>clearance</code>（<code>tolerance</code> メートルより近い）、<code>duplicate</code>（同じ要素が 2 回ある）。<code>a</code> と <code>b</code> は、クエリと同じく <code>types</code> と <code>where</code> で両側の要素を選びます。<code>b</code> がなければ <code>a</code> 内のすべてのペアをチェックします。
+<code>try clash(models:tests:)</code> は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。</p>
+<pre data-lang="swift"><code>let tests: [[String: Any]] = [
+    ["name": "beam in wall", "kind": "hard", "a": ["types": ["IfcBeam"]], "b": ["types": ["IfcWall"]]],
+    ["name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": ["types": ["IfcMember"]], "b": ["types": ["IfcWall"]]],
+]
+let report = try m.clash(tests: tests)
+for t in report.tests {
+    print("\(t.test["name"] as? String ?? ""): \(t.count) clashes")
+    for c in t.clashes { print("  \(c.a.name) x \(c.b.name), distance \(c.distance) m") }
+}</code></pre>
+<p>サンプルモデル <code>crates/ifcnext-core/tests/data/clash.ifc</code> での出力：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の <code>id</code>、<code>guid</code>、<code>type</code>、<code>storey</code> と、ズーム用の <code>point</code> と <code>box</code> も含まれます。テストのすべてのオプションは <a href="cli.html#clash">clash リファレンス</a>にあります。</p>
+
+<h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>Records</code> の各項目は <code>Result</code> なので、ストリームの途中で起きたエラーはその項目で現れます（<code>try item.get()</code>）。ストリームは終わりに達したとき、または <code>Records</code> が解放されたときに閉じます。</p>
 <p>モデルは一度開いて再利用してください。保存済みのインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
 数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
-<h2 id="6-errors">6. エラー</h2>
+<h2 id="7-errors">7. エラー</h2>
 <p>関数は <code>IfcError</code> を <code>throw</code> します。<code>catch let e as IfcError</code> で捕捉し、<code>e.code</code> を読み取ってください。</p>
 <p>コードはすべての言語で共通です：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>、…
 <a href="errors.html">エラーリファレンス</a>を参照してください。</p>
@@ -152,7 +174,7 @@ _ = try stopLogFile()
 print(try diagnostics(recent: 200))                 // attach this to bug reports</code></pre>
 
 
-<h2 id="7-api-reference">7. API リファレンス</h2>
+<h2 id="8-api-reference">8. API リファレンス</h2>
 <div class="table-wrap"><table>
 <tr><th>呼び出し</th><th>戻り値</th><th>備考</th></tr>
 <tr><td><code>try Model(path:)</code></td><td>Model</td><td><code>close()</code> を呼ぶ（または <code>defer</code>）</td></tr>
@@ -169,7 +191,7 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 </table></div>
 
 
-<h2 id="writing">8. IFC ファイルの作成</h2>
+<h2 id="writing">9. IFC ファイルの作成</h2>
 <p>バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、
 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ <code>Writer</code> と、1 回で済む <code>create(path, ops)</code> です。バインディングの
 スモークテストでは、ドアと窓のある壁と

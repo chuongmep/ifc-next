@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f1b6d70526ef">
+<meta name="ifcnext-source" content="9b33cc946737">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -184,12 +184,40 @@ for _, r := range roots {
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与资源释放</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p><code>m.Clash(tests, "")</code> 对一个模型中的元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+<code>ifcnext.Clash(models, tests)</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="go"><code>tests := []map[string]any{
+	{"name": "beam in wall", "kind": "hard",
+		"a": map[string]any{"types": []string{"IfcBeam"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+	{"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+		"a": map[string]any{"types": []string{"IfcMember"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+}
+report, err := m.Clash(tests, "")
+if err != nil {
+	return err
+}
+for _, t := range report.Tests {
+	fmt.Printf("%v: %d clashes\n", t.Test["name"], t.Count)
+	for _, c := range t.Clashes {
+		fmt.Printf("  %s x %s, distance %v m\n", c.A.Name, c.B.Name, c.Distance)
+	}
+}</code></pre>
+<p>对示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code>，输出为：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p>用 <code>for it.Next()</code> 循环，然后检查 <code>it.Err()</code>。提前停止时，<code>defer it.Close()</code> 会释放流。一个 <code>Records</code> 值只能在一个 goroutine 中使用；不同的模型可以在不同的 goroutine 中使用。</p>
 <p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>错误是 <code>*ifcnext.Error</code> 值；用 <code>errors.As(err, &amp;e)</code> 读取 <code>e.Code</code>。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>……详见
 <a href="errors.html">错误参考</a>。</p>
@@ -209,7 +237,7 @@ out, _ := json.MarshalIndent(report, "", "  ")
 fmt.Println(string(out)) // attach this to bug reports</code></pre>
 
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回</th><th>说明</th></tr>
 <tr><td><code>ifcnext.Open(path)</code></td><td>(*Model, error)</td><td><code>defer m.Close()</code></td></tr>
@@ -226,7 +254,7 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>绑定也能写出 IFC：<code>Writer</code> 为每种建造操作提供一个方法（楼层、带门窗的墙、
 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 <code>create(path, ops)</code>。绑定的冒烟
 测试会写出一面带

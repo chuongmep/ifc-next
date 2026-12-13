@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="17a206472559">
+<meta name="ifcnext-source" content="ecaa0518a209">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Rust SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -132,12 +132,39 @@ for root in m.tree() {
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. Stream và giải phóng tài nguyên</h2>
+<h2 id="clash">5. Phát hiện va chạm</h2>
+<p><code>ifcnext::clash::run(&amp;[(name, &amp;m)], &amp;tests)</code> kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một <code>kind</code>: <code>hard</code> (phần tử chồng lên nhau), <code>clearance</code> (gần nhau hơn <code>tolerance</code> mét) hoặc <code>duplicate</code> (cùng một phần tử hai lần). <code>a</code> và <code>b</code> chọn hai phía bằng <code>types</code> và <code>where</code>, như trong truy vấn; không có <code>b</code> thì mọi cặp trong <code>a</code> đều được kiểm tra.
+<code>run</code> với nhiều cặp <code>(name, &amp;model)</code> kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.</p>
+<pre data-lang="rs"><code>use serde_json::json;
+
+let tests = ifcnext::clash::tests_from_json(&amp;json!([
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+]))?;
+let report = ifcnext::clash::run(&amp;[("model", &amp;m)], &amp;tests);
+for t in &amp;report.tests {
+    println!("{}: {} clashes", t.test.name, t.clashes.len() + t.dropped);
+    for c in &amp;t.clashes {
+        let (a, b) = (&amp;report.items[c.a], &amp;report.items[c.b]);
+        println!("  {} x {}, distance {} m", a.name, b.name, (c.distance * 1e6).round() / 1e6);
+    }
+}</code></pre>
+<p>Với mô hình mẫu <code>crates/ifcnext-core/tests/data/clash.ifc</code>, kết quả là:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có <code>id</code>, <code>guid</code>, <code>type</code> và <code>storey</code> của cả hai phần tử, cùng <code>point</code> và <code>box</code> để zoom tới. Mọi tùy chọn của test có trong <a href="cli.html#clash">tài liệu tham khảo clash</a>.</p>
+
+<h2 id="6-streaming-and-cleanup">6. Stream và giải phóng tài nguyên</h2>
 <p>Các bản ghi được đưa vào closure của bạn lần lượt từng cái; không có gì được gom lại trừ khi bạn tự gom. Trả về <code>false</code> từ closure để dừng sớm. <code>Model</code> bỏ ánh xạ file khi bị drop.</p>
 <p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
-<h2 id="6-errors">6. Lỗi</h2>
+<h2 id="7-errors">7. Lỗi</h2>
 <p>Mọi lời gọi có thể lỗi đều trả về <code>Result</code>. Các kiểu lỗi implement <code>std::error::Error</code>, nên <code>?</code> dùng được với <code>Box&lt;dyn Error&gt;</code>, <code>anyhow</code> hoặc <code>thiserror</code>.</p>
 <p>Mã lỗi giống nhau ở mọi ngôn ngữ: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … Xem
 <a href="errors.html">tài liệu tham chiếu lỗi</a>.</p>
@@ -151,7 +178,7 @@ gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi
 (<code>env_logger</code>, cầu nối log của <code>tracing-subscriber</code>, …) rồi lọc các target <code>ifcnext::</code>. Khi báo
 lỗi, hãy đính kèm <code>ifcnext doctor --json model.ifc</code>.</p>
 
-<h2 id="7-api-reference">7. Tham chiếu API</h2>
+<h2 id="8-api-reference">8. Tham chiếu API</h2>
 <div class="table-wrap"><table>
 <tr><th>Lời gọi</th><th>Trả về</th><th>Ghi chú</th></tr>
 <tr><td><code>Model::open(path)</code></td><td>Result&lt;Model&gt;</td><td>Ánh xạ file vào bộ nhớ (memory-map); dùng <code>&lt;file&gt;.ifcx</code> nếu có</td></tr>
@@ -166,7 +193,7 @@ lỗi, hãy đính kèm <code>ifcnext doctor --json model.ifc</code>.</p>
 </table></div>
 
 
-<h2 id="writing">8. Tạo file IFC</h2>
+<h2 id="writing">9. Tạo file IFC</h2>
 <p>Binding cũng ghi được IFC: một <code>Writer</code> với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và
 cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm <code>create(path, ops)</code> chỉ cần một lời gọi. Smoke
 test của binding ghi một bức tường có

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="81d6ca3473d0">
+<meta name="ifcnext-source" content="4c0a91d6aa09">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C++ 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -129,12 +129,34 @@ for (const auto&amp; root : m.tree()) show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与资源释放</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p><code>m.clash(tests_json)</code> 对一个模型中的元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+<code>ifcnext::clash(models_json, tests_json)</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="cpp"><code>auto report = m.clash(R"([
+  {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+  {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+   "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+])");
+for (const auto&amp; t : report.tests()) {
+    std::cout &lt;&lt; t.test()["name"].as_string() &lt;&lt; ": " &lt;&lt; t.count() &lt;&lt; " clashes\n";
+    for (const auto&amp; c : t.clashes())
+        std::cout &lt;&lt; "  " &lt;&lt; c.a().name() &lt;&lt; " x " &lt;&lt; c.b().name() &lt;&lt; ", distance " &lt;&lt; c.distance() &lt;&lt; " m\n";
+}</code></pre>
+<p>对示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code>，输出为：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>Stream</code> 持有原生流，并在析构函数中关闭它，用 <code>break</code> 跳出循环或抛出异常时也是如此。<code>Model</code> 的生命周期必须长于它的流。</p>
 <p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>所有失败都会抛出 <code>ifcnext::Error</code>；<code>code()</code> 是<a href="errors.html">错误表</a>中机器可读的错误码。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>……详见
 <a href="errors.html">错误参考</a>。</p>
@@ -151,7 +173,7 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <p>stderr 设置项
 名为 <code>to_stderr</code>，因为 <code>stderr</code> 在某些编译器上是宏。</p>
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回</th><th>说明</th></tr>
 <tr><td><code>ifcnext::Model m(path)</code></td><td>Model</td><td>抛出 <code>ifcnext::Error</code>；自动关闭（RAII）</td></tr>
@@ -168,7 +190,7 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 </table></div>
 
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>绑定也能写出 IFC：<code>Writer</code> 为每种建造操作提供一个方法（楼层、带门窗的墙、
 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 <code>create(path, ops)</code>。绑定的冒烟
 测试会写出一面带

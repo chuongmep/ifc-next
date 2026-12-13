@@ -116,12 +116,39 @@ m.tree.each { |root| show(root) }</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2>5. Streaming and cleanup</h2>
+<h2 id="clash">5. Clash detection</h2>
+<p><code>m.clash(tests)</code> checks the elements of a model against each other. Each test has a <code>kind</code>: <code>hard</code> (elements overlap), <code>clearance</code> (closer than
+<code>tolerance</code> metres) or <code>duplicate</code> (the same element twice). Its <code>a</code> and <code>b</code> pick the two sides
+with <code>types</code> and <code>where</code>, as in queries; without <code>b</code>, every pair within <code>a</code> is checked.
+<code>Ifcnext.clash(models, tests)</code>
+checks several files together, for example architecture against MEP.</p>
+<pre data-lang="rb"><code>tests = [
+  { "name" =&gt; "beam in wall", "kind" =&gt; "hard", "a" =&gt; { "types" =&gt; ["IfcBeam"] }, "b" =&gt; { "types" =&gt; ["IfcWall"] } },
+  { "name" =&gt; "rail near wall", "kind" =&gt; "clearance", "tolerance" =&gt; 0.05,
+    "a" =&gt; { "types" =&gt; ["IfcMember"] }, "b" =&gt; { "types" =&gt; ["IfcWall"] } },
+]
+report = m.clash(tests)
+report["tests"].each do |t|
+  puts "#{t["test"]["name"]}: #{t["count"]} clashes"
+  t["clashes"].each { |c| puts "  #{c["a"]["name"]} x #{c["b"]["name"]}, distance #{c["distance"]} m" }
+end</code></pre>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/clash.ifc</code> it prints:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <code>type</code> and <code>storey</code>, and a <code>point</code> and
+<code>box</code> to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>
+
+<h2>6. Streaming and cleanup</h2>
 <p><code>elements</code> is a lazy Enumerable: <code>each</code>, <code>lazy.select</code>, <code>first(10)</code> all read only what they need. The block form of <code>open</code> closes the model.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>Failures raise <code>Ifcnext::Error</code> with <code>#code</code>; request errors raise when the stream is created.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
@@ -136,7 +163,7 @@ report = Ifcnext.diagnostics(recent: 200)             # attach this to bug repor
 puts JSON.pretty_generate(report)</code></pre>
 <p>Leaving <code>file</code> out keeps the current file (<code>Ifcnext::KEEP</code>).</p>
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>Ifcnext.open(path) { |m| }</code></td><td>Model</td><td>With a block, closes the model afterwards</td></tr>
@@ -152,7 +179,7 @@ puts JSON.pretty_generate(report)</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
 test of the binding writes a wall with a

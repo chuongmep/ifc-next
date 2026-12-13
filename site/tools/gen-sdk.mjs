@@ -724,7 +724,7 @@ for _, r := range roots {
 	show(r, 0)
 }`],
   swift: ["try m.tree()", "[TreeNode]", `func show(_ node: TreeNode, _ depth: Int = 0) {
-    print(String(repeating: "  ", count: depth) + "\(node.type) \(node.name)")
+    print(String(repeating: "  ", count: depth) + "\\(node.type) \\(node.name)")
     node.children.forEach { show($0, depth + 1) }
 }
 
@@ -803,6 +803,44 @@ ${code(l.hl, src)}
 <pre><code>${esc(out)}</code></pre>
 <p>Values are not converted: a length in a model in millimetres is in millimetres. See
 <a href="querying.html#units">Values and units</a> for how filters compare values.</p>`;
+};
+
+// Clash detection section of each SDK page. The code is in site/tools/snippets/clash/<slug>.<ext>
+// (plain files, so nothing is escaped); output.txt is what every SDK but C prints for clash.ifc.
+// [call on one model, call on several files].
+const CLASH = {
+  python: ["python.py", "m.clash(tests)", "ifcnext.clash(models, tests)"],
+  javascript: ["javascript.js", "m.clash(tests)", "ifcnext.clash(models, tests)"],
+  csharp: ["csharp.cs", "m.Clash(tests)", "Ifc.Clash(models, tests)"],
+  java: ["java.java", "m.clash(tests)", "Ifcnext.clash(models, tests)"],
+  kotlin: ["kotlin.kt", "m.clash(tests)", "IfcModel.clash(models, tests)"],
+  go: ["go.go", "m.Clash(tests, \"\")", "ifcnext.Clash(models, tests)"],
+  swift: ["swift.swift", "try m.clash(tests:)", "try clash(models:tests:)"],
+  ruby: ["ruby.rb", "m.clash(tests)", "Ifcnext.clash(models, tests)"],
+  php: ["php.php", "$m->clash($tests)", "Ifcnext\\clash($models, $tests)"],
+  cpp: ["cpp.cpp", "m.clash(tests_json)", "ifcnext::clash(models_json, tests_json)"],
+  rust: ["rust.rs", "ifcnext::clash::run(&[(name, &m)], &tests)", "the same call with several (name, &model) pairs"],
+  c: ["c.c", "{\"op\":\"clash\",\"tests\":[…]}", "{\"op\":\"clash\",\"models\":[…],\"tests\":[…]}"],
+};
+const clashSection = (l) => {
+  const [file, one, many] = CLASH[l.slug];
+  const snip = (f) => read(`site/tools/snippets/clash/${f}`);
+  const how = l.slug === "c"
+    ? `Send ${c(one)} to ${c("ifcnext_call")} on an open model to check its elements against each other`
+    : `${c(one)} checks the elements of a model against each other`;
+  return `<h2 id="clash">5. Clash detection</h2>
+<p>${how}. Each test has a ${c("kind")}: ${c("hard")} (elements overlap), ${c("clearance")} (closer than
+${c("tolerance")} metres) or ${c("duplicate")} (the same element twice). Its ${c("a")} and ${c("b")} pick the two sides
+with ${c("types")} and ${c("where")}, as in queries; without ${c("b")}, every pair within ${c("a")} is checked.
+${l.slug === "c" ? `The same call with a ${c("NULL")} handle and ${c(many)}` : l.slug === "rust" ? `${c("run")} with several ${c("(name, &model)")} pairs` : c(many)}
+checks several files together, for example architecture against MEP.</p>
+${code(l.hl, snip(file))}
+${l.slug === "c" ? `<p>The comment is the reply for the sample model ${c("crates/ifcnext-core/tests/data/clash.ifc")}, shortened.</p>
+` : `<p>For the sample model ${c("crates/ifcnext-core/tests/data/clash.ifc")} it prints:</p>
+<pre><code>${esc(snip("output.txt"))}</code></pre>
+`}<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' ${c("id")}, ${c("guid")}, ${c("type")} and ${c("storey")}, and a ${c("point")} and
+${c("box")} to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>`;
 };
 
 const treeSection = (l) => {
@@ -888,22 +926,24 @@ library work right away, without updating the binding.</p>${unitsSection(l)}
 
 ${treeSection(l)}
 
-<h2>5. Streaming and cleanup</h2>
+${clashSection(l)}
+
+<h2>6. Streaming and cleanup</h2>
 <p>${l.stream}</p>
 <p>Open a model once and reuse it: with a saved index (${c("ifcnext index model.ifc")}) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>${l.errors}</p>
 <p>Codes are the same in every language: ${c("bad_request")}, ${c("io")}, ${c("ifc")}, ${c("unknown_op")}, … See the
 <a href="errors.html">error reference</a>.</p>
 ${logging(l)}
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 ${table(["Call", "Returns", "Notes"], [...l.api, ...(UNITS[l.slug] ? [[UNITS[l.slug][0], UNITS[l.slug][1], "<a href=\"#units\">Property values and units</a>"]] : []), [TREE[l.slug][0], TREE[l.slug][1], "<a href=\"#tree\">Spatial tree</a>"]].map(([a, b, n]) => [`<code>${a}</code>`, b, n]))}
 ${l.extra || ""}
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a ${c("Writer")} with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call ${c("create(path, ops)")}. The smoke
 test of the binding writes a wall with a

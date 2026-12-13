@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8019acc9f3ab">
+<meta name="ifcnext-source" content="fc3b1fb757d9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーム、エラー処理。期待される出力付きの完全な例。">
@@ -173,12 +173,26 @@ ifcnext_free(bin);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. ストリーミングと後片付け</h2>
+<h2 id="clash">5. 干渉チェック</h2>
+<p>開いたモデルに対して <code>ifcnext_call</code> で <code>{"op":"clash","tests":[…]}</code> を送ると、その要素同士をチェックします。各テストには <code>kind</code> があります：<code>hard</code>（要素が重なる）、<code>clearance</code>（<code>tolerance</code> メートルより近い）、<code>duplicate</code>（同じ要素が 2 回ある）。<code>a</code> と <code>b</code> は、クエリと同じく <code>types</code> と <code>where</code> で両側の要素を選びます。<code>b</code> がなければ <code>a</code> 内のすべてのペアをチェックします。
+同じ呼び出しを <code>NULL</code> ハンドルと <code>{"op":"clash","models":[…],"tests":[…]}</code> で行うと、複数のファイルをまとめてチェックできます（例：意匠モデルと設備（MEP）モデル）。</p>
+<pre data-lang="c"><code>const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>コメントはサンプルモデル <code>crates/ifcnext-core/tests/data/clash.ifc</code> での返り値（短縮）です。</p>
+<p>距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の <code>id</code>、<code>guid</code>、<code>type</code>、<code>storey</code> と、ズーム用の <code>point</code> と <code>box</code> も含まれます。テストのすべてのオプションは <a href="cli.html#clash">clash リファレンス</a>にあります。</p>
+
+<h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>ifcnext_next</code> は 1 を返すまで呼び続けます。途中でやめても構いません。<code>ifcnext_stream_close</code> はいつでもストリームを解放します。受け取った <code>ifcnext_bytes</code> は、空のものも含めてすべて解放してください。</p>
 <p>モデルは一度開いて使い回してください。保存済みインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
 オープンは数ミリ秒で済みます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
-<h2 id="6-errors">6. エラー</h2>
+<h2 id="7-errors">7. エラー</h2>
 <p>負のステータスは失敗を意味し、そのとき <code>json</code> 出力には <code>{"error":{"code":…,"message":…}}</code> が入ります。リクエスト文字列は JSON なので、例と同じようにパス中の <code>\</code> と <code>"</code> をエスケープしてください（Windows のパスにはバックスラッシュが含まれます）。</p>
 <p>コードはどの言語でも共通です：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code> など。
 <a href="errors.html">エラーリファレンス</a>を参照してください。</p>
@@ -197,7 +211,7 @@ ifcnext_free(json);</code></pre>
 <p>C にはヘルパー層がありません。<code>log</code> と <code>diagnostics</code> 操作は
 <code>NULL</code> ハンドルで送ってください。</p>
 
-<h2 id="7-api-reference">7. API リファレンス</h2>
+<h2 id="8-api-reference">8. API リファレンス</h2>
 <div class="table-wrap"><table>
 <tr><th>呼び出し</th><th>戻り値</th><th>備考</th></tr>
 <tr><td><code>ifcnext_abi_version()</code></td><td>uint32_t</td><td>起動時に <code>IFCNEXT_ABI_VERSION</code> と比較します</td></tr>
@@ -211,7 +225,7 @@ ifcnext_free(json);</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. IFC ファイルの作成</h2>
+<h2 id="writing">9. IFC ファイルの作成</h2>
 <p>バインディングは IFC の書き出しもできます。建物の操作（階、ドアと窓のある壁、スラブ、スペース、柱、梁、ボックス、要素、開口、pset）ごとに
 1 つのメソッドを持つ <code>Writer</code> と、1 回の呼び出しで済む <code>create(path, ops)</code> があります。バインディングのスモーク
 テストでは、ドアと窓のある壁とスラブを書き出して読み戻します。C のコードと操作言語は

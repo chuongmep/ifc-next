@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="1ee79f513482">
+<meta name="ifcnext-source" content="abc562c666a1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Python SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Python から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -144,12 +144,34 @@ for root in m.tree():
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. ストリーミングと後片付け</h2>
+<h2 id="clash">5. 干渉チェック</h2>
+<p><code>m.clash(tests)</code> はモデル内の要素同士をチェックします。各テストには <code>kind</code> があります：<code>hard</code>（要素が重なる）、<code>clearance</code>（<code>tolerance</code> メートルより近い）、<code>duplicate</code>（同じ要素が 2 回ある）。<code>a</code> と <code>b</code> は、クエリと同じく <code>types</code> と <code>where</code> で両側の要素を選びます。<code>b</code> がなければ <code>a</code> 内のすべてのペアをチェックします。
+<code>ifcnext.clash(models, tests)</code> は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。</p>
+<pre data-lang="py"><code>tests = [
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}},
+]
+report = m.clash(tests)
+for t in report["tests"]:
+    print(f'{t["test"]["name"]}: {t["count"]} clashes')
+    for c in t["clashes"]:
+        print(f'  {c["a"]["name"]} x {c["b"]["name"]}, distance {c["distance"]} m')</code></pre>
+<p>サンプルモデル <code>crates/ifcnext-core/tests/data/clash.ifc</code> での出力：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の <code>id</code>、<code>guid</code>、<code>type</code>、<code>storey</code> と、ズーム用の <code>point</code> と <code>box</code> も含まれます。テストのすべてのオプションは <a href="cli.html#clash">clash リファレンス</a>にあります。</p>
+
+<h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>elements()</code> は遅延評価です。レコードは反復するたびに生成されるので、モデルの大きさに関係なくメモリ使用量は一定です。ループを途中で抜けるとネイティブストリームが解放されます。モデルは <code>with</code> で閉じます。</p>
 <p>モデルは一度開いて再利用してください。保存済みのインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
 数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
-<h2 id="6-errors">6. エラー</h2>
+<h2 id="7-errors">7. エラー</h2>
 <p>失敗すると <code>.code</code> を持つ <code>ifcnext.Error</code> が送出されます。不正なリクエストはストリームの作成時に送出されます。例で <code>list(...)</code> を使っているのは、ストリームを消費するためだけです。</p>
 <p>コードはすべての言語で共通です：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>、…
 <a href="errors.html">エラーリファレンス</a>を参照してください。</p>
@@ -167,7 +189,7 @@ report = ifcnext.diagnostics(recent=200)       # attach this to bug reports
 print(json.dumps(report, indent=2))</code></pre>
 <p><code>file</code> を省略すると現在のファイルのままになります（<code>ifcnext.KEEP</code>）。</p>
 
-<h2 id="7-api-reference">7. API リファレンス</h2>
+<h2 id="8-api-reference">8. API リファレンス</h2>
 <div class="table-wrap"><table>
 <tr><th>呼び出し</th><th>戻り値</th><th>備考</th></tr>
 <tr><td><code>ifcnext.open(path)</code></td><td>Model</td><td>コンテキストマネージャー：<code>with ifcnext.open(p) as m:</code></td></tr>
@@ -188,7 +210,7 @@ print(json.dumps(report, indent=2))</code></pre>
 <p>レコードはフラットな dict なので、そのまま DataFrame に読み込めます：
 <code>pd.DataFrame(m.elements(types=["IfcDoor"], select=["id", "name", "storey"]))</code>.</p>
 
-<h2 id="writing">8. IFC ファイルの作成</h2>
+<h2 id="writing">9. IFC ファイルの作成</h2>
 <p>バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、
 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ <code>Writer</code> と、1 回で済む <code>create(path, ops)</code> です。バインディングの
 スモークテストでは、ドアと窓のある壁と

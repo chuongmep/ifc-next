@@ -173,12 +173,31 @@ ifcnext_free(bin);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2>5. Streaming and cleanup</h2>
+<h2 id="clash">5. Clash detection</h2>
+<p>Send <code>{"op":"clash","tests":[…]}</code> to <code>ifcnext_call</code> on an open model to check its elements against each other. Each test has a <code>kind</code>: <code>hard</code> (elements overlap), <code>clearance</code> (closer than
+<code>tolerance</code> metres) or <code>duplicate</code> (the same element twice). Its <code>a</code> and <code>b</code> pick the two sides
+with <code>types</code> and <code>where</code>, as in queries; without <code>b</code>, every pair within <code>a</code> is checked.
+The same call with a <code>NULL</code> handle and <code>{"op":"clash","models":[…],"tests":[…]}</code>
+checks several files together, for example architecture against MEP.</p>
+<pre data-lang="c"><code>const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>The comment is the reply for the sample model <code>crates/ifcnext-core/tests/data/clash.ifc</code>, shortened.</p>
+<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <code>type</code> and <code>storey</code>, and a <code>point</code> and
+<code>box</code> to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>
+
+<h2>6. Streaming and cleanup</h2>
 <p>Call <code>ifcnext_next</code> until it returns 1. You may stop early: <code>ifcnext_stream_close</code> releases the stream at any point. Free every <code>ifcnext_bytes</code> you receive, including the empty ones.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>A negative status means failure; the <code>json</code> output then holds <code>{"error":{"code":…,"message":…}}</code>. Request strings are JSON, so escape <code>\</code> and <code>"</code> in paths, as the example does (Windows paths contain backslashes).</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
@@ -197,7 +216,7 @@ ifcnext_free(json);</code></pre>
 <p>C has no helper layer: send the <code>log</code> and <code>diagnostics</code> operations with a
 <code>NULL</code> handle.</p>
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>ifcnext_abi_version()</code></td><td>uint32_t</td><td>Compare with <code>IFCNEXT_ABI_VERSION</code> at start-up</td></tr>
@@ -211,7 +230,7 @@ ifcnext_free(json);</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
 test of the binding writes a wall with a

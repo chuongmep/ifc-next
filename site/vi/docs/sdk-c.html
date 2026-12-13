@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8019acc9f3ab">
+<meta name="ifcnext-source" content="fc3b1fb757d9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn C SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi.">
@@ -174,12 +174,26 @@ ifcnext_free(bin);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. Streaming và dọn dẹp</h2>
+<h2 id="clash">5. Phát hiện va chạm</h2>
+<p>Gửi <code>{"op":"clash","tests":[…]}</code> tới <code>ifcnext_call</code> trên một mô hình đang mở để kiểm tra các phần tử của nó với nhau. Mỗi test có một <code>kind</code>: <code>hard</code> (phần tử chồng lên nhau), <code>clearance</code> (gần nhau hơn <code>tolerance</code> mét) hoặc <code>duplicate</code> (cùng một phần tử hai lần). <code>a</code> và <code>b</code> chọn hai phía bằng <code>types</code> và <code>where</code>, như trong truy vấn; không có <code>b</code> thì mọi cặp trong <code>a</code> đều được kiểm tra.
+Cùng lời gọi đó với handle <code>NULL</code> và <code>{"op":"clash","models":[…],"tests":[…]}</code> kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.</p>
+<pre data-lang="c"><code>const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>Dòng chú thích là kết quả với mô hình mẫu <code>crates/ifcnext-core/tests/data/clash.ifc</code>, đã rút gọn.</p>
+<p>Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có <code>id</code>, <code>guid</code>, <code>type</code> và <code>storey</code> của cả hai phần tử, cùng <code>point</code> và <code>box</code> để zoom tới. Mọi tùy chọn của test có trong <a href="cli.html#clash">tài liệu tham khảo clash</a>.</p>
+
+<h2 id="6-streaming-and-cleanup">6. Streaming và dọn dẹp</h2>
 <p>Gọi <code>ifcnext_next</code> cho tới khi nó trả về 1. Bạn có thể dừng sớm: <code>ifcnext_stream_close</code> giải phóng stream ở bất kỳ thời điểm nào. Hãy giải phóng mọi <code>ifcnext_bytes</code> bạn nhận được, kể cả những cái rỗng.</p>
 <p>Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
-<h2 id="6-errors">6. Lỗi</h2>
+<h2 id="7-errors">7. Lỗi</h2>
 <p>Trạng thái âm nghĩa là thất bại; khi đó đầu ra <code>json</code> chứa <code>{"error":{"code":…,"message":…}}</code>. Chuỗi request là JSON, nên hãy escape <code>\</code> và <code>"</code> trong đường dẫn, như ví dụ đã làm (đường dẫn Windows chứa dấu gạch chéo ngược).</p>
 <p>Mã lỗi giống nhau ở mọi ngôn ngữ: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … Xem
 <a href="errors.html">tài liệu tham chiếu lỗi</a>.</p>
@@ -198,7 +212,7 @@ ifcnext_free(json);</code></pre>
 <p>C không có lớp helper: hãy gửi thao tác <code>log</code> và <code>diagnostics</code> với handle
 <code>NULL</code>.</p>
 
-<h2 id="7-api-reference">7. Tham chiếu API</h2>
+<h2 id="8-api-reference">8. Tham chiếu API</h2>
 <div class="table-wrap"><table>
 <tr><th>Lời gọi</th><th>Trả về</th><th>Ghi chú</th></tr>
 <tr><td><code>ifcnext_abi_version()</code></td><td>uint32_t</td><td>So sánh với <code>IFCNEXT_ABI_VERSION</code> lúc khởi động</td></tr>
@@ -212,7 +226,7 @@ ifcnext_free(json);</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. Tạo file IFC</h2>
+<h2 id="writing">9. Tạo file IFC</h2>
 <p>Binding cũng ghi được IFC: một <code>Writer</code> với mỗi thao tác dựng hình một method (tầng, tường có cửa đi và
 cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần <code>create(path, ops)</code>. Smoke
 test của binding ghi một tường có

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="04b3e7a69d9e">
+<meta name="ifcnext-source" content="ece1d5fe2525">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn SDK C# / .NET · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -109,12 +109,37 @@ foreach (var root in m.Tree()) Show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. Stream và giải phóng</h2>
+<h2 id="clash">5. Phát hiện va chạm</h2>
+<p><code>m.Clash(tests)</code> kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một <code>kind</code>: <code>hard</code> (phần tử chồng lên nhau), <code>clearance</code> (gần nhau hơn <code>tolerance</code> mét) hoặc <code>duplicate</code> (cùng một phần tử hai lần). <code>a</code> và <code>b</code> chọn hai phía bằng <code>types</code> và <code>where</code>, như trong truy vấn; không có <code>b</code> thì mọi cặp trong <code>a</code> đều được kiểm tra.
+<code>Ifc.Clash(models, tests)</code> kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.</p>
+<pre data-lang="cs"><code>var tests = new object[]
+{
+    new { name = "beam in wall", kind = "hard", a = new { types = new[] { "IfcBeam" } }, b = new { types = new[] { "IfcWall" } } },
+    new { name = "rail near wall", kind = "clearance", tolerance = 0.05,
+          a = new { types = new[] { "IfcMember" } }, b = new { types = new[] { "IfcWall" } } },
+};
+var report = m.Clash(tests);
+foreach (var t in report.Tests)
+{
+    Console.WriteLine($"{t.Test.GetProperty("name").GetString()}: {t.Count} clashes");
+    foreach (var c in t.Clashes)
+        Console.WriteLine(FormattableString.Invariant($"  {c.A.Name} x {c.B.Name}, distance {c.Distance} m"));
+}</code></pre>
+<p>Với mô hình mẫu <code>crates/ifcnext-core/tests/data/clash.ifc</code>, kết quả là:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có <code>id</code>, <code>guid</code>, <code>type</code> và <code>storey</code> của cả hai phần tử, cùng <code>point</code> và <code>box</code> để zoom tới. Mọi tùy chọn của test có trong <a href="cli.html#clash">tài liệu tham khảo clash</a>.</p>
+
+<h2 id="6-streaming-and-cleanup">6. Stream và giải phóng</h2>
 <p><code>Elements()</code> là lazy; khi thoát khỏi <code>foreach</code>, enumerator được dispose và native stream được đóng. <code>using</code> đóng mô hình.</p>
 <p>Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
-<h2 id="6-errors">6. Lỗi</h2>
+<h2 id="7-errors">7. Lỗi</h2>
 <p>Lỗi ném ra <code>IfcException</code> kèm <code>.Code</code>; lỗi request được ném ngay khi tạo stream.</p>
 <p>Mã lỗi giống nhau ở mọi ngôn ngữ: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … Xem
 <a href="errors.html">tham chiếu lỗi</a>.</p>
@@ -130,7 +155,7 @@ var report = Ifc.Diagnostics(200);                 // attach this to bug reports
 Console.WriteLine(report.Json.GetRawText());</code></pre>
 
 
-<h2 id="7-api-reference">7. Tham chiếu API</h2>
+<h2 id="8-api-reference">8. Tham chiếu API</h2>
 <div class="table-wrap"><table>
 <tr><th>Lời gọi</th><th>Trả về</th><th>Ghi chú</th></tr>
 <tr><td><code>Model.Open(path)</code></td><td>Model</td><td><code>IDisposable</code>: <code>using var m = …</code></td></tr>
@@ -148,7 +173,7 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. Tạo file IFC</h2>
+<h2 id="writing">9. Tạo file IFC</h2>
 <p>Binding cũng ghi được IFC: một <code>Writer</code> có một method cho mỗi thao tác dựng (tầng, tường có cửa đi và
 cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần <code>create(path, ops)</code>. Smoke
 test của binding ghi một bức tường có

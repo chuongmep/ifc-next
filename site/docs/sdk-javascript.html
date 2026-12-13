@@ -117,12 +117,38 @@ for (const root of m.tree()) show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2>5. Streaming and cleanup</h2>
+<h2 id="clash">5. Clash detection</h2>
+<p><code>m.clash(tests)</code> checks the elements of a model against each other. Each test has a <code>kind</code>: <code>hard</code> (elements overlap), <code>clearance</code> (closer than
+<code>tolerance</code> metres) or <code>duplicate</code> (the same element twice). Its <code>a</code> and <code>b</code> pick the two sides
+with <code>types</code> and <code>where</code>, as in queries; without <code>b</code>, every pair within <code>a</code> is checked.
+<code>ifcnext.clash(models, tests)</code>
+checks several files together, for example architecture against MEP.</p>
+<pre data-lang="js"><code>const tests = [
+  { name: "beam in wall", kind: "hard", a: { types: ["IfcBeam"] }, b: { types: ["IfcWall"] } },
+  { name: "rail near wall", kind: "clearance", tolerance: 0.05, a: { types: ["IfcMember"] }, b: { types: ["IfcWall"] } },
+];
+const report = m.clash(tests);
+for (const t of report.tests) {
+  console.log(`${t.test.name}: ${t.count} clashes`);
+  for (const c of t.clashes) console.log(`  ${c.a.name} x ${c.b.name}, distance ${c.distance} m`);
+}</code></pre>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/clash.ifc</code> it prints:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <code>type</code> and <code>storey</code>, and a <code>point</code> and
+<code>box</code> to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>
+
+<h2>6. Streaming and cleanup</h2>
 <p><code>elements()</code> is a lazy iterator. <code>break</code>, <code>return</code> or an exception inside <code>for…of</code> closes the native stream. The model is not garbage-collected for you: close it in <code>finally</code>, as the example does.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>Failures throw <code>ifcnext.IfcError</code> with <code>.code</code>; request errors throw when the stream is created.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
@@ -137,7 +163,7 @@ const report = ifcnext.diagnostics(200);                 // attach this to bug r
 console.log(JSON.stringify(report, null, 2));</code></pre>
 
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>ifcnext.open(path)</code></td><td>Model</td><td>Call <code>m.close()</code> when done</td></tr>
@@ -157,7 +183,7 @@ console.log(JSON.stringify(report, null, 2));</code></pre>
 <p>Calls are synchronous and fast for indexed queries (milliseconds). For long scans in a web server, run them in a
 <code>worker_threads</code> worker so the event loop stays free.</p>
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
 test of the binding writes a wall with a

@@ -131,12 +131,44 @@ for root in m.tree() {
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2>5. Streaming and cleanup</h2>
+<h2 id="clash">5. Clash detection</h2>
+<p><code>ifcnext::clash::run(&amp;[(name, &amp;m)], &amp;tests)</code> checks the elements of a model against each other. Each test has a <code>kind</code>: <code>hard</code> (elements overlap), <code>clearance</code> (closer than
+<code>tolerance</code> metres) or <code>duplicate</code> (the same element twice). Its <code>a</code> and <code>b</code> pick the two sides
+with <code>types</code> and <code>where</code>, as in queries; without <code>b</code>, every pair within <code>a</code> is checked.
+<code>run</code> with several <code>(name, &amp;model)</code> pairs
+checks several files together, for example architecture against MEP.</p>
+<pre data-lang="rs"><code>use serde_json::json;
+
+let tests = ifcnext::clash::tests_from_json(&amp;json!([
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+]))?;
+let report = ifcnext::clash::run(&amp;[("model", &amp;m)], &amp;tests);
+for t in &amp;report.tests {
+    println!("{}: {} clashes", t.test.name, t.clashes.len() + t.dropped);
+    for c in &amp;t.clashes {
+        let (a, b) = (&amp;report.items[c.a], &amp;report.items[c.b]);
+        println!("  {} x {}, distance {} m", a.name, b.name, (c.distance * 1e6).round() / 1e6);
+    }
+}</code></pre>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/clash.ifc</code> it prints:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <code>type</code> and <code>storey</code>, and a <code>point</code> and
+<code>box</code> to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>
+
+<h2>6. Streaming and cleanup</h2>
 <p>Records are passed to your closure one at a time; nothing is collected unless you collect it. Return <code>false</code> from the closure to stop early. <code>Model</code> unmaps the file when it is dropped.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>Every fallible call returns <code>Result</code>. The error types implement <code>std::error::Error</code>, so <code>?</code> works with <code>Box&lt;dyn Error&gt;</code>, <code>anyhow</code> or <code>thiserror</code>.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
@@ -150,7 +182,7 @@ records, last error) is what to attach to a bug report. Details on <a href="logg
 (<code>env_logger</code>, <code>tracing-subscriber</code>'s log bridge, …) and filter the <code>ifcnext::</code> targets. For a bug
 report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>Model::open(path)</code></td><td>Result&lt;Model&gt;</td><td>Memory-maps the file; uses <code>&lt;file&gt;.ifcx</code> when present</td></tr>
@@ -165,7 +197,7 @@ report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 </table></div>
 
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
 test of the binding writes a wall with a

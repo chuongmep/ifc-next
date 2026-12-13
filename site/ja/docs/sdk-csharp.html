@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="04b3e7a69d9e">
+<meta name="ifcnext-source" content="ece1d5fe2525">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C# / .NET SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C# / .NET から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -104,11 +104,36 @@ foreach (var root in m.Tree()) Show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. ストリーミングと後始末</h2>
+<h2 id="clash">5. 干渉チェック</h2>
+<p><code>m.Clash(tests)</code> はモデル内の要素同士をチェックします。各テストには <code>kind</code> があります：<code>hard</code>（要素が重なる）、<code>clearance</code>（<code>tolerance</code> メートルより近い）、<code>duplicate</code>（同じ要素が 2 回ある）。<code>a</code> と <code>b</code> は、クエリと同じく <code>types</code> と <code>where</code> で両側の要素を選びます。<code>b</code> がなければ <code>a</code> 内のすべてのペアをチェックします。
+<code>Ifc.Clash(models, tests)</code> は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。</p>
+<pre data-lang="cs"><code>var tests = new object[]
+{
+    new { name = "beam in wall", kind = "hard", a = new { types = new[] { "IfcBeam" } }, b = new { types = new[] { "IfcWall" } } },
+    new { name = "rail near wall", kind = "clearance", tolerance = 0.05,
+          a = new { types = new[] { "IfcMember" } }, b = new { types = new[] { "IfcWall" } } },
+};
+var report = m.Clash(tests);
+foreach (var t in report.Tests)
+{
+    Console.WriteLine($"{t.Test.GetProperty("name").GetString()}: {t.Count} clashes");
+    foreach (var c in t.Clashes)
+        Console.WriteLine(FormattableString.Invariant($"  {c.A.Name} x {c.B.Name}, distance {c.Distance} m"));
+}</code></pre>
+<p>サンプルモデル <code>crates/ifcnext-core/tests/data/clash.ifc</code> での出力：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の <code>id</code>、<code>guid</code>、<code>type</code>、<code>storey</code> と、ズーム用の <code>point</code> と <code>box</code> も含まれます。テストのすべてのオプションは <a href="cli.html#clash">clash リファレンス</a>にあります。</p>
+
+<h2 id="6-streaming-and-cleanup">6. ストリーミングと後始末</h2>
 <p><code>Elements()</code> は遅延評価です。<code>foreach</code> を抜けると列挙子が破棄され、ネイティブのストリームが閉じられます。<code>using</code> でモデルが閉じられます。</p>
 <p>モデルは一度開いて再利用してください。インデックスを保存しておけば（<code>ifcnext index model.ifc</code>）、非常に大きなファイルでも数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
-<h2 id="6-errors">6. エラー</h2>
+<h2 id="7-errors">7. エラー</h2>
 <p>失敗すると <code>.Code</code> を持つ <code>IfcException</code> がスローされます。リクエストのエラーはストリーム作成時にスローされます。</p>
 <p>コードはすべての言語で共通です：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>、…
 <a href="errors.html">エラーリファレンス</a>を参照してください。</p>
@@ -122,7 +147,7 @@ var report = Ifc.Diagnostics(200);                 // attach this to bug reports
 Console.WriteLine(report.Json.GetRawText());</code></pre>
 
 
-<h2 id="7-api-reference">7. API リファレンス</h2>
+<h2 id="8-api-reference">8. API リファレンス</h2>
 <div class="table-wrap"><table>
 <tr><th>呼び出し</th><th>戻り値</th><th>備考</th></tr>
 <tr><td><code>Model.Open(path)</code></td><td>Model</td><td><code>IDisposable</code>：<code>using var m = …</code></td></tr>
@@ -140,7 +165,7 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 </table></div>
 
 
-<h2 id="writing">8. IFC ファイルを作成する</h2>
+<h2 id="writing">9. IFC ファイルを作成する</h2>
 <p>バインディングは IFC の書き込みもできます：建物の操作ごと（階、ドアと窓付きの壁、スラブ、スペース、柱、梁、ボックス、要素、開口、pset）にメソッドを持つ <code>Writer</code> と、1 回の呼び出しで済む <code>create(path, ops)</code> です。バインディングのスモークテストでは、ドアと窓付きの壁とスラブを書き出して読み戻します。C# / .NET のコードと操作言語は
 <a href="create-ifc.html">IFC ファイルの作成</a>にあります。</p>
 

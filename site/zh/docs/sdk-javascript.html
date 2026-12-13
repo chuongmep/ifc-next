@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc5bb50e71ba">
+<meta name="ifcnext-source" content="57385af0a580">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JavaScript / TypeScript SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 JavaScript / TypeScript 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -118,12 +118,33 @@ for (const root of m.tree()) show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与资源释放</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p><code>m.clash(tests)</code> 对一个模型中的元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+<code>ifcnext.clash(models, tests)</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="js"><code>const tests = [
+  { name: "beam in wall", kind: "hard", a: { types: ["IfcBeam"] }, b: { types: ["IfcWall"] } },
+  { name: "rail near wall", kind: "clearance", tolerance: 0.05, a: { types: ["IfcMember"] }, b: { types: ["IfcWall"] } },
+];
+const report = m.clash(tests);
+for (const t of report.tests) {
+  console.log(`${t.test.name}: ${t.count} clashes`);
+  for (const c of t.clashes) console.log(`  ${c.a.name} x ${c.b.name}, distance ${c.distance} m`);
+}</code></pre>
+<p>对示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code>，输出为：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>elements()</code> 是惰性迭代器。在 <code>for…of</code> 中 <code>break</code>、<code>return</code> 或抛出异常都会关闭原生流。模型不会被自动垃圾回收：请像示例那样在 <code>finally</code> 中关闭它。</p>
 <p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>失败时抛出带 <code>.code</code> 的 <code>ifcnext.IfcError</code>；请求错误在创建流时即抛出。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>……详见
 <a href="errors.html">错误参考</a>。</p>
@@ -138,7 +159,7 @@ const report = ifcnext.diagnostics(200);                 // attach this to bug r
 console.log(JSON.stringify(report, null, 2));</code></pre>
 
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回</th><th>说明</th></tr>
 <tr><td><code>ifcnext.open(path)</code></td><td>Model</td><td>用完后调用 <code>m.close()</code></td></tr>
@@ -158,7 +179,7 @@ console.log(JSON.stringify(report, null, 2));</code></pre>
 <p>调用是同步的，有索引的查询很快（毫秒级）。在 Web 服务器中进行耗时较长的扫描时，请放到
 <code>worker_threads</code> worker 中运行，以免阻塞事件循环。</p>
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>绑定也能写出 IFC：<code>Writer</code> 为每种建造操作提供一个方法（楼层、带门窗的墙、
 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 <code>create(path, ops)</code>。绑定的冒烟
 测试会写出一面带
