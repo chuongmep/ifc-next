@@ -159,7 +159,7 @@
   top.className = "topbar";
   top.innerHTML =
     (isDocs ? '<button class="iconbtn menu-btn" aria-label="' + ui("menu", "Menu") + '">' + ICON.menu + "</button>" : "") +
-    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.3.0</small></a>" +
+    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.4.0</small></a>" +
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">" + ui("docs", "Docs") + "</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +

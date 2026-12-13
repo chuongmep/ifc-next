@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="301aa983aa6a">
+<meta name="ifcnext-source" content="943d055d6e64">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kotlin SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Kotlin 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -28,13 +28,13 @@ Kotlin SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请
 </div>
 
 <h2 id="1-install">1. 安装</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.3.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.4.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>基于 Java 包的 Kotlin 扩展；Java 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。需要 Java 22+；运行时加上
 <code>--enable-native-access=ALL-UNNAMED</code>。</p>
 <div class="callout warn">
 <strong>尚未发布到 Maven Central</strong>
 在此之前，请从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载文件（每次发布都会附上），并按如下方式安装：
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.3.0.jar", "libs/ifcnext-kotlin-0.3.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.4.0.jar", "libs/ifcnext-kotlin-0.4.0.jar"))</code></pre>
 </div>
 <p>环境要求：Kotlin 1.9+，运行于 JDK 22+。</p>
 

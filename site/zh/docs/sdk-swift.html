@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="cb209ff5d4f7">
+<meta name="ifcnext-source" content="cdd8cf50dfdc">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swift SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -29,7 +29,7 @@ Swift SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请
 
 <h2 id="1-install">1. 安装</h2>
 <p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码
-（<code>git clone --depth 1 --branch v0.3.0 https://github.com/chuongmep/ifc-next</code>，或
+（<code>git clone --depth 1 --branch v0.4.0 https://github.com/chuongmep/ifc-next</code>，或
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -80,12 +80,12 @@ do {
 <h3 id="run-it">运行</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.3.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.4.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.3.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.4.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>

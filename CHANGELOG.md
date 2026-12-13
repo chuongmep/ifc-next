@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 ### Added
 
 - Web viewer: several models in one view. `viewer.add(source)` opens another model beside those
