@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dd360c2e9acf">
+<meta name="ifcnext-source" content="df9278018902">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD とリリース · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。">
@@ -49,7 +49,7 @@ Registry に公開されます。Maven Central はまだ設定されていませ
 <tr><td>.NET バインディング</td><td><code>dotnet test bindings/dotnet/Tests</code>（xUnit）</td></tr>
 <tr><td>Go バインディング</td><td><code>go test ./...</code></td></tr>
 <tr><td>全 12 バインディング</td><td><code>bindings/test_all.ps1</code>（スモーク）と <code>-Examples</code>（出力がドキュメントと一致すること）。CI はインストールしたすべての言語を <code>-Require</code> に渡すので、ツールチェーンが欠けているとスキップではなく失敗になります（スキップできるのは wasm と、Windows 上の Swift だけ）</td></tr>
-<tr><td>arm64 と Intel Mac のネイティブ</td><td><code>ubuntu-24.04-arm</code>、<code>windows-11-arm</code>、<code>macos-15-intel</code> 上で：<code>cargo test --workspace</code>、Python、Node.js、.NET のスモークテスト、<code>test_packages.py --only python,node,nuget</code></td></tr>
+<tr><td>arm64 のネイティブ</td><td><code>ubuntu-24.04-arm</code> と <code>windows-11-arm</code> 上で（macOS は Apple シリコンの <code>macos-15</code> でテストし、Intel Mac 用ネイティブはビルドのみで実行しません）：<code>cargo test --workspace</code>、Python、Node.js、.NET のスモークテスト、<code>test_packages.py --only python,node,nuget</code></td></tr>
 <tr><td>パッケージングツール</td><td><code>python -m unittest discover -s packaging/tests</code>：wheel の RECORD ハッシュ、アーカイブ構成、Maven バンドル、バージョンツール</td></tr>
 <tr><td>パッケージ</td><td><code>packaging/test_packages.py</code>：各パッケージを空のプロジェクトにインストールし、例を実行して出力を比較</td></tr>
 <tr><td>ドキュメント</td><td><code>node site/tools/check.mjs</code>：リンク、アンカー、ナビゲーション、すべての例の実行</td></tr>

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dd360c2e9acf">
+<meta name="ifcnext-source" content="df9278018902">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD 与发布 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。">
@@ -48,7 +48,7 @@ Registry。Maven Central 尚未配置：其任务会运行，但在添加下文�
 <tr><td>.NET 绑定</td><td><code>dotnet test bindings/dotnet/Tests</code>（xUnit）</td></tr>
 <tr><td>Go 绑定</td><td><code>go test ./...</code></td></tr>
 <tr><td>全部 12 个绑定</td><td><code>bindings/test_all.ps1</code>（冒烟测试）和 <code>-Examples</code>（输出必须与文档一致）。CI 对其安装的每种语言都传入 <code>-Require</code>，因此缺少工具链会直接失败而不是被跳过（只有 wasm 以及 Windows 上的 Swift 可以跳过）</td></tr>
-<tr><td>arm64 和 Intel Mac 原生库</td><td>在 <code>ubuntu-24.04-arm</code>、<code>windows-11-arm</code>、<code>macos-15-intel</code> 上：<code>cargo test --workspace</code>，Python、Node.js 和 .NET 冒烟测试，以及 <code>test_packages.py --only python,node,nuget</code></td></tr>
+<tr><td>arm64 原生库</td><td>在 <code>ubuntu-24.04-arm</code> 和 <code>windows-11-arm</code> 上（macOS 在 Apple 芯片的 <code>macos-15</code> 上测试；Intel Mac 原生库只构建、不运行）：<code>cargo test --workspace</code>，Python、Node.js 和 .NET 冒烟测试，以及 <code>test_packages.py --only python,node,nuget</code></td></tr>
 <tr><td>打包工具</td><td><code>python -m unittest discover -s packaging/tests</code>：wheel RECORD 哈希、归档布局、Maven bundle、版本工具</td></tr>
 <tr><td>包</td><td><code>packaging/test_packages.py</code>：在空项目中安装每个包，运行示例，比对输出</td></tr>
 <tr><td>文档</td><td><code>node site/tools/check.mjs</code>：链接、锚点、导航，运行每个示例</td></tr>

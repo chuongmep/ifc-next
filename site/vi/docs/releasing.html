@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dd360c2e9acf">
+<meta name="ifcnext-source" content="df9278018902">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD &amp; phát hành · Tài liệu ifcnext</title>
 <meta name="description" content="Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages.">
@@ -49,7 +49,7 @@ Registry. Maven Central chưa được thiết lập: job của nó vẫn chạy
 <tr><td>Binding .NET</td><td><code>dotnet test bindings/dotnet/Tests</code> (xUnit)</td></tr>
 <tr><td>Binding Go</td><td><code>go test ./...</code></td></tr>
 <tr><td>Cả 12 binding</td><td><code>bindings/test_all.ps1</code> (smoke) và <code>-Examples</code> (đầu ra phải khớp tài liệu). CI truyền <code>-Require</code> với mọi ngôn ngữ nó cài, nên thiếu toolchain sẽ báo lỗi thay vì bị bỏ qua (chỉ wasm, và Swift trên Windows, được phép bỏ qua)</td></tr>
-<tr><td>Bản native arm64 và Intel-mac</td><td>Trên <code>ubuntu-24.04-arm</code>, <code>windows-11-arm</code>, <code>macos-15-intel</code>: <code>cargo test --workspace</code>, smoke test của Python, Node.js và .NET, và <code>test_packages.py --only python,node,nuget</code></td></tr>
+<tr><td>Bản native arm64</td><td>Trên <code>ubuntu-24.04-arm</code> và <code>windows-11-arm</code> (macOS được test trên chip Apple, <code>macos-15</code>; bản native cho Mac Intel được build nhưng không chạy test): <code>cargo test --workspace</code>, smoke test của Python, Node.js và .NET, và <code>test_packages.py --only python,node,nuget</code></td></tr>
 <tr><td>Công cụ đóng gói</td><td><code>python -m unittest discover -s packaging/tests</code>: hash RECORD của wheel, cấu trúc archive, Maven bundle, công cụ quản lý phiên bản</td></tr>
 <tr><td>Package</td><td><code>packaging/test_packages.py</code>: cài từng package vào một project trống, chạy ví dụ, so sánh đầu ra</td></tr>
 <tr><td>Tài liệu</td><td><code>node site/tools/check.mjs</code>: link, anchor, điều hướng, chạy mọi ví dụ</td></tr>

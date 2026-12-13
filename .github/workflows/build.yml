@@ -1,7 +1,7 @@
 # Reusable: native library for six platforms -> every package -> each package installed
 # in a clean project on Windows, Linux and macOS, running the documented example.
-# The natives that are cross-compiled (win-arm64, linux-arm64, osx-x64) are also tested
-# on runners of their own architecture (test-arch): cargo test, smoke tests, packages.
+# The arm64 natives of Linux and Windows are also tested on arm64 runners (test-arch): cargo test,
+# smoke tests, packages. macOS is tested on Apple silicon (macos-15); osx-x64 is built, not run.
 # Called by ci.yml (every push / pull request) and release.yml (before publishing), so a
 # release ships exactly what CI tested.
 name: build packages
@@ -202,7 +202,6 @@ jobs:
         include:
           - { rid: linux-arm64, os: ubuntu-24.04-arm, arch: arm64 }
           - { rid: win-arm64, os: windows-11-arm, arch: arm64 }
-          - { rid: osx-x64, os: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.os }}
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc

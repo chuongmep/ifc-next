@@ -48,7 +48,7 @@ Registry. Maven Central is not set up yet: its job runs but uploads nothing unti
 <tr><td>.NET binding</td><td><code>dotnet test bindings/dotnet/Tests</code> (xUnit)</td></tr>
 <tr><td>Go binding</td><td><code>go test ./...</code></td></tr>
 <tr><td>All 12 bindings</td><td><code>bindings/test_all.ps1</code> (smoke) and <code>-Examples</code> (output must match the docs). CI passes <code>-Require</code> with every language it installs, so a missing toolchain fails instead of being skipped (only wasm, and Swift on Windows, may be skipped)</td></tr>
-<tr><td>arm64 and Intel-mac natives</td><td>On <code>ubuntu-24.04-arm</code>, <code>windows-11-arm</code>, <code>macos-15-intel</code>: <code>cargo test --workspace</code>, the Python, Node.js and .NET smoke tests, and <code>test_packages.py --only python,node,nuget</code></td></tr>
+<tr><td>arm64 natives</td><td>On <code>ubuntu-24.04-arm</code> and <code>windows-11-arm</code> (macOS is tested on Apple silicon, <code>macos-15</code>; the Intel-mac native is built but not run): <code>cargo test --workspace</code>, the Python, Node.js and .NET smoke tests, and <code>test_packages.py --only python,node,nuget</code></td></tr>
 <tr><td>Packaging tools</td><td><code>python -m unittest discover -s packaging/tests</code>: wheel RECORD hashes, archive layouts, Maven bundle, version tool</td></tr>
 <tr><td>Packages</td><td><code>packaging/test_packages.py</code>: install each package in an empty project, run the example, compare the output</td></tr>
 <tr><td>Docs</td><td><code>node site/tools/check.mjs</code>: links, anchors, navigation, every example run</td></tr>

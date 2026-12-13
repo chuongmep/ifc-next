@@ -16,7 +16,7 @@
 # Required reviewers, plus Deployment branches and tags = tag v*.*.* and branch main
 # (main for manual dry runs, which also wait for approval), and
 # move the registry secrets into the environment so only approved jobs can read them.
-# build.yml must pass first, including the arm64 / osx-x64 tests on native runners.
+# build.yml must pass first, including the arm64 tests on native runners.
 name: release
 
 on:
