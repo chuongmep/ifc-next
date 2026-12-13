@@ -72,6 +72,8 @@ fn run_default(db: &Path, sql: &str) -> Result<()> {
 }
 
 /// A clean close checkpoints the database; a write-ahead log left behind is not ours to keep.
+/// (A browser has neither the program nor DuckDB built in, so no database to tidy.)
+#[cfg(any(not(target_arch = "wasm32"), feature = "duckdb-embedded"))]
 fn remove_wal(db: &Path) {
     let _ = std::fs::remove_file(db.with_file_name(format!("{}.wal", db.file_name().unwrap_or_default().to_string_lossy())));
 }
