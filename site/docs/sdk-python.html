@@ -94,6 +94,34 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>m.units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="py"><code># Without units: every property of each wall, as plain numbers, text and booleans
+for w in m.elements(types=["IfcWall"], select=["name", "props"]):
+    for pset, props in w["props"].items():
+        for name, value in props.items():
+            print(w["name"], f"{pset}.{name} =", value)
+
+# With units: select the fields, then ask units() what each one is measured in
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]            # {"Qto_WallBaseQuantities.Length": "mm"}
+for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    for f in fields:
+        print(w["name"], f"{f} =", f"{w[f]} {unit.get(f, '')}".strip())
+
+print(m.units()["project"])                 # {"LENGTHUNIT": "mm", "PLANEANGLEUNIT": "rad"}</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Pset_WallCommon.IsExternal = True
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+{'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.tree()</code> returns the model's structure as a tree: the project, then site,
@@ -151,6 +179,7 @@ print(json.dumps(report, indent=2))</code></pre>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Any, iterator</td><td>Any operation, e.g. <code>m.call("group", by=["storey"])</code></td></tr>
 <tr><td><code>ifcnext.version(), ifcnext.call(op, **args)</code></td><td>dict, Any</td><td>Stateless operations</td></tr>
 <tr><td><code>ifcnext.Error</code></td><td>exception</td><td><code>.code</code>, <code>.message</code></td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult (dict)</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.tree()</code></td><td>list[TreeNode] (dicts)</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 <h2>Pandas and notebooks</h2>
