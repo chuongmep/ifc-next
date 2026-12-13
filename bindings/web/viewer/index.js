@@ -36,6 +36,7 @@ import { SettingsExtension } from "./extensions/settings.js";
 import { StatsExtension } from "./extensions/stats.js";
 import { DataTableExtension } from "./extensions/data-table.js";
 import { ClashExtension } from "./extensions/clash.js";
+import { ModelsExtension } from "./extensions/models.js";
 
 Viewer.registerExtension("ifc.navCube", NavCubeExtension);
 Viewer.registerExtension("ifc.modelTree", ModelTreeExtension);
@@ -47,6 +48,7 @@ Viewer.registerExtension("ifc.settings", SettingsExtension);
 Viewer.registerExtension("ifc.stats", StatsExtension);
 Viewer.registerExtension("ifc.dataTable", DataTableExtension);
 Viewer.registerExtension("ifc.clash", ClashExtension);
+Viewer.registerExtension("ifc.models", ModelsExtension);
 
 export { Viewer };
 export { Emitter } from "./core/emitter.js";
@@ -59,6 +61,7 @@ export { Tooltip, shortcutKeys } from "./ui/tooltip.js";
 export { Extension, PanelExtension } from "./extensions/extension.js";
 export {
   NavCubeExtension, ModelTreeExtension, ModelBrowserExtension, PropertiesExtension,
-  SectionExtension, SectionBoxExtension, SettingsExtension, StatsExtension, DataTableExtension, ClashExtension,
+  SectionExtension, SectionBoxExtension, SettingsExtension, StatsExtension, DataTableExtension, ClashExtension, ModelsExtension,
 };
+export { ID_SPACE, ModelData, globalId, localId, modelIndex } from "./core/models.js";
 export { icon, el, prettyType, cssColor, formatValue } from "./core/dom.js";

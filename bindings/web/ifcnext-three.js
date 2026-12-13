@@ -513,6 +513,12 @@ export class IfcTileScene {
     this.dirty = true;
   }
 
+  /** Tiles known ahead (bounds, size, types) of another model of the same view, from index `base` on (see `setManifest`). */
+  addMetas(base, metas) {
+    metas.forEach((meta, i) => this._tile(base + i, meta));
+    this.dirty = true;
+  }
+
   _tile(i, meta) {
     let t = this.tiles[i];
     if (!t) {
@@ -634,7 +640,8 @@ export class IfcTileScene {
     t.instRef = new Int32Array(it.count * 2);
     const { m, q, c } = this._v;
     for (const [id, list] of groups) {
-      const [key, tr] = id.split("|"), geo = this.geometries.get(Number(key)), transparent = tr === "1";
+      // the key as the chunk has it (a number, or a name of another model's: "1:123")
+      const geo = this.geometries.get(it.keys[list[0]]), transparent = id.endsWith("|1");
       const mesh = new THREE.InstancedMesh(geo, this.materials[transparent ? 3 : 2], list.length);
       const rows = new Uint32Array(list.length), qu = geo.userData.quant;
       list.forEach((k, n) => {
@@ -769,7 +776,7 @@ export class IfcTileScene {
       out.push(this._handle(t, r));
     };
     for (const t of this.tiles) {
-      if (t?.state !== "ready" || !t.boxes || !t.products) continue;
+      if (t?.state !== "ready" || t.off || !t.boxes || !t.products) continue;
       const hide = this._hides(t), b = t.boxes;
       for (let r = 0; r < t.products.count; r++) {
         const o = r * 6;
@@ -795,7 +802,7 @@ export class IfcTileScene {
     camera.updateMatrixWorld();
     const f = this._v.f.setFromProjectionMatrix(this._v.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const list = [];
-    for (const t of this.tiles) if (t?.state === "ready" && (!t.box || f.intersectsBox(t.box))) for (const d of t.drawables) list.push(d);
+    for (const t of this.tiles) if (t?.state === "ready" && !t.off && (!t.box || f.intersectsBox(t.box))) for (const d of t.drawables) list.push(d);
     if (!list.length) {
       if (v) camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height);
       else camera.clearViewOffset();
@@ -910,7 +917,7 @@ export class IfcTileScene {
       if (this.loading < this.maxLoads && want(t)) this._request(t);
     }
     if (this.bytes > this.memory * 0.8 || !this._eye) return;
-    const rest = this.tiles.filter((t) => want(t) && !this._seenSet?.has(t) && t.box);
+    const rest = this.tiles.filter((t) => want(t) && !t.off && !this._seenSet?.has(t) && t.box);
     rest.sort((a, b) => a.box.distanceToPoint(this._eye) - b.box.distanceToPoint(this._eye));
     for (const t of rest) {
       if (this.loading >= this.maxLoads) return;
@@ -937,7 +944,7 @@ export class IfcTileScene {
     f.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const seen = [];
     for (const t of this.tiles) {
-      if (!t) continue;
+      if (!t || t.off) continue;
       if (!t.box) {
         // no box (an empty tile, or an old cache): drawn last, never culled
         t.score = 0;
@@ -1210,7 +1217,7 @@ export class IfcTileScene {
     this._ray.setFromCamera(new THREE.Vector2((x / canvas.width) * 2 - 1, 1 - (y / canvas.height) * 2), camera);
     const list = [], hit = new THREE.Vector3();
     for (const t of this.tiles) {
-      if (t?.state !== "ready" || (t.box && !this._ray.ray.intersectBox(t.box, hit))) continue;
+      if (t?.state !== "ready" || t.off || (t.box && !this._ray.ray.intersectBox(t.box, hit))) continue;
       for (const d of t.drawables) list.push(d);
     }
     if (!list.length) return null;
@@ -1657,11 +1664,52 @@ export class IfcTileScene {
     for (let k = first; k < first + n; k++) f(t.drawables[t.instRef[k * 2]], t.instRef[k * 2 + 1]);
   }
 
-  /** World box of every tile known (loaded or not). */
+  /** World box of every tile known (loaded or not), but those turned off. */
   box() {
     const box = new this.THREE.Box3();
-    for (const t of this.tiles) if (t?.box) box.union(t.box);
+    for (const t of this.tiles) if (t?.box && !t.off) box.union(t.box);
     return box;
+  }
+
+  /** The box of tiles `from` .. `to - 1` (one model of several, say), turned off or not. */
+  boxOfTiles(from, to) {
+    const box = new this.THREE.Box3();
+    for (let i = from; i < Math.min(to, this.tiles.length); i++) if (this.tiles[i]?.box) box.union(this.tiles[i].box);
+    return box;
+  }
+
+  /**
+   * Turn tiles `from` .. `to - 1` off (`off` true: not drawn, picked, loaded
+   * or framed) or on again: a whole model of several shown or hidden.
+   */
+  setTilesOff(from, to, off) {
+    for (let i = from; i < Math.min(to, this.tiles.length); i++) if (this.tiles[i]) this.tiles[i].off = !!off;
+    this.dirty = true;
+  }
+
+  /**
+   * Remove tiles `from` .. `to - 1` and the shared geometries they define
+   * (their GPU memory goes at once); their indices are not used again.
+   */
+  removeTiles(from, to) {
+    for (let i = from; i < Math.min(to, this.tiles.length); i++) {
+      const t = this.tiles[i];
+      if (!t) continue;
+      if (t.state === "ready") this._evict(t);
+      this._rebuild.delete(t);
+      this.hiddenRows.delete(i);
+      this.isolated?.delete(i);
+      this.tiles[i] = null;
+    }
+    for (const [k, i] of this.geomTile) {
+      if (i < from || i >= to) continue;
+      this.geometries.get(k)?.dispose();
+      this.geometries.delete(k);
+      this.geomTile.delete(k);
+    }
+    this._seen = this._seen?.filter((t) => t && this.tiles[t.i] === t);
+    this._seenSet = new Set(this._seen ?? []);
+    this.dirty = true;
   }
 
   dispose() {

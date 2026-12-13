@@ -64,6 +64,12 @@ export class ModelTreeExtension extends PanelExtension {
     this.listen("model-loading", () => ((this._loaded = false), this._clear()));
     this.listen("model-unloaded", () => ((this._loaded = false), this._clear()));
     this.listen("model-loaded", () => ((this._loaded = true), this.panel.visible && this._read()));
+    // a model added or closed: the structure of every model open, read again
+    for (const e of ["model-added", "model-removed"]) this.listen(e, () => {
+      if (!this._loaded) return;
+      this._clear();
+      if (this.panel.visible) this._read();
+    });
     this._loaded = !!v.model && v.info?.loadedMs != null;
     this.listen("visibility", () => this.render());
     this.listen("locale", () => (this._groupLabel(), this.render()));
@@ -163,7 +169,7 @@ export class ModelTreeExtension extends PanelExtension {
     const fill = () => this.fieldList.replaceChildren(...[...this._fields].map((f) => el("option", { value: f })));
     fill();
     try {
-      const recs = await v.engine.elements({ select: ["props"], limit: 4000 });
+      const recs = await v.data.elements({ select: ["props"], limit: 4000 });
       for (const r of recs) for (const [set, props] of Object.entries(r.props ?? {})) for (const p of Object.keys(props)) this._fields.add(`${set}.${p}`);
       fill();
     } catch {
@@ -173,6 +179,7 @@ export class ModelTreeExtension extends PanelExtension {
 
   _clear() {
     this.source = null;
+    this.modelRoots = null;
     this._fields = null;
     this._building = null;
     this._grouping = null;
@@ -198,7 +205,7 @@ export class ModelTreeExtension extends PanelExtension {
   async _doRead() {
     const v = this.viewer;
     if (!v.model || !this._loaded || this.source || this._reading) return;
-    const mine = (this._reading = Promise.resolve().then(() => v.engine.tree()));
+    const mine = (this._reading = Promise.resolve().then(() => v.data.tree()));
     this.render();
     let tree;
     try {
@@ -212,7 +219,10 @@ export class ModelTreeExtension extends PanelExtension {
     }
     if (this._reading !== mine) return;
     this._reading = null;
-    this.source = tree ?? [];
+    // several models: a root per model ({model, name, children}) over its projects
+    const perModel = tree?.length && tree.every((r) => r.id == null && r.model != null);
+    this.modelRoots = perModel ? tree : null;
+    this.source = perModel ? tree.flatMap((r) => r.children) : tree ?? [];
     await this._build();
   }
 
@@ -222,7 +232,14 @@ export class ModelTreeExtension extends PanelExtension {
     let roots;
     this._gid = 0;
     if (!this.source.length) roots = this.source;
-    else if (mode === "structure") roots = this.options.classes === false ? this.source : this._byClass(this.source);
+    else if (mode === "structure") {
+      const shape = (nodes) => (this.options.classes === false ? nodes : this._byClass(nodes));
+      // a model's count: its elements (not its places)
+      const count = (nodes) => nodes.reduce((a, n) => a + (SPATIAL.test(n.type) ? 0 : 1) + count(n.children ?? []), 0);
+      roots = this.modelRoots
+        ? this.modelRoots.map((r) => Object.assign(this._groupNode("model", r.model, r.name, shape(r.children)), { count: count(r.children) }))
+        : shape(this.source);
+    }
     else if (mode === "level") roots = this._byLevel();
     else if (mode === "category") roots = this._byKey(this._leaves(), (l) => l.node.type, "category");
     else {
@@ -231,7 +248,7 @@ export class ModelTreeExtension extends PanelExtension {
       this.render();
       let recs;
       try {
-        recs = await v.engine.elements({ select: ["id", mode] });
+        recs = await v.data.elements({ select: ["id", mode] });
       } catch (e) {
         if (this._building !== mine) return;
         this._grouping = null;
@@ -290,7 +307,9 @@ export class ModelTreeExtension extends PanelExtension {
       if (!l.storey) none.push(l);
       else (by.get(l.storey) ?? by.set(l.storey, []).get(l.storey)).push(l);
     }
-    const out = [...by].map(([s, ls]) => this._groupNode("level", s.id, s.name || prettyType(s.type), this._byKey(ls, (l) => l.node.type, "category")));
+    // with several models, a level says which model it is of
+    const of = (s) => (this.modelRoots ? ` · ${this.viewer.modelOf(s.id)?.name ?? ""}` : "");
+    const out = [...by].map(([s, ls]) => this._groupNode("level", s.id, (s.name || prettyType(s.type)) + of(s), this._byKey(ls, (l) => l.node.type, "category")));
     if (none.length) out.push(this._groupNode("level", null, this.t("tree.noLevel"), this._byKey(none, (l) => l.node.type, "category")));
     return out;
   }
@@ -321,7 +340,7 @@ export class ModelTreeExtension extends PanelExtension {
     const walk = (n, parent, depth) => {
       this.nodes.set(n.id, n);
       if (parent) this.parent.set(n.id, parent);
-      if (structure ? depth < (this.options.expand ?? 3) && SPATIAL.test(n.type) : n.group === "level" || (depth === 0 && roots.length === 1)) this.open.add(n.id);
+      if (n.group === "model" || (structure ? depth < (this.options.expand ?? 3) && SPATIAL.test(n.type) : n.group === "level" || (depth === 0 && roots.length === 1))) this.open.add(n.id);
       for (const c of n.children) walk(c, n, depth + 1);
     };
     for (const r of roots) walk(r, null, 0);
@@ -446,7 +465,7 @@ export class ModelTreeExtension extends PanelExtension {
     const byType = (g === "category" || (!g && !SPATIAL.test(type))) && !v.isTypeVisible(type);
     const off = (id) => m.hiddenIds.has(id) || (m.isolatedIds && !m.isolatedIds.has(id));
     // a group is hidden when everything in it is
-    const hidden = byType || (g ? this.idsOf(node).every((id) => off(id) || !v.isTypeVisible(this.nodes.get(id)?.type)) : off(node.id));
+    const hidden = (g === "model" && !v.getModel(node.key)?.visible) || byType || (g ? this.idsOf(node).every((id) => off(id) || !v.isTypeVisible(this.nodes.get(id)?.type)) : off(node.id));
     const c = m.typeColor(type);
     const btn = (ic, tip, f) => el("button.ifc-btn.small.icon", { type: "button", "aria-label": tip, "data-tip": tip,
       on: { click: (e) => { e.stopPropagation(); f(); } } }, icon(ic));
@@ -461,11 +480,11 @@ export class ModelTreeExtension extends PanelExtension {
     }
     return el(`li.ifc-row.ifc-tree-row${hidden ? ".off" : ""}`, {
       role: "treeitem", tabindex: "-1", "data-id": node.id, "data-kind": g ? "group" : SPATIAL.test(node.type) ? "spatial" : "element", "data-group": g ?? null, "aria-selected": String(this.selected.has(node.id)),
-      "aria-expanded": kids ? String(open) : null, title: g ? node.name : `${node.type} #${node.id}`, style: { "--depth": depth },
+      "aria-expanded": kids ? String(open) : null, title: g ? node.name : `${node.type} #${v.localId(node.id)}`, style: { "--depth": depth },
       on: { click: (e) => this.select(node, { add: e.ctrlKey || e.metaKey || e.shiftKey }), dblclick: () => this.zoomTo(node) },
     },
     caret,
-    g === "level" ? icon("levels") : g === "value" ? icon(this._groupIcon())
+    g === "model" ? icon("file") : g === "level" ? icon("levels") : g === "value" ? icon(this._groupIcon())
       : SPATIAL.test(node.type) ? icon(node.type === "IFCBUILDINGSTOREY" ? "levels" : node.type === "IFCPROJECT" ? "file" : "box")
         : el("i.ifc-dot", { style: { background: c ? `rgb(${c[0]},${c[1]},${c[2]})` : "var(--ifc-border-strong)" } }),
     el("span.ifc-row-label", {}, el("span", { text: g ? node.name : this.label(node) }), (node.name || path) && sub ? el("small", { text: sub }) : null),

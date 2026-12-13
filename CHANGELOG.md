@@ -12,6 +12,15 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Web viewer: several models in one view. `viewer.add(source)` opens another model beside those
+  open, placed by its own coordinates, so the models of one project line up. Picking, rectangle
+  selection, hiding, isolating, the section tools, the structure tree (a root per model), the data
+  table (a "Model" column), the properties and clash detection work across them. `viewer.data`
+  queries every model at once; `removeModel`, `setModelVisible`, `fitModel`, `modelOf` and
+  `localId` manage them. A new **Models** panel (`ifc.models`) adds, shows, hides and closes
+  models; the console has `ifc.models()`; `ifcnext-embed.js` takes a list
+  (`data-ifcnext='["a.ifc", "b.ifc"]'` or `src: [...]`); the example opens several files at once.
+
 - `tree()` in every SDK (Python, JavaScript/TypeScript, C#, Java, Kotlin, Go, Swift, Ruby, PHP,
   C++) and `Model::tree()` in Rust: the spatial structure (project, site, building, storeys,
   spaces and the elements in them) as typed nodes with id, type, name, guid and children.

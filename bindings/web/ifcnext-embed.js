@@ -4,6 +4,7 @@
 //   <script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"></script>
 //
 //   <div data-ifcnext="model.ifc" style="height: 480px"></div>          (opened on its own)
+//   <div data-ifcnext='["arch.ifc", "mep.ifc"]' style="height: 480px"></div>   (several, in one view)
 //
 //   <div id="app" style="height: 100vh"></div>
 //   <script>
@@ -50,7 +51,8 @@
   }
 
   // Create a viewer in `container` (an element or a selector). The options are
-  // Viewer.create's, plus `src`: a model to open (URL, File, Blob or ArrayBuffer).
+  // Viewer.create's, plus `src`: a model to open (URL, File, Blob or ArrayBuffer),
+  // or a list of them: the first is opened, the others are added to the same view.
   function create(container, options) {
     var opts = Object.assign({}, options);
     var src = opts.src;
@@ -63,9 +65,26 @@
       if (!opts.three) opts.three = api.THREE;
       return mod.Viewer.create(container, opts);
     }).then(function (viewer) {
-      if (src == null) return viewer;
-      return viewer.load(src).then(function () { return viewer; });
+      var list = src == null ? [] : Array.isArray(src) ? src : [src];
+      if (!list.length) return viewer;
+      return list.slice(1).reduce(function (p, s) {
+        return p.then(function () { return viewer.add(s); });
+      }, viewer.load(list[0])).then(function () { return viewer; });
     });
+  }
+
+  // data-ifcnext: a URL, or a JSON list of URLs (several models in one view)
+  function sources(attr) {
+    var a = (attr || "").trim();
+    if (!a) return undefined;
+    if (a.charAt(0) === "[") {
+      try {
+        return JSON.parse(a);
+      } catch (e) {
+        throw new Error('data-ifcnext: not a JSON list of URLs: ' + a);
+      }
+    }
+    return a;
   }
 
   // Open every element with data-ifcnext="model.ifc" not opened yet; returns their viewers.
@@ -73,7 +92,8 @@
     var els = (root || document).querySelectorAll("[data-ifcnext]:not([data-ifcnext-ready])");
     return Promise.all(Array.prototype.map.call(els, function (el) {
       el.setAttribute("data-ifcnext-ready", "");
-      return create(el, { src: el.getAttribute("data-ifcnext") || undefined }).then(function (viewer) {
+      // (a bad list is this element's error, not every element's)
+      return Promise.resolve().then(function () { return create(el, { src: sources(el.getAttribute("data-ifcnext")) }); }).then(function (viewer) {
         el.ifcnextViewer = viewer;
         el.dispatchEvent(new CustomEvent("ifcnext:ready", { detail: viewer, bubbles: true }));
         return viewer;

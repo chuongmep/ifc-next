@@ -57,11 +57,11 @@ viewer/
   index.js               registers the built-in extensions, exports everything
   core/                  viewer.js (Viewer), navigation.js, defaults.js, themes.js,
                          views.js, icons.js, dom.js, emitter.js, registry.js,
-                         console.js (window.ifc)
+                         console.js (window.ifc), models.js (several models in one view)
   ui/                    toolbar.js, panel.js, context-menu.js, tooltip.js
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
-                         section-box.js, settings.js, stats.js
+                         section-box.js, settings.js, stats.js, models.js
   i18n/                  en.js, vi.js
   styles/                tokens.css, base.css, controls.css, toolbar.css, panel.css,
                          forms.css, lists.css, tree.css, loading.css, navcube.css,
@@ -80,8 +80,20 @@ ifc.props()                             // properties of the selection
 ifc.help()                              // every command
 ```
 
-The full guide (options, tokens, events, commands, console, extension, toolbar, panel and
-menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
+Several models in one view (architecture, structure, MEP): `viewer.add(source)` opens another
+model beside those open, placed by its own coordinates. Picking, selection, hiding, the tree, the
+data table, the properties and clash detection work across them; `viewer.data` queries every
+model at once. The **Models** panel adds, shows, hides and closes them.
+
+```js
+await viewer.load("architecture.ifc");
+const mep = await viewer.add("mep.ifc");
+viewer.setModelVisible(mep, false);
+const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+```
+
+The full guide (options, tokens, events, commands, console, several models, extension,
+toolbar, panel and menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
 
 ## Build (from the repository)
 

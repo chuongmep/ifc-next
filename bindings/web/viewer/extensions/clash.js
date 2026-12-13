@@ -2,7 +2,23 @@
 
 import { el, fmt, icon, noFormula, prettyType } from "../core/dom.js";
 import { toScene } from "../core/axes.js";
+import { globalId } from "../core/models.js";
 import { PanelExtension } from "./extension.js";
+
+// a model's name as the report gives it: without .ifc / .ifc.gz
+const stripIfc = (name) => name.replace(/\.ifc(\.gz)?$/i, "");
+
+// a model of the view as a File (the clash worker opens files): the IFC its engine read, else its source
+async function fileOf(m) {
+  const s = m.engine._model?.source ?? m.source;
+  const name = m.name;
+  if (s instanceof File) return s;
+  if (s instanceof Blob) return new File([s], name);
+  if (s instanceof ArrayBuffer || ArrayBuffer.isView(s)) return new File([s], name);
+  const res = await fetch(new URL(String(s), globalThis.location?.href));
+  if (!res.ok) throw new Error(`cannot download ${s}: HTTP ${res.status}`);
+  return new File([await res.blob()], name);
+}
 
 // element types by discipline, for the quick tests (globs, case-insensitive)
 const GROUPS = {
@@ -87,6 +103,12 @@ export class ClashExtension extends PanelExtension {
       this.render();
       if (this.panel.visible) this._warm();
     });
+    // a model added to the view or closed: it is one of the models to check, or no longer
+    this.listen("model-added", () => this.render());
+    this.listen("model-removed", ({ model }) => {
+      this._dropModel(stripIfc(model.name));
+      this.render();
+    });
     this.listen("model-unloaded", () => {
       this.results = null;
       this.current = -1;
@@ -164,7 +186,35 @@ export class ClashExtension extends PanelExtension {
   }
 
   get modelName() {
-    return this.viewer.modelName?.replace(/\.ifc(\.gz)?$/i, "") || "model";
+    return stripIfc(this.viewer.modelName ?? "") || "model";
+  }
+
+  // the other models of the view (viewer.add): checked with the first, and drawn
+  _viewModels() {
+    return this.viewer.models.filter((m) => m.index > 0 && m.ready).map((m) => ({ name: stripIfc(m.name), index: m.index, entry: m }));
+  }
+
+  // every model a test can point at besides the first: those of the view, then the files added here
+  _otherNames() {
+    return [...this._viewModels().map((m) => m.name), ...this.others.map((o) => o.name)];
+  }
+
+  // the models of the view as the clash worker takes them: a File each (read once)
+  async _viewSources() {
+    const out = [];
+    for (const m of this._viewModels()) {
+      m.entry.clashFile ??= await fileOf(m.entry);
+      out.push({ name: m.name, source: m.entry.clashFile });
+    }
+    return out;
+  }
+
+  // the viewer's id of an element of the report, when its model is drawn (null for a file added here only)
+  _idOf(it) {
+    if (!it) return null;
+    if (it.model === this.modelName) return it.id;
+    const m = this._viewModels().find((x) => x.name === it.model);
+    return m ? globalId(m.index, it.id) : null;
   }
 
   /** Run the tests that are on; resolves with the report. */
@@ -176,7 +226,8 @@ export class ClashExtension extends PanelExtension {
     this.render();
     const t0 = performance.now();
     try {
-      const report = await v.engine.clash(tests, { name: this.modelName, others: this.others });
+      const others = [...(await this._viewSources()), ...this.others];
+      const report = await v.engine.clash(tests, { name: this.modelName, others });
       report.wallMs = performance.now() - t0;
       this._take(report);
       this.view = "results";
@@ -286,8 +337,9 @@ export class ClashExtension extends PanelExtension {
 
   _highlight(r) {
     const v = this.viewer;
-    const mine = (it) => it && it.model === this.modelName;
-    const ids = [r.a, r.b].filter(mine).map((it) => it.id);
+    // the elements of models in the view (the first, or one added to it)
+    const [ia, ib] = [this._idOf(r.a), this._idOf(r.b)];
+    const ids = [ia, ib].filter((id) => id != null);
     // both elements are described in the panel: the properties panel stays as it is
     const props = v.getExtension("ifc.properties"), auto = props?.options.autoOpen;
     if (props) props.options.autoOpen = false;
@@ -295,8 +347,8 @@ export class ClashExtension extends PanelExtension {
     if (props) props.options.autoOpen = auto;
     const m = v.model;
     if (m) {
-      if (mine(r.a)) m.highlight(m.handlesOf([r.a.id]), COLOR_A);
-      if (mine(r.b)) m.highlight(m.handlesOf([r.b.id]), COLOR_B);
+      if (ia != null) m.highlight(m.handlesOf([ia]), COLOR_A);
+      if (ib != null) m.highlight(m.handlesOf([ib]), COLOR_B);
       m.dirty = true;
     }
     if (this.isolated) v.isolate(ids);
@@ -381,7 +433,7 @@ export class ClashExtension extends PanelExtension {
     const ignore = [
       ["related", t.ignore.related, (on) => ({ ...t.ignore, related: on })],
       ["storey", t.ignore.same.includes("storey"), (on) => ({ ...t.ignore, same: on ? [...t.ignore.same, "storey"] : t.ignore.same.filter((f) => f !== "storey") })],
-      this.others.length ? ["sameModel", t.ignore.same_model, (on) => ({ ...t.ignore, same_model: on })] : null,
+      this._otherNames().length ? ["sameModel", t.ignore.same_model, (on) => ({ ...t.ignore, same_model: on })] : null,
     ].filter(Boolean).map(([k, on, next]) => el("label.ifc-check", {},
       el("input", { type: "checkbox", checked: on, "data-key": `${t.id}-ig-${k}`, on: { change: (e) => set({ ignore: next(e.target.checked) }) } }),
       el("span", { text: this.t(`clash.ignore.${k}`) })));
@@ -411,11 +463,11 @@ export class ClashExtension extends PanelExtension {
       type: "button", "data-key": `${t.id}-${k}-pick`, "aria-expanded": String(open),
       on: { click: () => { this.openPick = open ? null : pickKey; this.render(); } },
     }, el(`span.ifc-clash-tag.${k}`, { text: k.toUpperCase() }), el("span.ifc-clash-side-text", { text: summary }), icon("caretDown"));
-    const models = this.others.length && !same ? el("select.ifc-input.ifc-clash-models", {
+    const models = this._otherNames().length && !same ? el("select.ifc-input.ifc-clash-models", {
       "data-key": `${t.id}-${k}-models`, "aria-label": this.t("clash.models"),
       on: { change: (e) => set({ ...s, models: e.target.value ? [e.target.value] : [] }) },
     }, el("option", { value: "", text: this.t("clash.anyModel") }),
-    ...[this.modelName, ...this.others.map((o) => o.name)].map((n) => el("option", { value: n, text: n, selected: s.models[0] === n }))) : null;
+    ...[this.modelName, ...this._otherNames()].map((n) => el("option", { value: n, text: n, selected: s.models[0] === n }))) : null;
     return el("div.ifc-clash-side", {}, el("div.ifc-clash-side-head", {}, el("span.ifc-clash-hint", { text: this.t(`clash.side.${k}`) }), head, models), open ? this._picker(t, k) : null);
   }
 
@@ -461,7 +513,10 @@ export class ClashExtension extends PanelExtension {
     return el("section.ifc-clash-others", {},
       el("div.ifc-clash-side-head", {}, el("span.ifc-clash-hint", { text: this.t("clash.others") }),
         el("button.ifc-btn.small", { type: "button", "data-key": "add-model", on: { click: () => add.click() } }, icon("plus"), this.t("clash.addModel")), add),
-      this.others.length ? el("ul.ifc-clash-model-list", {}, ...this.others.map((o) => el("li", {}, icon("file"), el("span", { text: o.name }), el("span.ifc-badge", { text: `${(o.source.size / 1e6).toFixed(1)} MB` }),
+      this._otherNames().length ? el("ul.ifc-clash-model-list", {},
+        // the models of the view: checked as they are, closed from the models panel
+        ...this._viewModels().map((m) => el("li", { title: this.t("clash.inViewHint") }, icon("layers"), el("span", { text: m.name }), el("span.ifc-badge", { text: this.t("clash.inView") }))),
+        ...this.others.map((o) => el("li", {}, icon("file"), el("span", { text: o.name }), el("span.ifc-badge", { text: `${(o.source.size / 1e6).toFixed(1)} MB` }),
         el("button.ifc-btn.tiny.icon", { type: "button", "aria-label": this.t("clash.remove"), on: { click: () => { this.others = this.others.filter((x) => x !== o); this._dropModel(o.name); this.render(); } } }, icon("close")))))
         : el("p.ifc-clash-hint.small", { text: this.t("clash.othersHint") }));
   }
@@ -469,7 +524,7 @@ export class ClashExtension extends PanelExtension {
   _addOthers(files) {
     for (const f of files) {
       let name = f.name.replace(/\.(ifc|ifczip|ifc\.gz|gz)$/i, "");
-      while (name === this.modelName || this.others.some((o) => o.name === name)) name += "'";
+      while (name === this.modelName || this._otherNames().includes(name)) name += "'";
       this.others.push({ name, source: f });
     }
     this.render();

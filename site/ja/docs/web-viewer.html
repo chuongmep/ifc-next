@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b27e002126d1">
+<meta name="ifcnext-source" content="66b2e6f31973">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web ビューアーと UI フレームワーク · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
@@ -106,6 +106,14 @@ URL の <code>?file=</code>）。</p>
 回転、選択、パネルの表示ができます。</li>
 </ol>
 <p>ファイルがコンピューターの外に出ることはありません。ブラウザー内で読み込まれます。</p>
+
+<h3 id="use-models">1 つのビューで複数のモデルを見る</h3>
+<ol>
+<li>まず上の手順で最初のモデルを開きます。次にツールバーの<strong>モデル</strong>を開いて<strong>モデルを追加</strong>をクリックするか、<kbd>Shift</kbd> を押しながらファイルをドロップします。複数のファイルを一度に選ぶかドロップすると、まとめて開きます。複数のファイルを含むリンクも同じです：<code>?file=arch.ifc&amp;file=mep.ifc</code>。</li>
+<li>各モデルは自分の座標で配置されるので、同じプロジェクトのモデル（意匠、構造、設備）は描かれたとおりに重なります。</li>
+<li>モデルパネルでは、各行がモデルと要素数です。目のアイコンで表示・非表示、ターゲットでズーム、× で閉じます。最初のモデルはビューの原点を決めるため閉じるボタンがありません。やり直すには別のファイルを開きます。</li>
+<li>ほかの機能もすべてのモデルにまたがって動きます：選択、非表示と分離、構造ツリー（モデルごとに 1 つのルート）、データテーブル（<strong>モデル</strong>列を追加）、プロパティ（モデル名付き）、干渉チェック（ビュー内のモデル同士をチェック）。</li>
+</ol>
 
 <h3 id="use-move">視点を動かす</h3>
 <ul>
@@ -245,18 +253,19 @@ Ctrl + A で表示中のすべての行。ダブルクリック（または Ente
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
     │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
-    │                        data-table, section, section-box, settings, stats
+    │                        data-table, section, section-box, settings, stats, models
     ├── i18n/                index.js, en.js, vi.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion</code></pre>
 <p>必要なパーツだけを使うときは直接インポートします（例: <code>import { Panel } from "./viewer/ui/panel.js"</code>）。
 <code>ifcnext-viewer.css</code> の代わりに個別のスタイルシートをリンクすることもできます（<code>tokens.css</code> と <code>base.css</code> は常に必要です）。</p>
-<p><code>ifcnext-viewer.js</code> がエクスポートするのは、<code>Viewer</code>、<code>Extension</code>、<code>PanelExtension</code>、すべての組み込み拡張機能クラス（<code>ModelTreeExtension</code>、<code>PropertiesExtension</code>、…）、UI パーツ（<code>Toolbar</code>、<code>ToolbarGroup</code>、<code>Button</code>、<code>Panel</code>、<code>ContextMenu</code>、<code>Tooltip</code>、<code>Navigation</code>、<code>Emitter</code>）、そしてヘルパーの <code>el</code>、<code>icon</code>、<code>prettyType</code>、<code>cssColor</code>、<code>formatValue</code>、<code>shortcutKeys</code> です。</p>
+<p><code>ifcnext-viewer.js</code> がエクスポートするのは、<code>Viewer</code>、<code>Extension</code>、<code>PanelExtension</code>、すべての組み込み拡張機能クラス（<code>ModelTreeExtension</code>、<code>PropertiesExtension</code>、…）、UI パーツ（<code>Toolbar</code>、<code>ToolbarGroup</code>、<code>Button</code>、<code>Panel</code>、<code>ContextMenu</code>、<code>Tooltip</code>、<code>Navigation</code>、<code>Emitter</code>）、そしてヘルパーの <code>el</code>、<code>icon</code>、<code>prettyType</code>、<code>cssColor</code>、<code>formatValue</code>、<code>shortcutKeys</code> です。複数のモデル用：<code>ModelsExtension</code>、<code>ModelData</code>、<code>localId</code>、<code>globalId</code>、<code>modelIndex</code>、<code>ID_SPACE</code>。</p>
 
 <h2 id="options">オプション</h2>
 <p>すべて省略可能です。既定値は <code>Viewer.defaults</code> にあります。</p>
@@ -267,7 +276,7 @@ Ctrl + A で表示中のすべての行。ダブルクリック（または Ente
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>このビューアー用のテキストの上書き。キーごとに、どの言語でも指定できます</td></tr>
 <tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>ツールバーの位置: <code>bottom</code>、<code>top</code>、<code>left</code>、<code>right</code>（<code>false</code> で非表示）。または <code>{position, size}</code> で、<code>size</code> は <code>"sm"</code>、<code>"md"</code>、<code>"lg"</code>（ボタン 36、44、52px）。<code>collapsible</code>（既定 <code>true</code>: 末尾の矢印でその矢印だけに折りたたむ）、<code>collapsed</code>（折りたたんだ状態で開始。指定しなければユーザーが残した状態）、<code>remember</code>（既定 <code>true</code>）</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>ホームボタンのビュー: <code>iso</code>、<code>top</code>、<code>front</code>、…、または方向 <code>[x, y, z]</code>（シーンの軸、Y が上）</td></tr>
-<tr><td><code>extensions</code></td><td>組み込みの 8 つ</td><td>起動時に順に読み込む拡張機能: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>。統計ボックスには <code>"ifc.stats"</code> を追加し、ビューだけにするには <code>[]</code> にします。</td></tr>
+<tr><td><code>extensions</code></td><td>組み込みの 10 個</td><td>起動時に順に読み込む拡張機能: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>。統計ボックスには <code>"ifc.stats"</code> を追加し、ビューだけにするには <code>[]</code> にします。</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>拡張機能 id ごとのオプション。例: <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
 <tr><td><code>shortcuts</code></td><td><a href="#shortcuts">ショートカット</a>を参照</td><td>キー → コマンド id。既定値とマージされるので、<code>{t: null}</code> で 1 つ削除できます</td></tr>
 <tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: 何かを選択している間はそれを中心にオービット。<code>pivot</code>: それ以外のときは中心ではなくマウス位置の点を中心にする</td></tr>
@@ -320,6 +329,27 @@ viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
 <p><code>viewer.loading</code> はいつでも同じ状態を保持しています（<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>。ジオメトリのストリーミング中は <code>phase</code> が <code>"stream"</code> で、<code>streamPhase</code> で <code>"stream"</code> と <code>"draw"</code> を区別します）。
 カード、バー、ピルの見た目は <code>.ifc-splash</code>、<code>.ifc-progress</code>、
 <code>.ifc-status</code> クラスで決まります。</p>
+
+<h2 id="models">複数のモデル</h2>
+<p><code>viewer.add(source, options)</code> は、開いているモデルの横に別のモデルをビューへ開きます。引数は <code>load</code> と同じです。最初のモデル（<code>load</code>）が原点を決め、追加された各モデルは自分の座標からその原点へ移されるので、同じプロジェクトのモデルが揃います。追加はそれより前の読み込みを待ち、モデルの読み込みが終わるとそのモデルを返します。</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) =&gt; m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) =&gt; console.log("added", model.name));</code></pre>
+<p>各モデルは自分のエンジン（自分の worker と IFC のコピー）を持ち、すべて 1 つのシーンに描かれます。ピック、矩形選択、非表示、分離、ゴースト表示、断面と断面ボックスは、1 つのモデルと同じように複数のモデルで動きます。追加されたモデルの STEP id はビューア内でずらされるため、id が衝突することはありません。最初のモデルの id はそのまま、<em>n</em> 番目のモデルの id は <code>n * 2**32 + id</code> です。<code>viewer.localId(product)</code> は元のファイルでの id を、<code>viewer.modelOf(product)</code> はそのモデルを返します。</p>
+<p><code>viewer.data</code> はエンジンと同じ呼び出しで、すべてのモデルに一度に問い合わせます：<code>elements</code>、<code>group</code>、<code>tree</code>、<code>info</code>、<code>units</code>、<code>properties</code>。レコードには <code>model</code>（モデル名）とビューアの id が付き、件数は合計され、構造はモデルごとに 1 つのルートを持ちます。フィールドの単位はすべてのモデルで同じときだけ返します（異なるときは <code>null</code>。<code>models</code> に各モデルの単位があります）。モデルが 1 つだけならエンジンと同じ答えを返します。ツリー、データテーブル、プロパティパネル、コンソールコマンドはこれを使います。</p>
+<pre data-lang="js"><code>const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) =&gt; w.model === "mep.ifc").map((w) =&gt; w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up</code></pre>
+<p>1 タグのスクリプトでは、JSON のリストで複数のモデルを 1 つのビューに開けます。<code>src</code> のリストも同じです：</p>
+<pre data-lang="html"><code>&lt;div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"&gt;&lt;/div&gt;
+&lt;script&gt;IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });&lt;/script&gt;</code></pre>
+<p>知っておくこと：モデルが揃うのはファイルが同じ座標を使っているときだけです（ビューアが手でモデルを動かすことはありません）。各モデルは単独で開いたときと同じメモリを使います。データテーブルが列見出しに単位を出すのは、すべてのモデルがその単位を使うときだけです（プロパティパネルは常に要素ごとの単位を出します）。最初のモデルを閉じるとすべて閉じます。</p>
 
 <h2 id="themes">テーマとデザイントークン</h2>
 <p>UI の色、サイズ、角の丸み、影、時間はすべて <code>.ifc-viewer</code> 上の CSS カスタムプロパティで、
@@ -429,9 +459,12 @@ viewer.run("my.walls");</code></pre>
 <tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>最初のジオメトリが画面に表示された</td></tr>
 <tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>開き終わった</td></tr>
 <tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>モデルが閉じられた</td></tr>
+<tr><td><code>model-adding</code></td><td><code>{model, source}</code></td><td>開いているモデルの横でモデルが開き始めた（<code>add</code>）</td></tr>
+<tr><td><code>model-added</code></td><td><code>{model, …}</code></td><td>その読み込みが終わった</td></tr>
+<tr><td><code>model-removed</code></td><td><code>{model}</code></td><td>1 つのモデルが閉じられた（<code>removeModel</code>）</td></tr>
 <tr><td><code>error</code></td><td><code>{error, name}</code></td><td>開くのに失敗した</td></tr>
 <tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>選択が変わった（<code>product</code>: 最後の要素、または <code>null</code>）</td></tr>
-<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> または <code>{type, isolated: true}</code></td><td>何かが非表示または表示になった</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{model, visible}</code>, <code>{type, visible}</code> または <code>{type, isolated: true}</code></td><td>何かが非表示または表示になった</td></tr>
 <tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>ビューがクリックされた（<code>hit</code>: <code>{product, point}</code> または <code>null</code>）</td></tr>
 <tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>プロパティパネルが要素を読み込んだ</td></tr>
 <tr><td><code>camera</code></td><td><code>{camera}</code></td><td>カメラが動いた</td></tr>
@@ -520,6 +553,10 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <p>要素タイプを色と数とともに表示。絞り込み、タイプの表示・非表示・分離表示</p>
 <dl class="api-list"><dt>オプション</dt><dd><code>open</code>、<code>panel</code>（パネルのオプション）</dd><dt>メソッド</dt><dd><code>isolateType(type)</code>, <code>panel</code></dd></dl>
 
+<h4 id="ext-ifc-models"><code>ifc.models</code></h4>
+<p>ビュー内のモデル：最初のモデルと追加されたモデル。それぞれ要素数（読み込み中はスピナー）が付きます。目のアイコンでモデルを表示・非表示、ターゲットでズーム、× で閉じます（最初のモデルにはありません。ビューの原点を決めるためです）。<strong>モデルを追加</strong>で同じビューに IFC ファイルを追加できます。</p>
+<dl class="api-list"><dt>オプション</dt><dd><code>accept</code>（選べるファイルの種類、既定 <code>".ifc,.gz"</code>）、<code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>選択した要素。パネルのタイトルは要素の名前で、その下に IFC クラスと <code>[STEP id]</code> が表示されます。続いてプロパティセットと数量セットごとの折りたたみ（値と単位。マテリアルレイヤーのものなど複合プロパティや複合数量は <code>Layer: Width</code> の形に展開）、最後に識別子（GlobalId、STEP id、クラス、説明、オブジェクトタイプ、タグ）。ユーザーが閉じた折りたたみは、別の要素に移っても閉じたままです。絞り込みができ、値か右端のコピーアイコン（チェックに変わります）をクリックするとコピーします。複数選択時: タイプごとの数と一覧。1 つをクリックすると表示します。</p>
 <dl class="api-list"><dt>オプション</dt><dd><code>autoOpen</code>（既定 <code>true</code>: 選択時に開きます。ただしユーザーが閉じた後は、再び開くまで開きません）、<code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>panel</code>、<code>closed</code>（閉じた折りたたみ）</dd></dl>
@@ -537,7 +574,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <dl class="api-list"><dt>オプション</dt><dd><code>outline</code>（既定 <code>true</code>）、<code>grips</code>（円錐とギズモ、既定 <code>true</code>）、<code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>set({enabled, min, max, outline})</code>（モデルの X、Y、Z に対する 0..1 の割合）、<code>setBox(box3)</code>、<code>box()</code>、<code>fitSelection()</code>、<code>reset()</code>、<code>state</code></dd></dl>
 
 <h4 id="ext-ifc-clash"><code>ifc.clash</code></h4>
-<p>干渉チェック（<kbd>C</kbd>）。<strong>テスト</strong>: クイックプリセット（すべて、構造 × MEP、MEP のクリアランス、重複）または独自のテスト。種類（ハード、クリアランス、重複）、mm 単位の許容値、両側の要素タイプ（モデルのタイプを検索。<kbd>Enter</kbd> で glob）、ほかの IFC ファイルを追加した場合は両側のモデル、無視するもの（一体の部品、同じレベル上のペア）を指定します。テストは保存され、JSON への保存と JSON からの読み込みができます（<a href="cli.html#clash">CLI</a> の <code>--rules</code> 形式）。<strong>結果</strong>: テストごとのカード（クリックで絞り込み）、未処理/承認済み/解決済み、検索、食い込みの深い順の干渉一覧。1 つをクリック（または <kbd>↑</kbd> <kbd>↓</kbd>）すると、A を赤、B を青でペアを選択し、干渉点に印を付けてカメラを向けます。<kbd>Space</kbd> で承認。分離表示、再実行（なくなった干渉は解決済みになり、承認済みは承認済みのまま）、CSV。スレッド対応モジュールで専用のワーカーで動くため、ビューの応答性は保たれます。パネルを開くとすぐにそこでモデルのメッシュが作られるので（テストの下の行にそう表示されます）、初回の実行はチェックだけで済み、以降の実行はメッシュを再利用します。</p>
+<p>干渉チェック（<kbd>C</kbd>）。<strong>テスト</strong>: クイックプリセット（すべて、構造 × MEP、MEP のクリアランス、重複）または独自のテスト。種類（ハード、クリアランス、重複）、mm 単位の許容値、両側の要素タイプ（モデルのタイプを検索。<kbd>Enter</kbd> で glob）、ほかの IFC ファイルを追加した場合は両側のモデル、無視するもの（一体の部品、同じレベル上のペア）を指定します。テストは保存され、JSON への保存と JSON からの読み込みができます（<a href="cli.html#clash">CLI</a> の <code>--rules</code> 形式）。<strong>結果</strong>: テストごとのカード（クリックで絞り込み）、未処理/承認済み/解決済み、検索、食い込みの深い順の干渉一覧。1 つをクリック（または <kbd>↑</kbd> <kbd>↓</kbd>）すると、A を赤、B を青でペアを選択し、干渉点に印を付けてカメラを向けます。<kbd>Space</kbd> で承認。分離表示、再実行（なくなった干渉は解決済みになり、承認済みは承認済みのまま）、CSV。スレッド対応モジュールで専用のワーカーで動くため、ビューの応答性は保たれます。パネルを開くとすぐにそこでモデルのメッシュが作られるので（テストの下の行にそう表示されます）、初回の実行はチェックだけで済み、以降の実行はメッシュを再利用します。ビューに追加したモデルはそのままチェック対象になり（「ビュー内」と表示）、干渉した要素はどのモデルのものでも色分けされます。</p>
 <dl class="api-list"><dt>オプション</dt><dd><code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>addTest(spec)</code>、<code>run()</code>、<code>focus(i)</code>、<code>tests</code>、<code>results</code></dd></dl>
 
 <h4 id="ext-ifc-settings"><code>ifc.settings</code></h4>
@@ -684,6 +721,7 @@ await viewer.load("models/house.ifc");</code></pre>
 でなし、<code>data-console="bim"</code> で <code>window.bim</code>）。あとはコンソールで:</p>
 <pre data-lang="js"><code>ifc.help()                                   // every command
 ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
 ifc.tree(3)                                  // the spatial structure, 3 levels
 ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
 ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
@@ -720,6 +758,11 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</co
 <tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>アイコン、テキスト、既定のオプション</td></tr>
 <tr><td><code>load(source, {name, …})</code></td><td>モデルを開きます（開いているものは閉じます）。読み込みが終わると解決します。その他のオプションはエンジンに渡されます（<code>types</code>、<code>exclude</code>、…）。</td></tr>
 <tr><td><code>unload()</code></td><td>モデルを閉じます。実行中の読み込みが後から届けたものは破棄されます</td></tr>
+<tr><td><code>add(source, {name, …})</code></td><td>開いているモデルの横に別のモデルをビューへ開く（何も開いていなければ <code>load</code>）。読み込みが終わるとモデルを返す。<a href="#models">複数のモデル</a></td></tr>
+<tr><td><code>models</code>、<code>getModel(m)</code></td><td>開いているモデル（最初のモデルが先頭）：<code>{index, name, engine, visible, ready, products, …}</code>。エントリ、名前、index で 1 つを取得</td></tr>
+<tr><td><code>removeModel(m)</code>、<code>setModelVisible(m, visible)</code>、<code>fitModel(m)</code></td><td>1 つのモデルを閉じる、表示・非表示にする、ズームする（最初のモデルを閉じるとすべて閉じる）</td></tr>
+<tr><td><code>data</code></td><td>開いているすべてのモデルへの問い合わせ：<code>elements</code>、<code>group</code>、<code>tree</code>、<code>info</code>、<code>units</code>、<code>properties</code></td></tr>
+<tr><td><code>modelOf(product)</code>、<code>localId(product)</code></td><td>ハンドルや id が属するモデル。元のファイルでの STEP id</td></tr>
 <tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td><code>IfcTileScene</code>、その名前、わかっている情報（<code>schema</code>、<code>products</code>、…）、読み込み状態</td></tr>
 <tr><td><code>types()</code></td><td>要素タイプ: <code>[[type, count]]</code>、多い順</td></tr>
 <tr><td><code>properties(product)</code></td><td>要素の <code>{entity, properties, units}</code>（非同期。<code>units</code> はセットとプロパティごと: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>）。<code>entity.args</code> は STEP 属性、<code>properties</code> は名前ごとのプロパティセットです</td></tr>

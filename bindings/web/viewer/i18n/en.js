@@ -59,4 +59,9 @@ export default {
   "clash.pick": "Click a clash, or use ↑ ↓, to fly to it.", "clash.prev": "Previous clash (↑)", "clash.next": "Next clash (↓)", "clash.errors": "{n} elements have no geometry and were left out.",
   "clash.run1": "Run 1 test", "clash.csv": "Download CSV",
   "clash.preparing": "Preparing geometry: the first run will be quicker",
+  "clash.inView": "in the view", "clash.inViewHint": "A model of the view: checked as it is (close it in the Models panel)",
+  "toolbar.models": "Models", "toolbar.modelsHint": "The models in the view: add more IFC files, show, hide or close each",
+  "models.title": "Models", "models.add": "Add model", "models.count": "{n} models", "models.empty": "Open a model, then add others to see them together.",
+  "models.show": "Show", "models.hide": "Hide", "models.zoom": "Zoom to", "models.remove": "Close", "models.first": "the first model: it sets the view's origin",
+  "props.model": "Model", "field.model": "Model",
 };
