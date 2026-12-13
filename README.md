@@ -41,8 +41,9 @@ What that gets you in practice:
   160 times faster than IfcOpenShell.
 - Files are memory-mapped, so memory stays at about 12 bytes per entity. Meshing 80,000 products
   takes 0.6 s and 330 MB.
-- It reads and writes. You can query properties, quantities and the spatial tree, export GLB, OBJ
-  or STL, create new IFC files, and edit very large files without loading them.
+- It reads and writes. You can query properties, quantities and the spatial tree, convert models
+  to CSV, Excel, SQLite, Parquet, DuckDB, a Primavera P6 schedule, GLB, glTF, OBJ, STL or USD,
+  create new IFC files, and edit very large files without loading them.
 - `ifcnext mcp` lets Claude, VS Code or any other MCP client query models, and create and edit
   them with `--allow-write`.
 
@@ -99,6 +100,7 @@ ed.save("flat-v2.ifc")
 ifcnext info     house.ifc
 ifcnext elements house.ifc -t IfcDoor -s id,name,storey -g storey
 ifcnext convert  house.ifc house.glb
+ifcnext convert  house.ifc house.xlsx -t IfcWall
 ifcnext create   spec.json -o out.ifc
 ifcnext edit     house.ifc changes.json -o house-v2.ifc
 ```

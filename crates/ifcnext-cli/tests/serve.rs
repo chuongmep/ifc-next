@@ -877,3 +877,72 @@ fn edits_need_a_plain_ifc_model() {
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn http_and_mcp_convert() {
+    let dir = tmp_root("convert");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("wall_opening.ifc")).unwrap();
+    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
+    let tool = |addr: &str, args: Value| rpc(addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ifc_convert", "arguments": args}}));
+
+    // read-only: downloads work, writes do not
+    let s = serve(&[]);
+    let (st, head, body) = http(&s.addr, "GET", "/v1/convert?model=wall_opening.ifc&format=csv&types=IfcWall&select=id,name", &[], b"");
+    assert_eq!(st, 200, "{body}");
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("content-type: text/csv"), "{head}");
+    assert!(head.contains("content-disposition: attachment; filename=\"wall_opening.csv\""), "{head}");
+    assert_eq!(body, "id,name\r\n100,Wall 'A'\r\n");
+    let (st, _, body) = http(&s.addr, "POST", "/v1/convert", JSON, json!({"model": "wall_opening.ifc", "format": "glb", "y_up": "false"}).to_string().as_bytes());
+    assert_eq!(st, 200, "{body}");
+    assert!(body.starts_with("glTF"));
+    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&format=obj").0, 400, "obj is two files: no download");
+    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc").0, 400, "a download needs a format");
+    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&format=duckdb&duckdb=calc.exe").0, 403, "clients never choose a program");
+    assert_eq!(get(&s.addr, "/v1/convert?model=../x.ifc&format=csv").0, 403);
+    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.csv"})).0, 403);
+    assert!(!dir.join("w.csv").exists());
+    assert!(!rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).to_string().contains("ifc_convert"));
+    drop(s);
+
+    let s = serve(&["--allow-write"]);
+    let (st, v) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["files"], json!(["out/w.sqlite"]));
+    assert_eq!(v["model"], "wall_opening.ifc");
+    assert_eq!(v["tables"].as_array().unwrap().len(), 4, "{v}");
+    assert!(std::fs::read(dir.join("out/w.sqlite")).unwrap().starts_with(b"SQLite format 3\0"));
+    let (st, e) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
+    assert_eq!((st, e["error"]["code"].as_str()), (409, Some("exists")), "{e}");
+    let msg = e["error"]["message"].as_str().unwrap();
+    assert!(msg.starts_with("out/w.sqlite exists"), "{msg}");
+    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite", "overwrite": true})).0, 200);
+    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "../w.csv"})).0, 403);
+    assert!(!dir.parent().unwrap().join("w.csv").exists());
+    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "wall_opening.ifc", "format": "csv"})).0, 400, "never over a model");
+    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&output=w.csv").0, 405, "writes need POST");
+    let (st, v) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.gltf"}));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["files"], json!(["w.gltf", "w.bin"]));
+    assert_eq!(v["geometry"]["products"], 2);
+
+    // MCP
+    let r = tool(&s.addr, json!({"model": "wall_opening.ifc", "output": "exports/w.xlsx"}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(r["result"]["structuredContent"]["files"], json!(["exports/w.xlsx"]));
+    assert!(dir.join("exports/w.xlsx").is_file());
+    let r = tool(&s.addr, json!({"model": "wall_opening.ifc", "output": "w.xer"}));
+    assert_eq!(r["result"]["isError"], true, "no tasks: {r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("activities"), "{r}");
+    assert!(!dir.join("w.xer").exists());
+    let r = tool(&s.addr, json!({"model": "wall_opening.ifc", "output": "w.xer", "activities": "elements"}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = tool(&s.addr, json!({"model": "wall_opening.ifc", "format": "csv"}));
+    assert_eq!(r["result"]["isError"], true, "the tool writes a file: {r}");
+    let tools = rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert!(tools.to_string().contains("ifc_convert"));
+    drop(s);
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().all(|n| !n.contains(".tmp") && !n.starts_with('.')), "no temp files left: {names:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

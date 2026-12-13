@@ -6,7 +6,7 @@ export const DEFAULTS = {
   strings: {},
   toolbar: "bottom",
   homeView: "iso",
-  extensions: ["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"],
+  extensions: ["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"],
   extensionOptions: {},
   shortcuts: {
     f: "view.fit", "shift+f": "view.fitSelection", home: "view.home", r: "tool.select", h: "selection.hide", "shift+h": "visibility.showAll", "shift+i": "selection.isolate",

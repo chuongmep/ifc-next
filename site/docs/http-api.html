@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../" data-page="http-api" data-updated="2026-12-10">
+<body class="docs" data-root="../" data-page="http-api" data-updated="2026-12-13">
 <main>
 <h1>HTTP API</h1>
 <p class="lead"><code>ifcnext serve</code> turns a folder of IFC files into a small JSON API. It has one URL pattern for every
@@ -48,6 +48,8 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td><code>GET /v1/models</code></td><td>The IFC files under the root, with size and index status</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Run a read operation (table below)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Clash detection in one model or between several (<a href="#clash-detection">below</a>)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET|POST /v1/convert</code></td><td>The model as CSV, Excel, SQLite, Parquet, GLB, ... (a download; <a href="#convert">below</a>)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>POST /v1/convert</code> with <code>output</code></td><td>Convert into a file in the served folder</td><td>yes</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>PUT /v1/files/{path}</code></td><td>Upload or replace an <code>.ifc</code> file</td><td>yes</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Write a new IFC file (<a href="create-ifc.html">Create IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /v1/edit</code></td><td>Edit a model in place or into a new file (<a href="edit-ifc.html">Edit IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
@@ -182,6 +184,20 @@ answers the clash report. Give <code>"model"</code> for one model (<code>"name"<
 <p>Open models stay in the server's cache, so running the tests again after a change to one file only reopens that
 file. A path outside the root is refused (<code>403 forbidden</code>) as for any other operation; <code>GET
 /v1/clash</code> answers <code>405</code>, since the tests need a body.</p>
+
+<h3 id="convert">Convert</h3>
+<p><code>/v1/convert</code> returns the model in another format as a download (<code>Content-Disposition: attachment</code>,
+named after the model). Give <code>format</code> and the options of <a href="convert.html#options">Convert</a> as query
+arguments or a JSON body. Every format that is one file is available: all but <code>obj</code> and <code>duckdb</code>.
+<code>?formats=true</code> lists them.</p>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/convert?model=wall_opening.ifc&amp;format=xlsx&amp;types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</code></pre>
+<p>With <code>--allow-write</code>, <code>POST /v1/convert</code> with an <code>output</code> path (inside the root, with a
+format's extension) writes the file there and answers the report. An existing file is kept unless
+<code>"overwrite": true</code> (<code>409 exists</code>). A GET with <code>output</code> answers <code>405</code>.</p>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
 <h2>Writing files</h2>
 <h3>Upload</h3>

@@ -44,7 +44,7 @@ export function parseQuery(args) {
 }
 
 const name = (n) => (n.name ? ` "${n.name}"` : "");
-const short = (r) => ({ id: r.id, type: r.type, name: r.name ?? "", storey: r.storey ?? "", material: r.material ?? "" });
+const short = (r) => ({ id: r.id, type: r.type, name: r.name ?? "", storey: r.storey ?? "", material: r.material ?? "", ...(r.model != null ? { model: r.model } : {}) });
 
 /** Properties as one flat table: `{ "Pset_WallCommon.IsExternal": true, ... }`. */
 function flatten(p) {
@@ -59,6 +59,8 @@ function flatten(p) {
 /** The console commands of `viewer`, as an object (nothing global). */
 export function consoleCommands(viewer, { quiet = false } = {}) {
   const log = (...a) => quiet || console.log(...a);
+  // every model open (viewer.data); an engine alone where there is no viewer.data
+  const data = () => viewer.data ?? viewer.engine;
   const table = (rows, cols) => quiet || (rows.length ? console.table(rows, cols) : console.log("(none)"));
   // a model, loaded: commands typed while it still loads wait for it (select and
   // hide find elements by the tiles that hold them)
@@ -78,7 +80,7 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
     const { ids, query, empty } = parseQuery(args);
     if (empty || !(query.types || query.where)) return ids;
     await need();
-    const rows = await viewer.engine.elements({ ...query, select: ["id"] });
+    const rows = await data().elements({ ...query, select: ["id"] });
     return [...ids, ...rows.map((r) => r.id)];
   };
 
@@ -86,7 +88,8 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
     /** Every command, with an example. */
     help() {
       const rows = [
-        ["info()", "schema, size and entity counts of the open model"],
+        ["info()", "schema, size and entity counts of the open model (of every model, when several are open)"],
+        ["models()", "the models open: name, elements, shown or not (viewer.add(url) adds one)"],
         ["tree(depth?)", "the spatial structure, indented (project, site, building, storeys, elements)"],
         ["find(...query)", 'records as a table: find("IfcWall", "storey=Level 1")'],
         ["count(...query)", 'how many: count("IfcDoor")'],
@@ -111,19 +114,27 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
 
     async info() {
       await need();
-      const i = await viewer.engine.info();
+      const i = await data().info();
       log(`${viewer.modelName ?? "model"}: ${i.schema}, ${i.entities} entities, ${i.bytes} bytes`);
       table(Object.entries(i.types ?? {}).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({ type, count })));
       return i;
     },
 
+    /** The models open: `[{name, index, elements, visible}]`. */
+    models() {
+      const rows = (viewer.models ?? []).map((m) => ({ name: m.name, index: m.index, elements: m.products ?? null, visible: m.visible, loaded: m.ready }));
+      table(rows);
+      return rows;
+    },
+
     async tree(depth = Infinity) {
       await need();
-      const t = await viewer.engine.tree();
+      const t = await data().tree();
       const lines = [];
       const walk = (nodes, d) => {
         for (const n of nodes) {
-          lines.push(`${"  ".repeat(d)}${n.type}${name(n)} #${n.id}${n.children?.length && d + 1 >= depth ? ` (+${n.children.length})` : ""}`);
+          const head = n.id == null ? `model "${n.name}"` : `${n.type}${name(n)} #${n.id}`; // a model's root, when several are open
+          lines.push(`${"  ".repeat(d)}${head}${n.children?.length && d + 1 >= depth ? ` (+${n.children.length})` : ""}`);
           if (n.children?.length && d + 1 < depth) walk(n.children, d + 1);
         }
       };
@@ -135,7 +146,7 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
     async find(...args) {
       await need();
       const { ids, query } = parseQuery(args);
-      let rows = await viewer.engine.elements(query);
+      let rows = await data().elements(query);
       if (ids.length) {
         const want = new Set(ids);
         rows = rows.filter((r) => want.has(r.id));
@@ -147,7 +158,7 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
     async count(...args) {
       await need();
       const { query } = parseQuery(args);
-      const g = await viewer.engine.group({ ...query, by: [] });
+      const g = await data().group({ ...query, by: [] });
       const n = g.rows?.[0]?.count ?? 0;
       log(n);
       return n;
@@ -157,7 +168,7 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
       await need();
       const fields = [].concat(by);
       const { query } = parseQuery(args);
-      const g = await viewer.engine.group({ ...query, by: fields });
+      const g = await data().group({ ...query, by: fields });
       const rows = g.rows.map((r) => ({ ...Object.fromEntries(fields.map((f, i) => [f, r.keys[i]])), count: r.count }));
       table(rows);
       return rows;
@@ -225,7 +236,7 @@ export function consoleCommands(viewer, { quiet = false } = {}) {
 
     async units(...fields) {
       await need();
-      const u = await viewer.engine.units(fields.flat());
+      const u = await data().units(fields.flat());
       if (!quiet) {
         console.table(u.project);
         if (Object.keys(u.fields ?? {}).length) console.table(u.fields);

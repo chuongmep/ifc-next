@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="cced4a403cbb">
+<meta name="ifcnext-source" content="c775208ffeaa">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C++ から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -24,7 +24,7 @@
 
 
 <h2 id="1-install">1. インストール</h2>
-<p>C と同じアーカイブを使います。<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-c-0.3.0-&lt;platform&gt;.zip</code> には
+<p>C と同じアーカイブを使います。<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-c-0.4.0-&lt;platform&gt;.zip</code> には
 ヘッダーのみの C++17 ラッパー <code>include/ifcnext.hpp</code> が含まれています。</p>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
@@ -208,6 +208,9 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <tr><td><code>m.elements(types_json, where_json, select_json)</code></td><td>Stream</td><td><code>std::string</code> レコードを範囲 for で走査</td></tr>
 <tr><td><code>m.clash(tests_json, name = "")</code></td><td>ClashReport</td><td>干渉チェック：<code>tests</code> は <a href="cli.html#clash">ifcnext clash</a> と同じ</td></tr>
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output, options_json = "{}")</code></td><td>ConvertReport</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
+<tr><td><code>m.convert_bytes(format, options_json)</code></td><td>ConvertedBytes</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
+<tr><td><code>ifcnext::convert(path, output, options_json)</code></td><td>ConvertReport</td><td>ファイルを開いたままにせずに変換。<code>ifcnext::convert_formats()</code> で形式の一覧を取得</td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>任意の操作</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td><code>version</code> などの状態を持たない操作</td></tr>
 <tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>

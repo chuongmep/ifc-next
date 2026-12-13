@@ -166,7 +166,7 @@ check(isset($r['saved']), 'edit ' . json_encode($r));
 echo "PASS php editor: edit round trip ok\n";
 
 // logging and the diagnostics report
-check(Ifcnext\call('version')['static_ops'] === ['version', 'create', 'edit', 'clash', 'log', 'diagnostics'], 'static ops');
+check(Ifcnext\call('version')['static_ops'] === ['version', 'create', 'edit', 'clash', 'convert', 'log', 'diagnostics'], 'static ops');
 $d = Ifcnext\diagnostics();
 check($d['abi'] === 1 && $d['version'] !== '' && is_array($d['recent']) && $d['host'] === 'c-abi', 'diagnostics ' . json_encode($d));
 check(count(Ifcnext\diagnostics(1)['recent']) <= 1, 'diagnostics recent');

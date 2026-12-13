@@ -51,7 +51,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Threads: read operations on one handle may run concurrently, and threads may share a
   stream; closing is safe while other threads are in calls. See [Threads and closing](#threads-and-closing).
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
-  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","log","diagnostics"]`),
+  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","clash","convert","log","diagnostics"]`),
   so bindings and agents can feature-detect.
 
 ## Operations (v1)
@@ -71,6 +71,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
 | — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}` |
+| model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
+| — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
@@ -167,6 +169,36 @@ the ABI version (still 1). Neither is offered over HTTP `/v1` or MCP.
   file, at `info` unless `IFCNEXT_LOG` says otherwise) set the log at start-up.
   Nothing is printed by default. What is logged and never logged:
   `site/docs/logging.html`.
+
+## Conversion
+
+`convert` writes a model as tables (`csv`, `tsv`, `json`, `ndjson`, `xlsx`, `sqlite`, `parquet`,
+`duckdb`), a Primavera P6 schedule (`xer`) or 3D (`obj`, `stl`, `glb`, `gltf`, `usd`). The engine is
+the `ifcnext-convert` crate: its README describes the tables, the formats and every option.
+
+```json
+{"op":"convert","output":"walls.xlsx","types":["IfcWall"],"wide":true}
+{"op":"convert","format":"parquet","tables":["properties"]}
+```
+
+- **To a file** (`output`): the format is `format`, else the extension of `output`. The file is
+  written next to its target and renamed into place when complete, so a failed conversion leaves
+  nothing. An existing file is an `exists` error unless `overwrite` is true.
+- **To bytes** (no `output`): `format` is required. The reply's binary buffer is the file, and the JSON
+  reply is the report. Every format except `obj` (two files) and `duckdb` (made by the `duckdb`
+  program) works. A GLB is never split, and a glTF embeds its buffer. An output over 2 GiB is a
+  `too_large` error: write it to a file.
+- `source` names the model in the `model` table (default: the file name). Other keys (`op`, `path`,
+  `output`) are left alone, but a key that differs from an option only in case, `_` or `-` (`yUp`,
+  `splitMb`) is a `bad_request`, so a misspelt option is never ignored without a word.
+
+The report: `{"format","files":[..],"bytes","tables":[{"name","rows","columns"}],"geometry"?:
+{"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`.
+`geometry` is there for 3D formats. `files` is empty for bytes.
+
+Errors: `bad_request` for an unknown format, a bad option or a model the format cannot hold (an
+`xer` of a model without tasks: pass `"activities":"elements"`); `exists`; `io`; `too_large` for a
+format limit (a workbook over 4 GiB); `internal` when the `duckdb` program is missing or fails.
 
 ## Ownership of the source tree
 

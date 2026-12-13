@@ -268,7 +268,7 @@ jobs:
           gem push "dist/ifcnext-$VER.gem"
 
   # crates.io: every workspace crate without `publish = false` (ifcnext, ifcnext-core,
-  # ifcnext-write, ifcnext-edit, ifcnext-clash, ifcnext-ops, ifcnext-cli), dependencies
+  # ifcnext-write, ifcnext-edit, ifcnext-clash, ifcnext-convert, ifcnext-ops, ifcnext-cli), dependencies
   # first, a version already there skipped (packaging/publish_crates.py).
   # A new crate needs a token with the publish-new scope (secret CARGO_REGISTRY_TOKEN,
   # crate pattern ifcnext*). Once every crate exists, trusted publishing can replace it:

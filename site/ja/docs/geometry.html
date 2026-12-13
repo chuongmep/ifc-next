@@ -2,57 +2,65 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="724bc0fbdccd">
+<meta name="ifcnext-source" content="8966a273fea2">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
-<meta name="description" content="ifcnext で IFC ジオメトリを GLB、OBJ、STL に変換する：オプション、座標系、対応範囲、性能。">
+<meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
 <meta property="og:title" content="ジオメトリと変換 · ifcnext ドキュメント">
-<meta property="og:description" content="ifcnext で IFC ジオメトリを GLB、OBJ、STL に変換する：オプション、座標系、対応範囲、性能。">
+<meta property="og:description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-13">
 <main>
 <h1>ジオメトリと変換</h1>
 <p class="lead"><code>ifcnext convert</code> は IFC モデルのプロダクトを三角形メッシュに変換し、
-<b>GLB</b>（バイナリ glTF 2.0）、<b>OBJ</b>（+ MTL）、<b>STL</b> として書き出します。開口は差し引かれ、すべてのメッシュは
+<b>GLB</b>（バイナリ glTF 2.0）、<b>glTF</b>、<b>OBJ</b>（+ MTL）、<b>STL</b>、<b>USD</b> として書き出します（テーブルやスケジュールも
+書き出せます：<a href="convert.html">変換</a>を参照）。開口は差し引かれ、すべてのメッシュは
 外向きに揃えられます。出力はストリーミングされるので、非常に大きなモデルでも限られたメモリで変換できます。</p>
 
 <h2 id="basic-usage">基本的な使い方</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
+19 products, 1460 triangles, 0 failed, 0 warnings
+… bytes in model.glb | parse …</code></pre>
 <p>出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の <code>IfcConvert</code> と同じです：
 <code>IfcOpeningElement</code> と <code>IfcSpace</code> は書き出されず、開口は差し引かれ、GLB は Y-up です。</p>
 
 <h2 id="options">オプション</h2>
 <div class="table-wrap"><table>
 <tr><th>オプション</th><th>デフォルト</th><th>効果</th></tr>
-<tr><td><code>--include T,…</code></td><td>すべてのプロダクト</td><td>指定したエンティティ型のみ（繰り返し指定可、カンマ区切り）</td></tr>
+<tr><td><code>-t T,…</code>（<code>--include</code>）</td><td>すべてのプロダクト</td><td>指定したエンティティ型またはグロブのみ（繰り返し指定可、カンマ区切り）</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>指定した型をスキップ。指定するとデフォルトのリストが置き換わります。</td></tr>
 <tr><td><code>--no-openings</code></td><td>オフ</td><td>開口を差し引かない（高速。壁は中実のまま）</td></tr>
 <tr><td><code>--segments N</code></td><td>24</td><td>曲面ジオメトリの円 1 周あたりの分割数</td></tr>
-<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB は Y-up、OBJ/STL は Z-up</td><td>出力の上方向の軸</td></tr>
+<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB と glTF は Y-up、OBJ、STL、USD は Z-up</td><td>出力の上方向の軸</td></tr>
 <tr><td><code>--center</code></td><td>オフ</td><td>モデルのバウンディングボックスの中心を原点に移動（追加のパスが 1 回）。座標値が非常に大きいジオリファレンス済みモデルに使います。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>バイナリバッファーが N MB を超えたら新しい <code>.partN.glb</code> を開始（GLB の上限は 4 GiB）</td></tr>
+<tr><td><code>--embed</code></td><td>オフ</td><td>glTF：バッファーを隣の <code>.bin</code> ではなく <code>.gltf</code> の中に（base64 で）入れる</td></tr>
+<tr><td><code>-n</code></td><td>オフ</td><td>既存の出力を残す：置き換えずに終了コード 2 で終了</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>オフ</td><td>グローバルなログオプション（<a href="logging.html">ログ</a>を参照）：<code>-vv</code> はスキップされたプロダクトとその警告を記録</td></tr>
 <tr><td><code>-j N</code></td><td>全コア</td><td>ワーカースレッド数</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
-1 products, 44 triangles, 0 failed, 0 warnings | parse …
+1 products, 44 triangles, 0 failed, 0 warnings
+… bytes in columns.obj, columns.mtl | parse …
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
-2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 24 triangles, 0 failed, 0 warnings
+… bytes in solid.stl | parse …</code></pre>
 
 <h2 id="output-formats">出力形式</h2>
 <div class="table-wrap"><table>
 <tr><th>形式</th><th>構造</th><th>メタデータ</th><th>備考</th></tr>
 <tr><td>GLB</td><td>プロダクトごとに 1 ノード、マップドアイテムはインスタンス化されたメッシュ</td><td>ノード名 = GlobalId。extras に <code>{id, type, name}</code>。マテリアルは IFC スタイルから</td><td>4 GiB 未満のパートに分割。ビューアーや Web に最適</td></tr>
+<tr><td>glTF</td><td>GLB と同じ。バッファーは <code>.gltf</code> の隣の <code>.bin</code> に入る（<code>--embed</code> なら中に入る）</td><td>GLB と同じ</td><td>テキストの JSON。中身を確認しやすい</td></tr>
 <tr><td>OBJ + MTL</td><td>プロダクトごとに 1 グループ</td><td>グループ名 = GlobalId。マテリアルは <code>.mtl</code> に</td><td>テキストで大きい。ほぼどこでもインポート可能</td></tr>
 <tr><td>STL</td><td>1 つのバイナリの三角形の集まり</td><td>なし</td><td>3D プリントやメッシュツール向け。三角形の数はストリームの最後に書き込まれる</td></tr>
+<tr><td>USD（<code>.usda</code>）</td><td><code>/Model</code> の下にプロダクトごとに 1 つの <code>Xform</code>、色ごとに 1 つの <code>Mesh</code></td><td>属性 <code>ifc:globalId</code>、<code>ifc:class</code>、<code>ifc:name</code>、<code>ifc:id</code></td><td>Omniverse、Reality Composer、USD パイプライン向け。<code>metersPerUnit = 1</code></td></tr>
 </table></div>
 <p>色は表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。
 たとえば窓はガラス風、スラブはグレーになります。</p>
@@ -63,49 +71,33 @@ GLB では長さ 4 になり、フィートのモデルも同様に変換され�
 <div class="table-wrap"><table>
 <tr><th>質問</th><th>答え</th></tr>
 <tr><td>座標の単位</td><td>すべての形式でメートル</td></tr>
-<tr><td>上方向の軸</td><td>GLB では Y-up（glTF の要件どおり）、OBJ と STL では Z-up（IFC と同じ）。<code>--y-up</code> / <code>--z-up</code> で変更できます。</td></tr>
+<tr><td>上方向の軸</td><td>GLB と glTF では Y-up（glTF の要件どおり）、OBJ、STL、USD では Z-up（IFC と同じ）。<code>--y-up</code> / <code>--z-up</code> で変更できます。</td></tr>
 <tr><td>原点</td><td>モデル自身の原点。ジオリファレンス済みモデルは原点から数キロメートル離れていることがあり、ビューアーで精度が落ちます。その場合は <code>--center</code> を付けてください。</td></tr>
 <tr><td>どのメッシュがどの要素か</td><td>GLB のノード名と OBJ のグループ名は要素の GlobalId です。GLB の extras には <code>id</code>、<code>type</code>、<code>name</code> も入っているので、ビューアーでクリックした要素のプロパティにたどり着けます。</td></tr>
 </table></div>
 
 <h2 id="from-code">プログラムから使う</h2>
-<p>変換はコマンドラインの機能です。プログラムからは <code>ifcnext convert</code> を実行し、
-<code>-f json</code> でその概要を読み取ります。</p>
-<pre data-lang="sh"><code>$ ifcnext -f json convert wall_opening.ifc walls.glb --include IfcWall
-{
-  "errors": [],
-  "failed": 0,
-  "files": ["walls.glb"],
-  "products": 1,
-  "seconds": { "geometry_and_write": 0.0011, "parse": 0.0010, "prepare": 0.0002 },
-  "triangles": 32,
-  "warnings": 0
-}</code></pre>
+<p>すべての SDK でも変換できます。出力先はファイルまたはメモリ上のバイト列で、オプションは上記のものを JSON フィールド
+（<code>types</code>、<code>exclude</code>、<code>openings</code>、<code>y_up</code>、<code>center</code>、...）として渡します。各言語での呼び出し方、
+返されるレポート、HTTP と MCP のルートは <a href="convert.html#from-code">変換</a> を参照してください。</p>
 <div class="tabs">
 <div class="panel" data-tab="Python">
-<pre data-lang="py"><code>import json, subprocess
+<pre data-lang="py"><code>import ifcnext
 
-r = subprocess.run(["ifcnext", "-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"],
-                   capture_output=True, text=True, check=True)
-summary = json.loads(r.stdout)
-print(summary["products"], "products,", summary["failed"], "failed")</code></pre>
+report = ifcnext.convert("wall_opening.ifc", "walls.glb", types=["IfcWall"])
+print(report["geometry"]["products"], "products,", report["geometry"]["failed"], "failed")</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const { execFileSync } = require("node:child_process");
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
 
-const out = execFileSync("ifcnext", ["-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"]);
-const summary = JSON.parse(out);
-console.log(summary.products, "products,", summary.failed, "failed");</code></pre>
+const report = ifcnext.convert("wall_opening.ifc", "walls.glb", { types: ["IfcWall"] });
+console.log(report.geometry.products, "products,", report.geometry.failed, "failed");</code></pre>
 </div>
 <div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>using System.Diagnostics;
-using System.Text.Json;
+<pre data-lang="cs"><code>using Ifcnext;
 
-var p = Process.Start(new ProcessStartInfo("ifcnext", "-f json convert wall_opening.ifc walls.glb --include IfcWall")
-    { RedirectStandardOutput = true })!;
-var summary = JsonDocument.Parse(p.StandardOutput.ReadToEnd()).RootElement;
-p.WaitForExit();
-Console.WriteLine($"{summary.GetProperty("products")} products, {summary.GetProperty("failed")} failed");</code></pre>
+var report = Ifc.Convert("wall_opening.ifc", "walls.glb", new ConvertOptions { Types = ["IfcWall"] });
+Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Failed} failed");</code></pre>
 </div>
 </div>
 <p>ブラウザーでモデルを表示するなら、<a href="web-viewer.html">Web ビューアー</a>が IFC ファイルを

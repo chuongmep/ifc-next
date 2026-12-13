@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="cac1502d9698">
+<meta name="ifcnext-source" content="67752b5ff809">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-10">
+<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-13">
 <main>
 <h1>HTTP API</h1>
 <p class="lead"><code>ifcnext serve</code> 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、<a href="bindings.html">SDK</a> 和 <a href="mcp.html">MCP 服务器</a> 运行的完全相同，因此返回相同的结果。</p>
@@ -45,6 +45,8 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>GET /v1/models</code></td><td>根目录下的 IFC 文件，包括大小和索引状态</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>运行读取操作（见下表）</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>单个模型内或多个模型之间的碰撞检测（见<a href="#clash-detection">下文</a>）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /v1/convert</code></td><td>以 CSV、Excel、SQLite、Parquet、GLB 等格式返回模型（下载；见<a href="#convert">下文</a>）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>POST /v1/convert</code> 带 <code>output</code></td><td>转换为服务目录中的文件</td><td>是</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>PUT /v1/files/{path}</code></td><td>上传或替换 <code>.ifc</code> 文件</td><td>是</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>写入新的 IFC 文件（<a href="create-ifc.html">创建 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /v1/edit</code></td><td>原地编辑模型或写入新文件（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
@@ -161,6 +163,18 @@ WWW-Authenticate: Bearer realm="ifcnext"
           "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/v1/clash</code></pre>
 <p>打开的模型保留在服务器缓存中，因此修改某个文件后再次运行测试，只会重新打开该文件。根目录之外的路径会被拒绝（<code>403 forbidden</code>），与其他操作相同；<code>GET
 /v1/clash</code> 返回 <code>405</code>，因为测试需要请求体。</p>
+
+<h3 id="convert">转换</h3>
+<p><code>/v1/convert</code> 以下载方式（<code>Content-Disposition: attachment</code>，以模型命名）返回另一种格式的模型。
+<code>format</code> 和 <a href="convert.html#options">转换</a> 的选项可作为查询参数或 JSON 请求体传入。所有单文件格式都可用：除 <code>obj</code> 和 <code>duckdb</code> 外的全部格式。
+<code>?formats=true</code> 会列出这些格式。</p>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/convert?model=wall_opening.ifc&amp;format=xlsx&amp;types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</code></pre>
+<p>启用 <code>--allow-write</code> 后，带 <code>output</code> 路径（位于根目录内，带有某种格式的扩展名）的 <code>POST /v1/convert</code> 会把文件写到该处并返回报告。已存在的文件会被保留，除非给出
+<code>"overwrite": true</code>（<code>409 exists</code>）。带 <code>output</code> 的 GET 请求返回 <code>405</code>。</p>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
 <h2 id="writing-files">写入文件</h2>
 <h3 id="upload">上传</h3>

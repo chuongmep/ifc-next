@@ -4,7 +4,7 @@ import { el, fmt, icon, noFormula, prettyType, readJSON, writeJSON } from "../co
 import { PanelExtension } from "./extension.js";
 
 /** The built-in fields, in the order the column list shows them. */
-export const TABLE_FIELDS = ["id", "guid", "name", "type", "type_name", "object_type", "storey", "container", "material", "tag", "description"];
+export const TABLE_FIELDS = ["id", "guid", "name", "type", "type_name", "object_type", "storey", "container", "material", "tag", "description", "model"];
 /** The columns at first. */
 export const TABLE_COLUMNS = ["id", "name", "type", "type_name", "storey", "material"];
 
@@ -98,6 +98,11 @@ export class DataTableExtension extends PanelExtension {
 
     this.listen("model-loading", () => this._clear());
     this.listen("model-unloaded", () => this._clear());
+    // a model added or closed: the rows of every model open, read again
+    for (const e of ["model-added", "model-removed"]) this.listen(e, () => {
+      this._fields = null;
+      if (this.panel.visible || this.data) this.refresh();
+    });
     this.listen("model-loaded", () => {
       if (this.panel.visible) return this.refresh();
       // read in the background: the table then opens at once
@@ -132,7 +137,7 @@ export class DataTableExtension extends PanelExtension {
     this._render();
     const fields = [...new Set(["id", "type", ...this.columns])];
     try {
-      const [rows, units] = await Promise.all([v.engine.elements({ select: fields }), v.engine.units(this.columns).catch(() => ({ fields: {} }))]);
+      const [rows, units] = await Promise.all([v.data.elements({ select: fields }), v.data.units(this.columns).catch(() => ({ fields: {} }))]);
       if (this._reading !== mine) return;
       this.data = this.options.typeObjects ? rows : rows.filter((r) => !TYPE_OBJECT.test(r.type));
       this.units = units?.fields ?? {};
@@ -286,7 +291,8 @@ export class DataTableExtension extends PanelExtension {
   // a cell as text: units when shown, the IFC class readable, ids as #id
   _text(r, f, { plain = false } = {}) {
     const val = r[f];
-    if (f === "id") return plain ? String(val) : `#${val}`;
+    // ids as in their own file (the viewer offsets those of added models)
+    if (f === "id") return plain ? String(this.viewer.localId(val)) : `#${this.viewer.localId(val)}`;
     if (f === "type" && val) return plain ? val : prettyType(val);
     return this.viewer.formatValue(val, { unit: this.units[f], plain });
   }
@@ -642,7 +648,7 @@ export class DataTableExtension extends PanelExtension {
     if (this._fields || !v.model) return;
     this._fields = new Map(); // set -> [prop]
     try {
-      const recs = await v.engine.elements({ select: ["props"], limit: 5000 });
+      const recs = await v.data.elements({ select: ["props"], limit: 5000 });
       for (const r of recs) for (const [set, props] of Object.entries(r.props ?? {})) {
         const list = this._fields.get(set) ?? this._fields.set(set, new Set()).get(set);
         for (const p of Object.keys(props)) list.add(p);
@@ -661,7 +667,8 @@ export class DataTableExtension extends PanelExtension {
       el("span", { text: label }), sub ? el("small", { text: sub }) : null);
     const match = (...s) => !q || s.some((x) => x.toLowerCase().includes(q));
     const groups = [];
-    const builtIn = TABLE_FIELDS.filter((f) => match(f, this.label(f))).map((f) => row(f, this.label(f)));
+    // "model" only while several models are open
+    const builtIn = TABLE_FIELDS.filter((f) => (f !== "model" || this.viewer.models.length > 1) && match(f, this.label(f))).map((f) => row(f, this.label(f)));
     if (builtIn.length) groups.push(el("div.ifc-section-title", { text: this.t("table.attributes") }), ...builtIn);
     const sets = new Map(this._fields ?? []);
     for (const f of this.columns) if (f.includes(".")) { // chosen ones, even when not in the sample

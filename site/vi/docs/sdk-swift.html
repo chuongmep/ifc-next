@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="0a83b9fcdc12">
+<meta name="ifcnext-source" content="cdd8cf50dfdc">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Swift SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -29,7 +29,7 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 
 <h2 id="1-install">1. Cài đặt</h2>
 <p>SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của release
-(<code>git clone --depth 1 --branch v0.3.0 https://github.com/chuongmep/ifc-next</code>, hoặc gói mã nguồn trên
+(<code>git clone --depth 1 --branch v0.4.0 https://github.com/chuongmep/ifc-next</code>, hoặc gói mã nguồn trên
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) rồi thêm <code>bindings/swift</code> làm phụ thuộc cục bộ trong <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -80,12 +80,12 @@ do {
 <h3 id="run-it">Chạy ví dụ</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.3.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.4.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.3.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.4.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>
@@ -210,6 +210,9 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 <tr><td><code>try m.elements(types:, where:, select:, limit:)</code></td><td>Records</td><td><code>Sequence</code> gồm các <code>Result&lt;Any, Error&gt;</code></td></tr>
 <tr><td><code>try m.clash(tests:name:)</code></td><td>ClashReport</td><td>Phát hiện va chạm (clash): <code>tests</code> như trong <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>try clash(models:tests:)</code></td><td>ClashReport</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
+<tr><td><code>try m.convert(output, options:)</code></td><td>ConvertReport</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
+<tr><td><code>try m.convertBytes(format, options:)</code></td><td>(data: Data, report: ConvertReport)</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
+<tr><td><code>try convert(path:output:options:)</code></td><td>ConvertReport</td><td>Chuyển đổi một file mà không giữ nó mở; <code>convertFormats()</code> liệt kê các định dạng</td></tr>
 <tr><td><code>try m.call(op, args), try m.stream(op, args)</code></td><td>Any?, Records</td><td>Mọi operation</td></tr>
 <tr><td><code>try call(op, args)</code></td><td>Any?</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
 <tr><td><code>try m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

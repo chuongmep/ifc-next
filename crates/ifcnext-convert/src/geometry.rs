@@ -1,0 +1,328 @@
+//! Geometry formats: products are tessellated in parallel, [`BATCH`] at a
+//! time, while another thread adds the previous batch to the output, so a
+//! model of any size streams through bounded memory (GLB and glTF keep their
+//! binary buffer until the file is written).
+
+use crate::output::{sibling, Output, Sink};
+use crate::usd::UsdWriter;
+use crate::{Error, Format, GeometryReport, Options, Report, Result};
+use ifcnext::export::{Bounds, ExportOptions, GlbWriter, ObjWriter, StlWriter};
+use ifcnext::geom::{Kernel, Settings, Shape};
+use ifcnext::query::{Filter, Query};
+use ifcnext::{FxSet, Model};
+use rayon::prelude::*;
+use std::io::Write;
+use std::path::PathBuf;
+
+/// Products tessellated per batch.
+const BATCH: usize = 4096;
+/// Batches computed ahead of the writer.
+#[cfg(not(target_arch = "wasm32"))]
+const BATCHES_AHEAD: usize = 2;
+/// Default GLB part size: a new file past 1.5 GiB of binary buffer.
+pub(crate) const DEFAULT_SPLIT: usize = 1536 << 20;
+
+/// Each product's shape (`None`: no geometry), or why it failed.
+type Batch = Vec<(u64, std::result::Result<Option<Shape>, String>)>;
+
+/// Tessellate `ids` in parallel; a panic fails only its product.
+fn shapes(k: &Kernel, ids: &[u64]) -> Batch {
+    ids.par_iter()
+        .map(|&id| {
+            let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id))) {
+                Ok(Ok(s)) => Ok(s),
+                Ok(Err(e)) => Err(e.0),
+                Err(p) => {
+                    let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    log::error!(target: "ifcnext::geom", "#{id}: panic while meshing: {msg}");
+                    Err("internal error".into())
+                }
+            };
+            (id, r)
+        })
+        .collect()
+}
+
+/// Base64 (RFC 4648, with padding), for a glTF `data:` URI.
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        s.push(A[(n >> 18) as usize & 63] as char);
+        s.push(A[(n >> 12) as usize & 63] as char);
+        s.push(if c.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
+        s.push(if c.len() > 2 { A[n as usize & 63] as char } else { '=' });
+    }
+    s
+}
+
+/// A file name as a relative URI reference (RFC 3986): everything but the
+/// unreserved characters percent-encoded, so `#`, `%`, `?` and spaces stay part of the name.
+fn uri_encode(name: &str) -> String {
+    let mut s = String::with_capacity(name.len());
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
+}
+
+/// The output of one geometry conversion.
+enum GeomSink {
+    Obj(ObjWriter<Sink, Sink>),
+    Stl(StlWriter<Sink>),
+    Glb { glb: GlbWriter, limit: usize, parts: usize },
+    Gltf { glb: GlbWriter, embed: bool },
+    Usd(UsdWriter<Sink>),
+}
+
+impl GeomSink {
+    fn new(format: Format, o: &Options, opts: &ExportOptions, out: &mut Output) -> Result<GeomSink> {
+        let main = out.main().to_path_buf();
+        Ok(match format {
+            Format::Obj => {
+                // `mtllib` takes names separated by spaces and `#` starts a comment:
+                // the material file's name has neither
+                let stem: String = main.file_stem().map(|n| n.to_string_lossy().chars().map(|c| if c.is_whitespace() || c == '#' { '_' } else { c }).collect()).unwrap_or_else(|| "materials".into());
+                let mtl_path = main.with_file_name(format!("{stem}.mtl"));
+                let name = format!("{stem}.mtl");
+                let obj = out.create(&main)?;
+                let mtl = out.create(&mtl_path)?;
+                GeomSink::Obj(ObjWriter::new(obj, mtl, &name, opts)?)
+            }
+            Format::Stl => GeomSink::Stl(StlWriter::new(out.create(&main)?, opts)?),
+            Format::Glb => {
+                let limit = if out.is_memory() { usize::MAX } else { o.split_bytes.filter(|&b| b > 0).unwrap_or(DEFAULT_SPLIT) };
+                GeomSink::Glb { glb: GlbWriter::new(opts), limit, parts: 0 }
+            }
+            Format::Gltf => GeomSink::Gltf { glb: GlbWriter::new(opts), embed: o.embed || out.is_memory() },
+            Format::Usda => GeomSink::Usd(UsdWriter::new(out.create(&main)?, opts, opts.y_up)?),
+            _ => unreachable!("not a geometry format"),
+        })
+    }
+
+    fn add(&mut self, s: &Shape, out: &mut Output) -> Result<()> {
+        match self {
+            GeomSink::Obj(w) => w.add(s)?,
+            GeomSink::Stl(w) => w.add(s)?,
+            GeomSink::Glb { glb, limit, parts } => {
+                glb.add(s);
+                if glb.bin_len() > *limit {
+                    *parts += 1;
+                    let p = part_path(out, *parts);
+                    write_glb(glb, out, p)?;
+                }
+            }
+            GeomSink::Gltf { glb, .. } => glb.add(s),
+            GeomSink::Usd(w) => w.add(s)?,
+        }
+        Ok(())
+    }
+
+    fn finish(self, out: &mut Output) -> Result<()> {
+        match self {
+            GeomSink::Obj(w) => {
+                let (a, b) = w.finish()?;
+                out.finish(a)?;
+                out.finish(b)
+            }
+            GeomSink::Stl(w) => out.finish(w.finish()?),
+            GeomSink::Glb { mut glb, parts, .. } => {
+                let written = if parts == 0 {
+                    let main = out.main().to_path_buf();
+                    write_glb(&mut glb, out, main)?;
+                    0
+                } else if glb.node_count() > 0 {
+                    let p = part_path(out, parts + 1);
+                    write_glb(&mut glb, out, p)?;
+                    parts + 1
+                } else {
+                    parts
+                };
+                // what an earlier conversion to this name left: its single file, or
+                // parts past the last one written now
+                if !out.is_memory() {
+                    if written > 0 {
+                        let main = out.main().to_path_buf();
+                        out.stale(main);
+                    }
+                    let mut n = written + 1;
+                    while part_path(out, n).exists() {
+                        let p = part_path(out, n);
+                        out.stale(p);
+                        n += 1;
+                    }
+                }
+                Ok(())
+            }
+            GeomSink::Gltf { mut glb, embed } => {
+                let main = out.main().to_path_buf();
+                let bin_path = sibling(&main, "bin");
+                let bin_name = bin_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "buffer.bin".into());
+                let (json, bin) = glb.finish_parts(|b| Some(if embed { format!("data:application/octet-stream;base64,{}", base64(b)) } else { uri_encode(&bin_name) }));
+                let mut j = out.create(&main)?;
+                j.write_all(json.as_bytes())?;
+                out.finish(j)?;
+                if !embed && !bin.is_empty() {
+                    let mut b = out.create(&bin_path)?;
+                    b.write_all(&bin)?;
+                    out.finish(b)?;
+                }
+                Ok(())
+            }
+            GeomSink::Usd(w) => out.finish(w.finish()?),
+        }
+    }
+}
+
+/// `out.part3.glb` next to `out.glb`.
+fn part_path(out: &Output, n: usize) -> PathBuf {
+    let main = out.main();
+    let stem = main.file_stem().unwrap_or_default().to_string_lossy();
+    main.with_file_name(format!("{stem}.part{n}.glb"))
+}
+
+/// Write what the GLB builder holds to `p` (the builder starts over empty).
+fn write_glb(glb: &mut GlbWriter, out: &mut Output, p: PathBuf) -> Result<()> {
+    let mut f = out.create(&p)?;
+    glb.finish(&mut f).map_err(|e| if e.to_string().contains("4 GiB") { Error::limit(e.to_string()) } else { e.into() })?;
+    out.finish(f)
+}
+
+/// What the writer saw.
+#[derive(Default)]
+struct Stats {
+    r: GeometryReport,
+}
+
+impl Stats {
+    fn add(&mut self, sink: &mut GeomSink, out: &mut Output, id: u64, r: std::result::Result<Option<Shape>, String>) -> Result<()> {
+        match r {
+            Ok(Some(s)) => {
+                let n = s.triangle_count();
+                self.r.warnings += s.warnings.len();
+                for w in &s.warnings {
+                    log::debug!(target: "ifcnext::geom", "#{} {}: {w}", s.id, s.ty);
+                }
+                if n > 0 {
+                    self.r.products += 1;
+                    self.r.triangles += n;
+                    sink.add(&s, out)?;
+                }
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(e) => {
+                self.r.failed.push((id, e));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The products to convert, in id order.
+fn select(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
+    let mut ids = k.products();
+    if !o.filters.is_empty() {
+        let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
+        let q = Query { types: o.types.clone(), filters, select: Some(vec!["id".into()]), limit: None };
+        let mut keep: FxSet<u64> = FxSet::default();
+        q.run(m, |r| {
+            keep.insert(r.id);
+            true
+        })?;
+        ids.retain(|id| keep.contains(id));
+    }
+    Ok(ids)
+}
+
+pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, report: &mut Report) -> Result<()> {
+    let mut settings = Settings { segments: o.segments.clamp(3, 1024), openings: o.openings, ..Settings::default() };
+    if let Some(ex) = &o.exclude {
+        settings.exclude = ex.clone();
+    }
+    if !o.types.is_empty() {
+        let q = Query { types: o.types.clone(), ..Query::default() };
+        settings.include = q.resolve_types(m);
+        if settings.include.is_empty() {
+            // no class matches: nothing to convert (an empty include would mean everything)
+            settings.include = vec!["-".into()];
+        }
+    }
+    let k = Kernel::new(m, settings);
+    let ids = select(m, &k, o)?;
+    let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
+    let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };
+    if o.center {
+        // a first pass for the bounding box only
+        let mut bounds = Bounds::default();
+        for chunk in ids.chunks(BATCH) {
+            for (_, r) in shapes(&k, chunk) {
+                if let Ok(Some(s)) = r {
+                    bounds.add(&s, k.length_unit);
+                }
+            }
+        }
+        if let Some(c) = bounds.center() {
+            opts.offset = c;
+        }
+    }
+    let mut sink = GeomSink::new(format, o, &opts, out)?;
+    let mut stats = Stats::default();
+    pipeline(&k, &ids, &mut sink, out, &mut stats)?;
+    sink.finish(out)?;
+    stats.r.failed.sort_by_key(|f| f.0);
+    report.geometry = Some(stats.r);
+    Ok(())
+}
+
+/// Tessellate batch after batch; the previous batch is written meanwhile.
+#[cfg(not(target_arch = "wasm32"))]
+fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Batch>(BATCHES_AHEAD);
+    std::thread::scope(|sc| {
+        let writer = sc.spawn(move || -> Result<()> {
+            for b in rx {
+                for (id, r) in b {
+                    stats.add(sink, out, id, r)?;
+                }
+            }
+            Ok(())
+        });
+        for chunk in ids.chunks(BATCH) {
+            if tx.send(shapes(k, chunk)).is_err() {
+                break; // the writer failed; its error is returned below
+            }
+        }
+        drop(tx);
+        writer.join().unwrap_or_else(|_| Err(Error::new(crate::ErrorKind::Io, "the geometry writer panicked")))
+    })
+}
+
+/// A browser has no threads to spare: tessellate and write in turn.
+#[cfg(target_arch = "wasm32")]
+fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+    for chunk in ids.chunks(BATCH) {
+        for (id, r) in shapes(k, chunk) {
+            stats.add(sink, out, id, r)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_matches_rfc_4648() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foo"), "Zm9v");
+        assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(super::base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+}

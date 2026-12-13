@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8ff12c33b1e7">
+<meta name="ifcnext-source" content="ffb593bcfbe3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP server cho AI agent · Tài liệu ifcnext</title>
 <meta name="description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-13">
 <main>
 <h1>MCP server cho AI agent <span class="tag new">mới</span></h1>
 <p class="lead">ifcnext có sẵn một server <a href="https://modelcontextprotocol.io">Model Context Protocol</a>. Claude
@@ -80,8 +80,8 @@ phản hồi từ stdout. Log được ghi ra stderr.</p>
 
 <h2 id="tools">Các tool</h2>
 <p>Các tool truy vấn chỉ đọc (<code>readOnlyHint</code>) và làm việc trên các file nằm dưới <code>--root</code>.
-<code>ifc_create</code> ghi file mới vào đó, còn <code>ifc_edit</code> sửa file có sẵn (ghi đè tại chỗ, hoặc ra một file
-mới). Cả hai chỉ có khi bạn truyền <code>--allow-write</code>, với <code>ifcnext mcp</code> cũng như với
+<code>ifc_create</code> ghi file mới vào đó, <code>ifc_edit</code> sửa file có sẵn (ghi đè tại chỗ, hoặc ra một file
+mới) và <code>ifc_convert</code> ghi các bản sao đã chuyển đổi. Các tool này chỉ có khi bạn truyền <code>--allow-write</code>, với <code>ifcnext mcp</code> cũng như với
 <code>ifcnext serve</code>: nếu không, văn bản bên trong một mô hình có thể dẫn dắt agent sửa đổi file.</p>
 <div class="table-wrap"><table>
 <tr><th>Tool</th><th>Tham số</th><th>Trả về</th></tr>
@@ -94,6 +94,7 @@ mới). Cả hai chỉ có khi bạn truyền <code>--allow-write</code>, với 
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity STEP thô, để lần theo các tham chiếu</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>Ghi một file <code>.ifc</code> mới (tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, đồ nội thất) và trả về bản tóm tắt; xem <a href="create-ifc.html">Tạo file IFC</a></td></tr>
 <tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>Sửa một mô hình (thuộc tính, property, khối lượng, xóa phần tử, thêm phần tử vào các tầng của nó) và lưu nguyên tử (atomic) tại chỗ hoặc ra <code>output</code>; trả về những gì đã thay đổi và kết quả của từng thao tác; xem <a href="edit-ifc.html">Sửa file IFC</a></td></tr>
+<tr><td><code>ifc_convert</code></td><td><code>model</code>, <code>output</code>, <code>format</code>, <code>types</code>, <code>where</code>, <code>tables</code>, <code>wide</code>, <code>select</code>, <code>activities</code>, <code>overwrite</code>, ...</td><td>Ghi mô hình vào thư mục được phục vụ dưới dạng bảng (CSV, Excel, SQLite, Parquet, JSON), tiến độ Primavera P6 (XER) hoặc 3D (GLB, glTF, OBJ, STL, USD), định dạng lấy theo phần mở rộng của <code>output</code>; trả về báo cáo (các file, các bảng kèm số dòng, số liệu hình học); xem <a href="convert.html">Chuyển đổi</a></td></tr>
 </table></div>
 <p>Mỗi kết quả được trả về cả dưới dạng <code>structuredContent</code> lẫn dạng văn bản JSON. Lỗi trong một tool, như bộ lọc sai hay
 mô hình không tồn tại, được trả về dưới dạng kết quả có <code>isError: true</code> kèm <a href="errors.html">mã lỗi</a> thông thường, để
@@ -104,8 +105,8 @@ cho agent.</p>
 <h2 id="try-it-by-hand">Thử bằng tay</h2>
 <p>Một phiên MCP chỉ là JSON-RPC thuần, nên bạn có thể điều khiển server stdio bằng <code>printf</code>:</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.3.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.3.0"}}}
+ifcnext 0.4.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.4.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>Dòng đầu tiên là log khởi động trên stderr; stdout chỉ chứa JSON-RPC. Các thông điệp tương tự cũng dùng được qua HTTP:</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'

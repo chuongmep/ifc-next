@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e1896cde3d3f">
+<meta name="ifcnext-source" content="432f6d702231">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C ABI 与操作 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="c-abi" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="c-abi" data-updated="2026-12-13">
 <main>
 <h1>C ABI 与操作</h1>
 <p class="lead">一个原生库只暴露 <b>8 个冻结的 C 函数</b>。每项功能都是通过这些函数发送的一个 JSON <em>操作</em>。
@@ -106,6 +106,7 @@ void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
 <tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>：修改日志设置，读取内存中的日志。见<a href="logging.html">日志与问题报告</a></td></tr>
 <tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → 版本、平台、线程、日志设置、已设置变量的名称、最近的记录、最后一个错误。用于问题报告；见<a href="logging.html#reporting-a-bug">报告问题</a></td></tr>
 <tr><td>—</td><td><code>clash</code></td><td>call</td><td><code>{"models":[path | {"path","name"?}],"tests":[…]}</code> → 同样的报告，多个模型一起检查；每个测试的 <code>a</code> / <code>b</code> 按名称选择模型</td></tr>
+<tr><td>—</td><td><code>convert</code></td><td>call</td><td><code>{"path",…}</code> 与模型的 <code>convert</code> 相同，在调用时打开文件；<code>{"formats":true}</code> → <code>{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}</code></td></tr>
 <tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
 <tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>：用 <code>append</code> 逐块喂入、再以 <code>finish</code> 结束的模型。见<a href="cloud-storage.html#c-abi">从 S3、Azure、HTTP 读取</a></td></tr>
 <tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema、实体数量、字节数、各类型数量</td></tr>
@@ -114,6 +115,7 @@ void     ifcnext_free(ifcnext_bytes bytes);</code></pre>
 <tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>。无筛选时只用索引。</td></tr>
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
 <tr><td>model</td><td><code>clash</code></td><td>call</td><td><code>{"tests":[…],"name"?}</code> → 碰撞报告：<code>{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}</code>。测试的写法同 <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td>model</td><td><code>convert</code></td><td>call</td><td><code>{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}</code> → 报告 <code>{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}</code>。给出 <code>output</code> 时文件写入该处；否则必须给出 <code>format</code>，文件作为二进制响应返回。选项见 <a href="convert.html#options">转换</a></td></tr>
 <tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → 空间结构，每个 <code>IfcProject</code> 一个根：<code>[{"id","type","name","guid","children":[…]}]</code>（同 <a href="cli.html">ifcnext tree</a>）</td></tr>
 <tr><td>model</td><td><code>units</code></td><td>call</td><td><code>{"fields"?:["Pset.Prop",…]}</code> → <code>{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}</code>：项目的单位，以及每个带单位的属性字段的单位</td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → 构件记录（见<a href="concepts.html#element-records-objects-as-rows">字段</a>）</td></tr>

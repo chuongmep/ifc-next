@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e1896cde3d3f">
+<meta name="ifcnext-source" content="432f6d702231">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C ABI &amp; các thao tác · Tài liệu ifcnext</title>
 <meta name="description" content="C ABI cố định gồm 8 hàm của ifcnext và giao thức thao tác JSON mà mọi binding ngôn ngữ đều dùng.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="c-abi" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="c-abi" data-updated="2026-12-13">
 <main>
 <h1>C ABI &amp; các thao tác</h1>
 <p class="lead">Một thư viện native cung cấp <b>8 hàm C cố định</b>. Mọi tính năng là một <em>thao tác</em> JSON gửi
@@ -108,6 +108,7 @@ với hàm <code>ifcnext_stream()</code>. Hãy viết <code>struct ifcnext_strea
 <tr><td>—</td><td><code>log</code></td><td>call</td><td><code>{"level"?,"file"?,"stderr"?,"since"?}</code> → <code>{"level","file","stderr","capacity","seq","records"?}</code>: thay đổi log, đọc log trong bộ nhớ. Xem <a href="logging.html">Logging &amp; báo lỗi</a></td></tr>
 <tr><td>—</td><td><code>diagnostics</code></td><td>call</td><td><code>{"recent"?}</code> → phiên bản, nền tảng, thread, cấu hình log, tên các biến đã đặt, bản ghi gần đây, lỗi cuối cùng. Dùng cho báo lỗi; xem <a href="logging.html#reporting-a-bug">Báo lỗi</a></td></tr>
 <tr><td>—</td><td><code>clash</code></td><td>call</td><td><code>{"models":[path | {"path","name"?}],"tests":[…]}</code> → cùng dạng báo cáo, các mô hình được kiểm tra cùng nhau; <code>a</code> / <code>b</code> của mỗi test chọn mô hình theo tên</td></tr>
+<tr><td>—</td><td><code>convert</code></td><td>call</td><td><code>{"path",…}</code> giống <code>convert</code> của model, mở file cho lần gọi đó; <code>{"formats":true}</code> → <code>{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}</code></td></tr>
 <tr><td>model</td><td><code>open</code></td><td>new</td><td><code>{"path","max_bytes"?}</code> → <code>{"kind":"model","path","schema","entities"}</code></td></tr>
 <tr><td>model</td><td><code>open.stream</code></td><td>new</td><td><code>{"size"?,"name"?,"max_bytes"?}</code>: một mô hình được nạp từng phần bằng <code>append</code>, rồi <code>finish</code>. Xem <a href="cloud-storage.html#c-abi">Đọc từ S3, Azure, HTTP</a></td></tr>
 <tr><td>model</td><td><code>info</code></td><td>call</td><td>Schema, số entity, số byte, số lượng theo từng kiểu</td></tr>
@@ -116,6 +117,7 @@ với hàm <code>ifcnext_stream()</code>. Hãy viết <code>struct ifcnext_strea
 <tr><td>model</td><td><code>count</code></td><td>call</td><td><code>{"types"?,"where"?}</code> → <code>{"count":n}</code>. Chỉ dùng chỉ mục khi không có bộ lọc.</td></tr>
 <tr><td>model</td><td><code>group</code></td><td>call</td><td><code>{"types"?,"where"?,"by":[…],"sum"?:[…]}</code> → <code>{"by","sum","rows":[{"keys","count","sums"}]}</code></td></tr>
 <tr><td>model</td><td><code>clash</code></td><td>call</td><td><code>{"tests":[…],"name"?}</code> → một báo cáo va chạm (clash): <code>{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}</code>. Test giống như trong <a href="cli.html#clash">ifcnext clash</a></td></tr>
+<tr><td>model</td><td><code>convert</code></td><td>call</td><td><code>{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}</code> → báo cáo <code>{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}</code>. Có <code>output</code> thì file được ghi vào đó; không có thì bắt buộc phải có <code>format</code> và file là phản hồi nhị phân. Tùy chọn giống như trong <a href="convert.html#options">Chuyển đổi</a></td></tr>
 <tr><td>model</td><td><code>tree</code></td><td>call</td><td><code>{}</code> → cấu trúc không gian, mỗi <code>IfcProject</code> một gốc: <code>[{"id","type","name","guid","children":[…]}]</code> (như <a href="cli.html">ifcnext tree</a>)</td></tr>
 <tr><td>model</td><td><code>units</code></td><td>call</td><td><code>{"fields"?:["Pset.Prop",…]}</code> → <code>{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}</code>: các đơn vị của project, và đơn vị của từng trường thuộc tính có đơn vị</td></tr>
 <tr><td>model</td><td><code>elements</code></td><td>stream</td><td><code>{"types"?,"where"?,"select"?,"limit"?}</code> → các bản ghi phần tử (xem <a href="concepts.html#element-records-objects-as-rows">các trường</a>)</td></tr>

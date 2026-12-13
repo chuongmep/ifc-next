@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="1080578ff336">
+<meta name="ifcnext-source" content="f88c85c7adb8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Java SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Java から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -31,16 +31,16 @@ Java SDK は新しく、ほかの SDK ほど使われていません。うまく
 <pre data-lang="xml"><code>&lt;dependency&gt;
   &lt;groupId&gt;io.github.chuongmep&lt;/groupId&gt;
   &lt;artifactId&gt;ifcnext&lt;/artifactId&gt;
-  &lt;version&gt;0.3.0&lt;/version&gt;
+  &lt;version&gt;0.4.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.3.0")   // Gradle</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.4.0")   // Gradle</code></pre>
 <p>1 つの jar に Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが入っており、初回使用時に一時ファイルへ展開されます。Java 22+（
 Foreign Function &amp; Memory API）が必要で、<code>--enable-native-access=ALL-UNNAMED</code> を付けて実行します。</p>
 <div class="callout warn">
 <strong>Maven Central にはまだありません</strong>
 公開されるまでは、<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
-<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.3.0.jar -DpomFile=ifcnext-0.3.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.3.0.jar"))</code></pre>
+<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.4.0.jar -DpomFile=ifcnext-0.4.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.4.0.jar"))</code></pre>
 </div>
 <p>要件：JDK 22+。</p>
 
@@ -83,12 +83,12 @@ public class Example {
 <h3 id="run-it">実行する</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>javac -cp ifcnext-0.3.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.3.0.jar;." Example C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code>javac -cp ifcnext-0.4.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.4.0.jar;." Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>javac -cp ifcnext-0.3.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.3.0.jar:. Example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>javac -cp ifcnext-0.4.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.4.0.jar:. Example ./model.ifc</code></pre>
 </div>
 </div>
 
@@ -210,6 +210,9 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 <tr><td><code>m.elements(types, where, select[, limit])</code></td><td>Records</td><td><code>Iterable&lt;String&gt;</code> + <code>AutoCloseable</code></td></tr>
 <tr><td><code>m.clash(tests), m.clash(tests, name)</code></td><td>ClashReport</td><td>干渉チェック：<code>tests</code> は <a href="cli.html#clash">ifcnext clash</a> と同じ</td></tr>
 <tr><td><code>Ifcnext.clash(models, tests)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output), m.convert(output, options)</code></td><td>ConvertReport</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
+<tr><td><code>m.convertBytes(format, options)</code></td><td>ConvertedBytes</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
+<tr><td><code>Ifcnext.convert(path, output, options)</code></td><td>ConvertReport</td><td>ファイルを開いたままにせずに変換。<code>Ifcnext.convertFormats()</code> で形式の一覧を取得</td></tr>
 <tr><td><code>m.call(requestJson), m.stream(requestJson)</code></td><td>String, Records</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext.version(), Ifcnext.call(requestJson)</code></td><td>String</td><td>状態を持たない操作</td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Ifcnext.UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>

@@ -95,7 +95,7 @@ fun main(args: Array<String>) {
 }
 
 fun loggingCheck() {
-    check(IfcModel.version().staticOps == listOf("version", "create", "edit", "clash", "log", "diagnostics"), "static ops")
+    check(IfcModel.version().staticOps == listOf("version", "create", "edit", "clash", "convert", "log", "diagnostics"), "static ops")
     val d = IfcModel.diagnostics()
     check(d.abi == 1 && !d.version.isNullOrEmpty() && d["recent"] is List<*> && d.host == "c-abi" && d.target.pointerWidth >= 32, "diagnostics $d")
     check(IfcModel.diagnostics(recent = 1).recent.size <= 1, "diagnostics recent")

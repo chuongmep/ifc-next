@@ -511,6 +511,30 @@ module Ifcnext
     #   negative = overlap depth, positive = gap), "point" => [x, y, z], "box" => [[x, y, z], [x, y, z]]}]}]}.
     # @raise [Error] when a test is invalid (bad_request) or the model is closed.
     def clash(tests, name: nil) = call("clash", tests: tests.to_a, name: name)
+
+    # Converts this model to another format, written to +output+ (its extension gives the format unless
+    # +format:+ is given): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb), a Primavera P6
+    # schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+    #   m.convert("walls.xlsx", types: ["IfcWall"], wide: true)
+    # @param output [String, #to_s] the file to write.
+    # @param options [Hash] the fields of docs/ABI.md, "convert": types, where, tables, wide, select, overwrite,
+    #   activities, y_up, center, ...
+    # @return [Hash{String=>Object}] the report: {"format", "files" => Array<String>, "bytes" => Integer,
+    #   "tables" => [{"name", "rows", "columns"}], "geometry" => {"products", "triangles", "failed", "warnings",
+    #   "errors"} or nil, "warnings" => Array<String>, "seconds" => Float}.
+    # @raise [Error] "exists" when the file exists and overwrite is off; "bad_request" for a bad option or a
+    #   model the format cannot hold (XER without tasks, ...).
+    def convert(output, **options) = call("convert", **options, output: output.to_s)
+
+    # Converts this model to bytes in memory (every format but obj and duckdb).
+    # @param format [String] csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd.
+    # @param options [Hash] as for #convert.
+    # @return [Array(String, Hash)] the bytes (binary String) and their report.
+    def convert_bytes(format, **options)
+      opts = options.reject { |k, _| k.to_s == "output" }
+      js, bin = call_raw("convert", nil, **opts, format: format.to_s)
+      [bin, js]
+    end
   end
 
   # Request fields from a Hash / keyword args: string keys, +ifc_class+ sent as "class".
@@ -1127,6 +1151,21 @@ module Ifcnext
     call_raw(nil, "clash", nil, { "models" => ms, "tests" => tests.to_a })[0]
   end
 
+  # Converts the IFC file +path+ to +output+ without keeping it open (see Model#convert).
+  # @param path [String, #to_s] the IFC file.
+  # @param output [String, #to_s] the file to write.
+  # @param options [Hash] as for Model#convert.
+  # @return [Hash{String=>Object}] the report, as Model#convert.
+  # @raise [Error] as Model#convert, and when the file cannot be read (io, ifc).
+  def self.convert(path, output, **options)
+    call_raw(nil, "convert", nil, { **options, path: path.to_s, output: output.to_s })[0]
+  end
+
+  # The formats Ifcnext.convert writes.
+  # @return [Array<Hash{String=>Object}>] {"name", "extensions" => Array<String>, "kind" ("data", "schedule",
+  #   "geometry"), "multi_table", "bytes" (Model#convert_bytes can make it) => bool, "description"}.
+  def self.convert_formats = call_raw(nil, "convert", nil, { "formats" => true })[0]["formats"]
+
   # Open a model; with a block, closes it afterwards.
   # @param path [String, #to_s] path of the .ifc file.
   # @yieldparam m [Model] the model.
@@ -1191,7 +1230,7 @@ module Ifcnext
   private_class_method :with_model
 
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit, clash, log, diagnostics.
+  # @param op [String] operation name: version, create, edit, clash, convert, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.

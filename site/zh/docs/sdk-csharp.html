@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7d71f215a248">
+<meta name="ifcnext-source" content="dade61940f60">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C# / .NET SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C# / .NET 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -191,6 +191,9 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 <tr><td><code>m.Entities(type)</code></td><td>IEnumerable&lt;JsonElement&gt;</td><td>原始实体</td></tr>
 <tr><td><code>m.Clash(tests, name: null)</code></td><td>ClashReport</td><td>碰撞检测：<code>tests</code> 与 <a href="cli.html#clash">ifcnext clash</a> 相同</td></tr>
 <tr><td><code>Ifc.Clash(models, tests)</code></td><td>ClashReport</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
+<tr><td><code>m.Convert(output, options: null)</code></td><td>ConvertReport</td><td>转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 <a href="convert.html">转换</a> 相同</td></tr>
+<tr><td><code>m.ConvertBytes(format, options: null)</code></td><td>ConvertedBytes(Data, Report)</td><td>在内存中转换（除 obj 和 duckdb 外的所有格式）</td></tr>
+<tr><td><code>Ifc.Convert(path, output, options: null)</code></td><td>ConvertReport</td><td>转换文件而不保持其打开；<code>Ifc.ConvertFormats()</code> 列出支持的格式</td></tr>
 <tr><td><code>m.Call(op, args), m.Stream(op, args)</code></td><td>JsonElement, IEnumerable</td><td><code>args</code> 可以是任意对象，例如匿名类型</td></tr>
 <tr><td><code>Ifc.Call(op, args), Ifc.Version()</code></td><td>JsonElement</td><td>无状态操作</td></tr>
 <tr><td><code>m.Units(fields)</code></td><td>UnitsResult</td><td><a href="#units">属性值与单位</a></td></tr>

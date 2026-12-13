@@ -226,6 +226,8 @@ report, attach <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>q.run(&amp;m, |r| -&gt; bool)</code></td><td>Result&lt;()&gt;</td><td>Streams records to a closure; return <code>false</code> to stop</td></tr>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Group and aggregate</td></tr>
 <tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Clash detection in one model or several (feature <code>clash</code>, on by default); <code>ifcnext::clash::tests_from_json</code> reads the tests, <code>.to_json()</code> gives the report</td></tr>
+<tr><td><code>ifcnext::convert::convert_file(&amp;m, path, &amp;opts)</code></td><td>Result&lt;Report&gt;</td><td>Convert to a file: tables, a P6 schedule or 3D (feature <code>convert</code>, on by default); <code>Options::from_json</code> reads the JSON options of <a href="convert.html">Convert</a></td></tr>
+<tr><td><code>ifcnext::convert::convert_bytes(&amp;m, &amp;opts)</code></td><td>Result&lt;(Vec&lt;u8&gt;, Report)&gt;</td><td>Convert in memory (every format but OBJ and DuckDB)</td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>The same filter syntax as the CLI <code>--where</code></td></tr>
 <tr><td><code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code></td><td>Vec&lt;(String, String)&gt;</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.tree()</code></td><td>Vec&lt;meta::Node&gt;</td><td><a href="#tree">Spatial tree</a></td></tr>

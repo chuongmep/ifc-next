@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../" data-page="mcp" data-updated="2026-12-08">
+<body class="docs" data-root="../" data-page="mcp" data-updated="2026-12-13">
 <main>
 <h1>MCP server for AI agents <span class="tag new">new</span></h1>
 <p class="lead">ifcnext includes a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server. Claude
@@ -79,8 +79,8 @@ replies from stdout. Logs go to stderr.</p>
 
 <h2>Tools</h2>
 <p>The query tools are read-only (<code>readOnlyHint</code>) and work on the files under <code>--root</code>.
-<code>ifc_create</code> writes new files there and <code>ifc_edit</code> changes existing ones (in place, or into a new
-file). Both are offered only with <code>--allow-write</code>, by <code>ifcnext mcp</code> and by
+<code>ifc_create</code> writes new files there, <code>ifc_edit</code> changes existing ones (in place, or into a new
+file) and <code>ifc_convert</code> writes converted copies. They are offered only with <code>--allow-write</code>, by <code>ifcnext mcp</code> and by
 <code>ifcnext serve</code> alike: text inside a model could otherwise steer an agent into changing files.</p>
 <div class="table-wrap"><table>
 <tr><th>Tool</th><th>Arguments</th><th>Returns</th></tr>
@@ -93,6 +93,7 @@ file). Both are offered only with <code>--allow-write</code>, by <code>ifcnext m
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Raw STEP entities, for following references</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>Writes a new <code>.ifc</code> (walls with doors and windows, slabs, spaces, columns, beams, furniture) and returns its summary; see <a href="create-ifc.html">Create IFC files</a></td></tr>
 <tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>Edits a model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it atomically in place or to <code>output</code>; returns what changed and the per-operation results; see <a href="edit-ifc.html">Edit IFC files</a></td></tr>
+<tr><td><code>ifc_convert</code></td><td><code>model</code>, <code>output</code>, <code>format</code>, <code>types</code>, <code>where</code>, <code>tables</code>, <code>wide</code>, <code>select</code>, <code>activities</code>, <code>overwrite</code>, ...</td><td>Writes the model into the served folder as tables (CSV, Excel, SQLite, Parquet, JSON), a Primavera P6 schedule (XER) or 3D (GLB, glTF, OBJ, STL, USD), the format from <code>output</code>'s extension; returns the report (files, tables with their rows, geometry counts); see <a href="convert.html">Convert</a></td></tr>
 </table></div>
 <p>Each result is returned both as <code>structuredContent</code> and as JSON text. Errors in a tool, such as a bad filter or
 a missing model, come back as a result with <code>isError: true</code> and the usual <a href="errors.html">error code</a>, so
@@ -103,8 +104,8 @@ to the agent.</p>
 <h2>Try it by hand</h2>
 <p>An MCP session is plain JSON-RPC, so you can drive the stdio server with <code>printf</code>:</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.3.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.3.0"}}}
+ifcnext 0.4.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.4.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>The first line is the start-up log on stderr; stdout carries only JSON-RPC. The same messages work over HTTP:</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'

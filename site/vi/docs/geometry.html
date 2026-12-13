@@ -2,57 +2,65 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="724bc0fbdccd">
+<meta name="ifcnext-source" content="8966a273fea2">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hình học &amp; chuyển đổi · Tài liệu ifcnext</title>
-<meta name="description" content="Chuyển hình học IFC sang GLB, OBJ và STL bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
+<meta name="description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
 <meta property="og:title" content="Hình học &amp; chuyển đổi · Tài liệu ifcnext">
-<meta property="og:description" content="Chuyển hình học IFC sang GLB, OBJ và STL bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
+<meta property="og:description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-13">
 <main>
 <h1>Hình học &amp; chuyển đổi</h1>
 <p class="lead"><code>ifcnext convert</code> biến các product của mô hình IFC thành lưới (mesh) tam giác và ghi ra dạng
-<b>GLB</b> (glTF 2.0 nhị phân), <b>OBJ</b> (+ MTL) hoặc <b>STL</b>. Lỗ mở được trừ đi và mọi mesh đều hướng
+<b>GLB</b> (glTF 2.0 nhị phân), <b>glTF</b>, <b>OBJ</b> (+ MTL), <b>STL</b> hoặc <b>USD</b>. (Lệnh này cũng ghi ra bảng và
+tiến độ: xem <a href="convert.html">Chuyển đổi</a>.) Lỗ mở được trừ đi và mọi mesh đều hướng
 ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rất lớn cũng chuyển đổi được với bộ nhớ có giới hạn.</p>
 
 <h2 id="basic-usage">Cách dùng cơ bản</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
+19 products, 1460 triangles, 0 failed, 0 warnings
+… bytes in model.glb | parse …</code></pre>
 <p>Định dạng đầu ra được xác định theo phần mở rộng của file. Mặc định giống <code>IfcConvert</code> của IfcOpenShell:
 <code>IfcOpeningElement</code> và <code>IfcSpace</code> không được xuất, lỗ mở được trừ đi, và GLB dùng trục Y hướng lên.</p>
 
 <h2 id="options">Tùy chọn</h2>
 <div class="table-wrap"><table>
 <tr><th>Tùy chọn</th><th>Mặc định</th><th>Tác dụng</th></tr>
-<tr><td><code>--include T,…</code></td><td>mọi product</td><td>Chỉ các kiểu entity này (lặp lại được, phân tách bằng dấu phẩy)</td></tr>
+<tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>mọi product</td><td>Chỉ các kiểu entity hoặc glob này (lặp lại được, phân tách bằng dấu phẩy)</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>Bỏ qua các kiểu này. Khi đặt, nó thay thế danh sách mặc định.</td></tr>
 <tr><td><code>--no-openings</code></td><td>tắt</td><td>Không trừ lỗ mở (nhanh hơn; tường vẫn đặc)</td></tr>
 <tr><td><code>--segments N</code></td><td>24</td><td>Số đoạn trên một vòng tròn đầy đủ cho hình học cong</td></tr>
-<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y hướng lên cho GLB, Z hướng lên cho OBJ/STL</td><td>Trục hướng lên của đầu ra</td></tr>
+<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y hướng lên cho GLB và glTF, Z hướng lên cho OBJ, STL và USD</td><td>Trục hướng lên của đầu ra</td></tr>
 <tr><td><code>--center</code></td><td>tắt</td><td>Dời tâm bounding box của mô hình về gốc tọa độ (thêm một lượt duyệt). Dùng cho mô hình có tham chiếu địa lý với tọa độ rất lớn.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Bắt đầu một <code>.partN.glb</code> mới khi buffer nhị phân vượt quá N MB (GLB giới hạn ở 4 GiB)</td></tr>
+<tr><td><code>--embed</code></td><td>tắt</td><td>glTF: buffer nằm bên trong <code>.gltf</code> (base64) thay vì một file <code>.bin</code> bên cạnh</td></tr>
+<tr><td><code>-n</code></td><td>tắt</td><td>Giữ đầu ra đã có: thoát với mã 2 thay vì thay thế nó</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>tắt</td><td>Các tùy chọn log chung (xem <a href="logging.html">Ghi log</a>): <code>-vv</code> ghi log các product bị bỏ qua và cảnh báo của chúng</td></tr>
 <tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số worker thread</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
-1 products, 44 triangles, 0 failed, 0 warnings | parse …
+1 products, 44 triangles, 0 failed, 0 warnings
+… bytes in columns.obj, columns.mtl | parse …
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
-2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 24 triangles, 0 failed, 0 warnings
+… bytes in solid.stl | parse …</code></pre>
 
 <h2 id="output-formats">Định dạng đầu ra</h2>
 <div class="table-wrap"><table>
 <tr><th>Định dạng</th><th>Cấu trúc</th><th>Metadata</th><th>Ghi chú</th></tr>
 <tr><td>GLB</td><td>Mỗi product một node, mesh dùng instancing cho mapped item</td><td>Tên node = GlobalId; extras <code>{id, type, name}</code>; vật liệu lấy từ style IFC</td><td>Chia thành các phần dưới 4 GiB; tốt nhất cho viewer và web</td></tr>
+<tr><td>glTF</td><td>Như GLB, với buffer trong một file <code>.bin</code> bên cạnh <code>.gltf</code> (hoặc nằm bên trong khi dùng <code>--embed</code>)</td><td>Như GLB</td><td>JSON dạng văn bản; dễ kiểm tra</td></tr>
 <tr><td>OBJ + MTL</td><td>Mỗi product một group</td><td>Tên group = GlobalId; vật liệu trong <code>.mtl</code></td><td>Dạng văn bản, dung lượng lớn; phần mềm nào cũng import được</td></tr>
 <tr><td>STL</td><td>Một tập tam giác nhị phân không cấu trúc</td><td>Không có</td><td>Cho in 3D và công cụ xử lý mesh; số tam giác được ghi bù vào cuối stream</td></tr>
+<tr><td>USD (<code>.usda</code>)</td><td>Mỗi product một <code>Xform</code> dưới <code>/Model</code>, mỗi màu một <code>Mesh</code></td><td>Thuộc tính <code>ifc:globalId</code>, <code>ifc:class</code>, <code>ifc:name</code>, <code>ifc:id</code></td><td>Omniverse, Reality Composer, pipeline USD; <code>metersPerUnit = 1</code></td></tr>
 </table></div>
 <p>Màu lấy từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví
 dụ, cửa sổ trông như kính còn sàn có màu xám.</p>
@@ -63,49 +71,34 @@ sẽ dài 4 đơn vị trong GLB, và mô hình tính bằng feet cũng được
 <div class="table-wrap"><table>
 <tr><th>Câu hỏi</th><th>Trả lời</th></tr>
 <tr><td>Đơn vị của tọa độ</td><td>Mét, ở mọi định dạng</td></tr>
-<tr><td>Trục hướng lên</td><td>Y hướng lên trong GLB (theo yêu cầu của glTF), Z hướng lên trong OBJ và STL (như IFC). Đổi bằng <code>--y-up</code> / <code>--z-up</code>.</td></tr>
+<tr><td>Trục hướng lên</td><td>Y hướng lên trong GLB và glTF (theo yêu cầu của glTF), Z hướng lên trong OBJ, STL và USD (như IFC). Đổi bằng <code>--y-up</code> / <code>--z-up</code>.</td></tr>
 <tr><td>Gốc tọa độ</td><td>Gốc tọa độ riêng của mô hình. Mô hình có tham chiếu địa lý có thể cách gốc hàng km, làm mất độ chính xác trong viewer: hãy thêm <code>--center</code>.</td></tr>
 <tr><td>Mesh nào là phần tử nào</td><td>Tên node GLB và tên group OBJ là GlobalId của phần tử; extras của GLB còn chứa <code>id</code>, <code>type</code> và <code>name</code>, nên một cú click trong viewer dẫn ngược về thuộc tính của phần tử.</td></tr>
 </table></div>
 
 <h2 id="from-code">Từ một chương trình</h2>
-<p>Chuyển đổi là một tính năng dòng lệnh. Chương trình chạy <code>ifcnext convert</code> và đọc phần tóm tắt bằng
-<code>-f json</code>:</p>
-<pre data-lang="sh"><code>$ ifcnext -f json convert wall_opening.ifc walls.glb --include IfcWall
-{
-  "errors": [],
-  "failed": 0,
-  "files": ["walls.glb"],
-  "products": 1,
-  "seconds": { "geometry_and_write": 0.0011, "parse": 0.0010, "prepare": 0.0002 },
-  "triangles": 32,
-  "warnings": 0
-}</code></pre>
+<p>Mọi SDK cũng chuyển đổi được, ra file hoặc ra bytes trong bộ nhớ, với các tùy chọn ở trên dưới dạng trường JSON
+(<code>types</code>, <code>exclude</code>, <code>openings</code>, <code>y_up</code>, <code>center</code>, ...). Xem
+<a href="convert.html#from-code">Chuyển đổi</a> để biết các lời gọi trong từng ngôn ngữ, báo cáo chúng trả về, và các
+đường HTTP và MCP.</p>
 <div class="tabs">
 <div class="panel" data-tab="Python">
-<pre data-lang="py"><code>import json, subprocess
+<pre data-lang="py"><code>import ifcnext
 
-r = subprocess.run(["ifcnext", "-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"],
-                   capture_output=True, text=True, check=True)
-summary = json.loads(r.stdout)
-print(summary["products"], "products,", summary["failed"], "failed")</code></pre>
+report = ifcnext.convert("wall_opening.ifc", "walls.glb", types=["IfcWall"])
+print(report["geometry"]["products"], "products,", report["geometry"]["failed"], "failed")</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const { execFileSync } = require("node:child_process");
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
 
-const out = execFileSync("ifcnext", ["-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"]);
-const summary = JSON.parse(out);
-console.log(summary.products, "products,", summary.failed, "failed");</code></pre>
+const report = ifcnext.convert("wall_opening.ifc", "walls.glb", { types: ["IfcWall"] });
+console.log(report.geometry.products, "products,", report.geometry.failed, "failed");</code></pre>
 </div>
 <div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>using System.Diagnostics;
-using System.Text.Json;
+<pre data-lang="cs"><code>using Ifcnext;
 
-var p = Process.Start(new ProcessStartInfo("ifcnext", "-f json convert wall_opening.ifc walls.glb --include IfcWall")
-    { RedirectStandardOutput = true })!;
-var summary = JsonDocument.Parse(p.StandardOutput.ReadToEnd()).RootElement;
-p.WaitForExit();
-Console.WriteLine($"{summary.GetProperty("products")} products, {summary.GetProperty("failed")} failed");</code></pre>
+var report = Ifc.Convert("wall_opening.ifc", "walls.glb", new ConvertOptions { Types = ["IfcWall"] });
+Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Failed} failed");</code></pre>
 </div>
 </div>
 <p>Để hiển thị mô hình trong trình duyệt, <a href="web-viewer.html">web viewer</a> tự tạo mesh từ file IFC bằng

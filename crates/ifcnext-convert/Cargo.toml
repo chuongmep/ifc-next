@@ -1,0 +1,31 @@
+[package]
+name = "ifcnext-convert"
+description = "Convert IFC models to data and 3D formats in pure Rust: CSV, JSON, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB and USD"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ifcnext-convert"
+keywords = ["ifc", "bim", "parquet", "sqlite", "gltf"]
+categories = ["encoding", "science::geo"]
+
+[features]
+default = ["json"]
+## Options::from_json and Report::to_json (the request and reply of the `convert` operation)
+json = ["dep:serde_json"]
+
+[dependencies]
+ifcnext = { workspace = true }
+# atomic file replacement shared with the IFC writers
+ifcnext-write = { workspace = true }
+rayon = "1"
+log = "0.4"
+# zlib-rs: pure-Rust deflate (no C compiler, works on wasm) for .xlsx and Parquet pages
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+serde_json = "1"

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b27e002126d1">
+<meta name="ifcnext-source" content="b4cb4e6d5f8f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trình xem web &amp; UI framework · Tài liệu ifcnext</title>
 <meta name="description" content="Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension.">
@@ -44,7 +44,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -58,7 +58,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> nhận các tùy chọn của <code>Viewer.create</code>
 cùng <code>src</code> là mô hình cần mở, và trả về một promise của trình xem:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -106,6 +106,14 @@ xem tên và phím tắt của nó. Mỗi panel có thể di chuyển bằng tha
 xoay, chọn và mở panel trong khi phần còn lại đang về.</li>
 </ol>
 <p>File không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.</p>
+
+<h3 id="use-models">Nhiều mô hình trong một khung nhìn</h3>
+<ol>
+<li>Mở mô hình đầu tiên như trên. Sau đó mở <strong>Mô hình</strong> trên thanh công cụ và bấm <strong>Thêm mô hình</strong>, hoặc giữ <kbd>Shift</kbd> khi thả thêm file. Chọn hay thả nhiều file cùng lúc thì chúng được mở chung; một đường link có nhiều file cũng vậy: <code>?file=arch.ifc&amp;file=mep.ifc</code>.</li>
+<li>Mỗi mô hình được đặt theo toạ độ của chính nó, nên các mô hình của cùng một dự án (kiến trúc, kết cấu, MEP) khớp vào nhau như lúc được vẽ.</li>
+<li>Trong bảng Mô hình, mỗi dòng là một mô hình kèm số phần tử: con mắt để hiện hoặc ẩn, biểu tượng đích để phóng tới, dấu x để đóng. Mô hình đầu tiên là gốc toạ độ của khung nhìn nên không có nút đóng: mở file khác để bắt đầu lại.</li>
+<li>Mọi thứ khác đều chạy trên tất cả mô hình: chọn, ẩn và cô lập, cây cấu trúc (mỗi mô hình một gốc), bảng dữ liệu (thêm cột <strong>Mô hình</strong>), thuộc tính (kèm tên mô hình) và kiểm tra va chạm (các mô hình trong khung nhìn được kiểm tra với nhau).</li>
+</ol>
 
 <h3 id="use-move">Di chuyển</h3>
 <ul>
@@ -246,18 +254,19 @@ và theo dõi nó mà không đụng tới phần bên trong.</p>
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
     │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
-    │                        data-table, section, section-box, settings, stats
+    │                        data-table, section, section-box, settings, stats, models
     ├── i18n/                index.js, en.js, vi.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion</code></pre>
 <p>Import trực tiếp một phần khi bạn chỉ cần nó, ví dụ <code>import { Panel } from "./viewer/ui/panel.js"</code>,
 hoặc liên kết từng stylesheet thay cho <code>ifcnext-viewer.css</code> (luôn cần <code>tokens.css</code> và <code>base.css</code>).</p>
-<p><code>ifcnext-viewer.js</code> export <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, mọi lớp extension có sẵn (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), các thành phần UI (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) và các hàm tiện ích <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> và <code>shortcutKeys</code>.</p>
+<p><code>ifcnext-viewer.js</code> export <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, mọi lớp extension có sẵn (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), các thành phần UI (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) và các hàm tiện ích <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> và <code>shortcutKeys</code>. Cho nhiều mô hình: <code>ModelsExtension</code>, <code>ModelData</code>, <code>localId</code>, <code>globalId</code>, <code>modelIndex</code> và <code>ID_SPACE</code>.</p>
 
 <h2 id="options">Tùy chọn</h2>
 <p>Tất cả đều không bắt buộc. Giá trị mặc định nằm trong <code>Viewer.defaults</code>.</p>
@@ -268,7 +277,7 @@ hoặc liên kết từng stylesheet thay cho <code>ifcnext-viewer.css</code> (l
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>Ghi đè văn bản cho trình xem này, theo key, ở bất kỳ ngôn ngữ nào</td></tr>
 <tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Cạnh đặt thanh công cụ: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> ẩn nó); hoặc <code>{position, size}</code> với <code>size</code> là <code>"sm"</code>, <code>"md"</code> hoặc <code>"lg"</code> (nút 36, 44 hoặc 52px); <code>collapsible</code> (mặc định <code>true</code>: một mũi tên ở cuối thu gọn thanh về chỉ còn mũi tên đó), <code>collapsed</code> (bắt đầu ở dạng thu gọn; nếu không thì như người dùng để lại), <code>remember</code> (mặc định <code>true</code>)</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>Khung nhìn của các nút về gốc: <code>iso</code>, <code>top</code>, <code>front</code>, … hoặc một hướng <code>[x, y, z]</code> (theo trục của scene, Y hướng lên)</td></tr>
-<tr><td><code>extensions</code></td><td>tám extension có sẵn</td><td>Các extension nạp khi khởi động, theo thứ tự: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>. Thêm <code>"ifc.stats"</code> để có hộp thống kê; <code>[]</code> cho một khung nhìn trống.</td></tr>
+<tr><td><code>extensions</code></td><td>mười extension có sẵn</td><td>Các extension nạp khi khởi động, theo thứ tự: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>. Thêm <code>"ifc.stats"</code> để có hộp thống kê; <code>[]</code> cho một khung nhìn trống.</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Tùy chọn theo id của từng extension, ví dụ <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>xem <a href="#shortcuts">phím tắt</a></td><td>Phím → id lệnh; được gộp với mặc định, nên <code>{t: null}</code> sẽ bỏ một phím</td></tr>
 <tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: khi có phần tử được chọn, xoay quanh nó; <code>pivot</code>: nếu không thì xoay quanh điểm dưới con trỏ thay vì tâm</td></tr>
@@ -321,6 +330,27 @@ viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
 <p><code>viewer.loading</code> giữ cùng trạng thái đó vào bất kỳ lúc nào (<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>; trong lúc hình học đang stream, <code>phase</code> là <code>"stream"</code> và <code>streamPhase</code> phân biệt <code>"stream"</code> với <code>"draw"</code>).
 Giao diện của thẻ, thanh và nhãn đến từ các lớp <code>.ifc-splash</code>, <code>.ifc-progress</code> và
 <code>.ifc-status</code>.</p>
+
+<h2 id="models">Nhiều mô hình</h2>
+<p><code>viewer.add(source, options)</code> mở thêm một mô hình vào khung nhìn, bên cạnh các mô hình đang mở; nó nhận đúng những gì <code>load</code> nhận. Mô hình đầu tiên (<code>load</code>) đặt gốc toạ độ, mỗi mô hình thêm vào được dời về gốc đó từ toạ độ của chính nó, nên các mô hình của cùng một dự án khớp vào nhau. Mỗi lần thêm chờ các lần nạp trước xong, và trả về mô hình khi nó đã nạp xong.</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) =&gt; m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) =&gt; console.log("added", model.name));</code></pre>
+<p>Mỗi mô hình có engine riêng (worker riêng và bản IFC riêng), và tất cả được vẽ trong một cảnh: bấm chọn, chọn theo khung, ẩn, cô lập, làm mờ phần còn lại, mặt cắt và hộp cắt đều chạy trên nhiều mô hình như trên một mô hình. STEP id của mô hình thêm vào được dời trong viewer để không bao giờ trùng: id của mô hình đầu giữ nguyên, id của mô hình thứ <em>n</em> là <code>n * 2**32 + id</code>. <code>viewer.localId(product)</code> cho id trong file gốc của nó, <code>viewer.modelOf(product)</code> cho mô hình của nó.</p>
+<p><code>viewer.data</code> hỏi mọi mô hình cùng lúc, với các lệnh của engine: <code>elements</code>, <code>group</code>, <code>tree</code>, <code>info</code>, <code>units</code>, <code>properties</code>. Mỗi bản ghi có <code>model</code> (tên mô hình) và id của viewer; các con số đếm được cộng lại; cây cấu trúc có mỗi mô hình một gốc; đơn vị của một trường chỉ được đưa ra khi mọi mô hình giống nhau (<code>null</code> khi khác nhau; <code>models</code> liệt kê đơn vị của từng mô hình). Khi chỉ mở một mô hình, nó trả lời y như engine. Cây, bảng dữ liệu, panel thuộc tính và lệnh console đều dùng nó.</p>
+<pre data-lang="js"><code>const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) =&gt; w.model === "mep.ifc").map((w) =&gt; w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up</code></pre>
+<p>Với script một thẻ, một danh sách JSON mở nhiều mô hình trong một khung nhìn; danh sách trong <code>src</code> cũng vậy:</p>
+<pre data-lang="html"><code>&lt;div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"&gt;&lt;/div&gt;
+&lt;script&gt;IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });&lt;/script&gt;</code></pre>
+<p>Cần biết: các mô hình chỉ khớp nhau khi file của chúng dùng chung hệ toạ độ (viewer không dời tay một mô hình); mỗi mô hình tốn bộ nhớ như khi mở riêng; bảng dữ liệu chỉ ghi đơn vị trên tiêu đề cột khi mọi mô hình dùng chung đơn vị đó (panel thuộc tính luôn ghi đúng đơn vị của từng phần tử); đóng mô hình đầu tiên là đóng tất cả.</p>
 
 <h2 id="themes">Theme và design token</h2>
 <p>Mọi màu sắc, kích thước, bo góc, đổ bóng và thời lượng của UI đều là một CSS custom property trên <code>.ifc-viewer</code>,
@@ -430,9 +460,12 @@ như thường lệ.</p>
 <tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>Hình học đầu tiên đã lên màn hình</td></tr>
 <tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>Mở xong</td></tr>
 <tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>Mô hình đã đóng</td></tr>
+<tr><td><code>model-adding</code></td><td><code>{model, source}</code></td><td>Một mô hình bắt đầu mở bên cạnh các mô hình đang mở (<code>add</code>)</td></tr>
+<tr><td><code>model-added</code></td><td><code>{model, …}</code></td><td>Mô hình đó đã mở xong</td></tr>
+<tr><td><code>model-removed</code></td><td><code>{model}</code></td><td>Một mô hình đã đóng (<code>removeModel</code>)</td></tr>
 <tr><td><code>error</code></td><td><code>{error, name}</code></td><td>Mở thất bại</td></tr>
 <tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>Phần chọn thay đổi (<code>product</code>: phần tử cuối, hoặc <code>null</code>)</td></tr>
-<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> hoặc <code>{type, isolated: true}</code></td><td>Có gì đó bị ẩn hoặc được hiện</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{model, visible}</code>, <code>{type, visible}</code> hoặc <code>{type, isolated: true}</code></td><td>Có gì đó bị ẩn hoặc được hiện</td></tr>
 <tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>Một cú bấm trên khung nhìn (<code>hit</code>: <code>{product, point}</code> hoặc <code>null</code>)</td></tr>
 <tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>Panel thuộc tính đã đọc một phần tử</td></tr>
 <tr><td><code>camera</code></td><td><code>{camera}</code></td><td>Camera đã di chuyển</td></tr>
@@ -521,6 +554,10 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <p>Các loại phần tử cùng màu và số lượng; lọc; hiện, ẩn và cô lập một loại</p>
 <dl class="api-list"><dt>Tùy chọn</dt><dd><code>open</code>, <code>panel</code> (tùy chọn panel)</dd><dt>Phương thức</dt><dd><code>isolateType(type)</code>, <code>panel</code></dd></dl>
 
+<h4 id="ext-ifc-models"><code>ifc.models</code></h4>
+<p>Các mô hình trong khung nhìn: mô hình đầu tiên và các mô hình thêm vào, mỗi mô hình kèm số phần tử (vòng xoay khi đang nạp). Con mắt hiện hoặc ẩn một mô hình, biểu tượng đích phóng tới nó, dấu x đóng nó (mô hình đầu tiên không có: nó là gốc toạ độ của khung nhìn). <strong>Thêm mô hình</strong> mở thêm file IFC vào cùng khung nhìn.</p>
+<dl class="api-list"><dt>Tùy chọn</dt><dd><code>accept</code> (loại file được chọn, mặc định <code>".ifc,.gz"</code>), <code>open</code>, <code>panel</code></dd><dt>Phương thức</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>Phần tử được chọn: tiêu đề panel là tên của nó, bên dưới là lớp IFC và <code>[STEP id]</code>. Tiếp theo là một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng (giá trị kèm đơn vị; thuộc tính và khối lượng phức hợp, như của một lớp vật liệu, được làm phẳng thành <code>Layer: Width</code>), rồi các định danh (GlobalId, STEP id, lớp, mô tả, object type, tag). Mục nào người dùng đã đóng sẽ giữ nguyên đóng khi chuyển sang phần tử khác. Lọc; bấm vào giá trị, hoặc biểu tượng sao chép ở mép phải (nó chuyển thành dấu tích), để sao chép. Khi chọn nhiều: số lượng mỗi loại và danh sách, bấm vào một phần tử để xem nó.</p>
 <dl class="api-list"><dt>Tùy chọn</dt><dd><code>autoOpen</code> (mặc định <code>true</code>: mở khi có phần chọn, nhưng không mở lại sau khi người dùng đã đóng, cho tới khi họ tự mở lại), <code>open</code>, <code>panel</code></dd><dt>Phương thức</dt><dd><code>panel</code>, <code>closed</code> (các mục đã đóng)</dd></dl>
@@ -538,7 +575,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <dl class="api-list"><dt>Tùy chọn</dt><dd><code>outline</code> (mặc định <code>true</code>), <code>grips</code> (các hình nón và gizmo, mặc định <code>true</code>), <code>open</code>, <code>panel</code></dd><dt>Phương thức</dt><dd><code>set({enabled, min, max, outline})</code> (tỷ lệ 0..1 theo X, Y, Z của mô hình), <code>setBox(box3)</code>, <code>box()</code>, <code>fitSelection()</code>, <code>reset()</code>, <code>state</code></dd></dl>
 
 <h4 id="ext-ifc-clash"><code>ifc.clash</code></h4>
-<p>Phát hiện va chạm (clash) (<kbd>C</kbd>). <strong>Phép kiểm tra</strong>: các preset nhanh (tất cả, kết cấu × MEP, khoảng hở MEP, trùng lặp) hoặc tự định nghĩa: kiểu (cứng, khoảng hở, trùng lặp), dung sai theo mm, các loại phần tử của mỗi bên (tìm trong các loại của mô hình; một glob với <kbd>Enter</kbd>), mô hình của mỗi bên khi đã thêm các file IFC khác, và những gì cần bỏ qua (các bộ phận thuộc về nhau, các cặp cùng tầng). Phép kiểm tra được ghi nhớ, và có thể lưu ra hoặc nạp từ JSON (định dạng <code>--rules</code> của <a href="cli.html#clash">CLI</a>). <strong>Kết quả</strong>: một thẻ cho mỗi phép kiểm tra (bấm để lọc), mở / đã duyệt / đã xử lý, tìm kiếm, các va chạm sâu nhất lên đầu; bấm vào một va chạm (hoặc <kbd>↑</kbd> <kbd>↓</kbd>) để chọn cặp đó, A màu đỏ và B màu xanh, có đánh dấu điểm va chạm và camera hướng vào; <kbd>Space</kbd> để duyệt; cô lập, chạy lại (va chạm không còn sẽ thành đã xử lý, va chạm đã duyệt vẫn giữ đã duyệt), CSV. Chạy trong worker riêng với module đa luồng, nên khung nhìn vẫn mượt. Mô hình được tạo lưới (mesh) ở đó ngay khi panel mở (một dòng dưới danh sách kiểm tra báo điều này), nên lần chạy đầu chỉ việc kiểm tra; các lần sau dùng lại lưới.</p>
+<p>Phát hiện va chạm (clash) (<kbd>C</kbd>). <strong>Phép kiểm tra</strong>: các preset nhanh (tất cả, kết cấu × MEP, khoảng hở MEP, trùng lặp) hoặc tự định nghĩa: kiểu (cứng, khoảng hở, trùng lặp), dung sai theo mm, các loại phần tử của mỗi bên (tìm trong các loại của mô hình; một glob với <kbd>Enter</kbd>), mô hình của mỗi bên khi đã thêm các file IFC khác, và những gì cần bỏ qua (các bộ phận thuộc về nhau, các cặp cùng tầng). Phép kiểm tra được ghi nhớ, và có thể lưu ra hoặc nạp từ JSON (định dạng <code>--rules</code> của <a href="cli.html#clash">CLI</a>). <strong>Kết quả</strong>: một thẻ cho mỗi phép kiểm tra (bấm để lọc), mở / đã duyệt / đã xử lý, tìm kiếm, các va chạm sâu nhất lên đầu; bấm vào một va chạm (hoặc <kbd>↑</kbd> <kbd>↓</kbd>) để chọn cặp đó, A màu đỏ và B màu xanh, có đánh dấu điểm va chạm và camera hướng vào; <kbd>Space</kbd> để duyệt; cô lập, chạy lại (va chạm không còn sẽ thành đã xử lý, va chạm đã duyệt vẫn giữ đã duyệt), CSV. Chạy trong worker riêng với module đa luồng, nên khung nhìn vẫn mượt. Mô hình được tạo lưới (mesh) ở đó ngay khi panel mở (một dòng dưới danh sách kiểm tra báo điều này), nên lần chạy đầu chỉ việc kiểm tra; các lần sau dùng lại lưới. Các mô hình thêm vào khung nhìn được kiểm tra như đang có (ghi là “trong khung nhìn”), và phần tử của một va chạm được tô màu ở bất kỳ mô hình nào chứa nó.</p>
 <dl class="api-list"><dt>Tùy chọn</dt><dd><code>open</code>, <code>panel</code></dd><dt>Phương thức</dt><dd><code>addTest(spec)</code>, <code>run()</code>, <code>focus(i)</code>, <code>tests</code>, <code>results</code></dd></dl>
 
 <h4 id="ext-ifc-settings"><code>ifc.settings</code></h4>
@@ -686,6 +723,7 @@ await viewer.load("models/house.ifc");</code></pre>
 script: không có; <code>data-console="bim"</code>: nằm trong <code>window.bim</code>). Sau đó, trong console:</p>
 <pre data-lang="js"><code>ifc.help()                                   // every command
 ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
 ifc.tree(3)                                  // the spatial structure, 3 levels
 ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
 ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
@@ -722,6 +760,11 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</co
 <tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>Biểu tượng, văn bản, tùy chọn mặc định</td></tr>
 <tr><td><code>load(source, {name, …})</code></td><td>Mở một mô hình (đóng mô hình đang mở). Resolve khi đã tải xong. Các tùy chọn khác được chuyển cho engine (<code>types</code>, <code>exclude</code>, …).</td></tr>
 <tr><td><code>unload()</code></td><td>Đóng mô hình; dữ liệu mà một lần tải còn đang chạy gửi về sẽ bị bỏ</td></tr>
+<tr><td><code>add(source, {name, …})</code></td><td>Mở thêm một mô hình vào khung nhìn, bên cạnh các mô hình đang mở (chưa mở gì thì là <code>load</code>). Trả về mô hình khi đã nạp xong. <a href="#models">Nhiều mô hình</a></td></tr>
+<tr><td><code>models</code>, <code>getModel(m)</code></td><td>Các mô hình đang mở, mô hình đầu tiên trước: <code>{index, name, engine, visible, ready, products, …}</code>; lấy một mô hình theo entry, tên hoặc index</td></tr>
+<tr><td><code>removeModel(m)</code>, <code>setModelVisible(m, visible)</code>, <code>fitModel(m)</code></td><td>Đóng, hiện hoặc ẩn, hay phóng tới một mô hình (đóng mô hình đầu tiên là đóng tất cả)</td></tr>
+<tr><td><code>data</code></td><td>Truy vấn trên mọi mô hình đang mở: <code>elements</code>, <code>group</code>, <code>tree</code>, <code>info</code>, <code>units</code>, <code>properties</code></td></tr>
+<tr><td><code>modelOf(product)</code>, <code>localId(product)</code></td><td>Mô hình của một handle hay một id; STEP id của nó trong file gốc</td></tr>
 <tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td><code>IfcTileScene</code>, tên của nó, những gì đã biết về nó (<code>schema</code>, <code>products</code>, …), trạng thái tải</td></tr>
 <tr><td><code>types()</code></td><td>Các loại phần tử: <code>[[type, count]]</code>, nhiều nhất trước</td></tr>
 <tr><td><code>properties(product)</code></td><td><code>{entity, properties, units}</code> của một phần tử (async; <code>units</code> theo bộ và thuộc tính: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>): <code>entity.args</code> là các thuộc tính STEP của nó, <code>properties</code> là các bộ thuộc tính theo tên</td></tr>

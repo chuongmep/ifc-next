@@ -53,7 +53,7 @@
      the repository's own bindings/web when it is built (bindings/web/build.ps1). -->
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
@@ -68,13 +68,13 @@
   <span class="sep" aria-hidden="true"></span>
   <span id="name"></span>
   <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Open .ifc</label>
-  <input id="file" type="file" accept=".ifc,.IFC,.gz">
+  <input id="file" type="file" accept=".ifc,.IFC,.gz" multiple>
 </header>
 
 <main id="app">
   <div id="drop"><div class="card">
-    <h1>Drop an .ifc file here</h1>
-    <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.</p>
+    <h1>Drop .ifc files here</h1>
+    <p>It is read in your browser by ifcnext (WebAssembly).<br>Nothing is uploaded and nothing is converted.<br>Large models stream in as they are read; a model opened before loads from the browser's cache.<br>Several files open in one view; with a model open, hold Shift (or Ctrl) while dropping to add them to it.</p>
     <button class="open" id="sample">Open the sample apartment</button>
   </div></div>
 </main>
@@ -110,38 +110,46 @@ const sync = () => {
 viewer.on("theme", sync);
 sync();
 
-viewer.on("model-loading", ({ name }) => {
-  document.body.classList.add("loaded");
-  $("#name").textContent = name;
-  $("#name").title = name;
-});
+viewer.on("model-loading", () => document.body.classList.add("loaded"));
+// the header names the models open: the first one, and how many more
+const names = () => {
+  const list = viewer.models.map((m) => m.name);
+  $("#name").textContent = list.length > 1 ? `${list[0]} + ${list.length - 1}` : list[0] ?? "";
+  $("#name").title = list.join(", ");
+};
+for (const e of ["model-loading", "model-adding", "model-removed", "model-unloaded"]) viewer.on(e, names);
 
-async function open(source, name) {
+// open models in one view: the first replaces what is open (unless `add`), the others are added to it
+async function open(sources, { add = false } = {}) {
   try {
-    await viewer.load(source, { name });
+    for (const [i, [source, name]] of sources.entries()) {
+      if (i === 0 && !add) await viewer.load(source, { name });
+      else await viewer.add(source, { name });
+    }
   } catch (e) {
     console.error(e); // the viewer shows the error itself
   }
 }
+const fromFiles = (files) => [...files].map((f) => [f, f.name]);
 
 $("#file").addEventListener("change", (e) => {
-  const f = e.target.files[0];
+  const files = fromFiles(e.target.files);
   e.target.value = "";
-  if (f) open(f, f.name);
+  if (files.length) open(files);
 });
-$("#sample").addEventListener("click", () => open(new URL("samples/apartment.ifc", location.href), "apartment.ifc"));
+$("#sample").addEventListener("click", () => open([[new URL("samples/apartment.ifc", location.href), "apartment.ifc"]]));
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
 addEventListener("drop", (e) => {
   e.preventDefault();
   document.body.classList.remove("dragging");
-  const f = e.dataTransfer.files[0];
-  if (f) open(f, f.name);
+  const files = fromFiles(e.dataTransfer.files);
+  if (files.length) open(files, { add: (e.shiftKey || e.ctrlKey) && !!viewer.model });
 });
 
-// ?file=<url> opens a model at start
-const q = new URLSearchParams(location.search).get("file");
-if (q) open(new URL(q, location.href), q.split("/").pop()); // URLSearchParams has decoded it
+// ?file=<url> opens a model at start; more of them (?file=a.ifc&file=b.ifc) open in one view
+const q = new URLSearchParams(location.search).getAll("file");
+if (q.length) open(q.map((u) => [new URL(u, location.href), u.split("/").pop()])); // URLSearchParams has decoded them
 window.ifcViewer = viewer;
 </script>
 </body>

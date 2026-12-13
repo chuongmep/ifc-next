@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="cac1502d9698">
+<meta name="ifcnext-source" content="67752b5ff809">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-10">
+<body class="docs" data-root="../../" data-page="http-api" data-updated="2026-12-13">
 <main>
 <h1>HTTP API</h1>
 <p class="lead"><code>ifcnext serve</code> biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi
@@ -49,6 +49,8 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <tr><td><code>GET /v1/models</code></td><td>Các file IFC trong thư mục gốc, kèm kích thước và trạng thái chỉ mục</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Chạy một thao tác đọc (bảng bên dưới)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình (<a href="#clash-detection">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET|POST /v1/convert</code></td><td>Mô hình dưới dạng CSV, Excel, SQLite, Parquet, GLB, ... (tải xuống; <a href="#convert">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>POST /v1/convert</code> kèm <code>output</code></td><td>Chuyển đổi ra một file trong thư mục được phục vụ</td><td>có</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>PUT /v1/files/{path}</code></td><td>Tải lên hoặc thay thế một file <code>.ifc</code></td><td>có</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Ghi một file IFC mới (<a href="create-ifc.html">Tạo IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /v1/edit</code></td><td>Sửa một mô hình tại chỗ hoặc ra file mới (<a href="edit-ifc.html">Sửa IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
@@ -183,6 +185,20 @@ và <code>b</code> của mỗi phép kiểm tra chọn mô hình theo tên.</p>
 <p>Mô hình đã mở được giữ trong cache của server, nên chạy lại phép kiểm tra sau khi sửa một file chỉ mở lại đúng
 file đó. Đường dẫn nằm ngoài thư mục gốc bị từ chối (<code>403 forbidden</code>) như với mọi thao tác khác; <code>GET
 /v1/clash</code> trả về <code>405</code>, vì phép kiểm tra cần body.</p>
+
+<h3 id="convert">Chuyển đổi</h3>
+<p><code>/v1/convert</code> trả về mô hình ở định dạng khác dưới dạng tải xuống (<code>Content-Disposition: attachment</code>,
+đặt tên theo mô hình). Truyền <code>format</code> và các tùy chọn của <a href="convert.html#options">Chuyển đổi</a> dưới dạng
+tham số query hoặc JSON body. Mọi định dạng chỉ gồm một file đều dùng được: tất cả trừ <code>obj</code> và <code>duckdb</code>.
+<code>?formats=true</code> liệt kê chúng.</p>
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/convert?model=wall_opening.ifc&amp;format=xlsx&amp;types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</code></pre>
+<p>Với <code>--allow-write</code>, <code>POST /v1/convert</code> kèm đường dẫn <code>output</code> (nằm trong thư mục gốc, có
+phần mở rộng của một định dạng) ghi file vào đó và trả về báo cáo. File đã có được giữ nguyên trừ khi
+<code>"overwrite": true</code> (<code>409 exists</code>). GET kèm <code>output</code> trả về <code>405</code>.</p>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
 <h2 id="writing-files">Ghi file</h2>
 <h3 id="upload">Tải lên</h3>

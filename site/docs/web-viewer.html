@@ -43,7 +43,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -57,7 +57,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> takes the options of <code>Viewer.create</code>
 plus <code>src</code>, the model to open, and returns a promise of the viewer:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -105,6 +105,14 @@ head and closed with ×; it opens again where you left it.</p>
 turn it, select and open panels while the rest arrives.</li>
 </ol>
 <p>The file never leaves your computer: it is read in the browser.</p>
+
+<h3 id="use-models">Several models in one view</h3>
+<ol>
+<li>Open the first model as above. Then open <strong>Models</strong> in the toolbar and click <strong>Add model</strong>, or hold <kbd>Shift</kbd> while you drop more files. Picking or dropping several files at once opens them together, and so does a link with more than one file: <code>?file=arch.ifc&amp;file=mep.ifc</code>.</li>
+<li>Each model is placed by its own coordinates, so the models of one project (architecture, structure, MEP) line up as they were drawn.</li>
+<li>In the Models panel each row is a model with its element count: the eye shows or hides it, the target frames it, the cross closes it. The first model sets the view's origin, so it has no close button: open another file to start over.</li>
+<li>Everything else works across the models: selecting, hiding and isolating, the structure tree (one root per model), the data table (add the <strong>Model</strong> column), the properties (with the model's name) and clash detection (the models in the view are checked against each other).</li>
+</ol>
 
 <h3 id="use-move">Move around</h3>
 <ul>
@@ -245,18 +253,19 @@ and follow it without touching its internals.</p>
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
     │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
-    │                        data-table, section, section-box, settings, stats
+    │                        data-table, section, section-box, settings, stats, models
     ├── i18n/                index.js, en.js, vi.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion</code></pre>
 <p>Import a part directly when you need only it, e.g. <code>import { Panel } from "./viewer/ui/panel.js"</code>,
 or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tokens.css</code> and <code>base.css</code> always).</p>
-<p><code>ifcnext-viewer.js</code> exports <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, every built-in extension class (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), the UI parts (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) and the helpers <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> and <code>shortcutKeys</code>.</p>
+<p><code>ifcnext-viewer.js</code> exports <code>Viewer</code>, <code>Extension</code>, <code>PanelExtension</code>, every built-in extension class (<code>ModelTreeExtension</code>, <code>PropertiesExtension</code>, …), the UI parts (<code>Toolbar</code>, <code>ToolbarGroup</code>, <code>Button</code>, <code>Panel</code>, <code>ContextMenu</code>, <code>Tooltip</code>, <code>Navigation</code>, <code>Emitter</code>) and the helpers <code>el</code>, <code>icon</code>, <code>prettyType</code>, <code>cssColor</code>, <code>formatValue</code> and <code>shortcutKeys</code>. For several models: <code>ModelsExtension</code>, <code>ModelData</code>, <code>localId</code>, <code>globalId</code>, <code>modelIndex</code> and <code>ID_SPACE</code>.</p>
 
 <h2 id="options">Options</h2>
 <p>All are optional. The defaults are in <code>Viewer.defaults</code>.</p>
@@ -267,7 +276,7 @@ or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tok
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>Text overrides for this viewer, by key, in any language</td></tr>
 <tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>Toolbar side: <code>bottom</code>, <code>top</code>, <code>left</code>, <code>right</code> (<code>false</code> hides it); or <code>{position, size}</code> with <code>size</code> <code>"sm"</code>, <code>"md"</code> or <code>"lg"</code> (36, 44 or 52px buttons); <code>collapsible</code> (default <code>true</code>: an arrow at its end folds it down to that arrow), <code>collapsed</code> (start folded; otherwise as the user left it), <code>remember</code> (default <code>true</code>)</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>The view of the home buttons: <code>iso</code>, <code>top</code>, <code>front</code>, … or a direction <code>[x, y, z]</code> (in the scene's axes, Y up)</td></tr>
-<tr><td><code>extensions</code></td><td>eight built-ins</td><td>Extensions loaded at start, in order: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>. Add <code>"ifc.stats"</code> for the statistics box; <code>[]</code> for a bare view.</td></tr>
+<tr><td><code>extensions</code></td><td>ten built-ins</td><td>Extensions loaded at start, in order: <code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>. Add <code>"ifc.stats"</code> for the statistics box; <code>[]</code> for a bare view.</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>Options per extension id, e.g. <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>see <a href="#shortcuts">shortcuts</a></td><td>Key → command id; merged with the defaults, so <code>{t: null}</code> removes one</td></tr>
 <tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>: while something is selected, orbit around it; <code>pivot</code>: else around the point under the mouse instead of the centre</td></tr>
@@ -320,6 +329,27 @@ viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
 <p><code>viewer.loading</code> holds the same state at any time (<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>; while geometry streams, <code>phase</code> is <code>"stream"</code> and <code>streamPhase</code> tells <code>"stream"</code> from <code>"draw"</code>).
 The look of the card, bar and pill comes from the <code>.ifc-splash</code>, <code>.ifc-progress</code> and
 <code>.ifc-status</code> classes.</p>
+
+<h2 id="models">Several models</h2>
+<p><code>viewer.add(source, options)</code> opens another model in the view, beside those open; it takes what <code>load</code> takes. The first model (<code>load</code>) sets the origin, and each model added is moved to it from its own coordinates, so the models of one project line up. An add waits for the loads before it and resolves with the model once it is loaded.</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) =&gt; m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) =&gt; console.log("added", model.name));</code></pre>
+<p>Each model has an engine of its own (its workers and its copy of the IFC), and all of them are drawn in one scene: picking, rectangle selection, hiding, isolating, ghosting, the section plane and the section box work across models as they do in one. The STEP ids of an added model are offset in the viewer, so ids never collide: the first model's ids stay as they are, those of model <em>n</em> are <code>n * 2**32 + id</code>. <code>viewer.localId(product)</code> gives the id in its own file, <code>viewer.modelOf(product)</code> its model.</p>
+<p><code>viewer.data</code> asks every model at once, with the calls of an engine: <code>elements</code>, <code>group</code>, <code>tree</code>, <code>info</code>, <code>units</code>, <code>properties</code>. Records carry <code>model</code> (its name) and the viewer's ids; counts add up; the structure has one root per model; a field's unit is given only when every model agrees (<code>null</code> when they differ; <code>models</code> lists each one's). With one model open it answers as the engine does. The tree, the data table, the properties panel and the console commands use it.</p>
+<pre data-lang="js"><code>const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) =&gt; w.model === "mep.ifc").map((w) =&gt; w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up</code></pre>
+<p>With the one-tag script, a JSON list opens several models in one view, and so does a list in <code>src</code>:</p>
+<pre data-lang="html"><code>&lt;div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"&gt;&lt;/div&gt;
+&lt;script&gt;IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });&lt;/script&gt;</code></pre>
+<p>Good to know: models line up only when their files share coordinates (the viewer does not move one by hand); each model takes the memory it would take alone; the data table shows a unit in a column's header only when every model uses it (the properties panel always gives an element's own unit); closing the first model closes them all.</p>
 
 <h2 id="themes">Themes and design tokens</h2>
 <p>Every colour, size, radius, shadow and duration of the UI is a CSS custom property on <code>.ifc-viewer</code>,
@@ -429,9 +459,12 @@ as usual.</p>
 <tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>The first geometry is on screen</td></tr>
 <tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>Opening finished</td></tr>
 <tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>The model was closed</td></tr>
+<tr><td><code>model-adding</code></td><td><code>{model, source}</code></td><td>A model starts opening beside those open (<code>add</code>)</td></tr>
+<tr><td><code>model-added</code></td><td><code>{model, …}</code></td><td>It finished opening</td></tr>
+<tr><td><code>model-removed</code></td><td><code>{model}</code></td><td>One model was closed (<code>removeModel</code>)</td></tr>
 <tr><td><code>error</code></td><td><code>{error, name}</code></td><td>Opening failed</td></tr>
 <tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>The selection changed (<code>product</code>: the last one, or <code>null</code>)</td></tr>
-<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> or <code>{type, isolated: true}</code></td><td>Something was hidden or shown</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{model, visible}</code>, <code>{type, visible}</code> or <code>{type, isolated: true}</code></td><td>Something was hidden or shown</td></tr>
 <tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>A click on the view (<code>hit</code>: <code>{product, point}</code> or <code>null</code>)</td></tr>
 <tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>The properties panel read an element</td></tr>
 <tr><td><code>camera</code></td><td><code>{camera}</code></td><td>The camera moved</td></tr>
@@ -520,6 +553,10 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <p>The element types with colour and count; filter; show, hide and isolate a type</p>
 <dl class="api-list"><dt>Options</dt><dd><code>open</code>, <code>panel</code> (panel options)</dd><dt>Methods</dt><dd><code>isolateType(type)</code>, <code>panel</code></dd></dl>
 
+<h4 id="ext-ifc-models"><code>ifc.models</code></h4>
+<p>The models in the view: the first one and those added, each with its element count (a spinner while it loads). The eye shows or hides a model, the target frames it, the cross closes it (the first model has none: it sets the view's origin). <strong>Add model</strong> opens more IFC files in the same view.</p>
+<dl class="api-list"><dt>Options</dt><dd><code>accept</code> (the file types offered, default <code>".ifc,.gz"</code>), <code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>The selected element: the panel's title is its name, with its IFC class and <code>[STEP id]</code> under it. Then a fold per property set and quantity set (values with their units; complex properties and quantities, such as a material layer's, flattened as <code>Layer: Width</code>), then its identifiers (GlobalId, STEP id, class, description, object type, tag). A fold the user closes stays closed from one element to the next. Filter; click a value, or the copy icon at its right edge (it turns into a check), to copy it. With several selected: how many of each type and the list, click one to see it.</p>
 <dl class="api-list"><dt>Options</dt><dd><code>autoOpen</code> (default <code>true</code>: opens on a selection, but not after the user closed it, until they open it again), <code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>panel</code>, <code>closed</code> (the folds closed)</dd></dl>
@@ -537,7 +574,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <dl class="api-list"><dt>Options</dt><dd><code>outline</code> (default <code>true</code>), <code>grips</code> (the cones and the gizmo, default <code>true</code>), <code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>set({enabled, min, max, outline})</code> (shares 0..1 of the model's X, Y, Z), <code>setBox(box3)</code>, <code>box()</code>, <code>fitSelection()</code>, <code>reset()</code>, <code>state</code></dd></dl>
 
 <h4 id="ext-ifc-clash"><code>ifc.clash</code></h4>
-<p>Clash detection (<kbd>C</kbd>). <strong>Tests</strong>: quick presets (everything, structure × MEP, MEP clearance, duplicates) or your own: kind (hard, clearance, duplicate), tolerance in mm, the element types of each side (search the model's types; a glob with <kbd>Enter</kbd>), the model of each side once other IFC files are added, and what to ignore (parts that belong together, pairs on the same level). Tests are remembered, and save to or load from JSON (the <a href="cli.html#clash">CLI</a>'s <code>--rules</code> format). <strong>Results</strong>: a card per test (click to filter), open / approved / resolved, search, the clashes deepest first; click one (or <kbd>↑</kbd> <kbd>↓</kbd>) to select the pair, A red and B blue, with the clash point marked and the camera on it; <kbd>Space</kbd> approves; isolate, run again (a clash that is gone becomes resolved, an approved one stays approved), CSV. Runs in its own worker with the threaded module, so the view stays responsive. The model is meshed there as soon as the panel opens (a line under the tests says so), so the first run only checks; later runs reuse the meshes.</p>
+<p>Clash detection (<kbd>C</kbd>). <strong>Tests</strong>: quick presets (everything, structure × MEP, MEP clearance, duplicates) or your own: kind (hard, clearance, duplicate), tolerance in mm, the element types of each side (search the model's types; a glob with <kbd>Enter</kbd>), the model of each side once other IFC files are added, and what to ignore (parts that belong together, pairs on the same level). Tests are remembered, and save to or load from JSON (the <a href="cli.html#clash">CLI</a>'s <code>--rules</code> format). <strong>Results</strong>: a card per test (click to filter), open / approved / resolved, search, the clashes deepest first; click one (or <kbd>↑</kbd> <kbd>↓</kbd>) to select the pair, A red and B blue, with the clash point marked and the camera on it; <kbd>Space</kbd> approves; isolate, run again (a clash that is gone becomes resolved, an approved one stays approved), CSV. Runs in its own worker with the threaded module, so the view stays responsive. The model is meshed there as soon as the panel opens (a line under the tests says so), so the first run only checks; later runs reuse the meshes. Models added to the view are checked as they are (listed as “in the view”), and a clash's elements are coloured in whichever model they belong to.</p>
 <dl class="api-list"><dt>Options</dt><dd><code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>addTest(spec)</code>, <code>run()</code>, <code>focus(i)</code>, <code>tests</code>, <code>results</code></dd></dl>
 
 <h4 id="ext-ifc-settings"><code>ifc.settings</code></h4>
@@ -685,6 +722,7 @@ await viewer.load("models/house.ifc");</code></pre>
 tag: none; <code>data-console="bim"</code>: in <code>window.bim</code>). Then, in the console:</p>
 <pre data-lang="js"><code>ifc.help()                                   // every command
 ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
 ifc.tree(3)                                  // the spatial structure, 3 levels
 ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
 ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
@@ -721,6 +759,11 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</co
 <tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>Icons, texts, default options</td></tr>
 <tr><td><code>load(source, {name, …})</code></td><td>Open a model (closes the one open). Resolves when loaded. Other options go to the engine (<code>types</code>, <code>exclude</code>, …).</td></tr>
 <tr><td><code>unload()</code></td><td>Close the model; what a load still running delivers is dropped</td></tr>
+<tr><td><code>add(source, {name, …})</code></td><td>Open another model in the view, beside those open (with nothing open: <code>load</code>). Resolves with the model once it is loaded. <a href="#models">Several models</a></td></tr>
+<tr><td><code>models</code>, <code>getModel(m)</code></td><td>The models open, the first one first: <code>{index, name, engine, visible, ready, products, …}</code>; one of them by entry, name or index</td></tr>
+<tr><td><code>removeModel(m)</code>, <code>setModelVisible(m, visible)</code>, <code>fitModel(m)</code></td><td>Close, show or hide, or frame one model (closing the first one closes them all)</td></tr>
+<tr><td><code>data</code></td><td>Queries over every model open: <code>elements</code>, <code>group</code>, <code>tree</code>, <code>info</code>, <code>units</code>, <code>properties</code></td></tr>
+<tr><td><code>modelOf(product)</code>, <code>localId(product)</code></td><td>The model of a handle or an id; its STEP id in its own file</td></tr>
 <tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td>The <code>IfcTileScene</code>, its name, what is known about it (<code>schema</code>, <code>products</code>, …), the loading state</td></tr>
 <tr><td><code>types()</code></td><td>The element types: <code>[[type, count]]</code>, most first</td></tr>
 <tr><td><code>properties(product)</code></td><td><code>{entity, properties, units}</code> of an element (async; <code>units</code> by set and property: <code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>): <code>entity.args</code> are its STEP attributes, <code>properties</code> its property sets by name</td></tr>

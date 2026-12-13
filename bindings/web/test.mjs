@@ -84,6 +84,38 @@ test("errors are IfcError with a code", () => {
   assert.throws(() => m.info(), (e) => e.code === "bad_handle");
 });
 
+test("convert: tables, Excel, SQLite, Parquet, XER and 3D as bytes", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const ascii = (d, n) => String.fromCharCode(...d.subarray(0, n));
+  const csv = m.convert("csv", { types: ["IfcWall"], select: ["id", "name", "Pset_WallCommon.FireRating"] });
+  assert.equal(new TextDecoder().decode(csv.data), "id,name,Pset_WallCommon.FireRating\r\n100,Wall 'A',REI60\r\n");
+  assert.deepEqual(csv.report.files, []);
+  assert.equal(csv.report.bytes, csv.data.length);
+  assert.deepEqual(csv.report.tables, [{ name: "elements", rows: 1, columns: 3 }]);
+  assert.equal(ascii(m.convert("xlsx").data, 2), "PK");
+  const db = m.convert("sqlite");
+  assert.equal(ascii(db.data, 16), "SQLite format 3\0");
+  assert.deepEqual(db.report.tables.map((t) => t.name), ["elements", "properties", "tree", "model"]);
+  assert.equal(ascii(m.convert("parquet", { tables: ["elements"] }).data, 4), "PAR1");
+  assert.deepEqual(m.convert("xer", { activities: "elements" }).report.tables.map((t) => t.name), ["CALENDAR", "PROJECT", "PROJWBS", "TASK", "TASKPRED"]);
+  assert.throws(() => m.convert("xer"), (e) => e.code === "bad_request");
+  const glb = m.convert("glb", { center: true });
+  assert.equal(ascii(glb.data, 4), "glTF");
+  assert.equal(glb.report.geometry.products, 2);
+  assert.ok(JSON.parse(new TextDecoder().decode(m.convert("gltf").data)).buffers[0].uri.startsWith("data:"));
+  assert.match(new TextDecoder().decode(m.convert("usd").data), /^#usda 1\.0/);
+  // two files or a database engine: not in memory; and no paths here
+  assert.throws(() => m.convert("obj"), (e) => e.code === "bad_request");
+  assert.throws(() => m.convert("duckdb"), (e) => e.code === "bad_request");
+  assert.throws(() => m.convert("nope"), (e) => e.code === "bad_request");
+  // an output is ignored by the JS side, refused by the module
+  assert.equal(m.convert("csv", { output: "x.csv" }).report.format, "csv");
+  const fs = ifc.convertFormats();
+  for (const n of ["csv", "xlsx", "sqlite", "parquet", "duckdb", "xer", "obj", "glb", "gltf", "usd"]) assert.ok(fs.some((f) => f.name === n), n);
+  assert.equal(fs.find((f) => f.name === "obj").bytes, false);
+  m.close();
+});
+
 /** Every chunk of a stream, decoded, checked for consistency. */
 function streamAll(m, opts = {}, budget = 50) {
   const info = m.streamBegin(opts);
@@ -422,7 +454,7 @@ test("setLog and followLog: levels, and records handed over after each call", as
   assert.throws(() => lib.setLog({ level: "loud" }), (e) => e instanceof IfcError && e.code === "bad_request");
   // in memory only: no file, no stderr
   assert.throws(() => lib.setLog({ file: "x.log" }), (e) => e.code === "bad_request");
-  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics");
+  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics,convert");
   const got = [];
   lib.followLog("debug", (r) => got.push(r));
   const m = lib.open(bytes("wall_opening.ifc"));
@@ -494,4 +526,101 @@ test("console commands: find, count, group, select, props on a model", async () 
   assert.ok(c.help().includes("find(...query)"));
   await assert.rejects(consoleCommands({ ...viewer, model: null }, { quiet: true }).find("IfcWall"), /no model/);
   m.close();
+});
+
+test("several models: a model's tiles moved to the first one's origin, renamed, ids offset", async () => {
+  const { federateChunk, federateMeta, ID_SPACE, localId, modelIndex, globalId } = await import("./viewer/core/models.js");
+  const { chunkMeta } = await import("./ifcnext-worker.js");
+  const m = ifc.open(readFileSync(new URL("../../examples/web-viewer/samples/apartment.ifc", here)));
+  m.streamBegin({ instancing: 1 });
+  const shift = [10, 0, -5];
+  let chunks = 0, instances = 0, quantised = 0, plain = 0;
+  for (let raw; (raw = m.streamNext(1)); ) {
+    const c = decodeChunk(raw), meta = chunkMeta(raw.slice().buffer);
+    const before = { ids: [...c.products.ids], matrices: [...c.instances.matrices], centers: c.batches.map((b) => b.quant?.center.slice()) };
+    assert.equal(federateChunk(c, 0, shift), c, "the first model's tiles stay as they are");
+    const f = federateChunk(c, 2, shift);
+    chunks++;
+    // ids: in the third model's space, and back
+    [...f.products.ids].forEach((id, r) => {
+      assert.equal(id, 2 * ID_SPACE + c.products.ids[r]);
+      assert.equal(modelIndex(id), 2);
+      assert.equal(localId(id), c.products.ids[r]);
+      assert.equal(globalId(2, localId(id)), id);
+    });
+    // shared geometries renamed, everywhere they are named
+    for (const g of f.geometries) assert.match(String(g.key), /^2:/);
+    for (let k = 0; k < f.instances.count; k++) {
+      assert.equal(f.instances.keys[k], `2:${c.instances.keys[k]}`);
+      for (let a = 0; a < 3; a++) assert.ok(Math.abs(f.instances.matrices[k * 16 + 12 + a] - (c.instances.matrices[k * 16 + 12 + a] + shift[a])) < 1e-3);
+      instances++;
+    }
+    // positions moved: the centre of a quantised batch, else each vertex
+    f.batches.forEach((b, i) => {
+      const o = c.batches[i];
+      if (o.quant) {
+        quantised++;
+        assert.deepEqual(b.quant.center, o.quant.center.map((v, a) => v + shift[a]));
+        assert.equal(b.positions, o.positions, "quantised positions are not copied");
+      } else if (o.positions.length) {
+        plain++;
+        for (let k = 0; k < Math.min(o.positions.length, 30); k++) assert.ok(Math.abs(b.positions[k] - (o.positions[k] + shift[k % 3])) < 1e-4);
+      }
+    });
+    if (c.bounds) assert.deepEqual(f.bounds, c.bounds.map((p) => p.map((v, a) => v + shift[a])));
+    // the tile's metadata, as the manifest lists it
+    const fm = federateMeta(meta, 2, shift);
+    assert.deepEqual(fm.bounds, meta.bounds.map((p) => p.map((v, a) => v + shift[a])));
+    for (const k of [...(fm.defines ?? []), ...(fm.uses ?? [])]) assert.match(String(k), /^2:/);
+    assert.equal(federateMeta(meta, 0, shift), meta);
+    // the chunk itself is left as it was (it may be drawn as the first model elsewhere)
+    assert.deepEqual([...c.products.ids], before.ids);
+    assert.deepEqual([...c.instances.matrices], before.matrices);
+    assert.deepEqual(c.batches.map((b) => b.quant?.center), before.centers);
+  }
+  assert.ok(chunks > 0 && quantised + plain > 0, `${chunks} chunks`);
+  m.close();
+});
+
+test("several models: viewer.data merges the queries of every model", async () => {
+  const { ModelData, globalId, ID_SPACE } = await import("./viewer/core/models.js");
+  const a = ifc.open(readFileSync(new URL("../../examples/web-viewer/samples/apartment.ifc", here)));
+  const c = ifc.open(bytes("wall_opening.ifc"));
+  // the parts of a Viewer that ModelData uses; the engines answer as the worker does
+  const viewer = { engine: a, models: [{ index: 0, name: "a.ifc", engine: a, ready: true }, { index: 1, name: "c.ifc", engine: c, ready: true }] };
+  const data = new ModelData(viewer);
+  const wallsA = a.elements({ types: ["IfcWall"], select: ["id", "name"] }), wallsC = c.elements({ types: ["IfcWall"], select: ["id", "name"] });
+  const walls = await data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+  assert.deepEqual(walls, [...wallsA.map((r) => ({ ...r, model: "a.ifc" })), ...wallsC.map((r) => ({ ...r, id: globalId(1, r.id), model: "c.ifc" }))]);
+  assert.equal((await data.elements({ types: ["IfcWall"], limit: 2 })).length, 2);
+  // counts add up, by their keys
+  const g = await data.group({ by: ["type"], types: ["IfcWall", "IfcSlab"] });
+  const count = (m, t) => m.group({ by: ["type"], types: [t] }).rows[0]?.count ?? 0;
+  assert.deepEqual(g.rows.map((r) => [r.keys[0], r.count]), [["IFCSLAB", count(a, "IfcSlab") + count(c, "IfcSlab")], ["IFCWALL", count(a, "IfcWall") + count(c, "IfcWall")]]);
+  assert.equal((await data.group({ by: [] })).rows[0].count, a.group({ by: [] }).rows[0].count + c.group({ by: [] }).rows[0].count);
+  // a root per model, its ids the viewer's
+  const tree = await data.tree();
+  assert.deepEqual(tree.map((r) => [r.id, r.model, r.name]), [[null, 0, "a.ifc"], [null, 1, "c.ifc"]]);
+  assert.equal(tree[1].children[0].id, globalId(1, c.tree()[0].id));
+  // properties from the model the id belongs to, with its own id
+  const p = await data.properties(walls.at(-1).id);
+  assert.equal(p.model, "c.ifc");
+  assert.equal(p.entity.id, wallsC[0].id);
+  assert.equal(p.entity.id, walls.at(-1).id % ID_SPACE);
+  await assert.rejects(data.properties(globalId(7, 1)), /no model holds/);
+  // info sums the entity counts; units: a unit only where every model agrees
+  const info = await data.info();
+  assert.equal(info.entities, a.info().entities + c.info().entities);
+  assert.deepEqual(info.models.map((i) => i.name), ["a.ifc", "c.ifc"]);
+  const f = "Qto_WallBaseQuantities.Length", ua = a.units([f]).fields[f], uc = c.units([f]).fields[f];
+  const u = await data.units([f]);
+  assert.equal(u.fields[f], ua == null || uc == null || ua === uc ? ua ?? uc ?? null : null);
+  assert.equal(u.models.length, 2);
+  // one model: its engine as it is (plus the viewer's "model" field when asked for)
+  viewer.models = viewer.models.slice(0, 1);
+  assert.deepEqual(await data.elements({ types: ["IfcWall"], select: ["id", "name"] }), wallsA);
+  assert.deepEqual((await data.elements({ types: ["IfcWall"], select: ["id", "model"] })).map((r) => r.model), wallsA.map(() => "a.ifc"));
+  assert.deepEqual(await data.tree(), a.tree());
+  a.close();
+  c.close();
 });

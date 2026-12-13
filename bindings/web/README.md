@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -21,7 +21,7 @@ viewer and three.js, then opens every element with `data-ifcnext`):
 ```
 
 With ES modules, use an import map instead:
-`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js"`
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js"`
 and `"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"`.
 The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
 `/worker`, `/three` and `/embed`.
@@ -57,11 +57,11 @@ viewer/
   index.js               registers the built-in extensions, exports everything
   core/                  viewer.js (Viewer), navigation.js, defaults.js, themes.js,
                          views.js, icons.js, dom.js, emitter.js, registry.js,
-                         console.js (window.ifc)
+                         console.js (window.ifc), models.js (several models in one view)
   ui/                    toolbar.js, panel.js, context-menu.js, tooltip.js
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
-                         section-box.js, settings.js, stats.js
+                         section-box.js, settings.js, stats.js, models.js
   i18n/                  en.js, vi.js
   styles/                tokens.css, base.css, controls.css, toolbar.css, panel.css,
                          forms.css, lists.css, tree.css, loading.css, navcube.css,
@@ -80,8 +80,20 @@ ifc.props()                             // properties of the selection
 ifc.help()                              // every command
 ```
 
-The full guide (options, tokens, events, commands, console, extension, toolbar, panel and
-menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
+Several models in one view (architecture, structure, MEP): `viewer.add(source)` opens another
+model beside those open, placed by its own coordinates. Picking, selection, hiding, the tree, the
+data table, the properties and clash detection work across them; `viewer.data` queries every
+model at once. The **Models** panel adds, shows, hides and closes them.
+
+```js
+await viewer.load("architecture.ifc");
+const mep = await viewer.add("mep.ifc");
+viewer.setModelVisible(mep, false);
+const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+```
+
+The full guide (options, tokens, events, commands, console, several models, extension,
+toolbar, panel and menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
 
 ## Build (from the repository)
 
@@ -159,6 +171,24 @@ An allocation the module cannot satisfy (WebAssembly memory is full) also throws
 `too_large`. A WebAssembly trap (a panic, a stack overflow) leaves the module half
 changed, so the instance is then broken: that call and every later one throw
 `IfcError` `panic` ("load it again"). Call `load()` for a new instance.
+
+### Converting: `convert(format, options)`
+
+```js
+const { data, report } = model.convert("xlsx", { types: ["IfcWall*"] }); // data: Uint8Array
+const url = URL.createObjectURL(new Blob([data]));                      // a download link
+ifc.convertFormats();                                                    // [{ name, extensions, kind, bytes, ... }]
+```
+
+The same converter as `ifcnext convert`, run in the page: tables (`csv`, `tsv`,
+`json`, `ndjson`, `xlsx`, `sqlite`, `parquet`), a Primavera P6 schedule (`xer`)
+and 3D (`glb`, `gltf` with its buffer embedded, `stl`, `usd`). OBJ and DuckDB
+write several files or need a program, so they are not offered here (`bad_request`).
+`options` are the JSON options of the `convert` operation (`types`, `where`,
+`tables`, `wide`, `select`, `properties`, `activities`, `y_up`, `center`, ...);
+`report` is its report (`format`, `bytes`, `tables`, `geometry`, `warnings`).
+`IfcEngine` does it in its worker with `engine.exportModel(format, options)`,
+and the bytes are moved to the page, not copied. Details: `site/docs/convert.html`.
 
 ### Logging and diagnostics
 

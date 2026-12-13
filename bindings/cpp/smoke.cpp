@@ -283,7 +283,7 @@ int main(int argc, char** argv) {
         std::printf("PASS cpp lifetime: closed handles, unwinding writers, escapes\n");
 
         // logging and the diagnostics report
-        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "clash", "log", "diagnostics"}), "static ops");
+        CHECK((ifcnext::version().static_ops() == std::vector<std::string>{"version", "create", "edit", "clash", "convert", "log", "diagnostics"}), "static ops");
         ifcnext::DiagnosticsReport d = ifcnext::diagnostics();
         CHECK(d.abi() == 1 && !d.version().empty() && d["recent"].is_array() && d.host() == "c-abi" && d.target().pointer_width() >= 32,
               "diagnostics " + d);

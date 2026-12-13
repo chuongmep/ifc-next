@@ -11,6 +11,7 @@ import { DEFAULTS } from "./defaults.js";
 import { cssColor, el, fmt, formatValue, icon, kebab, loadCss, modelName, normalizeShortcut, pct, prettyType } from "./dom.js";
 import { Emitter } from "./emitter.js";
 import { installConsole } from "./console.js";
+import { ModelData, federateChunk, federateMeta, localId, modelIndex } from "./models.js";
 import { ICONS } from "./icons.js";
 import { Navigation } from "./navigation.js";
 import { registry } from "./registry.js";
@@ -82,6 +83,10 @@ export class Viewer extends Emitter {
     this._clips = new Map();
     this.selection = [];
     this.model = null;
+    /** The models open, the first one (`load`) then those added (`add`): `{index, name, engine, visible, ready, ...}`. */
+    this.models = [];
+    /** Queries over every model open (`elements`, `group`, `tree`, `info`, `units`, `properties`): see ModelData. */
+    this.data = new ModelData(this);
     this.info = {};
     this.loading = { active: false, phase: null, fraction: 0 };
     this._opening = 0;
@@ -305,16 +310,25 @@ export class Viewer extends Emitter {
    * known and resolves when it is loaded. `name`: shown while loading.
    * Other options go to the engine (`types`, `exclude`, ...).
    */
-  async load(source, { name, ...stream } = {}) {
+  load(source, options = {}) {
+    const p = this._load(source, options);
+    this._busy = p;
+    return p;
+  }
+
+  async _load(source, { name, ...stream } = {}) {
     name ??= modelName(source);
     this.unload(); // also stops what an earlier load still delivers
     const mine = ++this._opening;
     const t0 = (this._loadT0 = performance.now());
     const model = (this.model = new IfcTileScene(this.THREE, {
       memory: this.options.memory,
-      // tiles read back from the cache; without one, nothing can be read back
-      load: this.engine.cache ? (i) => this.engine.tile(i) : null,
+      // tiles read back from the cache (of the model that has them); without one, nothing can be read back
+      load: this.engine.cache ? (i) => this._readTile(i) : null,
     }));
+    const entry = { index: 0, name, source, engine: this.engine, base: 0, tiles: 0, offset: [0, 0, 0], shift: [0, 0, 0], visible: true, ready: false, own: false };
+    this.models = [entry];
+    this._nextIndex = 1;
     this.scene.add(model.group);
     this.modelName = name;
     this.info = { name };
@@ -334,6 +348,8 @@ export class Viewer extends Emitter {
         onManifest: (m) => {
           if (mine !== this._opening) return;
           model.setManifest(m);
+          entry.tiles = Math.max(entry.tiles, m.tiles.length);
+          entry.offset = m.info.offset ?? entry.offset;
           Object.assign(this.info, { products: m.info.products, schema: m.info.schema, bytes: m.info.bytes, cached: m.cached });
           if (m.cached && m.complete) this._setLoading({ phase: "cache" });
           if (!this.navigation.userMoved) this.fit({ animate: false });
@@ -341,12 +357,15 @@ export class Viewer extends Emitter {
         },
         onTile: (i, chunk, meta) => {
           if (mine !== this._opening) return;
+          entry.tiles = Math.max(entry.tiles, i + 1);
           model.addTile(i, chunk, meta);
           if (i === 0 && !this.navigation.userMoved) this.fit({ animate: false });
           this.emit("tile", { index: i });
         },
       });
       if (mine !== this._opening) return null;
+      entry.ready = true;
+      entry.products = r.products;
       this.info.loadedMs = performance.now() - t0;
       this.info.done = undefined;
       if (!r.cached && !this.navigation.userMoved) this.fit({ animate: false });
@@ -367,6 +386,8 @@ export class Viewer extends Emitter {
   /** Close the open model (its GPU memory goes at once); a load still running is dropped. */
   unload() {
     this._opening++; // tiles and events of a load in progress are ignored from now on
+    for (const m of this.models) if (m.own) m.engine?.terminate();
+    this.models = [];
     if (!this.model) return;
     this.select(null);
     this.model.dispose();
@@ -376,9 +397,154 @@ export class Viewer extends Emitter {
     this.emit("model-unloaded", {});
   }
 
-  /** `{entity, properties, units}` of a product (a handle or a STEP id); `units` by set and property (`{Qto_WallBaseQuantities: {Length: "mm"}}`). */
+  /**
+   * Add a model to the view, beside the ones open: same sources and options
+   * as `load` (with nothing open, it is `load`). It is placed by its own
+   * coordinates, so the models of one project line up, and it has an engine
+   * of its own. An add waits for the loads before it. Resolves with the model
+   * (its `viewer.models` entry) once it is loaded, or null if it was closed first.
+   */
+  add(source, options = {}) {
+    if (!this.model) return this.load(source, options).then((r) => (r ? this.models[0] : null));
+    const p = this._add(source, options, this._busy, this._opening);
+    this._busy = p;
+    return p;
+  }
+
+  async _add(source, { name, ...stream } = {}, before, gen) {
+    await before?.catch(() => {});
+    if (gen !== this._opening || !this.model) return null;
+    name ??= modelName(source);
+    for (let n = 2, base = name; this.models.some((m) => m.name === name); n++) name = `${base} (${n})`;
+    // listed at once (the models panel shows it loading); it can be closed from now on
+    const model = this.model, first = this.models[0];
+    const entry = { index: this._nextIndex++, name, source, engine: null, base: model.tiles.length, tiles: 0, offset: null, shift: [0, 0, 0], visible: true, ready: false, own: true };
+    this.models.push(entry);
+    const live = () => gen === this._opening && this.model === model && this.models.includes(entry);
+    const off = (from, to) => !entry.visible && model.setTilesOff(from, to, true);
+    this._setLoading({ active: true, phase: "read", name });
+    this.emit("model-adding", { model: entry, source });
+    try {
+      const engine = await IfcEngine.create(this.options.engineOptions);
+      if (!live()) {
+        engine.terminate();
+        return null;
+      }
+      entry.engine = engine;
+      const r = await engine.open(source, {
+        ...stream,
+        onProgress: ({ phase, done, total }) => live() && this._setLoading({ phase, done, total }),
+        onManifest: (m) => {
+          if (!live()) return;
+          // moved to the first model's origin: both are then where their coordinates put them
+          entry.offset = m.info.offset ?? [0, 0, 0];
+          entry.shift = entry.offset.map((v, i) => v - (first.offset?.[i] ?? 0));
+          entry.tiles = Math.max(entry.tiles, m.tiles.length);
+          model.addMetas(entry.base, m.tiles.map((meta) => federateMeta(meta, entry.index, entry.shift)));
+          off(entry.base, entry.base + m.tiles.length);
+          if (!this.navigation.userMoved) this.fit({ animate: false });
+        },
+        onTile: (i, chunk, meta) => {
+          if (!live()) return;
+          entry.tiles = Math.max(entry.tiles, i + 1);
+          model.addTile(entry.base + i, federateChunk(chunk, entry.index, entry.shift), federateMeta(meta, entry.index, entry.shift));
+          off(entry.base + i, entry.base + i + 1);
+        },
+      });
+      if (!live()) return null;
+      entry.ready = true;
+      entry.products = r.products;
+      if (!this.navigation.userMoved) this.fit({ animate: false });
+      this._setLoading({ phase: "stream" });
+      this.emit("model-added", { model: entry, ...r });
+      (globalThis.requestIdleCallback ?? setTimeout)(() => live() && entry.engine.warm().catch(() => {}));
+      return entry;
+    } catch (e) {
+      if (!live() || e.message === "cancelled") return null;
+      this.removeModel(entry);
+      this._setLoading({ active: false, error: e });
+      this.emit("error", { error: e, name });
+      throw e;
+    }
+  }
+
+  /** A model of `viewer.models`: the entry itself, its name or its index. */
+  getModel(m) {
+    if (m && typeof m === "object") return this.models.includes(m) ? m : null;
+    return this.models.find((x) => x.name === m || x.index === m) ?? null;
+  }
+
+  /** The model a product (a handle or the viewer's id) belongs to. */
+  modelOf(product) {
+    return this.models.find((m) => m.index === modelIndex(product)) ?? null;
+  }
+
+  /** The STEP id of a product in its own file (the viewer offsets the ids of added models). */
+  localId(product) {
+    return localId(product);
+  }
+
+  // the tiles of a model in the scene: [first, past the last]
+  _range(m) {
+    const next = this.models.find((x) => x.base > m.base);
+    return [m.base, next ? next.base : (this.model?.tiles.length ?? m.base)];
+  }
+
+  /**
+   * Close one model (its engine and GPU memory go). The first model holds the
+   * view's origin and engine: removing it closes every model (`unload`).
+   */
+  removeModel(m) {
+    const e = this.getModel(m);
+    if (!e) return false;
+    if (e.index === 0) {
+      this.unload();
+      return true;
+    }
+    const [from, to] = this._range(e);
+    this.models = this.models.filter((x) => x !== e);
+    e.engine?.terminate(); // a load still running stops with it
+    if (!e.ready) this._setLoading({ active: false }); // it was the load running (adds come one at a time)
+    if (this.model) {
+      this.select(this.selection.filter((h) => h.tile < from || h.tile >= to));
+      this.model.removeTiles(from, to);
+    }
+    this.emit("model-removed", { model: e });
+    return true;
+  }
+
+  /** Show or hide a whole model. */
+  setModelVisible(m, visible) {
+    const e = this.getModel(m);
+    if (!e || !this.model) return;
+    e.visible = !!visible;
+    const [from, to] = this._range(e);
+    this.model.setTilesOff(from, to, !e.visible);
+    if (!e.visible) this.select(this.selection.filter((h) => h.tile < from || h.tile >= to));
+    this.emit("visibility", { model: e, visible: e.visible });
+  }
+
+  /** Frame one model. */
+  fitModel(m, options = {}) {
+    const e = this.getModel(m);
+    if (!e || !this.model) return;
+    const box = this.model.boxOfTiles(...this._range(e));
+    if (!box.isEmpty()) this.fit({ ...options, box });
+  }
+
+  // tile i of the scene, read back from the cache of the model it belongs to
+  _readTile(i) {
+    const m = this.models.find((x) => x.engine && i >= x.base && i < x.base + x.tiles);
+    if (!m) return Promise.reject(new Error(`tile ${i} belongs to no open model`));
+    return m.engine.tile(i - m.base).then((c) => federateChunk(c, m.index, m.shift));
+  }
+
+  /**
+   * `{entity, properties, units}` of a product (a handle or the viewer's id), from
+   * the model it belongs to; `units` by set and property (`{Qto_WallBaseQuantities: {Length: "mm"}}`).
+   */
   properties(product) {
-    return this.engine.properties(typeof product === "number" ? product : product.id);
+    return this.data.properties(typeof product === "number" ? product : product.id);
   }
 
   /** Element types of the model: `[[TYPE, count]]`, most first. */

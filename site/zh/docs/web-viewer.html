@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b27e002126d1">
+<meta name="ifcnext-source" content="b4cb4e6d5f8f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web 查看器与 UI 框架 · ifcnext 文档</title>
 <meta name="description" content="基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。">
@@ -40,7 +40,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -54,7 +54,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带
 <code>data-ifcnext</code> 的元素；<code>IfcNext.create(container, options)</code> 接受 <code>Viewer.create</code>
 的选项以及要打开的模型 <code>src</code>，并返回查看器的 promise：</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -85,6 +85,14 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <li>左下角的状态条显示加载进度。片刻后模型出现并逐步补全；在其余部分到达期间，你就可以旋转视图、选择构件和打开面板。</li>
 </ol>
 <p>文件不会离开你的电脑：它在浏览器中读取。</p>
+
+<h3 id="use-models">在一个视图中查看多个模型</h3>
+<ol>
+<li>先按上面的方法打开第一个模型。然后在工具栏中打开<strong>模型</strong>并点击<strong>添加模型</strong>，或者按住 <kbd>Shift</kbd> 拖入更多文件。一次选择或拖入多个文件时，它们会一起打开；包含多个文件的链接也一样：<code>?file=arch.ifc&amp;file=mep.ifc</code>。</li>
+<li>每个模型按它自己的坐标放置，所以同一项目的模型（建筑、结构、机电）会像绘制时那样对齐。</li>
+<li>在模型面板中，每一行是一个模型及其构件数：眼睛图标显示或隐藏它，靶心图标缩放到它，叉号关闭它。第一个模型决定视图的原点，所以没有关闭按钮：要重新开始，请打开另一个文件。</li>
+<li>其他功能都作用于所有模型：选择、隐藏和隔离，结构树（每个模型一个根节点），数据表（添加<strong>模型</strong>列），属性（带模型名称），以及碰撞检测（视图中的模型相互检查）。</li>
+</ol>
 
 <h3 id="use-move">移动视图</h3>
 <ul>
@@ -192,17 +200,18 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
     │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
-    │                        data-table, section, section-box, settings, stats
+    │                        data-table, section, section-box, settings, stats, models
     ├── i18n/                index.js, en.js, vi.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion</code></pre>
 <p>只需要某个部件时可以直接导入，例如 <code>import { Panel } from "./viewer/ui/panel.js"</code>，也可以单独链接各样式表来代替 <code>ifcnext-viewer.css</code>（<code>tokens.css</code> 和 <code>base.css</code> 始终需要）。</p>
-<p><code>ifcnext-viewer.js</code> 导出 <code>Viewer</code>、<code>Extension</code>、<code>PanelExtension</code>、所有内置扩展类（<code>ModelTreeExtension</code>、<code>PropertiesExtension</code>……）、UI 部件（<code>Toolbar</code>、<code>ToolbarGroup</code>、<code>Button</code>、<code>Panel</code>、<code>ContextMenu</code>、<code>Tooltip</code>、<code>Navigation</code>、<code>Emitter</code>）以及辅助函数 <code>el</code>、<code>icon</code>、<code>prettyType</code>、<code>cssColor</code>、<code>formatValue</code> 和 <code>shortcutKeys</code>。</p>
+<p><code>ifcnext-viewer.js</code> 导出 <code>Viewer</code>、<code>Extension</code>、<code>PanelExtension</code>、所有内置扩展类（<code>ModelTreeExtension</code>、<code>PropertiesExtension</code>……）、UI 部件（<code>Toolbar</code>、<code>ToolbarGroup</code>、<code>Button</code>、<code>Panel</code>、<code>ContextMenu</code>、<code>Tooltip</code>、<code>Navigation</code>、<code>Emitter</code>）以及辅助函数 <code>el</code>、<code>icon</code>、<code>prettyType</code>、<code>cssColor</code>、<code>formatValue</code> 和 <code>shortcutKeys</code>。多个模型相关：<code>ModelsExtension</code>、<code>ModelData</code>、<code>localId</code>、<code>globalId</code>、<code>modelIndex</code> 和 <code>ID_SPACE</code>。</p>
 
 <h2 id="options">选项</h2>
 <p>所有选项都是可选的。默认值在 <code>Viewer.defaults</code> 中。</p>
@@ -213,7 +222,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <tr><td><code>strings</code></td><td><code>{}</code></td><td>此查看器的文本覆盖，按键名指定，适用于任何语言</td></tr>
 <tr><td><code>toolbar</code></td><td><code>"bottom"</code></td><td>工具栏位置：<code>bottom</code>、<code>top</code>、<code>left</code>、<code>right</code>（<code>false</code> 隐藏）；或 <code>{position, size}</code>，其中 <code>size</code> 为 <code>"sm"</code>、<code>"md"</code> 或 <code>"lg"</code>（36、44 或 52px 按钮）；<code>collapsible</code>（默认 <code>true</code>：末端有一个箭头，可将工具栏收起到只剩该箭头）、<code>collapsed</code>（初始为收起状态；否则保持用户上次的状态）、<code>remember</code>（默认 <code>true</code>）</td></tr>
 <tr><td><code>homeView</code></td><td><code>"iso"</code></td><td>主视图按钮对应的视图：<code>iso</code>、<code>top</code>、<code>front</code>……或方向 <code>[x, y, z]</code>（场景坐标轴，Y 向上）</td></tr>
-<tr><td><code>extensions</code></td><td>八个内置扩展</td><td>启动时按顺序加载的扩展：<code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>。加入 <code>"ifc.stats"</code> 显示统计框；<code>[]</code> 得到一个空白视图。</td></tr>
+<tr><td><code>extensions</code></td><td>十个内置扩展</td><td>启动时按顺序加载的扩展：<code>["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]</code>。加入 <code>"ifc.stats"</code> 显示统计框；<code>[]</code> 得到一个空白视图。</td></tr>
 <tr><td><code>extensionOptions</code></td><td><code>{}</code></td><td>按扩展 id 指定的选项，例如 <code>{"ifc.navCube": {position: "top-left"}}</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>见<a href="#shortcuts">快捷键</a></td><td>按键 → 命令 id；与默认值合并，因此 <code>{t: null}</code> 可移除一个</td></tr>
 <tr><td><code>navigation</code></td><td><code>{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}</code></td><td><code>orbitSelection</code>：选中构件时绕其环绕；<code>pivot</code>：否则绕鼠标下方的点而非中心环绕</td></tr>
@@ -263,6 +272,27 @@ viewer.on("first-view", () =&gt; myBar.hideOverlay());                          
 viewer.on("model-loaded", ({ name }) =&gt; myBar.done());
 viewer.on("error", ({ error }) =&gt; myBar.fail(error.message));</code></pre>
 <p><code>viewer.loading</code> 随时保存相同的状态（<code>{active, name, phase, streamPhase, done, total, fraction, text, error}</code>；几何流式传输期间 <code>phase</code> 为 <code>"stream"</code>，<code>streamPhase</code> 用于区分 <code>"stream"</code> 和 <code>"draw"</code>）。卡片、进度条和状态条的外观来自 <code>.ifc-splash</code>、<code>.ifc-progress</code> 和 <code>.ifc-status</code> 类。</p>
+
+<h2 id="models">多个模型</h2>
+<p><code>viewer.add(source, options)</code> 在视图中打开另一个模型，与已打开的模型并列；参数与 <code>load</code> 相同。第一个模型（<code>load</code>）决定原点，之后添加的每个模型都从自己的坐标移到这个原点，所以同一项目的模型能对齐。每次添加会等待之前的加载完成，并在模型加载完成后返回该模型。</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) =&gt; m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) =&gt; console.log("added", model.name));</code></pre>
+<p>每个模型都有自己的引擎（自己的 worker 和自己的 IFC 副本），所有模型绘制在同一个场景中：拾取、框选、隐藏、隔离、淡化其余部分、剖切面和剖切框在多个模型上的效果与在一个模型上相同。添加的模型的 STEP id 在查看器中会偏移，因此 id 永不冲突：第一个模型的 id 保持不变，第 <em>n</em> 个模型的 id 是 <code>n * 2**32 + id</code>。<code>viewer.localId(product)</code> 返回它在自己文件中的 id，<code>viewer.modelOf(product)</code> 返回它所属的模型。</p>
+<p><code>viewer.data</code> 同时查询所有模型，调用方式与引擎相同：<code>elements</code>、<code>group</code>、<code>tree</code>、<code>info</code>、<code>units</code>、<code>properties</code>。记录带有 <code>model</code>（模型名称）和查看器的 id；计数会相加；结构树中每个模型一个根节点；只有当所有模型一致时才给出字段的单位（不一致时为 <code>null</code>；<code>models</code> 列出每个模型的单位）。只打开一个模型时，它的回答与引擎完全相同。结构树、数据表、属性面板和控制台命令都使用它。</p>
+<pre data-lang="js"><code>const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) =&gt; w.model === "mep.ifc").map((w) =&gt; w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up</code></pre>
+<p>使用单标签脚本时，一个 JSON 列表即可在一个视图中打开多个模型，<code>src</code> 中的列表也一样：</p>
+<pre data-lang="html"><code>&lt;div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"&gt;&lt;/div&gt;
+&lt;script&gt;IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });&lt;/script&gt;</code></pre>
+<p>注意：只有当文件使用相同坐标时模型才会对齐（查看器不会手动移动模型）；每个模型占用的内存与单独打开时相同；只有当所有模型使用同一单位时，数据表才在列标题中显示单位（属性面板总是显示每个构件自己的单位）；关闭第一个模型会关闭所有模型。</p>
 
 <h2 id="themes">主题与设计 token</h2>
 <p>UI 的每种颜色、尺寸、圆角、阴影和时长都是 <code>.ifc-viewer</code> 上名为 <code>--ifc-*</code> 的 CSS 自定义属性。3D 背景和选择颜色也是 token，因此改一处就能改变整个查看器的样式。在 JavaScript 中，token 用 camelCase 命名（<code>--ifc-text-muted</code> → <code>textMuted</code>）。</p>
@@ -367,9 +397,12 @@ viewer.run("my.walls");</code></pre>
 <tr><td><code>first-view</code></td><td><code>{ms}</code></td><td>第一批几何已上屏</td></tr>
 <tr><td><code>model-loaded</code></td><td><code>{name, …}</code></td><td>打开完成</td></tr>
 <tr><td><code>model-unloaded</code></td><td><code>{}</code></td><td>模型已关闭</td></tr>
+<tr><td><code>model-adding</code></td><td><code>{model, source}</code></td><td>一个模型开始在已打开的模型旁边打开（<code>add</code>）</td></tr>
+<tr><td><code>model-added</code></td><td><code>{model, …}</code></td><td>它已打开完成</td></tr>
+<tr><td><code>model-removed</code></td><td><code>{model}</code></td><td>一个模型已关闭（<code>removeModel</code>）</td></tr>
 <tr><td><code>error</code></td><td><code>{error, name}</code></td><td>打开失败</td></tr>
 <tr><td><code>selection</code></td><td><code>{selection, product}</code></td><td>选择已改变（<code>product</code>：最后一个，或 <code>null</code>）</td></tr>
-<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{type, visible}</code> 或 <code>{type, isolated: true}</code></td><td>有内容被隐藏或显示</td></tr>
+<tr><td><code>visibility</code></td><td><code>{hidden}</code>, <code>{shown}</code>, <code>{isolated}</code>, <code>{all}</code>, <code>{model, visible}</code>, <code>{type, visible}</code> 或 <code>{type, isolated: true}</code></td><td>有内容被隐藏或显示</td></tr>
 <tr><td><code>click</code></td><td><code>{x, y, hit, event}</code></td><td>在视图上单击（<code>hit</code>：<code>{product, point}</code> 或 <code>null</code>）</td></tr>
 <tr><td><code>properties</code></td><td><code>{product, entity, properties, units}</code></td><td>属性面板读取了一个构件</td></tr>
 <tr><td><code>camera</code></td><td><code>{camera}</code></td><td>相机移动</td></tr>
@@ -457,6 +490,10 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <p>构件类型及其颜色和数量；可筛选；显示、隐藏和隔离某个类型</p>
 <dl class="api-list"><dt>选项</dt><dd><code>open</code>、<code>panel</code>（面板选项）</dd><dt>方法</dt><dd><code>isolateType(type)</code>、<code>panel</code></dd></dl>
 
+<h4 id="ext-ifc-models"><code>ifc.models</code></h4>
+<p>视图中的模型：第一个模型和后来添加的模型，每个都显示构件数（加载时显示转圈）。眼睛图标显示或隐藏模型，靶心图标缩放到它，叉号关闭它（第一个模型没有叉号：它决定视图的原点）。<strong>添加模型</strong>可在同一视图中打开更多 IFC 文件。</p>
+<dl class="api-list"><dt>选项</dt><dd><code>accept</code>（可选的文件类型，默认 <code>".ifc,.gz"</code>）、<code>open</code>、<code>panel</code></dd><dt>方法</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>所选构件：面板标题为其名称，下方是 IFC 类和 <code>[STEP id]</code>。然后每个属性集和工程量集一个折叠区（数值带单位；复杂属性和工程量，例如材料层的，展平为 <code>Layer: Width</code>），最后是标识符（GlobalId、STEP id、类、描述、对象类型、标记）。用户关闭的折叠区在切换构件时保持关闭。可筛选；点击某个值或其右侧的复制图标（会变成对勾）即可复制。选中多个时：显示每种类型的数量和列表，点击其中一个查看它。</p>
 <dl class="api-list"><dt>选项</dt><dd><code>autoOpen</code>（默认 <code>true</code>：选择时自动打开，但用户关闭后不再自动打开，直到用户再次打开它）、<code>open</code>、<code>panel</code></dd><dt>方法</dt><dd><code>panel</code>、<code>closed</code>（已关闭的折叠区）</dd></dl>
@@ -474,7 +511,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 <dl class="api-list"><dt>选项</dt><dd><code>outline</code>（默认 <code>true</code>）、<code>grips</code>（锥形手柄和操纵器，默认 <code>true</code>）、<code>open</code>、<code>panel</code></dd><dt>方法</dt><dd><code>set({enabled, min, max, outline})</code>（模型 X、Y、Z 范围的 0..1 比例）、<code>setBox(box3)</code>、<code>box()</code>、<code>fitSelection()</code>、<code>reset()</code>、<code>state</code></dd></dl>
 
 <h4 id="ext-ifc-clash"><code>ifc.clash</code></h4>
-<p>碰撞检测（<kbd>C</kbd>）。<strong>测试</strong>：快速预设（全部、结构 × 机电、机电净距、重复）或自定义：类型（硬碰撞、净距、重复）、以 mm 为单位的容差、每一方的构件类型（搜索模型中的类型；用 <kbd>Enter</kbd> 输入通配模式）、添加其他 IFC 文件后每一方所属的模型，以及要忽略的内容（属于同一整体的部件、同一标高上的构件对）。测试会被记住，并可保存为 JSON 或从 JSON 加载（即 <a href="cli.html#clash">CLI</a> 的 <code>--rules</code> 格式）。<strong>结果</strong>：每个测试一张卡片（点击筛选）、未处理 / 已批准 / 已解决、搜索，碰撞按深度从深到浅排列；点击一项（或 <kbd>↑</kbd> <kbd>↓</kbd>）选中这对构件，A 为红色、B 为蓝色，标出碰撞点并将相机对准；<kbd>Space</kbd> 批准；隔离、重新运行（已消失的碰撞变为已解决，已批准的保持已批准）、CSV。在使用多线程模块的独立 worker 中运行，因此视图保持流畅。面板一打开就在那里对模型生成网格（测试下方有一行提示），因此第一次运行只需检测；之后的运行复用这些网格。</p>
+<p>碰撞检测（<kbd>C</kbd>）。<strong>测试</strong>：快速预设（全部、结构 × 机电、机电净距、重复）或自定义：类型（硬碰撞、净距、重复）、以 mm 为单位的容差、每一方的构件类型（搜索模型中的类型；用 <kbd>Enter</kbd> 输入通配模式）、添加其他 IFC 文件后每一方所属的模型，以及要忽略的内容（属于同一整体的部件、同一标高上的构件对）。测试会被记住，并可保存为 JSON 或从 JSON 加载（即 <a href="cli.html#clash">CLI</a> 的 <code>--rules</code> 格式）。<strong>结果</strong>：每个测试一张卡片（点击筛选）、未处理 / 已批准 / 已解决、搜索，碰撞按深度从深到浅排列；点击一项（或 <kbd>↑</kbd> <kbd>↓</kbd>）选中这对构件，A 为红色、B 为蓝色，标出碰撞点并将相机对准；<kbd>Space</kbd> 批准；隔离、重新运行（已消失的碰撞变为已解决，已批准的保持已批准）、CSV。在使用多线程模块的独立 worker 中运行，因此视图保持流畅。面板一打开就在那里对模型生成网格（测试下方有一行提示），因此第一次运行只需检测；之后的运行复用这些网格。添加到视图中的模型会按原样参与检查（标为“视图中”），碰撞的构件无论属于哪个模型都会着色。</p>
 <dl class="api-list"><dt>选项</dt><dd><code>open</code>、<code>panel</code></dd><dt>方法</dt><dd><code>addTest(spec)</code>、<code>run()</code>、<code>focus(i)</code>、<code>tests</code>、<code>results</code></dd></dl>
 
 <h4 id="ext-ifc-settings"><code>ifc.settings</code></h4>
@@ -597,6 +634,7 @@ await viewer.load("models/house.ifc");</code></pre>
 <p>使用 <code>ifcnext-embed.js</code> 时，第一个查看器已经带有这些命令（在 script 标签上写 <code>data-console="false"</code>：不提供；<code>data-console="bim"</code>：放在 <code>window.bim</code>）。然后在控制台中：</p>
 <pre data-lang="js"><code>ifc.help()                                   // every command
 ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
 ifc.tree(3)                                  // the spatial structure, 3 levels
 ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
 ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
@@ -633,6 +671,11 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</co
 <tr><td><code>Viewer.icons</code>, <code>strings</code>, <code>defaults</code></td><td>图标、文本、默认选项</td></tr>
 <tr><td><code>load(source, {name, …})</code></td><td>打开模型（会关闭已打开的模型）。加载完成后 resolve。其他选项传给引擎（<code>types</code>、<code>exclude</code>……）。</td></tr>
 <tr><td><code>unload()</code></td><td>关闭模型；仍在进行的加载所交付的内容会被丢弃</td></tr>
+<tr><td><code>add(source, {name, …})</code></td><td>在视图中打开另一个模型，与已打开的模型并列（尚未打开任何模型时等同于 <code>load</code>）。模型加载完成后返回该模型。<a href="#models">多个模型</a></td></tr>
+<tr><td><code>models</code>、<code>getModel(m)</code></td><td>已打开的模型，第一个在前：<code>{index, name, engine, visible, ready, products, …}</code>；按条目、名称或 index 取其中一个</td></tr>
+<tr><td><code>removeModel(m)</code>、<code>setModelVisible(m, visible)</code>、<code>fitModel(m)</code></td><td>关闭、显示或隐藏、缩放到一个模型（关闭第一个模型会关闭所有模型）</td></tr>
+<tr><td><code>data</code></td><td>对所有已打开模型的查询：<code>elements</code>、<code>group</code>、<code>tree</code>、<code>info</code>、<code>units</code>、<code>properties</code></td></tr>
+<tr><td><code>modelOf(product)</code>、<code>localId(product)</code></td><td>句柄或 id 所属的模型；它在自己文件中的 STEP id</td></tr>
 <tr><td><code>model</code>, <code>modelName</code>, <code>info</code>, <code>loading</code></td><td><code>IfcTileScene</code>、其名称、已知信息（<code>schema</code>、<code>products</code>……）、加载状态</td></tr>
 <tr><td><code>types()</code></td><td>构件类型：<code>[[type, count]]</code>，数量多的在前</td></tr>
 <tr><td><code>properties(product)</code></td><td>构件的 <code>{entity, properties, units}</code>（异步；<code>units</code> 按集合和属性组织：<code>{Qto_WallBaseQuantities: {Length: "mm"}}</code>）：<code>entity.args</code> 是其 STEP 属性，<code>properties</code> 是按名称组织的属性集</td></tr>

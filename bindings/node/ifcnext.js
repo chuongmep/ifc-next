@@ -243,6 +243,14 @@ class Model extends Handle {
   /** Clash detection in this model: `tests` = [{ kind: "hard" | "clearance" | "duplicate", ... }];
    *  `name` is the model's name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", { tests, name }); }
+  /** Convert this model to `output` (.csv .xlsx .sqlite .parquet .duckdb .xer .obj .stl .glb .gltf .usda ...;
+   *  the extension gives the format unless `options.format`); the report. */
+  convert(output, options = {}) { return this.call("convert", { ...options, output: outputPath(output) }); }
+  /** Convert this model to bytes in memory (every format but obj and duckdb): { data: Buffer, report }. */
+  convertBytes(format, options = {}) {
+    const r = this.callRaw("convert", { ...options, format, output: undefined });
+    return { data: r.bin, report: r.json };
+  }
 }
 
 /** Building operations shared by Writer and Editor (storey, wall, slab, ...). */
@@ -363,6 +371,23 @@ function clash(models, tests) {
   return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests });
 }
 
+/** Convert the IFC file `file` to `output` without keeping it open (options as in Model.convert). */
+function convert(file, output, options = {}) {
+  return call("convert", { ...options, path: String(file), output: outputPath(output) });
+}
+
+/** The output path of a conversion: a string or a path-like object, never a missing value
+ *  (String(undefined) would write a file named "undefined"). */
+function outputPath(output) {
+  if (output == null || output === "") throw new TypeError("convert needs an output path (convertBytes converts in memory)");
+  return String(output);
+}
+
+/** The formats convert writes: [{ name, extensions, kind, multi_table, bytes, description }]. */
+function convertFormats() {
+  return call("convert", { formats: true }).formats;
+}
+
 /** A stateless operation, e.g. call("version"). */
 function call(op, args, data) {
   return callStatic(request(op, args), data);
@@ -436,7 +461,7 @@ async function openStream(source, { size, name } = {}) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, openBytes, openStream,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, convert, convertFormats, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
   setLog, logRecords, diagnostics,

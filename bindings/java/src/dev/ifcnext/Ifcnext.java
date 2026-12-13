@@ -862,7 +862,13 @@ public final class Ifcnext {
             MemorySegment j = a.allocate(BYTES), b = a.allocate(BYTES);
             MemorySegment in = input == null || input.length == 0 ? MemorySegment.NULL : a.allocateFrom(JAVA_BYTE, input);
             int st = (int) CALL.invoke(h, a.allocateFrom(request), in, input == null ? 0L : (long) input.length, j, b);
-            byte[] json = take(j), bin = take(b);
+            byte[] json, bin;
+            try {
+                json = take(j);
+            } finally {
+                // freed also when the JSON reply is too large for a Java array
+                bin = take(b);
+            }
             return new Result(check(st, json), bin);
         } catch (Throwable t) {
             throw rethrow(t);
@@ -1214,6 +1220,47 @@ public final class Ifcnext {
          */
         public ClashReport clash(List<?> tests) {
             return clash(tests, null);
+        }
+
+        /**
+         * Converts this model to another format, written to {@code output} (its extension gives the format
+         * unless {@code options} has "format"): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+         * a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+         *
+         * @param output  the file to write
+         * @param options the JSON fields of docs/ABI.md, "convert" (types, where, tables, wide, select,
+         *                overwrite, activities, y_up, center, ...), or null for the defaults
+         * @return the report
+         * @throws IfcException code "exists" when the file exists and overwrite is off; "bad_request" for a bad
+         *                      option or a model the format cannot hold (XER without tasks, ...)
+         */
+        public ConvertReport convert(String output, Map<String, ?> options) {
+            return new ConvertReport(call(request("convert", convertFields(options, "output", output))));
+        }
+
+        /**
+         * Converts this model with the default options (see {@link #convert(String, Map)}).
+         *
+         * @param output the file to write
+         * @return the report
+         */
+        public ConvertReport convert(String output) {
+            return convert(output, null);
+        }
+
+        /**
+         * Converts this model to bytes in memory (every format but obj and duckdb; a GLB is never split and a
+         * glTF embeds its buffer).
+         *
+         * @param format  csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd
+         * @param options as for {@link #convert(String, Map)}, or null
+         * @return the bytes and their report
+         */
+        public ConvertedBytes convertBytes(String format, Map<String, ?> options) {
+            Map<String, Object> f = convertFields(options, "format", format);
+            f.remove("output");
+            Result r = callRaw(request("convert", f), null);
+            return new ConvertedBytes(r.bin(), new ConvertReport(r.json()));
         }
 
         static String query(String op, List<String> types, List<String> where, List<String> select, Integer limit) {
@@ -1974,6 +2021,52 @@ public final class Ifcnext {
         return new ClashReport(call(request("clash", fields(null, "models", models, "tests", tests))));
     }
 
+    /** The options of a conversion with fixed fields on top (they win). */
+    static Map<String, Object> convertFields(Map<String, ?> options, Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (options != null) m.putAll(options);
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+
+    /**
+     * Converts the IFC file {@code path} to {@code output} without keeping it open
+     * (see {@link Model#convert(String, Map)}).
+     *
+     * @param path    the IFC file
+     * @param output  the file to write
+     * @param options as for {@link Model#convert(String, Map)}, or null
+     * @return the report
+     */
+    public static ConvertReport convert(String path, String output, Map<String, ?> options) {
+        return new ConvertReport(call(request("convert", convertFields(options, "path", path, "output", output))));
+    }
+
+    /**
+     * Converts the IFC file {@code path} to {@code output} with the default options.
+     *
+     * @param path   the IFC file
+     * @param output the file to write
+     * @return the report
+     */
+    public static ConvertReport convert(String path, String output) {
+        return convert(path, output, null);
+    }
+
+    /**
+     * The formats {@link #convert(String, String, Map)} writes.
+     *
+     * @return the formats
+     */
+    public static List<ConvertFormat> convertFormats() {
+        Object reply = parse(call("{\"op\":\"convert\",\"formats\":true}"));
+        List<ConvertFormat> out = new ArrayList<>();
+        if (reply instanceof Map<?, ?> m && m.get("formats") instanceof List<?> l) {
+            for (Object x : l) out.add(new ConvertFormat(x));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
     /**
      * A stateless operation, e.g. call("{\"op\":\"version\"}").
      *
@@ -2409,6 +2502,144 @@ public final class Ifcnext {
             List<Double> s = new ArrayList<>();
             for (Object x : items("sums")) s.add(x instanceof Number n ? n.doubleValue() : 0.0);
             return Collections.unmodifiableList(s);
+        }
+    }
+
+    /**
+     * The bytes of {@link Model#convertBytes(String, Map)} and their report.
+     *
+     * @param data   the converted file
+     * @param report what was written
+     */
+    public record ConvertedBytes(byte[] data, ConvertReport report) {}
+
+    /** Reply of {@link Model#convert(String, Map)}, {@link Model#convertBytes(String, Map)} and {@link Ifcnext#convert(String, String, Map)}. */
+    public static final class ConvertReport extends JsonView {
+        ConvertReport(Object json) {
+            super(json);
+        }
+
+        /** @return the format written (csv, xlsx, sqlite, parquet, glb, ...) */
+        public String format() {
+            return str("format");
+        }
+
+        /** @return the files written, main file first (empty for {@link Model#convertBytes(String, Map)}) */
+        public List<String> files() {
+            return strings("files");
+        }
+
+        /** @return bytes written, all files together */
+        public long bytes() {
+            return lng("bytes");
+        }
+
+        /** @return data and schedule formats: each table written */
+        public List<ConvertTable> tables() {
+            List<ConvertTable> t = new ArrayList<>();
+            for (Object x : items("tables")) t.add(new ConvertTable(x));
+            return Collections.unmodifiableList(t);
+        }
+
+        /** @return what a 3D format wrote, or null for the others */
+        public ConvertGeometry geometry() {
+            return get("geometry") instanceof Map<?, ?> g ? new ConvertGeometry(g) : null;
+        }
+
+        /** @return things worth knowing that did not stop the conversion */
+        public List<String> warnings() {
+            return strings("warnings");
+        }
+
+        /** @return wall-clock seconds */
+        public double seconds() {
+            return get("seconds") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+    }
+
+    /** A table of a {@link ConvertReport} (a sheet in Excel, a record type in XER). */
+    public static final class ConvertTable extends JsonView {
+        ConvertTable(Object json) {
+            super(json);
+        }
+
+        /** @return elements, properties, tree, model (Excel continuation sheets: "elements 2") */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return rows written (header not counted) */
+        public long rows() {
+            return lng("rows");
+        }
+
+        /** @return columns */
+        public long columns() {
+            return lng("columns");
+        }
+    }
+
+    /** What a 3D conversion wrote. */
+    public static final class ConvertGeometry extends JsonView {
+        ConvertGeometry(Object json) {
+            super(json);
+        }
+
+        /** @return products written */
+        public long products() {
+            return lng("products");
+        }
+
+        /** @return triangles written */
+        public long triangles() {
+            return lng("triangles");
+        }
+
+        /** @return products whose geometry failed (see get("errors"): id, error) */
+        public long failed() {
+            return lng("failed");
+        }
+
+        /** @return geometry warnings (parts skipped, fallbacks used) */
+        public long warnings() {
+            return lng("warnings");
+        }
+    }
+
+    /** A format of {@link Ifcnext#convertFormats()}. */
+    public static final class ConvertFormat extends JsonView {
+        ConvertFormat(Object json) {
+            super(json);
+        }
+
+        /** @return its name, as the "format" option takes it */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return file extensions, without the dot */
+        public List<String> extensions() {
+            return strings("extensions");
+        }
+
+        /** @return "data", "schedule" or "geometry" */
+        public String kind() {
+            return str("kind");
+        }
+
+        /** @return whether one file holds several tables */
+        public boolean multiTable() {
+            return bool("multi_table");
+        }
+
+        /** @return whether {@link Model#convertBytes(String, Map)} can make it */
+        public boolean inMemory() {
+            return bool("bytes");
+        }
+
+        /** @return for people */
+        public String description() {
+            return str("description");
         }
     }
 

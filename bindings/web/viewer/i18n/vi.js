@@ -58,4 +58,9 @@ export default {
   "clash.pick": "Bấm vào một va chạm, hoặc dùng ↑ ↓, để bay tới.", "clash.prev": "Va chạm trước (↑)", "clash.next": "Va chạm sau (↓)", "clash.errors": "{n} phần tử không có hình học nên bị bỏ qua.",
   "clash.run1": "Chạy 1 bài kiểm tra", "clash.csv": "Tải CSV",
   "clash.preparing": "Đang chuẩn bị hình học: lần chạy đầu sẽ nhanh hơn",
+  "clash.inView": "trong khung nhìn", "clash.inViewHint": "Mô hình của khung nhìn: được kiểm tra như đang có (đóng nó trong bảng Mô hình)",
+  "toolbar.models": "Mô hình", "toolbar.modelsHint": "Các mô hình trong khung nhìn: thêm file IFC, hiện, ẩn hoặc đóng từng mô hình",
+  "models.title": "Mô hình", "models.add": "Thêm mô hình", "models.count": "{n} mô hình", "models.empty": "Mở một mô hình, rồi thêm các mô hình khác để xem chung.",
+  "models.show": "Hiện", "models.hide": "Ẩn", "models.zoom": "Phóng tới", "models.remove": "Đóng", "models.first": "mô hình đầu tiên: gốc toạ độ của khung nhìn",
+  "props.model": "Mô hình", "field.model": "Mô hình",
 };

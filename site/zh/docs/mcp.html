@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8ff12c33b1e7">
+<meta name="ifcnext-source" content="ffb593bcfbe3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>面向 AI 智能体的 MCP 服务器 · ifcnext 文档</title>
 <meta name="description" content="通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-13">
 <main>
 <h1>面向 AI 智能体的 MCP 服务器 <span class="tag new">新</span></h1>
 <p class="lead">ifcnext 内置一个 <a href="https://modelcontextprotocol.io">Model Context Protocol</a> 服务器。Claude
@@ -79,8 +79,8 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 
 <h2 id="tools">工具</h2>
 <p>查询工具是只读的（<code>readOnlyHint</code>），作用于 <code>--root</code> 下的文件。
-<code>ifc_create</code> 在其中写入新文件，<code>ifc_edit</code> 修改已有文件（原地修改或写入新文件）。无论是 <code>ifcnext mcp</code> 还是
-<code>ifcnext serve</code>，都只有在指定 <code>--allow-write</code> 时才提供这两个工具：否则模型中的文本可能诱导智能体修改文件。</p>
+<code>ifc_create</code> 在其中写入新文件，<code>ifc_edit</code> 修改已有文件（原地修改或写入新文件），<code>ifc_convert</code> 写出转换后的副本。无论是 <code>ifcnext mcp</code> 还是
+<code>ifcnext serve</code>，都只有在指定 <code>--allow-write</code> 时才提供这些工具：否则模型中的文本可能诱导智能体修改文件。</p>
 <div class="table-wrap"><table>
 <tr><th>工具</th><th>参数</th><th>返回</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>无</td><td>模型路径、大小，以及是否已保存索引</td></tr>
@@ -92,6 +92,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>原始 STEP 实体，用于追踪引用</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>写入新的 <code>.ifc</code>（带门窗的墙、楼板、空间、柱、梁、家具）并返回摘要；参见<a href="create-ifc.html">创建 IFC 文件</a></td></tr>
 <tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>编辑模型（特性、属性、工程量、删除构件、向楼层添加构件），并原子地保存到原文件或 <code>output</code>；返回变更内容及每个操作的结果；参见<a href="edit-ifc.html">编辑 IFC 文件</a></td></tr>
+<tr><td><code>ifc_convert</code></td><td><code>model</code>, <code>output</code>, <code>format</code>, <code>types</code>, <code>where</code>, <code>tables</code>, <code>wide</code>, <code>select</code>, <code>activities</code>, <code>overwrite</code>, ...</td><td>将模型写入服务目录，格式可为表格（CSV、Excel、SQLite、Parquet、JSON）、Primavera P6 进度计划（XER）或 3D（GLB、glTF、OBJ、STL、USD），格式由 <code>output</code> 的扩展名决定；返回报告（文件、各表及其行数、几何统计）；参见<a href="convert.html">转换</a></td></tr>
 </table></div>
 <p>每个结果同时以 <code>structuredContent</code> 和 JSON 文本返回。工具中的错误（例如筛选条件有误或模型不存在）会作为带
 <code>isError: true</code> 和常规<a href="errors.html">错误代码</a>的结果返回，智能体可以读取消息并自行纠正。筛选语法与
@@ -100,8 +101,8 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <h2 id="try-it-by-hand">手动试用</h2>
 <p>MCP 会话就是普通的 JSON-RPC，因此可以用 <code>printf</code> 驱动 stdio 服务器：</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.3.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.3.0"}}}
+ifcnext 0.4.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.4.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>第一行是 stderr 上的启动日志；stdout 只输出 JSON-RPC。同样的消息也可以通过 HTTP 发送：</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'

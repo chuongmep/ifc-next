@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8ff12c33b1e7">
+<meta name="ifcnext-source" content="ffb593bcfbe3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI エージェント向け MCP サーバー · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="mcp" data-updated="2026-12-13">
 <main>
 <h1>AI エージェント向け MCP サーバー <span class="tag new">新機能</span></h1>
 <p class="lead">ifcnext には <a href="https://modelcontextprotocol.io">Model Context Protocol</a> サーバーが含まれています。Claude
@@ -77,7 +77,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 
 <h2 id="tools">ツール</h2>
 <p>クエリ用のツールは読み取り専用（<code>readOnlyHint</code>）で、<code>--root</code> 以下のファイルを対象にします。
-<code>ifc_create</code> はそこに新しいファイルを書き込み、<code>ifc_edit</code> は既存のファイルを変更します（その場で、または新しいファイルに）。どちらも <code>ifcnext mcp</code> と
+<code>ifc_create</code> はそこに新しいファイルを書き込み、<code>ifc_edit</code> は既存のファイルを変更し（その場で、または新しいファイルに）、<code>ifc_convert</code> は変換したコピーを書き込みます。これらは <code>ifcnext mcp</code> と
 <code>ifcnext serve</code> のいずれでも <code>--allow-write</code> を指定したときだけ提供されます。そうしないと、モデル内のテキストがエージェントを誘導してファイルを変更させかねないためです。</p>
 <div class="table-wrap"><table>
 <tr><th>ツール</th><th>引数</th><th>戻り値</th></tr>
@@ -90,14 +90,15 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>参照をたどるための生の STEP エンティティ</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>新しい <code>.ifc</code>（ドアと窓付きの壁、スラブ、スペース、柱、梁、家具）を書き出し、その概要を返します。<a href="create-ifc.html">IFC ファイルの作成</a>を参照</td></tr>
 <tr><td><code>ifc_edit</code></td><td><code>model</code>, <code>ops</code>, <code>output</code>, <code>overwrite</code></td><td>モデルを編集し（属性、プロパティ、数量、要素の削除、階への要素の追加）、その場または <code>output</code> にアトミックに保存します。変更内容と操作ごとの結果を返します。<a href="edit-ifc.html">IFC ファイルの編集</a>を参照</td></tr>
+<tr><td><code>ifc_convert</code></td><td><code>model</code>, <code>output</code>, <code>format</code>, <code>types</code>, <code>where</code>, <code>tables</code>, <code>wide</code>, <code>select</code>, <code>activities</code>, <code>overwrite</code>, ...</td><td>モデルを提供フォルダーに、テーブル（CSV、Excel、SQLite、Parquet、JSON）、Primavera P6 スケジュール（XER）、または 3D（GLB、glTF、OBJ、STL、USD）として書き出します。形式は <code>output</code> の拡張子で決まります。レポート（ファイル、テーブルとその行数、ジオメトリの集計）を返します。<a href="convert.html">変換</a>を参照</td></tr>
 </table></div>
 <p>各結果は <code>structuredContent</code> と JSON テキストの両方で返されます。不正なフィルターやモデルが見つからないといったツール内のエラーは、<code>isError: true</code> と通常の<a href="errors.html">エラーコード</a>を持つ結果として返るため、エージェントはメッセージを読んで自分で修正できます。フィルターの構文は<a href="querying.html">クエリガイド</a>と同じです。サーバーの <code>instructions</code> とツールの説明がエージェントにそれを説明します。</p>
 
 <h2 id="try-it-by-hand">手で試す</h2>
 <p>MCP のセッションはただの JSON-RPC なので、<code>printf</code> で stdio サーバーを操作できます。</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.3.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.3.0"}}}
+ifcnext 0.4.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.4.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>1 行目は stderr に出る起動ログで、stdout には JSON-RPC だけが流れます。同じメッセージは HTTP でも使えます。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'

@@ -25,8 +25,6 @@ use std::time::Instant;
 pub struct Ctx {
     pub fmt: Format,
     pub no_index: bool,
-    /// `-v` given this many times.
-    pub verbose: u8,
 }
 
 impl Ctx {

@@ -44,8 +44,10 @@ export class PropertiesExtension extends PanelExtension {
       return body.replaceChildren(el("div.ifc-empty", {}, icon("select"), this.t("props.empty")));
     }
     if (this.selection?.length > 1) return this._many(this.selection);
-    this._head(`${prettyType(p.type)} [${p.id}]`);
-    body.replaceChildren(el("div.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("props.reading", { id: p.id })));
+    // ids as in their own file (the viewer offsets those of added models)
+    const id = this.viewer.localId(p);
+    this._head(`${prettyType(p.type)} [${id}]`);
+    body.replaceChildren(el("div.ifc-empty", {}, el("div.ifc-spinner.small", { style: { margin: "0 auto 8px" } }), this.t("props.reading", { id })));
     let r;
     try {
       r = await this.viewer.properties(p);
@@ -82,13 +84,14 @@ export class PropertiesExtension extends PanelExtension {
     };
     // the identifiers last: GlobalId, STEP id, class, and the attributes that are text
     const text = (x) => (typeof x === "string" && x && !/^#\d+$/.test(x) ? x : null);
-    const ids = { GlobalId: guid, [this.t("props.stepId")]: `#${p.id}`, [this.t("props.class")]: p.type };
+    const ids = { GlobalId: guid, [this.t("props.stepId")]: `#${id}`, [this.t("props.class")]: p.type };
+    if (r.model) ids[this.t("props.model")] = r.model; // several models open: which one
     const [, , , description, objectType, , , tag] = entity?.args ?? [];
     if (text(description)) ids[this.t("field.description")] = description;
     if (text(objectType)) ids[this.t("field.object_type")] = objectType;
     if (text(tag)) ids[this.t("field.tag")] = tag;
     // the panel's title names the element: no room taken in the panel
-    this._head(name || this.t("props.noName"), `${prettyType(p.type)} · [${p.id}]`);
+    this._head(name || this.t("props.noName"), `${prettyType(p.type)} · [${id}]${r.model ? ` · ${r.model}` : ""}`);
     // (no null among them: the DOM would write it as the text "null")
     body.replaceChildren(
       ...sets.map(([n, props]) => group(`set:${n}`, n, props, units[n])),
@@ -101,9 +104,10 @@ export class PropertiesExtension extends PanelExtension {
   _many(list) {
     const types = new Map();
     for (const h of list) types.set(h.type, (types.get(h.type) ?? 0) + 1);
+    const several = this.viewer.models.length > 1;
     const rows = list.slice(0, 500).map((h) => {
       const tr = el("tr.ifc-pick", { title: this.t("props.pick"), on: { click: () => this.viewer.select(h) } },
-        el("td", { text: prettyType(h.type) }), el("td.ifc-mono", { text: `#${h.id}` }));
+        el("td", { text: prettyType(h.type) }), el("td.ifc-mono", { text: `#${this.viewer.localId(h)}${several ? ` · ${this.viewer.modelOf(h)?.name ?? ""}` : ""}` }));
       return tr;
     });
     const group = (title, n, table, open = true) => el("details.ifc-group", { open }, el("summary", {}, el("span", { text: title }), el("span.ifc-badge", { text: n })), table);

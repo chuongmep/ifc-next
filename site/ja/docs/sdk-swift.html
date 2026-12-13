@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="0a83b9fcdc12">
+<meta name="ifcnext-source" content="cdd8cf50dfdc">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swift SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Swift から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -29,7 +29,7 @@ Swift SDK は新しく、ほかの SDK ほど使われていません。うま�
 
 <h2 id="1-install">1. インストール</h2>
 <p>SwiftPM はリポジトリのサブフォルダーにあるパッケージを取り込めないため、リリースのソースをダウンロードし
-（<code>git clone --depth 1 --branch v0.3.0 https://github.com/chuongmep/ifc-next</code>、または
+（<code>git clone --depth 1 --branch v0.4.0 https://github.com/chuongmep/ifc-next</code>、または
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> のソースアーカイブ）、<code>Package.swift</code> に <code>bindings/swift</code> をローカル依存として追加します。</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -80,12 +80,12 @@ do {
 <h3 id="run-it">実行する</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.3.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.4.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.3.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.4.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>
@@ -210,6 +210,9 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 <tr><td><code>try m.elements(types:, where:, select:, limit:)</code></td><td>Records</td><td><code>Result&lt;Any, Error&gt;</code> の <code>Sequence</code></td></tr>
 <tr><td><code>try m.clash(tests:name:)</code></td><td>ClashReport</td><td>干渉チェック：<code>tests</code> は <a href="cli.html#clash">ifcnext clash</a> と同じ</td></tr>
 <tr><td><code>try clash(models:tests:)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
+<tr><td><code>try m.convert(output, options:)</code></td><td>ConvertReport</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
+<tr><td><code>try m.convertBytes(format, options:)</code></td><td>(data: Data, report: ConvertReport)</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
+<tr><td><code>try convert(path:output:options:)</code></td><td>ConvertReport</td><td>ファイルを開いたままにせずに変換。<code>convertFormats()</code> で形式の一覧を取得</td></tr>
 <tr><td><code>try m.call(op, args), try m.stream(op, args)</code></td><td>Any?, Records</td><td>任意の操作</td></tr>
 <tr><td><code>try call(op, args)</code></td><td>Any?</td><td><code>version</code> などの状態を持たない操作</td></tr>
 <tr><td><code>try m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>

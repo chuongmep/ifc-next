@@ -63,8 +63,18 @@ export function wasiImports(memory) {
     },
     proc_exit(code) { throw new Error(`ifcnext exited with code ${code}`); },
     sched_yield() { return 0; },
+    // No file system: the module never opens files here (the operations that
+    // write files, such as convert to a path, are not offered in the browser),
+    // but it links them. No preopened directory (EBADF ends the scan) and
+    // every other file call is ENOSYS, which Rust's std reports as an error.
+    fd_prestat_get() { return EBADF; },
+    ...Object.fromEntries(FILE_CALLS.map((name) => [name, () => ENOSYS])),
   };
 }
+
+const EBADF = 8, ENOSYS = 52;
+/** WASI file calls of the threaded module that the shim refuses (see `wasiImports`). */
+const FILE_CALLS = ["fd_close", "fd_fdstat_get", "fd_prestat_dir_name", "fd_seek", "fd_sync", "path_filestat_get", "path_link", "path_open", "path_readlink", "path_rename", "path_unlink_file", "fd_read", "fd_filestat_get", "fd_readdir", "path_create_directory", "path_remove_directory"];
 
 /** Imports for one instance of the threaded module. */
 export function threadImports(memory, spawn) {
