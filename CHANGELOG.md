@@ -8,8 +8,6 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-13
-
 ### Added
 
 - Web viewer: several models in one view. `viewer.add(source)` opens another model beside those
@@ -20,6 +18,10 @@ when the minor version goes up, and each one is listed here.
   `localId` manage them. A new **Models** panel (`ifc.models`) adds, shows, hides and closes
   models; the console has `ifc.models()`; `ifcnext-embed.js` takes a list
   (`data-ifcnext='["a.ifc", "b.ifc"]'` or `src: [...]`); the example opens several files at once.
+
+## [0.3.0] - 2026-12-13
+
+### Added
 
 - `tree()` in every SDK (Python, JavaScript/TypeScript, C#, Java, Kotlin, Go, Swift, Ruby, PHP,
   C++) and `Model::tree()` in Rust: the spatial structure (project, site, building, storeys,
