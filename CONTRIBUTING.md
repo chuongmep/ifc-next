@@ -15,6 +15,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 powershell -File bindings/test_all.ps1                  # every SDK whose toolchain is installed
 node site/tools/gen-sdk.mjs                             # regenerate the SDK pages of the site
 node site/tools/check.mjs                               # docs: links, examples, search index
+node site/tools/e2e.mjs                                 # docs in a browser (Playwright; see the file)
 ```
 
 `node site/tools/check.mjs` runs the documented examples against `target/release/ifcnext`, so build
