@@ -12,10 +12,6 @@ documentation = "https://docs.rs/ifcnext-ops"
 keywords = ["ifc", "bim", "json", "api", "openbim"]
 categories = ["science::geo"]
 
-[features]
-# DuckDB built into the convert operation (see ifcnext-convert); off by default
-duckdb-embedded = ["ifcnext-convert/duckdb-embedded"]
-
 [dependencies]
 ifcnext = { workspace = true }
 ifcnext-write = { workspace = true, features = ["json"] }

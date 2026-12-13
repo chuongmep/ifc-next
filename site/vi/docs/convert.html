@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="294e3a0ff5ba">
+<meta name="ifcnext-source" content="9e62a5de24c3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -105,8 +105,7 @@ index khác bằng <code>CREATE INDEX</code> khi truy vấn cần.</td></tr>
 của các cột thuộc tính nằm trong metadata của file (<code>ifcnext.units</code>)</td></tr>
 <tr><td>DuckDB</td><td>Định dạng file của DuckDB không được công bố, nên các bảng được ghi dạng Parquet rồi chương trình <code>duckdb</code>
 nạp chúng. Chương trình được tìm theo <code>--duckdb</code>, rồi <code>IFCNEXT_DUCKDB</code>, rồi <code>PATH</code>; nếu không có,
-lệnh thoát với mã 3. DuckDB cũng đọc trực tiếp Parquet: <code>SELECT * FROM 'walls.parquet'</code>.
-CLI được build bằng <code>cargo install ifcnext-cli --features duckdb-embedded</code> có sẵn DuckDB bên trong và không cần chương trình nào.</td></tr>
+lệnh thoát với mã 3. DuckDB cũng đọc trực tiếp Parquet: <code>SELECT * FROM 'walls.parquet'</code>.</td></tr>
 </table></div>
 <p>Mọi bộ ghi đều là một phần của ifcnext, không dựa trên thư viện SQLite, Arrow hay Excel nào, vì vậy trình duyệt
 cũng chuyển đổi được.</p>

@@ -16,10 +16,6 @@ categories = ["encoding", "science::geo"]
 default = ["json"]
 ## Options::from_json and Report::to_json (the request and reply of the `convert` operation)
 json = ["dep:serde_json"]
-## DuckDB built in (the `duckdb` crate: DuckDB's C++ sources, compiled with the crate; needs a
-## C++ compiler, several minutes and tens of MB): `.duckdb` without the duckdb program.
-## Not for wasm32. A program named by `Options::duckdb` or IFCNEXT_DUCKDB is still used.
-duckdb-embedded = ["dep:duckdb"]
 
 [dependencies]
 ifcnext = { workspace = true }
@@ -30,8 +26,6 @@ log = "0.4"
 # zlib-rs: pure-Rust deflate (no C compiler, works on wasm) for .xlsx and Parquet pages
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 serde_json = { version = "1", optional = true }
-# 1.20001 is DuckDB 2.0.1; parquet: read_parquet, which loads the tables
-duckdb = { version = "1.20001", optional = true, default-features = false, features = ["bundled", "parquet"] }
 
 [dev-dependencies]
 serde_json = "1"

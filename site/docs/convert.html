@@ -104,8 +104,7 @@ other indexes with <code>CREATE INDEX</code> when a query needs them.</td></tr>
 units of the property columns are in the file's metadata (<code>ifcnext.units</code>)</td></tr>
 <tr><td>DuckDB</td><td>DuckDB's file format is not documented, so the tables are written as Parquet and the <code>duckdb</code>
 program loads them. It is found from <code>--duckdb</code>, then <code>IFCNEXT_DUCKDB</code>, then the <code>PATH</code>; if it is
-missing the command exits with 3. DuckDB also reads Parquet in place: <code>SELECT * FROM 'walls.parquet'</code>.
-A CLI built with <code>cargo install ifcnext-cli --features duckdb-embedded</code> has DuckDB built in and needs no program.</td></tr>
+missing the command exits with 3. DuckDB also reads Parquet in place: <code>SELECT * FROM 'walls.parquet'</code>.</td></tr>
 </table></div>
 <p>All writers are part of ifcnext, with no SQLite, Arrow or Excel library underneath, which is why the browser can
 convert too.</p>

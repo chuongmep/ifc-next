@@ -20,7 +20,7 @@ when the minor version goes up, and each one is listed here.
   (`data-ifcnext='["a.ifc", "b.ifc"]'` or `src: [...]`); the example opens several files at once.
 - `ifcnext-convert`, a new crate that converts models to tables, schedules and 3D, in pure Rust
   with no C library: CSV, TSV, JSON, NDJSON, Excel (`.xlsx`), SQLite, Parquet and DuckDB (through
-  the `duckdb` program, or built in with the optional feature `duckdb-embedded`); Primavera P6 XER from the model's `IfcTask` work schedule (or one activity
+  the `duckdb` program); Primavera P6 XER from the model's `IfcTask` work schedule (or one activity
   per element); OBJ, STL, glTF, GLB and USD (`.usda`). Every table format holds the same tables
   (`elements`, `properties`, `tree`, `model`) with typed values. Files appear only when complete, a
   large Excel table continues on further sheets, and a GLB is split below 4 GiB. Also in the
