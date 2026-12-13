@@ -56,6 +56,61 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <p>Colours come from styled items on the representation, then from material styles, then from per-type defaults. For
 example, windows are glass-like and slabs are grey.</p>
 
+<h2 id="units">Units and coordinates</h2>
+<p>Exported geometry is always in <b>metres</b>, whatever unit the IFC file uses: a wall 4000 long in a millimetre model
+is 4 units long in the GLB, and a model in feet is converted the same way. You never scale a mesh by hand.</p>
+<div class="table-wrap"><table>
+<tr><th>Question</th><th>Answer</th></tr>
+<tr><td>Unit of the coordinates</td><td>Metres, in every format</td></tr>
+<tr><td>Up axis</td><td>Y-up in GLB (as glTF requires), Z-up in OBJ and STL (as IFC). Change it with <code>--y-up</code> / <code>--z-up</code>.</td></tr>
+<tr><td>Origin</td><td>The model's own origin. Georeferenced models can be kilometres away from it, which loses precision in viewers: add <code>--center</code>.</td></tr>
+<tr><td>Which mesh is which element</td><td>GLB node names and OBJ group names are the element's GlobalId; GLB extras also carry <code>id</code>, <code>type</code> and <code>name</code>, so a click in a viewer leads back to the element's properties.</td></tr>
+</table></div>
+
+<h2 id="from-code">From a program</h2>
+<p>Conversion is a command-line feature. A program runs <code>ifcnext convert</code> and reads its summary with
+<code>-f json</code>:</p>
+<pre data-lang="sh"><code>$ ifcnext -f json convert wall_opening.ifc walls.glb --include IfcWall
+{
+  "errors": [],
+  "failed": 0,
+  "files": ["walls.glb"],
+  "products": 1,
+  "seconds": { "geometry_and_write": 0.0011, "parse": 0.0010, "prepare": 0.0002 },
+  "triangles": 32,
+  "warnings": 0
+}</code></pre>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import json, subprocess
+
+r = subprocess.run(["ifcnext", "-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"],
+                   capture_output=True, text=True, check=True)
+summary = json.loads(r.stdout)
+print(summary["products"], "products,", summary["failed"], "failed")</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const { execFileSync } = require("node:child_process");
+
+const out = execFileSync("ifcnext", ["-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"]);
+const summary = JSON.parse(out);
+console.log(summary.products, "products,", summary.failed, "failed");</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using System.Diagnostics;
+using System.Text.Json;
+
+var p = Process.Start(new ProcessStartInfo("ifcnext", "-f json convert wall_opening.ifc walls.glb --include IfcWall")
+    { RedirectStandardOutput = true })!;
+var summary = JsonDocument.Parse(p.StandardOutput.ReadToEnd()).RootElement;
+p.WaitForExit();
+Console.WriteLine($"{summary.GetProperty("products")} products, {summary.GetProperty("failed")} failed");</code></pre>
+</div>
+</div>
+<p>To show a model in a browser, the <a href="web-viewer.html">web viewer</a> meshes the IFC file itself with
+WebAssembly, with no conversion step. To check geometry against geometry (overlaps, clearances), use
+<a href="cli.html#clash">ifcnext clash</a>.</p>
+
 <h2>Large conversions</h2>
 <p><code>convert</code> processes products in batches of 4,096 on all cores. A separate writer thread writes one batch while the next is being meshed.
 Output memory stays bounded. On a 1 GB model (1.48 M products, 113 M triangles), STL conversion took 54 s with 334 MB of

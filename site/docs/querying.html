@@ -132,6 +132,159 @@ A malformed filter exits with code <b>2</b> and a machine-readable error:</p>
 {"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}</code></pre>
 <p>See <a href="errors.html">Errors &amp; exit codes</a>.</p>
 
+<h2 id="from-code">From code</h2>
+<p>The SDKs take the same arguments as the command line: <code>types</code> for <code>-t</code>, <code>where</code> for
+<code>-w</code>, <code>select</code> for <code>-s</code>, <code>limit</code> for <code>-l</code>. <code>elements</code>
+streams its records one by one, so a loop over millions of elements uses little memory:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:
+    print(m.count(types=["IfcWall", "IfcSlab"]))                       # 2
+
+    for w in m.elements(types=["IfcWall"], where=["Pset_WallCommon.IsExternal=true"],
+                        select=["id", "name", "storey", "Pset_WallCommon.FireRating"]):
+        print(w["id"], w["name"], w["storey"], w["Pset_WallCommon.FireRating"])  # 100 Wall 'A' Level 1 REI60
+
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"])
+    for row in g["rows"]:
+        print(row["keys"], row["count"])                                # ['Level 1', 'IFCSLAB'] 1 ...</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+const m = ifcnext.open("wall_opening.ifc");
+
+console.log(m.count({ types: ["IfcWall", "IfcSlab"] }));               // 2
+for (const w of m.elements({ types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"] })) {
+  console.log(w.id, w.name, w.storey, w["Pset_WallCommon.FireRating"]);  // 100 Wall 'A' Level 1 REI60
+}
+const g = m.group({ by: ["storey", "type"], types: ["IfcWall", "IfcSlab"] });
+for (const row of g.rows) console.log(row.keys, row.count);
+m.close();</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>using Ifcnext;
+using var m = Model.Open("wall_opening.ifc");
+
+Console.WriteLine(m.Count(types: ["IfcWall", "IfcSlab"]));            // 2
+foreach (var w in m.Elements(types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"]))
+    Console.WriteLine($"{w.Id} {w.Name} {w.Storey} {w.Value("Pset_WallCommon.FireRating")}");
+foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{string.Join("/", row.Keys)} {row.Count}");</code></pre>
+</div>
+</div>
+<p>Each SDK page has the complete reference: <a href="sdk-python.html">Python</a>,
+<a href="sdk-javascript.html">JavaScript</a>, <a href="sdk-csharp.html">C#</a> and <a href="bindings.html">the others</a>.</p>
+
+<h2 id="units">Values and units</h2>
+<p>A query returns numbers <b>exactly as they are stored in the file</b>. The wall's length is <code>4000</code>
+because this model's lengths are in millimetres; the same wall from a model in metres would say <code>4</code>.
+That is the safe default (nothing is rounded or converted for you), but it means you have to know the unit before you
+compare, add up or show numbers from different models.</p>
+
+<h3>Without units: the raw numbers</h3>
+<p>Fine for one model at a time, for filters and for sorting:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s name,Qto_WallBaseQuantities.Length
+name,Qto_WallBaseQuantities.Length
+Wall 'A',4000</code></pre>
+<p>Filters compare the raw numbers too: <code>-w "Qto_WallBaseQuantities.Length>=3000"</code> means 3000 of the file's
+unit (3 m here, 3000 m in a model in metres).</p>
+
+<h3>Which unit? Ask the model</h3>
+<p>On the command line, <code>info</code> shows the project's length unit (<code>length unit 0.001 m</code>: millimetres).
+In code, <code>units(fields)</code> names the unit of every field you ask for, taking a unit declared on the property
+itself first, then the project's unit for that kind of measure. Text, true/false and counts have no unit and are left
+out:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]          # {'Qto_WallBaseQuantities.Length': 'mm'}</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.call("units", { fields }).fields;   // { 'Qto_WallBaseQuantities.Length': 'mm' }</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Call("units", new { fields }).GetProperty("fields");   // {"Qto_WallBaseQuantities.Length":"mm"}</code></pre>
+</div>
+</div>
+
+<h3>With units: show them next to the value</h3>
+<p>For a report or a user interface, print each value with its unit:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    print(w["name"], *(f"{w[f]} {unit.get(f, '')}".strip() for f in fields))
+# Wall 'A' 4000 mm REI60</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  console.log(w.name, ...fields.map((f) => `${w[f]} ${unit[f] ?? ""}`.trim()));
+}
+// Wall 'A' 4000 mm REI60</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    var parts = fields.Select(f => unit.TryGetProperty(f, out var u) ? $"{w.Value(f)} {u.GetString()}" : $"{w.Value(f)}");
+    Console.WriteLine($"{w.Name} {string.Join(" ", parts)}");
+}
+// Wall 'A' 4000 mm REI60</code></pre>
+</div>
+</div>
+
+<h3>With units: convert to one unit</h3>
+<p>To add up or compare models that use different units, convert every value to one unit first. Metres (m, m², m³)
+are the usual choice. The factors are exact:</p>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+def in_si(value, symbol):
+    """A stored number in metres, square metres or cubic metres; None stays None."""
+    return None if value is None else value * TO_SI[symbol]
+
+f = "Qto_WallBaseQuantities.Length"
+for w in m.elements(types=["IfcWall"], select=["name", f]):
+    print(w["name"], in_si(w[f], unit[f]), "m")       # Wall 'A' 4.0 m</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const TO_SI = { mm: 1e-3, cm: 1e-2, m: 1, ft: 0.3048, in: 0.0254,
+                "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+                "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, L: 1e-3 };
+const inSi = (value, symbol) => (value == null ? null : value * TO_SI[symbol]);
+
+const f = "Qto_WallBaseQuantities.Length";
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", f] })) {
+  console.log(w.name, inSi(w[f], unit[f]), "m");      // Wall 'A' 4 m
+}</code></pre>
+</div>
+<div class="panel" data-tab="C#">
+<pre data-lang="cs"><code>var toSi = new Dictionary&lt;string, double&gt; {
+    ["mm"] = 1e-3, ["cm"] = 1e-2, ["m"] = 1, ["ft"] = 0.3048, ["in"] = 0.0254,
+    ["mm²"] = 1e-6, ["cm²"] = 1e-4, ["m²"] = 1, ["ft²"] = 0.09290304, ["in²"] = 0.00064516,
+    ["mm³"] = 1e-9, ["cm³"] = 1e-6, ["m³"] = 1, ["ft³"] = 0.028316846592, ["L"] = 1e-3 };
+
+var f = "Qto_WallBaseQuantities.Length";
+var symbol = unit.GetProperty(f).GetString()!;
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
+    if (w.Value(f) is { } v) Console.WriteLine($"{w.Name} {v.GetDouble() * toSi[symbol]} m");   // Wall 'A' 4 m</code></pre>
+</div>
+</div>
+<div class="callout">
+<strong>Rules of thumb</strong>
+Ask <code>units()</code> once per model, not per element. Convert before you add up values from several models. Keep
+the raw number when you write it back to the same file. Geometry exported by <code>convert</code> and clash distances
+are already in metres.
+</div>
+<p>For tables, totals and charts in Python, see <a href="python-data.html">Data analysis in Python</a>.</p>
+
 <h2>Same query, any language</h2>
 <p>The C ABI exposes the same engine as the <code>count</code>, <code>group</code> and <code>elements</code> operations.
 Their arguments are the CLI options as JSON:</p>

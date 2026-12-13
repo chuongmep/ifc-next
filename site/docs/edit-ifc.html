@@ -95,6 +95,18 @@ ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call
 <p>See the SDK pages for the same in the other languages. From C, open an editor with
 <code>{"op":"editor.open","path":"flat.ifc"}</code> and send each operation as JSON to <code>ifcnext_call</code>.</p>
 
+<h2 id="units">Units</h2>
+<p>An edited file keeps its units. Numbers you set (quantities, numeric properties, the coordinates of new elements)
+are written exactly as you give them, in the file's unit, so read the unit first and convert your value to it:</p>
+<pre data-lang="py"><code>with ifcnext.open("flat.ifc") as m:
+    length_unit = m.units()["project"]["LENGTHUNIT"]      # e.g. "mm"
+
+TO_M = {"mm": 0.001, "cm": 0.01, "m": 1, "ft": 0.3048, "in": 0.0254}
+new_length_m = 4.2
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_quantity(100, "Qto_WallBaseQuantities", "Length", new_length_m / TO_M[length_unit])   # 4200 in a mm file
+    ed.save()</code></pre>
+
 <h2>For AI agents</h2>
 <p><code>ifcnext mcp --root DIR</code> offers <code>ifc_edit</code> (unless <code>--read-only</code>);
 <code>ifcnext serve</code> offers it, and <code>POST /v1/edit</code>, only with <code>--allow-write</code>. It takes
