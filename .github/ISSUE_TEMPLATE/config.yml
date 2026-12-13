@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Documentation
+    url: https://ifc-next.pages.dev/
+    about: Installation, quick start, the CLI and every SDK.
   - name: Report a security vulnerability
     url: https://github.com/chuongmep/ifc-next/security/advisories/new
     about: Report vulnerabilities privately through the Security tab, never in a public issue (see SECURITY.md).

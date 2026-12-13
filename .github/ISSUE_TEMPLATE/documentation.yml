@@ -1,0 +1,23 @@
+name: Documentation
+description: Something in the docs, README or examples is wrong, missing or hard to follow.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The link to the page or file (e.g. https://ifc-next.pages.dev/docs/installation.html).
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: Quote the sentence or example, and say what you expected. If an example fails, paste the command and its output.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+      description: Optional. How it should read instead.

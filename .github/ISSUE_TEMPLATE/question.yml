@@ -1,0 +1,25 @@
+name: Question
+description: Ask how to do something with ifcnext.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [documentation](https://ifc-next.pages.dev/) may already answer it: see Installation, Quick start and the SDK pages.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you are trying to do, and what you tried so far (code or commands).
+    validations:
+      required: true
+  - type: input
+    id: surface
+    attributes:
+      label: Where
+      placeholder: CLI, Python, Node.js, .NET, MCP, ...
+  - type: input
+    id: version
+    attributes:
+      label: ifcnext version
+      description: "`ifcnext --version`, or the package version of the SDK"
