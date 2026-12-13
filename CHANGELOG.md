@@ -8,6 +8,14 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
+  networkx graph and writes one offline HTML page with plotly: a floor plan graph per storey
+  (walls joined by IfcRelConnectsPathElements, doors and windows on their host wall, gaps in red),
+  a storey › class › type sunburst, a storey → class → material sankey and a relationship health
+  summary. The graph also exports to GraphML and JSON.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
