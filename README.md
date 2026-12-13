@@ -163,7 +163,7 @@ and does it quickly. If you need drawings, IDS checks or BCF, use IfcOpenShell.
 
 ## Documentation
 
-- **Guide:** open [`site/index.html`](site/index.html) or run `node site/tools/serve.mjs`.
+- **Guide:** [ifc-next.pages.dev](https://ifc-next.pages.dev/) ([Installation](https://ifc-next.pages.dev/docs/installation.html) · [Quick start](https://ifc-next.pages.dev/docs/quickstart.html))
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
 ## Contributing and building from source
