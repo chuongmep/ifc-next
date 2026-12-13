@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="718a8a99dda7">
+<meta name="ifcnext-source" content="27d9f6d592b8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Python SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Python: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -34,12 +34,11 @@ kể cả notebook, Blender, FreeCAD và Dynamo CPython.</p>
 và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.</p>
 <pre data-lang="py" data-source="bindings/python/example.py"><code>"""ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
 
-usage: IFCNEXT_LIB=&lt;path to ifcnext library&gt; python example.py &lt;model.ifc&gt;
+usage: pip install ifcnext
+       python example.py &lt;model.ifc&gt;
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # or copy ifcnext.py next to your code
 import ifcnext
 
 path = sys.argv[1]

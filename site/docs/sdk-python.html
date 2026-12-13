@@ -33,12 +33,11 @@ including notebooks, Blender, FreeCAD and Dynamo CPython.</p>
 and shows how an error arrives. The sections after it explain each part.</p>
 <pre data-lang="py" data-source="bindings/python/example.py"><code>"""ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
 
-usage: IFCNEXT_LIB=&lt;path to ifcnext library&gt; python example.py &lt;model.ifc&gt;
+usage: pip install ifcnext
+       python example.py &lt;model.ifc&gt;
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # or copy ifcnext.py next to your code
 import ifcnext
 
 path = sys.argv[1]

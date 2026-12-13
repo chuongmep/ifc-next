@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="718a8a99dda7">
+<meta name="ifcnext-source" content="27d9f6d592b8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Python SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Python 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -34,12 +34,11 @@
 并演示错误是如何返回的。后面的章节逐一解释各个部分。</p>
 <pre data-lang="py" data-source="bindings/python/example.py"><code>"""ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
 
-usage: IFCNEXT_LIB=&lt;path to ifcnext library&gt; python example.py &lt;model.ifc&gt;
+usage: pip install ifcnext
+       python example.py &lt;model.ifc&gt;
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # or copy ifcnext.py next to your code
 import ifcnext
 
 path = sys.argv[1]
