@@ -56,10 +56,9 @@
     var src = opts.src;
     delete opts.src;
     // the first viewer gets the console commands, unless the options say otherwise
-    if (opts.console === undefined && consoleName) {
-      opts.console = consoleName;
-      consoleName = null;
-    }
+    // (or a viewer that asked for them itself: later ones do not take window.ifc from it)
+    if (opts.console === undefined && consoleName) opts.console = consoleName;
+    if (opts.console) consoleName = null;
     return load().then(function (mod) {
       if (!opts.three) opts.three = api.THREE;
       return mod.Viewer.create(container, opts);

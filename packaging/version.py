@@ -45,6 +45,8 @@ MINOR_VERSIONS = [
     for rel in (
         "bindings/web/ifcnext-embed.js",
         "bindings/web/README.md",
+        "examples/web-embed/index.html",
+        "examples/web-embed/README.md",
         "site/docs/web-viewer.html",
         "site/vi/docs/web-viewer.html",
         "site/zh/docs/web-viewer.html",

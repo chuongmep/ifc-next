@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ifcnext: embed a viewer with one script tag</title>
+<!-- The whole viewer: one classic script tag from a CDN, like jQuery. No build step, no import map. -->
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"></script>
+<style>
+  :root { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #15201d; background: #f4f6f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 8px; }
+  p { margin: 0 0 12px; color: #4b5753; }
+  code { font: 12.5px ui-monospace, "Cascadia Code", Consolas, monospace; background: #e7ecea; padding: 1px 5px; border-radius: 3px; }
+  .card { background: #fff; border: 1px solid #dde3e1; border-radius: 8px; overflow: hidden; }
+  /* 1. a viewer that opens on its own: only an attribute */
+  #auto { height: 360px; }
+  /* 2. a viewer driven from the page */
+  .app { display: grid; grid-template-columns: 1fr 340px; height: 520px; }
+  #viewer { min-width: 0; }
+  aside { border-left: 1px solid #dde3e1; display: flex; flex-direction: column; min-height: 0; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 12px; border-bottom: 1px solid #dde3e1; }
+  button { font: inherit; font-size: 13px; padding: 7px 8px; border: 1px solid #c9d3d0; border-radius: 5px; background: #fff; cursor: pointer; text-align: left; }
+  button:hover { border-color: #14967e; color: #0f7a66; }
+  .query { display: flex; gap: 6px; padding: 12px; border-bottom: 1px solid #dde3e1; }
+  .query input { flex: 1; min-width: 0; font: 12.5px ui-monospace, Consolas, monospace; padding: 7px 8px; border: 1px solid #c9d3d0; border-radius: 5px; }
+  #out { flex: 1; overflow: auto; padding: 8px 12px 12px; font-size: 12.5px; }
+  #out .msg { color: #4b5753; margin: 4px 0 8px; }
+  #out .err { color: #b42318; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #edf0ef; white-space: nowrap; }
+  th { position: sticky; top: 0; background: #fff; font-weight: 600; }
+  tr[data-id] { cursor: pointer; }
+  tr[data-id]:hover td { background: #eef7f4; }
+  @media (max-width: 820px) { .app { grid-template-columns: 1fr; height: auto; } #viewer { height: 420px; } aside { border-left: 0; border-top: 1px solid #dde3e1; max-height: 420px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Embed an IFC viewer with one script tag</h1>
+  <p>Everything on this page comes from <code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;</code>.
+    The model is read in the browser by WebAssembly: nothing is uploaded or converted.</p>
+
+  <h2>1. A viewer that opens on its own</h2>
+  <p>Only an attribute: <code>&lt;div data-ifcnext="apartment.ifc"&gt;&lt;/div&gt;</code></p>
+  <div class="card"><div id="auto" data-ifcnext="apartment.ifc"></div></div>
+
+  <h2>2. A viewer driven by your page</h2>
+  <p><code>IfcNext.create("#viewer", { src: "apartment.ifc", console: true })</code>, then the same commands you can type in
+    the browser console (F12) as <code>ifc.find(...)</code>, <code>ifc.select(...)</code>, … Click a row to select it.</p>
+  <div class="card app">
+    <div id="viewer"></div>
+    <aside>
+      <div class="buttons">
+        <button data-run='ifc.find("IfcDoor")'>Doors</button>
+        <button data-run='ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true")'>External walls</button>
+        <button data-run='ifc.group("type")'>Count by type</button>
+        <button data-run='ifc.select("IfcWindow")'>Select windows</button>
+        <button data-run='ifc.isolate("IfcWall", "IfcSlab")'>Isolate walls + slab</button>
+        <button data-run='ifc.show()'>Show all</button>
+      </div>
+      <form class="query" id="query">
+        <input id="q" value='ifc.find("IfcFurniture")' spellcheck="false" aria-label="Command">
+        <button type="submit">Run</button>
+      </form>
+      <div id="out"><p class="msg">Loading…</p></div>
+    </aside>
+  </div>
+</main>
+
+<script>
+  var out = document.getElementById("out");
+  var ifc = null; // the console commands of the viewer below (also window.ifc)
+
+  // Show what a command answered: records and counts as a table, the rest as text.
+  function show(command, result) {
+    var html = "<p class='msg'>" + escapeHtml(command) + "</p>";
+    var rows = Array.isArray(result) ? result : null;
+    if (rows && rows.length && typeof rows[0] === "object") {
+      var cols = Object.keys(rows[0]).filter(function (k) { return k !== "props" && k !== "guid" && k !== "container"; });
+      html += "<table><tr>" + cols.map(function (c) { return "<th>" + escapeHtml(c) + "</th>"; }).join("") + "</tr>";
+      html += rows.map(function (r) {
+        return "<tr" + (typeof r.id === "number" ? " data-id='" + r.id + "'" : "") + ">" +
+          cols.map(function (c) { return "<td>" + escapeHtml(r[c]) + "</td>"; }).join("") + "</tr>";
+      }).join("") + "</table>";
+    } else if (rows) {
+      html += "<p>" + (rows.length ? rows.length + " element(s): " + escapeHtml(rows.join(", ")) : "done") + "</p>";
+    } else {
+      html += "<pre>" + escapeHtml(JSON.stringify(result, null, 2)) + "</pre>";
+    }
+    out.innerHTML = html;
+  }
+  function escapeHtml(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; });
+  }
+
+  // Run "ifc.name(args)" typed in the box or set on a button: only the console commands, nothing else.
+  function run(command) {
+    var m = /^\s*ifc\.(\w+)\((.*)\)\s*;?\s*$/.exec(command);
+    if (!ifc || !m || typeof ifc[m[1]] !== "function") {
+      out.innerHTML = "<p class='msg err'>Write a console command, such as ifc.find(\"IfcWall\")</p>";
+      return;
+    }
+    var args;
+    try { args = JSON.parse("[" + m[2] + "]"); } catch (e) {
+      out.innerHTML = "<p class='msg err'>The arguments must be JSON: strings in double quotes, numbers, objects</p>";
+      return;
+    }
+    Promise.resolve(ifc[m[1]].apply(null, args)).then(function (r) { show(command, r); }, function (e) {
+      out.innerHTML = "<p class='msg err'>" + escapeHtml(e.message) + "</p>";
+    });
+  }
+
+  document.querySelectorAll("[data-run]").forEach(function (b) {
+    b.addEventListener("click", function () { document.getElementById("q").value = b.dataset.run; run(b.dataset.run); });
+  });
+  document.getElementById("query").addEventListener("submit", function (e) { e.preventDefault(); run(document.getElementById("q").value); });
+  out.addEventListener("click", function (e) {
+    var tr = e.target.closest("tr[data-id]");
+    if (tr && ifc) ifc.zoom(Number(tr.dataset.id));
+  });
+
+  IfcNext.create("#viewer", { src: "apartment.ifc", console: true }).then(function (viewer) {
+    ifc = viewer.console;
+    viewer.on("selection", function (e) {
+      if (e.product) document.title = "#" + e.product.id + " " + e.product.type + " · ifcnext";
+    });
+    run('ifc.find("IfcDoor")');
+  }, function (e) {
+    out.innerHTML = "<p class='msg err'>Could not start the viewer: " + escapeHtml(e.message) + "</p>";
+  });
+</script>
+</body>
+</html>

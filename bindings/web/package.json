@@ -24,7 +24,11 @@
     "./worker": "./ifcnext-worker.js",
     "./viewer": "./ifcnext-viewer.js",
     "./viewer.css": "./ifcnext-viewer.css",
-    "./embed": "./ifcnext-embed.js"
+    "./viewer/*": "./viewer/*",
+    "./embed": "./ifcnext-embed.js",
+    "./ifcnext.wasm": "./ifcnext.wasm",
+    "./ifcnext-mt.wasm": "./ifcnext-mt.wasm",
+    "./package.json": "./package.json"
   },
   "files": [
     "ifcnext.js",

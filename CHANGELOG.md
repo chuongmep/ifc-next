@@ -34,6 +34,8 @@ when the minor version goes up, and each one is listed here.
   `ifcnext-embed.js`): `ifc.find("IfcWall", "storey=Level 1")`, `count`, `group`, `tree`, `select`,
   `isolate`, `hide`, `show`, `zoom`, `props`, `units`, `help()`; answers printed as tables and
   returned. `consoleCommands(viewer)` gives the same without a global.
+- `examples/web-embed`: the viewer on a page with one script tag, a page driven by the console
+  commands, and how to deploy it.
 
 ### Changed
 
@@ -67,6 +69,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- `@chuongmep/ifcnext-web`: `exports` now has `./viewer/*` (the guide's `import { Panel } from
+  ".../viewer/ui/panel.js"` failed with `ERR_PACKAGE_PATH_NOT_EXPORTED` in Node and bundlers),
+  the `.wasm` files and `package.json`. `bindings/web/build.ps1` works in Windows PowerShell 5.1
+  (cargo's progress on stderr stopped it).
 - Geometry: an `IfcCartesianTransformationOperator` without Axis2 keeps a mirror (it was turned
   into a rotation), and the 2D operator follows IfcBaseAxis; parameter trims on `IfcPolyline` and
   `IfcIndexedPolyCurve` count segments (not tessellated points); a trimmed polyline against its
