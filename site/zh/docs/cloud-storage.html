@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b86c3981ef2d">
+<meta name="ifcnext-source" content="0d5ad1bc9690">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档</title>
 <meta name="description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
@@ -233,16 +233,20 @@ ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."
 
 <h2 id="serve">在存储桶旁运行服务器</h2>
 <p><code>ifcnext serve</code> 和 <code>ifcnext mcp</code> 的 <code>--root</code> 接受同样的位置。把服务器部署在与存储桶相同的区域：
-模型只在云内部经过一次网络，客户端只收到 JSON 结果。模型在首次使用时读入内存并保留（<code>--max-models</code>）；
-每个模型最多每 30 秒检查一次是否有新版本（一个 <code>HEAD</code> 请求，比较其 ETag）。</p>
+模型只在云内部经过一次网络，客户端只收到 JSON 结果。模型在首次使用时复制到磁盘缓存，内存映射后保持打开
+（<code>--max-models</code>、<code>--memory-mb</code>）；每个模型最多每 30 秒检查一次是否有新版本（一个 <code>HEAD</code>
+请求，比较其 ETag）。在各服务商处要创建什么、设置什么，请看分步说明：
+<a href="self-hosting.html#storage">存储服务商</a>。</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
 curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
 curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>远程根目录下的模型路径不能包含 <code>..</code>、<code>.</code> 或空段（<code>403
-forbidden</code>），因此客户端无法访问主机上的其他路径、其他存储桶或其他容器。模型在内存中最多可占
+forbidden</code>），因此客户端无法访问主机上的其他路径、其他存储桶或其他容器。模型最多可复制
 <code>--max-model-mb</code>（默认 4096 MB，<code>0</code> 表示不限）；更大的模型以 <code>too_large</code> 失败。</p>
-<p>远程根目录以只读方式提供：<code>--allow-upload</code> 和 <code>--allow-write</code> 会被拒绝。Web
-文件夹（<code>https://</code>）无法列出内容，因此那里的 <code>/v1/models</code> 为空；但仍可按路径打开模型。</p>
+<p>存储桶支持上传、<code>create</code> 和 <code>edit</code>（需 <code>--allow-upload</code> 和
+<code>--allow-write</code>）：它们以压缩形式存放在该前缀的 <code>.ifcnext/files</code> 下，作为带版本的
+<a href="http-api.html#files">文件</a>。Web 文件夹（<code>https://</code>）是只读的，且无法列出内容，因此那里的
+<code>/v1/models</code> 为空；但仍可按路径打开模型。</p>
 
 <h2 id="c-abi">C ABI</h2>
 <p>无需新函数：<code>open.stream</code> 是用 <code>ifcnext_new</code> 创建、通过

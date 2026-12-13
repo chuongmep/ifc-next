@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5dc2adfb58ed">
+<meta name="ifcnext-source" content="46cac82a327c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -30,6 +30,7 @@
   <a class="card" href="#linux-service-systemd"><h4>Linux サービス</h4><p>Docker を使わず、systemd でバイナリを動かします。</p></a>
   <a class="card" href="#environments"><h4>開発と本番</h4><p>すべての環境を 1 つの <code>ifcnext.toml</code> に。1 台のマシンでも、環境ごとに 1 台ずつでも。</p></a>
   <a class="card" href="#your-domain"><h4>自分のドメイン</h4><p>Caddy で <code>bim.example.com</code> を HTTPS に。証明書も自動です。</p></a>
+  <a class="card" href="#storage"><h4>ストレージ</h4><p>フォルダー、S3、R2、Google Cloud、Azure、自前サーバー上の MinIO：手順を順に説明します。</p></a>
 </div>
 
 <h2 id="on-your-own-computer">自分のコンピューターで</h2>
@@ -78,7 +79,8 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>イメージタグ</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>ホスト側のポート</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td><code>.ifc</code> ファイルのフォルダー。<code>/data</code> として配信されます</td></tr>
-<tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>代わりにバケットを使う場合：<code>s3://bucket/prefix</code>、<code>gs://…</code>、<code>az://account/container/…</code>。その認証情報は <code>.env</code> に書きます（<code>AWS_*</code>、<code>GCS_HMAC_*</code>、<code>AZURE_STORAGE_*</code>）</td></tr>
+<tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>代わりにバケットを使う場合：<code>s3://bucket/prefix</code>、<code>gs://…</code>、<code>az://account/container/…</code>。その認証情報は <code>.env</code> に書きます（<code>AWS_*</code>、<code>GCS_HMAC_*</code>、<code>AZURE_STORAGE_*</code>。プロバイダーごとの手順：<a href="#storage">ストレージプロバイダー</a>）</td></tr>
+<tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>コンテナーのメモリの 40%</td><td>開いているモデルが使えるメモリ（<a href="#memory">メモリ</a>）</td></tr>
 <tr><td><code>IFCNEXT_DOMAIN</code></td><td>なし</td><td>自分のドメイン。<code>docker compose --profile https up -d</code> 用（<a href="#your-domain">後述</a>）</td></tr>
 <tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>バケットから取得したモデル用に確保するディスク容量（<code>ifcnext-cache</code> ボリューム）</td></tr>
 <tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> で <code>PUT /v1/files/{path}</code> を有効化</td></tr>
@@ -172,6 +174,128 @@ ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: th
 新しいバージョンになります（<a href="http-api.html#files">ファイル</a>を参照）。モデルは圧縮（gzip）して保存され、
 開く際にディスクキャッシュへ一度だけ展開されます（<code>cache_dir</code>。既定はユーザーのキャッシュフォルダーで、
 <code>cache_max_mb</code>（既定 10 GiB）を超えると削減されます）。</p>
+
+<h2 id="storage">ストレージプロバイダー</h2>
+<p>ストアは、アップロード、作成、編集されたモデルを保管する場所です。フォルダーか、以下のいずれかのプロバイダーのバケットを使えます。
+プロバイダー間で変わるのは設定だけで、コードは変わりません。各セクションでは、プロバイダー側で作成するものと、
+<code>.env</code>（Docker。<a href="https://github.com/chuongmep/ifc-next/blob/main/.env.example"><code>.env.example</code></a> を参照）
+または <code>ifcnext serve</code> の環境に設定する内容を説明します。<a href="#environments"><code>ifcnext.toml</code></a> では
+同じ名前を <code>[env.NAME.credentials]</code> に書くので、開発と本番で別のプロバイダーを使えます。</p>
+<p>ポートを開く前に設定を確認してください。バケットが存在しない、キーが誤っている、リージョンが誤っているといった問題は
+ここで示されます：</p>
+<pre data-lang="sh"><code>docker compose run --rm ifcnext serve --check    # Docker
+ifcnext serve --check                            # the binary, with the same variables set</code></pre>
+<p>キーには、<code>IFCNEXT_STORE</code> のプレフィックス配下で、バケットの一覧取得とオブジェクトの読み取りの権限が必要です。
+アップロードや書き込みを有効にする場合は、書き込みと削除の権限も必要です。ファイルは <code>&lt;prefix&gt;/.ifcnext/files</code>
+配下に圧縮して保存されます。プレフィックス配下のその他のオブジェクトは、パスを指定して読み取り専用で配信されます。</p>
+
+<h3 id="storage-folder">フォルダー（自分のディスク）</h3>
+<p>作成するものはありません。これが既定です。モデルはフォルダー内のファイルで、アップロードはその <code>.ifcnext/files</code> に入ります。
+このフォルダーは他のフォルダーと同じようにバックアップしてください。</p>
+<pre data-lang="sh"><code>IFCNEXT_MODELS=./models        # the folder on the host (Docker mounts it as /data)
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)</code></pre>
+
+<h3 id="storage-aws">Amazon S3</h3>
+<ol class="steps">
+<li>サーバーを動かすリージョンにバケットを作成します（S3 › Create bucket）。"Block all public access" はオンのままにします。</li>
+<li>ifcnext 用の IAM ユーザーを次のポリシーで作成し（<code>example-bim</code> とプレフィックス
+<code>ifc</code> は置き換えてください）、そのユーザーのアクセスキーを作成します（Security credentials › Create access key）：
+<pre data-lang="json"><code>{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::example-bim",
+      "Condition": { "StringLike": { "s3:prefix": "ifc/*" } } },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::example-bim/ifc/*" }
+  ]
+}</code></pre></li>
+<li><code>.env</code> に次を書きます：
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ACCESS_KEY_ID=AKIA...
+AWS_SECRET_ACCESS_KEY=...
+AWS_REGION=eu-west-1            # the bucket's region</code></pre></li>
+</ol>
+<p>ロールを持つ EC2、ECS、EKS では、短期間有効なキーも使えます。その場合は <code>AWS_SESSION_TOKEN</code> も設定します。</p>
+
+<h3 id="storage-r2">Cloudflare R2</h3>
+<ol class="steps">
+<li>R2 › Create bucket。R2 の概要ページに表示されるアカウント ID を控えておきます。</li>
+<li>R2 › Manage API tokens › Create API token：権限は "Object Read &amp; Write" で、そのバケットだけに適用します。
+Access Key ID と Secret Access Key をコピーします（表示されるのは一度だけです）。</li>
+<li><code>.env</code> に次を書きます：
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://&lt;account-id&gt;.r2.cloudflarestorage.com
+AWS_REGION=auto
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre></li>
+</ol>
+<p>R2 はデータ転送（送信）に料金がかからないため、クライアントがモデルをダウンロードしても追加の費用は発生しません。</p>
+
+<h3 id="storage-own-server">自前のサーバー：MinIO、Garage、Ceph</h3>
+<p>データを自分のマシンに置いておくには、S3 互換サーバーを動かし、ifcnext からそこを指定します。MinIO の場合：</p>
+<pre data-lang="sh"><code>docker run -d --name minio -p 9000:9000 -p 9001:9001 -v /srv/minio:/data \
+  -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD="$(openssl rand -hex 16)" \
+  quay.io/minio/minio server /data --console-address :9001
+# in the console (http://host:9001): create the bucket "bim", then Access Keys › Create access key</code></pre>
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://bim/ifc
+AWS_ENDPOINT_URL=http://10.0.0.5:9000     # the MinIO address, as the ifcnext machine reaches it
+AWS_REGION=us-east-1                      # MinIO's default region
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre>
+<p>Garage：<code>AWS_ENDPOINT_URL=http://host:3900</code> と <code>AWS_REGION=garage</code>（その
+<code>s3_region</code>）。Ceph RGW：ゲートウェイのアドレスと、リージョンとしてそのゾーングループ（多くの場合
+<code>default</code>）。<code>http://</code> はプライベートネットワーク内だけで使い、インターネット越しでは前段に HTTPS を置いてください。</p>
+
+<h3 id="storage-s3-compatible">その他の S3 互換プロバイダー</h3>
+<p>バケットと、それに読み書きできるアクセスキーを作成し、次の表のエンドポイントとリージョンを設定します
+（<code>&lt;region&gt;</code> はプロバイダーの呼び方でのバケットのリージョンです）：</p>
+<div class="table-wrap"><table>
+<tr><th>プロバイダー</th><th><code>AWS_ENDPOINT_URL</code></th><th><code>AWS_REGION</code></th><th>キー</th></tr>
+<tr><td>Backblaze B2</td><td><code>https://s3.&lt;region&gt;.backblazeb2.com</code></td><td><code>us-west-004</code>、…</td><td>App Keys › Add a New Application Key：keyID と applicationKey</td></tr>
+<tr><td>Wasabi</td><td><code>https://s3.&lt;region&gt;.wasabisys.com</code></td><td><code>eu-central-1</code>、…</td><td>Access Keys › Create new access key</td></tr>
+<tr><td>DigitalOcean Spaces</td><td><code>https://&lt;region&gt;.digitaloceanspaces.com</code></td><td><code>nyc3</code>、…</td><td>API › Spaces Keys</td></tr>
+<tr><td>Hetzner Object Storage</td><td><code>https://&lt;location&gt;.your-objectstorage.com</code></td><td><code>fsn1</code>、<code>nbg1</code>、<code>hel1</code></td><td>Security › S3 credentials</td></tr>
+<tr><td>Scaleway</td><td><code>https://s3.&lt;region&gt;.scw.cloud</code></td><td><code>fr-par</code>、…</td><td>IAM › API keys</td></tr>
+<tr><td>OVHcloud</td><td><code>https://s3.&lt;region&gt;.io.cloud.ovh.net</code></td><td><code>gra</code>、…</td><td>Object Storage › S3 users</td></tr>
+<tr><td>Tencent COS</td><td><code>https://cos.&lt;region&gt;.myqcloud.com</code></td><td><code>ap-guangzhou</code>、…</td><td>API キー（SecretId、SecretKey）。<code>AWS_S3_ADDRESSING_STYLE=virtual</code> も設定</td></tr>
+<tr><td>Alibaba Cloud OSS</td><td><code>https://oss-&lt;region&gt;.aliyuncs.com</code></td><td>OSS の S3 ガイドの記載どおり</td><td>AccessKey ID とシークレット。<code>AWS_S3_ADDRESSING_STYLE=virtual</code> も設定</td></tr>
+</table></div>
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://s3.eu-central-1.wasabisys.com
+AWS_REGION=eu-central-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre>
+<p>バケットは <code>endpoint/bucket</code> の形式で指定され、上記のプロバイダーはすべてこれに対応しています。例外は
+<code>virtual</code> と記した 2 つ（<code>bucket.endpoint</code>）です。リージョンが一致しないと、
+<code>--check</code> で署名エラーになります。</p>
+
+<h3 id="storage-gcs">Google Cloud Storage</h3>
+<ol class="steps">
+<li>Cloud Storage › Buckets › Create。</li>
+<li>サービスアカウントを作成し、バケットに対するロール "Storage Object Admin" を付与します（Bucket › Permissions ›
+Grant access）。</li>
+<li>Cloud Storage › Settings › Interoperability › Create a key for a service account：そのサービスアカウントを選び、アクセスキーと
+シークレットをコピーします。</li>
+<li><code>.env</code> に次を書きます：
+<pre data-lang="sh"><code>IFCNEXT_STORE=gs://example-bim/ifc
+GCS_HMAC_ACCESS_ID=GOOG1E...
+GCS_HMAC_SECRET=...</code></pre></li>
+</ol>
+
+<h3 id="storage-azure">Azure Blob Storage</h3>
+<ol class="steps">
+<li>ストレージアカウントを作成し、その中に非公開のコンテナーを作成します（Data storage › Containers › + Container）。</li>
+<li>Container › Shared access tokens：権限 Read、Add、Create、Write、Delete、List と有効期限を指定し、
+Generate SAS token and URL を押して "Blob SAS token" をコピーします。（またはアカウントのキーを使います：Security + networking › Access
+keys › key1。こちらはアカウント全体へのアクセス権を与えます。）</li>
+<li><code>.env</code> に次を書きます：
+<pre data-lang="sh"><code>IFCNEXT_STORE=az://exampleaccount/bim/ifc     # account / container / prefix
+AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&amp;ss=...  # or AZURE_STORAGE_KEY=&lt;key1&gt;</code></pre></li>
+</ol>
+<p>SAS トークンは有効期限が来ると使えなくなります。カレンダーにリマインダーを入れておくか、キーを使ってください。Azurite
+やソブリンクラウドでは <code>AZURE_STORAGE_BLOB_ENDPOINT</code> を設定します（Azurite：
+<code>http://127.0.0.1:10000/devstoreaccount1</code>）。</p>
 
 <h2 id="memory">メモリ</h2>
 <p>モデルはディスク上のファイルからメモリマップされます。通常の <code>.ifc</code> はその場所から、<code>.ifc.gz</code>、

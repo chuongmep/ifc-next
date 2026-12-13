@@ -40,6 +40,10 @@ when the minor version goes up, and each one is listed here.
 - Any S3-compatible store with an `AWS_ENDPOINT_URL` (Cloudflare R2, MinIO, Ceph, Garage, Backblaze
   B2, Wasabi, a server of your own), and `AWS_S3_ADDRESSING_STYLE=virtual` for stores that want
   `bucket.host` (Alibaba OSS, Tencent COS).
+- Docs: "Storage providers" in Self-hosting, step by step for a folder, Amazon S3, Cloudflare R2,
+  MinIO, Garage and Ceph on your own server, Backblaze B2, Wasabi, DigitalOcean, Hetzner, Scaleway,
+  OVHcloud, Tencent COS, Alibaba OSS, Google Cloud Storage and Azure: what to create at the
+  provider, and what to set. `.env.example` has a block for each, with the same steps.
 - `serve` reads `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (Render, Railway, Cloud Run, Heroku), and
   checks the store at start-up: a missing bucket or wrong credentials stop it before a port opens.
 - `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
@@ -84,6 +88,8 @@ when the minor version goes up, and each one is listed here.
   start-up deleted uploads other servers sharing the cache were receiving.
 - A panic in one environment of `serve --config` left the others running with no error; the
   server now stops. A model opened again after its file changed closed another model.
+- `compose.yaml` did not pass `AWS_SESSION_TOKEN` and `AZURE_STORAGE_BLOB_ENDPOINT` from `.env` to
+  the server. `--memory-mb` takes `auto` (or an empty `IFCNEXT_MEMORY_MB`) for the default.
 
 ## [0.4.0] - 2026-12-13
 

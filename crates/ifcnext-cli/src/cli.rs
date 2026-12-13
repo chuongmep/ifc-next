@@ -222,8 +222,8 @@ pub enum Cmd {
         max_model_mb: u64,
         /// Memory the open models may take, in MB (default: 40% of the
         /// machine's or container's memory; 0 = no limit)
-        #[arg(long, env = "IFCNEXT_MEMORY_MB")]
-        memory_mb: Option<u64>,
+        #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
+        memory_mb: Option<MemoryMb>,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -420,6 +420,18 @@ const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must 
 /// `--max-model-mb` when not given: the largest model `serve` and `mcp` hold
 /// in memory (a gzip file once unpacked, or a model from a remote root).
 pub const DEFAULT_MAX_MODEL_MB: u64 = 4096;
+
+/// `--memory-mb`: MB, or `auto` or empty (the default: `compose.yaml` passes
+/// `IFCNEXT_MEMORY_MB` empty when `.env` does not set it).
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryMb(pub Option<u64>);
+
+fn memory_mb(s: &str) -> Result<MemoryMb, String> {
+    match s.trim() {
+        "" | "auto" => Ok(MemoryMb(None)),
+        n => n.parse().map(|n| MemoryMb(Some(n))).map_err(|_| format!("{n:?}: a number of MB, 0 (no limit) or auto")),
+    }
+}
 const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must not be 0 (no limit)");
 
 /// `--max-connections` when not given.
@@ -490,8 +502,8 @@ pub struct ServeArgs {
     /// Memory the open models may take, in MB, shared by the environments
     /// (default: 40% of the machine's or container's memory; 0 = no limit).
     /// The least recently used models close to make room
-    #[arg(long, env = "IFCNEXT_MEMORY_MB")]
-    pub memory_mb: Option<u64>,
+    #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
+    pub memory_mb: Option<MemoryMb>,
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,

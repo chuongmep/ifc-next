@@ -43,7 +43,7 @@ const DEFAULT_WORKERS: usize = 4;
 
 pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     let check = a.check;
-    let flag_memory = a.memory_mb;
+    let flag_memory = a.memory_mb.and_then(|m| m.0);
     let (mut sites, file_memory) = sites(a)?;
     share_memory(&mut sites, flag_memory.or(file_memory).unwrap_or_else(default_memory_mb));
     let mut ready = Vec::with_capacity(sites.len());
@@ -54,7 +54,7 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
         for (ws, cfg) in &ready {
             let mb = |b: Option<u64>| b.map_or("no limit".to_string(), |b| format!("{} MB", b / MB));
             println!(
-                "{}: {} on {} (auth: {}, uploads: {}, writes: {}, memory: {}, largest model in memory: {})",
+                "{}: {} on {} (auth: {}, uploads: {}, writes: {}, memory: {}, largest model unpacked: {})",
                 cfg.name,
                 ws.root_display(),
                 cfg.bind,
@@ -232,14 +232,14 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
 }
 
 /// `ifcnext mcp`: ifc_create and ifc_edit only with `--allow-write`.
-pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<u64>, allow_write: bool, no_index: bool) -> R {
+pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<crate::cli::MemoryMb>, allow_write: bool, no_index: bool) -> R {
     let ws = workspace(root, max_models)?;
     let ws = ws
         .with_cache(default_cache_dir(), crate::cli::DEFAULT_CACHE_MAX_MB.saturating_mul(MB))
         .with_writes(allow_write)
         .with_index(!no_index)
         .with_max_model_bytes(max_model_mb.saturating_mul(MB))
-        .with_memory(memory_mb.unwrap_or_else(default_memory_mb).saturating_mul(MB));
+        .with_memory(memory_mb.and_then(|m| m.0).unwrap_or_else(default_memory_mb).saturating_mul(MB));
     mcp::run_stdio(&ws)?;
     Ok(ExitCode::SUCCESS)
 }
