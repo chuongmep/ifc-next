@@ -1117,6 +1117,19 @@ public final class Ifcnext {
         }
 
         /**
+         * The spatial structure: project, site, building, storeys, spaces and the elements in them.
+         *
+         * @return one root per IfcProject; each object appears once
+         */
+        public List<TreeNode> tree() {
+            List<TreeNode> roots = new ArrayList<>();
+            if (parse(call("{\"op\":\"tree\"}")) instanceof List<?> l) {
+                for (Object n : l) roots.add(new TreeNode(n));
+            }
+            return Collections.unmodifiableList(roots);
+        }
+
+        /**
          * Clash detection inside this model: hard clashes, clearance and duplicates
          * ({@link Ifcnext#clash(List, List)} checks several files together).
          *
@@ -2221,6 +2234,43 @@ public final class Ifcnext {
          */
         public Object value(String field) {
             return get(field);
+        }
+    }
+
+    /** One node of {@link Model#tree()}: a project, site, building, storey, space or element. */
+    public static final class TreeNode extends JsonView {
+        TreeNode(Object json) {
+            super(json);
+        }
+
+        /** @return the STEP id ({@code #12} is 12) */
+        public long id() {
+            return lng("id");
+        }
+
+        /** @return the IFC type, upper-case (e.g. "IFCBUILDINGSTOREY") */
+        public String type() {
+            String s = str("type");
+            return s == null ? "" : s;
+        }
+
+        /** @return the Name attribute ("" when unset) */
+        public String name() {
+            String s = str("name");
+            return s == null ? "" : s;
+        }
+
+        /** @return the IFC GlobalId ("" when absent) */
+        public String guid() {
+            String s = str("guid");
+            return s == null ? "" : s;
+        }
+
+        /** @return what the node aggregates, nests or contains, sorted by id (empty for a leaf) */
+        public List<TreeNode> children() {
+            List<TreeNode> c = new ArrayList<>();
+            for (Object x : items("children")) c.add(new TreeNode(x));
+            return Collections.unmodifiableList(c);
         }
     }
 

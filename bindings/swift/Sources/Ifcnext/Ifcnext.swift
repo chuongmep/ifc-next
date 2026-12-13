@@ -306,6 +306,13 @@ public final class Model: Handle {
         return GroupResult(raw: r as? [String: Any] ?? [:])
     }
 
+    /// The spatial structure: project, site, building, storeys, spaces and the elements in them.
+    /// One root per IfcProject; each object appears once.
+    public func tree() throws -> [TreeNode] {
+        let r = try call("tree", [:])
+        return jArray(r).map { TreeNode(raw: $0 as? [String: Any] ?? [:]) }
+    }
+
     /// Runs clash tests on this model alone (`clash(models:tests:)` checks several files together).
     /// - Parameters:
     ///   - tests: The tests, e.g. `[["kind": "hard"], ["kind": "clearance", "tolerance": 0.05]]`;
@@ -950,6 +957,24 @@ public struct ElementRecord: JSONReply {
 
     /// Any returned field by name, e.g. a selected `"Pset_WallCommon.IsExternal"`; nil when absent.
     public func value(_ field: String) -> Any? { raw[field] }
+}
+
+/// One node of `Model.tree()`: a project, site, building, storey, space or element.
+public struct TreeNode: JSONReply {
+    /// The node as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded tree node.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// STEP id (`#12` is 12).
+    public var id: Int64 { jInt64(raw["id"]) ?? 0 }
+    /// IFC type, upper-case (e.g. "IFCBUILDINGSTOREY").
+    public var type: String { raw["type"] as? String ?? "" }
+    /// The Name attribute ("" when unset).
+    public var name: String { raw["name"] as? String ?? "" }
+    /// IFC GlobalId ("" when absent).
+    public var guid: String { raw["guid"] as? String ?? "" }
+    /// What the node aggregates, nests or contains, sorted by id (empty for a leaf).
+    public var children: [TreeNode] { jArray(raw["children"]).map { TreeNode(raw: $0 as? [String: Any] ?? [:]) } }
 }
 
 /// Reply of `Model.group(by:types:where:sum:)`.

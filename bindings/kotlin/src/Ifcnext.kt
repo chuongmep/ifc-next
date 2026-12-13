@@ -50,6 +50,9 @@ typealias GroupResult = Ifcnext.GroupResult
 /** One group of [GroupResult]. */
 typealias GroupRow = Ifcnext.GroupRow
 
+/** One node of [IfcModel.tree]: a project, site, building, storey, space or element. */
+typealias TreeNode = Ifcnext.TreeNode
+
 /** Reply of [IfcModel.clash] (one model, or several files with the static `IfcModel.clash`). */
 typealias ClashReport = Ifcnext.ClashReport
 
@@ -157,6 +160,17 @@ val GroupResult.by: List<String> get() = by()
 val GroupResult.sum: List<String> get() = sum()
 /** One row per group. */
 val GroupResult.rows: List<GroupRow> get() = rows()
+
+/** STEP id (`#12` is 12). */
+val TreeNode.id: Long get() = id()
+/** IFC type, upper-case (e.g. "IFCBUILDINGSTOREY"). */
+val TreeNode.type: String get() = type()
+/** The Name attribute ("" when unset). */
+val TreeNode.name: String get() = name()
+/** IFC GlobalId ("" when absent). */
+val TreeNode.guid: String get() = guid()
+/** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
+val TreeNode.children: List<TreeNode> get() = children()
 
 /** The group's values of the [GroupResult.by] fields ("" when an element has none). */
 val GroupRow.keys: List<String?> get() = keys()
@@ -510,6 +524,9 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
         where: List<String>? = null,
         sum: List<String>? = null,
     ): GroupResult = m.group(by, types, where, sum)
+
+    /** The spatial structure: project, site, building, storeys, spaces and the elements in them; one root per IfcProject. */
+    fun tree(): List<TreeNode> = m.tree()
 
     /**
      * Clash detection inside this model: hard clashes, clearance and duplicates (the static

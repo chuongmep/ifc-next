@@ -105,6 +105,23 @@ pub fn spatial_tree(m: &Model) -> Vec<Node> {
     roots.into_iter().map(|id| node(m, id, &kids, 0, &mut seen)).collect()
 }
 
+impl Model {
+    /// The spatial structure: project, site, building, storeys, spaces and the elements in
+    /// them, one root per `IfcProject` (the same as [`spatial_tree`]).
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let m = ifcnext_core::Model::open("model.ifc")?;
+    /// for root in m.tree() {
+    ///     println!("{} {}", root.ty, root.name);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn tree(&self) -> Vec<Node> {
+        spatial_tree(self)
+    }
+}
+
 impl Node {
     /// Indented text rendering.
     pub fn render(&self, out: &mut String, indent: usize) {

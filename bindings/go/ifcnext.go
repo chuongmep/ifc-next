@@ -437,6 +437,20 @@ func (e ElementRecord) Property(pset, name string) any { return e.Props[pset][na
 // "Pset_WallCommon.IsExternal"; nil when absent.
 func (e ElementRecord) Value(field string) any { return e.Get(field) }
 
+// TreeNode is one node of Model.Tree: a project, site, building, storey, space or element.
+type TreeNode struct {
+	// ID is the STEP id (#12 is 12).
+	ID int64 `json:"id"`
+	// Type is the IFC type, upper-case (e.g. "IFCBUILDINGSTOREY").
+	Type string `json:"type"`
+	// Name is the Name attribute ("" when unset).
+	Name string `json:"name"`
+	// GUID is the IFC GlobalId ("" when absent).
+	GUID string `json:"guid"`
+	// Children holds what the node aggregates, nests or contains, sorted by id.
+	Children []TreeNode `json:"children"`
+}
+
 // GroupResult is the reply of Model.Group.
 type GroupResult struct {
 	// By lists the grouping fields.
@@ -1210,6 +1224,14 @@ func (m *Model) Group(by, types, where, sum []string) (GroupResult, error) {
 	var g GroupResult
 	err := m.Call("group", args, &g)
 	return g, err
+}
+
+// Tree returns the spatial structure: project, site, building, storeys, spaces
+// and the elements in them, one root per IfcProject; each object appears once.
+func (m *Model) Tree() ([]TreeNode, error) {
+	var roots []TreeNode
+	err := m.Call("tree", nil, &roots)
+	return roots, err
 }
 
 // Clash runs clash tests on this model alone. Each test is a map like

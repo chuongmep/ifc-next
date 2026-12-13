@@ -56,6 +56,8 @@ export interface Model {
   entities(type?: string): Generator<EntityRecord, void, undefined>;
   /** Counts (and sums) elements grouped by fields, like SQL `GROUP BY`. */
   group(q: GroupQuery): GroupResult;
+  /** The spatial structure: one root per IfcProject, each node `{id, type, name, guid, children}`. */
+  tree(): { id: number; type: string; name: string; guid: string; children: unknown[] }[];
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
   /** Frees the native object. */

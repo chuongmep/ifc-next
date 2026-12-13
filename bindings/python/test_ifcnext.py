@@ -157,6 +157,17 @@ class ModelTests(unittest.TestCase):
         self.assertEqual([(r["keys"], r["count"], r["sums"]) for r in g["rows"]], [(["IFCWALL"], 1, [])])
         self.assertEqual(g, self.m.call("group", by=["type"], where=["Pset_WallCommon.IsExternal=true"]))
 
+    def test_tree(self):
+        roots = self.m.tree()
+        self.assertEqual([(r["type"], r["name"]) for r in roots], [("IFCPROJECT", "Demo École")])
+        storey = roots[0]["children"][0]["children"][0]["children"][0]
+        self.assertEqual((storey["type"], storey["name"]), ("IFCBUILDINGSTOREY", "Level 1"))
+        self.assertEqual([(c["id"], c["type"], c["name"]) for c in storey["children"]],
+                         [(100, "IFCWALL", "Wall 'A'"), (300, "IFCSLAB", "Slab")])
+        self.assertEqual(len(storey["children"][0]["guid"]), 22)
+        self.assertEqual(storey["children"][0]["children"], [])
+        self.assertEqual(roots, self.m.call("tree"))
+
     def test_units(self):
         u = self.m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])
         self.assertEqual(u["project"]["LENGTHUNIT"], "mm")

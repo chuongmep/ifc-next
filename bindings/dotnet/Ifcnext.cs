@@ -443,6 +443,15 @@ public sealed class Model : Handle
     public GroupResult Group(string[] by, string[]? types = null, string[]? where = null, string[]? sum = null)
         => new(Call("group", new { by, types, where, sum }));
 
+    /// <summary>The spatial structure: project, site, building, storeys, spaces and the elements in them.
+    /// One root per <c>IfcProject</c>; each object appears once.</summary>
+    public IReadOnlyList<TreeNode> Tree()
+    {
+        var roots = new List<TreeNode>();
+        foreach (var n in Call("tree").EnumerateArray()) roots.Add(new TreeNode(n));
+        return roots;
+    }
+
     /// <summary>Clash detection inside this model: hard clashes, clearance and duplicates
     /// (<see cref="Ifc.Clash"/> checks several files together).</summary>
     /// <param name="tests">The tests, e.g. <c>new[] { new { kind = "hard", a = new { types = new[] { "IfcDuctSegment" } } } }</c>:
@@ -955,6 +964,30 @@ public sealed class ElementRecord : JsonView
 
     /// <summary>Any returned field by name, e.g. a selected <c>"Pset_WallCommon.IsExternal"</c>; null when absent.</summary>
     public JsonElement? Value(string field) => TryGetProperty(field, out var v) ? v : null;
+}
+
+/// <summary>One node of <see cref="Model.Tree"/>: a project, site, building, storey, space or element.</summary>
+public sealed class TreeNode : JsonView
+{
+    internal TreeNode(JsonElement json) : base(json) { }
+    /// <summary>STEP id (<c>#12</c> is 12).</summary>
+    public long Id => Long("id");
+    /// <summary>IFC type, upper-case (e.g. "IFCBUILDINGSTOREY").</summary>
+    public string Type => Str("type") ?? "";
+    /// <summary>The Name attribute ("" when unset).</summary>
+    public string Name => Str("name") ?? "";
+    /// <summary>IFC GlobalId ("" when absent).</summary>
+    public string Guid => Str("guid") ?? "";
+    /// <summary>What the node aggregates, nests or contains, sorted by id (empty for a leaf).</summary>
+    public IReadOnlyList<TreeNode> Children
+    {
+        get
+        {
+            var c = new List<TreeNode>();
+            foreach (var x in ArrayOf("children")) c.Add(new TreeNode(x));
+            return c;
+        }
+    }
 }
 
 /// <summary>Reply of <see cref="Model.Group"/>.</summary>

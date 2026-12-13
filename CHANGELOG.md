@@ -8,6 +8,24 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `tree()` in every SDK (Python, JavaScript/TypeScript, C#, Java, Kotlin, Go, Swift, Ruby, PHP,
+  C++) and `Model::tree()` in Rust: the spatial structure (project, site, building, storeys,
+  spaces and the elements in them) as typed nodes with id, type, name, guid and children.
+- Docs: syntax highlighting in every code block; a "Spatial tree" section on each SDK page.
+
+### Changed
+
+- SDK pages start with installing and using the SDK; the test report and the table of internals
+  are gone.
+
+### Fixed
+
+- Docs: number cells in tables (benchmarks, geometry, large models) no longer render as circles;
+  the logo shows the current version; backslashes in the PHP, C and C++ examples of the SDK
+  pages (`Ifcnext\setLog`, `"\n"`) are shown as written.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added

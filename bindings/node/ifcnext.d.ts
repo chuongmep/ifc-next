@@ -103,6 +103,20 @@ export interface GroupRow {
 }
 
 /** Reply of {@link Model.group}. */
+/** One node of {@link Model.tree}: a project, site, building, storey, space or element. */
+export interface TreeNode {
+  /** STEP id (`#12` is 12). */
+  id: number;
+  /** IFC type, upper-case (e.g. `"IFCBUILDINGSTOREY"`). */
+  type: string;
+  /** The Name attribute (`""` when unset). */
+  name: string;
+  /** IFC GlobalId (`""` when absent). */
+  guid: string;
+  /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
+  children: TreeNode[];
+}
+
 export interface GroupResult {
   /** The grouping fields. */
   by: string[];
@@ -747,6 +761,8 @@ export declare class Model extends Handle {
   entities(type?: string): RecordIterator<EntityRecord>;
   /** Counts (and sums) elements grouped by fields, like SQL `GROUP BY`. */
   group(q: GroupQuery): GroupResult;
+  /** The spatial structure: project, site, building, storeys, spaces and the elements in them; one root per IfcProject. */
+  tree(): TreeNode[];
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
 }

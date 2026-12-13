@@ -33,6 +33,11 @@ public class Smoke {
             check(recs.size() == 2 && recs.stream().anyMatch(r -> r.json().startsWith("{\"id\":100,") && Long.valueOf(100).equals(r.id())
                             && "Wall 'A'".equals(r.name()))
                     && recs.stream().anyMatch(r -> r.json().startsWith("{\"id\":300,")), "elements " + recs);
+            List<Ifcnext.TreeNode> roots = m.tree();
+            Ifcnext.TreeNode storey = roots.get(0).children().get(0).children().get(0).children().get(0);
+            check(roots.size() == 1 && roots.get(0).type().equals("IFCPROJECT") && storey.name().equals("Level 1")
+                    && storey.children().size() == 2 && storey.children().get(0).id() == 100
+                    && storey.children().get(1).type().equals("IFCSLAB"), "tree " + roots);
             Ifcnext.GroupResult g = m.group(List.of("storey"), List.of("IfcWall", "IfcSlab"));
             check(g.by().equals(List.of("storey")) && g.rows().size() == 1 && g.rows().get(0).count() == 2
                     && g.rows().get(0).keys().equals(List.of("Level 1")), "group " + g);
