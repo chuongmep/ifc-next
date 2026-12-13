@@ -284,6 +284,7 @@ $snippetRuns = @{
         Write-File (Join-Path $dir 'main.go') "package main`n`nimport (`n`t`"fmt`"`n`t`"os`"`n`t`"strings`"`n`n`tifcnext `"$mod`"`n)`n`nvar _ = strings.TrimSpace`n`nfunc main() {`n`tif err := run(); err != nil {`n`t`tfmt.Println(`"error:`", err)`n`t`tos.Exit(1)`n`t}`n}`n`nfunc run() error {`n`tm, err := ifcnext.Open(os.Args[1])`n`tif err != nil {`n`t`treturn err`n`t}`n`tdefer m.Close()`n$(Indent $code "`t")`n`treturn nil`n}`n"
         @{ Line = "go run . $(Q $fix)"; Cwd = $dir } }
     'swift' = { param($code, $dir, $fix)
+        $dir = Join-Path $dir 'snippet'  # not named "swift": SwiftPM names a package after its folder, as the binding's
         Write-File (Join-Path $dir 'Package.swift') "// swift-tools-version:5.9`nimport PackageDescription`n`nlet package = Package(`n    name: `"Snippet`",`n    dependencies: [.package(path: `"$(Fwd (Join-Path $B 'swift'))`")],`n    targets: [.executableTarget(name: `"Snippet`", dependencies: [.product(name: `"Ifcnext`", package: `"swift`")])]`n)`n"
         Write-File (Join-Path $dir 'Sources\Snippet\main.swift') "import Foundation`nimport Ifcnext`n`nlet m = try Model(path: CommandLine.arguments[1])`n$code`n"
         @{ Line = "swift run --scratch-path $(Q (Join-Path $dir '.build')) -Xlinker -L$(Q $LibDir) Snippet $(Q $fix)"; Cwd = $dir } }
