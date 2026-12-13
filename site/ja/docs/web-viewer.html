@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e1cb2190e2f4">
+<meta name="ifcnext-source" content="fea97788151d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web ビューアーと UI フレームワーク · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
@@ -58,7 +58,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> は自分と同じ場所からビューアーを、jsDelivr から three.js を読み込み、
 <code>data-ifcnext</code> を持つすべての要素を開きます。<code>IfcNext.create(container, options)</code> は <code>Viewer.create</code>
 のオプションに加えて、開くモデル <code>src</code> を受け取り、ビューアーの promise を返します:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -244,6 +244,7 @@ Ctrl + A で表示中のすべての行。ダブルクリック（または Ente
     │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
+    │   ├── console.js       the console commands (window.ifc)
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
@@ -274,6 +275,7 @@ Ctrl + A で表示中のすべての行。ダブルクリック（または Ente
 <tr><td><code>contextMenu</code></td><td><code>true</code></td><td>右クリックメニュー</td></tr>
 <tr><td><code>units</code></td><td><code>true</code></td><td>プロパティ、データテーブル、そのエクスポートで値の横に単位を表示します（<code>4,000 mm</code>、<code>19.74 m²</code>）。<code>false</code>: 数値のみ。ユーザーは設定で切り替え、コードからは <code>viewer.setShowUnits(on)</code> を使います。</td></tr>
 <tr><td><code>ghost</code></td><td><code>false</code></td><td>何かを選択している間、ほかのすべての要素を薄く（元の色のまま半透明に）表示し、壁の向こうにあっても選択部分を目立たせます。オフ: 選択部分の色だけが変わります。ユーザーは設定で切り替え、コードからは <code>viewer.setGhost(on)</code> を使います。</td></tr>
+<tr><td><code>console</code></td><td><code>false</code></td><td>ブラウザーのコンソール用の短いコマンドを <code>window.ifc</code> に置きます（文字列なら別の名前）。モデルの調査やページのデバッグに使います（<a href="#console">コンソールコマンド</a>）。<code>ifcnext-embed.js</code> は最初のビューアーで有効にします。</td></tr>
 <tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>読み込み開始から表示される左下のステータスピル。最初のジオメトリが表示されるまで中央に出るカード（<a href="#loading">読み込み UI</a>）</td></tr>
 <tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>デバイスピクセル比の上限（高精細ほど遅くなります）</td></tr>
 <tr><td><code>memory</code></td><td>1.5 GB</td><td>ジオメトリ用の GPU メモリ予算。超えると、ビュー外のタイルが解放されます</td></tr>
@@ -646,6 +648,43 @@ viewer.setLocale("de");
 await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
 <p>キーは <code>Viewer.strings.en</code> にあります。<code>{name}</code> 形式のプレースホルダーはビューアーが埋めます。
 <code>viewer.t(key, vars)</code> で現在の言語のテキストを読めるので、独自の UI に使えます。</p>
+
+<h2 id="console">コンソールコマンド</h2>
+<p>ブラウザーの開発者ツール（F12）からモデルを調べたりページをデバッグしたりするには、コンソールコマンドを有効にします。
+ビューアーに既にあるクエリ（<code>viewer.engine.elements()</code>、<code>select()</code>、<code>isolate()</code> など）の短い名前で、
+結果を表として表示します:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { console: true });   // window.ifc
+await viewer.load("models/house.ifc");</code></pre>
+<p><code>ifcnext-embed.js</code> では最初のビューアーに最初から入っています（script タグに <code>data-console="false"</code>
+でなし、<code>data-console="bim"</code> で <code>window.bim</code>）。あとはコンソールで:</p>
+<pre data-lang="js"><code>ifc.help()                                   // every command
+ifc.info()                                   // schema, size, entity counts
+ifc.tree(3)                                  // the spatial structure, 3 levels
+ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
+ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
+ifc.count("IfcDoor")                         // 3
+ifc.group("type")                            // counts by type
+ifc.group(["storey", "type"], "IfcWall")
+ifc.select("IfcDoor")                        // select and highlight; ifc.select() clears
+ifc.select("door")                           // text: a name contains it
+ifc.select(299, 309)                         // STEP ids
+ifc.isolate("IfcWall", "IfcSlab")            // show only these; ifc.show() shows all again
+ifc.hide("IfcSpace")
+ifc.zoom("IfcStair")                         // select and frame
+ifc.selected                                 // [{ id, type }]
+ifc.props()                                  // properties of the selection, as tables
+ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of fields
+const walls = await ifc.find("IfcWall")      // every command also returns its data</code></pre>
+<p>クエリは順不同で次を組み合わせます: エンティティ型（<code>"IfcWall"</code>、<code>"IfcWall,IfcSlab"</code>）、フィルター
+<code>FIELD OP VALUE</code>（<code>"storey=Level 1"</code>、<code>"name~door"</code>、
+<code>"Qto_WallBaseQuantities.NetVolume&gt;2.5"</code>。すべて一致する必要があります）、その他の文字列（名前に含まれる）、STEP id、
+クエリオブジェクト（<code>{types, where, limit}</code>）。どのコマンドもデータの promise を返すので、結果を残すには
+<code>await</code> します。モデルの読み込み中に入力したコマンドは、読み込みの完了を待ちます。</p>
+<p>同じコマンドをコンソールなしで、自分のコードやテストから使うには:</p>
+<pre data-lang="js"><code>import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
+
+const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothing global
+const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</code></pre>
 
 <h2 id="api">ビューアーのリファレンス</h2>
 <div class="table-wrap"><table>

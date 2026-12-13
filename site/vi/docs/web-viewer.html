@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e1cb2190e2f4">
+<meta name="ifcnext-source" content="fea97788151d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trình xem web &amp; UI framework · Tài liệu ifcnext</title>
 <meta name="description" content="Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension.">
@@ -58,7 +58,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> nhận các tùy chọn của <code>Viewer.create</code>
 cùng <code>src</code> là mô hình cần mở, và trả về một promise của trình xem:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -245,6 +245,7 @@ và theo dõi nó mà không đụng tới phần bên trong.</p>
     │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
+    │   ├── console.js       the console commands (window.ifc)
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
@@ -275,6 +276,7 @@ hoặc liên kết từng stylesheet thay cho <code>ifcnext-viewer.css</code> (l
 <tr><td><code>contextMenu</code></td><td><code>true</code></td><td>Menu chuột phải</td></tr>
 <tr><td><code>units</code></td><td><code>true</code></td><td>Hiện đơn vị cạnh giá trị (<code>4,000 mm</code>, <code>19.74 m²</code>) trong thuộc tính, bảng dữ liệu và file xuất; <code>false</code>: chỉ số trần. Người dùng bật tắt trong Cài đặt; từ code dùng <code>viewer.setShowUnits(on)</code>.</td></tr>
 <tr><td><code>ghost</code></td><td><code>false</code></td><td>Khi có phần tử được chọn, làm mờ mọi phần tử khác (trong suốt, giữ màu riêng), để phần chọn nổi bật kể cả khi nằm sau tường. Tắt: chỉ phần chọn đổi màu. Người dùng bật tắt trong Cài đặt; từ code dùng <code>viewer.setGhost(on)</code>.</td></tr>
+<tr><td><code>console</code></td><td><code>false</code></td><td>Bộ lệnh ngắn cho console của trình duyệt trong <code>window.ifc</code> (một chuỗi: tên khác), để tìm hiểu mô hình và gỡ lỗi trang (<a href="#console">lệnh console</a>). <code>ifcnext-embed.js</code> bật nó cho trình xem đầu tiên.</td></tr>
 <tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>Nhãn trạng thái ở góc dưới bên trái, từ lúc bắt đầu tải; một thẻ ở giữa cho tới khi hình học đầu tiên hiện ra (<a href="#loading">giao diện tải</a>)</td></tr>
 <tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>Giới hạn tỷ lệ điểm ảnh của thiết bị (nét hơn thì chậm hơn)</td></tr>
 <tr><td><code>memory</code></td><td>1.5 GB</td><td>Ngân sách bộ nhớ GPU cho hình học; vượt quá thì các tile ngoài tầm nhìn được giải phóng</td></tr>
@@ -648,6 +650,43 @@ viewer.setLocale("de");
 await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
 <p>Các key nằm trong <code>Viewer.strings.en</code>. Placeholder dạng <code>{name}</code> được trình xem điền vào.
 <code>viewer.t(key, vars)</code> đọc một văn bản theo ngôn ngữ hiện tại, cho UI của riêng bạn.</p>
+
+<h2 id="console">Lệnh console</h2>
+<p>Để xem dữ liệu của mô hình hoặc gỡ lỗi trang từ công cụ dành cho nhà phát triển của trình duyệt (F12), hãy bật bộ lệnh
+console. Đó là các tên ngắn cho những truy vấn trình xem đã có (<code>viewer.engine.elements()</code>, <code>select()</code>,
+<code>isolate()</code>, …), và kết quả được in ra dạng bảng:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { console: true });   // window.ifc
+await viewer.load("models/house.ifc");</code></pre>
+<p>Với <code>ifcnext-embed.js</code>, trình xem đầu tiên đã có sẵn bộ lệnh (<code>data-console="false"</code> trên thẻ
+script: không có; <code>data-console="bim"</code>: nằm trong <code>window.bim</code>). Sau đó, trong console:</p>
+<pre data-lang="js"><code>ifc.help()                                   // every command
+ifc.info()                                   // schema, size, entity counts
+ifc.tree(3)                                  // the spatial structure, 3 levels
+ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
+ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
+ifc.count("IfcDoor")                         // 3
+ifc.group("type")                            // counts by type
+ifc.group(["storey", "type"], "IfcWall")
+ifc.select("IfcDoor")                        // select and highlight; ifc.select() clears
+ifc.select("door")                           // text: a name contains it
+ifc.select(299, 309)                         // STEP ids
+ifc.isolate("IfcWall", "IfcSlab")            // show only these; ifc.show() shows all again
+ifc.hide("IfcSpace")
+ifc.zoom("IfcStair")                         // select and frame
+ifc.selected                                 // [{ id, type }]
+ifc.props()                                  // properties of the selection, as tables
+ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of fields
+const walls = await ifc.find("IfcWall")      // every command also returns its data</code></pre>
+<p>Một truy vấn kết hợp, theo thứ tự bất kỳ: loại entity (<code>"IfcWall"</code>, <code>"IfcWall,IfcSlab"</code>), bộ lọc
+<code>FIELD OP VALUE</code> (<code>"storey=Level 1"</code>, <code>"name~door"</code>,
+<code>"Qto_WallBaseQuantities.NetVolume&gt;2.5"</code>; tất cả phải khớp), chữ khác (tên có chứa chữ đó), STEP id
+và một object truy vấn (<code>{types, where, limit}</code>). Mỗi lệnh trả về một promise chứa dữ liệu, nên hãy
+<code>await</code> nếu muốn giữ kết quả. Lệnh gõ khi mô hình còn đang tải sẽ chờ tải xong.</p>
+<p>Cũng các lệnh đó nhưng không qua console, cho code hoặc test của bạn:</p>
+<pre data-lang="js"><code>import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
+
+const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothing global
+const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</code></pre>
 
 <h2 id="api">Tham chiếu Viewer</h2>
 <div class="table-wrap"><table>

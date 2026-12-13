@@ -1,7 +1,7 @@
 // The ifcnext viewer from one classic <script> tag, like jQuery: no import map,
 // no type="module", no build step.
 //
-//   <script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"></script>
+//   <script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"></script>
 //
 //   <div data-ifcnext="model.ifc" style="height: 480px"></div>          (opened on its own)
 //
@@ -14,18 +14,26 @@
 // or your own server) and three.js from jsDelivr. Attributes of the script tag:
 //   data-three="URL"   another three.js module (three.module.js, 0.160 or later)
 //   data-auto="false"  do not open the elements that have data-ifcnext
+//   data-console="bim" the console commands of the first viewer in window.bim
+//                      instead of window.ifc ("false": none); ifc.help() lists them
 (function () {
   "use strict";
   if (typeof window === "undefined" || window.IfcNext) return;
 
   var script = document.currentScript;
-  // The package folder. The bare package URL (cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0,
+  // The package folder. The bare package URL (cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3,
   // served as this file through package.json "jsdelivr" / "unpkg") is a folder too.
+  var VERSION = "0.3.0";
   var here = new URL((script && script.src) || location.href);
   if (script && script.src && !/\.js$/.test(here.pathname)) here.pathname += "/";
+  // A range (@0.3) or no version at all is resolved by the CDN file by file, so the
+  // other files could come from another release than this one: pin them to this one.
+  here.pathname = here.pathname.replace(/(\/@chuongmep\/ifcnext-web)(@[^/]*)?\//, "$1@" + VERSION + "/");
   var base = new URL(".", here).href;
   var threeUrl = (script && script.getAttribute("data-three")) || "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
   var modules = null;
+  var consoleAttr = script && script.getAttribute("data-console");
+  var consoleName = consoleAttr === "false" ? null : consoleAttr || "ifc";
 
   // The viewer module (every export) and three.js, loaded once.
   function load() {
@@ -47,6 +55,11 @@
     var opts = Object.assign({}, options);
     var src = opts.src;
     delete opts.src;
+    // the first viewer gets the console commands, unless the options say otherwise
+    if (opts.console === undefined && consoleName) {
+      opts.console = consoleName;
+      consoleName = null;
+    }
     return load().then(function (mod) {
       if (!opts.three) opts.three = api.THREE;
       return mod.Viewer.create(container, opts);
@@ -73,7 +86,7 @@
     }));
   }
 
-  var api = { version: "0.3.0", base: base, load: load, create: create, scan: scan, Viewer: null, module: null, THREE: null };
+  var api = { version: VERSION, base: base, load: load, create: create, scan: scan, Viewer: null, module: null, THREE: null };
   window.IfcNext = api;
 
   if (!script || script.getAttribute("data-auto") !== "false") {

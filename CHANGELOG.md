@@ -27,7 +27,13 @@ when the minor version goes up, and each one is listed here.
   release with the other packages. It also runs from a CDN (jsDelivr), workers included.
 - `ifcnext-embed.js` in `@chuongmep/ifcnext-web`: the viewer from one classic `<script>` tag,
   like jQuery, with no import map and no `type="module"`. `IfcNext.create("#app", { src })`, or
-  `<div data-ifcnext="model.ifc">` opened on its own.
+  `<div data-ifcnext="model.ifc">` opened on its own. Short URL:
+  `https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3` (the other files are pinned to the
+  same release).
+- Console commands in the web viewer (`window.ifc`, option `console: true`, on with
+  `ifcnext-embed.js`): `ifc.find("IfcWall", "storey=Level 1")`, `count`, `group`, `tree`, `select`,
+  `isolate`, `hide`, `show`, `zoom`, `props`, `units`, `help()`; answers printed as tables and
+  returned. `consoleCommands(viewer)` gives the same without a global.
 
 ### Changed
 

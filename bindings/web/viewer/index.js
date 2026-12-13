@@ -14,6 +14,7 @@
 //                themes.js      themes and accents   views.js     standard views
 //                icons.js       the icon set         dom.js       DOM helpers
 //                emitter.js     events
+//                console.js     the console commands (window.ifc)
 //   ui/          toolbar.js, panel.js, context-menu.js, tooltip.js
 //   extensions/  extension.js (the base class) and the built-ins, one file each:
 //                nav-cube, model-tree, model-browser, properties, data-table,
@@ -49,6 +50,7 @@ Viewer.registerExtension("ifc.clash", ClashExtension);
 
 export { Viewer };
 export { Emitter } from "./core/emitter.js";
+export { consoleCommands, installConsole, parseQuery } from "./core/console.js";
 export { Navigation } from "./core/navigation.js";
 export { Toolbar, ToolbarGroup, Button } from "./ui/toolbar.js";
 export { Panel } from "./ui/panel.js";

@@ -35,10 +35,26 @@ DOC_VERSIONS = [
     # the web package from a CDN: the sample viewer and the web viewer guide
     ("examples/web-viewer/index.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
     ("site/docs/web-viewer.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
-    # the one-script embed: its usage comment and IfcNext.version
-    ("bindings/web/ifcnext-embed.js", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
-    ("bindings/web/ifcnext-embed.js", re.compile(r'(version: ")(\d+\.\d+\.\d+)(")')),
+    # the one-script embed: the version it pins the other files to
+    ("bindings/web/ifcnext-embed.js", re.compile(r'(var VERSION = ")(\d+\.\d+\.\d+)(")')),
 ]
+# The same with MAJOR.MINOR only: the short embed URL (@chuongmep/ifcnext-web@0.3), which takes
+# every patch release of that minor version.
+MINOR_VERSIONS = [
+    (rel, re.compile(r'(@chuongmep/ifcnext-web@)(\d+\.\d+)(")'))
+    for rel in (
+        "bindings/web/ifcnext-embed.js",
+        "bindings/web/README.md",
+        "site/docs/web-viewer.html",
+        "site/vi/docs/web-viewer.html",
+        "site/zh/docs/web-viewer.html",
+        "site/ja/docs/web-viewer.html",
+    )
+]
+
+
+def minor(version: str) -> str:
+    return ".".join(version.split(".")[:2])
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)
 
@@ -90,6 +106,13 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
         if p.exists():
             m = pat.search(p.read_text(encoding="utf-8"))
             found[f"{rel} (example {i + 1})"] = m.group(2) if m else "missing"
+    want = found["Cargo.toml"]
+    for rel, pat in MINOR_VERSIONS:
+        p = root / rel
+        if p.exists():
+            m = pat.search(p.read_text(encoding="utf-8"))
+            # compared as MAJOR.MINOR: stands for the full version when they agree
+            found[f"{rel} (short URL)"] = (want if m.group(2) == minor(want) else m.group(2)) if m else "missing"
     return found
 
 
@@ -149,6 +172,14 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
             if out != text:
                 p.write_text(out, encoding="utf-8", newline="\n")
                 changed.append(rel)
+    for rel, pat in MINOR_VERSIONS:
+        p = root / rel
+        if p.exists():
+            text = p.read_text(encoding="utf-8")
+            out = pat.sub(lambda m: m.group(1) + minor(new) + m.group(3), text)
+            if out != text:
+                p.write_text(out, encoding="utf-8", newline="\n")
+                changed.append(f"{rel} (short URL)")
     return changed
 
 

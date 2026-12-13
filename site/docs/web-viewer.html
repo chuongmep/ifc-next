@@ -57,7 +57,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> takes the options of <code>Viewer.create</code>
 plus <code>src</code>, the model to open, and returns a promise of the viewer:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;
@@ -244,6 +244,7 @@ and follow it without touching its internals.</p>
     │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
     │   ├── dom.js           el(), icon(), prettyType(), colours, storage
     │   ├── emitter.js       on / once / off / emit
+    │   ├── console.js       the console commands (window.ifc)
     │   └── registry.js      extension classes by id
     ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
     ├── extensions/          extension.js (base class) and one file per built-in:
@@ -274,6 +275,7 @@ or link single stylesheets instead of <code>ifcnext-viewer.css</code> (<code>tok
 <tr><td><code>contextMenu</code></td><td><code>true</code></td><td>Right-click menu</td></tr>
 <tr><td><code>units</code></td><td><code>true</code></td><td>Show units next to values (<code>4,000 mm</code>, <code>19.74 m²</code>) in the properties, the data table and its exports; <code>false</code>: the bare numbers. Users switch it in Settings; <code>viewer.setShowUnits(on)</code> from code.</td></tr>
 <tr><td><code>ghost</code></td><td><code>false</code></td><td>While something is selected, fade every other element (see-through, in its own colours), so the selection stands out even behind walls. Off: only the selection changes colour. Users switch it in Settings; <code>viewer.setGhost(on)</code> from code.</td></tr>
+<tr><td><code>console</code></td><td><code>false</code></td><td>Short commands for the browser console in <code>window.ifc</code> (a string: another name), to explore the model and debug a page (<a href="#console">console commands</a>). <code>ifcnext-embed.js</code> turns it on for its first viewer.</td></tr>
 <tr><td><code>status</code>, <code>splash</code></td><td><code>true</code>, <code>false</code></td><td>The status pill at the bottom left, from the start of a load; a card in the middle until the first geometry shows (<a href="#loading">loading UI</a>)</td></tr>
 <tr><td><code>maxPixelRatio</code></td><td><code>2</code></td><td>Cap on the device pixel ratio (sharper is slower)</td></tr>
 <tr><td><code>memory</code></td><td>1.5 GB</td><td>GPU memory budget for geometry; tiles out of view are freed past it</td></tr>
@@ -647,6 +649,43 @@ viewer.setLocale("de");
 await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });</code></pre>
 <p>The keys are in <code>Viewer.strings.en</code>. <code>{name}</code>-style placeholders are filled in by the viewer.
 <code>viewer.t(key, vars)</code> reads a text in the current language, for your own UI.</p>
+
+<h2 id="console">Console commands</h2>
+<p>To look into a model or debug a page from the browser's developer tools (F12), turn on the console commands. They
+are short names for the queries the viewer already has (<code>viewer.engine.elements()</code>, <code>select()</code>,
+<code>isolate()</code>, …), and print their answers as tables:</p>
+<pre data-lang="js"><code>const viewer = await Viewer.create("#app", { console: true });   // window.ifc
+await viewer.load("models/house.ifc");</code></pre>
+<p>With <code>ifcnext-embed.js</code> the first viewer has them already (<code>data-console="false"</code> on the script
+tag: none; <code>data-console="bim"</code>: in <code>window.bim</code>). Then, in the console:</p>
+<pre data-lang="js"><code>ifc.help()                                   // every command
+ifc.info()                                   // schema, size, entity counts
+ifc.tree(3)                                  // the spatial structure, 3 levels
+ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
+ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
+ifc.count("IfcDoor")                         // 3
+ifc.group("type")                            // counts by type
+ifc.group(["storey", "type"], "IfcWall")
+ifc.select("IfcDoor")                        // select and highlight; ifc.select() clears
+ifc.select("door")                           // text: a name contains it
+ifc.select(299, 309)                         // STEP ids
+ifc.isolate("IfcWall", "IfcSlab")            // show only these; ifc.show() shows all again
+ifc.hide("IfcSpace")
+ifc.zoom("IfcStair")                         // select and frame
+ifc.selected                                 // [{ id, type }]
+ifc.props()                                  // properties of the selection, as tables
+ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of fields
+const walls = await ifc.find("IfcWall")      // every command also returns its data</code></pre>
+<p>A query mixes, in any order: entity types (<code>"IfcWall"</code>, <code>"IfcWall,IfcSlab"</code>), filters
+<code>FIELD OP VALUE</code> (<code>"storey=Level 1"</code>, <code>"name~door"</code>,
+<code>"Qto_WallBaseQuantities.NetVolume&gt;2.5"</code>; all must match), other text (a name that contains it), STEP ids
+and a query object (<code>{types, where, limit}</code>). Every command returns a promise of its data, so
+<code>await</code> it to keep the result. A command typed while the model still loads waits for it.</p>
+<p>The same commands without the console, for your own code or tests:</p>
+<pre data-lang="js"><code>import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
+
+const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothing global
+const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");</code></pre>
 
 <h2 id="api">Viewer reference</h2>
 <div class="table-wrap"><table>

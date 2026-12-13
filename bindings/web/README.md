@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3.0/ifcnext-embed.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.3"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -56,7 +56,8 @@ ifcnext-viewer.css       @imports viewer/styles/*.css
 viewer/
   index.js               registers the built-in extensions, exports everything
   core/                  viewer.js (Viewer), navigation.js, defaults.js, themes.js,
-                         views.js, icons.js, dom.js, emitter.js, registry.js
+                         views.js, icons.js, dom.js, emitter.js, registry.js,
+                         console.js (window.ifc)
   ui/                    toolbar.js, panel.js, context-menu.js, tooltip.js
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
@@ -67,7 +68,19 @@ viewer/
                          menu.css, hud.css, motion.css
 ```
 
-The full guide (options, tokens, events, commands, extension, toolbar, panel and
+Console commands, to explore a model or debug a page from the browser's developer tools:
+`Viewer.create("#app", { console: true })` (on by default with `ifcnext-embed.js`) puts them in
+`window.ifc`.
+
+```js
+ifc.find("IfcWall", "storey=Level 1")   // a table of the records
+ifc.count("IfcDoor"); ifc.group("type"); ifc.tree(3)
+ifc.select("IfcDoor"); ifc.isolate("IfcWall"); ifc.show()
+ifc.props()                             // properties of the selection
+ifc.help()                              // every command
+```
+
+The full guide (options, tokens, events, commands, console, extension, toolbar, panel and
 menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
 
 ## Build (from the repository)

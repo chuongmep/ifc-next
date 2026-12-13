@@ -10,6 +10,7 @@ import { Tooltip, shortcutKeys } from "../ui/tooltip.js";
 import { DEFAULTS } from "./defaults.js";
 import { cssColor, el, fmt, formatValue, icon, kebab, loadCss, modelName, normalizeShortcut, pct, prettyType } from "./dom.js";
 import { Emitter } from "./emitter.js";
+import { installConsole } from "./console.js";
 import { ICONS } from "./icons.js";
 import { Navigation } from "./navigation.js";
 import { registry } from "./registry.js";
@@ -54,6 +55,9 @@ export class Viewer extends Emitter {
     const engine = options.engine ?? (await IfcEngine.create(options.engineOptions));
     const viewer = new Viewer(container, { ...options, three, engine, _ownEngine: !options.engine });
     await viewer._loadExtensions();
+    // console commands (window.ifc): true, or the name of the global
+    const name = options.console ?? DEFAULTS.console;
+    if (name) viewer.console = installConsole(viewer, typeof name === "string" ? name : "ifc");
     return viewer;
   }
 
