@@ -36,6 +36,7 @@
 
 #include <array>
 #include <cerrno>
+#include <clocale>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -45,7 +46,10 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <istream>
+#include <locale>
+#include <sstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -54,6 +58,23 @@
 #include <vector>
 
 #include "ifcnext.h"
+
+// Numbers are written and read with std::to_chars / std::from_chars, which ignore the C
+// locale (snprintf("%g") and strtod follow it: under a comma locale 2.5 became "2,5").
+// Library releases without floating-point <charconv> (GCC < 11, older libc++) use a
+// locale-independent fallback (also chosen with -DIFCNEXT_FLOAT_CHARCONV=0).
+#if defined(__has_include)
+#if __has_include(<charconv>)
+#include <charconv>
+#endif
+#endif
+#ifndef IFCNEXT_FLOAT_CHARCONV
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#define IFCNEXT_FLOAT_CHARCONV 1
+#else
+#define IFCNEXT_FLOAT_CHARCONV 0
+#endif
+#endif
 
 /// The ifcnext C++ SDK.
 namespace ifcnext {
@@ -183,17 +204,58 @@ inline std::string quote(const std::string& s) {
 }  // namespace detail
 
 namespace detail {
-// A number as JSON (shortest round-trip form; integers without a fraction).
+// A number as JSON (shortest round-trip form; integers without a fraction), whatever the
+// C locale.
 inline std::string num(double v) {
-    char buf[32];
+#if IFCNEXT_FLOAT_CHARCONV
+    char buf[64];
+    auto r = std::to_chars(buf, buf + sizeof buf, v);
+    return std::string(buf, r.ptr);
+#else
+    char buf[64];
     std::snprintf(buf, sizeof buf, "%.17g", v);
-    std::string s(buf);
     // %.17g may print 0.20000000000000001; prefer the shortest form that round-trips
+    // (strtod reads what snprintf wrote: both follow the same locale)
     for (int p = 1; p < 17; p++) {
-        std::snprintf(buf, sizeof buf, "%.*g", p, v);
-        if (std::strtod(buf, nullptr) == v) return buf;
+        char t[64];
+        std::snprintf(t, sizeof t, "%.*g", p, v);
+        if (std::strtod(t, nullptr) == v) {
+            std::memcpy(buf, t, sizeof t);
+            break;
+        }
+    }
+    // the locale's decimal separator (e.g. ",") becomes JSON's "."
+    std::string s(buf);
+    const char* dp = std::localeconv()->decimal_point;
+    std::string sep = dp && *dp ? dp : ".";
+    if (sep != ".") {
+        size_t at = s.find(sep);
+        if (at != std::string::npos) s.replace(at, sep.size(), ".");
     }
     return s;
+#endif
+}
+
+// A JSON number lexeme (with "."), whatever the C locale.
+inline double parse_double(const std::string& lexeme) {
+#if IFCNEXT_FLOAT_CHARCONV
+    double v = 0;
+    auto r = std::from_chars(lexeme.data(), lexeme.data() + lexeme.size(), v);
+    if (r.ec == std::errc::result_out_of_range) {
+        // as strtod: overflow is +-inf, underflow 0
+        bool neg = !lexeme.empty() && lexeme[0] == '-';
+        size_t e = lexeme.find_first_of("eE");
+        bool big = e != std::string::npos && lexeme[e + 1] != '-';
+        return big ? (neg ? -HUGE_VAL : HUGE_VAL) : (neg ? -0.0 : 0.0);
+    }
+    return v;
+#else
+    std::istringstream in(lexeme);
+    in.imbue(std::locale::classic());
+    double v = 0;
+    in >> v;
+    return v;
+#endif
 }
 template <size_t N>
 inline std::string arr(const std::array<double, N>& a) {
@@ -505,7 +567,7 @@ private:
             long long v = std::strtoll(lexeme.c_str(), nullptr, 10);
             if (errno != ERANGE) return Json(static_cast<int64_t>(v));
         }
-        return Json(std::strtod(lexeme.c_str(), nullptr));
+        return Json(detail::parse_double(lexeme));
     }
 
     uint32_t hex4() {
@@ -731,6 +793,25 @@ public:
     std::vector<double> sums() const {
         std::vector<double> out;
         for (const Json& x : json["sums"].values()) out.push_back(x.as_double());
+        return out;
+    }
+};
+
+/// Reply of Model::units(): the project's units and those of the asked property fields.
+class UnitsResult : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Unit type to symbol, e.g. "LENGTHUNIT" to "mm".
+    std::map<std::string, std::string> project() const { return symbols("project"); }
+    /// Each asked field that has a unit, to its symbol.
+    std::map<std::string, std::string> fields() const { return symbols("fields"); }
+
+private:
+    std::map<std::string, std::string> symbols(const std::string& key) const {
+        std::map<std::string, std::string> out;
+        const Json& o = json[key];
+        if (!o.is_object()) return out;
+        for (size_t i = 0; i < o.keys().size(); i++) out[o.keys()[i]] = o.values()[i].as_string();
         return out;
     }
 };
@@ -1510,25 +1591,115 @@ struct Result {
     std::vector<uint8_t> bin;
 };
 
-/// A lazy sequence of raw JSON records; use with range-for.
+namespace detail {
+/// A native pointer shared by threads (the model of .NET's SafeHandle): every call holds a
+/// Use while it runs; close() only marks it closed, and the native release runs when the
+/// last Use ends, so closing on one thread never frees the object under a call on another.
+template <class T>
+class Native {
+public:
+    Native(T* p, void (*release)(T*)) : p_(p), release_(release) {}
+    ~Native() {
+        if (p_) release_(p_);
+    }
+    Native(const Native&) = delete;
+    Native& operator=(const Native&) = delete;
+
+    /// One call in flight: the pointer stays valid until the Use is destroyed.
+    class Use {
+    public:
+        Use(Native* n, T* p) : n_(n), p_(p) {}
+        ~Use() {
+            if (n_) n_->done();
+        }
+        Use(Use&& o) noexcept : n_(o.n_), p_(o.p_) { o.n_ = nullptr; }
+        Use(const Use&) = delete;
+        Use& operator=(const Use&) = delete;
+        Use& operator=(Use&&) = delete;
+        /// The pointer (null once closed).
+        T* get() const { return p_; }
+        /// False once closed.
+        explicit operator bool() const { return n_ != nullptr; }
+
+    private:
+        Native* n_;
+        T* p_;
+    };
+
+    /// Starts a call; an empty Use once closed.
+    Use use() {
+        std::lock_guard<std::mutex> l(m_);
+        if (closed_ || !p_) return Use(nullptr, nullptr);
+        busy_++;
+        return Use(this, p_);
+    }
+
+    /// Marks it closed; releases it now unless a call is in flight. Idempotent.
+    void close() {
+        T* p = nullptr;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (closed_) return;
+            closed_ = true;
+            if (busy_ == 0) std::swap(p, p_);
+        }
+        if (p) release_(p);
+    }
+
+    /// Whether close() was called.
+    bool closed() const {
+        std::lock_guard<std::mutex> l(m_);
+        return closed_ || !p_;
+    }
+
+private:
+    void done() {
+        T* p = nullptr;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (--busy_ == 0 && closed_) std::swap(p, p_);
+        }
+        if (p) release_(p);
+    }
+
+    mutable std::mutex m_;
+    T* p_;
+    void (*release_)(T*);
+    size_t busy_ = 0;
+    bool closed_ = false;
+};
+}  // namespace detail
+
+/// A lazy sequence of raw JSON records; use with range-for. close() may be called from
+/// another thread (the reading thread then sees the end).
 class Stream {
 public:
     /// Takes ownership of an ABI stream.
-    explicit Stream(struct ifcnext_stream* s) : s_(s, &ifcnext_stream_close) {}
+    explicit Stream(struct ifcnext_stream* s) : s_(new detail::Native<struct ifcnext_stream>(s, &ifcnext_stream_close)) {}
 
-    /// Next record into `out`; false at the end. Throws on error.
+    /// Next record into `out`; false at the end (or once closed). Throws on error.
     bool next(Result& out) {
         if (!s_) return false;
         detail::Buf j, b;
-        int32_t st = ifcnext_next(s_.get(), &j.b, &b.b);
+        int32_t st;
+        {
+            auto u = s_->use();
+            if (!u) return false;
+            st = ifcnext_next(u.get(), &j.b, &b.b);
+        }
         if (st == IFCNEXT_END) {
-            s_.reset();
+            s_->close();
             return false;
         }
         detail::check(st, j.str());
         out.json = j.str();
         out.bin = b.vec();
         return true;
+    }
+
+    /// Stops the stream early and releases it; safe to call twice, and from another thread.
+    void close() {
+        if (s_) s_->close();
     }
 
     /// Input iterator over the records (JSON text).
@@ -1559,7 +1730,7 @@ public:
     iterator end() { return iterator(); }
 
 private:
-    std::unique_ptr<struct ifcnext_stream, void (*)(struct ifcnext_stream*)> s_;
+    std::unique_ptr<detail::Native<struct ifcnext_stream>> s_;
 };
 
 /// A lazy sequence of typed records (ElementRecord, EntityRecord); use with range-for.
@@ -1607,25 +1778,29 @@ private:
     Stream s_;
 };
 
-/// Any ABI object (a model, a writer, ...). Move-only; closed on destruction.
+/// Any ABI object (a model, a writer, ...). Move-only; closed on destruction. Its methods
+/// may be called from several threads, and close() may run while other calls are in flight
+/// (the object is released when the last of them returns; later calls throw "closed").
 class Handle {
 public:
     /// Opens an ABI object from a JSON request such as {"op":"open","path":"model.ifc"}.
-    explicit Handle(const std::string& request) : h_(nullptr, &ifcnext_close) {
+    explicit Handle(const std::string& request) {
         ifcnext_handle* h = nullptr;
         detail::Buf j;
         int32_t st = ifcnext_new(request.c_str(), &h, &j.b);
         detail::check(st, j.str());
-        h_.reset(h);
+        h_.reset(new detail::Native<ifcnext_handle>(h, &ifcnext_close));
         description_ = j.str();
     }
 
     /// Runs one operation (a JSON request); returns the JSON reply plus the binary side buffer.
     Result call_raw(const std::string& request, const uint8_t* in = nullptr, size_t in_len = 0) const {
-        // a NULL handle would run the request as a stateless operation
-        if (!h_) throw Error("closed", "handle is closed");
         detail::Buf j, b;
-        int32_t st = ifcnext_call(h_.get(), request.c_str(), in, in_len, &j.b, &b.b);
+        int32_t st;
+        {
+            auto u = live();
+            st = ifcnext_call(u.get(), request.c_str(), in, in_len, &j.b, &b.b);
+        }
         detail::check(st, j.str());
         return {j.str(), b.vec()};
     }
@@ -1634,24 +1809,40 @@ public:
 
     /// Runs a streaming operation; the request is validated now (errors throw here).
     Stream stream(const std::string& request, const uint8_t* in = nullptr, size_t in_len = 0) const {
-        if (!h_) throw Error("closed", "handle is closed");
         struct ifcnext_stream* s = nullptr;
         detail::Buf j;
-        int32_t st = ifcnext_stream(h_.get(), request.c_str(), in, in_len, &s, &j.b);
+        int32_t st;
+        {
+            auto u = live();
+            st = ifcnext_stream(u.get(), request.c_str(), in, in_len, &s, &j.b);
+        }
         detail::check(st, j.str());
         return Stream(s);
     }
 
     /// The JSON the library returned when the object was opened (kind, schema, ...).
     const std::string& description() const { return description_; }
-    /// Closes the object now (also done by the destructor).
-    void close() { h_.reset(); }
+    /// Closes the object now (also done by the destructor); safe to call twice, and while
+    /// other threads are in a call.
+    void close() {
+        if (h_) h_->close();
+    }
+    /// Whether close() was called (or the handle was moved from).
+    bool closed() const { return !h_ || h_->closed(); }
 
 protected:
     void set_description(std::string d) { description_ = std::move(d); }
 
 private:
-    std::unique_ptr<ifcnext_handle, void (*)(ifcnext_handle*)> h_;
+    // a NULL handle would run the request as a stateless operation: closed is an error
+    detail::Native<ifcnext_handle>::Use live() const {
+        if (!h_) throw Error("closed", "handle is closed");
+        auto u = h_->use();
+        if (!u) throw Error("closed", "handle is closed");
+        return u;
+    }
+
+    std::unique_ptr<detail::Native<ifcnext_handle>> h_;
     std::string description_;
 };
 
@@ -1751,6 +1942,13 @@ public:
         std::vector<TreeNode> out;
         for (const Json& n : reply.json.values()) out.emplace_back(n);
         return out;
+    }
+
+    /// The project's units, and the unit of each property field that has one (the unit named on
+    /// the property, else the project's unit of the value's kind).
+    /// @param fields "Pset.Property" names, as for elements() select; empty for none.
+    UnitsResult units(const std::vector<std::string>& fields = {}) const {
+        return UnitsResult(call("{\"op\":\"units\",\"fields\":" + detail::string_array(fields) + "}"));
     }
 
     /// Runs clash tests on this model alone (ifcnext::clash() checks several files together).

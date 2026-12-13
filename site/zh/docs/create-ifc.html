@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="463588cf044d">
+<meta name="ifcnext-source" content="e25d991fe1b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>创建 IFC 文件 · ifcnext 文档</title>
 <meta name="description" content="用任意语言、CLI 或 AI 智能体（MCP）编写包含墙、门、窗、楼板、空间、柱、梁和家具的全新 IFC 模型。">
@@ -320,8 +320,8 @@ id：<code>{"id", "guid", "openings": [{"id", "fill"}]}</code>。</p>
 因此失败时绝不会留下写了一半的模型。已存在的文件会被拒绝，除非传入 <code>overwrite</code>。</p>
 
 <h2 id="from-an-ai-agent">通过 AI 智能体</h2>
-<p><code>ifcnext mcp --root ./models</code> 在查询工具之外还提供 <code>ifc_create</code>（用
-<code>--read-only</code> 启动可将其隐藏）。工具描述会教智能体上述操作，因此像
+<p><code>ifcnext mcp --root ./models --allow-write</code> 在查询工具之外还提供 <code>ifc_create</code>
+（不带 <code>--allow-write</code> 时服务器只读）。工具描述会教智能体上述操作，因此像
 <em>“创建 designs/flat.ifc：一套 6 × 4 m、层高 3 m 的公寓，南侧设入户门，东侧是带窗的卧室”</em>这样的提示，
 就能生成一个文件，智能体可立即用 <code>ifc_count</code> 或
 <code>ifc_elements</code> 检查。路径必须位于 <code>--root</code> 之内，并以 <code>.ifc</code> 结尾。使用

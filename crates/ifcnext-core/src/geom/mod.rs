@@ -294,11 +294,21 @@ struct Budget {
     /// Set once the budget is exceeded: the whole representation fails
     /// instead of losing the offending item with a warning.
     exceeded: bool,
+    /// Set once a mapped representation is found to map itself (through
+    /// any chain of maps): like `exceeded`, the whole representation fails.
+    cyclic: bool,
+    /// The mapped representations being built around this one, outermost first.
+    maps: Vec<u64>,
 }
 
 impl Budget {
     fn new() -> Budget {
-        Budget { room: TRIANGLES_MAX, exceeded: false }
+        Budget { room: TRIANGLES_MAX, exceeded: false, cyclic: false, maps: vec![] }
+    }
+
+    /// Whether an item failing must fail the whole representation.
+    fn fatal(&self) -> bool {
+        self.exceeded || self.cyclic
     }
 
     /// Take `n` triangles, or fail and mark the budget exceeded.
@@ -520,16 +530,31 @@ impl<'m> Kernel<'m> {
         let three = ty.contains("3D");
         let ax1 = self.direction(a.at(0));
         let ax2 = self.direction(a.at(1));
+        // IfcBaseAxis: the axes may form a left-handed (mirroring) frame;
+        // `Mesh::transform` reverses the winding of such placements
         let (x, y, z) = if three {
+            // z = Axis3 or (0,0,1); x = IfcFirstProjAxis(z, Axis1)
             let z = self.direction(a.at(4)).unwrap_or(V3::Z);
             let f = frame(V3::ZERO, Some(z), ax1);
-            // second axis: Axis2 projected, else z × x
-            let y = ax2.and_then(|y| (y - f.z * y.dot(f.z) - f.x * y.dot(f.x)).norm()).unwrap_or(f.y);
+            // y = IfcSecondProjAxis(z, x, Axis2): Axis2, or (0,1,0), with its z
+            // and x parts taken out. Its sign is kept, so it may mirror; z × x
+            // only when it is degenerate
+            let y = ax2.unwrap_or(V3::Y);
+            let y = (y - f.z * y.dot(f.z) - f.x * y.dot(f.x)).norm().unwrap_or(f.y);
             (f.x, y, f.z)
         } else {
-            let x = ax1.unwrap_or(V3::X);
-            let y = ax2.and_then(|y| (y - x * y.dot(x)).norm()).unwrap_or(v3(-x.y, x.x, 0.0));
-            (x, y, V3::Z)
+            let perp = |d: V3| v3(-d.y, d.x, 0.0);
+            let flat = |d: Option<V3>| d.and_then(|d| v3(d.x, d.y, 0.0).norm());
+            match (flat(ax1), flat(ax2)) {
+                // x = Axis1, y = its orthogonal complement, turned to Axis2's side
+                (Some(x), ax2) => {
+                    let y = perp(x);
+                    (x, if ax2.is_some_and(|d| d.dot(y) < 0.0) { -y } else { y }, V3::Z)
+                }
+                // y = Axis2, x = minus its orthogonal complement (right-handed)
+                (None, Some(y)) => (-perp(y), y, V3::Z),
+                (None, None) => (V3::X, V3::Y, V3::Z),
+            }
         };
         let (s2, s3) = if ty.ends_with("NONUNIFORM") {
             if three {
@@ -775,7 +800,7 @@ impl<'m> Kernel<'m> {
         let mut out = vec![];
         for it in a.at(3).as_refs() {
             if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth, budget) {
-                if budget.exceeded {
+                if budget.fatal() {
                     return Err(e);
                 }
                 warnings.push(format!("#{it}: {e}"));
@@ -787,17 +812,29 @@ impl<'m> Kernel<'m> {
     /// Parts of a mapped representation, built once per kernel (with a
     /// budget of its own, so that it does not depend on its first user). Its
     /// warnings are cached with it and reported to every product that uses it.
-    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize) -> Result<Arc<MappedRep>> {
+    /// A representation that maps itself, directly or through other maps,
+    /// fails (and marks `parent` cyclic) instead of being copied into itself.
+    fn mapped_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, parent: &mut Budget) -> Result<Arc<MappedRep>> {
         let cached = self.map_cache.read().unwrap().get(&rep).cloned();
         let m = match cached {
             Some(m) => m,
             None => {
+                if parent.maps.contains(&rep) {
+                    parent.cyclic = true;
+                    bail!("cyclic mapped representation #{rep}");
+                }
                 let mut w = vec![];
                 let mut budget = Budget::new();
+                budget.maps = parent.maps.iter().copied().chain([rep]).collect();
                 let (parts, over_budget) = match self.rep_parts(rep, &mut w, depth, &mut budget) {
                     Ok(parts) => (parts, false),
                     // cached as well: every later use fails at once
                     Err(_) if budget.exceeded => (vec![], true),
+                    // not cached: any later use finds the cycle again at once
+                    Err(e) if budget.cyclic => {
+                        parent.cyclic = true;
+                        return Err(e);
+                    }
                     Err(e) => return Err(e),
                 };
                 let triangles = parts.iter().map(Part::triangle_count).sum();
@@ -825,7 +862,7 @@ impl<'m> Kernel<'m> {
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);
             let rep = ma.r(1)?;
-            let m = self.mapped_parts(rep, warnings, depth + 1)?;
+            let m = self.mapped_parts(rep, warnings, depth + 1, budget)?;
             if m.over_budget {
                 return Err(budget.exceed());
             }

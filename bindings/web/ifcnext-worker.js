@@ -70,13 +70,21 @@ export class IfcEngine {
   async open(source, { onManifest, onTile, onProgress, ...stream } = {}) {
     this.convert?.terminate();
     this.convert = null;
+    // a newer open() makes this one stale: it stops (with "cancelled") at its next step
+    const gen = (this._openGen = (this._openGen ?? 0) + 1);
+    const stale = () => gen !== this._openGen;
+    const cancelled = () => new Error("cancelled");
     const t0 = performance.now();
-    // a URL relative to the page, not to this file (workers resolve against it)
-    const src = source instanceof URL || typeof source === "string" ? new URL(source, globalThis.location?.href).href : source;
+    // a URL relative to the page, not to this file (workers resolve against it);
+    // bytes (an ArrayBuffer or a typed array) become a Blob, which every worker reads
+    const src = source instanceof URL || typeof source === "string"
+      ? new URL(source, globalThis.location?.href).href
+      : source instanceof Blob ? source : new Blob([source]);
     this._stopProps(); // the last model's memory goes now
     this._stopClash();
     this._model = null; // nothing reads the last model while this one is looked up
     const look = await this.io.call("lookup", { source: src, stream });
+    if (stale()) throw cancelled();
     // what the properties worker opens: a File, the bytes, the cached copy or the URL
     this._model = { source: look.blob ?? src, key: look.key };
     const m = look.manifest;
@@ -89,11 +97,22 @@ export class IfcEngine {
     // so a cached model never pays for starting them
     const conv = this._startConverter();
     this.convert = conv.port;
-    const convert = await conv.ready;
+    const convert = await conv.ready.catch((e) => {
+      throw stale() ? cancelled() : e;
+    });
+    // a newer open() stops this.convert, which is then no longer this one: stop it here
+    if (stale()) {
+      convert.terminate();
+      throw cancelled();
+    }
     let done;
     const finished = new Promise((resolve) => (done = resolve));
     const ch = new MessageChannel();
     await this.io.call("sink", { port: ch.port1 }, null, [ch.port1]);
+    if (stale()) {
+      convert.terminate();
+      throw cancelled();
+    }
     const args = { source: look.blob ?? src, key: look.key, stream, resume: m, sink: ch.port2 };
     const call = convert.call("convert", args, (event, d) => {
       if (event === "progress") onProgress?.(d);
@@ -101,7 +120,7 @@ export class IfcEngine {
       else if (event === "tile") onTile?.(d.i, decodeChunk(new Uint8Array(d.chunk)), d.meta);
       else if (event === "done") {
         // the IFC the conversion read: properties use it instead of reading it again
-        if (d.blob && this._model?.key === look.key && !(this._model.source instanceof Blob)) this._model.source = d.blob;
+        if (d.blob && !stale() && this._model?.key === look.key && !(this._model.source instanceof Blob)) this._model.source = d.blob;
         done(d);
       }
     }, [ch.port2]);
@@ -111,7 +130,10 @@ export class IfcEngine {
       convert.terminate();
       if (this.convert === convert) this.convert = null;
     });
-    const r = await Promise.race([finished, call]);
+    const r = await Promise.race([finished, call]).catch((e) => {
+      throw stale() ? cancelled() : e;
+    });
+    if (stale()) throw cancelled();
     return { cached: false, resumed: !!m, tiles: r.tiles, products: r.products, ms: performance.now() - t0 };
   }
 
@@ -121,19 +143,28 @@ export class IfcEngine {
     return decodeChunk(new Uint8Array(r.chunk));
   }
 
+  /** `op` on the worker `port()` gives; a rejected promise (never a throw) when no model is open. */
+  _ask(port, op, args) {
+    try {
+      return port().call(op, args);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
   /** `{entity, properties, units}` of a product (the first call opens the IFC, in a worker of its own). */
   properties(id) {
-    return this._props().call("properties", { id });
+    return this._ask(() => this._props(), "properties", { id });
   }
 
   /** The spatial structure of the open model: `[{id, type, name, guid, children}]`. */
   tree() {
-    return this._props().call("tree");
+    return this._ask(() => this._props(), "tree");
   }
 
   /** Schema, header and entity counts of the open model. */
   info() {
-    return this._props().call("info");
+    return this._ask(() => this._props(), "info");
   }
 
   /**
@@ -142,17 +173,17 @@ export class IfcEngine {
    * `Pset.Prop`, ..). `select: ["id", "material"]` keeps it small.
    */
   elements(query = {}) {
-    return this._props().call("elements", { query });
+    return this._ask(() => this._props(), "elements", { query });
   }
 
   /** The project's units and those of `Pset.Property` fields: `{project, fields}`. */
   units(fields = []) {
-    return this._props().call("units", { fields });
+    return this._ask(() => this._props(), "units", { fields });
   }
 
   /** Counts (and sums) grouped by fields: `{types?, where?, by, sum?}`. */
   group(query) {
-    return this._props().call("group", { query });
+    return this._ask(() => this._props(), "group", { query });
   }
 
   /**
@@ -161,7 +192,7 @@ export class IfcEngine {
    * names the open model in the report (and in a test's `a.models` / `b.models`).
    */
   clash(tests, { name = "model", others = [] } = {}) {
-    return this._clash().call("clash", { tests, name, others });
+    return this._ask(() => this._clash(), "clash", { tests, name, others });
   }
 
   /**
@@ -227,7 +258,7 @@ export class IfcEngine {
   warm() {
     // not while converting: it would read the IFC a second time, in parallel
     if (!this._model || this.convert) return Promise.resolve(false);
-    return this._props().call("warm");
+    return this._ask(() => this._props(), "warm");
   }
 
   /** Delete every cached model. */
@@ -338,7 +369,8 @@ if (inWorker) {
 
     /** The cache key of a source and what the cache holds for it (io). */
     async lookup({ source: src, stream }) {
-      const found = useCache ? await keyOf(src, stream) : { key: null };
+      // without the cache there is no key, but a File or the bytes are still what is read
+      const found = useCache ? await keyOf(src, stream) : { key: null, blob: src instanceof Blob ? src : undefined };
       key = found.key;
       const manifest = key ? await readManifest(key) : null;
       // a URL whose validators are unknown had to be downloaded: the bytes go back
@@ -549,15 +581,17 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const sha = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 
 async function keyOf(source, stream) {
+  // what the model is read from, returned in every case (also without a key)
+  let blob = source instanceof Blob ? source : typeof source === "string" ? undefined : new Blob([source]);
   try {
-    let id, blob;
+    let id;
     if (typeof File !== "undefined" && source instanceof File) id = `file|${source.name}|${source.size}|${source.lastModified}`;
     else if (typeof source === "string") {
       const head = await fetch(source, { method: "HEAD" }).catch(() => null);
       const tag = head?.ok && (head.headers.get("etag") || head.headers.get("last-modified"));
       if (tag) id = `url|${new URL(source, location.href).href}|${tag}|${head.headers.get("content-length")}`;
       else blob = await download(source);
-    } else blob = source instanceof Blob ? source : new Blob([source]);
+    }
     if (!id) {
       const MB = 1 << 20;
       const ends = new Uint8Array(await new Blob([blob.slice(0, MB), blob.slice(Math.max(0, blob.size - MB))]).arrayBuffer());
@@ -565,7 +599,7 @@ async function keyOf(source, stream) {
     }
     return { key: (await sha(`${CACHE_FORMAT}|${id}|${JSON.stringify(stream ?? {})}`)).slice(0, 32), blob };
   } catch {
-    return { key: null, blob: source instanceof Blob ? source : undefined };
+    return { key: null, blob };
   }
 }
 

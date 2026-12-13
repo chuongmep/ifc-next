@@ -106,7 +106,7 @@ impl Workspace {
         if self.remote.is_some() {
             return Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files needs a local --root: this server reads its models from {}", self.root_display())));
         }
-        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp without --read-only)")))
+        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp --allow-write)")))
     }
 
     /// Write a new IFC file at `path` (relative to the root) from writer
@@ -181,6 +181,12 @@ impl Workspace {
         let rel = model_arg(args)?;
         let input = self.resolve(rel)?;
         let out_rel = args.get("output").and_then(Json::as_str);
+        // only plain .ifc models are edited: the editor reads the file as it
+        // is, and saving in place would put plain text under a .gz name
+        if !is_ifc(&input) {
+            let why = if is_model(&input) { "a .ifc.gz is served read-only: unpack it to a .ifc to edit it" } else { "only .ifc models can be edited" };
+            return Err(OpError::new(ErrorCode::BadRequest, format!("{}: {why}", client_path(rel))));
+        }
         let output = out_rel.map(|o| self.new_file(o)).transpose()?;
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
         // the editor maps the file itself; cached copies must let go of it

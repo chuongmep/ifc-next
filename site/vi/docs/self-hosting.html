@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b15aca2e073d">
+<meta name="ifcnext-source" content="f523f901d108">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -38,7 +38,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>Mỗi release phát hành một image cho <code>linux/amd64</code> và <code>linux/arm64</code> lên GitHub Container Registry,
-gắn tag theo phiên bản (ví dụ <code>0.2.2</code>), minor version của nó và <code>latest</code>:</p>
+gắn tag theo phiên bản (ví dụ <code>0.3.0</code>), minor version của nó và <code>latest</code>:</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>Hoặc tự build từ bản clone: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>Sau đó bạn chỉ cần file
@@ -51,11 +51,12 @@ docker compose up -d                                 # starts the image (pulls i
 
 curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
 <p>Hoặc không dùng Compose:</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
-  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
 <p>Để phục vụ mô hình trực tiếp từ một bucket thay vì thư mục, truyền vị trí đó cho <code>--root</code> và
 thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.html#serve">Đọc từ S3, Azure, HTTP</a>):</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
   ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
 
@@ -113,22 +114,28 @@ trên hoặc đặt <code>image: ifcnext</code> trong <code>compose.yaml</code>.
 <h2 id="linux-service-systemd">Dịch vụ Linux (systemd)</h2>
 <pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
 sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env &gt;/dev/null
+sudo chmod 600 /etc/ifcnext/env
 sudo cp deploy/ifcnext.service /etc/systemd/system/
-sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
 sudo systemctl enable --now ifcnext</code></pre>
 <p><code>deploy/ifcnext.service</code> chạy server bằng một user không đặc quyền với hệ thống chỉ đọc
-(<code>ProtectSystem=strict</code>). Chỉ thư mục mô hình là ghi được, điều mà upload cần.</p>
+(<code>ProtectSystem=strict</code>). Chỉ thư mục mô hình là ghi được, điều mà upload cần. Token được đọc từ
+<code>/etc/ifcnext/env</code> (<code>EnvironmentFile=</code>, chỉ root đọc được); dịch vụ không khởi động
+nếu thiếu file đó, hoặc nếu token ngắn hơn 16 ký tự hay là giá trị giữ chỗ như <code>change-me</code>. Các
+thiết lập khác (<code>IFCNEXT_ALLOW_UPLOAD</code>, <code>IFCNEXT_ALLOW_WRITE</code>, …) có thể đặt trong cùng file này.</p>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS với reverse proxy</h2>
 <p>ifcnext chỉ nói HTTP thường. Hãy đặt nó sau một proxy làm nhiệm vụ terminate TLS, để token không bao giờ đi qua mạng dưới dạng
 văn bản rõ. Bind ifcnext vào <code>127.0.0.1</code> và để proxy đối mặt với internet: chỉ proxy được phép truy cập
-cổng của ifcnext. <code>ifcnext serve</code> in cảnh báo khi <code>--bind</code> không phải địa chỉ loopback, vì
-HTTP server tích hợp của nó không giới hạn kích thước request header cũng như thời gian client gửi request
-(cả hai đều xảy ra trước khi kiểm tra token). Proxy sẽ đặt các giới hạn đó.</p>
+cổng của ifcnext. <code>ifcnext serve</code> in cảnh báo khi <code>--bind</code> không phải địa chỉ loopback. HTTP server
+tích hợp có các giới hạn cố định (dòng request và mỗi header 8 KiB, 100 header, 30 s để gửi phần đầu request,
+<code>--max-connections</code> kết nối mở), nhưng không có TLS, không giới hạn tốc độ request và không giới hạn theo từng client: proxy bổ sung
+những thứ đó.</p>
 <div class="callout warn">
 <strong>Mở serve ra ngoài localhost</strong>
 Đừng đặt <code>ifcnext serve</code> trực tiếp trên mạng công cộng. Hãy chạy nó sau một reverse proxy như nginx hoặc Caddy
-có giới hạn kích thước request header, kích thước request body và timeout (client chậm), và luôn đặt token
+làm nhiệm vụ terminate TLS và giới hạn tốc độ request cũng như kích thước body theo từng client, và luôn đặt token
 (<code>IFCNEXT_TOKEN</code>), kể cả khi đứng sau proxy. Chỉ một identity-aware proxy tự xác thực mọi request
 mới thay thế được nó (<code>--no-auth</code>, xem mô hình bảo mật bên dưới).
 </div>

@@ -82,9 +82,73 @@ func ensureABI() throws {
     if v != abiVersion { throw IfcError(code: "abi", message: "library ABI \(v), binding expects \(abiVersion)") }
 }
 
-/// Any ABI object (model, writer, editor).
+/// A native pointer shared by threads (the model of .NET's SafeHandle): every call runs in
+/// `use`, counted as in flight; `close()` only marks it closed, and the native release runs
+/// when the last call in flight returns, so closing on one thread never frees the object
+/// under a call on another. After `close()`, `use` returns nil.
+final class NativeRef {
+    private let lock = NSLock()
+    private var ptr: OpaquePointer?
+    private var busy = 0
+    private var closed = false
+    private let free: (OpaquePointer) -> Void
+
+    init(_ ptr: OpaquePointer?, _ free: @escaping (OpaquePointer) -> Void) {
+        self.ptr = ptr
+        self.free = free
+    }
+
+    var isClosed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return closed || ptr == nil
+    }
+
+    /// Runs `body` with the pointer, counted as a call in flight; nil once closed.
+    func use<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
+        lock.lock()
+        guard !closed, let p = ptr else {
+            lock.unlock()
+            return nil
+        }
+        busy += 1
+        lock.unlock()
+        defer { done() }
+        return try body(p)
+    }
+
+    private func done() {
+        lock.lock()
+        busy -= 1
+        let p = takeIfIdle()
+        lock.unlock()
+        if let p = p { free(p) }
+    }
+
+    /// Marks it closed; frees it now unless a call is in flight. Idempotent.
+    func close() {
+        lock.lock()
+        if closed {
+            lock.unlock()
+            return
+        }
+        closed = true
+        let p = takeIfIdle()
+        lock.unlock()
+        if let p = p { free(p) }
+    }
+
+    private func takeIfIdle() -> OpaquePointer? {
+        guard closed, busy == 0, let p = ptr else { return nil }
+        ptr = nil
+        return p
+    }
+}
+
+/// Any ABI object (model, writer, editor). Its methods may be called from several threads,
+/// and `close()` may run while other calls are in flight (the last of them frees it).
 public class Handle {
-    var h: OpaquePointer?
+    var ref = NativeRef(nil) { _ in }
     /// The JSON reply of the open operation (e.g. `["kind": "editor", ...]`); for a model read
     /// from bytes, the reply of its last step.
     public internal(set) var description: Any?
@@ -95,16 +159,13 @@ public class Handle {
         var out: OpaquePointer?
         let st = ifcnext_new(try request(op, args), &out, &j)
         description = try check(st, take(j))
-        h = out
+        ref = NativeRef(out) { ifcnext_close($0) }
     }
 
     deinit { release() }
 
-    /// Frees the native object once; later calls do nothing (no double free).
-    final func release() {
-        if let h = h { ifcnext_close(h) }
-        h = nil
-    }
+    /// Frees the native object once (when no call is in flight); later calls do nothing.
+    final func release() { ref.close() }
 
     /// Releases the object; safe to call twice. Later operations throw "closed".
     /// `Model` and `Editor` override it as non-throwing; `Writer.close()` throws when
@@ -112,16 +173,17 @@ public class Handle {
     public func close() throws { release() }
 
     /// Whether `close()` was called.
-    public var isClosed: Bool { h == nil }
+    public var isClosed: Bool { ref.isClosed }
 
-    func live() throws -> OpaquePointer {
-        guard let h = h else { throw IfcError(code: "closed", message: "handle is closed") }
-        return h
+    /// Runs `body` with the native pointer, counted as a call in flight.
+    func withLive<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
+        guard let r = try ref.use(body) else { throw IfcError(code: "closed", message: "handle is closed") }
+        return r
     }
 
     /// One operation by name: (decoded JSON reply, binary side buffer). `input` is an optional binary payload.
     public func callRaw(_ op: String, _ args: [String: Any?] = [:], input: Data = Data()) throws -> (Any?, Data) {
-        try Ifcnext.callRaw(live(), op, args, input)
+        try withLive { try Ifcnext.callRaw($0, op, args, input) }
     }
 
     /// One operation by name (see docs/ABI.md); returns the decoded JSON reply.
@@ -131,7 +193,8 @@ public class Handle {
     public func stream(_ op: String, _ args: [String: Any?] = [:]) throws -> Records {
         var j = ifcnext_bytes(ptr: nil, len: 0)
         var s: OpaquePointer?
-        let st = ifcnext_stream(try live(), try request(op, args), nil, 0, &s, &j)
+        let req = try request(op, args)
+        let st = try withLive { ifcnext_stream($0, req, nil, 0, &s, &j) }
         _ = try check(st, take(j))
         return Records(s!)
     }
@@ -148,16 +211,16 @@ func callRaw(_ h: OpaquePointer?, _ op: String, _ args: [String: Any?], _ input:
 }
 
 /// Iterates a stream of raw JSON records. Each element is a Result so errors mid-stream surface per record.
+/// `close()` may be called from another thread (iteration then ends).
 public final class Records: Sequence, IteratorProtocol {
-    var s: OpaquePointer?
-    init(_ s: OpaquePointer) { self.s = s }
+    let ref: NativeRef
+    init(_ s: OpaquePointer) { ref = NativeRef(s) { ifcnext_stream_close($0) } }
     deinit { close() }
 
     /// The next record, a mid-stream error, or nil at the end.
     public func next() -> Result<Any, Error>? {
-        guard let s = s else { return nil }
         var j = ifcnext_bytes(ptr: nil, len: 0), b = ifcnext_bytes(ptr: nil, len: 0)
-        let st = ifcnext_next(s, &j, &b)
+        guard let st = ref.use({ ifcnext_next($0, &j, &b) }) else { return nil } // closed: the end
         let json = take(j)
         _ = take(b)
         if st == 1 { close(); return nil }
@@ -169,11 +232,8 @@ public final class Records: Sequence, IteratorProtocol {
         }
     }
 
-    /// Stops the stream early; safe to call twice.
-    public func close() {
-        if let s = s { ifcnext_stream_close(s) }
-        s = nil
-    }
+    /// Stops the stream early; safe to call twice, and from another thread.
+    public func close() { ref.close() }
 }
 
 /// Iterates a stream of typed records (`ElementRecord`, `EntityRecord`). Each element is a
@@ -311,6 +371,14 @@ public final class Model: Handle {
     public func tree() throws -> [TreeNode] {
         let r = try call("tree", [:])
         return jArray(r).map { TreeNode(raw: $0 as? [String: Any] ?? [:]) }
+    }
+
+    /// The project's units, and the unit of each property field that has one (the unit named
+    /// on the property, else the project's unit of the value's kind).
+    /// - Parameter fields: `"Pset.Property"` names, as for `elements(select:)`.
+    public func units(_ fields: [String] = []) throws -> UnitsResult {
+        let r = try call("units", ["fields": fields])
+        return UnitsResult(raw: r as? [String: Any] ?? [:])
     }
 
     /// Runs clash tests on this model alone (`clash(models:tests:)` checks several files together).
@@ -668,7 +736,7 @@ public final class Writer: Building {
     /// Throws `IfcError` when finishing the file fails. A writer that is only released by
     /// `deinit` is never finished and writes no file: call `finish()` or `close()`.
     public override func close() throws {
-        guard h != nil else { return }
+        guard !isClosed else { return }
         defer { release() }
         if summary == nil { try finish() }
     }
@@ -975,6 +1043,18 @@ public struct TreeNode: JSONReply {
     public var guid: String { raw["guid"] as? String ?? "" }
     /// What the node aggregates, nests or contains, sorted by id (empty for a leaf).
     public var children: [TreeNode] { jArray(raw["children"]).map { TreeNode(raw: $0 as? [String: Any] ?? [:]) } }
+}
+
+/// The reply of `Model.units(_:)`.
+public struct UnitsResult: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `units` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Unit type to symbol, e.g. "LENGTHUNIT": "mm".
+    public var project: [String: String] { raw["project"] as? [String: String] ?? [:] }
+    /// Each asked field that has a unit, to its symbol.
+    public var fields: [String: String] { raw["fields"] as? [String: String] ?? [:] }
 }
 
 /// Reply of `Model.group(by:types:where:sum:)`.

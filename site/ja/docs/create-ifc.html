@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="463588cf044d">
+<meta name="ifcnext-source" content="e25d991fe1b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IFC ファイルの作成 · ifcnext ドキュメント</title>
 <meta name="description" content="壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。">
@@ -324,8 +324,8 @@ ID が列挙されます：<code>{"id", "guid", "openings": [{"id", "fill"}]}</c
 を指定しない限り拒否されます。</p>
 
 <h2 id="from-an-ai-agent">AI エージェントから</h2>
-<p><code>ifcnext mcp --root ./models</code> は、クエリツールと並べて <code>ifc_create</code> を提供します（隠すには
-<code>--read-only</code> で起動します）。ツールの説明文が上記の操作をエージェントに教えるので、
+<p><code>ifcnext mcp --root ./models --allow-write</code> は、クエリツールと並べて <code>ifc_create</code> を提供します
+（<code>--allow-write</code> がなければサーバーは読み取りだけを行います）。ツールの説明文が上記の操作をエージェントに教えるので、
 <em>「designs/flat.ifc を作成して。6 × 4 m、高さ 3 m の住戸で、南側に玄関ドア、東側に窓付きの寝室」</em>のようなプロンプトから
 ファイルが生成され、エージェントはすぐに <code>ifc_count</code> や
 <code>ifc_elements</code> で確認できます。パスは <code>--root</code> の内側に限られ、<code>.ifc</code> で終わる必要があります。

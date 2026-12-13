@@ -14,9 +14,11 @@ mod write_tests;
 
 #[cfg(test)]
 use serde_json::Value as Json;
+use std::collections::BTreeMap;
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const OK: i32 = 0;
 pub const END: i32 = 1;
@@ -25,8 +27,72 @@ pub const PANIC: i32 = -2;
 
 pub use ifcnext_ops::{ops, parse_request, ErrorCode, Object, OpError, OpResult, Out, Records, ABI_VERSION};
 
-pub struct Handle(pub Arc<dyn Object>);
-pub struct Stream(Records);
+/// What `ifcnext_new` hands out: an opaque token, never a pointer to memory.
+///
+/// Handles and streams live in a registry keyed by a number that is never
+/// reused (see [`Registry`]); the host's pointer is that number. A call looks
+/// the object up and holds a reference to it for as long as it runs, so
+/// `ifcnext_close` from another thread while a call is in flight cannot free
+/// it under that call (the last call out releases it), and a handle used after
+/// `ifcnext_close` (or a stray value) is a `bad_handle` error, not undefined
+/// behaviour. See docs/ABI.md, "Threads and closing".
+pub enum Handle {}
+/// An opaque stream token (see [`Handle`]).
+pub enum Stream {}
+
+/// One record source shared by every thread iterating the same stream:
+/// `ifcnext_next` takes the lock, so concurrent calls get records one at a time.
+type SharedRecords = Arc<Mutex<Records>>;
+
+/// Objects by token. Tokens count up from one shared counter and are never
+/// reused (a 64-bit host would need 2^64 opens to wrap), so a stale token
+/// finds nothing.
+struct Registry<T: ?Sized> {
+    map: Mutex<BTreeMap<usize, Arc<T>>>,
+}
+
+static NEXT_TOKEN: AtomicUsize = AtomicUsize::new(1);
+
+impl<T: ?Sized> Registry<T> {
+    const fn new() -> Self {
+        Registry { map: Mutex::new(BTreeMap::new()) }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<usize, Arc<T>>> {
+        self.map.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn insert(&self, v: Arc<T>) -> usize {
+        // step by 8 so a token never looks like a misaligned pointer to a host's debugger
+        let t = NEXT_TOKEN.fetch_add(8, Ordering::Relaxed);
+        self.lock().insert(t, v);
+        t
+    }
+
+    fn get(&self, token: usize) -> Option<Arc<T>> {
+        self.lock().get(&token).cloned()
+    }
+
+    fn remove(&self, token: usize) -> Option<Arc<T>> {
+        self.lock().remove(&token)
+    }
+}
+
+static HANDLES: Registry<dyn Object> = Registry::new();
+static STREAMS: Registry<Mutex<Records>> = Registry::new();
+
+pub(crate) fn register_handle(obj: Arc<dyn Object>) -> *mut Handle {
+    HANDLES.insert(obj) as *mut Handle
+}
+
+pub(crate) fn register_stream(records: Records) -> *mut Stream {
+    let shared: SharedRecords = Arc::new(Mutex::new(records));
+    STREAMS.insert(shared) as *mut Stream
+}
+
+fn bad_handle(what: &str) -> OpError {
+    OpError::new(ErrorCode::BadHandle, format!("the {what} is closed (or was never opened)"))
+}
 
 #[repr(C)]
 pub struct Bytes {
@@ -154,7 +220,7 @@ pub unsafe extern "C" fn ifcnext_new(request: *const c_char, out: *mut *mut Hand
         if out.is_null() {
             return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
         }
-        *out = Box::into_raw(Box::new(Handle(obj)));
+        *out = register_handle(obj);
         Ok(Out::json(desc))
     })
 }
@@ -166,10 +232,12 @@ pub unsafe extern "C" fn ifcnext_call(handle: *const Handle, request: *const c_c
     guard(out_json, out_bin, || {
         run(request, |op, req| {
             let data = input(inp, in_len);
-            match handle.as_ref() {
-                Some(h) => h.0.call(op, req, data),
-                None => ops::call_static(op, req, data),
+            if handle.is_null() {
+                return ops::call_static(op, req, data);
             }
+            // the reference keeps the object alive through a concurrent close
+            let h = HANDLES.get(handle as usize).ok_or_else(|| bad_handle("handle"))?;
+            h.call(op, req, data)
         })
     })
 }
@@ -183,31 +251,42 @@ pub unsafe extern "C" fn ifcnext_stream(handle: *const Handle, request: *const c
     }
     guard(out_json, std::ptr::null_mut(), || {
         run(request, |op, req| {
-            let h = handle.as_ref().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "streams need a handle"))?;
+            if handle.is_null() {
+                return Err(OpError::new(ErrorCode::BadRequest, "streams need a handle"));
+            }
+            let h = HANDLES.get(handle as usize).ok_or_else(|| bad_handle("handle"))?;
             if out.is_null() {
                 return Err(OpError::new(ErrorCode::BadRequest, "out is NULL"));
             }
-            let records = h.0.clone().stream(op, req, input(inp, in_len))?;
-            *out = Box::into_raw(Box::new(Stream(ifcnext_ops::log::traced_records(op, records))));
+            let records = h.stream(op, req, input(inp, in_len))?;
+            *out = register_stream(ifcnext_ops::log::traced_records(op, records));
             Ok(Out::default())
         })
     })
 }
 
 /// # Safety
-/// `stream` must come from `ifcnext_stream`.
+/// `stream` must come from `ifcnext_stream`; a closed stream is a
+/// `bad_handle` error. Threads may share a stream: each call takes the next record.
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_next(stream: *mut Stream, out_json: *mut Bytes, out_bin: *mut Bytes) -> i32 {
-    let Some(s) = stream.as_mut() else {
+    if stream.is_null() {
         put(out_json, OpError::new(ErrorCode::BadRequest, "stream is NULL").to_json().to_string().into_bytes());
+        put(out_bin, Vec::new());
         return ERROR;
-    };
+    }
     let mut end = false;
-    let r = guard(out_json, out_bin, || match s.0.next() {
-        Some(r) => r,
-        None => {
-            end = true;
-            Ok(Out::default())
+    let r = guard(out_json, out_bin, || {
+        // the reference keeps the records alive through a concurrent close;
+        // the lock serialises threads that share the stream
+        let s = STREAMS.get(stream as usize).ok_or_else(|| bad_handle("stream"))?;
+        let mut records = s.lock().unwrap_or_else(|p| p.into_inner());
+        match records.next() {
+            Some(r) => r,
+            None => {
+                end = true;
+                Ok(Out::default())
+            }
         }
     });
     if r == OK && end {
@@ -218,13 +297,14 @@ pub unsafe extern "C" fn ifcnext_next(stream: *mut Stream, out_json: *mut Bytes,
 }
 
 /// # Safety
-/// `stream` must come from `ifcnext_stream` (or be NULL) and not be used afterwards.
+/// `stream` must come from `ifcnext_stream` (or be NULL). Closing twice, or
+/// while another thread is in `ifcnext_next`, is safe: the records are freed
+/// when the last call using them returns; later calls get `bad_handle`.
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_stream_close(stream: *mut Stream) {
     if !stream.is_null() {
-        let b = Box::from_raw(stream);
         // a panic while dropping must not unwind into the host
-        let _ = catch_unwind(AssertUnwindSafe(move || drop(b)));
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(STREAMS.remove(stream as usize))));
     }
 }
 
@@ -233,14 +313,15 @@ pub unsafe extern "C" fn ifcnext_stream_close(stream: *mut Stream) {
 /// closed without a successful `finish` leaves no file (see docs/ABI.md).
 ///
 /// # Safety
-/// `handle` must come from `ifcnext_new` (or be NULL) and not be used
-/// afterwards. Open streams keep the object alive on their own.
+/// `handle` must come from `ifcnext_new` (or be NULL). Open streams keep the
+/// object alive on their own, and so does a call in flight on another thread:
+/// the object is freed when the last of them ends. Later calls with the
+/// handle get `bad_handle`; closing twice does nothing.
 #[no_mangle]
 pub unsafe extern "C" fn ifcnext_close(handle: *mut Handle) {
     if !handle.is_null() {
-        let b = Box::from_raw(handle);
         // a panic while dropping must not unwind into the host
-        let _ = catch_unwind(AssertUnwindSafe(move || drop(b)));
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(HANDLES.remove(handle as usize))));
     }
 }
 
@@ -478,6 +559,117 @@ mod tests {
             assert_eq!(st, ERROR);
             assert!(js.contains("bad_request"), "{js}");
             assert_eq!(call(std::ptr::null(), r#"{"op":"log","level":"warn"}"#, &[]).0, OK);
+        }
+    }
+
+    #[test]
+    fn closed_and_stray_handles_are_errors() {
+        unsafe {
+            let path = fixture();
+            let h = open_stream(&format!(r#"{{"op":"open","path":"{path}"}}"#));
+            let r = CString::new(r#"{"op":"entities"}"#).unwrap();
+            let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+            let mut s: *mut Stream = std::ptr::null_mut();
+            assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
+            ifcnext_close(h);
+            ifcnext_close(h); // twice: nothing happens
+            let (st, js) = call(h, r#"{"op":"info"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("bad_handle"), "{js}");
+            assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut std::ptr::null_mut(), &mut j), ERROR);
+            assert!(take(&mut j).contains("bad_handle"));
+            let (st, js) = call(0xdead_0000 as *const Handle, r#"{"op":"info"}"#, &[]);
+            assert_eq!(st, ERROR);
+            assert!(js.contains("bad_handle"), "{js}");
+            assert_eq!(ifcnext_next(s, &mut j, &mut b), OK);
+            take(&mut j);
+            ifcnext_stream_close(s);
+            ifcnext_stream_close(s);
+            assert_eq!(ifcnext_next(s, &mut j, &mut b), ERROR);
+            assert!(take(&mut j).contains("bad_handle"));
+        }
+    }
+
+    #[test]
+    fn threads_share_a_stream_and_close_while_calls_run() {
+        // many records, so the threads overlap
+        let mut data = String::from("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n");
+        for i in 1..=4000 {
+            data.push_str(&format!("#{i}=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'W{i}',$,$,$,$,$,$);\n"));
+        }
+        data.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+        let p = std::env::temp_dir().join(format!("ifcnext_ffi_threads_{}.ifc", std::process::id()));
+        std::fs::write(&p, data).unwrap();
+        let path = p.to_string_lossy().replace('\\', "/");
+        for _ in 0..5 {
+            unsafe {
+                let h = open_stream(&format!(r#"{{"op":"open","path":"{path}"}}"#)) as usize;
+                let r = CString::new(r#"{"op":"entities"}"#).unwrap();
+                let mut j = Bytes::EMPTY;
+                let mut s: *mut Stream = std::ptr::null_mut();
+                assert_eq!(ifcnext_stream(h as *const Handle, r.as_ptr(), std::ptr::null(), 0, &mut s, &mut j), OK);
+                let s = s as usize;
+                // two readers of one stream: every record exactly once
+                let readers: Vec<_> = (0..2)
+                    .map(|_| {
+                        std::thread::spawn(move || {
+                            let mut n = 0usize;
+                            let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+                            while ifcnext_next(s as *mut Stream, &mut j, &mut b) == OK {
+                                take(&mut j);
+                                n += 1;
+                            }
+                            take(&mut j);
+                            n
+                        })
+                    })
+                    .collect();
+                // a caller racing the close: OK until closed, then bad_handle
+                let caller = std::thread::spawn(move || loop {
+                    let (st, js) = call(h as *const Handle, r#"{"op":"count"}"#, &[]);
+                    if st != OK {
+                        assert!(js.contains("bad_handle"), "{js}");
+                        break;
+                    }
+                });
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                ifcnext_close(h as *mut Handle);
+                caller.join().unwrap();
+                let total: usize = readers.into_iter().map(|t| t.join().unwrap()).sum();
+                assert_eq!(total, 4000);
+                // closing a stream while another thread reads it
+                let mut s2: *mut Stream = std::ptr::null_mut();
+                let h = open_stream(&format!(r#"{{"op":"open","path":"{path}"}}"#));
+                assert_eq!(ifcnext_stream(h, r.as_ptr(), std::ptr::null(), 0, &mut s2, &mut j), OK);
+                ifcnext_close(h);
+                let s2 = s2 as usize;
+                let reader = std::thread::spawn(move || {
+                    let (mut j, mut b) = (Bytes::EMPTY, Bytes::EMPTY);
+                    while ifcnext_next(s2 as *mut Stream, &mut j, &mut b) == OK {
+                        take(&mut j);
+                    }
+                    take(&mut j);
+                });
+                ifcnext_stream_close(s2 as *mut Stream);
+                reader.join().unwrap();
+                ifcnext_stream_close(s as *mut Stream);
+            }
+        }
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn a_failed_finish_says_so_afterwards() {
+        unsafe {
+            let h = open_stream(r#"{"op":"open.stream"}"#);
+            call(h, r#"{"op":"append"}"#, b"hello world");
+            assert_eq!(call(h, r#"{"op":"finish"}"#, &[]).0, ERROR);
+            for op in [r#"{"op":"info"}"#, r#"{"op":"finish"}"#, r#"{"op":"append"}"#] {
+                let (st, js) = call(h, op, &[]);
+                assert_eq!(st, ERROR);
+                assert!(js.contains("loading the model failed"), "{js}");
+            }
+            ifcnext_close(h);
         }
     }
 

@@ -126,9 +126,10 @@ pub struct Record {
 }
 
 impl Record {
-    /// Built-in field, or `Pset.Prop` (exact first, then case-insensitive).
+    /// Built-in field, or `Pset.Prop` (exact first, then case-insensitive:
+    /// `Name` is `name`).
     pub fn get(&self, field: &str) -> Option<&Val> {
-        if let Some((_, v)) = self.fields.iter().find(|f| f.0 == field) {
+        if let Some((_, v)) = self.fields.iter().find(|f| f.0 == field).or_else(|| self.fields.iter().find(|f| f.0.eq_ignore_ascii_case(field))) {
             return Some(v);
         }
         let (ps, p) = field.split_once('.')?;
@@ -345,13 +346,14 @@ pub fn wildcard(text: &str, pat: &str) -> bool {
     let (t, p): (Vec<char>, Vec<char>) = (text.chars().collect(), pat.chars().collect());
     let (mut ti, mut pi, mut star, mut mark) = (0, 0, None, 0);
     while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            ti += 1;
-            pi += 1;
-        } else if pi < p.len() && p[pi] == '*' {
+        // `*` first: a `*` in the text is a literal for `?` or itself, never a star
+        if pi < p.len() && p[pi] == '*' {
             star = Some(pi);
             pi += 1;
             mark = ti;
+        } else if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            ti += 1;
+            pi += 1;
         } else if let Some(s) = star {
             pi = s + 1;
             mark += 1;
@@ -390,7 +392,8 @@ impl Need {
         let Some(fields) = fields else { return Need::all() };
         let mut n = Need::default();
         for f in fields {
-            match f {
+            // built-in field names are case-insensitive, like [`Record::get`]
+            match f.to_ascii_lowercase().as_str() {
                 "storey" | "container" => n.spatial = true,
                 "type_name" => n.types = true,
                 "material" => n.material = true,
@@ -490,14 +493,18 @@ impl<'m> Index<'m> {
         fields.push(("name", st(attr::NAME)));
         fields.push(("description", st(attr::DESCRIPTION)));
         fields.push(("object_type", st(attr::OBJECT_TYPE)));
-        // Tag (IfcElement attribute 7, after ObjectPlacement/Representation);
-        // spatial elements have LongName there instead, IfcProxy has Tag at 8
-        let is_product = a.len() > attr::TAG && matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null));
+        // Tag: decided by the entity type. IfcElement attribute 7 (after
+        // ObjectPlacement / Representation) and IfcTypeProduct attribute 7
+        // (after HasPropertySets / RepresentationMaps); spatial elements have
+        // LongName there instead, IfcProxy has Tag at 8, processes, controls,
+        // resources, actors, groups and process / resource types have none.
         let tag = match e.type_name() {
-            _ if !is_product => Val::Null,
-            t if is_spatial(t) => Val::Null,
+            t if is_spatial(t) || is_non_product(t) => Val::Null,
             "IFCPROXY" => st(attr::PROXY_TAG),
-            _ => st(attr::TAG),
+            t if is_type_object(t) => if is_type_product(t) { st(attr::TAG) } else { Val::Null },
+            // other products: attribute 5 must look like an ObjectPlacement
+            _ if matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null)) => st(attr::TAG),
+            _ => Val::Null,
         };
         fields.push(("tag", tag));
         if self.need.spatial {
@@ -549,6 +556,94 @@ fn is_spatial(upper: &str) -> bool {
             | "IFCTUNNELPART"
             | "IFCMARINEFACILITY"
             | "IFCMARINEPART"
+    )
+}
+
+/// Type objects (IfcTypeObject and its subtypes): `*TYPE` entities and the
+/// IFC2X3 door and window styles.
+fn is_type_object(upper: &str) -> bool {
+    matches!(upper, "IFCDOORSTYLE" | "IFCWINDOWSTYLE" | "IFCTYPEOBJECT") || (upper.starts_with("IFC") && upper.ends_with("TYPE"))
+}
+
+/// Subtypes of IfcTypeProduct (IFC2X3 to IFC4X3), whose attribute 7 is Tag:
+/// every `*TYPE` entity but IfcTypeObject itself and the process and
+/// resource types (IFC4: Identification, LongDescription at 6 and 7), plus
+/// the IFC2X3 door and window styles.
+fn is_type_product(upper: &str) -> bool {
+    match upper {
+        "IFCDOORSTYLE" | "IFCWINDOWSTYLE" => true,
+        "IFCTYPEOBJECT" | "IFCTYPEPROCESS" | "IFCTYPERESOURCE" => false,
+        t if t.ends_with("RESOURCETYPE") => false,
+        "IFCTASKTYPE" | "IFCPROCEDURETYPE" | "IFCEVENTTYPE" => false,
+        t => t.starts_with("IFC") && t.ends_with("TYPE"),
+    }
+}
+
+/// IfcObject subtypes that are not products (IFC2X3 to IFC4X3): processes,
+/// controls, resources, actors and groups, and the contexts. They have no
+/// Tag, and their attribute 5 (Identification, ...) may be `$` like an unset
+/// ObjectPlacement.
+fn is_non_product(upper: &str) -> bool {
+    matches!(
+        upper,
+        // IfcProcess
+        "IFCPROCESS"
+            | "IFCTASK"
+            | "IFCPROCEDURE"
+            | "IFCEVENT"
+            | "IFCMOVE"
+            | "IFCORDERACTION"
+            // IfcControl
+            | "IFCCONTROL"
+            | "IFCACTIONREQUEST"
+            | "IFCCONDITIONCRITERION"
+            | "IFCCOSTITEM"
+            | "IFCCOSTSCHEDULE"
+            | "IFCEQUIPMENTSTANDARD"
+            | "IFCFURNITURESTANDARD"
+            | "IFCPERFORMANCEHISTORY"
+            | "IFCPERMIT"
+            | "IFCPROJECTORDER"
+            | "IFCPROJECTORDERRECORD"
+            | "IFCSCHEDULETIMECONTROL"
+            | "IFCSERVICELIFE"
+            | "IFCSPACEPROGRAM"
+            | "IFCTIMESERIESSCHEDULE"
+            | "IFCWORKCALENDAR"
+            | "IFCWORKCONTROL"
+            | "IFCWORKPLAN"
+            | "IFCWORKSCHEDULE"
+            // IfcResource
+            | "IFCRESOURCE"
+            | "IFCCONSTRUCTIONRESOURCE"
+            | "IFCCREWRESOURCE"
+            | "IFCLABORRESOURCE"
+            | "IFCSUBCONTRACTRESOURCE"
+            | "IFCCONSTRUCTIONEQUIPMENTRESOURCE"
+            | "IFCCONSTRUCTIONMATERIALRESOURCE"
+            | "IFCCONSTRUCTIONPRODUCTRESOURCE"
+            // IfcActor
+            | "IFCACTOR"
+            | "IFCOCCUPANT"
+            // IfcGroup
+            | "IFCGROUP"
+            | "IFCSYSTEM"
+            | "IFCZONE"
+            | "IFCBUILDINGSYSTEM"
+            | "IFCBUILTSYSTEM"
+            | "IFCDISTRIBUTIONSYSTEM"
+            | "IFCDISTRIBUTIONCIRCUIT"
+            | "IFCELECTRICALCIRCUIT"
+            | "IFCSTRUCTURALANALYSISMODEL"
+            | "IFCSTRUCTURALLOADGROUP"
+            | "IFCSTRUCTURALLOADCASE"
+            | "IFCSTRUCTURALRESULTGROUP"
+            | "IFCINVENTORY"
+            | "IFCASSET"
+            | "IFCCONDITION"
+            // IfcContext
+            | "IFCPROJECT"
+            | "IFCPROJECTLIBRARY"
     )
 }
 

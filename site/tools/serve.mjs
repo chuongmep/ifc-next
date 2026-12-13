@@ -10,7 +10,14 @@ const port = Number(process.argv[2] || process.env.PORT || 4173);
 const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
 
 createServer(async (req, res) => {
-  let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  } catch {
+    // a malformed URL (`/%E0%A4%A`): answered, not a crash of the server
+    res.writeHead(400, { "content-type": "text/plain" }).end("bad request");
+    return;
+  }
   let file = resolve(join(root, path));
   if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {

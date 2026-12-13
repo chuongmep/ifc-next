@@ -326,6 +326,8 @@ module Ifcnext
     def group: (by: Array[String], ?types: Array[String]?, ?where: Array[String]?, ?sum: Array[String]?) -> group_result
     # The spatial structure: one root per IfcProject.
     def tree: () -> Array[tree_node]
+    # The project's units ("project": unit type to symbol) and those of the asked fields ("fields").
+    def units: (?Array[String] fields) -> Hash[String, Hash[String, String]]
     # Clash detection inside this model: hard clashes, clearance, duplicates.
     def clash: (Array[Hash[untyped, untyped]] tests, ?name: String?) -> clash_report
   end

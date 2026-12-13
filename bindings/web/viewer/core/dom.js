@@ -42,6 +42,12 @@ export function el(spec, props = {}, ...kids) {
 export const fmt = (n) => (n ?? 0).toLocaleString();
 export const pct = (f) => `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`;
 export const kebab = (s) => s.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+/**
+ * Text for a CSV / TSV cell that a spreadsheet never runs as a formula: one
+ * starting with = + - @, a tab or a carriage return gets a leading '. For text
+ * only: a number's own minus sign stays.
+ */
+export const noFormula = (s) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 // the words of IFC type names, to write IFCBUILDINGSTOREY as IfcBuildingStorey
 const WORDS = new Set(("accessory actuator air alarm alignment analysis anchor annotation appliance assembly audio " +
   "bar beam bearing boiler borehole box bridge building built burner cable carrier case chiller chimney civil coil " +

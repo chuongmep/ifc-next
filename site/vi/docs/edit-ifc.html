@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fa798cf306a2">
+<meta name="ifcnext-source" content="94c3911b908f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sửa file IFC · Tài liệu ifcnext</title>
 <meta name="description" content="Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP).">
@@ -109,7 +109,7 @@ with ifcnext.Editor("flat.ifc") as ed:
     ed.save()</code></pre>
 
 <h2 id="for-ai-agents">Cho AI agent</h2>
-<p><code>ifcnext mcp --root DIR</code> cung cấp <code>ifc_edit</code> (trừ khi có <code>--read-only</code>);
+<p><code>ifcnext mcp --root DIR --allow-write</code> cung cấp <code>ifc_edit</code>;
 <code>ifcnext serve</code> chỉ cung cấp nó, cùng <code>POST /v1/edit</code>, khi có <code>--allow-write</code>. Tool nhận
 <code>model</code>, <code>ops</code>, và tùy chọn <code>output</code> và <code>overwrite</code>, rồi trả về
 kết quả của từng thao tác. Một prompt như <em>"Đặt cấp chống cháy của mọi tường ngoài trong tower.ifc thành REI90"</em>

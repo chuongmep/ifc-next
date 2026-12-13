@@ -134,6 +134,8 @@ impl Editor {
             },
             _ => bail!("attribute must be a name (e.g. \"Name\") or an index"),
         };
+        // argument 0 of a rooted entity is its GlobalId, by index as by name
+        let kind = if index == 0 && kind == Kind::Any && self.rooted(id) { Kind::Guid } else { kind };
         let text = step_value(value, kind)?;
         if index == 0 {
             self.check_new_guid(id, &text)?;
@@ -183,7 +185,8 @@ impl Editor {
         let found = self.find_set(obj, kind, name);
         let (set, created, defs) = match found {
             Some((rel, set)) => {
-                // given to `obj` alone (over all relationships): change it in place
+                // given to `obj` alone (over all relationships and the
+                // HasPropertySets of type objects): change it in place
                 if self.set_users(set) <= 1 {
                     return Ok((set, false));
                 }
@@ -395,7 +398,11 @@ impl Editor {
                 self.put_args(r, rargs)?;
             }
         }
-        self.remove(set);
+        // still listed by a type object (it is not `obj`'s alone): keep it
+        // rather than leave the type pointing at a deleted entity
+        if self.set_users(set) == 0 {
+            self.remove(set);
+        }
         Ok(())
     }
 
@@ -585,13 +592,11 @@ impl Editor {
                 used.extend(rel_defs(a.get(REL_DEFS)));
             }
         }
-        for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
-            for id in self.ids_of(&t) {
-                if let Some((_, a)) = self.raw(id) {
-                    raw::refs(a, |x| {
-                        used.insert(x);
-                    });
-                }
+        for id in self.type_objects() {
+            if let Some((_, a)) = self.raw(id) {
+                raw::refs(a, |x| {
+                    used.insert(x);
+                });
             }
         }
         for s in candidates {

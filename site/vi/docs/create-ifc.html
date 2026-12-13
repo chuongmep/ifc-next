@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="463588cf044d">
+<meta name="ifcnext-source" content="e25d991fe1b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tạo file IFC · Tài liệu ifcnext</title>
 <meta name="description" content="Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP).">
@@ -326,8 +326,8 @@ khi mọi thao tác đều thành công, nên lỗi không bao giờ để lại
 bạn truyền <code>overwrite</code>.</p>
 
 <h2 id="from-an-ai-agent">Từ một AI agent</h2>
-<p><code>ifcnext mcp --root ./models</code> cung cấp <code>ifc_create</code> bên cạnh các công cụ truy vấn (khởi động với
-<code>--read-only</code> để ẩn nó). Phần mô tả của công cụ dạy agent các thao tác ở trên, nên một prompt như
+<p><code>ifcnext mcp --root ./models --allow-write</code> cung cấp <code>ifc_create</code> bên cạnh các công cụ truy vấn
+(không có <code>--allow-write</code> thì server chỉ đọc). Phần mô tả của công cụ dạy agent các thao tác ở trên, nên một prompt như
 <em>"Tạo designs/flat.ifc: một căn hộ 6 × 4 m, cao 3 m, cửa ra vào ở phía nam, một phòng ngủ ở phía đông
 có cửa sổ"</em> sẽ cho ra một file mà agent có thể kiểm tra ngay bằng <code>ifc_count</code> hoặc
 <code>ifc_elements</code>. Đường dẫn phải nằm trong <code>--root</code> và kết thúc bằng <code>.ifc</code>. Với

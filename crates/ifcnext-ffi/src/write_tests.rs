@@ -83,11 +83,17 @@ fn write_through_the_c_abi() {
         assert_eq!(st, OK, "{v}");
         ifcnext_close(h);
         assert!(!std::path::Path::new(&path2).exists(), "an unfinished writer must not leave a file that looks complete");
-        // a failed operation that wrote part of its entities: finish reports it, no file
+        // a bad argument is refused before anything is written: the writer goes on
         let r = CString::new(format!(r#"{{"op":"writer.new","path":"{path2}"}}"#)).unwrap();
         assert_eq!(ifcnext_new(r.as_ptr(), &mut h, &mut j), OK);
         take(&mut j);
         let (st, _) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"openings":[{"placement":"bad"}]}"#, &[]);
+        assert_eq!(st, ERROR);
+        let (st, v) = call(h, r#"{"op":"status"}"#, &[]);
+        assert_eq!(st, OK);
+        assert!(v["failed"].is_null(), "{v}");
+        // a failed operation that wrote part of its entities (a fill's opening reusing the outer key): finish reports it, no file
+        let (st, _) = call(h, r#"{"op":"element","class":"IfcWall","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"openings":[{"extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"key":"K","fill":{"class":"IfcDoor","extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"openings":[{"extrusions":[{"profile":{"type":"rectangle","x":4,"y":0.2},"depth":3}],"key":"K"}]}}]}"#, &[]);
         assert_eq!(st, ERROR);
         let (st, v) = call(h, r#"{"op":"finish"}"#, &[]);
         assert_eq!(st, ERROR, "{v}");
@@ -174,13 +180,13 @@ fn close_catches_panics() {
             panic!("boom while closing");
         }
     }
-    let h = Box::into_raw(Box::new(Handle(std::sync::Arc::new(Boom))));
+    let h = crate::register_handle(std::sync::Arc::new(Boom));
     unsafe { ifcnext_close(h) }; // returns instead of unwinding
     let b = Boom;
-    let s = Box::into_raw(Box::new(Stream(Box::new(std::iter::from_fn(move || -> Option<OpResult<Out>> {
+    let s = crate::register_stream(Box::new(std::iter::from_fn(move || -> Option<OpResult<Out>> {
         let _ = &b;
         None
-    })))));
+    })));
     unsafe { ifcnext_stream_close(s) };
 }
 

@@ -161,12 +161,13 @@ for (const p of english) {
 }
 
 // 4. translations
-// a translation older than its English page is only listed (it catches up later); a current one
-// that lost code, ids or links fails
+// a translation older than its English page is listed (it catches up later) and checked only for
+// what does not follow the English (page, root, lang, source meta; its links and anchors are
+// checked in 1. like every page's); a current one that lost code, ids or links fails
 const stale = LANGS.map((l) => [l, stalePages(l)]).filter(([, s]) => s.length);
 for (const l of LANGS) {
   const old = new Set((stale.find(([k]) => k === l) || [, []])[1]);
-  for (const p of english) if (!old.has(p)) for (const msg of checkPage(p, l)) fail(`${l}/${p}`, msg);
+  for (const p of english) for (const msg of checkPage(p, l, { stale: old.has(p) })) fail(`${l}/${p}`, msg);
 }
 
 // 5. search index (one per language)

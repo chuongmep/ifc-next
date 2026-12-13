@@ -51,6 +51,8 @@ int main(int argc, char** argv) {
             CHECK(storey.name() == "Level 1" && storey.children().size() == 2 && storey.children()[0].id() == 100
                       && storey.children()[1].type() == "IFCSLAB" && storey.children()[0].guid().size() == 22,
                   "tree storey " + storey);
+            auto units = m.units();
+            CHECK(!units.project()["LENGTHUNIT"].empty() && units.fields().empty(), "units " + units);
             auto groups = m.group({"storey"}, {"IfcWall", "IfcSlab"});
             CHECK(groups.by().size() == 1 && groups.rows().size() == 1 && groups.rows()[0].count() == 2, "group " + groups);
             auto cr = m.clash(R"([{"kind":"hard"}])");

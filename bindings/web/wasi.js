@@ -24,6 +24,7 @@ export function moduleWorker(url) {
 export function wasiImports(memory) {
   const dv = () => new DataView(memory().buffer);
   const bytes = (ptr, len) => new Uint8Array(memory().buffer, ptr, len);
+  const decoders = {}; // fd -> TextDecoder
   return {
     random_get(ptr, len) {
       // getRandomValues refuses shared memory: fill a copy
@@ -47,13 +48,16 @@ export function wasiImports(memory) {
     },
     fd_write(fd, iovs, n, written) {
       const v = dv();
+      // one streaming decoder per stream: a character split between two
+      // buffers (or two writes) is decoded whole
+      const dec = (decoders[fd] ??= new TextDecoder());
       let total = 0, text = "";
       for (let i = 0; i < n; i++) {
         const ptr = v.getUint32(iovs + i * 8, true), len = v.getUint32(iovs + i * 8 + 4, true);
-        text += new TextDecoder().decode(bytes(ptr, len).slice());
+        text += dec.decode(bytes(ptr, len).slice(), { stream: true });
         total += len;
       }
-      (fd === 2 ? console.error : console.log)(text.replace(/\n$/, ""));
+      if (text) (fd === 2 ? console.error : console.log)(text.replace(/\n$/, ""));
       v.setUint32(written, total, true);
       return 0;
     },

@@ -130,6 +130,24 @@ mod gl {
     pub const GLB_CHUNK_BIN: usize = 0x004E_4942; // "BIN\0"
 }
 
+/// Most values of an accessor without a bufferView (all zeros).
+const MAX_ZERO_VALUES: usize = 1 << 24;
+
+/// A buffer `uri` as a path: relative, inside the glTF file's folder (no
+/// `..`, no root, no drive, no URL scheme), so a model cannot pull in the
+/// bytes of any other file.
+fn buffer_path(uri: &str) -> Result<&Path, Fail> {
+    let p = Path::new(uri);
+    let refuse = || bad(format!("glTF buffer {uri:?}: only a relative path inside the file's folder (or a data: URI) is read"));
+    if uri.is_empty() || uri.contains("://") || p.has_root() || p.is_absolute() {
+        return Err(refuse());
+    }
+    if p.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        return Err(refuse());
+    }
+    Ok(p)
+}
+
 /// Deeper node hierarchies are taken for cycles.
 const MAX_NODE_DEPTH: usize = 64;
 
@@ -179,7 +197,8 @@ impl GltfDoc {
                 Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
                 Some(u) => {
                     let u = u.replace("%20", " ");
-                    std::fs::read(dir.join(&u)).map_err(|e| bad(format!("glTF buffer {u}: {e}")))?
+                    let rel = buffer_path(&u)?;
+                    std::fs::read(dir.join(rel)).map_err(|e| bad(format!("glTF buffer {u}: {e}")))?
                 }
             });
         }
@@ -197,7 +216,7 @@ impl GltfDoc {
         if a.get("sparse").is_some() {
             return Err(bad("sparse glTF accessors are not supported"));
         }
-        let count = a.get("count").and_then(Json::as_u64).unwrap_or(0) as usize;
+        let count = a.get("count").and_then(Json::as_u64).unwrap_or(0);
         let ncomp = match a.get("type").and_then(Json::as_str) {
             Some("SCALAR") => 1,
             Some("VEC3") => 3,
@@ -213,11 +232,29 @@ impl GltfDoc {
             gl::UNSIGNED_INT | gl::FLOAT => 4,
             _ => return Err(bad(format!("unsupported glTF component type {ct}"))),
         };
-        let Some(vi) = a.get("bufferView").and_then(Json::as_u64) else { return Ok(vec![0.0; count * ncomp]) };
+        let too_big = || bad(format!("glTF accessor {i}: count {count} does not fit its buffer"));
+        let Some(vi) = a.get("bufferView").and_then(Json::as_u64) else {
+            // no data: zeros (glTF 2.0 3.6.2.4), so nothing bounds `count` but a limit
+            let n = usize::try_from(count).ok().and_then(|c| c.checked_mul(ncomp)).filter(|&n| n <= MAX_ZERO_VALUES).ok_or_else(too_big)?;
+            return Ok(vec![0.0; n]);
+        };
         let v = self.arr("bufferViews").get(vi as usize).ok_or_else(|| bad("glTF bufferView missing"))?;
         let buf = self.buffers.get(v.get("buffer").and_then(Json::as_u64).unwrap_or(0) as usize).ok_or_else(|| bad("glTF buffer missing"))?;
-        let start = v.get("byteOffset").and_then(Json::as_u64).unwrap_or(0) as usize + a.get("byteOffset").and_then(Json::as_u64).unwrap_or(0) as usize;
-        let stride = v.get("byteStride").and_then(Json::as_u64).map(|s| s as usize).unwrap_or(csize * ncomp);
+        let offset = |x: &Json| usize::try_from(x.get("byteOffset").and_then(Json::as_u64).unwrap_or(0)).map_err(|_| too_big());
+        let start = offset(v)?.checked_add(offset(a)?).ok_or_else(too_big)?;
+        let elem = csize * ncomp;
+        let stride = match v.get("byteStride").and_then(Json::as_u64) {
+            None => elem,
+            Some(s) => usize::try_from(s).ok().filter(|&s| s >= elem).ok_or_else(|| bad(format!("glTF bufferView {vi}: byteStride {s} is smaller than an element ({elem} bytes)")))?,
+        };
+        // every element must lie in the buffer before anything is allocated
+        let count = usize::try_from(count).map_err(|_| too_big())?;
+        if count > 0 {
+            let end = (count - 1).checked_mul(stride).and_then(|x| x.checked_add(start)).and_then(|x| x.checked_add(elem)).ok_or_else(too_big)?;
+            if end > buf.len() {
+                return Err(too_big());
+            }
+        }
         let normalized = a.get("normalized").and_then(Json::as_bool).unwrap_or(false);
         let norm = |max: f64| if normalized { max } else { 1.0 };
         let mut out = Vec::with_capacity(count * ncomp);

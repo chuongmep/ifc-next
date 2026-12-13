@@ -20,6 +20,9 @@ pub(crate) const REL_RELATING: usize = 4;
 /// ...and its parts (the parts, the opening, the filling element).
 pub(crate) const REL_RELATED: usize = 5;
 
+/// IfcTypeObject: HasPropertySets (the sets the type gives its occurrences).
+pub(crate) const TYPE_PSETS: usize = 5;
+
 /// IfcProduct: ObjectPlacement.
 pub(crate) const PRODUCT_PLACEMENT: usize = 5;
 /// IfcProduct: Representation (an IfcProductDefinitionShape).

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="71628c4fe148">
+<meta name="ifcnext-source" content="cac1502d9698">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -86,6 +86,8 @@ curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models
 <ul>
 <li>Token bảo vệ <code>/v1/*</code> và <code>/mcp</code>. <code>/health</code> luôn mở.</li>
 <li>Truyền nó qua <code>IFCNEXT_TOKEN</code> thay vì <code>--token</code>, để nó không lộ ra trong danh sách tiến trình.</li>
+<li>Với <code>--bind</code> không phải cục bộ, server từ chối khởi động nếu token ngắn hơn 16 ký tự hoặc là một
+giá trị giữ chỗ như <code>change-me</code>, <code>secret</code> hay <code>password</code>.</li>
 <li>Scheme không phân biệt hoa thường (<code>Bearer</code>, <code>bearer</code>), và phép so sánh mất cùng một khoảng thời gian
 với mọi token, nên không thể đoán giá trị của nó qua thời gian phản hồi.</li>
 <li>Thiếu token hoặc sai token sẽ nhận <code>401</code> kèm <code>WWW-Authenticate: Bearer realm="ifcnext"</code>:</li>
@@ -290,7 +292,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <div class="table-wrap"><table>
 <tr><th>Tùy chọn</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
 <tr><td><code>--root DIR</code></td><td><code>.</code></td><td>Thư mục được phục vụ, hoặc <code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>, <code>https://host/folder</code>: chỉ đọc, xem <a href="cloud-storage.html#serve">Đọc từ S3, Azure, HTTP</a></td></tr>
-<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Địa chỉ lắng nghe. Địa chỉ không phải cục bộ cần token hoặc <code>--no-auth</code>, và in cảnh báo khuyên dùng <a href="self-hosting.html#https-with-a-reverse-proxy">reverse proxy</a></td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Địa chỉ lắng nghe. Địa chỉ không phải cục bộ cần token (ít nhất 16 ký tự, không phải giá trị giữ chỗ) hoặc <code>--no-auth</code>, và in cảnh báo khuyên dùng <a href="self-hosting.html#https-with-a-reverse-proxy">reverse proxy</a></td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>không có</td><td>Yêu cầu <code>Authorization: Bearer T</code></td></tr>
 <tr><td><code>--no-auth</code></td><td>tắt</td><td>Cho phép bind không cục bộ mà không cần token, khi đặt sau auth proxy của riêng bạn</td></tr>
 <tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>không có</td><td>Các origin trình duyệt được phép gọi API</td></tr>
@@ -298,6 +300,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>tắt</td><td>Bật <code>create</code> và <code>edit</code></td></tr>
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng tải lên tối đa theo MB; <code>0</code>: không giới hạn</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Dung lượng tối đa theo MB của mô hình giữ trong bộ nhớ: một <code>.ifc.gz</code> sau khi giải nén, hoặc mô hình từ <code>s3://</code>, <code>az://</code>, <code>https://</code>. File cục bộ thông thường được memory-map và không bị giới hạn. Vượt quá: <code>413 too_large</code>; <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Số kết nối được phục vụ cùng lúc; vượt quá, kết nối mới nhận <code>503</code> và bị đóng</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước</td></tr>
 <tr><td><code>--no-mcp</code></td><td>tắt</td><td>Không phục vụ <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác</td></tr>

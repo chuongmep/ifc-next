@@ -124,6 +124,8 @@ pub struct StreamModelObj {
     received: std::sync::atomic::AtomicU64,
     loading: std::sync::Mutex<Option<Loading>>,
     model: std::sync::OnceLock<Arc<ModelObj>>,
+    /// Why `finish` failed: the bytes were consumed, so the object can only be closed.
+    failed: std::sync::OnceLock<OpError>,
 }
 
 enum Loading {
@@ -360,16 +362,27 @@ pub fn open_stream(req: &Json) -> OpResult<Arc<dyn Object>> {
     let size = usize::try_from(size.min(1 << 34)).unwrap_or(usize::MAX);
     let name = req.get("name").and_then(Json::as_str).unwrap_or("<stream>").to_string();
     let loading = Loading::Empty { size, max: max_bytes(req)? };
-    Ok(Arc::new(StreamModelObj { name, received: Default::default(), loading: std::sync::Mutex::new(Some(loading)), model: std::sync::OnceLock::new() }))
+    Ok(Arc::new(StreamModelObj { name, received: Default::default(), loading: std::sync::Mutex::new(Some(loading)), model: std::sync::OnceLock::new(), failed: std::sync::OnceLock::new() }))
 }
 
 impl StreamModelObj {
+    /// The error that every later call gets once `finish` failed.
+    fn load_failed(&self) -> Option<OpError> {
+        self.failed.get().map(|e| OpError::new(e.code, format!("loading the model failed: {}; close it and open the data again", e.message)))
+    }
+
     fn model(&self) -> OpResult<&Arc<ModelObj>> {
+        if let Some(e) = self.load_failed() {
+            return Err(e);
+        }
         self.model.get().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "the model is still loading: send its bytes with \"append\", then call \"finish\""))
     }
 
     fn loading(&self) -> OpResult<std::sync::MutexGuard<'_, Option<Loading>>> {
         let g = self.loading.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(e) = self.load_failed() {
+            return Err(e);
+        }
         if g.is_none() {
             return Err(OpError::new(ErrorCode::BadRequest, "the model is already loaded (\"finish\" was called)"));
         }
@@ -394,8 +407,18 @@ impl Object for StreamModelObj {
                 Ok(Out::json(json!({"bytes": received})))
             }
             "finish" => {
-                let (buf, ix) = self.loading()?.take().expect("checked").finish()?;
-                let model = ix.finish(buf)?;
+                // the bytes are consumed here: a failure is kept, so later calls
+                // say why instead of "still loading" / "already loaded"
+                let mut g = self.loading()?;
+                let loading = g.take().expect("checked");
+                let model = match loading.finish().and_then(|(buf, ix)| ix.finish(buf).map_err(OpError::from)) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let _ = self.failed.set(e.clone());
+                        return Err(e);
+                    }
+                };
+                drop(g);
                 let m = Arc::new(ModelObj { path: self.name.clone(), model });
                 let desc = m.describe();
                 let _ = self.model.set(m);

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a84b918f68dd">
+<meta name="ifcnext-source" content="390521ef1677">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -277,9 +277,10 @@ MCP endpoint (<code>POST /mcp</code>). <code>--root</code> cũng có thể là p
 <a href="http-api.html">HTTP API</a>; triển khai xem ở <a href="self-hosting.html">Tự host</a>.</p>
 
 <h2 id="mcp">mcp</h2>
-<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--read-only]</code></pre>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]</code></pre>
 <p>Một Model Context Protocol server qua stdio, cho Claude Desktop, Claude Code, VS Code và các MCP client khác. Xem
-<a href="mcp.html">MCP server</a>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) hoạt động như với
+<a href="mcp.html">MCP server</a>. Nó chỉ đọc, trừ khi bạn truyền <code>--allow-write</code> (<code>IFCNEXT_ALLOW_WRITE</code>),
+khi đó có thêm <code>ifc_create</code> và <code>ifc_edit</code>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) hoạt động như với
 <a href="http-api.html#server-options">serve</a>.</p>
 
 <h2 id="doctor">doctor</h2>

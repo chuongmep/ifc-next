@@ -126,12 +126,12 @@ fn refuses_public_bind_without_token() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("without authentication"));
 }
 
-/// tiny_http has no header-size limit and no socket timeouts: a non-local
-/// --bind is warned about, and the help says to put a reverse proxy in front.
+/// A non-local --bind is warned about (plain HTTP, no rate limits), and the
+/// help says to put a reverse proxy in front.
 #[test]
 fn public_bind_recommends_a_reverse_proxy() {
     let missing = std::env::temp_dir().join(format!("ifcnext_no_such_root_{}", std::process::id()));
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "0.0.0.0:1", "--token", "t", "--root"]).arg(&missing).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "0.0.0.0:1", "--token", "a-random-token-of-32-characters!", "--root"]).arg(&missing).output().unwrap();
     assert_eq!(out.status.code(), Some(2)); // the root does not exist: nothing is bound
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("warning: 0.0.0.0:1") && err.contains("reverse proxy"), "{err}");
@@ -377,7 +377,7 @@ fn mcp_creates_files() {
     };
     let call = |id: u64, name: &str, args: Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
     let r = run(
-        &[],
+        &["--allow-write"],
         vec![
             json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
             call(2, "ifc_create", json!({"path": "designs/house.ifc", "project": "House", "ops": house_ops()})),
@@ -413,18 +413,25 @@ fn mcp_creates_files() {
     assert!(!dir.join("bad.ifc").exists(), "failed creates leave nothing behind");
     assert_eq!(std::fs::read_dir(dir.join("designs")).unwrap().count(), 1, "no temp files left");
 
-    // --read-only: the tool is not offered and cannot be called
-    let r = run(&["--read-only"], vec![json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), call(2, "ifc_create", json!({"path": "x.ifc", "ops": []}))]);
-    assert!(!r[0]["result"]["tools"].to_string().contains("ifc_create"));
-    assert_eq!(r[1]["error"]["code"], -32602);
-    assert!(!dir.join("x.ifc").exists());
+    // without --allow-write (the default), and with the old --read-only (still
+    // accepted, and stronger than --allow-write): the tools are not offered
+    // and cannot be called
+    let modes: [&[&str]; 3] = [&[], &["--read-only"], &["--allow-write", "--read-only"]];
+    for extra in modes {
+        let r = run(extra, vec![json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), call(2, "ifc_create", json!({"path": "x.ifc", "ops": []})), call(3, "ifc_edit", json!({"model": "designs/house.ifc", "ops": []}))]);
+        assert!(!r[0]["result"]["tools"].to_string().contains("ifc_create"), "{extra:?}");
+        assert!(!r[0]["result"]["tools"].to_string().contains("ifc_edit"), "{extra:?}");
+        assert_eq!(r[1]["error"]["code"], -32602, "{extra:?}");
+        assert_eq!(r[2]["error"]["code"], -32602, "{extra:?}");
+        assert!(!dir.join("x.ifc").exists());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mcp_edits_files() {
     let dir = tmp_root("mcp_edit");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--allow-write", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut n = 0;
@@ -632,4 +639,241 @@ fn requests_are_logged_without_queries_or_tokens() {
     }
     drop(s);
     let _ = std::fs::remove_file(&log);
+}
+
+/// A token good enough for a non-local --bind.
+const STRONG: &str = "0123456789abcdef0123456789abcdef";
+
+/// Send `req` on a new connection and read until the server closes it (at
+/// most 10 s); `None` when the server never closed it.
+fn raw(addr: &str, req: &[u8]) -> Option<String> {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    // the server may answer (and close) before all of a refused request is sent
+    let _ = s.write_all(req);
+    read_to_close(&mut s)
+}
+
+fn read_to_close(s: &mut TcpStream) -> Option<String> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match s.read(&mut buf) {
+            Ok(0) => return Some(String::from_utf8_lossy(&out).into_owned()),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            // a reset after the reply also ends it
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) => return Some(String::from_utf8_lossy(&out).into_owned()),
+            Err(_) => return None,
+        }
+    }
+}
+
+fn status_of(reply: &str) -> u16 {
+    reply.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+fn health_ok(addr: &str) {
+    let (st, v) = get(addr, "/health");
+    assert_eq!((st, v["status"].as_str()), (200, Some("ok")));
+}
+
+/// C1: a `Content-Length` of 100 TB on a request whose body is never read
+/// (401, /health, 404, a refused upload) used to make the server allocate
+/// that much and abort. The body is now skipped with a fixed buffer, or the
+/// connection is closed; the server keeps answering.
+#[test]
+fn huge_content_length_does_not_kill_the_server() {
+    let s = start(&["--token", STRONG]);
+    let a = &s.addr;
+    let auth = format!("Authorization: Bearer {STRONG}\r\n");
+    for (method, path, extra) in [("GET", "/v1/models", ""), ("POST", "/health", ""), ("GET", "/nope", auth.as_str()), ("PUT", "/v1/files/x.ifc", auth.as_str()), ("POST", "/v1/count", auth.as_str())] {
+        let req = format!("{method} {path} HTTP/1.1\r\nHost: {a}\r\n{extra}Content-Type: application/json\r\nContent-Length: 100000000000000\r\n\r\n{{\"a\":");
+        let reply = raw(a, req.as_bytes()).unwrap_or_else(|| panic!("{method} {path}: the connection was not closed"));
+        assert!(matches!(status_of(&reply), 200 | 401 | 403 | 404 | 400 | 413), "{method} {path}: {reply}");
+        assert!(reply.to_ascii_lowercase().contains("connection: close"), "{method} {path}: {reply}");
+        health_ok(a);
+    }
+    // a small unread body is skipped and the connection serves the next request
+    let req = format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\n\r\nhelloGET /health HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n");
+    let reply = raw(a, req.as_bytes()).unwrap();
+    assert_eq!(reply.matches("HTTP/1.1 200 OK").count(), 2, "{reply}");
+}
+
+/// H1: request heads are bounded (8 KiB a line, 100 headers) before the
+/// token is checked; a huge header no longer grows the server's memory.
+#[test]
+fn request_heads_are_bounded() {
+    let s = start(&["--token", STRONG]);
+    let a = &s.addr;
+    // one 16 MiB header line: refused after 8 KiB
+    let mut big = format!("GET /v1/models HTTP/1.1\r\nHost: {a}\r\nX-Big: ").into_bytes();
+    big.resize(big.len() + (16 << 20), b'a');
+    let reply = raw(a, &big).expect("closed");
+    assert_eq!(status_of(&reply), 431, "{reply}");
+    let long_url = format!("GET /{} HTTP/1.1\r\nHost: {a}\r\n\r\n", "a".repeat(9000));
+    assert_eq!(status_of(&raw(a, long_url.as_bytes()).expect("closed")), 431);
+    // 101 headers
+    let many = format!("GET /health HTTP/1.1\r\nHost: {a}\r\n{}\r\n", (0..100).map(|i| format!("X-{i}: y\r\n")).collect::<String>());
+    assert_eq!(status_of(&raw(a, many.as_bytes()).expect("closed")), 431);
+    // 99 headers plus Host are fine
+    let ok = format!("GET /health HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n{}\r\n", (0..98).map(|i| format!("X-{i}: y\r\n")).collect::<String>());
+    assert_eq!(status_of(&raw(a, ok.as_bytes()).expect("closed")), 200);
+    // malformed heads and framing that could smuggle a request
+    for bad in [
+        "GET /health HTTP/1.1\r\n folded: x\r\n\r\n".to_string(),
+        format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"),
+        format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n"),
+        format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: -5\r\n\r\n"),
+    ] {
+        assert_eq!(status_of(&raw(a, bad.as_bytes()).expect("closed")), 400, "{bad:?}");
+    }
+    assert_eq!(status_of(&raw(a, b"GET / HTTP/2.0\r\n\r\n").expect("closed")), 505);
+    health_ok(a);
+}
+
+/// M1: past --max-connections new connections get a 503 at once, even while
+/// a refused client sends (or stalls in) a large body: the accept loop never
+/// reads from or writes to a client.
+#[test]
+fn busy_server_answers_503_without_stalling() {
+    let s = start(&["--max-connections", "2"]);
+    let a = &s.addr;
+    // two connections that stall in their request heads take both slots
+    let mut stalled: Vec<TcpStream> = (0..2)
+        .map(|_| {
+            let mut c = TcpStream::connect(a).unwrap();
+            c.write_all(b"GET /health HTTP/1.1\r\n").unwrap();
+            c
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    // a refused client announcing a huge body and sending it slowly
+    let mut slow = TcpStream::connect(a).unwrap();
+    slow.write_all(format!("POST /v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nContent-Length: 100000000000\r\n\r\n").as_bytes()).unwrap();
+    for _ in 0..3 {
+        let t = Instant::now();
+        let reply = raw(a, format!("GET /health HTTP/1.1\r\nHost: {a}\r\n\r\n").as_bytes()).expect("closed");
+        assert_eq!(status_of(&reply), 503, "{reply}");
+        assert!(reply.contains("\"busy\"") && reply.contains("Retry-After"), "{reply}");
+        assert!(t.elapsed() < Duration::from_secs(3), "the 503 took {:?}", t.elapsed());
+    }
+    // the stalled connections finish their requests and are answered
+    for c in &mut stalled {
+        c.write_all(format!("Host: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        assert_eq!(status_of(&read_to_close(c).unwrap()), 200);
+    }
+    drop((stalled, slow));
+    // and the slots free up
+    let t = Instant::now();
+    loop {
+        let reply = raw(a, format!("GET /health HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap_or_default();
+        if status_of(&reply) == 200 {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(10), "{reply}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// HTTP/1.1 as clients use it: keep-alive with pipelining, chunked request
+/// bodies, `Expect: 100-continue` and chunked (streamed) replies.
+#[test]
+fn http11_keep_alive_chunked_and_continue() {
+    let dir = tmp_root("http11");
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let a = &s.addr;
+    // a chunked upload that waits for 100 Continue
+    let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+    let mut c = TcpStream::connect(a).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    c.write_all(format!("PUT /v1/files/up.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n").as_bytes()).unwrap();
+    let mut first = [0u8; 25];
+    c.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 100 Continue\r\n\r\n");
+    for part in ifc.chunks(1000) {
+        c.write_all(format!("{:x}\r\n", part.len()).as_bytes()).unwrap();
+        c.write_all(part).unwrap();
+        c.write_all(b"\r\n").unwrap();
+    }
+    c.write_all(b"0\r\n\r\n").unwrap();
+    // then, on the same connection, two pipelined requests: a streamed reply and a last one
+    c.write_all(format!("GET /v1/elements?model=up.ifc&types=IfcWall&select=id HTTP/1.1\r\nHost: {a}\r\n\r\nGET /v1/count?model=up.ifc&types=IfcWall HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+    let rest = read_to_close(&mut c).unwrap();
+    let replies: Vec<&str> = rest.split("HTTP/1.1 ").filter(|r| !r.is_empty()).collect();
+    assert_eq!(replies.len(), 3, "{rest}");
+    assert!(replies[0].starts_with("201 "), "{rest}");
+    assert!(replies[1].starts_with("200 ") && replies[1].contains("Transfer-Encoding: chunked") && replies[1].contains("{\"id\":100}\n") && replies[1].ends_with("0\r\n\r\n"), "{rest}");
+    assert!(replies[2].starts_with("200 ") && replies[2].ends_with("{\"count\":1}"), "{rest}");
+    // a broken chunked body is a 400 and closes the connection
+    let bad = raw(a, format!("POST /v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").as_bytes()).unwrap();
+    assert_eq!(status_of(&bad), 400, "{bad}");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// M2: a non-local --bind refuses placeholder and short tokens (a local one
+/// keeps any token).
+#[test]
+fn public_bind_refuses_weak_tokens() {
+    let missing = std::env::temp_dir().join(format!("ifcnext_no_such_root_weak_{}", std::process::id()));
+    let serve = |bind: &str, token: &str, env: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+        c.args(["serve", "--bind", bind, "--root"]).arg(&missing).env_remove("IFCNEXT_TOKEN");
+        if env {
+            c.env("IFCNEXT_TOKEN", token);
+        } else {
+            c.args(["--token", token]);
+        }
+        let out = c.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    for (token, why) in [("change-me", "placeholder"), ("CHANGEME", "placeholder"), ("secret", "placeholder"), ("password", "placeholder"), ("token", "placeholder"), ("s3cret-short", "shorter than 16")] {
+        for env in [false, true] {
+            let (code, err) = serve("0.0.0.0:1", token, env);
+            assert_eq!(code, Some(2), "{token}: {err}");
+            assert!(err.contains(why) && err.contains("openssl rand"), "{token}: {err}");
+            assert!(!err.contains("--root"), "refused before the folder is opened: {err}");
+        }
+    }
+    // a strong token passes the check (then the missing folder stops it)
+    let (code, err) = serve("0.0.0.0:1", STRONG, true);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("--root") && !err.contains("token"), "{err}");
+    // on a loopback address any token is accepted
+    let (_, err) = serve("127.0.0.1:1", "change-me", false);
+    assert!(!err.contains("placeholder"), "{err}");
+}
+
+/// L11: edits change .ifc files only; a .ifc.gz is never rewritten in place.
+#[test]
+fn edits_need_a_plain_ifc_model() {
+    use std::io::Write as _;
+    let dir = tmp_root("edit_ext");
+    let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(&ifc).unwrap();
+    let gz = gz.finish().unwrap();
+    std::fs::write(dir.join("m.ifc.gz"), &gz).unwrap();
+    std::fs::write(dir.join("notes.txt"), b"not a model").unwrap();
+    std::fs::write(dir.join("m.ifc"), &ifc).unwrap();
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let edit = |model: &str, output: Option<&str>| {
+        let mut body = json!({"model": model, "ops": [{"op": "set_attribute", "id": 100, "attribute": "Name", "value": "x"}]});
+        if let Some(o) = output {
+            body["output"] = json!(o);
+        }
+        post(&s.addr, "/v1/edit", body)
+    };
+    for (model, output) in [("m.ifc.gz", None), ("m.ifc.gz", Some("out.ifc")), ("notes.txt", None), ("notes.txt", Some("out.ifc"))] {
+        let (st, v) = edit(model, output);
+        assert_eq!((st, v["error"]["code"].as_str()), (400, Some("bad_request")), "{model} {output:?}: {v}");
+    }
+    assert!(edit("m.ifc.gz", None).1["error"]["message"].as_str().unwrap().contains("read-only"));
+    assert_eq!(std::fs::read(dir.join("m.ifc.gz")).unwrap(), gz, "the .gz is untouched");
+    assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"not a model");
+    assert!(!dir.join("out.ifc").exists());
+    assert_eq!(edit("m.ifc", None).0, 200);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="71628c4fe148">
+<meta name="ifcnext-source" content="cac1502d9698">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -86,6 +86,8 @@ curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models
 <ul>
 <li>トークンは <code>/v1/*</code> と <code>/mcp</code> を保護します。<code>/health</code> は常に公開されています。</li>
 <li>プロセス一覧に表示されないよう、<code>--token</code> ではなく <code>IFCNEXT_TOKEN</code> で渡してください。</li>
+<li>ローカル以外の <code>--bind</code> では、トークンが 16 文字未満の場合や、<code>change-me</code>、<code>secret</code>、
+<code>password</code> のようなプレースホルダーの場合、サーバーは起動を拒否します。</li>
 <li>スキームは大文字・小文字を区別せず（<code>Bearer</code>、<code>bearer</code>）、比較はトークンの値にかかわらず同じ時間で行われるため、
 タイミングから値を推測されることはありません。</li>
 <li>トークンがない、または誤っている場合は、<code>WWW-Authenticate: Bearer realm="ifcnext"</code> 付きの <code>401</code> が返ります:</li>
@@ -288,7 +290,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <div class="table-wrap"><table>
 <tr><th>オプション</th><th>既定値</th><th>意味</th></tr>
 <tr><td><code>--root DIR</code></td><td><code>.</code></td><td>配信するフォルダー、または <code>s3://bucket/prefix</code>、<code>az://account/container/prefix</code>、<code>https://host/folder</code>（読み取り専用。<a href="cloud-storage.html#serve">S3、Azure、HTTP からの読み込み</a>を参照）</td></tr>
-<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>待ち受けアドレス。ローカル以外のアドレスにはトークンか <code>--no-auth</code> が必要で、<a href="self-hosting.html#https-with-a-reverse-proxy">リバースプロキシ</a>を使うよう警告が表示されます</td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>待ち受けアドレス。ローカル以外のアドレスにはトークン（16 文字以上で、プレースホルダーでないもの）か <code>--no-auth</code> が必要で、<a href="self-hosting.html#https-with-a-reverse-proxy">リバースプロキシ</a>を使うよう警告が表示されます</td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>なし</td><td><code>Authorization: Bearer T</code> を必須にする</td></tr>
 <tr><td><code>--no-auth</code></td><td>オフ</td><td>独自の認証プロキシの背後で、トークンなしでローカル以外のアドレスで待ち受けることを許可する</td></tr>
 <tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>なし</td><td>API の呼び出しを許可するブラウザーのオリジン</td></tr>
@@ -296,6 +298,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>オフ</td><td><code>create</code> と <code>edit</code> を有効にする</td></tr>
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>アップロードの最大サイズ（MB）。<code>0</code>: 制限なし</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>メモリに保持するモデルの最大サイズ（MB）: 展開後の <code>.ifc.gz</code>、または <code>s3://</code>、<code>az://</code>、<code>https://</code> からのモデル。通常のローカルファイルはメモリマップされるため制限されません。超えた場合: <code>413 too_large</code>。<code>0</code>: 制限なし</td></tr>
+<tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>同時に処理する接続の数。超えると、新しい接続には <code>503</code> を返して閉じます</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>開いたままにするモデルの数。最も長く使われていないものから閉じます</td></tr>
 <tr><td><code>--no-mcp</code></td><td>オフ</td><td><code>/mcp</code> を配信しない</td></tr>
 <tr><td><code>-j N</code></td><td>全コア</td><td>モデルを同時に処理するリクエストの数。遅いクライアントがほかをブロックすることはありません</td></tr>

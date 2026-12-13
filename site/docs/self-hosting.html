@@ -37,7 +37,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>Every release publishes an image for <code>linux/amd64</code> and <code>linux/arm64</code> to GitHub Container Registry,
-tagged with the version (such as <code>0.2.2</code>), its minor version and <code>latest</code>:</p>
+tagged with the version (such as <code>0.3.0</code>), its minor version and <code>latest</code>:</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>To build it yourself from a clone instead: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>Then you need only the
@@ -50,11 +50,12 @@ docker compose up -d                                 # starts the image (pulls i
 
 curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
 <p>Or without Compose:</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
-  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
 <p>To serve models straight from a bucket instead of a folder, give the location as <code>--root</code> and the
 credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, Azure, HTTP</a>):</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
   ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
 
@@ -112,22 +113,28 @@ above or set <code>image: ifcnext</code> in <code>compose.yaml</code>.</li>
 <h2 id="linux-service-systemd">Linux service (systemd)</h2>
 <pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
 sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env &gt;/dev/null
+sudo chmod 600 /etc/ifcnext/env
 sudo cp deploy/ifcnext.service /etc/systemd/system/
-sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
 sudo systemctl enable --now ifcnext</code></pre>
 <p><code>deploy/ifcnext.service</code> runs the server as an unprivileged user with a read-only system
-(<code>ProtectSystem=strict</code>). Only the models folder is writable, which uploads need.</p>
+(<code>ProtectSystem=strict</code>). Only the models folder is writable, which uploads need. The token is read from
+<code>/etc/ifcnext/env</code> (<code>EnvironmentFile=</code>, readable by root only); the service does not start
+without that file, nor with a token shorter than 16 characters or a placeholder such as <code>change-me</code>. Other
+settings (<code>IFCNEXT_ALLOW_UPLOAD</code>, <code>IFCNEXT_ALLOW_WRITE</code>, …) can go in the same file.</p>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS with a reverse proxy</h2>
 <p>ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear
 text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet: only the proxy should reach
-ifcnext's port. <code>ifcnext serve</code> prints a warning when <code>--bind</code> is not a loopback address, because
-its built-in HTTP server limits neither the size of request headers nor the time a client takes to send a request
-(both before the token is checked). The proxy sets those limits.</p>
+ifcnext's port. <code>ifcnext serve</code> prints a warning when <code>--bind</code> is not a loopback address. Its
+built-in HTTP server has fixed limits (request line and each header 8 KiB, 100 headers, 30 s to send the head,
+<code>--max-connections</code> open connections), but no TLS, no rate limits and no per-client limits: the proxy adds
+those.</p>
 <div class="callout warn">
 <strong>Exposing serve beyond localhost</strong>
 Do not put <code>ifcnext serve</code> directly on a public network. Run it behind a reverse proxy such as nginx or Caddy
-that limits request header size, request body size and timeouts (slow clients), and always set a token
+that terminates TLS and limits request rates and body sizes per client, and always set a token
 (<code>IFCNEXT_TOKEN</code>), even behind the proxy. Only an identity-aware proxy that authenticates every request
 itself replaces it (<code>--no-auth</code>, see the security model below).
 </div>

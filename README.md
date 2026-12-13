@@ -8,6 +8,11 @@
 
 [![Documentation](https://img.shields.io/badge/Documentation-3ECF8E?style=for-the-badge&logo=readthedocs&logoColor=white)](https://ifc-next.pages.dev/)
 
+[![English](https://img.shields.io/badge/docs-English-0e7c66)](https://ifc-next.pages.dev/)
+[![Tiếng Việt](https://img.shields.io/badge/docs-Ti%E1%BA%BFng%20Vi%E1%BB%87t-0e7c66)](https://ifc-next.pages.dev/vi/)
+[![中文](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-0e7c66)](https://ifc-next.pages.dev/zh/)
+[![日本語](https://img.shields.io/badge/docs-%E6%97%A5%E6%9C%AC%E8%AA%9E-0e7c66)](https://ifc-next.pages.dev/ja/)
+
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
 [![Rust](https://img.shields.io/badge/rust-1.87%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
@@ -38,7 +43,8 @@ What that gets you in practice:
   takes 0.6 s and 330 MB.
 - It reads and writes. You can query properties, quantities and the spatial tree, export GLB, OBJ
   or STL, create new IFC files, and edit very large files without loading them.
-- `ifcnext mcp` lets Claude, VS Code or any other MCP client query, create and edit models.
+- `ifcnext mcp` lets Claude, VS Code or any other MCP client query models, and create and edit
+  them with `--allow-write`.
 
 ## Install
 
@@ -164,6 +170,7 @@ and does it quickly. If you need drawings, IDS checks or BCF, use IfcOpenShell.
 ## Documentation
 
 - **Guide:** [ifc-next.pages.dev](https://ifc-next.pages.dev/) ([Installation](https://ifc-next.pages.dev/docs/installation.html) · [Quick start](https://ifc-next.pages.dev/docs/quickstart.html))
+- **Other languages:** the whole guide is also in [Tiếng Việt](https://ifc-next.pages.dev/vi/), [中文](https://ifc-next.pages.dev/zh/) and [日本語](https://ifc-next.pages.dev/ja/)
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
 ## Contributing and building from source

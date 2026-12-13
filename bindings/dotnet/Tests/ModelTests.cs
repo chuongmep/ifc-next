@@ -208,6 +208,24 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Units()
+    {
+        var u = m.Units();
+        Assert.False(string.IsNullOrEmpty(u.Project["LENGTHUNIT"]));
+        Assert.Empty(u.Fields);
+        Assert.Empty(m.Units(new[] { "Pset_NoSuch.Prop" }).Fields);
+    }
+
+    [Fact]
+    public void DeepRepliesParse()
+    {
+        // 200 levels: past System.Text.Json's default MaxDepth of 64
+        var deep = new string('[', 200) + new string(']', 200);
+        var e = Native.Check(0, System.Text.Encoding.UTF8.GetBytes(deep));
+        Assert.Equal(JsonValueKind.Array, e.ValueKind);
+    }
+
+    [Fact]
     public void GenericGroup()
     {
         var rows = m.Call("group", new { by = new[] { "type" } }).GetProperty("rows").EnumerateArray()

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b15aca2e073d">
+<meta name="ifcnext-source" content="f523f901d108">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -38,7 +38,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>各リリースでは <code>linux/amd64</code> と <code>linux/arm64</code> 向けのイメージを GitHub Container Registry に公開します。
-タグはバージョン（<code>0.2.2</code> など）、そのマイナーバージョン、<code>latest</code> です。</p>
+タグはバージョン（<code>0.3.0</code> など）、そのマイナーバージョン、<code>latest</code> です。</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>代わりにクローンから自分でビルドする場合：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>あとは
@@ -51,11 +51,12 @@ docker compose up -d                                 # starts the image (pulls i
 
 curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
 <p>Compose を使わない場合：</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
-  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
 <p>フォルダーではなくバケットから直接モデルを配信するには、場所を <code>--root</code> に、認証情報を環境変数で渡します
 （<a href="cloud-storage.html#serve">S3、Azure、HTTP から読む</a>を参照）。</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
   ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
 
@@ -113,22 +114,27 @@ Windows と macOS の Docker Desktop ではどちらも不要です。
 <h2 id="linux-service-systemd">Linux サービス（systemd）</h2>
 <pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
 sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env &gt;/dev/null
+sudo chmod 600 /etc/ifcnext/env
 sudo cp deploy/ifcnext.service /etc/systemd/system/
-sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
 sudo systemctl enable --now ifcnext</code></pre>
 <p><code>deploy/ifcnext.service</code> は、特権のないユーザーで、システムを読み取り専用にして
-（<code>ProtectSystem=strict</code>）サーバーを動かします。書き込めるのは、アップロードに必要なモデルフォルダーだけです。</p>
+（<code>ProtectSystem=strict</code>）サーバーを動かします。書き込めるのは、アップロードに必要なモデルフォルダーだけです。トークンは
+<code>/etc/ifcnext/env</code>（<code>EnvironmentFile=</code>、root だけが読める）から読み込まれます。このファイルがない場合や、トークンが 16 文字未満、
+または <code>change-me</code> のようなプレースホルダーの場合、サービスは起動しません。ほかの設定（<code>IFCNEXT_ALLOW_UPLOAD</code>、
+<code>IFCNEXT_ALLOW_WRITE</code> など）も同じファイルに書けます。</p>
 
 <h2 id="https-with-a-reverse-proxy">リバースプロキシで HTTPS</h2>
 <p>ifcnext が話すのは平文の HTTP です。トークンが平文のままネットワークを通らないよう、TLS を終端するプロキシの背後に置いてください。
 ifcnext は <code>127.0.0.1</code> にバインドし、インターネットにはプロキシを向けます。ifcnext のポートに到達できるのはプロキシだけにすべきです。
-<code>--bind</code> がループバックアドレスでない場合、<code>ifcnext serve</code> は警告を出します。組み込みの HTTP サーバーは、
-リクエストヘッダーのサイズも、クライアントがリクエストを送り終えるまでの時間も制限しないためです（どちらもトークンの確認より前の段階）。
-これらの制限はプロキシが設定します。</p>
+<code>--bind</code> がループバックアドレスでない場合、<code>ifcnext serve</code> は警告を出します。組み込みの HTTP サーバーには固定の制限
+（リクエスト行と各ヘッダーは 8 KiB、ヘッダーは 100 個まで、ヘッダー部分の送信は 30 s 以内、開いている接続は <code>--max-connections</code> 個まで）がありますが、
+TLS、レート制限、クライアントごとの制限はありません。それらはプロキシが加えます。</p>
 <div class="callout warn">
 <strong>serve を localhost 以外に公開する場合</strong>
-<code>ifcnext serve</code> を直接パブリックネットワークに置かないでください。リクエストヘッダーのサイズ、リクエストボディのサイズ、タイムアウト（遅いクライアント）を
-制限する nginx や Caddy などのリバースプロキシの背後で動かし、プロキシの背後であっても必ずトークン
+<code>ifcnext serve</code> を直接パブリックネットワークに置かないでください。TLS を終端し、クライアントごとにリクエストレートとボディサイズを制限する
+nginx や Caddy などのリバースプロキシの背後で動かし、プロキシの背後であっても必ずトークン
 （<code>IFCNEXT_TOKEN</code>）を設定してください。トークンの代わりになるのは、すべてのリクエストを自ら認証する ID 認識型プロキシだけです
 （<code>--no-auth</code>。下記のセキュリティモデルを参照）。
 </div>

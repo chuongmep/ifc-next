@@ -77,6 +77,7 @@ import (
 	"io"
 	"reflect"
 	"runtime"
+	"sync"
 	"unsafe"
 )
 
@@ -169,12 +170,74 @@ func input(data []byte) (*C.uint8_t, C.size_t, func()) {
 	return (*C.uint8_t)(p), C.size_t(len(data)), func() { C.free(p) }
 }
 
-// Handle is any ABI object (model, writer, ...).
+// live guards a native pointer shared by goroutines (the model of .NET's
+// SafeHandle): each call holds it between acquire and release; close only
+// marks it closed, and the native release runs when the last call in flight
+// returns, so Close on one goroutine never frees an object under a call on
+// another. After close, acquire reports false (an Error with code "closed").
+type live struct {
+	mu     sync.Mutex
+	busy   int
+	closed bool
+	free   func()
+}
+
+func (l *live) acquire() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.busy++
+	return true
+}
+
+func (l *live) release() {
+	l.mu.Lock()
+	l.busy--
+	var f func()
+	if l.closed && l.busy == 0 {
+		f, l.free = l.free, nil
+	}
+	l.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+func (l *live) close() {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	l.closed = true
+	var f func()
+	if l.busy == 0 {
+		f, l.free = l.free, nil
+	}
+	l.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+func (l *live) isClosed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
+
+// Handle is any ABI object (model, writer, ...). Its methods may be called from
+// several goroutines, and Close may run while other calls are in flight.
 type Handle struct {
-	h *C.ifcnext_handle
+	h    *C.ifcnext_handle
+	live live
 	// Description is the JSON the object returned when it was opened.
 	Description json.RawMessage
 }
+
+func errClosed(what string) error { return &Error{"closed", what + " is closed"} }
 
 func newHandle(op string, args map[string]any) (*Handle, error) {
 	req, err := request(op, args)
@@ -196,6 +259,7 @@ func newHandle(op string, args map[string]any) (*Handle, error) {
 		return nil, terr
 	}
 	hd := &Handle{h: h, Description: js}
+	hd.live.free = func() { C.ifcnext_close(h) }
 	runtime.SetFinalizer(hd, (*Handle).Close)
 	return hd, nil
 }
@@ -204,9 +268,10 @@ func newHandle(op string, args map[string]any) (*Handle, error) {
 func (h *Handle) CallRaw(op string, args map[string]any, data []byte) (json.RawMessage, []byte, error) {
 	var hp *C.ifcnext_handle
 	if h != nil {
-		if h.h == nil {
-			return nil, nil, &Error{"closed", "handle is closed"}
+		if !h.live.acquire() {
+			return nil, nil, errClosed("handle")
 		}
+		defer h.live.release()
 		hp = h.h
 	}
 	req, err := request(op, args)
@@ -237,9 +302,10 @@ func (h *Handle) Call(op string, args map[string]any, out any) error {
 
 // Stream starts a streaming operation. Errors in the request are returned here.
 func (h *Handle) Stream(op string, args map[string]any, data []byte) (*Records, error) {
-	if h.h == nil {
-		return nil, &Error{"closed", "handle is closed"}
+	if !h.live.acquire() {
+		return nil, errClosed("handle")
 	}
+	defer h.live.release()
 	req, err := request(op, args)
 	if err != nil {
 		return nil, err
@@ -260,33 +326,35 @@ func (h *Handle) Stream(op string, args map[string]any, data []byte) (*Records, 
 		return nil, terr
 	}
 	r := &Records{s: s}
+	r.live.free = func() { C.ifcnext_stream_close(s) }
 	runtime.SetFinalizer(r, (*Records).Close)
 	return r, nil
 }
 
-// Close releases the object (open streams keep it alive on their own).
+// Close releases the object (open streams keep it alive on their own); safe to
+// call twice, and while other goroutines are in a call (the last one frees it).
 func (h *Handle) Close() error {
-	if h.h != nil {
-		C.ifcnext_close(h.h)
-		h.h = nil
-	}
+	h.live.close()
 	return nil
 }
 
 // Records iterates a stream: for it.Next() { it.JSON() }; then check it.Err().
+// One goroutine iterates; Close may be called from another (Next then returns false).
 type Records struct {
 	s        *C.struct_ifcnext_stream
+	live     live
 	cur, bin []byte
 	err      error
 }
 
 // Next advances to the next record; false at the end or on an error (see Err).
 func (r *Records) Next() bool {
-	if r.s == nil {
+	if !r.live.acquire() {
 		return false
 	}
 	var j, b C.ifcnext_bytes
 	st := C.ifcnext_next(r.s, &j, &b)
+	r.live.release()
 	runtime.KeepAlive(r) // the finalizer must not close r.s while the call runs
 	var terr error
 	r.cur, r.bin, terr = take2(j, b)
@@ -333,12 +401,9 @@ func (r *Records) Entity() (Entity, error) {
 	return e, err
 }
 
-// Close releases the stream early; safe to call twice.
+// Close releases the stream early; safe to call twice, and from another goroutine.
 func (r *Records) Close() error {
-	if r.s != nil {
-		C.ifcnext_stream_close(r.s)
-		r.s = nil
-	}
+	r.live.close()
 	return nil
 }
 
@@ -1234,6 +1299,26 @@ func (m *Model) Tree() ([]TreeNode, error) {
 	return roots, err
 }
 
+// UnitsResult is the reply of Model.Units.
+type UnitsResult struct {
+	// Project maps each unit type the project declares to its symbol, e.g. "LENGTHUNIT": "mm".
+	Project map[string]string `json:"project"`
+	// Fields maps each asked "Pset.Property" field that has a unit to its symbol.
+	Fields map[string]string `json:"fields"`
+}
+
+// Units returns the project's units, and the unit of each property field that has
+// one (fields are "Pset.Property" names as for Query.Select; nil for none). The
+// unit is the one named on the property, else the project's unit of the value's kind.
+func (m *Model) Units(fields []string) (UnitsResult, error) {
+	if fields == nil {
+		fields = []string{}
+	}
+	var u UnitsResult
+	err := m.Call("units", map[string]any{"fields": fields}, &u)
+	return u, err
+}
+
 // Clash runs clash tests on this model alone. Each test is a map like
 // {"kind": "hard"|"clearance"|"duplicate", "tolerance": 0.01, "a": {"types": [...]}, ...};
 // name is the model's name in the report ("" = the file name without .ifc).
@@ -1548,7 +1633,7 @@ func (w *Writer) Finish() (WriteSummary, error) {
 // Close finishes the file if needed and releases the writer; safe to call twice.
 func (w *Writer) Close() error {
 	var err error
-	if w.Handle != nil && w.Handle.h != nil && w.summary == nil {
+	if w.Handle != nil && !w.Handle.live.isClosed() && w.summary == nil {
 		_, err = w.Finish()
 	}
 	if w.Handle != nil {

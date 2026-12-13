@@ -56,36 +56,169 @@ fn push_dedup(out: &mut Vec<V3>, pts: impl IntoIterator<Item = V3>) {
     }
 }
 
-/// Points of the circular arc through three points (straight if collinear).
-pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
-    let a = p1 - p3;
-    let b = p2 - p3;
-    let axb = a.cross(b);
-    let d = 2.0 * axb.dot(axb);
-    if d < 1e-18 * (a.dot(a) * b.dot(b)).max(1e-300) {
-        return vec![p1, p3];
+/// Circular arc from `c + u r` turning towards `w` by `sweep` radians.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arc {
+    c: V3,
+    u: V3,
+    w: V3,
+    r: f64,
+    sweep: f64,
+}
+
+impl Arc {
+    /// The arc through three points, or the points to use instead when
+    /// they do not define one (collinear).
+    fn through(p1: V3, p2: V3, p3: V3) -> std::result::Result<Arc, Vec<V3>> {
+        let a = p1 - p3;
+        let b = p2 - p3;
+        let axb = a.cross(b);
+        let d = 2.0 * axb.dot(axb);
+        if d < 1e-18 * (a.dot(a) * b.dot(b)).max(1e-300) {
+            return Err(vec![p1, p3]);
+        }
+        let c = p3 + (b * a.dot(a) - a * b.dot(b)).cross(axb) * (1.0 / d);
+        let r = (p1 - c).len();
+        let Some(n) = (p2 - p1).cross(p3 - p2).norm() else { return Err(vec![p1, p2, p3]) };
+        let u = (p1 - c) * (1.0 / r);
+        let w = n.cross(u);
+        let arc = Arc { c, u, w, r, sweep: 0.0 };
+        Ok(Arc { sweep: arc.angle_of(p3), ..arc })
     }
-    let c = p3 + (b * a.dot(a) - a * b.dot(b)).cross(axb) * (1.0 / d);
-    let r = (p1 - c).len();
-    let Some(n) = (p2 - p1).cross(p3 - p2).norm() else { return vec![p1, p2, p3] };
-    let u = (p1 - c) * (1.0 / r);
-    let w = n.cross(u);
-    let ang = |q: V3| {
-        let t = (q - c).dot(w).atan2((q - c).dot(u));
+
+    /// Angle of `q` round the centre in `[0, 2π)`, from the start.
+    fn angle_of(&self, q: V3) -> f64 {
+        let t = (q - self.c).dot(self.w).atan2((q - self.c).dot(self.u));
         if t < 0.0 {
             t + TAU
         } else {
             t
         }
-    };
-    let t3 = ang(p3);
-    let k = segments_for(t3, segs);
-    (0..=k)
-        .map(|i| {
-            let t = t3 * i as f64 / k as f64;
-            c + (u * t.cos() + w * t.sin()) * r
-        })
-        .collect()
+    }
+
+    /// Point at fraction `f` of the sweep.
+    fn at(&self, f: f64) -> V3 {
+        self.at_angle(self.sweep * f)
+    }
+
+    fn at_angle(&self, t: f64) -> V3 {
+        self.c + (self.u * t.cos() + self.w * t.sin()) * self.r
+    }
+
+    /// Points from fraction `f0` to `f1` of the sweep.
+    fn points(&self, f0: f64, f1: f64, segs: usize) -> Vec<V3> {
+        let (t0, dt) = (self.sweep * f0, self.sweep * (f1 - f0));
+        let k = segments_for(dt, segs);
+        (0..=k).map(|i| self.at_angle(t0 + dt * i as f64 / k as f64)).collect()
+    }
+}
+
+/// Points of the circular arc through three points (straight if collinear).
+pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
+    match Arc::through(p1, p2, p3) {
+        Ok(arc) => arc.points(0.0, 1.0, segs),
+        Err(pts) => pts,
+    }
+}
+
+/// One unit of parameter of a polyline or an indexed poly curve.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Piece {
+    Line(V3, V3),
+    Arc(Arc),
+}
+
+impl Piece {
+    /// The arc segment through three points (a line if they are collinear).
+    fn arc(p1: V3, p2: V3, p3: V3) -> Piece {
+        match Arc::through(p1, p2, p3) {
+            Ok(arc) => Piece::Arc(arc),
+            Err(_) => Piece::Line(p1, p3),
+        }
+    }
+
+    fn at(&self, f: f64) -> V3 {
+        match self {
+            Piece::Line(a, b) => a.lerp(*b, f),
+            Piece::Arc(arc) => arc.at(f),
+        }
+    }
+
+    /// Fraction of the piece nearest to `q`, and how far `q` is from it.
+    fn project(&self, q: V3) -> (f64, f64) {
+        let f = match self {
+            Piece::Line(a, b) => {
+                let ab = *b - *a;
+                ((q - *a).dot(ab) / ab.dot(ab).max(1e-300)).clamp(0.0, 1.0)
+            }
+            Piece::Arc(arc) => {
+                let t = arc.angle_of(q);
+                if t <= arc.sweep {
+                    t / arc.sweep.max(1e-300)
+                } else if (arc.at(0.0) - q).len() < (arc.at(1.0) - q).len() {
+                    // past the end: whichever end is nearer
+                    0.0
+                } else {
+                    1.0
+                }
+            }
+        };
+        (f, (self.at(f) - q).len())
+    }
+}
+
+/// Parameter of the point of `pieces` nearest to `q` (the first, if several are).
+fn param_of(pieces: &[Piece], q: V3) -> f64 {
+    let mut best = (f64::INFINITY, 0.0);
+    for (k, p) in pieces.iter().enumerate() {
+        let (f, d) = p.project(q);
+        if d < best.0 {
+            best = (d, k as f64 + f);
+        }
+    }
+    best.1
+}
+
+/// Points of `pieces` between parameters `t0` and `t1` (clamped to the
+/// curve), in that order.
+fn trace(pieces: &[Piece], t0: f64, t1: f64, segs: usize) -> Vec<V3> {
+    let n = pieces.len();
+    let (t0, t1) = (t0.clamp(0.0, n as f64), t1.clamp(0.0, n as f64));
+    if t0 > t1 {
+        let mut p = trace(pieces, t1, t0, segs);
+        p.reverse();
+        return p;
+    }
+    // the piece a parameter lies in: an integer one ends the piece before
+    let first = (t0.floor() as usize).min(n - 1);
+    let last = (t1.ceil() as usize).clamp(1, n) - 1;
+    let mut out = vec![pieces[first].at(t0 - first as f64)];
+    for (k, p) in pieces.iter().enumerate().take(last + 1).skip(first) {
+        let f0 = if k == first { t0 - k as f64 } else { 0.0 };
+        let f1 = if k == last { t1 - k as f64 } else { 1.0 };
+        match p {
+            Piece::Line(..) => push_dedup(&mut out, [p.at(f1)]),
+            Piece::Arc(arc) => push_dedup(&mut out, arc.points(f0, f1, segs)),
+        }
+    }
+    out
+}
+
+/// IfcTrimmedCurve on a polyline or an indexed poly curve: from parameter
+/// `t1` to `t2`, along the curve's direction when `sense`, against it
+/// otherwise. A closed curve is followed through its start point when the
+/// trims run the other way; an open one simply from `t1` to `t2`.
+fn trim_pieces(pieces: &[Piece], t1: f64, t2: f64, sense: bool, segs: usize) -> Vec<V3> {
+    let n = pieces.len() as f64;
+    let (t1, t2) = (t1.clamp(0.0, n), t2.clamp(0.0, n));
+    let closed = (pieces[0].at(0.0) - pieces[pieces.len() - 1].at(1.0)).len() <= tol::PATH_POINT_EPS;
+    let (end, start) = if sense { (n, 0.0) } else { (0.0, n) };
+    if closed && (t2 - t1) * (end - start) < 0.0 {
+        let mut out = trace(pieces, t1, end, segs);
+        push_dedup(&mut out, trace(pieces, start, t2, segs));
+        return out;
+    }
+    trace(pieces, t1, t2, segs)
 }
 
 /// Uniformly sampled (rational) B-spline curve via de Boor's algorithm.
@@ -286,32 +419,25 @@ impl Kernel<'_> {
                         vec![at(&s1), at(&s2)]
                     }
                     _ => {
-                        let pts = self.curve_d(basis, depth + 1, cx)?;
-                        let at = |s: &Trim| -> V3 {
-                            match s {
-                                Trim::Point(p) => *p,
-                                Trim::Param(t) => {
-                                    // IFC4 polyline parametrisation: segment i spans [i-1, i]
-                                    let i = (t.floor().max(0.0) as usize).min(pts.len().saturating_sub(2));
-                                    pts[i].lerp(pts[(i + 1).min(pts.len() - 1)], t - i as f64)
-                                }
-                            }
-                        };
-                        if pts.len() < 2 {
+                        let pieces = self.pieces(basis, depth, cx)?;
+                        if pieces.is_empty() {
                             bail!("degenerate basis curve");
                         }
-                        let (q1, q2) = (at(&s1), at(&s2));
-                        let near = |q: V3| (0..pts.len() - 1).min_by(|&i, &j| seg_dist(pts[i], pts[i + 1], q).total_cmp(&seg_dist(pts[j], pts[j + 1], q))).unwrap();
-                        let (i1, i2) = (near(q1), near(q2));
-                        let mut out = vec![q1];
-                        if i1 <= i2 {
-                            push_dedup(&mut out, pts[i1 + 1..=i2].iter().copied());
-                        } else {
-                            push_dedup(&mut out, pts[i2 + 1..=i1].iter().rev().copied());
+                        let param = |s: &Trim| match s {
+                            Trim::Param(t) => *t,
+                            Trim::Point(p) => param_of(&pieces, *p),
+                        };
+                        let (t1, t2) = (param(&s1), param(&s2));
+                        if !(t1.is_finite() && t2.is_finite()) {
+                            bail!("non-finite trim parameter");
                         }
-                        push_dedup(&mut out, [q2]);
-                        if !sense {
-                            out.reverse();
+                        let mut out = trim_pieces(&pieces, t1, t2, sense, segs);
+                        // trimming points are kept exactly
+                        if let (Trim::Point(p), Some(f)) = (&s1, out.first_mut()) {
+                            *f = *p;
+                        }
+                        if let (Trim::Point(p), Some(l)) = (&s2, out.last_mut()) {
+                            *l = *p;
                         }
                         out
                     }
@@ -332,6 +458,51 @@ impl Kernel<'_> {
             }
             "IFCLINE" => bail!("unbounded IfcLine"),
             _ => bail!("unsupported curve {ty}"),
+        })
+    }
+
+    /// The pieces that parametrise curve `id` for trimming: piece `k` spans
+    /// parameters `[k, k + 1]`. An IfcPolyline has one per pair of its
+    /// points as written (a repeated point gives an empty piece that still
+    /// takes its unit of parameter), an IfcIndexedPolyCurve one per line
+    /// and per arc segment. Other curves fall back to their discretised
+    /// points.
+    fn pieces(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Piece>> {
+        let (ty, a) = self.ent(id)?;
+        let lines = |pts: &[V3]| pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect::<Vec<_>>();
+        Ok(match ty {
+            "IFCPOLYLINE" => {
+                let pts: Vec<V3> = a.at(0).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
+                cx.add_points(pts.len())?;
+                lines(&pts)
+            }
+            "IFCINDEXEDPOLYCURVE" => {
+                let (_, pl) = self.ent(a.r(0)?)?;
+                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
+                cx.add_points(pts.len())?;
+                let get = |i: i64| -> Result<V3> {
+                    match index1(i).and_then(|k| pts.get(k)) {
+                        Some(p) => Ok(*p),
+                        None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
+                    }
+                };
+                match a.at(1).as_list() {
+                    Some(segments) if !segments.is_empty() => {
+                        let mut out = vec![];
+                        for s in segments {
+                            let idx: Vec<i64> = s.as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
+                            if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
+                                out.push(Piece::arc(get(i)?, get(j)?, get(k)?));
+                            } else {
+                                out.extend(lines(&idx.into_iter().map(get).collect::<Result<Vec<_>>>()?));
+                            }
+                        }
+                        out
+                    }
+                    _ => lines(&pts),
+                }
+            }
+            _ => lines(&self.curve_d(id, depth + 1, cx)?),
         })
     }
 
@@ -435,12 +606,6 @@ impl Kernel<'_> {
             }
         }
     }
-}
-
-fn seg_dist(a: V3, b: V3, p: V3) -> f64 {
-    let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.dot(ab).max(1e-300)).clamp(0.0, 1.0);
-    (a + ab * t - p).len()
 }
 
 #[cfg(test)]

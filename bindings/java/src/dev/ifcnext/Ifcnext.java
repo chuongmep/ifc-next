@@ -687,22 +687,57 @@ public final class Ifcnext {
      * Runs at most once (Cleaner.Cleanable.clean is idempotent).
      */
     static final class NativeRef implements Runnable {
+        // A native pointer shared by threads (the model of .NET's SafeHandle): every call
+        // holds it between acquire() and done(); run() (close) only marks it closed, and
+        // the native release runs when the last call in flight is done, so close() on one
+        // thread never frees the object under a call on another.
         private final MethodHandle release;
-        private volatile MemorySegment ptr;
+        private MemorySegment ptr; // guarded by this
+        private int busy;
+        private boolean closed;
 
         NativeRef(MemorySegment ptr, MethodHandle release) {
             this.ptr = ptr;
             this.release = release;
         }
 
-        MemorySegment get() {
+        /** The pointer, or null once closed. */
+        synchronized MemorySegment get() {
+            return closed ? null : ptr;
+        }
+
+        /** The pointer for one call (pair with {@link #done()}), or null once closed. */
+        synchronized MemorySegment acquire() {
+            if (closed || ptr == null) return null;
+            busy++;
             return ptr;
+        }
+
+        void done() {
+            MemorySegment p;
+            synchronized (this) {
+                busy--;
+                if (!closed || busy > 0 || ptr == null) return;
+                p = ptr;
+                ptr = null;
+            }
+            free(p);
         }
 
         @Override
         public void run() {
-            MemorySegment p = ptr;
-            ptr = null;
+            MemorySegment p;
+            synchronized (this) {
+                if (closed) return;
+                closed = true;
+                if (busy > 0) return; // the last call in flight frees it
+                p = ptr;
+                ptr = null;
+            }
+            free(p);
+        }
+
+        private void free(MemorySegment p) {
             if (p == null || p.equals(MemorySegment.NULL)) return;
             try {
                 release.invoke(p);
@@ -746,8 +781,9 @@ public final class Ifcnext {
             }
         }
 
-        MemorySegment live() {
-            MemorySegment h = ref.get();
+        /** The pointer for one call: pair with {@code ref.done()} in a finally block. */
+        MemorySegment acquire() {
+            MemorySegment h = ref.acquire();
             if (h == null) throw new IfcException("closed", "handle is closed");
             return h;
         }
@@ -769,9 +805,11 @@ public final class Ifcnext {
          * @return the reply
          */
         public Result callRaw(String request, byte[] input) {
+            MemorySegment h = acquire();
             try {
-                return Ifcnext.callRaw(live(), request, input);
+                return Ifcnext.callRaw(h, request, input);
             } finally {
+                ref.done(); // a close() meanwhile frees the object now
                 java.lang.ref.Reference.reachabilityFence(this); // no Cleaner run during the call
             }
         }
@@ -793,9 +831,10 @@ public final class Ifcnext {
          * @return the JSON records (close them, e.g. with try-with-resources, if you stop early)
          */
         public Records stream(String request) {
+            MemorySegment h = acquire();
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment out = a.allocate(ADDRESS), j = a.allocate(BYTES);
-                int st = (int) STREAM.invoke(live(), a.allocateFrom(request), MemorySegment.NULL, 0L, out, j);
+                int st = (int) STREAM.invoke(h, a.allocateFrom(request), MemorySegment.NULL, 0L, out, j);
                 byte[] json = take(j);
                 MemorySegment s = out.get(ADDRESS, 0);
                 if (st < 0 && !s.equals(MemorySegment.NULL)) STREAM_CLOSE.invoke(s);
@@ -804,11 +843,14 @@ public final class Ifcnext {
             } catch (Throwable t) {
                 throw rethrow(t);
             } finally {
+                ref.done();
                 java.lang.ref.Reference.reachabilityFence(this);
             }
         }
 
-        /** Frees the native object. Idempotent: later calls do nothing (no double free). */
+        /** Frees the native object. Idempotent: later calls do nothing (no double free). Safe while
+         *  other threads are in a call: the object is freed when the last of them returns, and
+         *  later calls throw "closed". */
         @Override
         public void close() {
             cleanable.clean();
@@ -855,10 +897,10 @@ public final class Ifcnext {
 
         /** Whether another record follows; fetches it from the native stream. */
         @Override
-        public boolean hasNext() {
+        public synchronized boolean hasNext() {
             if (next != null) return true;
-            MemorySegment s = ref.get();
-            if (s == null) return false;
+            MemorySegment s = ref.acquire();
+            if (s == null) return false; // closed (here or on another thread): the end
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment j = a.allocate(BYTES), b = a.allocate(BYTES);
                 int st = (int) NEXT.invoke(s, j, b);
@@ -878,13 +920,14 @@ public final class Ifcnext {
             } catch (Throwable t) {
                 throw rethrow(t);
             } finally {
+                ref.done();
                 java.lang.ref.Reference.reachabilityFence(this); // no Cleaner run during the call
             }
         }
 
         /** The next record's JSON text. */
         @Override
-        public String next() {
+        public synchronized String next() {
             if (!hasNext()) throw new NoSuchElementException();
             String r = next;
             next = null;
@@ -1127,6 +1170,26 @@ public final class Ifcnext {
                 for (Object n : l) roots.add(new TreeNode(n));
             }
             return Collections.unmodifiableList(roots);
+        }
+
+        /**
+         * The project's units, and the unit of each property field that has one (the unit
+         * named on the property, else the project's unit of the value's kind).
+         *
+         * @param fields "Pset.Property" names, as for {@code elements(select)}; null for none
+         * @return the units
+         */
+        public UnitsResult units(List<String> fields) {
+            return new UnitsResult(call("{\"op\":\"units\",\"fields\":" + array(fields == null ? List.of() : fields) + "}"));
+        }
+
+        /**
+         * The project's units by unit type.
+         *
+         * @return the units ({@link UnitsResult#fields()} is empty)
+         */
+        public UnitsResult units() {
+            return units(null);
         }
 
         /**
@@ -2271,6 +2334,31 @@ public final class Ifcnext {
             List<TreeNode> c = new ArrayList<>();
             for (Object x : items("children")) c.add(new TreeNode(x));
             return Collections.unmodifiableList(c);
+        }
+    }
+
+    /** The reply of {@link Model#units(List)}. */
+    public static final class UnitsResult extends JsonView {
+        UnitsResult(Object json) {
+            super(json);
+        }
+
+        /** @return unit type to symbol, e.g. "LENGTHUNIT" to "mm" */
+        public Map<String, String> project() {
+            return symbols("project");
+        }
+
+        /** @return each asked field that has a unit, to its symbol */
+        public Map<String, String> fields() {
+            return symbols("fields");
+        }
+
+        private Map<String, String> symbols(String k) {
+            Map<String, String> out = new LinkedHashMap<>();
+            if (get(k) instanceof Map<?, ?> m) {
+                for (Map.Entry<?, ?> e : m.entrySet()) out.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+            }
+            return Collections.unmodifiableMap(out);
         }
     }
 

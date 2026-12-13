@@ -110,19 +110,33 @@ impl<'a> Value<'a> {
     }
 }
 
+/// A real as STEP writes it, always with a `.` so that it reads back as a
+/// real: `3.0`, `0.25`, `1.E15`, `-2.5E20`. STEP has no infinity or NaN: a
+/// non-finite value is written `$` (unset).
+fn write_real(f: &mut std::fmt::Formatter<'_>, r: f64) -> std::fmt::Result {
+    if !r.is_finite() {
+        f.write_str("$")
+    } else if r.abs() >= 1e15 {
+        // `{:E}` gives the shortest round-tripping mantissa: `1E15`, `1.5E20`
+        let s = format!("{r:E}");
+        match s.split_once('E') {
+            Some((m, e)) if !m.contains('.') => write!(f, "{m}.E{e}"),
+            _ => f.write_str(&s),
+        }
+    } else if r.fract() == 0.0 {
+        write!(f, "{r:.1}")
+    } else {
+        write!(f, "{r}")
+    }
+}
+
 impl std::fmt::Display for Value<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Value::Null => f.write_str("$"),
             Value::Derived => f.write_str("*"),
             Value::Int(i) => write!(f, "{i}"),
-            Value::Real(r) => {
-                if r.fract() == 0.0 && r.abs() < 1e15 {
-                    write!(f, "{r:.1}")
-                } else {
-                    write!(f, "{r}")
-                }
-            }
+            Value::Real(r) => write_real(f, *r),
             Value::Str(s) => write!(f, "'{}'", String::from_utf8_lossy(s)),
             Value::Enum(e) => write!(f, ".{}.", String::from_utf8_lossy(e)),
             Value::Binary(b) => write!(f, "\"{}\"", String::from_utf8_lossy(b)),
@@ -261,11 +275,19 @@ pub const MAX_NESTING: usize = 256;
 /// Parse a parenthesised argument list such as `('a',#1,(1.,2.),$)`.
 ///
 /// Values nested deeper than [`MAX_NESTING`] levels are rejected with an
-/// error.
+/// error, and so is anything but whitespace and comments after the closing
+/// `)` (such as a following statement when its `;` is missing).
 pub fn parse_args(s: &[u8]) -> Result<Vec<Value<'_>>> {
     let mut p = Parser { s, i: 0, depth: 0, too_deep: false };
     match p.value() {
-        Ok(Value::List(v)) => Ok(v),
+        Ok(Value::List(v)) => {
+            p.ws();
+            if p.i < s.len() {
+                let rest = &s[p.i..s.len().min(p.i + 60)];
+                bail!("unexpected `{}` after the argument list at offset {} (missing `;`?)", String::from_utf8_lossy(rest), p.i);
+            }
+            Ok(v)
+        }
         Ok(_) => bail!("argument list expected"),
         Err(at) if p.too_deep => bail!("values nested deeper than {MAX_NESTING} levels at offset {at}"),
         Err(at) => bail!("syntax error at offset {at} in `{}`", String::from_utf8_lossy(&s[..s.len().min(120)])),
@@ -959,6 +981,38 @@ mod tests {
         let a = parse_args(src).unwrap();
         let s = Value::List(a.clone()).to_string();
         assert_eq!(parse_args(s.as_bytes()).unwrap(), a);
+    }
+
+    #[test]
+    fn large_and_non_finite_reals_round_trip() {
+        for r in [1e15, -1e15, 1.5e20, 1e300, f64::MAX, 123456789012345680.0, 2.5, -0.0, 1e-20, 999999999999999.0] {
+            let s = format!("({})", Value::Real(r));
+            assert!(s.contains('.'), "{s}");
+            assert_eq!(parse_args(s.as_bytes()).unwrap(), [Value::Real(r)], "{s}");
+        }
+        assert_eq!(Value::Real(1e15).to_string(), "1.E15");
+        assert_eq!(Value::Real(1.5e20).to_string(), "1.5E20");
+        // STEP has no infinity: written as unset, which reads back
+        let inf = parse_args(b"(1E999,-1E999)").unwrap();
+        assert!(matches!(inf[0], Value::Real(r) if r.is_infinite()));
+        assert_eq!(Value::List(inf).to_string(), "($,$)");
+        assert_eq!(Value::Real(f64::NAN).to_string(), "$");
+    }
+
+    #[test]
+    fn trailing_garbage_after_the_arguments_is_an_error() {
+        for bad in ["(1) #2=B(2)", "(1)x", "(1))", "(1)(2)", "('a') 'b'"] {
+            let e = parse_args(bad.as_bytes()).unwrap_err();
+            assert!(e.0.contains("after the argument list"), "{bad}: {}", e.0);
+        }
+        for good in ["(1) ", "(1)\r\n", "(1) /* c */", "(1)/* open"] {
+            assert_eq!(parse_args(good.as_bytes()).unwrap(), [Value::Int(1)], "{good}");
+        }
+        // a missing `;` between two statements: the first one reports it
+        let src = "ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;#1=IFCA(1) #2=IFCB(2);#3=IFCC(3);ENDSEC;END-ISO-10303-21;";
+        let m = crate::Model::from_bytes(src.as_bytes().to_vec()).unwrap();
+        assert!(m.args(1).is_err());
+        assert_eq!(m.args(3).unwrap(), [Value::Int(3)]);
     }
 
     #[test]

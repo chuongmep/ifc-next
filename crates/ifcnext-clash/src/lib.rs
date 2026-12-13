@@ -376,6 +376,13 @@ impl Cache {
     }
 }
 
+/// Geometry settings of the clash kernel: no type is left out, so a
+/// selection naming `IfcSpace` (or openings) finds them. A selection that
+/// names no types leaves out [`NOT_ELEMENTS`] itself.
+fn kernel_settings() -> Settings {
+    Settings { exclude: vec![], ..Settings::default() }
+}
+
 /// Products meshed at once by [`prepare`], between checks of the budget.
 const PREPARE_BATCH: usize = 2048;
 
@@ -383,7 +390,7 @@ const PREPARE_BATCH: usize = 2048;
 /// the user sets up the tests): that run then only checks. Stops when the
 /// cache is full. Returns the elements meshed.
 pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
-    let kernel = Kernel::new(model, Settings::default());
+    let kernel = Kernel::new(model, kernel_settings());
     let todo: Vec<u64> = kernel
         .products()
         .into_iter()
@@ -444,7 +451,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
         let (mname, model): (&str, &Model) = (mname, model);
         let fields: Vec<&str> = BASE_FIELDS.iter().copied().chain(tests.iter().flat_map(Test::fields)).chain(same_fields.iter().map(String::as_str)).collect();
         let index = Index::new(model, Need::for_fields(Some(fields.iter().copied())));
-        let kernel = Kernel::new(model, Settings::default());
+        let kernel = Kernel::new(model, kernel_settings());
         // which products some test selects, read before any meshing
         let chosen: Vec<(u64, Record, Vec<u16>)> = kernel
             .products()
@@ -668,7 +675,12 @@ impl Ctx<'_> {
             Kind::Clearance => {
                 // an element inside another is closer than any gap, though its faces are not
                 let inside = (a.closed && b.bb.contains(a.verts[0]) && b.closed && b.bvh.inside(a.verts[0])) || (b.closed && a.bb.contains(b.verts[0]) && a.bvh.inside(b.verts[0]));
-                let near = if inside { None } else { Some(a.bvh.distance(&b.bvh, t.tolerance)?) };
+                let near = if inside { None } else { a.bvh.distance(&b.bvh, t.tolerance) };
+                // nothing nearer than the tolerance: apart. Not so with a tolerance of
+                // about 0: `distance` finds nothing below 0, so look for an overlap
+                if near.is_none() && !inside && t.tolerance > bvh::CONTACT {
+                    return None;
+                }
                 match near {
                     Some((d, p, q)) if d > bvh::CONTACT => Some(Clash { a: i, b: j, distance: d, point: (p + q) * 0.5, region: Aabb::of(&[p, q]) }),
                     // touching or overlapping: report the overlap, if any, like a hard clash

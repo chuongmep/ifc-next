@@ -98,6 +98,12 @@ describe("model", () => {
     assert.equal(storey.children[0].guid.length, 22);
     assert.deepEqual(storey.children[0].children, []);
   });
+  test("units", () => {
+    const u = m.units();
+    assert.ok(u.project.LENGTHUNIT);
+    assert.deepEqual(u.fields, {});
+    assert.deepEqual(m.units(["Pset_NoSuch.Prop"]).fields, {});
+  });
   test("group", () => {
     const g = m.group({ by: ["storey"], types: ["IfcWall"], sum: ["Qto_WallBaseQuantities.NetVolume"] });
     assert.deepEqual(g.by, ["storey"]);

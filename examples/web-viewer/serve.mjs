@@ -32,7 +32,14 @@ const isolation = {
 };
 
 createServer((req, res) => {
-  let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  } catch {
+    // a malformed URL (`/%E0%A4%A`): answered, not a crash of the server
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    return res.end("bad request");
+  }
   if (path === "/") {
     res.writeHead(302, { Location: "/examples/web-viewer/" });
     return res.end();

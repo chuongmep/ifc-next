@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a84b918f68dd">
+<meta name="ifcnext-source" content="390521ef1677">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -276,9 +276,10 @@ MCP エンドポイント（<code>POST /mcp</code>）として配信します。
 <a href="http-api.html">HTTP API</a> のページに、デプロイについては<a href="self-hosting.html">セルフホスト</a>にあります。</p>
 
 <h2 id="mcp">mcp</h2>
-<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--read-only]</code></pre>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]</code></pre>
 <p>Claude Desktop、Claude Code、VS Code などの MCP クライアント向けの、stdio 上の Model Context Protocol サーバーです。
-<a href="mcp.html">MCP サーバー</a>を参照してください。<code>--max-model-mb</code>（<code>IFCNEXT_MAX_MODEL_MB</code>）は
+<a href="mcp.html">MCP サーバー</a>を参照してください。<code>--allow-write</code>（<code>IFCNEXT_ALLOW_WRITE</code>）を渡さない限り読み取りだけを行い、
+渡すと <code>ifc_create</code> と <code>ifc_edit</code> が加わります。<code>--max-model-mb</code>（<code>IFCNEXT_MAX_MODEL_MB</code>）は
 <a href="http-api.html#server-options">serve</a> と同じように働きます。</p>
 
 <h2 id="doctor">doctor</h2>

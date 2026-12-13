@@ -32,7 +32,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | `ifcnext_call(h, req, in, len, &json, &bin)` | One operation; `h` may be NULL for stateless ops |
 | `ifcnext_stream(h, req, in, len, &s, &json)` | Start a lazy record stream |
 | `ifcnext_next(s, &json, &bin)` | `0` record, `1` end, `<0` error |
-| `ifcnext_stream_close(s)`, `ifcnext_close(h)` | Release; a stream keeps its object alive |
+| `ifcnext_stream_close(s)`, `ifcnext_close(h)` | Release; a stream keeps its object alive, and so does a call in flight (see [Threads and closing](#threads-and-closing)) |
 | `ifcnext_free(bytes)` | Release every returned buffer |
 
 ## Conventions
@@ -42,12 +42,14 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
   binary buffer, described by the JSON (`{"bin": {"layout": ..., "offsets": ...}}`).
 - Errors: status `-1` and `{"error":{"code":"...","message":"..."}}`. Codes:
   `bad_request`, `unknown_op`, `not_implemented`, `not_found`, `exists`, `ifc`, `io`,
-  `too_large` (a model over `max_bytes`), `panic` (`-2`).
+  `too_large` (a model over `max_bytes`), `bad_handle` (a closed or unknown handle or
+  stream), `panic` (`-2`).
 - Panics never cross the boundary.
 - Streams: a stream that fails part-way ends with an error record (`ifcnext_next` returns
   `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
   (`1`) always means the result is complete.
-- Threads: read operations on one handle may run concurrently; one stream per thread.
+- Threads: read operations on one handle may run concurrently, and threads may share a
+  stream; closing is safe while other threads are in calls. See [Threads and closing](#threads-and-closing).
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
   (`static_ops`: the ones called with a NULL handle, `["version","create","edit","log","diagnostics"]`),
   so bindings and agents can feature-detect.
@@ -66,6 +68,9 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `entities` | stream | `{"type"?}` → one record per entity |
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
 | model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
+| model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
+| model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
+| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
@@ -103,11 +108,37 @@ that takes the file's bytes in order:
   second after the last byte.
 - Model operations before `finish`, and `append` or `finish` after it, fail with
   `bad_request`. Data that is not IFC, or gzip data cut short, fails `finish` with `ifc`.
+- The bytes are consumed by `finish`, so after a failed `finish` every operation fails
+  with the same code and a message starting "loading the model failed: ..."; close the
+  handle and open the data again.
 - The whole file is held in memory once (it is not memory-mapped), and a saved
   index (`.ifcx`) is not used.
 
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.
+
+### Threads and closing
+
+- A handle (`ifcnext_handle *`) and a stream (`struct ifcnext_stream *`) are opaque tokens
+  into a registry inside the library, not pointers to memory. Tokens are never reused.
+- Every call looks its object up and holds a reference to it while it runs. So
+  `ifcnext_close` / `ifcnext_stream_close` on one thread while another thread is inside
+  `ifcnext_call`, `ifcnext_stream` or `ifcnext_next` on the same object is safe: the
+  call finishes normally, and the object is freed when the last call using it returns
+  (or, for a model, when its last open stream is closed).
+- After close, a call with the token fails with `bad_handle` (status `-1`); so does a
+  token that was never returned by the library. Closing twice does nothing. NULL is still
+  `bad_request` for streams, and the stateless operations for `ifcnext_call`.
+- Threads may share a stream: `ifcnext_next` takes a lock, so each record goes to exactly
+  one caller.
+- Read operations on one handle run concurrently; writer and editor operations are
+  serialised by the object itself.
+- The bindings for languages whose threads share objects (Python, Go, Java and Kotlin,
+  Ruby, Swift, C++; .NET through `SafeHandle`) add their own in-flight counter per handle
+  and per stream: `close()` marks the object closed and the native close runs when the last
+  call in flight returns; a call after `close()` raises the binding's `closed` error
+  without reaching the library. The registry makes this a second line of defence: a
+  binding that gets it wrong sees `bad_handle`, not a crash.
 
 ### Logging and diagnostics
 

@@ -237,6 +237,9 @@ class Model extends Handle {
   group({ by, types, where, sum } = {}) { return this.call("group", { by, types, where, sum }); }
   /** The spatial structure: one root per IfcProject, each node {id, type, name, guid, children}. */
   tree() { return this.call("tree"); }
+  /** The project's units ({project: {LENGTHUNIT: "mm", ...}}) and the unit of each asked
+   *  "Pset.Property" field that has one ({fields: {...}}). */
+  units(fields = []) { return this.call("units", { fields: Array.from(fields) }); }
   /** Clash detection in this model: `tests` = [{ kind: "hard" | "clearance" | "duplicate", ... }];
    *  `name` is the model's name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", { tests, name }); }

@@ -1,6 +1,6 @@
 // ifc.dataTable
 
-import { el, fmt, icon, prettyType, readJSON, writeJSON } from "../core/dom.js";
+import { el, fmt, icon, noFormula, prettyType, readJSON, writeJSON } from "../core/dom.js";
 import { PanelExtension } from "./extension.js";
 
 /** The built-in fields, in the order the column list shows them. */
@@ -92,7 +92,9 @@ export class DataTableExtension extends PanelExtension {
         this.count),
       el("div.ifc-table-main", {}, el("div.ifc-table-area", {}, this.scroller, this.message), this.picker), this.footer);
     this.scroller.addEventListener("keydown", (e) => this._key(e));
-    new ResizeObserver(() => this._frame()).observe(this.scroller);
+    const resized = new ResizeObserver(() => this._frame());
+    resized.observe(this.scroller);
+    this.onCleanup(() => resized.disconnect());
 
     this.listen("model-loading", () => this._clear());
     this.listen("model-unloaded", () => this._clear());
@@ -577,9 +579,14 @@ export class DataTableExtension extends PanelExtension {
     ] });
   }
 
+  // the cells as text; text from the model (not a number) that a spreadsheet
+  // would run as a formula (`=HYPERLINK(..)`) starts with ' instead
   _matrix(plain = true) {
-    const head = this.columns.map((f) => (f.includes(".") ? f : this.label(f)));
-    return [head, ...this.rows().map((r) => this.columns.map((f) => this._text(r, f, { plain })))];
+    const head = this.columns.map((f) => noFormula(f.includes(".") ? f : this.label(f)));
+    return [head, ...this.rows().map((r) => this.columns.map((f) => {
+      const s = this._text(r, f, { plain });
+      return typeof r[f] === "number" ? s : noFormula(s);
+    }))];
   }
 
   /** The rows shown as CSV (comma separated, quoted where needed), units as shown. */

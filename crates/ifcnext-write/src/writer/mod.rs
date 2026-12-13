@@ -8,11 +8,11 @@ mod products;
 mod props;
 mod rels;
 
-use crate::{guid, layout, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
+use crate::{atomic, guid, layout, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -75,6 +75,10 @@ pub struct Writer<W: Write> {
     /// What objects of the file appended to are (see [`Writer::set_external_check`]).
     external_check: Option<ExternalCheck>,
     summary: Summary,
+    /// Writing a file by [`Writer::create`]: the temporary file written to
+    /// and the target it is renamed over by [`Writer::finish`]. Declared
+    /// after `w`, so the file is closed before an unfinished one is removed.
+    commit: Option<(atomic::TempFile, PathBuf)>,
 }
 
 /// Tells whether a GlobalId is already used by the file a writer appends to.
@@ -96,14 +100,23 @@ pub enum Role {
 pub type ExternalCheck = Box<dyn Fn(Id, Role) -> std::result::Result<(), String> + Send + Sync>;
 
 impl Writer<File> {
-    /// Create `path` and write the header and project structure.
+    /// Write the header and project structure of a new file at `path`.
+    ///
+    /// The file is written to a temporary file next to `path` and renamed
+    /// over it by [`Writer::finish`]: until then an existing file at `path`
+    /// is left as it is, and a writer dropped without finishing (or failing)
+    /// removes its temporary file and changes nothing.
     pub fn create(path: impl AsRef<Path>, mut opts: Options) -> Result<Writer<File>> {
         let p = path.as_ref();
         if opts.file_name.is_empty() {
             opts.file_name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
-        let f = File::create(p).map_err(|e| Error(format!("cannot create {}: {e}", p.display())))?;
-        Writer::new(f, opts)
+        let tmp = atomic::TempFile::new(p);
+        let f = File::create(tmp.path()).map_err(|e| Error(format!("cannot create {}: {e}", p.display())))?;
+        let mut w = Writer::new_raw(f, opts);
+        w.commit = Some((tmp, p.to_path_buf()));
+        w.start()?;
+        Ok(w)
     }
 }
 
@@ -150,6 +163,7 @@ impl<W: Write> Writer<W> {
             guid_taken: None,
             external_check: None,
             summary: Summary::default(),
+            commit: None,
         }
     }
 
@@ -411,6 +425,9 @@ impl<W: Write> Writer<W> {
         self.finish_rels()?;
         write!(self.w, "ENDSEC;\nEND-ISO-10303-21;\n")?;
         self.w.flush()?;
+        if let Some((tmp, target)) = self.commit.take() {
+            atomic::commit(tmp.path(), &target).map_err(|e| Error(format!("cannot write {}: {e}", target.display())))?;
+        }
         let mut s = std::mem::take(&mut self.summary);
         s.entities = self.next - 1;
         Ok(s)

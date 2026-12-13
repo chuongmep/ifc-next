@@ -1033,6 +1033,22 @@ final class Model extends Handle
     }
 
     /**
+     * The project's units, and the unit of each property field that has one (the unit named on
+     * the property, else the project's unit of the value's kind).
+     *
+     *   $m->units(['Qto_WallBaseQuantities.Length']); // ['project' => ['LENGTHUNIT' => 'mm', ...],
+     *                                                 //  'fields' => ['Qto_WallBaseQuantities.Length' => 'mm']]
+     *
+     * @param list<string> $fields 'Pset.Property' names, as for elements() select.
+     * @return array{project: array<string, string>, fields: array<string, string>}
+     * @throws IfcException When a field is invalid (bad_request) or the model is closed.
+     */
+    public function units(array $fields = []): array
+    {
+        return $this->call('units', ['fields' => array_values($fields)]);
+    }
+
+    /**
      * Clash detection inside this model: hard clashes, clearance, duplicates.
      *
      *   $m->clash([['kind' => 'clearance', 'tolerance' => 0.05, 'a' => ['types' => ['IfcPipeSegment']]]]);

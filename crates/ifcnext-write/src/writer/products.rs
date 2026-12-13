@@ -156,16 +156,33 @@ impl<W: Write> Writer<W> {
         Ok(Some(id))
     }
 
-    /// Add an element (or space). Returns its id, for [`Writer::add_pset`].
-    pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
-        let space = schema::is_space(&el.class);
+    /// Everything about an element that can be refused, checked without
+    /// writing: the container, the type and material, the geometry items,
+    /// the placement, the property and quantity sets and the GlobalId.
+    fn plan_element(&self, el: &ElementDef) -> Result<ElementPlan> {
         let (parent_pl, frame) = self.resolve_container(el.storey)?;
         let new_type = self.adopt_external(el.type_id, Role::Type)?;
         let new_material = self.adopt_external(el.material, Role::Material)?;
         self.item_kinds(&el.items)?;
         // placement relative to the container (appending: already local)
         let rel = if self.first_id.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
+        rel.axes()?;
         Self::check_sets(&el.psets, &el.quantities)?;
+        self.check_guid(el.guid.as_deref(), el.key.as_deref())?;
+        Ok(ElementPlan { parent_pl, frame, new_type, new_material, rel })
+    }
+
+    /// Check an element as [`Writer::add_element`] would, without writing
+    /// anything. Run it before writing the geometry the element will use,
+    /// so a refused request leaves nothing behind.
+    pub fn check_element(&self, el: &ElementDef) -> Result<()> {
+        self.plan_element(el).map(|_| ())
+    }
+
+    /// Add an element (or space). Returns its id, for [`Writer::add_pset`].
+    pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
+        let space = schema::is_space(&el.class);
+        let ElementPlan { parent_pl, frame, new_type, new_material, rel } = self.plan_element(el)?;
         // checked before anything is written (and the GlobalId taken last)
         let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
         if let Some(t) = new_type {
@@ -261,6 +278,7 @@ impl<W: Write> Writer<W> {
         }
         self.item_kinds(&o.items)?;
         let rel = if self.first_id.is_some() { o.placement } else { o.placement.relative_to(&frame)? };
+        rel.axes()?;
         let g = self.guid_for(o.guid.as_deref(), o.key.as_deref())?;
         let shape = self.body_shape(&o.items)?;
         let ax = self.axis3(&rel)?;
@@ -273,6 +291,33 @@ impl<W: Write> Writer<W> {
         Ok(id)
     }
 
+    /// What [`Writer::add_opening`] would refuse about an opening's host
+    /// (`None`: an element not written yet), its existing geometry `items`
+    /// and its placement, checked without writing anything. Whether the
+    /// opening has any geometry at all is left to the caller, which may
+    /// still have new items to write.
+    #[cfg(feature = "json")]
+    pub(crate) fn check_opening_parts(&self, host: Option<Id>, items: &[Id], placement: &Placement) -> Result<()> {
+        if let Some(host) = host {
+            if !self.el_parent.contains_key(&host) {
+                bail!("#{host} is not an element added to this writer");
+            }
+        }
+        self.item_kinds(items)?;
+        match host.and_then(|h| self.el_parent.get(&h)) {
+            Some((_, frame)) if self.first_id.is_none() => placement.relative_to(frame)?.axes()?,
+            _ => placement.axes()?,
+        };
+        Ok(())
+    }
+
+    /// Whether `id` is an element added to this writer (one an opening can
+    /// be filled with).
+    #[cfg(feature = "json")]
+    pub(crate) fn is_element(&self, id: Id) -> bool {
+        self.elements.contains(&id)
+    }
+
     /// Fill an opening with an element (a door or window): `IfcRelFillsElement`.
     pub fn add_fill(&mut self, opening: Id, element: Id) -> Result<()> {
         if !self.openings.contains(&opening) {
@@ -283,6 +328,15 @@ impl<W: Write> Writer<W> {
         }
         self.rel("IFCRELFILLSELEMENT", format!("#{opening}"), format!("#{element}"))
     }
+}
+
+/// What [`Writer::plan_element`] resolved for an accepted element.
+struct ElementPlan {
+    parent_pl: Id,
+    frame: Placement,
+    new_type: Option<Id>,
+    new_material: Option<Id>,
+    rel: Placement,
 }
 
 /// Append `slots` to `s`, each after a comma: literal slots as they are,

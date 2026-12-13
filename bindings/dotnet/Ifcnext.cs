@@ -127,9 +127,18 @@ internal static unsafe class Native
         return (j, Take(bin));
     }
 
+    /// Deep trees (Model.Tree) nest past the default limit of 64.
+    static readonly JsonDocumentOptions ReplyJson = new() { MaxDepth = 256 };
+
     public static JsonElement Check(int status, byte[] json)
     {
-        JsonElement doc = json.Length == 0 ? default : JsonDocument.Parse(json).RootElement.Clone();
+        JsonElement doc = default;
+        if (json.Length != 0)
+        {
+            // the clone owns its memory: the document (pooled buffers) is returned at once
+            using var d = JsonDocument.Parse(json, ReplyJson);
+            doc = d.RootElement.Clone();
+        }
         if (status < 0)
         {
             string code = status == PANIC ? "panic" : "error", msg = $"status {status}";
@@ -451,6 +460,11 @@ public sealed class Model : Handle
         foreach (var n in Call("tree").EnumerateArray()) roots.Add(new TreeNode(n));
         return roots;
     }
+
+    /// <summary>The project's units, and the unit of each property field that has one (the unit named
+    /// on the property, else the project's unit of the value's kind).</summary>
+    /// <param name="fields"><c>"Pset.Property"</c> names, as for <c>Elements(select:)</c>; null for none.</param>
+    public UnitsResult Units(string[]? fields = null) => new(Call("units", new { fields = fields ?? Array.Empty<string>() }));
 
     /// <summary>Clash detection inside this model: hard clashes, clearance and duplicates
     /// (<see cref="Ifc.Clash"/> checks several files together).</summary>
@@ -987,6 +1001,24 @@ public sealed class TreeNode : JsonView
             foreach (var x in ArrayOf("children")) c.Add(new TreeNode(x));
             return c;
         }
+    }
+}
+
+/// <summary>Reply of <see cref="Model.Units"/>: the project's units and those of the asked fields.</summary>
+public sealed class UnitsResult : JsonView
+{
+    internal UnitsResult(JsonElement json) : base(json) { }
+    /// <summary>Unit type to symbol, e.g. <c>"LENGTHUNIT"</c> to <c>"mm"</c>.</summary>
+    public IReadOnlyDictionary<string, string> Project => Symbols("project");
+    /// <summary>Each asked field that has a unit, to its symbol.</summary>
+    public IReadOnlyDictionary<string, string> Fields => Symbols("fields");
+
+    IReadOnlyDictionary<string, string> Symbols(string key)
+    {
+        var d = new Dictionary<string, string>();
+        if (TryGetProperty(key, out var o) && o.ValueKind == JsonValueKind.Object)
+            foreach (var p in o.EnumerateObject()) d[p.Name] = p.Value.GetString() ?? "";
+        return d;
     }
 }
 

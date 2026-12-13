@@ -1,6 +1,6 @@
 // ifc.clash
 
-import { el, fmt, icon, prettyType } from "../core/dom.js";
+import { el, fmt, icon, noFormula, prettyType } from "../core/dom.js";
 import { toScene } from "../core/axes.js";
 import { PanelExtension } from "./extension.js";
 
@@ -596,10 +596,14 @@ export class ClashExtension extends PanelExtension {
   }
 
   _exportCsv() {
-    const q = (s) => (/[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s ?? ""));
+    // numbers as they are; text never run as a formula, quoted where needed
+    const q = (v) => {
+      const s = typeof v === "number" ? String(v) : noFormula(String(v ?? ""));
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
     const head = "test,status,distance_m,a_model,a_id,a_guid,a_type,a_name,a_level,b_model,b_id,b_guid,b_type,b_name,b_level,x,y,z";
     const it = (x) => (typeof x === "object" && x ? [x.model, x.id, x.guid, x.type, x.name, x.storey] : ["", "", "", "", x ?? "", ""]).map(q).join(",");
-    const lines = [...this.results.rows, ...this.results.resolved].map((r) => [q(r.test), r.status, r.distance ?? "", it(r.a), it(r.b), ...(r.point ?? ["", "", ""])].join(","));
+    const lines = [...this.results.rows, ...this.results.resolved].map((r) => [q(r.test), q(r.status), q(r.distance ?? ""), it(r.a), it(r.b), ...(r.point ?? ["", "", ""]).map(q)].join(","));
     this._download(`${this.modelName}-clashes.csv`, [head, ...lines].join("\n"), "text/csv");
   }
 

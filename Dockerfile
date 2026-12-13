@@ -1,13 +1,13 @@
 # ifcnext HTTP API + MCP server, self-hosted.
 #
 # Prebuilt image (linux/amd64, linux/arm64): ghcr.io/chuongmep/ifc-next
-#   docker run -d -p 8080:8080 -v /path/to/models:/data -e IFCNEXT_TOKEN=change-me ghcr.io/chuongmep/ifc-next
+#   docker run -d -p 8080:8080 -v /path/to/models:/data -e IFCNEXT_TOKEN="$(openssl rand -hex 32)" ghcr.io/chuongmep/ifc-next
 #
 # Build it yourself:
 #   docker build -t ifcnext .
 #
 # The container serves the IFC files in /data on port 8080. It refuses to start without a
-# token (IFCNEXT_TOKEN) because it listens on all interfaces.
+# token (IFCNEXT_TOKEN, at least 16 characters, not a placeholder) because it listens on all interfaces.
 
 FROM rust:1-bookworm AS build
 WORKDIR /src

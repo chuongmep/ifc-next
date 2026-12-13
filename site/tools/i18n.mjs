@@ -83,20 +83,26 @@ function diffList(name, want, got) {
   return out;
 }
 
-/** Problems of one translated page (empty when its structure matches the English page). */
-export function checkPage(page, lang) {
+/**
+ * Problems of one translated page (empty when its structure matches the English page).
+ * `stale`: it was translated from an older English page, so its code, ids, links and tabs
+ * may differ from today's English: only what does not follow the English is checked
+ * (page, root, lang, the ifcnext-source meta).
+ */
+export function checkPage(page, lang, { stale = false } = {}) {
   const file = join(site, lang, page);
   if (!existsSync(file)) return [`missing: run node site/tools/i18n.mjs prepare ${lang} ${page}`];
   const want = structure(expected(page, lang)), got = structure(read(file));
   const out = [];
+  for (const k of ["page", "root", "lang"]) if (want[k] !== got[k]) out.push(`${k} is "${got[k]}", should be "${want[k]}"`);
+  if (/<html lang="[^"]*">[\s\S]*<main/.test(read(file)) && !/<meta name="ifcnext-source"/.test(read(file))) out.push("no <meta name=\"ifcnext-source\">");
+  if (stale) return out;
   if (want.pre.length !== got.pre.length) out.push(`${got.pre.length} code blocks, English has ${want.pre.length}`);
   else want.pre.forEach((p, i) => { if (p !== got.pre[i]) out.push(`code block ${i + 1} differs from English (code is not translated):\n      ${got.pre[i].slice(0, 160).replace(/\n/g, "⏎")}`); });
   out.push(...diffList("inline <code>", want.code, got.code));
   out.push(...diffList("id", want.ids, got.ids));
   out.push(...diffList("link", want.links, got.links));
   if (want.tabs.join("|") !== got.tabs.join("|")) out.push(`tabs ${got.tabs.join(", ")}; English: ${want.tabs.join(", ")}`);
-  for (const k of ["page", "root", "lang"]) if (want[k] !== got[k]) out.push(`${k} is "${got[k]}", should be "${want[k]}"`);
-  if (/<html lang="[^"]*">[\s\S]*<main/.test(read(file)) && !/<meta name="ifcnext-source"/.test(read(file))) out.push("no <meta name=\"ifcnext-source\">");
   return out;
 }
 
@@ -122,11 +128,19 @@ function prepare(lang, pages) {
   console.log(`${lang}: ${n} page(s) prepared`);
 }
 
+/** Record the current English as the source of translated pages; false when one has no ifcnext-source meta. */
 function stamp(lang, pages) {
+  const meta = /(<meta name="ifcnext-source" content=")[^"]*(">)/;
+  let ok = true;
   for (const p of pages) {
     const f = join(site, lang, p);
-    writeFileSync(f, read(f).replace(/(<meta name="ifcnext-source" content=")[^"]*(">)/, `$1${sourceHash(p)}$2`));
+    if (!existsSync(f)) { console.log(`${lang}/${p}: no translation, skipped`); continue; }
+    const src = read(f);
+    if (!meta.test(src)) { console.error(`${lang}/${p}: no <meta name="ifcnext-source">, not stamped`); ok = false; continue; }
+    writeFileSync(f, src.replace(meta, `$1${sourceHash(p)}$2`));
+    console.log(`${lang}/${p}: stamped`);
   }
+  return ok;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -136,7 +150,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const langs = lang ? [lang] : LANGS;
   if (lang && !LANGS.includes(lang)) { console.error(`unknown language ${lang} (${LANGS.join(", ")})`); process.exit(2); }
   if (cmd === "prepare") langs.forEach((l) => prepare(l, pages));
-  else if (cmd === "stamp") langs.forEach((l) => stamp(l, pages));
+  else if (cmd === "stamp") {
+    // only pages named: stamping every page would mark untranslated changes as done
+    if (!rest.length) { console.error("usage: node site/tools/i18n.mjs stamp [lang] <page ...>"); process.exit(2); }
+    const ok = langs.map((l) => stamp(l, pages)).every(Boolean);
+    process.exit(ok ? 0 : 1);
+  }
   else if (cmd === "stale") langs.forEach((l) => console.log(`${l}: ${stalePages(l).join(" ") || "none"}`));
   else if (cmd === "check") {
     let bad = 0;

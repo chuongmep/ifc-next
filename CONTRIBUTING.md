@@ -56,6 +56,9 @@ Menu and button labels are in `L10N` in `site/assets/app.js`.
 ## Pull requests
 
 - Target the `dev` branch (on GitHub, set "base" to `dev` when you open the pull request).
+- Fill in every section of the pull request template (Summary, Type of Change, How to Test,
+  Screenshots / Recordings, Checklist). The `pr-template` check fails until the description does;
+  it runs again when you edit it. AI agents follow the same rules: [AGENTS.md](AGENTS.md).
 - A bug fix comes with a test that fails before the fix and passes after it. A geometry fix adds a
   minimal IFC fixture under `crates/ifcnext-core/tests/`.
 - A performance change comes with before/after numbers and proof that the output is unchanged.

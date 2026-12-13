@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fbd4ecdcb7dc">
+<meta name="ifcnext-source" content="8fd6612ab8ee">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 PHP 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -28,11 +28,11 @@ PHP SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请
 </div>
 
 <h2 id="1-install">1. 安装</h2>
-<p><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的 <code>ifcnext-php-0.2.2.zip</code> 是一个 Composer 包，内含适用于
+<p><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的 <code>ifcnext-php-0.3.0.zip</code> 是一个 Composer 包，内含适用于
 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。把它放进一个文件夹，并让 Composer 指向该文件夹：</p>
 <pre data-lang="json"><code>{
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.2.2" }
+  "require": { "ifcnext/ifcnext": "0.3.0" }
 }</code></pre>
 <pre data-lang="php"><code>require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";</code></pre>
 <p>需要 PHP 8.1+ 并启用 FFI（在 <code>php.ini</code> 中设置 <code>ffi.enable=1</code>，或在命令

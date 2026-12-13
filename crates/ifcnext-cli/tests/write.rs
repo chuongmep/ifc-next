@@ -252,3 +252,54 @@ impl OutputWith for Command {
         c.wait_with_output().unwrap()
     }
 }
+
+/// L9: hostile glTF accessors and buffer URIs are input errors (exit 2), not
+/// panics, aborts or reads of other files.
+#[test]
+fn hostile_gltf_is_refused() {
+    let write = |name: &str, doc: Value| -> (Option<i32>, String) {
+        let src = tmp(name);
+        std::fs::write(&src, doc.to_string()).unwrap();
+        let o = run(&["write", p(&src), p(&tmp(&format!("{name}.ifc")))]);
+        (o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let scene = |accessors: Value, views: Value, buffers: Value| {
+        json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+               "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+               "accessors": accessors, "bufferViews": views, "buffers": buffers})
+    };
+    let bin = format!("data:application/octet-stream;base64,{}", b64(&[0u8; 36]));
+    let one_buffer = json!([{"byteLength": 36, "uri": bin}]);
+    let view = json!([{"buffer": 0, "byteOffset": 0, "byteLength": 36}]);
+    let cases = [
+        // 4e18 zero vertices (no bufferView): was a multi-exabyte allocation
+        ("zeros.gltf", scene(json!([{"count": 4_000_000_000_000_000_000u64, "type": "VEC3", "componentType": 5126}]), json!([]), json!([]))),
+        // count * stride overflows usize
+        ("overflow.gltf", scene(json!([{"bufferView": 0, "count": u64::MAX, "type": "VEC3", "componentType": 5126}]), view.clone(), one_buffer.clone())),
+        // more vertices than the buffer holds: refused before allocating
+        ("past.gltf", scene(json!([{"bufferView": 0, "count": 1_000_000_000_000u64, "type": "VEC3", "componentType": 5126}]), view.clone(), one_buffer.clone())),
+        ("offset.gltf", scene(json!([{"bufferView": 0, "byteOffset": u64::MAX, "count": 1, "type": "VEC3", "componentType": 5126}]), view.clone(), one_buffer.clone())),
+        // a stride of 0 would repeat one vertex forever
+        ("stride.gltf", scene(json!([{"bufferView": 0, "count": 1_000_000_000_000u64, "type": "VEC3", "componentType": 5126}]), json!([{"buffer": 0, "byteLength": 36, "byteStride": 0}]), one_buffer.clone())),
+    ];
+    for (name, doc) in cases {
+        let (code, err) = write(name, doc);
+        assert_eq!(code, Some(2), "{name}: {err}");
+        assert!(!err.contains("panick") && !err.contains("memory allocation"), "{name}: {err}");
+    }
+    // buffer files must stay inside the glTF's folder
+    let secret = tmp("secret.bin");
+    std::fs::write(&secret, [0u8; 36]).unwrap();
+    let abs = std::fs::canonicalize(&secret).unwrap().to_string_lossy().trim_start_matches(r"\?\").to_string();
+    let accessor = json!([{"bufferView": 0, "count": 3, "type": "VEC3", "componentType": 5126}]);
+    for uri in ["../secret.bin", "sub/../../secret.bin", abs.as_str(), "/etc/passwd", "file:///etc/passwd"] {
+        let (code, err) = write("uri.gltf", scene(accessor.clone(), view.clone(), json!([{"byteLength": 36, "uri": uri}])));
+        assert_eq!(code, Some(2), "{uri}: {err}");
+        assert!(err.contains("only a relative path inside the file's folder"), "{uri}: {err}");
+    }
+    // a relative file next to the glTF is still read
+    std::fs::write(tmp("mesh.bin"), [0u8; 36]).unwrap();
+    let (code, err) = write("rel.gltf", scene(accessor, view, json!([{"byteLength": 36, "uri": "mesh.bin"}])));
+    assert!(!err.contains("only a relative path"), "{err}");
+    assert!(code == Some(0) || code == Some(2), "{err}");
+}

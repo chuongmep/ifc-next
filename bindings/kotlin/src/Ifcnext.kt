@@ -53,6 +53,9 @@ typealias GroupRow = Ifcnext.GroupRow
 /** One node of [IfcModel.tree]: a project, site, building, storey, space or element. */
 typealias TreeNode = Ifcnext.TreeNode
 
+/** Reply of [IfcModel.units]: the project's units and those of the asked property fields. */
+typealias UnitsResult = Ifcnext.UnitsResult
+
 /** Reply of [IfcModel.clash] (one model, or several files with the static `IfcModel.clash`). */
 typealias ClashReport = Ifcnext.ClashReport
 
@@ -171,6 +174,11 @@ val TreeNode.name: String get() = name()
 val TreeNode.guid: String get() = guid()
 /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
 val TreeNode.children: List<TreeNode> get() = children()
+
+/** Unit type to symbol, e.g. "LENGTHUNIT" to "mm". */
+val UnitsResult.project: Map<String, String> get() = project()
+/** Each asked field that has a unit, to its symbol. */
+val UnitsResult.fields: Map<String, String> get() = fields()
 
 /** The group's values of the [GroupResult.by] fields ("" when an element has none). */
 val GroupRow.keys: List<String?> get() = keys()
@@ -527,6 +535,14 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
 
     /** The spatial structure: project, site, building, storeys, spaces and the elements in them; one root per IfcProject. */
     fun tree(): List<TreeNode> = m.tree()
+
+    /**
+     * The project's units, and the unit of each property field that has one (the unit named on
+     * the property, else the project's unit of the value's kind).
+     *
+     * @param fields "Pset.Property" names, as for [elements] `select`.
+     */
+    fun units(fields: List<String>? = null): UnitsResult = m.units(fields)
 
     /**
      * Clash detection inside this model: hard clashes, clearance and duplicates (the static
