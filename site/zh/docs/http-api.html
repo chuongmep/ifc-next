@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="67752b5ff809">
+<meta name="ifcnext-source" content="040f2675c647">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -42,14 +42,17 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>端点</th><th>用途</th><th>需要 token（若已设置）</th><th>启用方式</th></tr>
 <tr><td><code>GET /health</code></td><td>存活状态和版本，供负载均衡器使用</td><td>从不</td><td>始终启用</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>根目录下的 IFC 文件，包括大小和索引状态</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>根目录下的 IFC 模型：路径、大小、索引状态，以及<a href="#files">文件</a>的 id 和版本</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>运行读取操作（见下表）</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>单个模型内或多个模型之间的碰撞检测（见<a href="#clash-detection">下文</a>）</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>以 CSV、Excel、SQLite、Parquet、GLB 等格式返回模型（下载；见<a href="#convert">下文</a>）</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>POST /v1/convert</code> 带 <code>output</code></td><td>转换为服务目录中的文件</td><td>是</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>PUT /v1/files/{path}</code></td><td>上传或替换 <code>.ifc</code> 文件</td><td>是</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td>上传 <code>.ifc</code> 文件：成为该路径的新版本（<a href="#files">文件</a>）</td><td>是</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/files/{path or id}</code></td><td>文件的记录；若为路径，则列出所有版本</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /v1/files/{path or id}/content</code></td><td>下载文件（若为路径：其最新版本）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>DELETE /v1/files/{path or id}</code></td><td>删除一个版本（id）或某路径的所有版本</td><td>是</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>写入新的 IFC 文件（<a href="create-ifc.html">创建 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>POST /v1/edit</code></td><td>原地编辑模型或写入新文件（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>编辑模型：结果是一个新版本，属于该模型或另一个路径（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /mcp</code></td><td>面向 AI 智能体的 <a href="mcp.html">Model Context Protocol</a></td><td>是</td><td>默认开启（<code>--no-mcp</code> 关闭）</td></tr>
 </table></div>
 
@@ -176,23 +179,47 @@ WWW-Authenticate: Bearer realm="ifcnext"
      -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
 # {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
-<h2 id="writing-files">写入文件</h2>
+<h2 id="files">写入文件</h2>
 <h3 id="upload">上传</h3>
-<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
-     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
-# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"</code></pre>
+<p>通过服务器上传、创建或编辑的文件，以其自身的 id（UUIDv7，因此 id 按时间排序）存放在存储（文件夹或存储桶）的
+<code>.ifcnext/files</code> 中。它的路径只是一个名称，比较时不区分大小写：<code>Project/Building/Model.ifc</code>
+可以按你喜欢的任何方式组织模型，并且不会为此创建文件夹。再次写入同一路径会新增一个版本；任何内容都不会被覆盖。</p>
 <ul>
-<li>文件先流式写入临时文件，完整后才重命名到目标位置，因此客户端永远不会看到写了一半的模型。连接中断时返回 <code>400</code>，并保留旧文件。</li>
-<li>只接受根目录内的 <code>.ifc</code> 路径。文件夹会按需创建。</li>
-<li>上传默认限制为 1024 MB；用 <code>--max-upload-mb N</code> 修改（<code>0</code>：不限制）。更大的 <code>Content-Length</code> 会在读取任何字节之前以 <code>413</code> 拒绝。</li>
+<li><b>按路径或按 id。</b>每个 <code>model=</code> 都可以接收路径（其最新版本）或 id（该版本），因此指向 id
+的链接在之后有新上传时仍显示同一个模型。文件夹中的普通文件仍按路径提供。</li>
+<li><b>仅一次。</b>发送 <code>If-None-Match: *</code> 可拒绝已被占用的路径（<code>409 exists</code>）。</li>
+<li><b>压缩存储。</b>每个文件都以 gzip 形式保存（<code>&lt;id&gt;.ifc.gz</code>）：IFC 文件可压缩到五分之一甚至更小，
+存储桶的费用也就相应降低。可以发送原始文件或 gzip（ifcnext 看的是字节，而不是请求头）；<code>bytes</code> 和
+<code>sha256</code> 是 IFC 文件本身的值，<code>stored_bytes</code> 是存储中实际占用的大小。打开文件时，会先解压一次到磁盘缓存并进行内存映射，并用其
+<code>sha256</code> 校验。对接受压缩的客户端，下载以压缩形式发送（<code>Content-Encoding: gzip</code>）：
+浏览器、<code>curl --compressed</code> 和各类 HTTP 库都支持。</li>
+<li><b>仅限 IFC。</b>请求体必须是 IFC 文件（以 <code>ISO-10303-21;</code> 开头），原始或 gzip 均可；接受任意
+<code>Content-Type</code>。连接中断时返回 <code>400</code>，且不会存储任何内容。</li>
+<li><b>大小。</b>上传默认限制为 1024 MB，发送时和解压后都适用；用
+<code>--max-upload-mb N</code> 修改（<code>0</code>：不限制）。更大的 <code>Content-Length</code> 会在读取任何字节之前以
+<code>413</code> 拒绝。每个版本都保留自己的 <code>sha256</code>。</li>
 </ul>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/v1/files/0193f6c2-…"   # one version</code></pre>
 
 <h3 id="create-and-edit">创建与编辑</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
      -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
      https://ifc.example.com/v1/edit</code></pre>
-<p><code>POST /v1/create</code> 接收 <code>{"path","ops",…}</code> 并返回 <code>201</code>。<code>POST /v1/edit</code> 接收 <code>{"model","ops","output"?,"overwrite"?}</code>。除非给出 <code>"overwrite":
-true</code>，两者都拒绝替换已有文件（<code>409 exists</code>）。对同一文件的并发编辑会依次执行。操作说明见 <a href="create-ifc.html">创建 IFC</a> 和 <a href="edit-ifc.html">编辑 IFC</a>。</p>
+<p><code>POST /v1/create</code> 接收 <code>{"path","ops",…}</code> 并返回 <code>201</code>。<code>POST /v1/edit</code> 接收 <code>{"model","ops","output"?,"overwrite"?}</code>，并把结果保存为该模型或
+<code>output</code> 的新版本；被编辑的那个版本保持不变。两者都会返回新版本的 <code>id</code> 和
+<code>version</code>；若路径已对应某个模型，除非给出 <code>"overwrite": true</code>，否则拒绝
+（<code>409 exists</code>）；给出后则新增一个版本。操作说明见 <a href="create-ifc.html">创建 IFC</a> 和 <a href="edit-ifc.html">编辑 IFC</a>。</p>
 
 <h2 id="errors">错误</h2>
 <p>所有错误的结构都相同。请根据稳定的 <code>code</code> 进行分支处理；<code>message</code> 是给人看的。</p>

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="67752b5ff809">
+<meta name="ifcnext-source" content="040f2675c647">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -46,14 +46,17 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Mục đích</th><th>Cần token (nếu đặt)</th><th>Bật bằng</th></tr>
 <tr><td><code>GET /health</code></td><td>Trạng thái sống và phiên bản, cho load balancer</td><td>không bao giờ</td><td>luôn bật</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>Các file IFC trong thư mục gốc, kèm kích thước và trạng thái chỉ mục</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>Các mô hình IFC trong thư mục gốc: đường dẫn, kích thước, trạng thái chỉ mục, và với các <a href="#files">file</a> thì có id và phiên bản</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Chạy một thao tác đọc (bảng bên dưới)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình (<a href="#clash-detection">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>Mô hình dưới dạng CSV, Excel, SQLite, Parquet, GLB, ... (tải xuống; <a href="#convert">bên dưới</a>)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>POST /v1/convert</code> kèm <code>output</code></td><td>Chuyển đổi ra một file trong thư mục được phục vụ</td><td>có</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>PUT /v1/files/{path}</code></td><td>Tải lên hoặc thay thế một file <code>.ifc</code></td><td>có</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td>Tải lên một file <code>.ifc</code>: một phiên bản mới của đường dẫn (<a href="#files">File</a>)</td><td>có</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/files/{path or id}</code></td><td>Bản ghi của một file; với đường dẫn thì có mọi phiên bản</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /v1/files/{path or id}/content</code></td><td>Tải file xuống (với đường dẫn: phiên bản mới nhất)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>DELETE /v1/files/{path or id}</code></td><td>Xóa một phiên bản (theo id) hoặc mọi phiên bản của một đường dẫn</td><td>có</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Ghi một file IFC mới (<a href="create-ifc.html">Tạo IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>POST /v1/edit</code></td><td>Sửa một mô hình tại chỗ hoặc ra file mới (<a href="edit-ifc.html">Sửa IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>Sửa một mô hình: kết quả là một phiên bản mới, của chính nó hoặc của một đường dẫn khác (<a href="edit-ifc.html">Sửa IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /mcp</code></td><td><a href="mcp.html">Model Context Protocol</a> cho AI agent</td><td>có</td><td>bật (<code>--no-mcp</code> để tắt)</td></tr>
 </table></div>
 
@@ -200,26 +203,51 @@ phần mở rộng của một định dạng) ghi file vào đó và trả về
      -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
 # {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
-<h2 id="writing-files">Ghi file</h2>
+<h2 id="files">Ghi file</h2>
 <h3 id="upload">Tải lên</h3>
-<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
-     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
-# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"</code></pre>
+<p>File được tải lên, tạo hoặc sửa qua server được lưu dưới một id riêng (một UUIDv7, nên id sắp xếp theo
+thời gian) trong <code>.ifcnext/files</code> của kho lưu trữ: một thư mục hoặc một bucket. Đường dẫn của nó chỉ là một cái tên, so sánh không phân biệt hoa thường:
+<code>Project/Building/Model.ifc</code> sắp xếp mô hình theo bất kỳ cách nào bạn muốn, và không có thư mục nào được tạo cho nó. Ghi lại
+một đường dẫn sẽ thêm một phiên bản; không bao giờ có gì bị ghi đè.</p>
 <ul>
-<li>File được stream vào một file tạm và chỉ được đổi tên vào đúng chỗ khi đã hoàn tất, nên client không bao giờ thấy
-một mô hình ghi dở. Kết nối bị ngắt sẽ nhận <code>400</code> và file cũ được giữ nguyên.</li>
-<li>Chỉ chấp nhận đường dẫn <code>.ifc</code> nằm trong thư mục gốc. Thư mục được tạo khi cần.</li>
-<li>Mặc định file tải lên giới hạn 1024 MB; đổi bằng <code>--max-upload-mb N</code> (<code>0</code>: không giới hạn).
-<code>Content-Length</code> lớn hơn bị từ chối với <code>413</code> trước khi đọc bất kỳ byte nào.</li>
+<li><b>Theo đường dẫn hoặc theo id.</b> Mọi <code>model=</code> đều nhận một đường dẫn (phiên bản mới nhất của nó) hoặc một id (đúng phiên bản đó), nên
+một link tới id vẫn hiển thị cùng mô hình sau các lần tải lên mới. Các file thường trong thư mục vẫn được phục vụ theo
+đường dẫn của chúng.</li>
+<li><b>Chỉ một lần.</b> Gửi <code>If-None-Match: *</code> để từ chối một đường dẫn đã có người dùng (<code>409 exists</code>).</li>
+<li><b>Lưu dạng nén.</b> Mọi file đều được giữ dưới dạng gzip (<code>&lt;id&gt;.ifc.gz</code>): một file IFC nén còn
+một phần năm hoặc ít hơn, nên chi phí bucket cũng giảm tương ứng. Gửi file thường hay gzip đều được (ifcnext xem các byte, không xem
+header); <code>bytes</code> và <code>sha256</code> là của file IFC, <code>stored_bytes</code> là dung lượng mà
+kho lưu trữ giữ. Để mở, file được giải nén một lần vào cache trên đĩa rồi memory-map, và được kiểm tra với
+<code>sha256</code> của nó. File tải xuống được gửi dạng nén (<code>Content-Encoding: gzip</code>) tới client chấp nhận điều đó:
+trình duyệt, <code>curl --compressed</code> và các thư viện HTTP đều chấp nhận.</li>
+<li><b>Chỉ IFC.</b> Body phải là một file IFC (bắt đầu bằng <code>ISO-10303-21;</code>), dạng thường hoặc gzip; mọi
+<code>Content-Type</code> đều được chấp nhận. Kết nối bị ngắt sẽ nhận <code>400</code> và không lưu gì.</li>
+<li><b>Kích thước.</b> Mặc định file tải lên giới hạn 1024 MB, cả khi gửi lẫn sau khi giải nén; đổi bằng
+<code>--max-upload-mb N</code> (<code>0</code>: không giới hạn). <code>Content-Length</code> lớn hơn bị từ chối với
+<code>413</code> trước khi đọc bất kỳ byte nào. Mỗi phiên bản giữ <code>sha256</code> của nó.</li>
 </ul>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/v1/files/0193f6c2-…"   # one version</code></pre>
 
 <h3 id="create-and-edit">Tạo và chỉnh sửa</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
      -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
      https://ifc.example.com/v1/edit</code></pre>
 <p><code>POST /v1/create</code> nhận <code>{"path","ops",…}</code> và trả về <code>201</code>. <code>POST /v1/edit</code> nhận
-<code>{"model","ops","output"?,"overwrite"?}</code>. Cả hai đều từ chối thay thế file đã tồn tại trừ khi có <code>"overwrite":
-true</code> (<code>409 exists</code>). Các lần sửa đồng thời trên cùng một file chạy lần lượt. Các thao tác được
+<code>{"model","ops","output"?,"overwrite"?}</code> và lưu kết quả thành một phiên bản mới của mô hình, hoặc của
+<code>output</code>; phiên bản được sửa vẫn giữ nguyên. Cả hai đều trả về <code>id</code> và
+<code>version</code> của phiên bản mới, và từ chối một đường dẫn đã trỏ tới một mô hình trừ khi có <code>"overwrite": true</code>
+(<code>409 exists</code>); khi đó chúng thêm một phiên bản. Các thao tác được
 mô tả trong <a href="create-ifc.html">Tạo IFC</a> và <a href="edit-ifc.html">Sửa IFC</a>.</p>
 
 <h2 id="errors">Lỗi</h2>

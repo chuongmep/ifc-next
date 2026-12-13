@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a9c188c3ef90">
+<meta name="ifcnext-source" content="5dc2adfb58ed">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -28,6 +28,8 @@ cơ sở dữ liệu, không cần tài khoản và không có telemetry.</p>
   <a class="card" href="#on-your-own-computer"><h4>Máy của bạn</h4><p>Chỉ cho agent và script trên máy này. Không cần token, không mở ra ngoài.</p></a>
   <a class="card" href="#docker"><h4>Docker</h4><p>Một server cho cả nhóm: một container, một thư mục mô hình, một token.</p></a>
   <a class="card" href="#linux-service-systemd"><h4>Dịch vụ Linux</h4><p>Binary chạy dưới systemd, không cần Docker.</p></a>
+  <a class="card" href="#environments"><h4>Dev và prod</h4><p>Mọi môi trường trong một <code>ifcnext.toml</code>: chung một máy, hoặc mỗi môi trường một máy.</p></a>
+  <a class="card" href="#your-domain"><h4>Tên miền của bạn</h4><p>HTTPS trên <code>bim.example.com</code> với Caddy, có sẵn chứng chỉ.</p></a>
 </div>
 
 <h2 id="on-your-own-computer">Trên máy của bạn</h2>
@@ -76,6 +78,9 @@ thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.htm
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Tag image</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Cổng trên host</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Thư mục chứa các file <code>.ifc</code>, được phục vụ dưới dạng <code>/data</code></td></tr>
+<tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>Dùng bucket thay thế: <code>s3://bucket/prefix</code>, <code>gs://…</code>, <code>az://account/container/…</code>, kèm thông tin xác thực trong <code>.env</code> (<code>AWS_*</code>, <code>GCS_HMAC_*</code>, <code>AZURE_STORAGE_*</code>)</td></tr>
+<tr><td><code>IFCNEXT_DOMAIN</code></td><td>không có</td><td>Tên miền của bạn, cho <code>docker compose --profile https up -d</code> (<a href="#your-domain">bên dưới</a>)</td></tr>
+<tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>Dung lượng đĩa dành cho các mô hình tải về từ bucket (volume <code>ifcnext-cache</code>)</td></tr>
 <tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> bật <code>PUT /v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> bật <code>create</code> và <code>edit</code> (HTTP và MCP)</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng upload lớn nhất, tính bằng MB; <code>0</code>: không giới hạn</td></tr>
@@ -124,6 +129,81 @@ sudo systemctl enable --now ifcnext</code></pre>
 <code>/etc/ifcnext/env</code> (<code>EnvironmentFile=</code>, chỉ root đọc được); dịch vụ không khởi động
 nếu thiếu file đó, hoặc nếu token ngắn hơn 16 ký tự hay là giá trị giữ chỗ như <code>change-me</code>. Các
 thiết lập khác (<code>IFCNEXT_ALLOW_UPLOAD</code>, <code>IFCNEXT_ALLOW_WRITE</code>, …) có thể đặt trong cùng file này.</p>
+
+<h2 id="environments">Dev và prod trong một file</h2>
+<p>Một file <code>ifcnext.toml</code> liệt kê các môi trường của một server: mỗi môi trường có cổng, kho lưu trữ và token riêng, và
+cùng một API. Hãy bắt đầu từ
+<a href="https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml"><code>ifcnext.example.toml</code></a>:</p>
+<pre data-lang="toml"><code>[defaults]                       # every environment, unless it says otherwise
+uploads = true
+
+[env.dev]
+bind  = "127.0.0.1:8081"
+store = "./models-dev"           # a folder (relative to this file), s3://, gs://, az://
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+
+[env.prod]
+bind  = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors  = ["https://app.example.com"]
+[env.prod.credentials]           # this environment's storage account
+AWS_ACCESS_KEY_ID     = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION            = "eu-west-1"</code></pre>
+<pre data-lang="sh"><code>ifcnext serve --config ifcnext.toml --check      # open every store, check every token, then exit
+ifcnext serve --config ifcnext.toml              # one machine: every environment, one port each
+ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file</code></pre>
+<ul>
+<li><b>Không có secret trong file.</b> Một giá trị có thể là <code>{ env = "NAME" }</code> hoặc <code>{ file = "path" }</code> (secret của Docker
+và Kubernetes), nên file có thể được commit cùng code của bạn.</li>
+<li><b>Mỗi môi trường một token.</b> Môi trường nào cũng cần token, dù nó lắng nghe ở đâu (thường nó ra internet
+qua một proxy), hoặc <code>no_auth = true</code> khi đứng sau auth proxy của riêng bạn. Token ngắn và giá trị giữ chỗ như
+<code>change-me</code> đều bị từ chối.</li>
+<li><b>Mọi lỗi đều lộ ra lúc khởi động.</b> Một key viết sai, một biến bị thiếu, một bucket không liệt kê được hay thông tin xác thực
+sai đều khiến server dừng trước khi mở cổng, kèm tên môi trường.</li>
+<li><b>Biến môi trường cũng dùng được.</b> <code>IFCNEXT_CONFIG</code> và <code>IFCNEXT_ENV</code> thay cho
+<code>--config</code> và <code>--env</code>. Không có file, <code>IFCNEXT_ROOT</code>, <code>IFCNEXT_BIND</code> và
+<code>PORT</code> (do Render, Railway, Cloud Run và Heroku đặt; khi đó server lắng nghe trên
+<code>0.0.0.0:$PORT</code>) quy định kho lưu trữ và địa chỉ.</li>
+</ul>
+<p>Các mô hình được tải lên, tạo và sửa được giữ dưới một id trong <code>.ifcnext/files</code> của mỗi kho lưu trữ, và một đường dẫn
+được ghi lại là một phiên bản mới (xem <a href="http-api.html#files">File</a>). Chúng được lưu dạng nén (gzip), và
+được giải nén một lần vào cache trên đĩa để mở (<code>cache_dir</code>, mặc định là thư mục cache của người dùng, được dọn bớt khi vượt
+<code>cache_max_mb</code>, mặc định 10 GiB).</p>
+
+<h2 id="memory">Bộ nhớ</h2>
+<p>Mô hình được memory-map từ một file trên đĩa: một <code>.ifc</code> thường thì ngay tại chỗ, còn <code>.ifc.gz</code>,
+file đã lưu hoặc mô hình trong bucket thì từ bản sao được giải nén vào thư mục cache. Khi đó nó chiếm khoảng 16 byte
+bộ nhớ cho mỗi entity (mô hình 150 MB với 3,4 triệu entity: khoảng 50 MB); các trang của nó do hệ điều hành tự giải phóng. Các mô hình
+đang mở của cả server luôn nằm dưới <code>memory_mb</code> (<code>--memory-mb</code>,
+<code>IFCNEXT_MEMORY_MB</code>): mô hình ít được dùng gần đây nhất sẽ bị đóng để nhường chỗ. Mặc định là 40% bộ nhớ của máy,
+hoặc của giới hạn container, nên một máy 2 GB chạy được mà không cần đặt gì. <code>GET /health</code> cho biết
+các mô hình đang chiếm bao nhiêu (<code>memory_mb.models</code>) và giới hạn; nếu nó luôn đầy, hãy cấp thêm bộ nhớ cho server.</p>
+<div class="table-wrap"><table>
+<tr><th>Máy</th><th>Thiết lập</th></tr>
+<tr><td>2 GB</td><td>không cần (<code>memory_mb</code> 800; đo thực tế: mười mô hình 150 MB mở cùng lúc đạt đỉnh 840 MB)</td></tr>
+<tr><td>8 GB</td><td>không cần (3200), hoặc <code>memory_mb = 6000</code> trên máy không chạy gì khác</td></tr>
+<tr><td>Nhiều môi trường</td><td><code>[defaults] memory_mb</code> là của cả server; một
+  <code>[env.prod] memory_mb</code> là của riêng môi trường đó, và các môi trường khác dùng chung phần còn lại</td></tr>
+</table></div>
+<p>Đĩa chứa các file nén của kho lưu trữ và các bản giải nén trong cache: hãy để thư mục cache đủ chỗ cho
+các mô hình mở cùng lúc, cộng thêm <code>cache_max_mb</code>.</p>
+
+<h2 id="your-domain">HTTPS trên tên miền của bạn</h2>
+<ol class="steps">
+<li>Trỏ một bản ghi DNS của tên miền (<code>bim.example.com</code>) tới máy, và mở cổng 80 và 443.</li>
+<li>Với Docker: <code>echo "IFCNEXT_DOMAIN=bim.example.com" &gt;&gt; .env</code>, rồi
+<code>docker compose --profile https up -d</code>. Compose khởi động Caddy với
+<a href="https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile"><code>deploy/Caddyfile</code></a>; Caddy tự lấy
+chứng chỉ và gia hạn nó.</li>
+<li>Không dùng Docker: <a href="https://caddyserver.com/docs/install">cài Caddy</a> và cấp cho mỗi môi trường một site
+trong <code>/etc/caddy/Caddyfile</code>:
+<pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
+<li>Kiểm tra: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+</ol>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS với reverse proxy</h2>
 <p>ifcnext chỉ nói HTTP thường. Hãy đặt nó sau một proxy làm nhiệm vụ terminate TLS, để token không bao giờ đi qua mạng dưới dạng
@@ -182,17 +262,18 @@ ifc.example.com {
 nào khác đều cần token (<code>IFCNEXT_TOKEN</code>), hoặc ghi rõ <code>--no-auth</code> khi proxy của bạn đã
 xác thực. Xem <a href="http-api.html#authorization">Authorization</a>.</li>
 <li><b>Chỉ đọc trừ khi bạn cho phép.</b> Upload cần <code>--allow-upload</code>, còn <code>create</code> /
-<code>edit</code> cần <code>--allow-write</code>. Không có chúng, người giữ token chỉ đọc được. Việc ghi là atomic: một file
-chỉ bị thay thế khi phiên bản mới của nó đã hoàn chỉnh.</li>
+<code>edit</code> cần <code>--allow-write</code>. Không có chúng, người giữ token chỉ đọc được. Không có gì bị ghi đè:
+mỗi lần upload, create và edit đều thêm một phiên bản, chỉ được ghi nhận khi file của nó đã hoàn chỉnh.</li>
 <li><b>Giới hạn trong một thư mục.</b> Đường dẫn mô hình là tương đối so với <code>--root</code>, ngăn cách bằng <code>/</code>
 (<code>\</code> được hiểu là <code>/</code>). Phần rỗng, <code>.</code> và <code>..</code>, đường dẫn tuyệt đối, ký tự
 ổ đĩa và symlink trỏ ra ngoài thư mục đều bị từ chối với <code>403 forbidden</code>. Với root là bucket hoặc web,
 điều này cũng ngăn client truy cập đường dẫn khác trên host, bucket khác và container khác.</li>
-<li><b>Bộ nhớ có giới hạn.</b> Mô hình cục bộ được memory-map. Một <code>.ifc.gz</code> (sau khi giải nén) hoặc mô hình từ
-<code>s3://</code>, <code>az://</code> hay <code>https://</code> được giữ trong bộ nhớ, tối đa <code>--max-model-mb</code>
-(<code>IFCNEXT_MAX_MODEL_MB</code>, mặc định 4096; lớn hơn sẽ nhận <code>413 too_large</code>). Upload dừng ở
-<code>--max-upload-mb</code> (mặc định 1024). Stream được tạo theo các lô có giới hạn, và tối đa
-<code>--max-models</code> mô hình được giữ mở.</li>
+<li><b>Bộ nhớ có giới hạn.</b> Mô hình được memory-map: một <code>.ifc.gz</code> hoặc mô hình từ <code>s3://</code>,
+<code>az://</code> hay <code>https://</code> được giải nén vào thư mục cache trước, tối đa <code>--max-model-mb</code>
+(<code>IFCNEXT_MAX_MODEL_MB</code>, mặc định 4096; lớn hơn sẽ nhận <code>413 too_large</code>). Các mô hình đang mở luôn nằm
+dưới <code>--memory-mb</code> (xem <a href="#memory">Bộ nhớ</a>). Upload dừng ở <code>--max-upload-mb</code>
+(mặc định 1024), các request body được giữ cùng lúc dừng ở 64 MB (vượt quá sẽ nhận <code>503</code>), và mỗi lần chỉ chạy một phép chuyển đổi.
+Stream được tạo theo các lô có giới hạn, và tối đa <code>--max-models</code> mô hình được giữ mở.</li>
 <li><b>Một token.</b> Mọi người có token đều có cùng quyền truy cập. Để phân quyền theo từng người dùng, đặt server sau một
 identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) và dùng <code>--no-auth</code>. Để có người dùng chỉ đọc và
 người dùng đọc-ghi, chạy hai server trên cùng thư mục, một trong số đó có <code>--allow-write</code> và token riêng.</li>
@@ -214,7 +295,7 @@ khi cần, nên mô hình lớn hơn RAM vẫn chạy được, chỉ chậm hơ
 <tr><td>Log</td><td>Một dòng khởi động trên stderr. Với <code>-v</code> (hoặc <code>IFCNEXT_LOG=info</code>) mỗi request một dòng, không kèm query, header hay token; hoặc dùng access log của proxy. Xem <a href="logging.html#server-request-logs">Logging</a>.</td></tr>
 <tr><td>Nâng cấp</td><td>Thay binary hoặc build lại image, rồi khởi động lại. Không có trạng thái nào ngoài các file của bạn và chỉ mục <code>.ifcx</code> của chúng.</td></tr>
 <tr><td>Đồng thời</td><td><code>-j N</code> request xử lý mô hình cùng lúc (mặc định: tất cả các core). Một client chậm không bao giờ chặn các client khác; quá 512 request đang xử lý sẽ nhận <code>503 busy</code>.</td></tr>
-<tr><td>Nhiều thư mục</td><td>Chạy mỗi thư mục một server trên các cổng khác nhau, hoặc phục vụ thư mục cha chung của chúng.</td></tr>
+<tr><td>Nhiều thư mục hoặc bucket</td><td>Một <a href="#environments"><code>ifcnext.toml</code></a> với mỗi thư mục hoặc bucket một môi trường, hoặc phục vụ thư mục cha chung của chúng.</td></tr>
 </table></div>
 </main>
 <script src="../../assets/search-index.vi.js"></script>

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="67752b5ff809">
+<meta name="ifcnext-source" content="040f2675c647">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -46,14 +46,17 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>エンドポイント</th><th>用途</th><th>トークン（設定時）</th><th>有効化</th></tr>
 <tr><td><code>GET /health</code></td><td>ロードバランサー向けの死活確認とバージョン</td><td>不要</td><td>常時</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>ルート以下の IFC ファイル。サイズとインデックスの状態付き</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>ルート以下の IFC モデル：パス、サイズ、インデックスの状態、<a href="#files">ファイル</a>の場合はその id とバージョン</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>読み取り操作の実行（下表）</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>1 つのモデル内、または複数モデル間の干渉チェック（<a href="#clash-detection">後述</a>）</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>モデルを CSV、Excel、SQLite、Parquet、GLB などで取得（ダウンロード。<a href="#convert">後述</a>）</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>POST /v1/convert</code>（<code>output</code> 付き）</td><td>提供フォルダー内のファイルに変換</td><td>必要</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>PUT /v1/files/{path}</code></td><td><code>.ifc</code> ファイルのアップロードまたは置き換え</td><td>必要</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td><code>.ifc</code> ファイルのアップロード：そのパスの新しいバージョン（<a href="#files">ファイル</a>）</td><td>必要</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/files/{path or id}</code></td><td>ファイルの記録。パスの場合は全バージョン</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>GET /v1/files/{path or id}/content</code></td><td>ファイルのダウンロード（パスの場合は最新バージョン）</td><td>必要</td><td>常時</td></tr>
+<tr><td><code>DELETE /v1/files/{path or id}</code></td><td>1 つのバージョン（id）、またはパスの全バージョンを削除</td><td>必要</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>新しい IFC ファイルの書き出し（<a href="create-ifc.html">IFC の作成</a>）</td><td>必要</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>POST /v1/edit</code></td><td>モデルをその場で、または新しいファイルに編集（<a href="edit-ifc.html">IFC の編集</a>）</td><td>必要</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>モデルの編集：結果はそのモデル、または別のパスの新しいバージョンになります（<a href="edit-ifc.html">IFC の編集</a>）</td><td>必要</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /mcp</code></td><td>AI エージェント向けの <a href="mcp.html">Model Context Protocol</a></td><td>必要</td><td>有効（<code>--no-mcp</code> で無効）</td></tr>
 </table></div>
 
@@ -199,26 +202,50 @@ JSON 本文で指定します。1 ファイルで完結する形式はすべて�
      -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
 # {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
-<h2 id="writing-files">ファイルの書き込み</h2>
+<h2 id="files">ファイルの書き込み</h2>
 <h3 id="upload">アップロード</h3>
-<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
-     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
-# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"</code></pre>
+<p>サーバー経由でアップロード、作成、編集されたファイルは、ストア（フォルダーまたはバケット）の <code>.ifcnext/files</code> に、
+固有の id（UUIDv7 なので、id は時刻順に並びます）で保存されます。パスは名前であり、大文字と小文字を区別せずに比較されます。
+<code>Project/Building/Model.ifc</code> のように自由にモデルを整理でき、そのためのフォルダーは作られません。
+同じパスに再び書き込むとバージョンが追加され、上書きされることは一切ありません。</p>
 <ul>
-<li>ファイルは一時ファイルにストリーミングされ、完了して初めて本来の場所にリネームされるため、クライアントが書きかけのモデルを見ることはありません。
-接続が切れた場合は <code>400</code> になり、古いファイルが残ります。</li>
-<li>受け付けるのはルート内の <code>.ifc</code> パスだけです。フォルダーは必要に応じて作成されます。</li>
-<li>アップロードは既定で 1024 MB までです。<code>--max-upload-mb N</code> で変更できます（<code>0</code>: 制限なし）。
-それより大きい <code>Content-Length</code> は、1 バイトも読む前に <code>413</code> で拒否されます。</li>
+<li><b>パスでも id でも。</b> どの <code>model=</code> もパス（その最新バージョン）または id（そのバージョン）を受け付けるため、
+id へのリンクは新しいアップロードの後も同じモデルを表示し続けます。フォルダー内の通常のファイルは、引き続きパスで提供されます。</li>
+<li><b>一度だけ。</b> <code>If-None-Match: *</code> を送ると、すでに使われているパスを拒否します（<code>409 exists</code>）。</li>
+<li><b>圧縮して保存。</b> すべてのファイルは gzip（<code>&lt;id&gt;.ifc.gz</code>）として保持されます。IFC ファイルは
+5 分の 1 以下に圧縮されるため、バケットの費用もその分下がります。送信は非圧縮でも gzip でも構いません（ifcnext はヘッダーではなくバイト列を見ます）。
+<code>bytes</code> と <code>sha256</code> は IFC ファイルのもの、<code>stored_bytes</code> はストアが保持する量です。
+開く際、ファイルはディスクキャッシュに一度だけ展開されてメモリマップされ、その
+<code>sha256</code> と照合されます。ダウンロードは、受け付けるクライアントには圧縮して（<code>Content-Encoding: gzip</code>）送られます。
+ブラウザー、<code>curl --compressed</code>、各種 HTTP ライブラリは受け付けます。</li>
+<li><b>IFC のみ。</b> 本文は IFC ファイル（<code>ISO-10303-21;</code> で始まるもの）でなければならず、非圧縮でも gzip でも構いません。
+<code>Content-Type</code> は何でも受け付けます。接続が切れた場合は <code>400</code> になり、何も保存されません。</li>
+<li><b>サイズ。</b> アップロードは既定で、送信時と展開後のどちらも 1024 MB までです。
+<code>--max-upload-mb N</code> で変更できます（<code>0</code>: 制限なし）。それより大きい <code>Content-Length</code> は、1 バイトも読む前に
+<code>413</code> で拒否されます。各バージョンはそれぞれの <code>sha256</code> を保持します。</li>
 </ul>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/v1/files/0193f6c2-…"   # one version</code></pre>
 
 <h3 id="create-and-edit">作成と編集</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
      -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
      https://ifc.example.com/v1/edit</code></pre>
 <p><code>POST /v1/create</code> は <code>{"path","ops",…}</code> を受け取り、<code>201</code> を返します。<code>POST /v1/edit</code> は
-<code>{"model","ops","output"?,"overwrite"?}</code> を受け取ります。どちらも <code>"overwrite":
-true</code> を指定しない限り既存のファイルを置き換えません（<code>409 exists</code>）。同じファイルへの同時編集は順に実行されます。操作の詳細は
+<code>{"model","ops","output"?,"overwrite"?}</code> を受け取り、結果をそのモデル、または
+<code>output</code> の新しいバージョンとして保存します。編集元のバージョンはそのまま残ります。どちらも新しいバージョンの <code>id</code> と
+<code>version</code> を返し、<code>"overwrite": true</code> を指定しない限り、すでにモデルがあるパスを拒否します
+（<code>409 exists</code>）。指定した場合はバージョンを追加します。操作の詳細は
 <a href="create-ifc.html">IFC の作成</a>と<a href="edit-ifc.html">IFC の編集</a>にあります。</p>
 
 <h2 id="errors">エラー</h2>

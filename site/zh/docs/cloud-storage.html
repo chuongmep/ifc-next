@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c4209816d20b">
+<meta name="ifcnext-source" content="b86c3981ef2d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档</title>
 <meta name="description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
@@ -214,9 +214,12 @@ ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."
 <tr><th>存储</th><th>位置</th><th>环境变量</th></tr>
 <tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>、<code>AWS_SECRET_ACCESS_KEY</code>、
   <code>AWS_SESSION_TOKEN</code>、<code>AWS_REGION</code>（设为存储桶所在区域；ifcnext 也会跟随 S3 自己给出的区域）</td></tr>
-<tr><td>Cloudflare R2、MinIO 及其他兼容 S3 的存储</td><td><code>s3://bucket/key</code></td><td>同 S3，另加
+<tr><td>Cloudflare R2、MinIO、Ceph、Garage、SeaweedFS、Backblaze B2、Wasabi、DigitalOcean Spaces、Hetzner、OVH、
+  Scaleway、你自己的服务器：任何兼容 S3 的存储</td><td><code>s3://bucket/key</code></td><td>同 S3，另加
   <code>AWS_ENDPOINT_URL</code>（R2：<code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>，区域为
-  <code>auto</code>）</td></tr>
+  <code>auto</code>；本机上的 MinIO：<code>http://10.0.0.5:9000</code>）。存储桶按
+  <code>endpoint/bucket</code> 寻址；若存储要求 <code>bucket.endpoint</code>（阿里云 OSS、腾讯云 COS），请设置
+  <code>AWS_S3_ADDRESSING_STYLE=virtual</code>。无需编写代码：设置这些变量即可</td></tr>
 <tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>，
   或 <code>AZURE_STORAGE_KEY</code>（账户密钥）；Azurite 使用 <code>AZURE_STORAGE_BLOB_ENDPOINT</code></td></tr>
 <tr><td>任意 Web 服务器</td><td><code>https://…</code>、<code>http://…</code></td><td>无：把预签名或 SAS
