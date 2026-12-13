@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="390521ef1677">
+<meta name="ifcnext-source" content="4df187cf50af">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-13">
 <main>
 <h1>CLI リファレンス</h1>
 <p class="lead"><code>ifcnext</code> コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。
@@ -73,7 +73,7 @@ Docker（<code>ghcr.io/chuongmep/ifc-next</code>）または <code>cargo install
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>オブジェクトをフラットなレコードとして扱う: フィルター、選択、グループ化、合計、カウント</td></tr>
 <tr><td><a href="#tree"><code>tree</code></a></td><td>空間構造のツリー</td></tr>
 <tr><td><a href="#props"><code>props</code></a></td><td>オブジェクトのプロパティセットを JSON で出力</td></tr>
-<tr><td><a href="#convert"><code>convert</code></a></td><td>ジオメトリを GLB、OBJ、STL に変換</td></tr>
+<tr><td><a href="#convert"><code>convert</code></a></td><td>テーブル（CSV、Excel、SQLite、Parquet、DuckDB、JSON）、P6 スケジュール（XER）、または 3D（GLB、glTF、OBJ、STL、USD）に変換</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF、GLB、OBJ（＋メタデータのサイドカー）を IFC に変換</td></tr>
 <tr><td><a href="#clash"><code>clash</code></a></td><td>1 つのモデル内、または複数モデル間の干渉チェック: ハード、クリアランス、重複、ルール付き</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>JSON の操作から新しい IFC ファイルを作成（壁、ドア、窓、スラブ、スペース）</td></tr>
@@ -206,11 +206,22 @@ IFCPROJECT #1 "Demo École"
 ]</code></pre>
 
 <h2 id="convert">convert</h2>
-<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
-                [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
-<p>すべてのオプションと出力の詳細は<a href="geometry.html">ジオメトリと変換</a>にあります。</p>
+<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats</code></pre>
+<p>出力の拡張子（または <code>--to</code>）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。
+既存の出力は <code>-n</code> を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。概要は stderr に出力され、
+<code>-f json</code> を付けるとレポートが stdout に出力されます。テーブル、すべてのオプション、形式は
+<a href="convert.html">変換</a>に、3D のオプションは<a href="geometry.html">ジオメトリ</a>にあります。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …</code></pre>
 
 <h2 id="clash">clash</h2>
 <pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]

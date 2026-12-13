@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9da30276c63a">
+<meta name="ifcnext-source" content="6935b82aaa2e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -286,6 +286,9 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Elements(Query{Types, Where, Select, Limit})</code></td><td>(*Records, error)</td><td><code>Next</code>, <code>Decode</code>, <code>JSON</code>, <code>Err</code>, <code>Close</code></td></tr>
 <tr><td><code>m.Clash(tests, name)</code></td><td>(ClashReport, error)</td><td>碰撞检测：<code>tests</code> 与 <a href="cli.html#clash">ifcnext clash</a> 相同；<code>""</code> 表示不命名</td></tr>
 <tr><td><code>ifcnext.Clash(models, tests)</code></td><td>(ClashReport, error)</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
+<tr><td><code>m.Convert(output, options)</code></td><td>(ConvertReport, error)</td><td>转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 <a href="convert.html">转换</a> 相同</td></tr>
+<tr><td><code>m.ConvertBytes(format, options)</code></td><td>([]byte, ConvertReport, error)</td><td>在内存中转换（除 obj 和 duckdb 外的所有格式）</td></tr>
+<tr><td><code>ifcnext.Convert(path, output, options)</code></td><td>(ConvertReport, error)</td><td>转换文件而不保持其打开；<code>ifcnext.ConvertFormats()</code> 列出支持的格式</td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>任意操作；<code>out</code> 由 encoding/json 解码</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>无状态操作，例如 <code>version</code></td></tr>
 <tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">属性值与单位</a></td></tr>

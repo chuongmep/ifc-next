@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="752ec0c9fb7b">
+<meta name="ifcnext-source" content="73dfbf80eeb4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn SDK Ruby · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Ruby: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -191,6 +191,9 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>m.elements(types:, where:, select:, limit:)</code></td><td>Enumerable gồm Hash</td><td>Lazy</td></tr>
 <tr><td><code>m.clash(tests, name: nil)</code></td><td>Hash</td><td>Phát hiện va chạm: <code>tests</code> như trong <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>Ifcnext.clash(models, tests)</code></td><td>Hash</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output, **options)</code></td><td>Hash</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
+<tr><td><code>m.convert_bytes(format, **options)</code></td><td>[String, Hash]</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
+<tr><td><code>Ifcnext.convert(path, output, **options)</code></td><td>Hash</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifcnext.convert_formats</code> liệt kê các định dạng</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>Mọi thao tác</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td>Thao tác không trạng thái như <code>version</code></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Hash</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

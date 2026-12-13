@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../" data-page="cli" data-updated="2026-12-08">
+<body class="docs" data-root="../" data-page="cli" data-updated="2026-12-13">
 <main>
 <h1>CLI reference</h1>
 <p class="lead">This is the complete reference of the <code>ifcnext</code> command. To get the same
@@ -72,7 +72,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>Objects as flat records: filter, select, group, sum, count</td></tr>
 <tr><td><a href="#tree"><code>tree</code></a></td><td>Spatial decomposition tree</td></tr>
 <tr><td><a href="#props"><code>props</code></a></td><td>Property sets of objects as JSON</td></tr>
-<tr><td><a href="#convert"><code>convert</code></a></td><td>Geometry to GLB, OBJ or STL</td></tr>
+<tr><td><a href="#convert"><code>convert</code></a></td><td>Tables (CSV, Excel, SQLite, Parquet, DuckDB, JSON), a P6 schedule (XER) or 3D (GLB, glTF, OBJ, STL, USD)</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB or OBJ (+ a metadata sidecar) to IFC</td></tr>
 <tr><td><a href="#clash"><code>clash</code></a></td><td>Clash detection in one model or between several: hard, clearance, duplicates, with rules</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces)</td></tr>
@@ -205,11 +205,22 @@ written to a file.</p>
 ]</code></pre>
 
 <h2 id="convert">convert</h2>
-<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
-                [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
-<p>All options and output details are on <a href="geometry.html">Geometry &amp; conversion</a>.</p>
+<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats</code></pre>
+<p>Writes the model in the format of the output's extension (or <code>--to</code>): tables, a Primavera P6 schedule or 3D.
+An existing output is replaced unless <code>-n</code> is given, and the file appears only when complete. The summary goes
+to stderr. With <code>-f json</code> the report goes to stdout. The tables, every option and the formats are on
+<a href="convert.html">Convert</a>, and the 3D options on <a href="geometry.html">Geometry</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …</code></pre>
 
 <h2 id="clash">clash</h2>
 <pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]

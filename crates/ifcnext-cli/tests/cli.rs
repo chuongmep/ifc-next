@@ -351,3 +351,56 @@ fn doctor_shows_no_secrets() {
         }
     }
 }
+
+#[test]
+fn convert_to_data_formats() {
+    let w = data("wall_opening.ifc");
+    let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
+    // every data format, the format from the extension
+    for ext in ["csv", "tsv", "json", "ndjson", "xlsx", "sqlite", "parquet"] {
+        let out = tmp(&format!("data.{ext}"));
+        let o = run(&["convert", &w, out.to_str().unwrap()]);
+        assert!(o.status.success(), "{ext}: {}", err(&o));
+        assert!(err(&o).contains("elements: 7 rows"), "{ext}: {}", err(&o));
+        assert!(std::fs::metadata(&out).unwrap().len() > 50, "{ext}");
+    }
+    assert!(std::fs::read(tmp("data.sqlite")).unwrap().starts_with(b"SQLite format 3\0"));
+    assert!(std::fs::read(tmp("data.parquet")).unwrap().starts_with(b"PAR1"));
+    assert!(std::fs::read(tmp("data.xlsx")).unwrap().starts_with(b"PK"));
+    // --to, -t, -s; the output is replaced unless -n
+    let out = tmp("walls.txt");
+    let o = run(&["convert", &w, out.to_str().unwrap(), "--to", "csv", "-t", "IfcWall", "-s", "id,name,Pset_WallCommon.FireRating"]);
+    assert!(o.status.success(), "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "id,name,Pset_WallCommon.FireRating\r\n100,Wall 'A',REI60\r\n");
+    assert!(run(&["convert", &w, out.to_str().unwrap(), "--to", "csv"]).status.success());
+    let o = run(&["convert", &w, out.to_str().unwrap(), "--to", "csv", "-n"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).contains("--no-clobber"), "{}", err(&o));
+    // --tables, --narrow, -f json: the report
+    let o = run(&["-f", "json", "convert", &w, tmp("t.sqlite").to_str().unwrap(), "--tables", "elements,tree", "--wide"]);
+    assert!(o.status.success(), "{}", err(&o));
+    let j = json(&o);
+    assert_eq!(j["format"], "sqlite");
+    assert_eq!(j["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["elements", "tree"]);
+    assert!(j["tables"][0]["columns"].as_u64().unwrap() > 11, "wide: {j}");
+    assert!(j["parse_seconds"].is_number());
+    assert_eq!(run(&["convert", &w, tmp("x.csv").to_str().unwrap(), "--tables", "nope"]).status.code(), Some(2));
+    assert_eq!(run(&["convert", &w, tmp("x.csv").to_str().unwrap(), "--tables", "elements,tree"]).status.code(), Some(2), "csv holds one table");
+    // XER: no tasks in this model, unless one activity per element
+    let o = run(&["convert", &w, tmp("x.xer").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).contains("--activities elements"), "{}", err(&o));
+    assert!(!tmp("x.xer").exists());
+    assert!(run(&["convert", &w, tmp("x.xer").to_str().unwrap(), "--activities", "elements"]).status.success());
+    assert!(std::fs::read_to_string(tmp("x.xer")).unwrap().starts_with("ERMHDR\t"));
+    // --formats needs no files
+    let o = run(&["convert", "--formats"]);
+    assert!(o.status.success() && stdout(&o).contains("parquet"), "{}", err(&o));
+    let o = run(&["-f", "json", "convert", "--formats"]);
+    assert!(json(&o).as_array().unwrap().iter().any(|f| f["name"] == "usd"));
+    // global flags after the subcommand work with --formats too
+    let o = run(&["convert", "--formats", "-f", "json", "-j", "1"]);
+    assert!(json(&o).as_array().unwrap().iter().any(|f| f["name"] == "xer"), "{}", err(&o));
+    // a bad filter fails before the model is read
+    assert_eq!(run(&["convert", "missing.ifc", tmp("x.csv").to_str().unwrap(), "-w", "name"]).status.code(), Some(2));
+}

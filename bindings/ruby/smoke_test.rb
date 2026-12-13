@@ -146,7 +146,7 @@ FileUtils.rm_f([src, dst])
 puts "PASS ruby editor: edit round trip ok"
 
 # logging and the diagnostics report
-check Ifcnext.version["static_ops"] == %w[version create edit clash log diagnostics], "static ops"
+check Ifcnext.version["static_ops"] == %w[version create edit clash convert log diagnostics], "static ops"
 d = Ifcnext.diagnostics
 check d["abi"] == 1 && !d["version"].to_s.empty? && d["recent"].is_a?(Array) && d["host"] == "c-abi", "diagnostics #{d}"
 check Ifcnext.diagnostics(recent: 1)["recent"].size <= 1, "diagnostics recent"

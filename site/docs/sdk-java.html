@@ -214,6 +214,9 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 <tr><td><code>m.elements(types, where, select[, limit])</code></td><td>Records</td><td><code>Iterable&lt;String&gt;</code> + <code>AutoCloseable</code></td></tr>
 <tr><td><code>m.clash(tests), m.clash(tests, name)</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>Ifcnext.clash(models, tests)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output), m.convert(output, options)</code></td><td>ConvertReport</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
+<tr><td><code>m.convertBytes(format, options)</code></td><td>ConvertedBytes</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
+<tr><td><code>Ifcnext.convert(path, output, options)</code></td><td>ConvertReport</td><td>Convert a file without keeping it open; <code>Ifcnext.convertFormats()</code> lists the formats</td></tr>
 <tr><td><code>m.call(requestJson), m.stream(requestJson)</code></td><td>String, Records</td><td>Any operation</td></tr>
 <tr><td><code>Ifcnext.version(), Ifcnext.call(requestJson)</code></td><td>String</td><td>Stateless operations</td></tr>
 <tr><td><code>Ifcnext.IfcException</code></td><td>RuntimeException</td><td><code>.code</code> field</td></tr>

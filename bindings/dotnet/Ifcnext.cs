@@ -474,6 +474,33 @@ public sealed class Model : Handle
     /// <param name="name">The model's name in the report; null: the file name without <c>.ifc</c>.</param>
     public ClashReport Clash(object tests, string? name = null) => new(Call("clash", new { tests, name }));
 
+    /// <summary>Converts this model to another format, written to <paramref name="output"/> (its extension gives the
+    /// format unless <see cref="ConvertOptions.Format"/>): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+    /// a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.</summary>
+    /// <param name="output">The file to write.</param>
+    /// <param name="options">A <see cref="ConvertOptions"/>, or an anonymous object with the JSON names (types, where, tables, ...).</param>
+    /// <exception cref="IfcException">Code "exists" when the file exists and overwrite is off; "bad_request" for a bad option
+    /// or a model the format cannot hold (XER without tasks, ...).</exception>
+    public ConvertReport Convert(string output, object? options = null)
+    {
+        var o = Native.Merge(new { }, options);
+        o["output"] = output;
+        return new(Call("convert", o));
+    }
+
+    /// <summary>Converts this model to bytes in memory (every format but obj and duckdb; a GLB is never split and a
+    /// glTF embeds its buffer).</summary>
+    /// <param name="format">csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd.</param>
+    /// <param name="options">As for <see cref="Convert"/>.</param>
+    public ConvertedBytes ConvertBytes(string format, object? options = null)
+    {
+        var o = Native.Merge(new { }, options);
+        o.Remove("output");
+        o["format"] = format;
+        var r = CallRaw("convert", o);
+        return new ConvertedBytes(r.Bin, new ConvertReport(r.Json));
+    }
+
     static IEnumerable<T> Wrap<T>(IEnumerable<JsonElement> s, Func<JsonElement, T> f)
     {
         foreach (var j in s) yield return f(j);
@@ -779,6 +806,24 @@ public static class Ifc
     /// <param name="tests">The tests, as for <see cref="Model.Clash"/>.</param>
     public static ClashReport Clash(object models, object tests) => new(Call("clash", new { models, tests }));
 
+    /// <summary>Converts the IFC file <paramref name="path"/> to <paramref name="output"/> without keeping it open
+    /// (see <see cref="Model.Convert"/>).</summary>
+    public static ConvertReport Convert(string path, string output, object? options = null)
+    {
+        var o = Native.Merge(new { }, options);
+        o["path"] = path;
+        o["output"] = output;
+        return new(Call("convert", o));
+    }
+
+    /// <summary>The formats <see cref="Convert"/> writes.</summary>
+    public static IReadOnlyList<ConvertFormat> ConvertFormats()
+    {
+        var list = new List<ConvertFormat>();
+        foreach (var f in Call("convert", new { formats = true }).GetProperty("formats").EnumerateArray()) list.Add(new ConvertFormat(f));
+        return list;
+    }
+
     /// <summary>A stateless operation by name, e.g. <c>Ifc.Call("version")</c>.</summary>
     public static JsonElement Call(string op, object? args = null) => CallRequest(Native.Request(op, args));
 
@@ -1068,6 +1113,83 @@ public sealed class GroupRow : JsonView
             return s;
         }
     }
+}
+
+/// <summary>The bytes of <see cref="Model.ConvertBytes"/> and their report.</summary>
+/// <param name="Data">The converted file.</param>
+/// <param name="Report">What was written.</param>
+public readonly record struct ConvertedBytes(byte[] Data, ConvertReport Report);
+
+/// <summary>Reply of <see cref="Model.Convert"/>, <see cref="Model.ConvertBytes"/> and <see cref="Ifc.Convert"/>.</summary>
+public sealed class ConvertReport : JsonView
+{
+    internal ConvertReport(JsonElement json) : base(json) { }
+    /// <summary>The format written (csv, xlsx, sqlite, parquet, glb, ...).</summary>
+    public string? Format => Str("format");
+    /// <summary>Files written, main file first (empty for <see cref="Model.ConvertBytes"/>).</summary>
+    public IReadOnlyList<string> Files => Strings("files");
+    /// <summary>Bytes written, all files together.</summary>
+    public long Bytes => Long("bytes");
+    /// <summary>Data and schedule formats: each table written.</summary>
+    public IReadOnlyList<ConvertTable> Tables
+    {
+        get
+        {
+            var t = new List<ConvertTable>();
+            foreach (var x in ArrayOf("tables")) t.Add(new ConvertTable(x));
+            return t;
+        }
+    }
+    /// <summary>3D formats only (null for the others).</summary>
+    public ConvertGeometry? Geometry => TryGetProperty("geometry", out var g) && g.ValueKind == JsonValueKind.Object ? new ConvertGeometry(g) : null;
+    /// <summary>Things worth knowing that did not stop the conversion (a cell cut to Excel's limit, ...).</summary>
+    public IReadOnlyList<string> Warnings => Strings("warnings");
+    /// <summary>Wall-clock seconds.</summary>
+    public double Seconds => ClashReport.Num(Json, "seconds");
+}
+
+/// <summary>A table of a <see cref="ConvertReport"/> (a sheet in Excel, a record type in XER).</summary>
+public sealed class ConvertTable : JsonView
+{
+    internal ConvertTable(JsonElement json) : base(json) { }
+    /// <summary>elements, properties, tree, model (Excel continuation sheets: "elements 2").</summary>
+    public string? Name => Str("name");
+    /// <summary>Rows written (header not counted).</summary>
+    public long Rows => Long("rows");
+    /// <summary>Columns.</summary>
+    public long Columns => Long("columns");
+}
+
+/// <summary>What a 3D conversion wrote.</summary>
+public sealed class ConvertGeometry : JsonView
+{
+    internal ConvertGeometry(JsonElement json) : base(json) { }
+    /// <summary>Products written.</summary>
+    public long Products => Long("products");
+    /// <summary>Triangles written.</summary>
+    public long Triangles => Long("triangles");
+    /// <summary>Products whose geometry failed (see <c>Json["errors"]</c>: id, error).</summary>
+    public long Failed => Long("failed");
+    /// <summary>Geometry warnings (parts skipped, fallbacks used).</summary>
+    public long Warnings => Long("warnings");
+}
+
+/// <summary>A format of <see cref="Ifc.ConvertFormats"/>.</summary>
+public sealed class ConvertFormat : JsonView
+{
+    internal ConvertFormat(JsonElement json) : base(json) { }
+    /// <summary>Its name, as <see cref="ConvertOptions.Format"/> takes it.</summary>
+    public string? Name => Str("name");
+    /// <summary>File extensions, without the dot.</summary>
+    public IReadOnlyList<string> Extensions => Strings("extensions");
+    /// <summary>data, schedule or geometry.</summary>
+    public string? Kind => Str("kind");
+    /// <summary>Whether one file holds several tables.</summary>
+    public bool MultiTable => Bool("multi_table");
+    /// <summary>Whether <see cref="Model.ConvertBytes"/> can make it.</summary>
+    public bool InMemory => Bool("bytes");
+    /// <summary>For people.</summary>
+    public string? Description => Str("description");
 }
 
 /// <summary>Reply of <see cref="Model.Clash"/> and <see cref="Ifc.Clash"/>.</summary>
@@ -1495,6 +1617,48 @@ public abstract class RequestFields
 {
     /// <summary>More request fields by JSON name (for options without a property here).</summary>
     [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+/// <summary>Options of <see cref="Model.Convert"/>, <see cref="Model.ConvertBytes"/> and <see cref="Ifc.Convert"/>
+/// (docs/ABI.md, "convert"); null properties are left out (the library's defaults).</summary>
+public sealed class ConvertOptions : RequestFields
+{
+    /// <summary>csv, tsv, json, ndjson, xlsx, sqlite, parquet, duckdb, xer, obj, stl, glb, gltf, usd; null: from the output's extension.</summary>
+    public string? Format { get; set; }
+    /// <summary>Replace an existing output (default false: an existing file is an "exists" error).</summary>
+    public bool? Overwrite { get; set; }
+    /// <summary>Only these IFC classes (globs allowed, e.g. "IfcWall*").</summary>
+    public string[]? Types { get; set; }
+    /// <summary>Filters, all must match, as for <see cref="Model.Elements"/> (e.g. "storey=Level 1").</summary>
+    public string[]? Where { get; set; }
+    /// <summary>Data formats: the tables: elements, properties, tree, model (default elements; all four for xlsx, sqlite, duckdb).</summary>
+    public string[]? Tables { get; set; }
+    /// <summary>Data formats: one column per property in elements (default true for csv, tsv, xlsx, parquet).</summary>
+    public bool? Wide { get; set; }
+    /// <summary>Data formats: the columns of elements, in order.</summary>
+    public string[]? Select { get; set; }
+    /// <summary>Data formats: include property and quantity values (default true).</summary>
+    public bool? Properties { get; set; }
+    /// <summary>Data formats: the source file named in the model table (default: the model's file name).</summary>
+    public string? Source { get; set; }
+    /// <summary>XER: "tasks" (the model's IfcTasks, default) or "elements" (one activity per element, by storey).</summary>
+    public string? Activities { get; set; }
+    /// <summary>DuckDB: the duckdb program (default IFCNEXT_DUCKDB, else duckdb on the PATH).</summary>
+    public string? Duckdb { get; set; }
+    /// <summary>Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace).</summary>
+    public string[]? Exclude { get; set; }
+    /// <summary>Geometry: subtract openings (default true).</summary>
+    public bool? Openings { get; set; }
+    /// <summary>Geometry: segments per full circle, 3 to 1024 (default 24).</summary>
+    public int? Segments { get; set; }
+    /// <summary>Geometry: Y-up coordinates (default true for glb and gltf).</summary>
+    public bool? YUp { get; set; }
+    /// <summary>Geometry: move the model's centre to the origin.</summary>
+    public bool? Center { get; set; }
+    /// <summary>GLB: a new file (out.part1.glb, ...) past this many MB of binary buffer (default 1536).</summary>
+    public int? SplitMb { get; set; }
+    /// <summary>glTF: the buffer inside the .gltf (base64) instead of a .bin next to it.</summary>
+    public bool? Embed { get; set; }
 }
 
 /// <summary>Options of <see cref="Writer.Create(string, WriterOptions, string, string)"/>.</summary>

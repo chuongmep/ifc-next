@@ -71,6 +71,21 @@ typealias ClashItem = Ifcnext.ClashItem
 /** An element that could not be meshed for a [ClashReport]. */
 typealias ClashError = Ifcnext.ClashError
 
+/** Reply of [IfcModel.convert], [IfcModel.convertBytes] and the static `IfcModel.convert`. */
+typealias ConvertReport = Ifcnext.ConvertReport
+
+/** A table of a [ConvertReport] (a sheet in Excel, a record type in XER). */
+typealias ConvertTable = Ifcnext.ConvertTable
+
+/** What a 3D conversion wrote ([ConvertReport.geometry]). */
+typealias ConvertGeometry = Ifcnext.ConvertGeometry
+
+/** A format of `IfcModel.convertFormats()`. */
+typealias ConvertFormat = Ifcnext.ConvertFormat
+
+/** The bytes of [IfcModel.convertBytes] and their report. */
+typealias ConvertedBytes = Ifcnext.ConvertedBytes
+
 /** An element (door, window, ...) that was written: its id and GlobalId. */
 typealias ElementRef = Ifcnext.ElementRef
 
@@ -201,6 +216,41 @@ val ClashReport.meshMs: Double get() = meshMs()
 val ClashReport.errors: List<ClashError> get() = errors()
 /** One result per test, in request order. */
 val ClashReport.tests: List<ClashTestResult> get() = tests()
+
+/** The format written (csv, xlsx, sqlite, parquet, glb, ...). */
+val ConvertReport.format: String? get() = format()
+/** The files written, main file first (empty for [IfcModel.convertBytes]). */
+val ConvertReport.files: List<String> get() = files()
+/** Bytes written, all files together. */
+val ConvertReport.bytes: Long get() = bytes()
+/** Data and schedule formats: each table written. */
+val ConvertReport.tables: List<ConvertTable> get() = tables()
+/** What a 3D format wrote; null for the others. */
+val ConvertReport.geometry: ConvertGeometry? get() = geometry()
+/** Things worth knowing that did not stop the conversion. */
+val ConvertReport.warnings: List<String> get() = warnings()
+/** Wall-clock seconds. */
+val ConvertReport.seconds: Double get() = seconds()
+/** elements, properties, tree, model (Excel continuation sheets: "elements 2"). */
+val ConvertTable.name: String? get() = name()
+/** Rows written (header not counted). */
+val ConvertTable.rows: Long get() = rows()
+/** Columns. */
+val ConvertTable.columns: Long get() = columns()
+/** Products written. */
+val ConvertGeometry.products: Long get() = products()
+/** Triangles written. */
+val ConvertGeometry.triangles: Long get() = triangles()
+/** Products whose geometry failed. */
+val ConvertGeometry.failed: Long get() = failed()
+/** Its name, as the "format" option takes it. */
+val ConvertFormat.name: String? get() = name()
+/** File extensions, without the dot. */
+val ConvertFormat.extensions: List<String> get() = extensions()
+/** "data", "schedule" or "geometry". */
+val ConvertFormat.kind: String? get() = kind()
+/** Whether [IfcModel.convertBytes] can make it. */
+val ConvertFormat.inMemory: Boolean get() = inMemory()
 
 /** The test as run (normalized, with defaults filled in), as plain values. */
 val ClashTestResult.test: Map<String, Any?> get() = test()
@@ -553,6 +603,18 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
      */
     fun clash(tests: List<Map<String, Any?>>, name: String? = null): ClashReport = m.clash(tests, name)
 
+    /**
+     * Converts this model to another format, written to [output] (its extension gives the format
+     * unless [options] has "format"): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+     * a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+     * @param options the JSON fields of docs/ABI.md, "convert" (types, where, tables, wide, select,
+     *   overwrite, activities, y_up, center, ...).
+     */
+    fun convert(output: String, options: Map<String, Any?> = emptyMap()): ConvertReport = m.convert(output, options)
+
+    /** Converts this model to bytes in memory (every format but obj and duckdb). */
+    fun convertBytes(format: String, options: Map<String, Any?> = emptyMap()): ConvertedBytes = m.convertBytes(format, options)
+
     /** Generic escape hatch: any operation by JSON request; returns the JSON reply text. */
     fun call(request: String): String = m.call(request)
 
@@ -586,6 +648,12 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
          * @param tests the tests, as for the instance [clash].
          */
         fun clash(models: List<Any>, tests: List<Map<String, Any?>>): ClashReport = Ifcnext.clash(models, tests)
+
+        /** Converts the IFC file [path] to [output] without keeping it open (see the instance [convert]). */
+        fun convert(path: String, output: String, options: Map<String, Any?> = emptyMap()): ConvertReport = Ifcnext.convert(path, output, options)
+
+        /** The formats [convert] writes. */
+        fun convertFormats(): List<ConvertFormat> = Ifcnext.convertFormats()
 
         /**
          * Changes where the library's log records go, for the whole process; with no argument it

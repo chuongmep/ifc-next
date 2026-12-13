@@ -244,6 +244,98 @@ export interface ClashReport {
   tests: ClashTestResult[];
 }
 
+/** Options of {@link Model.convert}, {@link Model.convertBytes} and {@link convert} (docs/ABI.md, "convert"). */
+export interface ConvertOptions {
+  /** csv, tsv, json, ndjson, xlsx, sqlite, parquet, duckdb, xer, obj, stl, glb, gltf, usd; default: from the output's extension. */
+  format?: "csv" | "tsv" | "json" | "ndjson" | "xlsx" | "sqlite" | "parquet" | "duckdb" | "xer" | "obj" | "stl" | "glb" | "gltf" | "usd" | (string & {});
+  /** Replace an existing output (default false: an existing file throws `IfcError("exists")`). */
+  overwrite?: boolean;
+  /** Only these IFC classes (globs allowed, e.g. `"IfcWall*"`). */
+  types?: string[];
+  /** Filters, all must match, as for {@link Model.elements} (e.g. `"storey=Level 1"`). */
+  where?: string[];
+  /** Data formats: the tables (default `["elements"]`; all four for xlsx, sqlite, duckdb). */
+  tables?: ("elements" | "properties" | "tree" | "model")[];
+  /** Data formats: one column per property in `elements` (default true for csv, tsv, xlsx, parquet). */
+  wide?: boolean;
+  /** Data formats: the columns of `elements`, in order. */
+  select?: string[];
+  /** Data formats: include property and quantity values (default true). */
+  properties?: boolean;
+  /** Data formats: the source file named in the `model` table (default: the model's file name). */
+  source?: string;
+  /** XER: from the model's IfcTasks (default) or one activity per element, grouped by storey. */
+  activities?: "tasks" | "elements";
+  /** DuckDB: the duckdb program (default `IFCNEXT_DUCKDB`, else `duckdb` on the PATH). */
+  duckdb?: string;
+  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace). */
+  exclude?: string[];
+  /** Geometry: subtract openings (default true). */
+  openings?: boolean;
+  /** Geometry: segments per full circle, 3 to 1024 (default 24). */
+  segments?: number;
+  /** Geometry: Y-up coordinates (default true for glb and gltf). */
+  y_up?: boolean;
+  /** Geometry: move the model's centre to the origin. */
+  center?: boolean;
+  /** GLB: a new file (`out.part1.glb`, ...) past this many MB of binary buffer (default 1536). */
+  split_mb?: number;
+  /** glTF: the buffer inside the .gltf (base64) instead of a .bin next to it. */
+  embed?: boolean;
+}
+
+/** A table written by a conversion (a sheet in Excel, a record type in XER). */
+export interface ConvertTable {
+  /** `elements`, `properties`, `tree`, `model` (Excel continuation sheets: `"elements 2"`). */
+  name: string;
+  /** Rows written (header not counted). */
+  rows: number;
+  /** Columns. */
+  columns: number;
+}
+
+/** Reply of {@link Model.convert}, {@link Model.convertBytes} and {@link convert}. */
+export interface ConvertReport {
+  /** The format written. */
+  format: string;
+  /** Files written, main file first (empty for {@link Model.convertBytes}). */
+  files: string[];
+  /** Bytes written, all files together. */
+  bytes: number;
+  /** Data and schedule formats: each table written. */
+  tables: ConvertTable[];
+  /** 3D formats only. */
+  geometry?: {
+    /** Products written. */
+    products: number;
+    /** Triangles written. */
+    triangles: number;
+    /** Products whose geometry failed. */
+    failed: number;
+    /** Those products, with the reason. */
+    errors: { id: number; error: string }[];
+    /** Geometry warnings (parts skipped, fallbacks used). */
+    warnings: number;
+  };
+  /** Things worth knowing that did not stop the conversion. */
+  warnings: string[];
+  /** Wall-clock seconds. */
+  seconds: number;
+}
+
+/** A format of {@link convertFormats}. */
+export interface ConvertFormat {
+  name: string;
+  /** File extensions, without the dot. */
+  extensions: string[];
+  kind: "data" | "schedule" | "geometry";
+  /** Whether one file holds several tables. */
+  multi_table: boolean;
+  /** Whether {@link Model.convertBytes} can make it. */
+  bytes: boolean;
+  description: string;
+}
+
 /** An element (or opening, door, window) that was written: its id and GlobalId. */
 export interface ElementRef {
   /** STEP id. */
@@ -776,6 +868,14 @@ export declare class Model extends Handle {
   units(fields?: Iterable<string>): UnitsResult;
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
+  /**
+   * Converts this model to another format, written to `output` (its extension gives the format unless
+   * `options.format`): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb), a Primavera P6
+   * schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+   */
+  convert(output: string, options?: ConvertOptions): ConvertReport;
+  /** Converts this model to bytes in memory (every format but obj and duckdb). */
+  convertBytes(format: string, options?: ConvertOptions): { data: Buffer; report: ConvertReport };
 }
 
 /**
@@ -907,6 +1007,10 @@ export declare function create(path: string, ops: WriterOp[], options?: WriterOp
  * is passed twice (two models with the same name throw `IfcError("bad_request")`).
  */
 export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
+/** Converts the IFC file `path` to `output` without keeping it open (see {@link Model.convert}). */
+export declare function convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
+/** The formats {@link convert} writes. */
+export declare function convertFormats(): ConvertFormat[];
 /** A stateless operation by name, e.g. `call("version")`. */
 export declare function call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
 /** Library version and the operations it supports. */

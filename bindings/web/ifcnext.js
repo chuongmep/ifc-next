@@ -220,6 +220,14 @@ export class Ifcnext {
     const req = { models: models.map(({ model, name }) => ({ handle: model.h, name })), tests };
     return JSON.parse(utf8.decode(this._check(this.x.ifc_clash(...this._put(encode(JSON.stringify(req)))))));
   }
+  /**
+   * The formats `IfcModel.convert` makes: `[{name, extensions, kind ("data",
+   * "schedule", "geometry"), multi_table, bytes, description}]`; those with
+   * `bytes: false` (obj, duckdb) need files and are not available here.
+   */
+  convertFormats() {
+    return this._static("convert", { formats: true }).formats;
+  }
   /** `{abi, version, objects, static_ops, model_ops, ...}` of the module. */
   version() {
     return this._static("version");
@@ -473,6 +481,25 @@ export class IfcModel {
    * set up), as far as the model's geometry budget goes: `{meshed, kept}`.
    */
   prepareClash() { return this._call("clash_prepare"); }
+  /**
+   * Convert this model to another format in memory: `format` is csv, tsv,
+   * json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd; `options`
+   * the fields of the `convert` operation (types, where, tables, wide, select,
+   * no_properties, activities, exclude, openings, y_up, center, ...).
+   * Returns `{data: Uint8Array, report}`; `report` is `{format, files: [],
+   * bytes, tables: [{name, rows, columns}], geometry, warnings, seconds}`.
+   *
+   *   const { data } = model.convert("xlsx", { types: ["IfcWall"] });
+   *   const url = URL.createObjectURL(new Blob([data]));  // a download link
+   */
+  convert(format, options = {}) {
+    const lib = this.lib;
+    if (!lib.x.ifc_convert) throw new IfcError("unknown_op", 'this ifcnext.wasm was built before "convert": build it again');
+    const { output: _ignored, ...rest } = options;
+    const buf = lib._check(lib.x.ifc_convert(this.h, ...lib._put(encode(JSON.stringify({ ...rest, format, op: "convert" })))));
+    const n = new DataView(buf.buffer).getUint32(0, true);
+    return { data: buf.subarray(4 + n), report: JSON.parse(utf8.decode(buf.subarray(4, 4 + n))) };
+  }
   /** Raw entities by STEP id. */
   get(ids) { return this._call("get", { ids: [].concat(ids) }); }
   /** `{entity, properties, units}` of one product: its attributes, its property sets, the units of its values. */

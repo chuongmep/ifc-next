@@ -201,6 +201,61 @@ impl Workspace {
         Ok(out)
     }
 
+    /// `convert`: the model `model` (relative to the root) to another format
+    /// (see `ifcnext_ops::ops::convert`). With `output` (relative, needs
+    /// writes) the result is written there, atomically, and the reply is the
+    /// report with paths relative to the root; without it `format` is needed
+    /// and the bytes come back in [`ifcnext_ops::Out::bin`] (reading only, so
+    /// any server may do it). The `duckdb` program is the server's own
+    /// (`IFCNEXT_DUCKDB` or the `PATH`): a client cannot name one.
+    pub fn convert(&self, args: &Json) -> OpResult<ifcnext_ops::Out> {
+        let mut req = convert_args(args)?;
+        // the formats need no model (`formats=true` in a query string is text)
+        if matches!(req.get("formats"), Some(Json::Bool(true))) || req.get("formats").and_then(Json::as_str) == Some("true") {
+            return Ok(ifcnext_ops::Out::json(json!({"formats": ifcnext_convert::json::formats_json()})));
+        }
+        let out_rel = match req.get("output") {
+            None | Some(Json::Null) => None,
+            Some(Json::String(o)) => Some(o.clone()),
+            Some(_) => return Err(OpError::new(ErrorCode::BadRequest, "\"output\" must be a path relative to the served folder")),
+        };
+        // option errors before the model is opened
+        ops::convert::options(&req)?;
+        let Some(out_rel) = out_rel else {
+            let obj = self.model(model_arg(&req)?)?;
+            return obj.call("convert", &req, &[]).map_err(|e| self.hide_root(e));
+        };
+        self.require_writable("converting to")?;
+        let relp = check_rel(&out_rel)?;
+        // the output names a format, so it never replaces a model (.ifc) or an index (.ifcx)
+        ifcnext_convert::Format::from_path(&relp).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("{}: {}", client_path(&out_rel), e.message)))?;
+        let model = model_arg(&req)?.to_string();
+        let dest = self.make_parent(&out_rel, &self.root.join(&relp))?.join(relp.file_name().unwrap_or_default());
+        req["output"] = json!(dest.to_string_lossy());
+        let obj = self.model(&model)?;
+        // messages name the output as the client does: relative, with `/`
+        let os_parent = dest.parent().and_then(|p| p.strip_prefix(&self.root).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let client_names = |mut e: OpError| {
+            e = self.hide_root(in_use(e));
+            if !os_parent.is_empty() {
+                e.message = e.message.replace(&format!("{os_parent}{}", std::path::MAIN_SEPARATOR), &format!("{}/", client_path(&os_parent)));
+            }
+            e
+        };
+        let mut out = obj.call("convert", &req, &[]).map_err(client_names)?;
+        let mut report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+        if let Some(files) = report.get_mut("files").and_then(Json::as_array_mut) {
+            for f in files.iter_mut() {
+                let p = PathBuf::from(f.as_str().unwrap_or_default());
+                let rel = p.strip_prefix(&self.root).map(|r| client_path(&r.to_string_lossy())).unwrap_or_else(|_| client_path(&out_rel));
+                *f = json!(rel);
+            }
+        }
+        report["model"] = json!(client_path(&model));
+        out.json = report.to_string().into_bytes();
+        Ok(out)
+    }
+
     /// Error messages name files relative to the served folder: clients never
     /// see the server's absolute paths.
     fn hide_root(&self, mut e: OpError) -> OpError {
@@ -360,6 +415,7 @@ impl Workspace {
             "create" => return self.create(req),
             "edit" => return self.edit(req),
             "clash" => return self.clash(req),
+            "convert" => self.convert(req)?,
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };
@@ -568,6 +624,34 @@ fn require_ifc_ext(p: &Path, message: &str) -> OpResult<()> {
     } else {
         Err(OpError::new(ErrorCode::BadRequest, message))
     }
+}
+
+/// The arguments of a client's `convert`, with the strings of a query string
+/// (`wide=true`, `segments=12`) turned into booleans and numbers. A client
+/// cannot choose the program that makes a DuckDB file.
+fn convert_args(args: &Json) -> OpResult<Json> {
+    let mut req = args.clone();
+    let Some(m) = req.as_object_mut() else { return Err(OpError::new(ErrorCode::BadRequest, "the arguments must be an object")) };
+    if m.get("duckdb").is_some_and(|v| !v.is_null()) {
+        return Err(OpError::new(ErrorCode::Forbidden, "the duckdb program is the server's (IFCNEXT_DUCKDB or the PATH): \"duckdb\" cannot be set by a client"));
+    }
+    for k in ["overwrite", "wide", "properties", "openings", "y_up", "center", "embed"] {
+        if let Some(Json::String(v)) = m.get(k) {
+            let b = match v.to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "" => true,
+                "false" | "0" | "no" => false,
+                _ => return Err(OpError::new(ErrorCode::BadRequest, format!("{k:?} must be true or false"))),
+            };
+            m.insert(k.into(), json!(b));
+        }
+    }
+    for k in ["segments", "split_mb"] {
+        if let Some(Json::String(v)) = m.get(k) {
+            let n: u64 = v.parse().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("{k:?} must be an integer")))?;
+            m.insert(k.into(), json!(n));
+        }
+    }
+    Ok(req)
 }
 
 /// A path as clients see it: relative to the root, with `/` separators.

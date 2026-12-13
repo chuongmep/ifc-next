@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="1c103f3f01b7">
+<meta name="ifcnext-source" content="d8f39289b373">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Rust SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -222,6 +222,8 @@ lỗi, hãy đính kèm <code>ifcnext doctor --json model.ifc</code>.</p>
 <tr><td><code>q.run(&amp;m, |r| -&gt; bool)</code></td><td>Result&lt;()&gt;</td><td>Đưa bản ghi vào closure dạng stream; trả về <code>false</code> để dừng</td></tr>
 <tr><td><code>group(&amp;m, &amp;q, &amp;by, &amp;sums)</code></td><td>Result&lt;Vec&lt;(keys, count, sums)&gt;&gt;</td><td>Nhóm và tổng hợp</td></tr>
 <tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>Phát hiện va chạm (clash) trong một hoặc nhiều mô hình (feature <code>clash</code>, bật sẵn); <code>ifcnext::clash::tests_from_json</code> đọc các phép kiểm tra, <code>.to_json()</code> cho ra báo cáo</td></tr>
+<tr><td><code>ifcnext::convert::convert_file(&amp;m, path, &amp;opts)</code></td><td>Result&lt;Report&gt;</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D (feature <code>convert</code>, bật mặc định); <code>Options::from_json</code> đọc các tùy chọn JSON của <a href="convert.html">Chuyển đổi</a></td></tr>
+<tr><td><code>ifcnext::convert::convert_bytes(&amp;m, &amp;opts)</code></td><td>Result&lt;(Vec&lt;u8&gt;, Report)&gt;</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ OBJ và DuckDB)</td></tr>
 <tr><td><code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code></td><td>Vec&lt;(String, String)&gt;</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>Cùng cú pháp lọc với <code>--where</code> của CLI</td></tr>
 <tr><td><code>m.tree()</code></td><td>Vec&lt;meta::Node&gt;</td><td><a href="#tree">Cây không gian</a></td></tr>

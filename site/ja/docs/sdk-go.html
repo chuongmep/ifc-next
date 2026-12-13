@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9da30276c63a">
+<meta name="ifcnext-source" content="6935b82aaa2e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Go から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -286,6 +286,9 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Elements(Query{Types, Where, Select, Limit})</code></td><td>(*Records, error)</td><td><code>Next</code>, <code>Decode</code>, <code>JSON</code>, <code>Err</code>, <code>Close</code></td></tr>
 <tr><td><code>m.Clash(tests, name)</code></td><td>(ClashReport, error)</td><td>干渉チェック：<code>tests</code> は <a href="cli.html#clash">ifcnext clash</a> と同じ。名前なしは <code>""</code></td></tr>
 <tr><td><code>ifcnext.Clash(models, tests)</code></td><td>(ClashReport, error)</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
+<tr><td><code>m.Convert(output, options)</code></td><td>(ConvertReport, error)</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
+<tr><td><code>m.ConvertBytes(format, options)</code></td><td>([]byte, ConvertReport, error)</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
+<tr><td><code>ifcnext.Convert(path, output, options)</code></td><td>(ConvertReport, error)</td><td>ファイルを開いたままにせずに変換。<code>ifcnext.ConvertFormats()</code> で形式の一覧を取得</td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>任意の操作。<code>out</code> は encoding/json でデコード</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td><code>version</code> などの状態を持たない操作</td></tr>
 <tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">プロパティ値と単位</a></td></tr>

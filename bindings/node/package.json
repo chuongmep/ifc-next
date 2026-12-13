@@ -6,7 +6,7 @@
   "types": "ifcnext.d.ts",
   "license": "LGPL-3.0-or-later",
   "scripts": {
-    "test": "node --test test/ifcnext.test.js test/clash.test.js",
+    "test": "node --test test/ifcnext.test.js test/clash.test.js test/convert.test.js",
     "smoke": "node smoke_test.js"
   },
   "dependencies": {

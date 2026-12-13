@@ -51,11 +51,43 @@ session tokens or presigned signatures.
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
 | `tree FILE` | spatial decomposition |
 | `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); ids that do not exist are reported on stderr, and nothing found exits 1 |
-| `convert IN OUT.{glb,obj,stl}` | geometry, streamed; GLB split into `.partN.glb` below 4 GiB |
+| `convert IN OUT` | the model as tables (`.csv` `.tsv` `.json` `.ndjson` `.xlsx` `.sqlite` `.parquet` `.duckdb`), a Primavera P6 schedule (`.xer`) or 3D (`.obj` `.stl` `.glb` `.gltf` `.usda`), the format from the extension or `--to`; see [convert](#convert) |
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
 | `describe` | machine-readable description of everything above |
+
+## convert
+
+```
+ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats
+```
+
+- The format comes from the output's extension, or `--to`. `--formats` lists them all (`-f json`: as JSON).
+- An existing output is replaced. `-n` / `--no-clobber` keeps it and exits 2.
+- The output appears only when it is complete: it is written next to its target and renamed.
+- Data formats write the tables `elements`, `properties`, `tree` and `model`: `elements` alone for the
+  one-table formats (CSV, TSV, JSON, NDJSON, Parquet), all four for Excel, SQLite and DuckDB.
+  `--tables` picks them. `--wide` adds one column per property to `elements` (the default for CSV,
+  TSV, Excel and Parquet), and `--narrow` keeps the built-in columns only (the default for SQLite and
+  DuckDB). `-s` picks the columns and their order, and `--no-properties` leaves property values out.
+- `.xer` writes the model's work schedule (`IfcTask`). A model without tasks exits 2, unless
+  `--activities elements` asks for one activity per element.
+- `.duckdb` needs the `duckdb` program (`--duckdb`, else `IFCNEXT_DUCKDB`, else the `PATH`). If it is
+  missing, the exit code is 3.
+- 3D formats: `IfcOpeningElement` and `IfcSpace` are left out (`--exclude` replaces that list),
+  openings are cut (`--no-openings`), GLB and glTF are Y-up, OBJ, STL and USD Z-up, and coordinates
+  are in metres. A GLB is split into `.partN.glb` files past `--glb-split-mb` (1536).
+
+Text output (stderr) is one line per table (`elements: 7 rows, 11 columns`), or the geometry counts,
+then `BYTES bytes in FILES | parse S, convert S`. With `-f json` the report goes to stdout:
+`{"format","files","bytes","tables","geometry"?,"warnings","seconds","parse_seconds"}`.
+`-vv` also logs the per-product geometry warnings.
 
 ## Logging
 

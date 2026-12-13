@@ -20,7 +20,7 @@ describe("stateless", () => {
     assert.ok(v.model_ops.includes("elements (stream)"));
   });
   test("static operations", () => {
-    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "clash", "log", "diagnostics"]);
+    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "clash", "convert", "log", "diagnostics"]);
   });
   test("diagnostics", () => {
     const d = ifcnext.diagnostics();

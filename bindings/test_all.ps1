@@ -7,7 +7,9 @@
   version, the stateless "version" op, info, count, get, the "elements" stream, and
   that errors arrive as {"error":{"code",...}} (bad filter, missing file).
   Then each language's clash tests run on crates/ifcnext-core/tests/data/clash.ifc
-  (bindings/<lang>/clash_test.* or the language's test folder; Go's are part of go test).
+  (bindings/<lang>/clash_test.* or the language's test folder; Go's are part of go test),
+  and its conversion tests on wall_opening.ifc (bindings/<lang>/convert_test.* or the
+  language's test folder: CSV, SQLite, GLB and XER files, bytes in memory, errors).
   Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
   Build outputs go to target/bindings (inside the workspace target dir).
 
@@ -250,6 +252,26 @@ $clashTests = @{
     'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\clash_test.php')) $CF" } }
 }
 
+# Conversion tests (not with -Examples), run after the clash tests pass; same plan shape.
+$FX = Q $Fixture
+$convertTests = @{
+    'rust'   = { @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $B 'rust\Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) --bin convert_test -- $FX" } }
+    'c'      = { @{ Line = (Get-CCommand 'c' 'convert_test'); Cwd = (Join-Path $Out 'c') } }
+    'cpp'    = { @{ Line = (Get-CCommand 'cpp' 'convert_test'); Cwd = (Join-Path $Out 'cpp') } }
+    'python' = { @{ Line = "$(Get-Python) -m unittest -v $(Q (Join-Path $B 'python\test_convert.py'))" } }
+    'node'   = { @{ Line = 'node --test test/convert.test.js'; Cwd = (Join-Path $B 'node') } }
+    'node (bun)' = { @{ Line = 'bun test ./test/convert.test.js'; Cwd = (Join-Path $B 'node') } }
+    'dotnet' = { @{ Line = "dotnet test $(Q (Join-Path $B 'dotnet\Tests')) --filter FullyQualifiedName~Convert -v q -nologo" } }
+    'java'   = { @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B 'java\src\ConvertTest.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) ConvertTest $FX" } }
+    'kotlin' = {
+        $jar = Join-Path $Out 'kotlin\convert_test.jar'
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B 'kotlin\src\ConvertTest.kt')) -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) ConvertTestKt $FX" }
+    }
+    'swift'  = { @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) ConvertTest $FX"; Cwd = (Join-Path $B 'swift') } }
+    'ruby'   = { @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $B 'ruby\test\convert_test.rb'))" } }
+    'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\convert_test.php')) $FX" } }
+}
+
 # Snippets of the SDK pages (-Snippets): each set's code wrapped in a program that opens the model
 # as `m` (`$m` in PHP); same plan shape. $code is the snippet, $dir a fresh folder for the program.
 $Snip = Join-Path $Root 'site\tools\snippets'
@@ -387,6 +409,13 @@ foreach ($name in $tests.Keys) {
                 $c = Invoke-Line $cp.Line $(if ($cp.Cwd) { $cp.Cwd } else { $Root })
                 if ($c.Text) { Write-Host $c.Text }
                 $results[$name] = if ($c.Code -eq 0) { 'PASS (smoke + clash tests)' } else { "FAIL (clash tests, exit $($c.Code))" }
+                if ($c.Code -eq 0 -and $convertTests.Contains($name)) {
+                    Write-Host "== $name convert tests"
+                    $vp = & $convertTests[$name]
+                    $v = Invoke-Line $vp.Line $(if ($vp.Cwd) { $vp.Cwd } else { $Root })
+                    if ($v.Text) { Write-Host $v.Text }
+                    $results[$name] = if ($v.Code -eq 0) { 'PASS (smoke + clash + convert tests)' } else { "FAIL (convert tests, exit $($v.Code))" }
+                }
             }
         }
     }

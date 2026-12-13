@@ -12,6 +12,8 @@
 ///   auto hits = m.clash(R"([{"kind":"hard"}])");              // ClashReport: tests()[i].clashes()
 ///   auto both = ifcnext::clash(R"(["arch.ifc",{"path":"mep.ifc","name":"mep"}])",
 ///                              R"([{"kind":"clearance","tolerance":0.05}])");  // several files together
+///   m.convert("model.xlsx");                                   // tables, a schedule or 3D: ConvertReport
+///   m.convert("walls.parquet", R"({"types":["IfcWall*"]})");
 ///
 ///   ifcnext::Writer w("flat.ifc", R"({"units":"mm"})");      // create IFC files
 ///   w.storey("Level 1", 0);
@@ -964,6 +966,86 @@ public:
     }
 };
 
+/// A table of a ConvertReport (a sheet in Excel, a record type in XER).
+class ConvertTable : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// elements, properties, tree, model (Excel continuation sheets: "elements 2").
+    std::string name() const { return str_field("name"); }
+    /// Rows written (header not counted).
+    int64_t rows() const { return int_field("rows"); }
+    /// Columns.
+    int64_t columns() const { return int_field("columns"); }
+};
+
+/// What a 3D conversion wrote (ConvertReport::geometry()).
+class ConvertGeometry : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Products written.
+    int64_t products() const { return int_field("products"); }
+    /// Triangles written.
+    int64_t triangles() const { return int_field("triangles"); }
+    /// Products whose geometry failed (json["errors"]: [{id, error}]).
+    int64_t failed() const { return int_field("failed"); }
+    /// Geometry warnings (parts skipped, fallbacks used).
+    int64_t warnings() const { return int_field("warnings"); }
+};
+
+/// Reply of Model::convert(), Model::convert_bytes() and ifcnext::convert().
+class ConvertReport : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The format written (csv, xlsx, sqlite, parquet, glb, ...).
+    std::string format() const { return str_field("format"); }
+    /// Files written, main file first (empty for Model::convert_bytes()).
+    std::vector<std::string> files() const { return strings("files"); }
+    /// Bytes written, all files together.
+    int64_t bytes() const { return int_field("bytes"); }
+    /// Data and schedule formats: each table written.
+    std::vector<ConvertTable> tables() const {
+        std::vector<ConvertTable> out;
+        for (const Json& t : json["tables"].values()) out.emplace_back(t);
+        return out;
+    }
+    /// 3D formats only.
+    std::optional<ConvertGeometry> geometry() const {
+        const Json& g = json["geometry"];
+        if (g.is_object()) return ConvertGeometry(g);
+        return std::nullopt;
+    }
+    /// Things worth knowing that did not stop the conversion (a cell cut to Excel's limit, ...).
+    std::vector<std::string> warnings() const { return strings("warnings"); }
+    /// Wall-clock seconds.
+    double seconds() const { return json["seconds"].as_double(); }
+};
+
+/// A format of ifcnext::convert_formats().
+class ConvertFormat : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// Its name, as the "format" option takes it.
+    std::string name() const { return str_field("name"); }
+    /// File extensions, without the dot.
+    std::vector<std::string> extensions() const { return strings("extensions"); }
+    /// "data", "schedule" or "geometry".
+    std::string kind() const { return str_field("kind"); }
+    /// Whether one file holds several tables.
+    bool multi_table() const { return bool_field("multi_table"); }
+    /// Whether Model::convert_bytes() can make it.
+    bool in_memory() const { return bool_field("bytes"); }
+    /// For people.
+    std::string description() const { return str_field("description"); }
+};
+
+/// The bytes of Model::convert_bytes() and their report.
+struct ConvertedBytes {
+    /// The converted file.
+    std::vector<uint8_t> data;
+    /// What was written.
+    ConvertReport report;
+};
+
 /// An element (door, window, ...) that was written: its id and GlobalId.
 class ElementRef : public JsonView {
 public:
@@ -1160,7 +1242,7 @@ public:
     std::vector<std::string> writer_ops() const { return strings("writer_ops"); }
     /// Operations on an Editor.
     std::vector<std::string> editor_ops() const { return strings("editor_ops"); }
-    /// Stateless operations (version, create, edit, clash, log, diagnostics).
+    /// Stateless operations (version, create, edit, clash, convert, log, diagnostics).
     std::vector<std::string> static_ops() const { return strings("static_ops"); }
 };
 
@@ -1960,6 +2042,24 @@ public:
         if (!name.empty()) r += ",\"name\":" + detail::quote(name);
         return ClashReport(call(r + "}"));
     }
+
+    /// Converts this model to another format, written to `output` (its extension gives the format
+    /// unless options has "format"): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+    /// a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+    /// @param output The file to write.
+    /// @param options JSON object text: format, overwrite, types, where, tables, wide, select, properties,
+    ///        activities, exclude, openings, segments, y_up, center, split_mb, embed (see docs/ABI.md, "convert").
+    ConvertReport convert(const std::string& output, const std::string& options = "{}") const {
+        return ConvertReport(call(detail::merge("{\"op\":\"convert\",\"output\":" + detail::quote(output), options)));
+    }
+
+    /// Converts this model to bytes in memory (every format but obj and duckdb).
+    /// @param format csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd.
+    /// @param options As for convert(), without "output".
+    ConvertedBytes convert_bytes(const std::string& format, const std::string& options = "{}") const {
+        Result r = call_raw(detail::merge("{\"op\":\"convert\",\"format\":" + detail::quote(format), options));
+        return ConvertedBytes{std::move(r.bin), ConvertReport(r.json)};
+    }
 private:
     friend class ModelLoader;
     struct Loading {};
@@ -2438,6 +2538,20 @@ inline EditResult edit(const std::string& path, const std::string& ops, const st
 /// @param tests The tests as a JSON array text, e.g. R"([{"kind":"clearance","tolerance":0.05}])".
 inline ClashReport clash(const std::string& models, const std::string& tests) {
     return ClashReport(call_static("{\"op\":\"clash\",\"models\":" + models + ",\"tests\":" + tests + "}"));
+}
+
+/// Converts the IFC file `path` to `output` without keeping it open (see Model::convert()).
+/// @param options JSON object text, as for Model::convert().
+inline ConvertReport convert(const std::string& path, const std::string& output, const std::string& options = "{}") {
+    return ConvertReport(call_static(detail::merge("{\"op\":\"convert\",\"path\":" + detail::quote(path) + ",\"output\":" + detail::quote(output), options)));
+}
+
+/// The formats ifcnext::convert() writes.
+inline std::vector<ConvertFormat> convert_formats() {
+    JsonView r(call_static(R"({"op":"convert","formats":true})"));
+    std::vector<ConvertFormat> out;
+    for (const Json& f : r["formats"].values()) out.emplace_back(f);
+    return out;
 }
 
 /// Throws Error("abi") when the loaded library has another ABI version than this header.

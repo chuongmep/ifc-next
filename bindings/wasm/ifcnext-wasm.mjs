@@ -166,6 +166,10 @@ class Runtime {
   version() { return this.callRaw(0, "version", {}).json; }
   /** Clash detection across files (WASI paths, or { path, name }); tests as in Model.clash. */
   clash(models, tests) { return this.callRaw(0, "clash", { models: Array.from(models), tests }).json; }
+  /** Convert the IFC file `path` to `output` (WASI paths); `options` as in Model.convert. The report. */
+  convert(path, output, options = {}) { return this.callRaw(0, "convert", { ...options, path, output }).json; }
+  /** The formats convert writes: [{name, extensions, kind, multi_table, bytes, description}]. */
+  convertFormats() { return this.callRaw(0, "convert", { formats: true }).json.formats; }
 }
 
 class Model {
@@ -182,5 +186,13 @@ class Model {
   tree() { return this.call("tree"); }
   /** Clash detection in this model; `name` is its name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", name === null || name === undefined ? { tests } : { tests, name }); }
+  /** Convert to `output` (a WASI path; its extension gives the format); the report. */
+  convert(output, options = {}) { return this.call("convert", { ...options, output }); }
+  /** Convert in memory (every format but obj and duckdb): `{data, report}`. */
+  convertBytes(format, options = {}) {
+    const { output: _ignored, ...rest } = options;
+    const r = this.rt.callRaw(this.h, "convert", { ...rest, format });
+    return { data: r.bin, report: r.json };
+  }
   close() { if (this.h) { this.rt.x.ifcnext_close(this.h); this.h = 0; } }
 }

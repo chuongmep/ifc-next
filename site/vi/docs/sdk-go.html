@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9da30276c63a">
+<meta name="ifcnext-source" content="6935b82aaa2e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Go SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Go: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -286,6 +286,9 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Elements(Query{Types, Where, Select, Limit})</code></td><td>(*Records, error)</td><td><code>Next</code>, <code>Decode</code>, <code>JSON</code>, <code>Err</code>, <code>Close</code></td></tr>
 <tr><td><code>m.Clash(tests, name)</code></td><td>(ClashReport, error)</td><td>Phát hiện va chạm (clash): <code>tests</code> như trong <a href="cli.html#clash">ifcnext clash</a>; <code>""</code> nếu không đặt tên</td></tr>
 <tr><td><code>ifcnext.Clash(models, tests)</code></td><td>(ClashReport, error)</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
+<tr><td><code>m.Convert(output, options)</code></td><td>(ConvertReport, error)</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
+<tr><td><code>m.ConvertBytes(format, options)</code></td><td>([]byte, ConvertReport, error)</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
+<tr><td><code>ifcnext.Convert(path, output, options)</code></td><td>(ConvertReport, error)</td><td>Chuyển đổi một file mà không giữ nó mở; <code>ifcnext.ConvertFormats()</code> liệt kê các định dạng</td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>Mọi operation; <code>out</code> được giải mã bằng encoding/json</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
 <tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

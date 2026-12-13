@@ -6,6 +6,8 @@
 //!   POST /v1/{op}                     any operation; arguments as a JSON body
 //!   PUT  /v1/files/{path}             upload an .ifc file (only with --allow-upload)
 //!   POST /v1/clash                    clash detection: {"model"|"models", "tests"}
+//!   GET  /v1/convert?model=..&format=.. the model in another format, as a download
+//!   POST /v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
 //!   POST /mcp                         Model Context Protocol (JSON-RPC), unless --no-mcp
 //!
 //! One-reply operations answer `application/json`; `elements` and `entities`
@@ -355,6 +357,8 @@ enum Reply {
     Preflight(Vec<Header>),
     /// Records streamed as NDJSON (200).
     Stream(Records),
+    /// A file to download (200): content type, file name, bytes.
+    Download(&'static str, String, Vec<u8>),
 }
 
 fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>) {
@@ -365,6 +369,13 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>)
     let (status, bytes) = match route(ws, cfg, permits, &mut req) {
         Ok(Reply::Json(status, v)) => (status, send_json(req, cfg, status, &v)),
         Ok(Reply::Bytes(status, body)) => (status, send(req, cfg, status, body, "application/json")),
+        Ok(Reply::Download(ctype, name, body)) => {
+            let n = body.len();
+            let r = Response::bytes(200, body).with_header(header("Content-Type", ctype)).with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")));
+            let r = with_cors(r, &req, cfg);
+            let _ = req.respond(r);
+            (200, n)
+        }
         Ok(Reply::Preflight(headers)) => {
             let mut r = Response::empty(204);
             for h in headers {
@@ -434,7 +445,7 @@ fn route_health() -> Reply {
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
-            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "POST /mcp"],
+            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
         }),
     )
 }
@@ -502,6 +513,12 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
     let args = Json::Object(args);
 
     let _p = permits.acquire();
+    if op == "convert" && args.get("output").is_none_or(Json::is_null) {
+        return download(ws, &args);
+    }
+    if op == "convert" && method == "GET" {
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /v1/convert with a JSON body"));
+    }
     if STREAM_OPS.contains(&op.as_str()) {
         // the permit is released before streaming: each batch takes its own
         return ws.stream(&op, &args).map(Reply::Stream);
@@ -509,6 +526,41 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
     let v = ws.call(&op, &args).map_err(in_use)?;
     // a new file is a new resource, like an upload
     Ok(Reply::Json(if op == "create" { 201 } else { 200 }, v))
+}
+
+/// `convert` without `output`: the converted model as a download, named
+/// after the model.
+fn download(ws: &Workspace, args: &Json) -> Result<Reply, OpError> {
+    let out = ifcnext_ops::log::traced("convert", || ws.convert(args))?;
+    let report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+    // `formats=true`: the list, no file
+    if report.get("formats").is_some() {
+        return Ok(Reply::Json(200, report));
+    }
+    let format = report["format"].as_str().and_then(|f| ifcnext_convert::Format::parse(f).ok()).ok_or_else(|| OpError::new(ErrorCode::Internal, "the report names no format"))?;
+    let model = args.get("model").and_then(Json::as_str).unwrap_or("model");
+    // a header holds printable ASCII only
+    let stem: String = ifcnext_ops::ops::clash::model_name(model).chars().map(|c| if c == ' ' || (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';')) { c } else { '_' }).collect();
+    let name = format!("{stem}.{}", format.info().extensions[0]);
+    Ok(Reply::Download(content_type(format), name, out.bin))
+}
+
+/// The media type of a converted file.
+fn content_type(f: ifcnext_convert::Format) -> &'static str {
+    use ifcnext_convert::Format as F;
+    match f {
+        F::Csv => "text/csv; charset=utf-8",
+        F::Tsv => "text/tab-separated-values; charset=utf-8",
+        F::Json => "application/json",
+        F::Ndjson => "application/x-ndjson",
+        F::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        F::Sqlite => "application/vnd.sqlite3",
+        F::Parquet => "application/vnd.apache.parquet",
+        F::Stl => "model/stl",
+        F::Glb => "model/gltf-binary",
+        F::Gltf => "model/gltf+json",
+        _ => "application/octet-stream",
+    }
 }
 
 /// Query string to arguments. List arguments ([`args::LIST_ARGS`]) take

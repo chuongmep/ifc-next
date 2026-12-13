@@ -109,6 +109,43 @@ module Ifcnext
     "tests" => Array[clash_test_result]   # one result per test, in order
   }
 
+  # A table of a convert report (a sheet in Excel, a record type in XER).
+  type convert_table = {
+    "name" => String,                     # elements, properties, tree, model ("elements 2" ...)
+    "rows" => Integer,                    # rows written (header not counted)
+    "columns" => Integer
+  }
+
+  # What a 3D conversion wrote.
+  type convert_geometry = {
+    "products" => Integer,
+    "triangles" => Integer,
+    "failed" => Integer,                  # products whose geometry failed
+    "warnings" => Integer,
+    "errors" => Array[{ "id" => Integer, "error" => String }]
+  }
+
+  # Reply of Model#convert, Model#convert_bytes and Ifcnext.convert.
+  type convert_report = {
+    "format" => String,
+    "files" => Array[String],             # main file first; empty for convert_bytes
+    "bytes" => Integer,
+    "tables" => Array[convert_table],
+    "geometry" => convert_geometry?,
+    "warnings" => Array[String],
+    "seconds" => Float
+  }
+
+  # A format of Ifcnext.convert_formats.
+  type convert_format = {
+    "name" => String,
+    "extensions" => Array[String],
+    "kind" => String,                     # data, schedule or geometry
+    "multi_table" => bool,
+    "bytes" => bool,                      # Model#convert_bytes can make it
+    "description" => String
+  }
+
   # An element that was written: its id and GlobalId.
   type element_ref = {
     "id" => Integer,                      # STEP id
@@ -225,7 +262,7 @@ module Ifcnext
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
-    "static_ops" => Array[String]         # version, create, edit, clash, log, diagnostics
+    "static_ops" => Array[String]         # version, create, edit, clash, convert, log, diagnostics
   }
 
   # A log level: records of this level and above are kept ("off": none).
@@ -330,6 +367,10 @@ module Ifcnext
     def units: (?Array[String] fields) -> Hash[String, Hash[String, String]]
     # Clash detection inside this model: hard clashes, clearance, duplicates.
     def clash: (Array[Hash[untyped, untyped]] tests, ?name: String?) -> clash_report
+    # Converts this model to another format (the output's extension gives it).
+    def convert: (_ToS output, **untyped) -> convert_report
+    # Converts this model to bytes in memory (every format but obj and duckdb).
+    def convert_bytes: (_ToS format, **untyped) -> [String, convert_report]
   end
 
   # Request fields from a Hash: string keys, ifc_class sent as "class".
@@ -519,6 +560,10 @@ module Ifcnext
   def self.edit: (_ToS path, Array[Hash[untyped, untyped]] ops, ?output: _ToS?, ?overwrite: bool) -> edit_result
   # Clash detection across several IFC files (paths or {"path", "name"} hashes).
   def self.clash: (Array[_ToS | Hash[untyped, untyped]] models, Array[Hash[untyped, untyped]] tests) -> clash_report
+  # Converts an IFC file to another format without keeping it open.
+  def self.convert: (_ToS path, _ToS output, **untyped) -> convert_report
+  # The formats Ifcnext.convert writes.
+  def self.convert_formats: () -> Array[convert_format]
   # Open a model; with a block, closes it afterwards and returns the block's value.
   def self.open: (_ToS path) -> Model
   # Opens a model held in memory (plain or gzip).

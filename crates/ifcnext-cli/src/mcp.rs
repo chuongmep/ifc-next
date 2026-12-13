@@ -23,7 +23,10 @@ Start with ifc_list_models, then ifc_info for the schema and the entity types. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals.";
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals.";
+
+/// What ifc_convert does (the tool description).
+const CONVERT_HELP: &str = "Convert a model in the served folder to another format, written to `output` (relative to the served folder; the extension gives the format). Tables: .csv .tsv .json .ndjson .xlsx (Excel) .sqlite .parquet .duckdb hold the tables `elements` (one row per object: id, type, guid, name, storey, type_name, material, ...; with `wide` also one column per Pset.Property), `properties` (one row per property value: element_id, pset, name, value, number, unit), `tree` (spatial structure) and `model` (schema, units, project). Schedule: .xer (Primavera P6) from the model's IfcTasks, or with activities=\"elements\" one activity per element. 3D: .obj .stl .glb .gltf .usda. `types` and `where` choose the objects, as in ifc_elements. The reply lists the files, the rows of each table (or products and triangles) and any warnings. Existing files are kept unless overwrite=true.";
 
 /// How to write `ops` for ifc_edit (the tool description).
 const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save it: in place (atomically) or to `output`. Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
@@ -135,6 +138,29 @@ fn tools(writable: bool) -> Json {
             }, "required": ["model", "ops"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
         }));
+        let strings = |d: &str| json!({"type": "array", "items": {"type": "string"}, "description": d});
+        list.as_array_mut().expect("array").push(json!({
+            "name": "ifc_convert",
+            "title": "Convert a model",
+            "description": CONVERT_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "model": model,
+                "output": {"type": "string", "description": "New file, relative to the served folder; its extension gives the format (e.g. \"exports/house.xlsx\")"},
+                "format": {"type": "string", "enum": ["csv", "tsv", "json", "ndjson", "xlsx", "sqlite", "parquet", "duckdb", "xer", "obj", "stl", "glb", "gltf", "usd"], "description": "Overrides the extension of `output`"},
+                "types": types, "where": filters,
+                "tables": {"type": "array", "items": {"type": "string", "enum": ["elements", "properties", "tree", "model"]}, "description": "Data formats: tables to write (default elements; all four for xlsx, sqlite, duckdb)"},
+                "wide": {"type": "boolean", "description": "Data formats: one column per property in elements (default true for csv, tsv, xlsx, parquet)"},
+                "select": strings("Data formats: the columns of elements, in order (fields and Pset.Property names)"),
+                "properties": {"type": "boolean", "description": "Data formats: include property and quantity values (default true)"},
+                "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by storey"},
+                "exclude": strings("Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)"),
+                "openings": {"type": "boolean", "description": "Geometry: subtract openings (default true)"},
+                "y_up": {"type": "boolean", "description": "Geometry: Y-up (default for glb and gltf)"},
+                "center": {"type": "boolean", "description": "Geometry: move the model's centre to the origin"},
+                "overwrite": {"type": "boolean", "description": "Replace an existing file (default false)"},
+            }, "required": ["model", "output"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+        }));
     }
     list
 }
@@ -172,6 +198,12 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         "ifc_edit" if ws.is_writable() => {
             let r = ws.call("edit", &req("edit")).map_err(in_use)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
+        }
+        "ifc_convert" if ws.is_writable() => {
+            if args.get("output").and_then(Json::as_str).is_none() {
+                return Err(OpError::new(ErrorCode::BadRequest, "missing \"output\": the file to write, relative to the served folder"));
+            }
+            ws.call("convert", &req("convert"))
         }
         "ifc_elements" => {
             let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);

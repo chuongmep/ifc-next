@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7b86cc92e09f">
+<meta name="ifcnext-source" content="db1e6adbcfa1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -206,6 +206,9 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>$m-&gt;elements(types:, where:, select:, limit:)</code></td><td>Records</td><td><code>foreach</code> で回せ、配列を返す</td></tr>
 <tr><td><code>$m-&gt;clash($tests, $name = null)</code></td><td>array (ClashReport)</td><td>干渉チェック：<code>tests</code> は <a href="cli.html#clash">ifcnext clash</a> と同じ</td></tr>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
+<tr><td><code>$m-&gt;convert($output, $options = [])</code></td><td>array (ConvertReport)</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
+<tr><td><code>$m-&gt;convertBytes($format, $options = [])</code></td><td>[string, array]</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
+<tr><td><code>Ifcnext\convert($path, $output, $options = [])</code></td><td>array (ConvertReport)</td><td>ファイルを開いたままにせずに変換。<code>Ifcnext\convertFormats()</code> で形式の一覧を取得</td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td><code>version</code> などの状態を持たない操作</td></tr>
 <tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">プロパティ値と単位</a></td></tr>

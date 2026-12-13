@@ -71,6 +71,28 @@ round trip: create a file, open an `Editor`, set a property, rename an element,
 delete a wall, add a wall, save to a new path, then reopen it as a `Model` and
 check the result. The other languages have the same test written but never run.
 
+## Converting (convert)
+
+Every binding converts a model with the `convert` operation
+([`crates/ifcnext-convert`](../crates/ifcnext-convert/README.md)): tables (CSV, TSV,
+JSON, NDJSON, Excel, SQLite, Parquet, DuckDB), a Primavera P6 schedule (XER) and 3D
+(OBJ, STL, glTF, GLB, USD). The format comes from the output's extension unless the
+options say `format`.
+
+| Method (snake / camel / Pascal case per language) | Request |
+|---|---|
+| `model.convert(output, options)` | `convert` with `output` → the report (`format`, `files`, `bytes`, `tables`, `geometry`, `warnings`, `seconds`) |
+| `model.convert_bytes(format, options)` | `convert` without `output` → the bytes in the binary reply, and the report (not OBJ or DuckDB) |
+| `convert(path, output, options)` | the static `convert`: opens the file, converts it, closes it |
+| `convert_formats()` | the static `convert` with `{"formats": true}` |
+
+Options are the JSON names of the operation (`types`, `where`, `tables`, `wide`,
+`select`, `properties`, `activities`, `y_up`, `center`, `split_mb`, `overwrite`, ...);
+keyword arguments in Python and Ruby, a map or dictionary elsewhere. An existing output
+is the error `exists` unless `overwrite` is set. Each binding has a `convert_test`
+(Go: `convert_test.go`, .NET: `Tests/ConvertTests.cs`), run by `test_all.ps1`.
+Rust uses `ifcnext::convert` directly.
+
 ## Test results
 
 Run with `powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1`

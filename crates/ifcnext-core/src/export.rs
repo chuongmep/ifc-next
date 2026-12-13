@@ -385,6 +385,16 @@ impl GlbWriter {
 
     /// Write the GLB and reset the builder for the next file.
     pub fn finish(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let (json, bin) = self.finish_parts(|_| None);
+        write_glb_container(json, bin, out)
+    }
+
+    /// The glTF JSON and its binary buffer (unpadded), and reset the builder
+    /// for the next file. `uri` gives the buffer's `uri` from its bytes (a
+    /// `.bin` file name or a `data:` URI) for a `.gltf`; `None` for a GLB,
+    /// whose buffer is its BIN chunk. With no node added the JSON has an empty
+    /// scene and no buffer.
+    pub fn finish_parts(&mut self, uri: impl FnOnce(&[u8]) -> Option<String>) -> (String, Vec<u8>) {
         let me = std::mem::replace(self, GlbWriter::new(&self.o));
         let mut bin = me.bin;
         let mut views = String::new();
@@ -405,8 +415,9 @@ impl GlbWriter {
             })
             .collect();
         let scene_nodes: Vec<String> = (0..me.node_count).map(|i| i.to_string()).collect();
+        let uri = uri(&bin).map(|u| format!(r#","uri":{}"#, json_str(&u))).unwrap_or_default();
         let mut json = format!(
-            r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":[{}],"meshes":[{}],"materials":[{}],"accessors":[{}],"bufferViews":[{views}],"buffers":[{{"byteLength":{}}}]}}"#,
+            r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":[{}],"meshes":[{}],"materials":[{}],"accessors":[{}],"bufferViews":[{views}],"buffers":[{{"byteLength":{}{uri}}}]}}"#,
             scene_nodes.join(","),
             me.nodes,
             me.meshes,
@@ -418,27 +429,32 @@ impl GlbWriter {
             json = r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{"nodes":[]}]}"#.to_string();
             bin.clear();
         }
-        while json.len() % 4 != 0 {
-            json.push(' ');
-        }
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        let total = 12 + 8 + json.len() + if bin.is_empty() { 0 } else { 8 + bin.len() };
-        let total = u32::try_from(total).map_err(|_| io::Error::other("GLB is limited to 4 GiB: split the output"))?;
-        out.write_all(b"glTF")?;
-        out.write_all(&2u32.to_le_bytes())?;
-        out.write_all(&total.to_le_bytes())?;
-        out.write_all(&(json.len() as u32).to_le_bytes())?;
-        out.write_all(b"JSON")?;
-        out.write_all(json.as_bytes())?;
-        if !bin.is_empty() {
-            out.write_all(&(bin.len() as u32).to_le_bytes())?;
-            out.write_all(b"BIN\0")?;
-            out.write_all(&bin)?;
-        }
-        Ok(())
+        (json, bin)
     }
+}
+
+/// The GLB container (header, JSON chunk, BIN chunk) of a glTF JSON and its buffer.
+fn write_glb_container(mut json: String, mut bin: Vec<u8>, out: &mut impl Write) -> io::Result<()> {
+    while !json.len().is_multiple_of(4) {
+        json.push(' ');
+    }
+    while !bin.len().is_multiple_of(4) {
+        bin.push(0);
+    }
+    let total = 12 + 8 + json.len() + if bin.is_empty() { 0 } else { 8 + bin.len() };
+    let total = u32::try_from(total).map_err(|_| io::Error::other("GLB is limited to 4 GiB: split the output"))?;
+    out.write_all(b"glTF")?;
+    out.write_all(&2u32.to_le_bytes())?;
+    out.write_all(&total.to_le_bytes())?;
+    out.write_all(&(json.len() as u32).to_le_bytes())?;
+    out.write_all(b"JSON")?;
+    out.write_all(json.as_bytes())?;
+    if !bin.is_empty() {
+        out.write_all(&(bin.len() as u32).to_le_bytes())?;
+        out.write_all(b"BIN\0")?;
+        out.write_all(&bin)?;
+    }
+    Ok(())
 }
 
 /// Write glTF 2.0 binary for all `shapes`.

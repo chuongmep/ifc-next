@@ -268,6 +268,122 @@ class ClashReport(TypedDict):
     """One result per test, in order."""
 
 
+class ConvertTable(TypedDict):
+    """A table written by `convert` (a sheet in Excel, a record type in XER)."""
+
+    name: str
+    """Its name: elements, properties, tree, model (Excel continuation sheets: "elements 2")."""
+    rows: int
+    """Rows written (header not counted)."""
+    columns: int
+    """Columns."""
+
+
+class ConvertGeometryError(TypedDict):
+    """A product whose geometry failed (left out of the 3D file)."""
+
+    id: int
+    """STEP id."""
+    error: str
+    """What went wrong."""
+
+
+class ConvertGeometry(TypedDict):
+    """What a 3D conversion wrote."""
+
+    products: int
+    """Products written."""
+    triangles: int
+    """Triangles written."""
+    failed: int
+    """Products whose geometry failed."""
+    errors: List[ConvertGeometryError]
+    """Those products, with the reason."""
+    warnings: int
+    """Geometry warnings (parts skipped, fallbacks used)."""
+
+
+class _ConvertReportBase(TypedDict):
+    format: str
+    """The format written (csv, xlsx, sqlite, parquet, glb, ...)."""
+    files: List[str]
+    """Files written, main file first (empty for `Model.convert_bytes`)."""
+    bytes: int
+    """Bytes written, all files together."""
+    tables: List[ConvertTable]
+    """Data and schedule formats: each table written."""
+    warnings: List[str]
+    """Things worth knowing that did not stop the conversion (a cell cut to Excel's limit, ...)."""
+    seconds: float
+    """Wall-clock seconds."""
+
+
+class ConvertReport(_ConvertReportBase, total=False):
+    """Reply of `Model.convert()` and `convert()`."""
+
+    geometry: ConvertGeometry
+    """3D formats only."""
+
+
+class ConvertFormat(TypedDict):
+    """A format of `convert_formats()`."""
+
+    name: str
+    """Its name, as `format` takes it."""
+    extensions: List[str]
+    """File extensions, without the dot."""
+    kind: Literal["data", "schedule", "geometry"]
+    """Tables, a schedule (XER) or 3D."""
+    multi_table: bool
+    """Whether one file holds several tables."""
+    bytes: bool
+    """Whether `Model.convert_bytes` can make it."""
+    description: str
+    """For people."""
+
+
+class ConvertOptions(TypedDict, total=False):
+    """Options of `Model.convert`, `Model.convert_bytes` and `convert` (see docs/ABI.md, "convert")."""
+
+    format: str
+    """csv, tsv, json, ndjson, xlsx, sqlite, parquet, duckdb, xer, obj, stl, glb, gltf, usd;
+    default: from the output's extension."""
+    overwrite: bool
+    """Replace an existing output (default False: an existing file is an "exists" error)."""
+    types: Sequence[str]
+    """Only these IFC classes (globs allowed, e.g. "IfcWall*")."""
+    where: Sequence[str]
+    """Filters, all must match, as for `Model.elements` (e.g. "storey=Level 1")."""
+    tables: Sequence[Literal["elements", "properties", "tree", "model"]]
+    """Data formats: the tables (default elements; all four for xlsx, sqlite, duckdb)."""
+    wide: bool
+    """Data formats: one column per property in elements (default True for csv, tsv, xlsx, parquet)."""
+    select: Sequence[str]
+    """Data formats: the columns of elements, in order."""
+    properties: bool
+    """Data formats: include property and quantity values (default True)."""
+    source: str
+    """Data formats: the source file named in the model table (default: the model's file name)."""
+    activities: Literal["tasks", "elements"]
+    """XER: from the model's IfcTasks (default) or one activity per element, grouped by storey."""
+    duckdb: str
+    """DuckDB: the duckdb program (default IFCNEXT_DUCKDB, else duckdb on the PATH)."""
+    exclude: Sequence[str]
+    """Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)."""
+    openings: bool
+    """Geometry: subtract openings (default True)."""
+    segments: int
+    """Geometry: segments per full circle, 3 to 1024 (default 24)."""
+    y_up: bool
+    """Geometry: Y-up coordinates (default True for glb and gltf, False for the others)."""
+    center: bool
+    """Geometry: move the model's centre to the origin."""
+    split_mb: int
+    """GLB: a new file (out.part1.glb, ...) past this many MB of binary buffer (default 1536)."""
+    embed: bool
+    """glTF: the buffer inside the .gltf (base64) instead of a .bin next to it."""
+
+
 class ElementRef(TypedDict):
     """An element (or door, window) that was written: its id and GlobalId."""
 
@@ -1330,6 +1446,49 @@ class Model(Handle):
         """
         return self.call("clash", tests=list(tests), name=name)
 
+    def convert(self, output: str | bytes | os.PathLike[str], **options: Unpack[ConvertOptions]) -> ConvertReport:
+        """Converts this model to another format: tables, a schedule or 3D.
+
+        The format comes from the extension of `output` (or `format`): .csv .tsv .json
+        .ndjson .xlsx .sqlite .parquet .duckdb hold the tables elements, properties, tree
+        and model; .xer is a Primavera P6 schedule; .obj .stl .glb .gltf .usda hold the
+        geometry. The file is written next to its target and renamed into place when
+        complete, so a failure leaves nothing behind::
+
+            m.convert("house.xlsx")
+            m.convert("walls.parquet", types=["IfcWall*"], select=["id", "name", "storey"])
+            m.convert("house.glb", center=True)
+
+        Args:
+            output: The file to write.
+            **options: See `ConvertOptions`.
+
+        Returns:
+            A `ConvertReport` dict: format, files, bytes, tables, warnings, seconds (and geometry).
+
+        Raises:
+            Error: "exists" when the file exists and overwrite is off; "bad_request" for a
+                bad option or a model the format cannot hold (XER without tasks, ...).
+        """
+        return self.call("convert", output=_path(output), **options)
+
+    def convert_bytes(self, format: str, **options: Unpack[ConvertOptions]) -> tuple[bytes, ConvertReport]:  # noqa: A002
+        """Converts this model to bytes in memory (every format but obj and duckdb).
+
+        A GLB is never split and a glTF embeds its buffer::
+
+            data, report = m.convert_bytes("csv", types=["IfcDoor"])
+
+        Args:
+            format: The format (csv, xlsx, sqlite, parquet, glb, ...).
+            **options: See `ConvertOptions`.
+
+        Returns:
+            (the file's bytes, a `ConvertReport` dict).
+        """
+        report, data = self.call_raw("convert", format=format, **options)
+        return data, report
+
 
 def open(path: str | bytes | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op name
     """Opens an IFC file (STEP, .ifc) read-only; use it in a ``with`` block.
@@ -1972,6 +2131,25 @@ def clash(
         else:
             ms.append(_path(m))
     return call("clash", models=ms, tests=list(tests))
+
+
+def convert(path: str | bytes | os.PathLike[str], output: str | bytes | os.PathLike[str], **options: Unpack[ConvertOptions]) -> ConvertReport:
+    """Converts the IFC file `path` to `output` without keeping it open (see `Model.convert`).
+
+    Args:
+        path: The IFC file (.ifc or .ifc.gz).
+        output: The file to write; its extension gives the format unless `format` does.
+        **options: See `ConvertOptions`.
+
+    Returns:
+        A `ConvertReport` dict.
+    """
+    return call("convert", path=_path(path), output=_path(output), **options)
+
+
+def convert_formats() -> List[ConvertFormat]:
+    """The formats `convert` writes, with their extensions and what they hold."""
+    return call("convert", formats=True)["formats"]
 
 
 def call(op: str, data: bytes | None = None, **args: Any) -> Any:

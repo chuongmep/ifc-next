@@ -18,6 +18,15 @@
 //! contiguous in each batch, so a picked triangle maps back to its product
 //! and a product can be recoloured or hidden in place.
 //!
+//! # Conversion ([`Doc::convert`])
+//!
+//! ```text
+//! u32 json_len | report json (UTF-8) | the converted file
+//! ```
+//! The report is that of the `convert` operation (`{format, files: [], bytes,
+//! tables, geometry, warnings, seconds}`); every format that fits in one file
+//! (all but obj and duckdb) can be made, see `ifcnext_convert::convert_bytes`.
+//!
 //! # Logging
 //!
 //! The shared logger of `ifcnext_ops::log` runs with its ring buffer only
@@ -175,8 +184,10 @@ pub fn properties(m: &Model, psets: &FxMap<u64, Vec<u64>>, id: u64) -> String {
     format!(r#"{{"entity":{},"properties":{}}}"#, entity, meta::properties_json(m, psets, id))
 }
 
-/// The operations `ifc_static` runs (they need no model).
-pub const STATIC_OPS: &[&str] = &["version", "log", "diagnostics"];
+/// The operations `ifc_static` runs (they need no model). `convert` there
+/// only lists the formats (`{"formats": true}`); a model converts with
+/// `ifc_convert`.
+pub const STATIC_OPS: &[&str] = &["version", "log", "diagnostics", "convert"];
 
 /// Run `{"op": "version" | "log" | "diagnostics", ..}`, which need no model.
 pub fn call_static(req: &Json) -> Result<String, OpError> {
@@ -188,6 +199,12 @@ pub fn call_static(req: &Json) -> Result<String, OpError> {
     let out = match op {
         "log" => ifcnext_ops::ops::diag::log(req)?,
         "diagnostics" => ifcnext_ops::ops::diag::diagnostics(req)?,
+        "convert" => {
+            if req.get("formats").and_then(Json::as_bool) != Some(true) {
+                return Err(OpError::new(ErrorCode::BadRequest, "convert needs a model here: ifc_convert (Model.convert); without one only {\"formats\": true}"));
+            }
+            json!({"formats": ifcnext_convert::json::formats_json()})
+        }
         _ => {
             let mut v = ifcnext_ops::ops::version();
             v["static_ops"] = serde_json::json!(STATIC_OPS);
@@ -250,6 +267,24 @@ impl Doc {
         }
         Ok(chunk)
     }
+    /// Convert the model in memory: `{format, types?, where?, tables?, ...}`
+    /// as in the `convert` operation, without `output` (the module has no
+    /// files). The buffer described in the crate docs.
+    pub fn convert(&self, req: &Json) -> Result<Vec<u8>, OpError> {
+        if req.get("output").is_some_and(|o| !o.is_null()) {
+            return Err(OpError::new(ErrorCode::BadRequest, "\"output\" is not available in the browser: the converted file is returned as bytes"));
+        }
+        // not `ops::convert::run`: that would link the file output, and with it
+        // WASI file imports the page's shim does not have
+        let o = ifcnext_ops::ops::convert::options(req)?;
+        let (bytes, report) = ifcnext_convert::convert_bytes(&self.obj.model, &o).map_err(ifcnext_ops::ops::convert::op_err)?;
+        let json = report.to_json().to_string().into_bytes();
+        let mut buf = Vec::with_capacity(4 + json.len() + bytes.len());
+        buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&json);
+        buf.extend_from_slice(&bytes);
+        Ok(buf)
+    }
     pub fn model(&self) -> &Model {
         &self.obj.model
     }
@@ -295,7 +330,7 @@ impl Doc {
             return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
         }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available in the browser (use info, count, group, get, tree, elements, units or clash)")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units or clash; convert has its own call, ifc_convert)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
@@ -395,6 +430,7 @@ mod exports {
     #[no_mangle]
     pub extern "C" fn ifc_now(unix_ms: f64) {
         ifcnext_ops::log::set_clock(unix_ms.max(0.0) as u64);
+        ifcnext_convert::set_clock(unix_ms.max(0.0) as u64);
     }
     /// Memory for `len` bytes the host writes into, handed back by the next
     /// call; null when memory runs out (a failed allocation would otherwise
@@ -567,6 +603,15 @@ mod exports {
             Err(e) => fail(e),
         }
     }
+    /// Convert a model: the `convert` request JSON in `ptr[..len]`, without
+    /// `output`; the buffer of [`Doc::convert`].
+    #[no_mangle]
+    pub unsafe extern "C" fn ifc_convert(h: u32, ptr: *mut u8, len: usize) -> u32 {
+        match request(ptr, len) {
+            Ok((_, req)) => with_doc(h, "convert", |d| d.convert(&req)),
+            Err(e) => fail(e),
+        }
+    }
     /// Clash tests between open models: `{"models": [{"handle", "name"}, ..],
     /// "tests": [..]}` (one model: `ifc_call` with `{"op": "clash"}`); JSON reply.
     #[no_mangle]
@@ -693,6 +738,29 @@ mod tests {
         // units: the project's, and of the fields asked for
         let u: Json = serde_json::from_str(&d.call(&json!({"op": "units", "fields": ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "name"]})).unwrap()).unwrap();
         assert!(u["project"].is_object() && u["fields"].is_object(), "{u}");
+    }
+
+    #[test]
+    fn convert_in_the_browser() {
+        let d = Doc::new(sample());
+        let split = |buf: &[u8]| {
+            let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
+            (serde_json::from_slice::<Json>(&buf[4..4 + n]).unwrap(), buf[4 + n..].to_vec())
+        };
+        let (r, csv) = split(&d.convert(&json!({"format": "csv", "types": ["IfcWall"], "select": ["id", "name"]})).unwrap());
+        assert_eq!(String::from_utf8(csv.clone()).unwrap(), "id,name\r\n100,Wall 'A'\r\n");
+        assert_eq!(r["format"], "csv");
+        assert_eq!(r["bytes"], csv.len());
+        let (r, xlsx) = split(&d.convert(&json!({"format": "xlsx"})).unwrap());
+        assert_eq!(&xlsx[..2], b"PK", "{r}");
+        let (r, glb) = split(&d.convert(&json!({"format": "glb"})).unwrap());
+        assert_eq!(&glb[..4], b"glTF");
+        assert_eq!(r["geometry"]["products"], 2);
+        assert!(d.convert(&json!({"format": "obj"})).is_err(), "two files");
+        assert!(d.convert(&json!({"format": "csv", "output": "w.csv"})).is_err(), "no files here");
+        let f: Json = serde_json::from_str(&call_static(&json!({"op": "convert", "formats": true})).unwrap()).unwrap();
+        assert!(f["formats"].as_array().unwrap().iter().any(|x| x["name"] == "parquet"));
+        assert!(call_static(&json!({"op": "convert", "path": "w.ifc"})).is_err());
     }
 
     #[test]
