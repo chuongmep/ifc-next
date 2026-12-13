@@ -1,11 +1,10 @@
 """ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
 
-usage: IFCNEXT_LIB=<path to ifcnext library> python example.py <model.ifc>
+usage: pip install ifcnext
+       python example.py <model.ifc>
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # or copy ifcnext.py next to your code
 import ifcnext
 
 path = sys.argv[1]

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="718a8a99dda7">
+<meta name="ifcnext-source" content="57af14180a91">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Python SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Python: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -34,12 +34,11 @@ kể cả notebook, Blender, FreeCAD và Dynamo CPython.</p>
 và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.</p>
 <pre data-lang="py" data-source="bindings/python/example.py"><code>"""ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
 
-usage: IFCNEXT_LIB=&lt;path to ifcnext library&gt; python example.py &lt;model.ifc&gt;
+usage: pip install ifcnext
+       python example.py &lt;model.ifc&gt;
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # or copy ifcnext.py next to your code
 import ifcnext
 
 path = sys.argv[1]
@@ -96,6 +95,27 @@ error: bad_request</code></pre>
 <p>Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong
 <a href="c-abi.html">tài liệu tham chiếu operation</a>. Ví dụ làm vậy với <code>group</code>. Operation mới thêm vào
 thư viện dùng được ngay, không cần cập nhật binding.</p>
+<h3 id="units">Giá trị thuộc tính, có và không có đơn vị</h3>
+<p>Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn
+<code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
+đơn vị, gọi <code>m.units(fields)</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
+đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.</p>
+<pre data-lang="py"><code>fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]  # {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    for f in fields:
+        print(w["name"], f, "=", w[f])                                 # without unit
+        print(w["name"], f, "=", f"{w[f]} {unit.get(f, '')}".strip())  # with unit
+
+print("length unit:", m.units()["project"]["LENGTHUNIT"])</code></pre>
+<p>Với mô hình mẫu, kết quả là:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem
+<a href="querying.html#units">Giá trị và đơn vị</a> để biết bộ lọc so sánh giá trị thế nào.</p>
 
 <h2 id="tree">4. Cây không gian</h2>
 <p><code>m.tree()</code> trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất,
@@ -116,12 +136,34 @@ for root in m.tree():
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. Stream và giải phóng tài nguyên</h2>
+<h2 id="clash">5. Phát hiện va chạm</h2>
+<p><code>m.clash(tests)</code> kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một <code>kind</code>: <code>hard</code> (phần tử chồng lên nhau), <code>clearance</code> (gần nhau hơn <code>tolerance</code> mét) hoặc <code>duplicate</code> (cùng một phần tử hai lần). <code>a</code> và <code>b</code> chọn hai phía bằng <code>types</code> và <code>where</code>, như trong truy vấn; không có <code>b</code> thì mọi cặp trong <code>a</code> đều được kiểm tra.
+<code>ifcnext.clash(models, tests)</code> kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.</p>
+<pre data-lang="py"><code>tests = [
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}},
+]
+report = m.clash(tests)
+for t in report["tests"]:
+    print(f'{t["test"]["name"]}: {t["count"]} clashes')
+    for c in t["clashes"]:
+        print(f'  {c["a"]["name"]} x {c["b"]["name"]}, distance {c["distance"]} m')</code></pre>
+<p>Với mô hình mẫu <code>crates/ifcnext-core/tests/data/clash.ifc</code>, kết quả là:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có <code>id</code>, <code>guid</code>, <code>type</code> và <code>storey</code> của cả hai phần tử, cùng <code>point</code> và <code>box</code> để zoom tới. Mọi tùy chọn của test có trong <a href="cli.html#clash">tài liệu tham khảo clash</a>.</p>
+
+<h2 id="6-streaming-and-cleanup">6. Stream và giải phóng tài nguyên</h2>
 <p><code>elements()</code> là lazy: bản ghi được tạo ra khi bạn lặp, nên bộ nhớ không tăng dù mô hình lớn đến đâu. Thoát vòng lặp sớm sẽ giải phóng stream native; <code>with</code> đóng mô hình.</p>
 <p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
-<h2 id="6-errors">6. Lỗi</h2>
+<h2 id="7-errors">7. Lỗi</h2>
 <p>Lỗi raise <code>ifcnext.Error</code> kèm <code>.code</code>. Yêu cầu sai sẽ raise khi tạo stream; ví dụ dùng <code>list(...)</code> chỉ để tiêu thụ stream.</p>
 <p>Mã lỗi giống nhau ở mọi ngôn ngữ: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … Xem
 <a href="errors.html">tài liệu tham chiếu lỗi</a>.</p>
@@ -139,7 +181,7 @@ report = ifcnext.diagnostics(recent=200)       # attach this to bug reports
 print(json.dumps(report, indent=2))</code></pre>
 <p>Bỏ <code>file</code> đi thì vẫn giữ file hiện tại (<code>ifcnext.KEEP</code>).</p>
 
-<h2 id="7-api-reference">7. Tham chiếu API</h2>
+<h2 id="8-api-reference">8. Tham chiếu API</h2>
 <div class="table-wrap"><table>
 <tr><th>Lời gọi</th><th>Trả về</th><th>Ghi chú</th></tr>
 <tr><td><code>ifcnext.open(path)</code></td><td>Model</td><td>Context manager: <code>with ifcnext.open(p) as m:</code></td></tr>
@@ -152,6 +194,7 @@ print(json.dumps(report, indent=2))</code></pre>
 <tr><td><code>ifcnext.clash(models, tests)</code></td><td>ClashReport (dict)</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Any, iterator</td><td>Mọi operation, ví dụ <code>m.call("group", by=["storey"])</code></td></tr>
 <tr><td><code>ifcnext.version(), ifcnext.call(op, **args)</code></td><td>dict, Any</td><td>Operation không cần trạng thái</td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult (dict)</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>ifcnext.Error</code></td><td>exception</td><td><code>.code</code>, <code>.message</code></td></tr>
 <tr><td><code>m.tree()</code></td><td>list[TreeNode] (dicts)</td><td><a href="#tree">Cây không gian</a></td></tr>
 </table></div>
@@ -159,7 +202,7 @@ print(json.dumps(report, indent=2))</code></pre>
 <p>Bản ghi là các dict phẳng, nên nạp thẳng được vào DataFrame:
 <code>pd.DataFrame(m.elements(types=["IfcDoor"], select=["id", "name", "storey"]))</code>.</p>
 
-<h2 id="writing">8. Tạo file IFC</h2>
+<h2 id="writing">9. Tạo file IFC</h2>
 <p>Binding cũng ghi được IFC: một <code>Writer</code> với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và
 cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm <code>create(path, ops)</code> chỉ cần một lời gọi. Smoke
 test của binding ghi một bức tường có

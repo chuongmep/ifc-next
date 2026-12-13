@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8fd6612ab8ee">
+<meta name="ifcnext-source" content="7b86cc92e09f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 PHP 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -110,6 +110,29 @@ error: bad_request</code></pre>
 <p>没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见
 <a href="c-abi.html">操作参考</a>。示例中的 <code>group</code> 就是这样调用的。库中新增的操作
 可以直接使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>$m-&gt;units($fields)</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="php"><code>$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m-&gt;units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' =&gt; 'mm']: text has no unit
+foreach ($m-&gt;elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m-&gt;units()['project']['LENGTHUNIT'], "\n";</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>$m-&gt;tree()</code> 以树的形式返回模型结构：项目，其下是场地、
@@ -130,12 +153,36 @@ foreach ($m-&gt;tree() as $root) show($root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与资源释放</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p><code>$m-&gt;clash($tests)</code> 对一个模型中的元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+<code>Ifcnext\clash($models, $tests)</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="php"><code>$tests = [
+    ['name' =&gt; 'beam in wall', 'kind' =&gt; 'hard', 'a' =&gt; ['types' =&gt; ['IfcBeam']], 'b' =&gt; ['types' =&gt; ['IfcWall']]],
+    ['name' =&gt; 'rail near wall', 'kind' =&gt; 'clearance', 'tolerance' =&gt; 0.05,
+     'a' =&gt; ['types' =&gt; ['IfcMember']], 'b' =&gt; ['types' =&gt; ['IfcWall']]],
+];
+$report = $m-&gt;clash($tests);
+foreach ($report['tests'] as $t) {
+    echo "{$t['test']['name']}: {$t['count']} clashes\n";
+    foreach ($t['clashes'] as $c) {
+        echo "  {$c['a']['name']} x {$c['b']['name']}, distance {$c['distance']} m\n";
+    }
+}</code></pre>
+<p>对示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code>，输出为：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>Records</code> 是一个生成器：<code>foreach</code> 请求时才读取记录，流在读到末尾或出错时关闭。</p>
 <p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>失败时抛出 <code>Ifcnext\IfcException</code>；错误码在 <code>-&gt;errorCode</code> 中（PHP 的 <code>getCode()</code> 只用于整数）。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>……详见
 <a href="errors.html">错误参考</a>。</p>
@@ -150,7 +197,7 @@ $report = Ifcnext\diagnostics(200);                              // attach this 
 echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回</th><th>说明</th></tr>
 <tr><td><code>Model::open($path)</code></td><td>Model</td><td>调用 <code>close()</code>（析构函数也会执行）</td></tr>
@@ -161,12 +208,13 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>任意操作</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>无状态操作，例如 <code>version</code></td></tr>
+<tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>Ifcnext\IfcException</code></td><td>RuntimeException</td><td><code>-&gt;errorCode</code>, <code>-&gt;detail</code></td></tr>
 <tr><td><code>$m->tree()</code></td><td>list&lt;array&gt;</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>绑定也能写出 IFC：<code>Writer</code> 为每种建造操作提供一个方法（楼层、带门窗的墙、
 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 <code>create(path, ops)</code>。绑定的冒烟
 测试会写出一面带

@@ -155,6 +155,45 @@ error: bad_request</code></pre>
 <p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
 <a href="c-abi.html">operation reference</a>. The example does this for <code>group</code>. New operations added to the
 library work right away, without updating the binding.</p>
+<h3 id="units">Property values, with and without units</h3>
+<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
+unit, ask <code>m.Units(fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
+unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.</p>
+<pre data-lang="go"><code>fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])</code></pre>
+<p>For the sample model it prints:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<a href="querying.html#units">Values and units</a> for how filters compare values.</p>
 
 <h2 id="tree">4. Spatial tree</h2>
 <p><code>m.Tree()</code> returns the model's structure as a tree: the project, then site,
@@ -183,12 +222,45 @@ for _, r := range roots {
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2>5. Streaming and cleanup</h2>
+<h2 id="clash">5. Clash detection</h2>
+<p><code>m.Clash(tests, "")</code> checks the elements of a model against each other. Each test has a <code>kind</code>: <code>hard</code> (elements overlap), <code>clearance</code> (closer than
+<code>tolerance</code> metres) or <code>duplicate</code> (the same element twice). Its <code>a</code> and <code>b</code> pick the two sides
+with <code>types</code> and <code>where</code>, as in queries; without <code>b</code>, every pair within <code>a</code> is checked.
+<code>ifcnext.Clash(models, tests)</code>
+checks several files together, for example architecture against MEP.</p>
+<pre data-lang="go"><code>tests := []map[string]any{
+	{"name": "beam in wall", "kind": "hard",
+		"a": map[string]any{"types": []string{"IfcBeam"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+	{"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+		"a": map[string]any{"types": []string{"IfcMember"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+}
+report, err := m.Clash(tests, "")
+if err != nil {
+	return err
+}
+for _, t := range report.Tests {
+	fmt.Printf("%v: %d clashes\n", t.Test["name"], t.Count)
+	for _, c := range t.Clashes {
+		fmt.Printf("  %s x %s, distance %v m\n", c.A.Name, c.B.Name, c.Distance)
+	}
+}</code></pre>
+<p>For the sample model <code>crates/ifcnext-core/tests/data/clash.ifc</code> it prints:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
+left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <code>type</code> and <code>storey</code>, and a <code>point</code> and
+<code>box</code> to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>
+
+<h2>6. Streaming and cleanup</h2>
 <p>Loop with <code>for it.Next()</code>, then check <code>it.Err()</code>. <code>defer it.Close()</code> releases the stream if you stop early. A <code>Records</code> value must stay on one goroutine; separate models can be used from separate goroutines.</p>
 <p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
-<h2>6. Errors</h2>
+<h2>7. Errors</h2>
 <p>Errors are <code>*ifcnext.Error</code> values; use <code>errors.As(err, &amp;e)</code> to read <code>e.Code</code>.</p>
 <p>Codes are the same in every language: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … See the
 <a href="errors.html">error reference</a>.</p>
@@ -208,7 +280,7 @@ out, _ := json.MarshalIndent(report, "", "  ")
 fmt.Println(string(out)) // attach this to bug reports</code></pre>
 
 
-<h2>7. API reference</h2>
+<h2>8. API reference</h2>
 <div class="table-wrap"><table>
 <tr><th>Call</th><th>Returns</th><th>Notes</th></tr>
 <tr><td><code>ifcnext.Open(path)</code></td><td>(*Model, error)</td><td><code>defer m.Close()</code></td></tr>
@@ -221,11 +293,12 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>Any operation; <code>out</code> is decoded with encoding/json</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>*ifcnext.Error</code></td><td>error</td><td><code>.Code</code>, <code>.Message</code></td></tr>
+<tr><td><code>m.Units(fields)</code></td><td>(UnitsResult, error)</td><td><a href="#units">Property values and units</a></td></tr>
 <tr><td><code>m.Tree()</code></td><td>([]TreeNode, error)</td><td><a href="#tree">Spatial tree</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. Create IFC files</h2>
+<h2 id="writing">9. Create IFC files</h2>
 <p>The binding also writes IFC: a <code>Writer</code> with one method per building operation (storey, wall with doors and
 windows, slab, space, column, beam, box, element, opening, pset) and a one-call <code>create(path, ops)</code>. The smoke
 test of the binding writes a wall with a

@@ -6,7 +6,8 @@ try {
     # through cmd: Windows PowerShell 5.1 turns redirected native stderr into errors under Stop
     cmd /c "rustup target add wasm32-unknown-unknown wasm32-wasip1-threads >nul 2>&1"
     foreach ($b in @(@('wasm32-unknown-unknown', 'ifcnext.wasm'), @('wasm32-wasip1-threads', 'ifcnext-mt.wasm'))) {
-        cargo build -p ifcnext-wasm --target $b[0] --release
+        # through cmd too: cargo prints its progress on stderr
+        cmd /c "cargo build -p ifcnext-wasm --target $($b[0]) --release 2>&1"
         if ($LASTEXITCODE) { throw "cargo build failed ($($b[0]))" }
         Copy-Item "target\$($b[0])\release\ifcnext_wasm.wasm" "bindings\web\$($b[1])"
         # optional: smaller and faster with binaryen's wasm-opt

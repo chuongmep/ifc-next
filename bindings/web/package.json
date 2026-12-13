@@ -23,7 +23,12 @@
     "./three": "./ifcnext-three.js",
     "./worker": "./ifcnext-worker.js",
     "./viewer": "./ifcnext-viewer.js",
-    "./viewer.css": "./ifcnext-viewer.css"
+    "./viewer.css": "./ifcnext-viewer.css",
+    "./viewer/*": "./viewer/*",
+    "./embed": "./ifcnext-embed.js",
+    "./ifcnext.wasm": "./ifcnext.wasm",
+    "./ifcnext-mt.wasm": "./ifcnext-mt.wasm",
+    "./package.json": "./package.json"
   },
   "files": [
     "ifcnext.js",
@@ -31,6 +36,7 @@
     "ifcnext-worker.js",
     "ifcnext-viewer.js",
     "ifcnext-viewer.css",
+    "ifcnext-embed.js",
     "viewer/",
     "wasi.js",
     "thread-worker.js",
@@ -46,5 +52,7 @@
       "optional": true
     }
   },
-  "license": "LGPL-3.0-or-later"
+  "license": "LGPL-3.0-or-later",
+  "unpkg": "ifcnext-embed.js",
+  "jsdelivr": "ifcnext-embed.js"
 }

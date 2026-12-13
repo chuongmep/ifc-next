@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="04b3e7a69d9e">
+<meta name="ifcnext-source" content="7d71f215a248">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C# / .NET SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C# / .NET から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -85,6 +85,31 @@ error: bad_request</code></pre>
 <tr><td><code>limit</code></td><td>N 件のレコードで停止</td><td><code>100</code></td></tr>
 </table></div>
 <p>型付きヘルパーのない操作は、<a href="c-abi.html">操作リファレンス</a>にある操作名と引数を使い、汎用の call を通して呼び出します。例では <code>group</code> でこれを行っています。ライブラリに追加された新しい操作は、バインディングを更新しなくてもすぐに使えます。</p>
+<h3 id="units">プロパティ値：単位あり・単位なし</h3>
+<p>プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。
+<code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
+単位付きで表示するには <code>m.Units(fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
+その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。</p>
+<pre data-lang="cs"><code>string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Units(fields).Fields; // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    foreach (var f in fields)
+    {
+        Console.WriteLine($"{w.Name} {f} = {w[f]}");                                           // without unit
+        Console.WriteLine($"{w.Name} {f} = {w[f]} {unit.GetValueOrDefault(f, "")}".TrimEnd()); // with unit
+    }
+}
+
+Console.WriteLine($"length unit: {m.Units().Project["LENGTHUNIT"]}");</code></pre>
+<p>サンプルモデルでの出力：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは
+<a href="querying.html#units">値と単位</a>を参照してください。</p>
 
 <h2 id="tree">4. 空間ツリー</h2>
 <p><code>m.Tree()</code> はモデルの構造をツリーとして返します：プロジェクト、次に敷地、建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは <code>id</code>、<code>type</code>、<code>name</code>、
@@ -104,11 +129,36 @@ foreach (var root in m.Tree()) Show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. ストリーミングと後始末</h2>
+<h2 id="clash">5. 干渉チェック</h2>
+<p><code>m.Clash(tests)</code> はモデル内の要素同士をチェックします。各テストには <code>kind</code> があります：<code>hard</code>（要素が重なる）、<code>clearance</code>（<code>tolerance</code> メートルより近い）、<code>duplicate</code>（同じ要素が 2 回ある）。<code>a</code> と <code>b</code> は、クエリと同じく <code>types</code> と <code>where</code> で両側の要素を選びます。<code>b</code> がなければ <code>a</code> 内のすべてのペアをチェックします。
+<code>Ifc.Clash(models, tests)</code> は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。</p>
+<pre data-lang="cs"><code>var tests = new object[]
+{
+    new { name = "beam in wall", kind = "hard", a = new { types = new[] { "IfcBeam" } }, b = new { types = new[] { "IfcWall" } } },
+    new { name = "rail near wall", kind = "clearance", tolerance = 0.05,
+          a = new { types = new[] { "IfcMember" } }, b = new { types = new[] { "IfcWall" } } },
+};
+var report = m.Clash(tests);
+foreach (var t in report.Tests)
+{
+    Console.WriteLine($"{t.Test.GetProperty("name").GetString()}: {t.Count} clashes");
+    foreach (var c in t.Clashes)
+        Console.WriteLine(FormattableString.Invariant($"  {c.A.Name} x {c.B.Name}, distance {c.Distance} m"));
+}</code></pre>
+<p>サンプルモデル <code>crates/ifcnext-core/tests/data/clash.ifc</code> での出力：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の <code>id</code>、<code>guid</code>、<code>type</code>、<code>storey</code> と、ズーム用の <code>point</code> と <code>box</code> も含まれます。テストのすべてのオプションは <a href="cli.html#clash">clash リファレンス</a>にあります。</p>
+
+<h2 id="6-streaming-and-cleanup">6. ストリーミングと後始末</h2>
 <p><code>Elements()</code> は遅延評価です。<code>foreach</code> を抜けると列挙子が破棄され、ネイティブのストリームが閉じられます。<code>using</code> でモデルが閉じられます。</p>
 <p>モデルは一度開いて再利用してください。インデックスを保存しておけば（<code>ifcnext index model.ifc</code>）、非常に大きなファイルでも数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
-<h2 id="6-errors">6. エラー</h2>
+<h2 id="7-errors">7. エラー</h2>
 <p>失敗すると <code>.Code</code> を持つ <code>IfcException</code> がスローされます。リクエストのエラーはストリーム作成時にスローされます。</p>
 <p>コードはすべての言語で共通です：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>、…
 <a href="errors.html">エラーリファレンス</a>を参照してください。</p>
@@ -122,7 +172,7 @@ var report = Ifc.Diagnostics(200);                 // attach this to bug reports
 Console.WriteLine(report.Json.GetRawText());</code></pre>
 
 
-<h2 id="7-api-reference">7. API リファレンス</h2>
+<h2 id="8-api-reference">8. API リファレンス</h2>
 <div class="table-wrap"><table>
 <tr><th>呼び出し</th><th>戻り値</th><th>備考</th></tr>
 <tr><td><code>Model.Open(path)</code></td><td>Model</td><td><code>IDisposable</code>：<code>using var m = …</code></td></tr>
@@ -135,12 +185,13 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 <tr><td><code>Ifc.Clash(models, tests)</code></td><td>ClashReport</td><td>複数ファイルをまとめてチェック。<code>models</code> はパスまたは <code>{path, name}</code></td></tr>
 <tr><td><code>m.Call(op, args), m.Stream(op, args)</code></td><td>JsonElement, IEnumerable</td><td><code>args</code> は任意のオブジェクト（例：匿名型）</td></tr>
 <tr><td><code>Ifc.Call(op, args), Ifc.Version()</code></td><td>JsonElement</td><td>状態を持たない操作</td></tr>
+<tr><td><code>m.Units(fields)</code></td><td>UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>IfcException</code></td><td>例外</td><td><code>.Code</code>, <code>.Detail</code></td></tr>
 <tr><td><code>m.Tree()</code></td><td>IReadOnlyList&lt;TreeNode&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. IFC ファイルを作成する</h2>
+<h2 id="writing">9. IFC ファイルを作成する</h2>
 <p>バインディングは IFC の書き込みもできます：建物の操作ごと（階、ドアと窓付きの壁、スラブ、スペース、柱、梁、ボックス、要素、開口、pset）にメソッドを持つ <code>Writer</code> と、1 回の呼び出しで済む <code>create(path, ops)</code> です。バインディングのスモークテストでは、ドアと窓付きの壁とスラブを書き出して読み戻します。C# / .NET のコードと操作言語は
 <a href="create-ifc.html">IFC ファイルの作成</a>にあります。</p>
 

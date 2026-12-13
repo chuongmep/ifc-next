@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { load, Ifcnext, IfcError, decodeChunk } from "./ifcnext.js";
+import { consoleCommands, parseQuery } from "./viewer/core/console.js";
 
 const here = new URL(".", import.meta.url);
 const ifc = await load(readFileSync(new URL("ifcnext.wasm", here)));
@@ -456,4 +457,41 @@ test("load({log}) prints the module's log on the console", async () => {
   }
   assert.ok(lines.some((l) => /^\[ifcnext\] INFO ifcnext::model \[open\] opened a model from memory/.test(l)), lines.join("\n"));
   assert.ok(!lines.some((l) => l.includes("DEBUG")), "info and above only");
+});
+
+test("console commands: parseQuery reads types, filters, text, ids and objects", () => {
+  assert.deepEqual(parseQuery(["IfcWall,IfcSlab", "storey=Level 1", "door", 12, [13], { limit: 5 }]), {
+    ids: [12, 13],
+    query: { limit: 5, types: ["IfcWall", "IfcSlab"], where: ["storey=Level 1", "name~door"] },
+    empty: false,
+  });
+  assert.deepEqual(parseQuery([{ id: 7, type: "IFCWALL" }]).ids, [7]); // a handle or a record
+  assert.ok(parseQuery([]).empty);
+});
+
+test("console commands: find, count, group, select, props on a model", async () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  let selected = [];
+  // the parts of a Viewer the commands use; the engine answers as the worker does
+  const viewer = {
+    model: {},
+    engine: m,
+    get selection() { return selected; },
+    select(ids) { selected = [].concat(ids ?? []).map((id) => ({ id, type: "?" })); },
+    properties: (id) => m.properties(id),
+  };
+  const c = consoleCommands(viewer, { quiet: true });
+  const walls = await c.find("IfcWall");
+  assert.ok(walls.length > 0 && walls.every((r) => r.type.startsWith("IFCWALL")));
+  assert.equal(await c.count("IfcWall"), walls.length);
+  const byType = await c.group("type");
+  assert.ok(byType.some((r) => r.type === walls[0].type && r.count === walls.length));
+  assert.deepEqual(await c.select("IfcWall"), walls.map((r) => r.id));
+  assert.deepEqual(c.selected.map((h) => h.id), walls.map((r) => r.id));
+  const props = await c.props();
+  assert.equal(props.length, walls.length);
+  assert.ok(props[0].entity);
+  assert.ok(c.help().includes("find(...query)"));
+  await assert.rejects(consoleCommands({ ...viewer, model: null }, { quiet: true }).find("IfcWall"), /no model/);
+  m.close();
 });

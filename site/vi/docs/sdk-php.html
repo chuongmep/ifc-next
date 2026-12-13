@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8fd6612ab8ee">
+<meta name="ifcnext-source" content="7b86cc92e09f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn PHP SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -110,6 +110,29 @@ error: bad_request</code></pre>
 <p>Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong
 <a href="c-abi.html">tài liệu tham chiếu operation</a>. Ví dụ làm vậy với <code>group</code>. Operation mới thêm vào
 thư viện dùng được ngay, không cần cập nhật binding.</p>
+<h3 id="units">Giá trị thuộc tính, có và không có đơn vị</h3>
+<p>Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn
+<code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
+đơn vị, gọi <code>$m-&gt;units($fields)</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
+đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.</p>
+<pre data-lang="php"><code>$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m-&gt;units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' =&gt; 'mm']: text has no unit
+foreach ($m-&gt;elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m-&gt;units()['project']['LENGTHUNIT'], "\n";</code></pre>
+<p>Với mô hình mẫu, kết quả là:</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem
+<a href="querying.html#units">Giá trị và đơn vị</a> để biết bộ lọc so sánh giá trị thế nào.</p>
 
 <h2 id="tree">4. Cây không gian</h2>
 <p><code>$m-&gt;tree()</code> trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất,
@@ -130,12 +153,36 @@ foreach ($m-&gt;tree() as $root) show($root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. Stream và giải phóng tài nguyên</h2>
+<h2 id="clash">5. Phát hiện va chạm</h2>
+<p><code>$m-&gt;clash($tests)</code> kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một <code>kind</code>: <code>hard</code> (phần tử chồng lên nhau), <code>clearance</code> (gần nhau hơn <code>tolerance</code> mét) hoặc <code>duplicate</code> (cùng một phần tử hai lần). <code>a</code> và <code>b</code> chọn hai phía bằng <code>types</code> và <code>where</code>, như trong truy vấn; không có <code>b</code> thì mọi cặp trong <code>a</code> đều được kiểm tra.
+<code>Ifcnext\clash($models, $tests)</code> kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.</p>
+<pre data-lang="php"><code>$tests = [
+    ['name' =&gt; 'beam in wall', 'kind' =&gt; 'hard', 'a' =&gt; ['types' =&gt; ['IfcBeam']], 'b' =&gt; ['types' =&gt; ['IfcWall']]],
+    ['name' =&gt; 'rail near wall', 'kind' =&gt; 'clearance', 'tolerance' =&gt; 0.05,
+     'a' =&gt; ['types' =&gt; ['IfcMember']], 'b' =&gt; ['types' =&gt; ['IfcWall']]],
+];
+$report = $m-&gt;clash($tests);
+foreach ($report['tests'] as $t) {
+    echo "{$t['test']['name']}: {$t['count']} clashes\n";
+    foreach ($t['clashes'] as $c) {
+        echo "  {$c['a']['name']} x {$c['b']['name']}, distance {$c['distance']} m\n";
+    }
+}</code></pre>
+<p>Với mô hình mẫu <code>crates/ifcnext-core/tests/data/clash.ifc</code>, kết quả là:</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có <code>id</code>, <code>guid</code>, <code>type</code> và <code>storey</code> của cả hai phần tử, cùng <code>point</code> và <code>box</code> để zoom tới. Mọi tùy chọn của test có trong <a href="cli.html#clash">tài liệu tham khảo clash</a>.</p>
+
+<h2 id="6-streaming-and-cleanup">6. Stream và giải phóng tài nguyên</h2>
 <p><code>Records</code> là một generator: bản ghi được đọc khi <code>foreach</code> yêu cầu, và stream đóng khi kết thúc hoặc khi có lỗi.</p>
 <p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
-<h2 id="6-errors">6. Lỗi</h2>
+<h2 id="7-errors">7. Lỗi</h2>
 <p>Lỗi ném ra <code>Ifcnext\IfcException</code>; mã lỗi nằm ở <code>-&gt;errorCode</code> (PHP dành <code>getCode()</code> cho số nguyên).</p>
 <p>Mã lỗi giống nhau ở mọi ngôn ngữ: <code>bad_request</code>, <code>io</code>, <code>ifc</code>, <code>unknown_op</code>, … Xem
 <a href="errors.html">tài liệu tham chiếu lỗi</a>.</p>
@@ -150,7 +197,7 @@ $report = Ifcnext\diagnostics(200);                              // attach this 
 echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 
 
-<h2 id="7-api-reference">7. Tham chiếu API</h2>
+<h2 id="8-api-reference">8. Tham chiếu API</h2>
 <div class="table-wrap"><table>
 <tr><th>Lời gọi</th><th>Trả về</th><th>Ghi chú</th></tr>
 <tr><td><code>Model::open($path)</code></td><td>Model</td><td>Gọi <code>close()</code> (destructor cũng làm việc này)</td></tr>
@@ -161,12 +208,13 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>Mọi operation</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
+<tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>
 <tr><td><code>Ifcnext\IfcException</code></td><td>RuntimeException</td><td><code>-&gt;errorCode</code>, <code>-&gt;detail</code></td></tr>
 <tr><td><code>$m->tree()</code></td><td>list&lt;array&gt;</td><td><a href="#tree">Cây không gian</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. Tạo file IFC</h2>
+<h2 id="writing">9. Tạo file IFC</h2>
 <p>Binding cũng ghi được IFC: một <code>Writer</code> với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và
 cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm <code>create(path, ops)</code> chỉ cần một lời gọi. Smoke
 test của binding ghi một bức tường có

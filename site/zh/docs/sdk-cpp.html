@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="81d6ca3473d0">
+<meta name="ifcnext-source" content="cced4a403cbb">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C++ 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -110,6 +110,31 @@ error: bad_request</code></pre>
 <p>没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见
 <a href="c-abi.html">操作参考</a>。示例中的 <code>group</code> 就是这样调用的。库中新增的操作
 可以直接使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>m.units(fields)</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="cpp"><code>std::vector&lt;std::string&gt; fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto&amp; w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto&amp; f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v-&gt;is_string() ? v-&gt;as_string() : v-&gt;dump();
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; '\n';                               // without unit
+        std::cout &lt;&lt; w.name().value_or("") &lt;&lt; ' ' &lt;&lt; f &lt;&lt; " = " &lt;&lt; value &lt;&lt; (unit.count(f) ? " " + unit[f] : "") &lt;&lt; '\n'; // with unit
+    }
+}
+
+std::cout &lt;&lt; "length unit: " &lt;&lt; m.units().project()["LENGTHUNIT"] &lt;&lt; '\n';</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>m.tree()</code> 以树的形式返回模型结构：项目，其下是场地、
@@ -129,12 +154,34 @@ for (const auto&amp; root : m.tree()) show(root);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与资源释放</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p><code>m.clash(tests_json)</code> 对一个模型中的元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+<code>ifcnext::clash(models_json, tests_json)</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="cpp"><code>auto report = m.clash(R"([
+  {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+  {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+   "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+])");
+for (const auto&amp; t : report.tests()) {
+    std::cout &lt;&lt; t.test()["name"].as_string() &lt;&lt; ": " &lt;&lt; t.count() &lt;&lt; " clashes\n";
+    for (const auto&amp; c : t.clashes())
+        std::cout &lt;&lt; "  " &lt;&lt; c.a().name() &lt;&lt; " x " &lt;&lt; c.b().name() &lt;&lt; ", distance " &lt;&lt; c.distance() &lt;&lt; " m\n";
+}</code></pre>
+<p>对示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code>，输出为：</p>
+<pre><code>beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m</code></pre>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>Stream</code> 持有原生流，并在析构函数中关闭它，用 <code>break</code> 跳出循环或抛出异常时也是如此。<code>Model</code> 的生命周期必须长于它的流。</p>
 <p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>所有失败都会抛出 <code>ifcnext::Error</code>；<code>code()</code> 是<a href="errors.html">错误表</a>中机器可读的错误码。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code>……详见
 <a href="errors.html">错误参考</a>。</p>
@@ -151,7 +198,7 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <p>stderr 设置项
 名为 <code>to_stderr</code>，因为 <code>stderr</code> 在某些编译器上是宏。</p>
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回</th><th>说明</th></tr>
 <tr><td><code>ifcnext::Model m(path)</code></td><td>Model</td><td>抛出 <code>ifcnext::Error</code>；自动关闭（RAII）</td></tr>
@@ -163,12 +210,13 @@ std::cout &lt;&lt; ifcnext::diagnostics(200) &lt;&lt; "\n";       // attach this
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>任意操作</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td>无状态操作，例如 <code>version</code></td></tr>
+<tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>
 <tr><td><code>m.tree()</code></td><td>std::vector&lt;TreeNode&gt;</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>绑定也能写出 IFC：<code>Writer</code> 为每种建造操作提供一个方法（楼层、带门窗的墙、
 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 <code>create(path, ops)</code>。绑定的冒烟
 测试会写出一面带

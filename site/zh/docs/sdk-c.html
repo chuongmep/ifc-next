@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8019acc9f3ab">
+<meta name="ifcnext-source" content="dc8a83acc04d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 C 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附完整示例及预期输出。">
@@ -154,6 +154,22 @@ error: bad_request</code></pre>
 </table></div>
 <p>没有类型化辅助函数的操作，通过通用调用传入操作名及其参数，写法同<a href="c-abi.html">操作参考</a>。
 示例中的 <code>group</code> 就是这样调用的。库中新增的操作可以立即使用，无需更新绑定。</p>
+<h3 id="units">属性值：带单位与不带单位</h3>
+<p>属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择
+<code>props</code> 可获得构件的所有属性集，也可以用 <code>Pset.Property</code> 选择单个字段。要把数字和
+单位一起显示，调用 <code>{"op":"units","fields":[…]}</code>：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中
+该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。</p>
+<pre data-lang="c"><code>/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>对示例模型，输出为：</p>
+<pre><code>{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}</code></pre>
+<p>数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见
+<a href="querying.html#units">数值与单位</a>。</p>
 
 <h2 id="tree">4. 空间树</h2>
 <p><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code> 以树的形式返回模型结构：项目，然后是场地、建筑、楼层和空间，
@@ -173,12 +189,26 @@ ifcnext_free(bin);</code></pre>
         IFCWALL Wall 'A'
         IFCSLAB Slab</code></pre>
 
-<h2 id="5-streaming-and-cleanup">5. 流式读取与清理</h2>
+<h2 id="clash">5. 碰撞检测</h2>
+<p>在已打开的模型上，通过 <code>ifcnext_call</code> 发送 <code>{"op":"clash","tests":[…]}</code>，对其元素进行相互检查。每个测试有一个 <code>kind</code>：<code>hard</code>（元素重叠）、<code>clearance</code>（距离小于 <code>tolerance</code> 米）或 <code>duplicate</code>（同一元素出现两次）。<code>a</code> 和 <code>b</code> 用 <code>types</code> 和 <code>where</code> 选择两侧的元素，与查询相同；没有 <code>b</code> 时，检查 <code>a</code> 内的每一对元素。
+同样的调用，使用 <code>NULL</code> 句柄和 <code>{"op":"clash","models":[…],"tests":[…]}</code> 可同时检查多个文件，例如建筑模型对机电（MEP）模型。</p>
+<pre data-lang="c"><code>const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &amp;json, &amp;bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);</code></pre>
+<p>注释中是示例模型 <code>crates/ifcnext-core/tests/data/clash.ifc</code> 的返回结果（已缩短）。</p>
+<p>距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 <code>id</code>、<code>guid</code>、<code>type</code> 和 <code>storey</code>，以及用于缩放定位的 <code>point</code> 和 <code>box</code>。所有测试选项见 <a href="cli.html#clash">clash 参考</a>。</p>
+
+<h2 id="6-streaming-and-cleanup">6. 流式读取与清理</h2>
 <p>反复调用 <code>ifcnext_next</code>，直到它返回 1。也可以提前停止：<code>ifcnext_stream_close</code> 随时都能释放流。你收到的每个 <code>ifcnext_bytes</code> 都要释放，包括空的。</p>
 <p>模型打开一次后重复使用：有已保存的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，打开也只需几毫秒
 （见<a href="large-models.html">大型模型</a>）。</p>
 
-<h2 id="6-errors">6. 错误</h2>
+<h2 id="7-errors">7. 错误</h2>
 <p>负的状态值表示失败，此时 <code>json</code> 输出中包含 <code>{"error":{"code":…,"message":…}}</code>。请求字符串是 JSON，因此路径中的 <code>\</code> 和 <code>"</code> 需要转义，示例中就是这样做的（Windows 路径包含反斜杠）。</p>
 <p>错误码在所有语言中都相同：<code>bad_request</code>、<code>io</code>、<code>ifc</code>、<code>unknown_op</code> 等。见
 <a href="errors.html">错误参考</a>。</p>
@@ -195,7 +225,7 @@ fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
 ifcnext_free(json);</code></pre>
 <p>C 没有辅助层：用 <code>NULL</code> 句柄发送 <code>log</code> 和 <code>diagnostics</code> 操作即可。</p>
 
-<h2 id="7-api-reference">7. API 参考</h2>
+<h2 id="8-api-reference">8. API 参考</h2>
 <div class="table-wrap"><table>
 <tr><th>调用</th><th>返回值</th><th>说明</th></tr>
 <tr><td><code>ifcnext_abi_version()</code></td><td>uint32_t</td><td>启动时与 <code>IFCNEXT_ABI_VERSION</code> 比较</td></tr>
@@ -204,12 +234,13 @@ ifcnext_free(json);</code></pre>
 <tr><td><code>ifcnext_stream(h, req, in, len, &amp;s, &amp;json)</code></td><td>状态值</td><td>启动流；请求错误在此报告</td></tr>
 <tr><td><code>ifcnext_next(s, &amp;json, &amp;bin)</code></td><td>0 / 1 / &lt;0</td><td>0 = 记录，1 = 结束，负值 = 错误，详情在 <code>json</code> 中</td></tr>
 <tr><td><code>ifcnext_stream_close(s), ifcnext_close(h)</code></td><td>void</td><td>释放流 / 句柄</td></tr>
+<tr><td><code>{"op":"units","fields":[…]}</code></td><td>JSON text</td><td><a href="#units">属性值与单位</a></td></tr>
 <tr><td><code>ifcnext_free(bytes)</code></td><td>void</td><td>返回的每个 <code>ifcnext_bytes</code> 都必须释放</td></tr>
 <tr><td><code>ifcnext_call(m, "{\"op\":\"tree\"}", …)</code></td><td>JSON 文本</td><td><a href="#tree">空间树</a></td></tr>
 </table></div>
 
 
-<h2 id="writing">8. 创建 IFC 文件</h2>
+<h2 id="writing">9. 创建 IFC 文件</h2>
 <p>该绑定也能写入 IFC：<code>Writer</code> 为每个建筑操作（楼层、带门窗的墙、楼板、空间、柱、梁、box、element、opening、pset）
 提供一个方法，另有一次调用完成的 <code>create(path, ops)</code>。绑定的冒烟测试会写入一面带门和窗的墙以及一块楼板，再读回验证。
 C 代码和操作语言见<a href="create-ifc.html">创建 IFC 文件</a>。</p>

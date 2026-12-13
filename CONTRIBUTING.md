@@ -13,6 +13,7 @@ cargo build --workspace
 cargo test --workspace                                  # unit, integration, CLI and C ABI tests
 cargo clippy --workspace --all-targets -- -D warnings
 powershell -File bindings/test_all.ps1                  # every SDK whose toolchain is installed
+powershell -File bindings/test_all.ps1 -Snippets        # the code on the SDK pages (site/tools/snippets)
 node site/tools/gen-sdk.mjs                             # regenerate the SDK pages of the site
 node site/tools/check.mjs                               # docs: links, examples, search index
 node site/tools/e2e.mjs                                 # docs in a browser (Playwright; see the file)

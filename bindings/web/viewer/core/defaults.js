@@ -21,4 +21,5 @@ export const DEFAULTS = {
   status: true,
   units: true,
   ghost: false,
+  console: false,
 };
