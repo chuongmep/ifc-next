@@ -219,9 +219,12 @@ environment variables; without any, the requests are anonymous (public buckets a
 <tr><th>Store</th><th>Location</th><th>Environment</th></tr>
 <tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
   <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code> (set it to the bucket's region; ifcnext also follows the region S3 names itself)</td></tr>
-<tr><td>Cloudflare R2, MinIO, other S3-compatible</td><td><code>s3://bucket/key</code></td><td>as S3, plus
+<tr><td>Cloudflare R2, MinIO, Ceph, Garage, SeaweedFS, Backblaze B2, Wasabi, DigitalOcean Spaces, Hetzner, OVH,
+  Scaleway, your own server: any S3-compatible store</td><td><code>s3://bucket/key</code></td><td>as S3, plus
   <code>AWS_ENDPOINT_URL</code> (R2: <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>, region
-  <code>auto</code>)</td></tr>
+  <code>auto</code>; MinIO on your own machine: <code>http://10.0.0.5:9000</code>). The bucket is addressed as
+  <code>endpoint/bucket</code>; for a store that wants <code>bucket.endpoint</code> (Alibaba OSS, Tencent COS) set
+  <code>AWS_S3_ADDRESSING_STYLE=virtual</code>. No code to write: these variables are all it takes</td></tr>
 <tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>,
   or <code>AZURE_STORAGE_KEY</code> (the account key); <code>AZURE_STORAGE_BLOB_ENDPOINT</code> for Azurite</td></tr>
 <tr><td>Any web server</td><td><code>https://…</code>, <code>http://…</code></td><td>none: put a presigned or SAS

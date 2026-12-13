@@ -80,7 +80,7 @@ fn main() -> ExitCode {
         Cmd::Serve(a) => cmd::serve::serve(threads, a, cx.no_index),
         Cmd::Create { spec, output, overwrite } => cmd::create_edit::create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => cmd::create_edit::edit(&cx, &file, &spec, output, overwrite),
-        Cmd::Mcp { root, max_models, allow_write, read_only, max_model_mb } => cmd::serve::mcp(&root, max_models, max_model_mb, allow_write && !read_only, cx.no_index),
+        Cmd::Mcp { root, max_models, allow_write, read_only, max_model_mb, memory_mb } => cmd::serve::mcp(&root, max_models, max_model_mb, memory_mb, allow_write && !read_only, cx.no_index),
         Cmd::Describe => cmd::describe::run(),
         Cmd::Doctor { file, geometry, json } => cmd::doctor::run(&cx, file.as_deref(), geometry, json),
     }));

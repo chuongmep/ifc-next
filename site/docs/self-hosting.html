@@ -168,8 +168,27 @@ credentials stop the server before it opens a port, naming the environment.</li>
 <code>0.0.0.0:$PORT</code>) set the store and the address.</li>
 </ul>
 <p>Uploaded, created and edited models are kept under an id in <code>.ifcnext/files</code> of each store, and a path
-written again is a new version (see <a href="http-api.html#files">Files</a>). Files the server stored in a bucket are fetched once into
-a disk cache (<code>cache_dir</code>, trimmed past <code>cache_max_mb</code>, 10 GiB by default).</p>
+written again is a new version (see <a href="http-api.html#files">Files</a>). They are stored compressed (gzip), and
+unpacked once into a disk cache to be opened (<code>cache_dir</code>, by default the user's cache folder, trimmed past
+<code>cache_max_mb</code>, 10 GiB by default).</p>
+
+<h2 id="memory">Memory</h2>
+<p>A model is memory-mapped from a file on disk: a plain <code>.ifc</code> where it is, and a <code>.ifc.gz</code>, a
+stored file or a model in a bucket from a copy unpacked into the cache folder. It then takes about 16 bytes of
+memory per entity (a 150 MB model of 3.4 million entities: about 50 MB); its pages are the system's to drop. The open
+models of the whole server stay under <code>memory_mb</code> (<code>--memory-mb</code>,
+<code>IFCNEXT_MEMORY_MB</code>): the least recently used close to make room. By default it is 40% of the machine's
+memory, or of the container's limit, so a 2 GB machine runs with nothing to set. <code>GET /health</code> shows what
+the models take (<code>memory_mb.models</code>) and the limit; when it is always full, give the server more.</p>
+<div class="table-wrap"><table>
+<tr><th>Machine</th><th>Settings</th></tr>
+<tr><td>2 GB</td><td>none (<code>memory_mb</code> 800; measured: ten 150 MB models opened at once peak at 840 MB)</td></tr>
+<tr><td>8 GB</td><td>none (3200), or <code>memory_mb = 6000</code> on a machine that runs nothing else</td></tr>
+<tr><td>Several environments</td><td><code>[defaults] memory_mb</code> is the whole server's; an
+  <code>[env.prod] memory_mb</code> is that environment's own, and the others share the rest</td></tr>
+</table></div>
+<p>The disk holds the store's compressed files and the unpacked copies in the cache: give the cache folder room for
+the models open at once, plus <code>cache_max_mb</code>.</p>
 
 <h2 id="your-domain">HTTPS on your domain</h2>
 <ol class="steps">
@@ -248,11 +267,12 @@ every upload, create and edit adds a version, recorded only once its file is com
 (<code>\</code> is read as <code>/</code>). Empty, <code>.</code> and <code>..</code> parts, absolute paths, drive
 letters and symlinks that point outside the folder are refused with <code>403 forbidden</code>. Under a bucket or web
 root this also keeps clients away from other paths on the host, other buckets and other containers.</li>
-<li><b>Bounded memory.</b> Local models are memory-mapped. A <code>.ifc.gz</code> (once unpacked) or a model from
-<code>s3://</code>, <code>az://</code> or <code>https://</code> is held in memory, up to <code>--max-model-mb</code>
-(<code>IFCNEXT_MAX_MODEL_MB</code>, default 4096; larger ones get <code>413 too_large</code>). Uploads stop at
-<code>--max-upload-mb</code> (default 1024). Streams are produced in bounded batches, and at most
-<code>--max-models</code> models are kept open.</li>
+<li><b>Bounded memory.</b> Models are memory-mapped: a <code>.ifc.gz</code> or a model from <code>s3://</code>,
+<code>az://</code> or <code>https://</code> is unpacked to the cache folder first, up to <code>--max-model-mb</code>
+(<code>IFCNEXT_MAX_MODEL_MB</code>, default 4096; larger ones get <code>413 too_large</code>). The open models stay
+under <code>--memory-mb</code> (see <a href="#memory">Memory</a>). Uploads stop at <code>--max-upload-mb</code>
+(default 1024), request bodies held at once at 64 MB (more get <code>503</code>), and one conversion runs at a time.
+Streams are produced in bounded batches, and at most <code>--max-models</code> models are kept open.</li>
 <li><b>One token.</b> Everyone with the token has the same access. For per-user access, put the server behind an
 identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) and use <code>--no-auth</code>. For read-only and
 read-write users, run two servers on the same folder, one of them with <code>--allow-write</code> and its own token.</li>

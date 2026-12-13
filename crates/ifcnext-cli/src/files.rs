@@ -2,9 +2,18 @@
 //! under its own id, never replaced.
 //!
 //! ```text
-//! <store>/.ifcnext/files/<id>.ifc    the bytes
-//! <store>/.ifcnext/files/<id>.json   {"id", "path", "version", "bytes", "sha256", "created"}
+//! <store>/.ifcnext/files/<id>.ifc.gz  the bytes, compressed (gzip)
+//! <store>/.ifcnext/files/<id>.json    {"id", "path", "version", "bytes", "sha256", "created",
+//!                                      "encoding": "gzip", "stored_bytes"}
 //! ```
+//!
+//! A file is stored compressed (an IFC file packs to a fifth or less: the
+//! store costs that much less), whether it was sent plain or as gzip;
+//! `bytes` and `sha256` are those of the IFC file itself. To be opened, it is
+//! unpacked once to the cache folder and mapped from there, so a model takes
+//! no more memory than a plain file would. A download is sent compressed
+//! (`Content-Encoding: gzip`) to a client that accepts it. Files of an older
+//! server, `<id>.ifc` without an `encoding`, are read as they are.
 //!
 //! The store is the served folder or bucket prefix. The id is a UUIDv7
 //! (time-ordered, random: unique across servers without asking anyone), and
@@ -23,9 +32,10 @@ use crate::remote::{Body, Location, Remote};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
@@ -38,8 +48,21 @@ const TMP: &str = ".ifcnext/tmp";
 /// (another server may have added or deleted files).
 const LOCAL_TTL: Duration = Duration::from_secs(2);
 const REMOTE_TTL: Duration = Duration::from_secs(30);
+/// An id that is not in the index makes the listing be read again (another
+/// server may have just added it), at most this often: else every request
+/// for a made-up id would list the whole store (a bucket: many requests).
+const LOCAL_MISS: Duration = Duration::from_millis(500);
+const REMOTE_MISS: Duration = Duration::from_secs(5);
+/// Temporary files older than this are left over from an earlier run (or
+/// another server sharing the folder is still writing the younger ones).
+const STALE_TMP: Duration = Duration::from_secs(3600);
 /// Bytes read from an upload at a time.
 const BUFFER: usize = 1 << 20;
+/// How hard files are compressed (gzip 1 to 9): 6 packs an IFC file to
+/// about a fifth at some 50 MB/s; 9 gains little more and is far slower.
+const LEVEL: u32 = 6;
+/// Where files of a local store are unpacked when no cache folder is set.
+const UNPACKED: &str = ".ifcnext/cache";
 /// Bytes kept from the end of an upload to check that it ends like an IFC file.
 const TAIL: usize = 256;
 
@@ -53,19 +76,42 @@ pub struct Meta {
     pub sha256: String,
     /// When it was added: `2026-12-13T10:00:00Z`.
     pub created: String,
+    /// The bytes it takes in the store, compressed (`None`: stored as it
+    /// is, by an older server).
+    pub stored: Option<u64>,
 }
 
 impl Meta {
     pub fn to_json(&self) -> Json {
-        json!({"id": self.id, "path": self.path, "version": self.version, "bytes": self.bytes, "sha256": self.sha256, "created": self.created})
+        let mut v = json!({"id": self.id, "path": self.path, "version": self.version, "bytes": self.bytes, "sha256": self.sha256, "created": self.created});
+        if let Some(n) = self.stored {
+            v["encoding"] = json!("gzip");
+            v["stored_bytes"] = json!(n);
+        }
+        v
     }
 
     fn from_json(v: &Json) -> Option<Meta> {
         let s = |k: &str| v.get(k).and_then(Json::as_str).map(str::to_string);
         let n = |k: &str| v.get(k).and_then(Json::as_u64);
-        let m = Meta { id: s("id")?, path: s("path")?, version: n("version")?, bytes: n("bytes")?, sha256: s("sha256")?, created: s("created")? };
+        let stored = match v.get("encoding") {
+            None => None,
+            Some(e) if e == "gzip" => Some(n("stored_bytes")?),
+            // stored some other way by a newer server: not this one's to read
+            Some(_) => return None,
+        };
+        let m = Meta { id: s("id")?, path: s("path")?, version: n("version")?, bytes: n("bytes")?, sha256: s("sha256")?, created: s("created")?, stored };
         is_id(&m.id).then_some(m)
     }
+
+    /// Where its bytes are, below the store's root.
+    fn blob(&self) -> String {
+        blob(&self.id, self.stored.is_some())
+    }
+}
+
+fn blob(id: &str, packed: bool) -> String {
+    format!("{DIR}/{id}.ifc{}", if packed { ".gz" } else { "" })
 }
 
 /// The store files are kept in: a local folder, or a bucket / container prefix.
@@ -84,12 +130,49 @@ impl Store<'_> {
     }
 }
 
-/// An uploaded body written to a temporary file, checked and hashed.
+/// An uploaded body written, compressed, to a temporary file, checked and hashed.
 #[derive(Debug)]
 pub struct Received {
     pub tmp: PathBuf,
+    /// The size and hash of the IFC file.
     pub bytes: u64,
     pub sha256: String,
+    /// The size and hash of `tmp`, what is stored.
+    stored: u64,
+    stored_sha256: String,
+}
+
+/// A reader that counts what is read through it.
+struct Counted<'c, R> {
+    inner: R,
+    n: &'c Cell<u64>,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let k = self.inner.read(buf)?;
+        self.n.set(self.n.get() + k as u64);
+        Ok(k)
+    }
+}
+
+/// A writer that hashes what is written through it.
+struct Hashed<W> {
+    inner: W,
+    hash: Sha256,
+    n: u64,
+}
+
+impl<W: Write> Write for Hashed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let k = self.inner.write(buf)?;
+        self.hash.update(&buf[..k]);
+        self.n += k as u64;
+        Ok(k)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// The files of one store: an index of their `.json`, read again now and then.
@@ -100,9 +183,10 @@ pub struct Files {
     cache: Option<PathBuf>,
     /// The most bytes the cache holds (0: no limit).
     cache_max: u64,
-    /// Held while a file is added, so two uploads to one path get two
-    /// versions. (Servers sharing a store can still number two files alike:
-    /// their ids, which sort by time, then order them.)
+    /// Held while a file gets its version and its `.json` (its bytes are
+    /// stored before), so two uploads to one path get two versions. (Servers
+    /// sharing a store can still number two files alike: their ids, which
+    /// sort by time, then order them.)
     adding: Mutex<()>,
 }
 
@@ -110,6 +194,8 @@ pub struct Files {
 struct Index {
     by_id: HashMap<String, Meta>,
     read: Option<Instant>,
+    /// When an unknown id last made the listing be read.
+    missed: Option<Instant>,
 }
 
 impl Files {
@@ -154,8 +240,16 @@ impl Files {
     pub fn find(&self, st: Store, model: &str) -> OpResult<Option<Meta>> {
         self.refresh(st, false)?;
         if is_id(model) {
-            if let Some(m) = self.lock().by_id.get(model) {
-                return Ok(Some(m.clone()));
+            let wait = if matches!(st, Store::Local(_)) { LOCAL_MISS } else { REMOTE_MISS };
+            {
+                let mut ix = self.lock();
+                if let Some(m) = ix.by_id.get(model) {
+                    return Ok(Some(m.clone()));
+                }
+                if ix.missed.is_some_and(|t| t.elapsed() < wait) {
+                    return Ok(None);
+                }
+                ix.missed = Some(Instant::now());
             }
             // added by another server since the last listing?
             self.refresh(st, true)?;
@@ -198,26 +292,36 @@ impl Files {
         Ok(dir.join(format!("{}.ifc", new_id())))
     }
 
-    /// Receive an upload into a temporary file: at most `max` bytes (0: no
-    /// limit), exactly `expected` when the length was given, starting like an
+    /// Receive an upload into a temporary file, compressed: an IFC file, plain
+    /// or gzip, of at most `max` bytes either way (0: no limit), of exactly
+    /// `expected` bytes as sent when the length was given, starting like an
     /// IFC file (`ISO-10303-21;`), and, without a length, ending like one.
     pub fn receive(&self, st: Store, body: &mut dyn Read, max: u64, expected: Option<u64>) -> OpResult<Received> {
         if let Some(len) = expected.filter(|&l| max > 0 && l > max) {
             return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max} bytes")));
         }
-        let tmp = self.temp(st)?;
-        let res = (|| -> OpResult<(u64, String)> {
-            let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
+        let tmp = self.temp(st)?.with_extension("ifc.gz");
+        let res = (|| -> OpResult<(u64, String, u64, String)> {
+            let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
+            let sent = Cell::new(0u64);
+            let mut wire = std::io::BufReader::with_capacity(BUFFER, Counted { inner: body, n: &sent });
+            let packed = wire.fill_buf().map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?.starts_with(&[0x1f, 0x8b]);
+            let mut src: Box<dyn Read + '_> = if packed { Box::new(flate2::read::MultiGzDecoder::new(wire)) } else { Box::new(wire) };
+            let file = fs::File::create(&tmp).map_err(io)?;
+            let mut f = flate2::write::GzEncoder::new(Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, file), hash: Sha256::new(), n: 0 }, flate2::Compression::new(LEVEL));
             let mut buf = vec![0u8; BUFFER];
             let (mut n, mut hash, mut head, mut tail) = (0u64, Sha256::new(), Vec::new(), Vec::new());
             loop {
-                let k = body.read(&mut buf).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?;
+                let k = src.read(&mut buf).map_err(|e| {
+                    let what = if packed { "upload interrupted or not gzip" } else { "upload interrupted" };
+                    OpError::new(ErrorCode::BadRequest, format!("{what} ({e}); nothing was stored"))
+                })?;
                 if k == 0 {
                     break;
                 }
                 n += k as u64;
-                if max > 0 && n > max {
-                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes")));
+                if max > 0 && (n > max || sent.get() > max) {
+                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes{}", if packed { " once unpacked" } else { "" })));
                 }
                 if head.len() < 64 {
                     head.extend_from_slice(&buf[..k.min(64)]);
@@ -226,7 +330,7 @@ impl Files {
                     }
                 }
                 hash.update(&buf[..k]);
-                f.write_all(&buf[..k]).map_err(|e| OpError::io(e.to_string(), &e))?;
+                f.write_all(&buf[..k]).map_err(io)?;
                 tail.extend_from_slice(&buf[..k]);
                 if tail.len() > TAIL {
                     tail.drain(..tail.len() - TAIL);
@@ -235,16 +339,22 @@ impl Files {
             if !is_step(&head) {
                 return Err(not_ifc());
             }
+            drop(src);
+            let got = sent.get();
             match expected {
-                Some(len) if n != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {n} of {len} bytes; nothing was stored"))),
+                Some(len) if got != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {got} of {len} bytes; nothing was stored"))),
                 None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
                     Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
                 }
-                _ => Ok((n, hex(&hash.finalize()))),
+                _ => {
+                    let mut w = f.finish().map_err(io)?;
+                    w.flush().map_err(io)?;
+                    Ok((n, hex(&hash.finalize()), w.n, hex(&w.hash.finalize())))
+                }
             }
         })();
         match res {
-            Ok((bytes, sha256)) => Ok(Received { tmp, bytes, sha256 }),
+            Ok((bytes, sha256, stored, stored_sha256)) => Ok(Received { tmp, bytes, sha256, stored, stored_sha256 }),
             Err(e) => {
                 let _ = fs::remove_file(&tmp);
                 Err(e)
@@ -252,108 +362,175 @@ impl Files {
         }
     }
 
-    /// Hash a file written here (by `create`, `edit`) into a [`Received`].
-    pub fn received(&self, tmp: PathBuf) -> OpResult<Received> {
-        let mut f = fs::File::open(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
-        let mut hash = Sha256::new();
-        let bytes = std::io::copy(&mut f, &mut hash).map_err(|e| OpError::io(e.to_string(), &e))?;
-        Ok(Received { tmp, bytes, sha256: hex(&hash.finalize()) })
+    /// Take a file written here (by `create`, `edit`) as a [`Received`]:
+    /// compressed, and the plain file deleted.
+    pub fn received(&self, st: Store, tmp: PathBuf) -> OpResult<Received> {
+        let r = fs::File::open(&tmp).map_err(|e| OpError::io(e.to_string(), &e)).and_then(|mut f| self.receive(st, &mut f, 0, None));
+        let _ = fs::remove_file(&tmp);
+        r
     }
 
-    /// Add `r` as the next version of `path`. The bytes go first, then the
-    /// `.json`: once that is there, the file is.
-    pub fn add(&self, st: Store, path: &str, r: Received) -> OpResult<Meta> {
-        let res = self.add_inner(st, path, &r);
+    /// Add `r` as the next version of `path` (`only_new`: refused when `path`
+    /// has a version already). The bytes go first, then the `.json`: once
+    /// that is there, the file is; when it cannot be written, the bytes go.
+    pub fn add(&self, st: Store, path: &str, r: Received, only_new: bool) -> OpResult<Meta> {
+        let res = self.add_inner(st, path, &r, only_new);
         let _ = fs::remove_file(&r.tmp);
         res
     }
 
-    fn add_inner(&self, st: Store, path: &str, r: &Received) -> OpResult<Meta> {
-        let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
-        self.refresh(st, false)?;
-        let version = self.versions(path).last().map_or(1, |m| m.version + 1);
-        let meta = Meta { id: new_id(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now() };
-        let json = serde_json::to_vec_pretty(&meta.to_json()).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+    fn add_inner(&self, st: Store, path: &str, r: &Received, only_new: bool) -> OpResult<Meta> {
+        let id = new_id();
+        let bytes_at = blob(&id, true);
+        // the bytes, under their id: a large upload to a bucket takes a
+        // while, and other files are added meanwhile
         match st {
             Store::Local(root) => {
-                let dir = root.join(DIR);
-                fs::create_dir_all(&dir).map_err(|e| OpError::io(e.to_string(), &e))?;
-                fs::rename(&r.tmp, dir.join(format!("{}.ifc", meta.id))).map_err(|e| OpError::io(e.to_string(), &e))?;
-                let tmp = root.join(TMP).join(format!("{}.json", meta.id));
-                fs::write(&tmp, &json).and_then(|_| fs::rename(&tmp, dir.join(format!("{}.json", meta.id)))).map_err(|e| OpError::io(e.to_string(), &e))?;
+                fs::create_dir_all(root.join(DIR)).map_err(|e| OpError::io(e.to_string(), &e))?;
+                fs::rename(&r.tmp, root.join(&bytes_at)).map_err(|e| OpError::io(e.to_string(), &e))?;
             }
-            Store::Remote(_, client) => {
-                client.put(&st.loc(&format!("{DIR}/{}.ifc", meta.id))?, &Body::File { path: &r.tmp, bytes: r.bytes, sha256: &r.sha256 })?;
-                client.put(&st.loc(&format!("{DIR}/{}.json", meta.id))?, &Body::Bytes(&json))?;
-                // the bytes are on this disk already: keep them as the cached copy
-                let _ = fs::rename(&r.tmp, self.cache_dir()?.join(format!("{}.ifc", meta.id)));
-                self.trim_cache();
-            }
+            Store::Remote(_, client) => client.put(&st.loc(&bytes_at)?, &Body::File { path: &r.tmp, bytes: r.stored, sha256: &r.stored_sha256 })?,
         }
-        self.lock().by_id.insert(meta.id.clone(), meta.clone());
-        Ok(meta)
+        let recorded = (|| {
+            let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
+            self.refresh(st, false)?;
+            let versions = self.versions(path);
+            if only_new && !versions.is_empty() {
+                return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
+            }
+            let version = versions.last().map_or(1, |m| m.version + 1);
+            let meta = Meta { id: id.clone(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
+            let json = serde_json::to_vec_pretty(&meta.to_json()).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+            match st {
+                Store::Local(root) => {
+                    let tmp = root.join(TMP).join(format!("{id}.json"));
+                    fs::write(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(DIR).join(format!("{id}.json")))).map_err(|e| {
+                        let _ = fs::remove_file(&tmp);
+                        OpError::io(e.to_string(), &e)
+                    })?;
+                }
+                Store::Remote(_, client) => client.put(&st.loc(&format!("{DIR}/{id}.json"))?, &Body::Bytes(&json))?,
+            }
+            self.lock().by_id.insert(id.clone(), meta.clone());
+            Ok(meta)
+        })();
+        match (&recorded, st) {
+            // no .json: the bytes would be kept, unlisted, for ever
+            (Err(_), Store::Local(root)) => {
+                let _ = fs::remove_file(root.join(&bytes_at));
+            }
+            (Err(_), Store::Remote(_, client)) => {
+                let _ = st.loc(&bytes_at).and_then(|l| client.delete(&l));
+            }
+            // unpacked when it is first opened
+            (Ok(_), _) => {}
+        }
+        recorded
     }
 
     /// Delete a file: its `.json` first (then it is gone), then its bytes.
     pub fn delete(&self, st: Store, m: &Meta) -> OpResult<()> {
         match st {
             Store::Local(root) => {
-                let dir = root.join(DIR);
-                remove(&dir.join(format!("{}.json", m.id)))?;
-                remove(&dir.join(format!("{}.ifc", m.id)))?;
+                remove(&root.join(DIR).join(format!("{}.json", m.id)))?;
+                remove(&root.join(m.blob()))?;
             }
             Store::Remote(_, client) => {
                 client.delete(&st.loc(&format!("{DIR}/{}.json", m.id))?)?;
-                client.delete(&st.loc(&format!("{DIR}/{}.ifc", m.id))?)?;
-                if let Ok(dir) = self.cache_dir() {
-                    let _ = fs::remove_file(dir.join(format!("{}.ifc", m.id)));
-                }
+                client.delete(&st.loc(&m.blob())?)?;
             }
+        }
+        if let Ok(dir) = self.unpacked_dir(st) {
+            let _ = fs::remove_file(dir.join(format!("{}.ifc", m.id)));
         }
         self.lock().by_id.remove(&m.id);
         Ok(())
     }
 
-    /// A local file with the bytes of `m`, to open (map): in a local store
-    /// the file itself, else the cached copy (fetched when missing).
+    /// The stored bytes of `m`, to send: compressed when it is stored so and
+    /// `gzip` (the client accepts it), else the IFC file. Says which.
+    pub fn content(&self, st: Store, m: &Meta, gzip: bool) -> OpResult<(Box<dyn Read + Send>, bool)> {
+        if gzip && m.stored.is_some() {
+            let r: Box<dyn Read + Send> = match st {
+                Store::Local(root) => Box::new(fs::File::open(root.join(m.blob())).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?),
+                Store::Remote(_, client) => client.open(&st.loc(&m.blob())?)?,
+            };
+            return Ok((r, true));
+        }
+        let path = self.local(st, m)?;
+        Ok((Box::new(fs::File::open(&path).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?), false))
+    }
+
+    /// A local file with the IFC file `m`, to open (map): a plain file of a
+    /// local store itself, else a copy in the cache folder, fetched and
+    /// unpacked when missing (and checked against its `sha256`).
     pub fn local(&self, st: Store, m: &Meta) -> OpResult<PathBuf> {
-        match st {
-            Store::Local(root) => Ok(root.join(DIR).join(format!("{}.ifc", m.id))),
-            Store::Remote(_, client) => {
-                let path = self.cache_dir()?.join(format!("{}.ifc", m.id));
-                if path.is_file() {
-                    // recently used: kept longest when the cache is trimmed
-                    let _ = fs::File::options().append(true).open(&path).and_then(|f| f.set_modified(SystemTime::now()));
-                    return Ok(path);
-                }
-                let tmp = self.temp(st)?;
-                let copied = (|| -> OpResult<()> {
-                    let mut body = client.open(&st.loc(&format!("{DIR}/{}.ifc", m.id))?)?;
-                    let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
-                    std::io::copy(&mut body, &mut f).map_err(|e| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path)))?;
-                    fs::rename(&tmp, &path).map_err(|e| OpError::io(e.to_string(), &e))
-                })();
-                if let Err(e) = copied {
-                    let _ = fs::remove_file(&tmp);
-                    return Err(e);
-                }
-                self.trim_cache();
-                Ok(path)
+        if let (Store::Local(root), None) = (st, m.stored) {
+            return Ok(root.join(m.blob()));
+        }
+        let path = self.unpacked_dir(st)?.join(format!("{}.ifc", m.id));
+        if path.is_file() {
+            // recently used: kept longest when the cache is trimmed
+            let _ = fs::File::options().append(true).open(&path).and_then(|f| f.set_modified(SystemTime::now()));
+            return Ok(path);
+        }
+        let tmp = self.temp(st)?;
+        let copied = (|| -> OpResult<()> {
+            let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
+            let raw: Box<dyn Read> = match st {
+                Store::Local(root) => Box::new(fs::File::open(root.join(m.blob())).map_err(io)?),
+                Store::Remote(_, client) => client.open(&st.loc(&m.blob())?)?,
+            };
+            let mut body: Box<dyn Read> = if m.stored.is_some() { Box::new(flate2::read::MultiGzDecoder::new(std::io::BufReader::with_capacity(BUFFER, raw))) } else { raw };
+            let mut f = Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, fs::File::create(&tmp).map_err(io)?), hash: Sha256::new(), n: 0 };
+            std::io::copy(&mut body, &mut f).map_err(io)?;
+            f.flush().map_err(io)?;
+            drop(f.inner);
+            if f.n != m.bytes || hex(&f.hash.finalize()) != m.sha256 {
+                return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
             }
+            match fs::rename(&tmp, &path) {
+                // another request fetched it first (on Windows its copy may be open)
+                Err(_) if path.is_file() => {
+                    let _ = fs::remove_file(&tmp);
+                    Ok(())
+                }
+                r => r.map_err(|e| OpError::io(e.to_string(), &e)),
+            }
+        })();
+        if let Err(e) = copied {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        self.trim_cache(st);
+        Ok(path)
+    }
+
+    /// Where files are unpacked to be opened: the cache folder, or, for a
+    /// local store without one, a folder of the store.
+    fn unpacked_dir(&self, st: Store) -> OpResult<PathBuf> {
+        match (st, &self.cache) {
+            (Store::Local(root), None) => {
+                let dir = root.join(UNPACKED);
+                fs::create_dir_all(&dir).map_err(|e| OpError::io(e.to_string(), &e))?;
+                Ok(dir)
+            }
+            _ => self.cache_dir(),
         }
     }
 
     /// Delete what earlier runs left behind: temporary files of uploads that
-    /// did not finish (older than an hour in a local store, which another
-    /// server may share; all of them in this server's cache).
+    /// did not finish, older than an hour (another server, or another
+    /// environment, may share the folder or the cache and be writing the others).
     pub fn clean(&self, st: Store) {
-        let (dir, age) = match st {
-            Store::Local(root) => (root.join(TMP), Duration::from_secs(3600)),
+        let dir = match st {
+            Store::Local(root) => root.join(TMP),
             Store::Remote(..) => match self.cache_dir() {
-                Ok(d) => (d.join("tmp"), Duration::ZERO),
+                Ok(d) => d.join("tmp"),
                 Err(_) => return,
             },
         };
+        let age = STALE_TMP;
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
             let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= age);
             if old {
@@ -370,8 +547,8 @@ impl Files {
 
     /// Delete the least recently used cached files past `cache_max` bytes (a
     /// file still open on Windows stays, and is tried again next time).
-    fn trim_cache(&self) {
-        let Ok(dir) = self.cache_dir() else { return };
+    fn trim_cache(&self, st: Store) {
+        let Ok(dir) = self.unpacked_dir(st) else { return };
         if self.cache_max == 0 {
             return;
         }
@@ -407,7 +584,8 @@ fn list_ids(st: Store) -> OpResult<HashSet<String>> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(OpError::io(e.to_string(), &e)),
         },
-        Store::Remote(_, client) => client.list(&st.loc(DIR)?)?.into_iter().map(|l| l.rel).collect(),
+        // every one: a listing cut short would hide the newest files (ids sort by time)
+        Store::Remote(_, client) => client.list_all(&st.loc(DIR)?)?.into_iter().map(|l| l.rel).collect(),
     };
     Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| is_id(id)).map(str::to_string).collect())
 }
@@ -498,6 +676,44 @@ mod tests {
         assert!(!is_step(b"ISO-10303"));
     }
 
+    /// `only_new` is decided when the version is given, so of two requests
+    /// that both found the path free, one is refused; it leaves no bytes behind.
+    #[test]
+    fn only_new_is_checked_when_the_version_is_given() {
+        let root = std::env::temp_dir().join(format!("ifcnext_files_new_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let st = Store::Local(&root);
+        let files = Files::new(None, 0);
+        let a = files.receive(st, &mut &IFC[..], 0, None).unwrap();
+        let b = files.receive(st, &mut &IFC[..], 0, None).unwrap();
+        files.add(st, "x.ifc", a, true).unwrap();
+        assert_eq!(files.add(st, "X.ifc", b, true).unwrap_err().code, "exists");
+        assert_eq!(fs::read_dir(root.join(DIR)).unwrap().count(), 2, "one .ifc and its .json");
+        assert_eq!(fs::read_dir(root.join(TMP)).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// An unknown id reads the listing again (another server may have just
+    /// added it), but not on every request: made-up ids would list the store
+    /// each time.
+    #[test]
+    fn unknown_ids_read_the_listing_at_most_now_and_then() {
+        let root = std::env::temp_dir().join(format!("ifcnext_files_miss_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let st = Store::Local(&root);
+        let (here, other) = (Files::new(None, 0), Files::new(None, 0));
+        assert!(here.find(st, &new_id()).unwrap().is_none());
+        // another server adds a file: found by id once the wait is over
+        let r = other.receive(st, &mut &IFC[..], 0, None).unwrap();
+        let m = other.add(st, "a.ifc", r, false).unwrap();
+        assert!(here.find(st, &m.id).unwrap().is_none(), "listed again too soon");
+        std::thread::sleep(LOCAL_MISS + Duration::from_millis(50));
+        assert_eq!(here.find(st, &m.id).unwrap().map(|f| f.id), Some(m.id));
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn versions_by_path_and_id() {
         let root = std::env::temp_dir().join(format!("ifcnext_files_{}", std::process::id()));
@@ -506,9 +722,9 @@ mod tests {
         let st = Store::Local(&root);
         let files = Files::new(None, 0);
         let r = files.receive(st, &mut &IFC[..], 0, Some(IFC.len() as u64)).unwrap();
-        let v1 = files.add(st, "P/A/ARC.ifc", r).unwrap();
+        let v1 = files.add(st, "P/A/ARC.ifc", r, false).unwrap();
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v2 = files.add(st, "p/a/arc.IFC", r).unwrap();
+        let v2 = files.add(st, "p/a/arc.IFC", r, false).unwrap();
         assert_eq!((v1.version, v2.version), (1, 2));
         assert_eq!(v1.sha256, v2.sha256);
         // by path (any case): the latest; by id: that version
@@ -586,6 +802,71 @@ mod tests {
         (addr, objects)
     }
 
+    fn unpack(b: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        flate2::read::MultiGzDecoder::new(b).read_to_end(&mut out).unwrap();
+        out
+    }
+
+    fn pack(b: &[u8]) -> Vec<u8> {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(b).unwrap();
+        gz.finish().unwrap()
+    }
+
+    /// Files are stored compressed, sent plain or as gzip; they are unpacked
+    /// to be opened, checked against their hash, and sent packed to clients
+    /// that take it. Files of an older server (plain `.ifc`) still read.
+    #[test]
+    fn files_are_stored_compressed() {
+        let root = std::env::temp_dir().join(format!("ifcnext_files_gz_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let st = Store::Local(&root);
+        let files = Files::new(None, 0);
+        let big: Vec<u8> = [&IFC[..41], &b"#1=IFCWALL('x',$,$,$,$,$,$,$,$);\n".repeat(2000), &IFC[41..]].concat();
+        let plain = files.add(st, "a.ifc", files.receive(st, &mut &big[..], 0, None).unwrap(), false).unwrap();
+        let sent_packed = pack(&big);
+        let r = files.receive(st, &mut &sent_packed[..], 0, Some(sent_packed.len() as u64)).unwrap();
+        let packed = files.add(st, "b.ifc", r, false).unwrap();
+        for m in [&plain, &packed] {
+            assert_eq!((m.bytes, m.sha256.as_str()), (big.len() as u64, plain.sha256.as_str()), "the IFC file's size and hash");
+            assert!(m.stored.unwrap() * 10 < m.bytes, "compressed: {:?} of {}", m.stored, m.bytes);
+            assert_eq!(unpack(&fs::read(root.join(m.blob())).unwrap()), big);
+            let local = files.local(st, m).unwrap();
+            assert!(local.starts_with(root.join(UNPACKED)), "{}", local.display());
+            assert_eq!(fs::read(&local).unwrap(), big);
+            let (mut r, gz) = files.content(st, m, true).unwrap();
+            let mut b = Vec::new();
+            r.read_to_end(&mut b).unwrap();
+            assert!(gz && unpack(&b) == big);
+            let (mut r, gz) = files.content(st, m, false).unwrap();
+            b.clear();
+            r.read_to_end(&mut b).unwrap();
+            assert!(!gz && b == big);
+        }
+        // a gzip body is limited once unpacked too, and must be gzip throughout
+        assert_eq!(files.receive(st, &mut &sent_packed[..], 1000, None).unwrap_err().code, "too_large");
+        let cut = &sent_packed[..sent_packed.len() / 2];
+        assert_eq!(files.receive(st, &mut &cut[..], 0, None).unwrap_err().code, "bad_request");
+        // damaged in the store: found when unpacked, not opened
+        fs::remove_file(files.local(st, &packed).unwrap()).unwrap();
+        fs::write(root.join(packed.blob()), pack(b"ISO-10303-21;\nsomething else\nEND-ISO-10303-21;\n")).unwrap();
+        assert!(files.local(st, &packed).unwrap_err().message.contains("sha256"));
+        // a file of an older server: `<id>.ifc`, no encoding
+        let id = new_id();
+        fs::write(root.join(DIR).join(format!("{id}.ifc")), IFC).unwrap();
+        let old = json!({"id": id, "path": "old.ifc", "version": 1, "bytes": IFC.len(), "sha256": hex(&Sha256::digest(IFC)), "created": "2026-01-01T00:00:00Z"});
+        fs::write(root.join(DIR).join(format!("{id}.json")), old.to_string()).unwrap();
+        files.refresh(st, true).unwrap();
+        let m = files.find(st, "old.ifc").unwrap().unwrap();
+        assert_eq!((m.stored, files.local(st, &m).unwrap()), (None, root.join(DIR).join(format!("{id}.ifc"))));
+        assert!(!files.content(st, &m, true).unwrap().1, "sent as it is stored");
+        files.delete(st, &plain).unwrap();
+        assert!(!root.join(plain.blob()).exists() && !root.join(UNPACKED).join(format!("{}.ifc", plain.id)).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn files_in_object_storage() {
         let (endpoint, objects) = fake_s3();
@@ -597,18 +878,17 @@ mod tests {
         let _ = fs::remove_dir_all(&cache);
         let files = Files::new(Some(cache.clone()), 0);
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v1 = files.add(st, "A/ARC.ifc", r).unwrap();
+        let v1 = files.add(st, "A/ARC.ifc", r, false).unwrap();
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v2 = files.add(st, "A/ARC.ifc", r).unwrap();
+        let v2 = files.add(st, "A/ARC.ifc", r, false).unwrap();
         {
             let objects = objects.lock().unwrap();
-            assert_eq!(objects.len(), 4, "two .ifc, two .json: {:?}", objects.keys().collect::<Vec<_>>());
-            assert_eq!(objects[&format!("bkt/team/{DIR}/{}.ifc", v1.id)], IFC);
+            assert_eq!(objects.len(), 4, "two .ifc.gz, two .json: {:?}", objects.keys().collect::<Vec<_>>());
+            assert_eq!(unpack(&objects[&format!("bkt/team/{DIR}/{}.ifc.gz", v1.id)]), IFC);
             let meta: Json = serde_json::from_slice(&objects[&format!("bkt/team/{DIR}/{}.json", v2.id)]).unwrap();
-            assert_eq!((meta["path"].as_str(), meta["version"].as_u64()), (Some("A/ARC.ifc"), Some(2)));
+            assert_eq!((meta["path"].as_str(), meta["version"].as_u64(), meta["encoding"].as_str()), (Some("A/ARC.ifc"), Some(2), Some("gzip")));
         }
-        // the uploader keeps its copy as the cached one; another server fetches it
-        assert!(cache.join(format!("{}.ifc", v2.id)).is_file());
+        // another server fetches it, unpacked to its cache
         let other_cache = cache.with_extension("other");
         let other = Files::new(Some(other_cache.clone()), 0);
         let found = other.find(st, "a/arc.ifc").unwrap().unwrap();
@@ -637,7 +917,7 @@ mod tests {
             let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + i as u64);
             fs::File::options().append(true).open(&p).unwrap().set_modified(t).unwrap();
         }
-        Files::new(Some(dir.clone()), 150).trim_cache();
+        Files::new(Some(dir.clone()), 150).trim_cache(Store::Local(&dir));
         let mut left: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         assert_eq!(left, ["c.ifc"], "the least recently used go first");

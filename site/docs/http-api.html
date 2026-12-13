@@ -206,7 +206,12 @@ format's extension) writes the file there and answers the report. An existing fi
 <h3>Upload</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
      -T ARC.ifc "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
-# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z"}</code></pre>
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"</code></pre>
 <p>A file uploaded, created or edited through the server is stored under an id of its own (a UUIDv7, so ids sort by
 time) in <code>.ifcnext/files</code> of the store: a folder or a bucket. Its path is a name, compared without case:
 <code>Project/Building/Model.ifc</code> organises models any way you like, and no folders are made for it. Writing a
@@ -216,15 +221,21 @@ path again adds a version; nothing is ever overwritten.</p>
 link to an id keeps showing the same model after new uploads. Plain files in the folder are still served by their
 path.</li>
 <li><b>Only once.</b> Send <code>If-None-Match: *</code> to refuse a path that is taken (<code>409 exists</code>).</li>
-<li><b>Only IFC.</b> The body must be an IFC file (it starts with <code>ISO-10303-21;</code>); any
+<li><b>Stored compressed.</b> Every file is kept as gzip (<code>&lt;id&gt;.ifc.gz</code>): an IFC file packs to a
+fifth or less, so the bucket costs that much less. Send it plain or gzip (ifcnext looks at the bytes, not the
+headers); <code>bytes</code> and <code>sha256</code> are those of the IFC file, <code>stored_bytes</code> what the
+store holds. To be opened, a file is unpacked once to the disk cache and memory-mapped, and checked against its
+<code>sha256</code>. A download is sent compressed (<code>Content-Encoding: gzip</code>) to a client that accepts it:
+browsers, <code>curl --compressed</code> and the HTTP libraries do.</li>
+<li><b>Only IFC.</b> The body must be an IFC file (it starts with <code>ISO-10303-21;</code>), plain or gzip; any
 <code>Content-Type</code> is accepted. A dropped connection gets <code>400</code> and stores nothing.</li>
-<li><b>Size.</b> Uploads are limited to 1024 MB by default; change it with <code>--max-upload-mb N</code>
-(<code>0</code>: no limit). A larger <code>Content-Length</code> is refused with <code>413</code> before any byte is
-read. Each version keeps its <code>sha256</code>.</li>
+<li><b>Size.</b> Uploads are limited to 1024 MB by default, as sent and once unpacked; change it with
+<code>--max-upload-mb N</code> (<code>0</code>: no limit). A larger <code>Content-Length</code> is refused with
+<code>413</code> before any byte is read. Each version keeps its <code>sha256</code>.</li>
 </ul>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
 # {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
-curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
 curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/v1/files/0193f6c2-…"   # one version</code></pre>
 
 <h3>Create and edit</h3>

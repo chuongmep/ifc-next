@@ -56,6 +56,7 @@ struct Settings {
     max_model_mb: Option<u64>,
     max_models: Option<usize>,
     max_connections: Option<u64>,
+    memory_mb: Option<u64>,
     cache_dir: Option<PathBuf>,
     cache_max_mb: Option<u64>,
     credentials: Option<BTreeMap<String, Secret>>,
@@ -100,6 +101,9 @@ pub struct Site {
     pub max_model_mb: u64,
     pub max_models: usize,
     pub max_connections: u64,
+    /// The memory its open models may take, in MB (0: no limit); `None`: a
+    /// share of what the server may use (see `serve`).
+    pub memory_mb: Option<u64>,
     pub cache_dir: PathBuf,
     pub cache_max_mb: u64,
     /// The storage credentials of the environment (`None`: from the environment).
@@ -117,8 +121,9 @@ pub struct Defaults {
     pub cache_max_mb: u64,
 }
 
-/// The environments of the file at `path` (all, or those `only` names, in that order).
-pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<Vec<Site>, Fail> {
+/// The environments of the file at `path` (all, or those `only` names, in
+/// that order), and the memory the whole server may use (`[defaults] memory_mb`).
+pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Site>, Option<u64>), Fail> {
     let text = std::fs::read_to_string(path).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let file: File = toml::from_str(&text).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let base = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -126,13 +131,17 @@ pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<Vec<Site>, Fai
         return Err(Fail::input(format!("{}: no environment: add one, e.g. [env.dev] with store = \"./models\"", path.display())));
     }
     let names: Vec<String> = if only.is_empty() { file.env.keys().cloned().collect() } else { only.to_vec() };
-    names
+    if let Some(dup) = names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)).map(|(_, n)| n) {
+        return Err(Fail::input(format!("--env names {dup} twice")));
+    }
+    let sites = names
         .iter()
         .map(|name| {
             let own = file.env.get(name).ok_or_else(|| Fail::input(format!("{}: no [env.{name}] (there are: {})", path.display(), file.env.keys().cloned().collect::<Vec<_>>().join(", "))))?;
             site(name, own, &file.defaults, base, d)
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok((sites, file.defaults.memory_mb))
 }
 
 fn site(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -> Result<Site, Fail> {
@@ -165,6 +174,8 @@ fn site(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -
         max_model_mb: pick!(max_model_mb).unwrap_or(d.max_model_mb),
         max_models: pick!(max_models).unwrap_or(d.max_models),
         max_connections: pick!(max_connections).unwrap_or(d.max_connections),
+        // only an environment's own: [defaults] memory_mb is the whole server's
+        memory_mb: own.memory_mb,
         cache_dir: pick!(cache_dir).map(|c| base.join(c)).unwrap_or_else(|| d.cache_dir.clone()),
         cache_max_mb: pick!(cache_max_mb).unwrap_or(d.cache_max_mb),
         credentials,
@@ -185,7 +196,7 @@ mod tests {
         let p = dir.join("ifcnext.toml");
         std::fs::write(&p, text).unwrap();
         let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
-        let r = load(&p, &only, &defaults()).map_err(|e| e.message);
+        let r = load(&p, &only, &defaults()).map(|(s, _)| s).map_err(|e| e.message);
         let _ = std::fs::remove_dir_all(&dir);
         r
     }

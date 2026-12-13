@@ -25,6 +25,21 @@ when the minor version goes up, and each one is listed here.
   `--cache-max-mb`, 10 GiB), memory-mapped like local files.
 - HTTPS on your own domain: `deploy/Caddyfile` and `docker compose --profile https up -d` with
   `IFCNEXT_DOMAIN`. `compose.yaml` takes a bucket (`IFCNEXT_STORE`) and its credentials from `.env`.
+- Files are stored compressed: uploads, `create` and `edit` keep `<id>.ifc.gz` (an IFC file packs
+  to a fifth or less of its size, and the store costs that much less). An upload may be sent plain
+  or as gzip. The record adds `"encoding": "gzip"` and `stored_bytes`; `bytes` and `sha256` stay
+  those of the IFC file. A file is unpacked once to the cache folder to be opened (and checked
+  against its `sha256`), and `GET /v1/files/{path or id}/content` sends it compressed
+  (`Content-Encoding: gzip`) to clients that accept it. Files stored plain by an earlier version
+  are still read.
+- A memory limit for the open models: `--memory-mb`, `IFCNEXT_MEMORY_MB` or `memory_mb` in
+  `ifcnext.toml` (`[defaults]` for the whole server, `[env.x]` for one environment). By default 40%
+  of the machine's memory or of the container's limit, so a 2 GB machine needs no settings. The
+  least recently used models close to make room; `GET /health` shows `memory_mb` (what the models
+  take, and the limit).
+- Any S3-compatible store with an `AWS_ENDPOINT_URL` (Cloudflare R2, MinIO, Ceph, Garage, Backblaze
+  B2, Wasabi, a server of your own), and `AWS_S3_ADDRESSING_STYLE=virtual` for stores that want
+  `bucket.host` (Alibaba OSS, Tencent COS).
 - `serve` reads `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (Render, Railway, Cloud Run, Heroku), and
   checks the store at start-up: a missing bucket or wrong credentials stop it before a port opens.
 - `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
@@ -43,6 +58,32 @@ when the minor version goes up, and each one is listed here.
 - Behind a reverse proxy, a server on `127.0.0.1` with a token accepts the proxy's `Host` (the
   localhost `Host` check is for servers without a token). An environment of `ifcnext.toml` needs a
   token wherever it listens, or `no_auth = true`.
+- A `.ifc.gz` and a model from a bucket or a web server are unpacked to the cache folder and
+  memory-mapped instead of being held in memory, so they take about 16 bytes per entity, as a
+  plain file does. `--max-model-mb` now limits the unpacked file.
+- The default cache folder is the user's own (`%LOCALAPPDATA%\ifcnext\cache`,
+  `$XDG_CACHE_HOME/ifcnext` or `~/.cache/ifcnext`) instead of a shared folder in the system's
+  temporary folder, where another user could put files.
+- Request bodies held at once are limited to 64 MB (more get `503 busy`), and conversions run one
+  at a time.
+
+### Fixed
+
+- Requests that asked at once for a model not open yet each opened their own copy: eight requests
+  for a 150 MB `.ifc.gz` took 1.8 GB. They now share one.
+- An unknown id in `model=` read the store's whole listing every time (many LIST calls in a
+  bucket); it is read again at most every 0.5 s (local) or 5 s (bucket).
+- A slow upload to a bucket held up every other upload; the bytes are now sent before the version
+  is taken.
+- Two uploads with `If-None-Match: *` at once could both be stored; and a file whose record could
+  not be written left its bytes behind.
+- A store of more than 100,000 files hid its newest files; a stalled upload to a bucket waited for
+  ever (writes now time out); an upload larger than a bucket takes was received in full before it
+  was refused.
+- Two requests fetching one file from a bucket at once could fail on Windows; the clean-up at
+  start-up deleted uploads other servers sharing the cache were receiving.
+- A panic in one environment of `serve --config` left the others running with no error; the
+  server now stops. A model opened again after its file changed closed another model.
 
 ## [0.4.0] - 2026-12-13
 

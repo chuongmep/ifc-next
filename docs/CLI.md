@@ -205,13 +205,16 @@ writing it again adds a version. `model=` takes a path (latest version) or an id
 plain files in a local folder are still found by path. `GET /v1/files/X` is the record of an id,
 or every version of a path; `GET /v1/files/X/content` downloads; `DELETE /v1/files/X` (needs
 `--allow-upload`) deletes a version or every version of a path. `If-None-Match: *` on a `PUT`
-refuses a path that is taken (`409 exists`). An upload must start with `ISO-10303-21;`
-(`400` otherwise); its `Content-Type` is not checked.
+refuses a path that is taken (`409 exists`). An upload must be an IFC file, plain or gzip
+(`400` otherwise); its `Content-Type` is not checked. Files are stored compressed
+(`<id>.ifc.gz`, `"encoding": "gzip"` and `stored_bytes` in the record), unpacked to the cache
+folder to be opened, and downloaded compressed (`Content-Encoding: gzip`) by clients that accept it.
 
 | Limit | Default | |
 |---|---|---|
 | `--max-upload-mb N` (`serve`) | 1024 | Largest upload in MB; `0` = no limit |
-| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model held in memory in MB: a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`, `https://`; `0` = no limit. Plain local files are memory-mapped and not limited. Over it: `too_large` |
+| `--memory-mb N` (`serve`, `mcp`) | 40% of the machine's or container's memory | Memory the open models may take in MB, shared by the environments (an environment's own `memory_mb` is its own); the least recently used close to make room; `0` = no limit. `GET /health` shows what they take |
+| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model unpacked in MB: a `.ifc.gz`, a stored file, or a model from `s3://`, `az://`, `https://` (written to the cache folder and memory-mapped); `0` = no limit. Plain local files are mapped as they are and not limited. Over it: `too_large` |
 | `--max-models N` (`serve`, `mcp`) | 16 | Models kept open; the least recently used closes first |
 
 Model paths are relative to `--root` and `/`-separated (`\` is accepted and read as `/`).

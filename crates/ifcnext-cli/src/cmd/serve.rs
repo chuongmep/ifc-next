@@ -43,14 +43,27 @@ const DEFAULT_WORKERS: usize = 4;
 
 pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     let check = a.check;
-    let sites = sites(a)?;
+    let flag_memory = a.memory_mb;
+    let (mut sites, file_memory) = sites(a)?;
+    share_memory(&mut sites, flag_memory.or(file_memory).unwrap_or_else(default_memory_mb));
     let mut ready = Vec::with_capacity(sites.len());
     for s in sites {
         ready.push(prepare(s, threads, no_index)?);
     }
     if check {
         for (ws, cfg) in &ready {
-            println!("{}: {} on {} (auth: {}, uploads: {}, writes: {})", cfg.name, ws.root_display(), cfg.bind, if cfg.token.is_some() { "bearer token" } else { "none" }, on_off(cfg.allow_upload), on_off(ws.is_writable()));
+            let mb = |b: Option<u64>| b.map_or("no limit".to_string(), |b| format!("{} MB", b / MB));
+            println!(
+                "{}: {} on {} (auth: {}, uploads: {}, writes: {}, memory: {}, largest model in memory: {})",
+                cfg.name,
+                ws.root_display(),
+                cfg.bind,
+                if cfg.token.is_some() { "bearer token" } else { "none" },
+                on_off(cfg.allow_upload),
+                on_off(ws.is_writable()),
+                mb(ws.memory()),
+                mb(ws.max_model_bytes())
+            );
         }
         println!("ok");
         return Ok(ExitCode::SUCCESS);
@@ -62,9 +75,13 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
         let done = done.clone();
         std::thread::spawn(move || {
             let name = cfg.name.clone();
-            let _ = done.send((name, http::run(std::sync::Arc::new(ws), cfg)));
+            // an environment that panics stops the server too, instead of
+            // leaving it up with one environment gone
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| http::run(std::sync::Arc::new(ws), cfg))).unwrap_or_else(|_| Err(std::io::Error::other("stopped by a panic")));
+            let _ = done.send((name, res));
         });
     }
+    drop(done);
     let (name, res) = stopped.recv().map_err(|e| Fail::internal(e.to_string()))?;
     res.map_err(|e| Fail::input(if name == DEFAULT_SITE { e.to_string() } else { format!("[env.{name}] {e}") }))?;
     Ok(ExitCode::SUCCESS)
@@ -81,16 +98,54 @@ fn on_off(b: bool) -> &'static str {
     }
 }
 
-/// The environments to serve: those of `--config`, or the one the flags describe.
-fn sites(a: ServeArgs) -> Result<Vec<Site>, Fail> {
+/// The memory the server may use for open models, in MB, when nothing says:
+/// 40% of the machine's (or, in a container, of its limit): on a 2 GB
+/// machine, 800 MB, and a model being read (at most half of it) still fits.
+fn default_memory_mb() -> u64 {
+    machine_memory_mb().map_or(1024, |m| (m * 2 / 5).max(256))
+}
+
+/// The memory of the machine, or the limit of the container it runs in, in MB (Linux).
+fn machine_memory_mb() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    let mut found = Vec::new();
+    // cgroup v2, then v1 (a huge value is "no limit")
+    for p in ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"] {
+        if let Some(b) = read(p).and_then(|s| s.trim().parse::<u64>().ok()).filter(|&b| b < 1 << 50) {
+            found.push(b >> 20);
+        }
+    }
+    let total_kb = read("/proc/meminfo").and_then(|s| s.lines().find_map(|l| l.strip_prefix("MemTotal:").and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())));
+    found.extend(total_kb.map(|kb| kb >> 10));
+    found.into_iter().min()
+}
+
+/// Give the environments that set no `memory_mb` of their own an equal
+/// share of what is left of `total_mb` (0: no limit).
+fn share_memory(sites: &mut [Site], total_mb: u64) {
+    let own: u64 = sites.iter().filter_map(|s| s.memory_mb).sum();
+    let rest = sites.iter().filter(|s| s.memory_mb.is_none()).count() as u64;
+    let each = if total_mb == 0 { 0 } else { (total_mb.saturating_sub(own) / rest.max(1)).max(64) };
+    for s in sites.iter_mut().filter(|s| s.memory_mb.is_none()) {
+        s.memory_mb = Some(each);
+    }
+}
+
+/// The environments to serve: those of `--config`, or the one the flags
+/// describe; and the memory `[defaults]` gives the whole server.
+fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
     // PaaS hosts (Render, Railway, Cloud Run, Heroku) say which port to use in PORT
     let bind = a.bind.clone().unwrap_or_else(|| std::env::var("PORT").ok().filter(|p| p.parse::<u16>().is_ok()).map_or_else(|| "127.0.0.1:8080".to_string(), |p| format!("0.0.0.0:{p}")));
-    let cache_dir = a.cache_dir.clone().unwrap_or_else(|| std::env::temp_dir().join("ifcnext-cache"));
+    let cache_dir = a.cache_dir.clone().unwrap_or_else(default_cache_dir);
     let d = config::Defaults { bind, max_upload_mb: a.max_upload_mb, max_model_mb: a.max_model_mb, max_models: a.max_models, max_connections: a.max_connections, cache_dir, cache_max_mb: a.cache_max_mb };
     if let Some(path) = &a.config {
         return config::load(path, &a.env, &d);
     }
-    Ok(vec![Site {
+    Ok((
+        vec![Site {
         name: DEFAULT_SITE.into(),
         root: a.root,
         bind: d.bind,
@@ -105,9 +160,12 @@ fn sites(a: ServeArgs) -> Result<Vec<Site>, Fail> {
         max_models: d.max_models,
         max_connections: d.max_connections,
         cache_dir: d.cache_dir,
-        cache_max_mb: d.cache_max_mb,
-        credentials: None,
-    }])
+            cache_max_mb: d.cache_max_mb,
+            memory_mb: None,
+            credentials: None,
+        }],
+        None,
+    ))
 }
 
 /// Check an environment's settings and open its store: everything that can
@@ -145,7 +203,12 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
     if !ws.is_remote() && (s.allow_upload || s.allow_write) {
         warn_if_read_only(&s.root);
     }
-    let ws = ws.with_writes(s.allow_write).with_index(!no_index).with_max_model_bytes(s.max_model_mb.saturating_mul(MB)).with_cache(s.cache_dir.clone(), s.cache_max_mb.saturating_mul(MB));
+    let ws = ws
+        .with_writes(s.allow_write)
+        .with_index(!no_index)
+        .with_max_model_bytes(s.max_model_mb.saturating_mul(MB))
+        .with_memory(s.memory_mb.unwrap_or(0).saturating_mul(MB))
+        .with_cache(s.cache_dir.clone(), s.cache_max_mb.saturating_mul(MB));
     // a bucket that does not exist, or credentials that do not work, fail now
     ws.check().map_err(|e| Fail::input(named(format!("{shown}: {}", e.message))))?;
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(DEFAULT_WORKERS)).max(2);
@@ -169,11 +232,26 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
 }
 
 /// `ifcnext mcp`: ifc_create and ifc_edit only with `--allow-write`.
-pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, allow_write: bool, no_index: bool) -> R {
+pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<u64>, allow_write: bool, no_index: bool) -> R {
     let ws = workspace(root, max_models)?;
-    let ws = ws.with_cache(std::env::temp_dir().join("ifcnext-cache"), crate::cli::DEFAULT_CACHE_MAX_MB.saturating_mul(MB)).with_writes(allow_write).with_index(!no_index).with_max_model_bytes(max_model_mb.saturating_mul(MB));
+    let ws = ws
+        .with_cache(default_cache_dir(), crate::cli::DEFAULT_CACHE_MAX_MB.saturating_mul(MB))
+        .with_writes(allow_write)
+        .with_index(!no_index)
+        .with_max_model_bytes(max_model_mb.saturating_mul(MB))
+        .with_memory(memory_mb.unwrap_or_else(default_memory_mb).saturating_mul(MB));
     mcp::run_stdio(&ws)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The user's own cache folder: models are served from it as they are, so it
+/// must not be one other users of the machine can write to (a shared
+/// temporary folder): `%LOCALAPPDATA%\ifcnext\cache`, `$XDG_CACHE_HOME/ifcnext`
+/// or `~/.cache/ifcnext`.
+fn default_cache_dir() -> std::path::PathBuf {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let dir = if cfg!(windows) { var("LOCALAPPDATA").map(|d| d.join("ifcnext").join("cache")) } else { var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache"))).map(|d| d.join("ifcnext")) };
+    dir.unwrap_or_else(|| std::env::temp_dir().join("ifcnext-cache"))
 }
 
 /// The served folder (`--root`): a local folder, or `s3://`, `az://`, `https://`.

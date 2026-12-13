@@ -11,7 +11,7 @@
 //!
 //! | Store | Variables |
 //! |---|---|
-//! | S3 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` (or `AWS_DEFAULT_REGION`), `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` (R2, MinIO) |
+//! | S3 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` (or `AWS_DEFAULT_REGION`), `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` (R2, MinIO, Ceph, any S3-compatible store), `AWS_S3_ADDRESSING_STYLE=virtual` (stores that want `bucket.host`) |
 //! | GCS | `GCS_HMAC_ACCESS_ID`, `GCS_HMAC_SECRET` (an HMAC key of a service account) |
 //! | Azure | `AZURE_STORAGE_SAS_TOKEN`, or `AZURE_STORAGE_KEY` (the account key); `AZURE_STORAGE_BLOB_ENDPOINT` (Azurite, sovereign clouds) |
 //!
@@ -159,6 +159,9 @@ pub struct Remote {
     s3: Option<S3Cfg>,
     s3_region: String,
     s3_endpoint: Option<String>,
+    /// Address a bucket at a custom endpoint as `bucket.host` instead of
+    /// `host/bucket` (`AWS_S3_ADDRESSING_STYLE=virtual`: Alibaba OSS, Tencent COS).
+    s3_virtual: bool,
     /// The HMAC key for `gs://` locations.
     gcs: Option<S3Cfg>,
     az: AzCfg,
@@ -182,7 +185,8 @@ const READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The two clients of a [`Remote`]: for web servers, and for S3 and Azure.
 fn agents(proxy_from_env: bool) -> (ureq::Agent, ureq::Agent) {
-    let base = || ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).timeout_read(READ_TIMEOUT).try_proxy_from_env(proxy_from_env);
+    // a store that stops reading an upload fails it, instead of holding the request for ever
+    let base = || ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).timeout_read(READ_TIMEOUT).timeout_write(READ_TIMEOUT).try_proxy_from_env(proxy_from_env);
     (base().build(), base().redirects(0).build())
 }
 
@@ -213,7 +217,12 @@ impl Remote {
         };
         let az = AzCfg { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
         let (agent, store) = agents(true);
-        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, gcs, az })
+        let s3_virtual = match env("AWS_S3_ADDRESSING_STYLE").as_deref().map(str::to_ascii_lowercase).as_deref() {
+            None | Some("path") | Some("auto") => false,
+            Some("virtual") => true,
+            Some(other) => return Err(OpError::new(ErrorCode::BadRequest, format!("AWS_S3_ADDRESSING_STYLE={other}: use path (the default) or virtual"))),
+        };
+        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, s3_virtual, gcs, az })
     }
 
     /// Write `body` at `loc` (an S3, GCS or Azure location), replacing any
@@ -260,7 +269,17 @@ impl Remote {
     /// The objects under `dir` (a folder: `s3://bucket/prefix`,
     /// `az://account/container/prefix`), recursively. A web server cannot be
     /// listed.
+    /// At most `LIST_MAX` objects: a listing of models people browse.
     pub fn list(&self, dir: &Location) -> OpResult<Vec<Listed>> {
+        self.list_up_to(dir, LIST_MAX)
+    }
+
+    /// Every object under `dir`: the files the server keeps, which must all be known.
+    pub fn list_all(&self, dir: &Location) -> OpResult<Vec<Listed>> {
+        self.list_up_to(dir, usize::MAX)
+    }
+
+    fn list_up_to(&self, dir: &Location, max: usize) -> OpResult<Vec<Listed>> {
         let prefix = match dir.key() {
             k if k.is_empty() || k.ends_with('/') => k.to_string(),
             k => format!("{k}/"),
@@ -303,11 +322,11 @@ impl Remote {
                 }
             };
             match after {
-                Some(t) if out.len() < LIST_MAX => next = Some(t),
+                Some(t) if out.len() < max => next = Some(t),
                 _ => break,
             }
         }
-        out.truncate(LIST_MAX);
+        out.truncate(max);
         Ok(out)
     }
 
@@ -414,6 +433,11 @@ impl Remote {
                 // virtual-hosted addresses, except for custom endpoints and
                 // bucket names with dots (they break the TLS name check)
                 let (base, host, path) = match &endpoint {
+                    Some(ep) if self.s3_virtual && !*gcs => {
+                        let (scheme, h) = ep.split_once("://").unwrap_or(("https", ep.as_str()));
+                        let host = format!("{bucket}.{h}");
+                        (format!("{scheme}://{host}"), host, path_key)
+                    }
                     Some(ep) => {
                         let host = ep.split_once("://").map_or(ep.as_str(), |x| x.1).to_string();
                         (ep.clone(), host, in_bucket(&encode(bucket, false)))
@@ -877,6 +901,24 @@ mod tests {
         assert_eq!(shared_key("PUT", Some(0), &headers, "/r", &[], key), shared_key("PUT", None, &headers, "/r", &[], key), "an empty body signs an empty length");
     }
 
+    /// Any S3-compatible store is one variable away: R2, MinIO, Ceph, Garage,
+    /// Backblaze, Wasabi (`host/bucket`), Alibaba OSS, Tencent COS (`bucket.host`).
+    #[test]
+    fn s3_compatible_stores() {
+        let at = |vars: &[(&str, &str)], loc: &str| {
+            let vars: std::collections::HashMap<&str, &str> = vars.iter().copied().chain([("AWS_ACCESS_KEY_ID", "k"), ("AWS_SECRET_ACCESS_KEY", "s")]).collect();
+            let r = Remote::from_vars(|k| vars.get(k).map(|v| v.to_string())).unwrap();
+            r.prepare("GET", &Location::parse(loc).unwrap(), &[], None, None).unwrap().0
+        };
+        assert_eq!(at(&[("AWS_ENDPOINT_URL", "https://acc.r2.cloudflarestorage.com"), ("AWS_REGION", "auto")], "s3://bkt/p/a.ifc"), "https://acc.r2.cloudflarestorage.com/bkt/p/a.ifc");
+        assert_eq!(at(&[("AWS_ENDPOINT_URL", "http://10.0.0.5:9000/")], "s3://bkt/a.ifc"), "http://10.0.0.5:9000/bkt/a.ifc");
+        let oss = [("AWS_ENDPOINT_URL", "https://oss-cn-hangzhou.aliyuncs.com"), ("AWS_S3_ADDRESSING_STYLE", "virtual")];
+        assert_eq!(at(&oss, "s3://bkt/a.ifc"), "https://bkt.oss-cn-hangzhou.aliyuncs.com/a.ifc");
+        assert!(at(&oss, "s3://bkt/").starts_with("https://bkt.oss-cn-hangzhou.aliyuncs.com/"));
+        let bad: std::collections::HashMap<&str, &str> = [("AWS_S3_ADDRESSING_STYLE", "vhost")].into();
+        assert!(Remote::from_vars(|k| bad.get(k).map(|v| v.to_string())).is_err());
+    }
+
     #[test]
     fn gcs_locations_go_to_google_signed_with_the_hmac_key() {
         let loc = Location::parse("gs://bkt/ifc/a.ifc").unwrap();
@@ -949,6 +991,7 @@ mod served {
             s3: Some(S3Cfg { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
             s3_region: "eu-west-1".into(),
             s3_endpoint,
+            s3_virtual: false,
             gcs: None,
             az,
         }

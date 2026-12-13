@@ -104,6 +104,19 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
 const MCP_BODY_LIMIT: usize = 1 << 20;
 /// Largest body of a POST to /v1/{op}.
 const OP_BODY_LIMIT: usize = 16 << 20;
+/// Request bodies held in memory at once, in all: past it, a request gets
+/// `503 busy` (else 512 connections of 16 MB could take 8 GB).
+const BODIES_BUDGET: usize = 64 << 20;
+static BODIES: AtomicUsize = AtomicUsize::new(0);
+
+/// Bytes of [`BODIES_BUDGET`] a request holds while it is answered.
+struct Held(usize);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        BODIES.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
 /// NDJSON bytes produced per batch (under one permit).
 const NDJSON_CHUNK: usize = 64 << 10;
 
@@ -345,17 +358,23 @@ fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-fn read_body(req: &mut Request<'_>, limit: usize) -> Result<Vec<u8>, OpError> {
+fn read_body(req: &mut Request<'_>, limit: usize) -> Result<(Vec<u8>, Held), OpError> {
     // refused before a byte is read: the connection then closes instead of skipping it
     if let Some(n) = req.body_length().filter(|&n| n > limit as u64) {
         return Err(OpError::new(ErrorCode::TooLarge, format!("request body of {n} bytes is over {limit} bytes")));
+    }
+    // the bytes it will hold: its length, or (chunked) as many as it may send
+    let want = req.body_length().map_or(limit, |n| n as usize);
+    let held = Held(want);
+    if BODIES.fetch_add(want, Ordering::Relaxed) + want > BODIES_BUDGET && want > 0 {
+        return Err(OpError::new(ErrorCode::Busy, "too many large requests at once: retry"));
     }
     let mut body = Vec::new();
     req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("cannot read the request body: {e}")))?;
     if body.len() > limit {
         return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {limit} bytes")));
     }
-    Ok(body)
+    Ok((body, held))
 }
 
 /// What a route answers with (errors are `Err(OpError)`).
@@ -370,8 +389,9 @@ enum Reply {
     Stream(Records),
     /// A file to download (200): content type, file name, bytes.
     Download(&'static str, String, Vec<u8>),
-    /// A file on disk to send (200): its name, and where it is.
-    File(String, std::path::PathBuf),
+    /// A file to send (200): its name, its bytes, and whether they are gzip
+    /// (sent with `Content-Encoding: gzip`).
+    File(String, Box<dyn Read + Send>, bool),
 }
 
 fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>) {
@@ -391,22 +411,20 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>)
             let _ = req.respond(r);
             (200, n)
         }
-        Ok(Reply::File(name, path)) => match std::fs::File::open(&path) {
-            Ok(f) => {
-                let n = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
-                let r = Response::stream(200, f)
-                    .with_header(header("Content-Type", "application/octet-stream"))
-                    .with_header(header("Content-Disposition", &format!("attachment; filename=\"{}\"", header_file_name(&name))))
-                    .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"));
-                let r = with_cors(r, &req, cfg);
-                let _ = req.respond(r);
-                (200, n)
+        Ok(Reply::File(name, body, packed)) => {
+            let sent = AtomicUsize::new(0);
+            let mut r = Response::stream(200, CountRead { inner: body, sent: &sent })
+                .with_header(header("Content-Type", "application/octet-stream"))
+                .with_header(header("Content-Disposition", &format!("attachment; filename=\"{}\"", header_file_name(&name))))
+                .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"))
+                .with_header(header("Vary", "Accept-Encoding"));
+            if packed {
+                r = r.with_header(header("Content-Encoding", "gzip"));
             }
-            Err(e) => {
-                let e = OpError::new(ErrorCode::NotFound, format!("{name}: {e}"));
-                (status_of(e.code), send_err(req, cfg, &e))
-            }
-        },
+            let r = with_cors(r, &req, cfg);
+            let _ = req.respond(r);
+            (200, sent.load(Ordering::Relaxed))
+        }
         Ok(Reply::Preflight(headers)) => {
             let mut r = Response::empty(204);
             for h in headers {
@@ -441,7 +459,7 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>)
         return Ok(route_options(req, cfg));
     }
     if path == "/health" || path == "/" {
-        return Ok(route_health());
+        return Ok(route_health(ws));
     }
     if !authorized(req, cfg) {
         return Err(OpError::new(ErrorCode::Unauthorized, "missing or wrong bearer token (Authorization: Bearer <token>)"));
@@ -469,13 +487,17 @@ fn route_options(req: &Request<'_>, cfg: &Config) -> Reply {
 }
 
 /// `GET /health` (and `/`): liveness and the endpoints, without auth.
-fn route_health() -> Reply {
+fn route_health(ws: &Workspace) -> Reply {
+    let mb = |b: u64| b >> 20;
     Reply::Json(
         200,
         json!({
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
+            // the memory the open models take (about), and their limit: when it is
+            // always full, give the server more (memory_mb)
+            "memory_mb": {"models": mb(ws.memory_used()), "limit": ws.memory().map(mb)},
             "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "GET /v1/files/{id|path}", "GET /v1/files/{id|path}/content", "DELETE /v1/files/{id|path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
         }),
     )
@@ -490,7 +512,7 @@ fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<
         return Err(OpError::new(ErrorCode::MethodNotAllowed, "MCP over HTTP: POST JSON-RPC messages to /mcp"));
     }
     check_content_type(req, &["application/json"])?;
-    let body = read_body(req, MCP_BODY_LIMIT)?;
+    let (body, _held) = read_body(req, MCP_BODY_LIMIT)?;
     let reply = {
         let _p = permits.acquire();
         mcp::handle_bytes(ws, &body)
@@ -529,7 +551,7 @@ fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Reques
         "GET" => {
             let _p = permits.acquire();
             match file.strip_suffix("/content") {
-                Some(target) => ws.file_content(target).map(|(name, path)| Reply::File(name, path)),
+                Some(target) => ws.file_content(target, accepts_gzip(req)).map(|(name, body, packed)| Reply::File(name, body, packed)),
                 None => ws.file_info(file).map(|v| Reply::Json(200, v)),
             }
         }
@@ -538,6 +560,32 @@ fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Reques
 }
 
 /// The last part of a path, as a `Content-Disposition` file name holds it (printable ASCII).
+/// Whether the client takes a gzip body (`Accept-Encoding: gzip`, not `gzip;q=0`).
+fn accepts_gzip(req: &Request<'_>) -> bool {
+    req.header("Accept-Encoding").is_some_and(|v| {
+        v.split(',').any(|c| {
+            let mut parts = c.split(';').map(str::trim);
+            let name = parts.next().unwrap_or_default();
+            let q0 = parts.any(|p| p.strip_prefix("q=").is_some_and(|q| q.trim().parse::<f32>().is_ok_and(|q| q == 0.0)));
+            (name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip")) && !q0
+        })
+    })
+}
+
+/// A body that counts the bytes sent (for the log).
+struct CountRead<'a> {
+    inner: Box<dyn Read + Send>,
+    sent: &'a AtomicUsize,
+}
+
+impl Read for CountRead<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let k = self.inner.read(buf)?;
+        self.sent.fetch_add(k, Ordering::Relaxed);
+        Ok(k)
+    }
+}
+
 fn header_file_name(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     let name: String = name.chars().map(|c| if c == ' ' || (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';')) { c } else { '_' }).collect();
@@ -548,6 +596,7 @@ fn header_file_name(path: &str) -> String {
 fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &str, rest: &str, query: &str) -> Result<Reply, OpError> {
     let op = rest.trim_end_matches('/').to_string();
     let mut args = query_args(query)?;
+    let mut _held = None;
     match method {
         "GET" if matches!(op.as_str(), "create" | "edit") => {
             return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /v1/{op} with a JSON body")));
@@ -558,7 +607,8 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
         "GET" => {}
         "POST" => {
             check_content_type(req, &["application/json"])?;
-            let body = read_body(req, OP_BODY_LIMIT)?;
+            let (body, held) = read_body(req, OP_BODY_LIMIT)?;
+            _held = Some(held);
             if !body.iter().all(u8::is_ascii_whitespace) {
                 match serde_json::from_slice::<Json>(&body) {
                     Ok(Json::Object(m)) => args.extend(m),

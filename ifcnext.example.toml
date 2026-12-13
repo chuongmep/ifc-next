@@ -25,7 +25,10 @@ uploads = true          # PUT /v1/files/{path}, DELETE /v1/files/{path or id}
 writes = false          # POST /v1/create and /v1/edit, MCP ifc_create and ifc_edit
 max_upload_mb = 1024    # 0: no limit
 # mcp = true            # MCP on /mcp
-# max_model_mb = 4096   # largest model held in memory (a .ifc.gz, a remote model)
+# memory_mb = 800       # memory the open models of the whole server may take (default: 40% of
+#                       # the machine's or container's memory; 0: no limit). An [env.x] memory_mb
+#                       # is that environment's own; the others share the rest
+# max_model_mb = 4096   # largest model unpacked (a .ifc.gz) or read from a bucket
 # max_models = 16       # models kept open
 # max_connections = 512
 # cache_dir = "/var/cache/ifcnext"  # where models in object storage are kept on disk

@@ -217,9 +217,13 @@ pub enum Cmd {
         #[arg(long, hide = true)]
         read_only: bool,
         /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
-        /// model from s3://, az://, https://); 0 = no limit
+        /// model from s3://, az://, https://), at most half of --memory-mb; 0 = no limit but that
         #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
         max_model_mb: u64,
+        /// Memory the open models may take, in MB (default: 40% of the
+        /// machine's or container's memory; 0 = no limit)
+        #[arg(long, env = "IFCNEXT_MEMORY_MB")]
+        memory_mb: Option<u64>,
     },
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
@@ -452,7 +456,7 @@ pub struct ServeArgs {
     #[arg(long, env = "IFCNEXT_BIND")]
     pub bind: Option<String>,
     /// Folder where models from object storage are copied before they are
-    /// opened (default: a folder in the system's temporary folder)
+    /// opened (default: the user cache folder, LOCALAPPDATA/ifcnext/cache or ~/.cache/ifcnext)
     #[arg(long, env = "IFCNEXT_CACHE_DIR")]
     pub cache_dir: Option<PathBuf>,
     /// Most MB kept in --cache-dir (the least recently used go first); 0 = no limit
@@ -476,13 +480,18 @@ pub struct ServeArgs {
     #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = DEFAULT_MAX_UPLOAD_MB)]
     pub max_upload_mb: u64,
     /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
-    /// model from s3://, az://, https://); 0 = no limit. Plain local files
-    /// are mapped and not limited
+    /// model from s3://, az://, https://), at most half of --memory-mb;
+    /// 0 = no limit but that. Plain local files are mapped and not limited
     #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
     pub max_model_mb: u64,
     /// Models kept open in memory
     #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
     pub max_models: usize,
+    /// Memory the open models may take, in MB, shared by the environments
+    /// (default: 40% of the machine's or container's memory; 0 = no limit).
+    /// The least recently used models close to make room
+    #[arg(long, env = "IFCNEXT_MEMORY_MB")]
+    pub memory_mb: Option<u64>,
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
