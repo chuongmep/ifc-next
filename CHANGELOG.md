@@ -23,7 +23,10 @@ when the minor version goes up, and each one is listed here.
   the `duckdb` program); Primavera P6 XER from the model's `IfcTask` work schedule (or one activity
   per element); OBJ, STL, glTF, GLB and USD (`.usda`). Every table format holds the same tables
   (`elements`, `properties`, `tree`, `model`) with typed values. Files appear only when complete, a
-  large Excel table continues on further sheets, and a GLB is split below 4 GiB. Also in the
+  large Excel table continues on further sheets, a GLB is split below 4 GiB, and the files of one
+  output (OBJ and MTL, glTF and BIN) are replaced together or not at all. XER activities keep their
+  time of day on an 8-hour, 5-day calendar, and codes, loops and repeated links P6 would refuse are
+  cleaned with a warning. Also in the
   `ifcnext` crate as `ifcnext::convert` (feature `convert`, on by default).
 - `ifcnext convert` writes every format above, chosen by the output's extension or `--to`, with
   `--formats` to list them. New options: `-t`/`--type` (`--include` still works), `-w`/`--where`,

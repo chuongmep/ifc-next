@@ -57,6 +57,20 @@ fn base64(b: &[u8]) -> String {
     s
 }
 
+/// A file name as a relative URI reference (RFC 3986): everything but the
+/// unreserved characters percent-encoded, so `#`, `%`, `?` and spaces stay part of the name.
+fn uri_encode(name: &str) -> String {
+    let mut s = String::with_capacity(name.len());
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
+}
+
 /// The output of one geometry conversion.
 enum GeomSink {
     Obj(ObjWriter<Sink, Sink>),
@@ -71,8 +85,11 @@ impl GeomSink {
         let main = out.main().to_path_buf();
         Ok(match format {
             Format::Obj => {
-                let mtl_path = sibling(&main, "mtl");
-                let name = mtl_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "materials.mtl".into());
+                // `mtllib` takes names separated by spaces and `#` starts a comment:
+                // the material file's name has neither
+                let stem: String = main.file_stem().map(|n| n.to_string_lossy().chars().map(|c| if c.is_whitespace() || c == '#' { '_' } else { c }).collect()).unwrap_or_else(|| "materials".into());
+                let mtl_path = main.with_file_name(format!("{stem}.mtl"));
+                let name = format!("{stem}.mtl");
                 let obj = out.create(&main)?;
                 let mtl = out.create(&mtl_path)?;
                 GeomSink::Obj(ObjWriter::new(obj, mtl, &name, opts)?)
@@ -129,7 +146,7 @@ impl GeomSink {
                 let main = out.main().to_path_buf();
                 let bin_path = sibling(&main, "bin");
                 let bin_name = bin_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "buffer.bin".into());
-                let (json, bin) = glb.finish_parts(|b| Some(if embed { format!("data:application/octet-stream;base64,{}", base64(b)) } else { bin_name.clone() }));
+                let (json, bin) = glb.finish_parts(|b| Some(if embed { format!("data:application/octet-stream;base64,{}", base64(b)) } else { uri_encode(&bin_name) }));
                 let mut j = out.create(&main)?;
                 j.write_all(json.as_bytes())?;
                 out.finish(j)?;

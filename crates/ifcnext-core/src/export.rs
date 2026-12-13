@@ -426,7 +426,8 @@ impl GlbWriter {
             bin.len()
         );
         if me.node_count == 0 {
-            json = r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{"nodes":[]}]}"#.to_string();
+            // glTF: a scene's `nodes` must not be empty, so the empty scene has none
+            json = r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{}]}"#.to_string();
             bin.clear();
         }
         (json, bin)

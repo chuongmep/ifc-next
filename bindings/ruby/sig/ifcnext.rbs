@@ -131,7 +131,7 @@ module Ifcnext
     "files" => Array[String],             # main file first; empty for convert_bytes
     "bytes" => Integer,
     "tables" => Array[convert_table],
-    "geometry" => convert_geometry?,
+    ?"geometry" => convert_geometry,
     "warnings" => Array[String],
     "seconds" => Float
   }

@@ -64,6 +64,8 @@ Which tables a format gets by default:
 `Options::tables` picks the tables. A one-table format accepts a single table (`--tables properties`
 gives a CSV of property values). `Options::wide` changes the layout, `Options::select` picks the
 columns of `elements` and their order, and `properties: false` leaves property values out.
+A property column shows exactly one set and property, so `Pset.X` and `pset.x` are two columns.
+Column names are unique without regard to case, as SQLite needs: a repeated name gets `_2`, `_3`, ...
 
 Values keep their types: numbers are numbers in SQLite, Parquet, Excel and JSON, booleans are
 booleans (`1`/`0` in SQLite), and lengths, areas and volumes are in the file's own units. The units
@@ -100,8 +102,16 @@ tables, ready to import into Primavera P6.
 - Times come from `IfcTaskTime` (IFC4, IFC4X3) or `IfcScheduleTimeControl` (IFC2X3): scheduled start,
   finish and duration, actual start and finish, and completion.
 - `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags.
-- Durations are work hours on one 5-day, 8-hour calendar (a day is 8 hours, a week 40, a month 172,
-  as in P6). Elapsed durations count 24 hours a day.
+- Durations are work hours on one 5-day, 8-hour calendar (Monday to Friday, 08:00 to 12:00 and
+  13:00 to 17:00; a day is 8 hours, a week 40, a month 172, as in P6). A start outside working time
+  moves to the next working hour, and the time of day counts: 8 hours from 13:00 end at 12:00 the
+  next day. An elapsed duration (IFC4 `ELAPSEDTIME`) runs on the wall clock: its finish is the start
+  plus 24 hours a day, and the activity's duration is the work hours in between.
+- P6 needs what IFC does not enforce, so the schedule is cleaned, with a warning for each kind of
+  change: a repeated activity code gets a suffix (`-2`, `-3`, ...); a task linked to itself, a second
+  link between the same two tasks, and a link that closes a loop are left out. Leads (negative lags)
+  keep their sign. A date that does not exist (`2024-02-31`) or a duration longer than 1,000 years
+  is ignored, as if absent.
 
 A model without tasks is an error, since there is no schedule to write. `activities: "elements"`
 (`--activities elements`) instead makes one activity per element, grouped by building and storey: a
@@ -163,7 +173,10 @@ An option that does not apply to the format is ignored. An option with a bad val
 
 `convert_file` writes every file next to its target under a temporary name and renames it into place
 at the end. A failed conversion leaves nothing behind, never a half-written file, and an existing
-file is only replaced when `overwrite` is set.
+file is only replaced when `overwrite` is set. Several files (OBJ and its `.mtl`, glTF and its
+`.bin`) are replaced together or not at all: if one cannot be moved into place, the others are put
+back as they were. The output is never an IFC file (`.ifc`, `.ifczip`, `.ifcxml`, `.ifc.gz`), and
+`ifcnext convert` refuses an output that is its input.
 
 `convert_bytes` returns the file in memory. It handles every format that is a single file, which is
 all of them except OBJ (geometry and materials are two files) and DuckDB (made by another program). In

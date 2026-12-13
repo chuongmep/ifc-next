@@ -386,6 +386,18 @@ fn convert_to_data_formats() {
     assert!(j["parse_seconds"].is_number());
     assert_eq!(run(&["convert", &w, tmp("x.csv").to_str().unwrap(), "--tables", "nope"]).status.code(), Some(2));
     assert_eq!(run(&["convert", &w, tmp("x.csv").to_str().unwrap(), "--tables", "elements,tree"]).status.code(), Some(2), "csv holds one table");
+    // never over the input, never over an IFC file; ranges as in JSON
+    let same = tmp("same.ifc");
+    std::fs::copy(&w, &same).unwrap();
+    let before = std::fs::read(&same).unwrap();
+    for out in [same.clone(), tmp("other.ifc")] {
+        let o = run(&["convert", same.to_str().unwrap(), out.to_str().unwrap(), "--to", "csv"]);
+        assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    }
+    assert_eq!(std::fs::read(&same).unwrap(), before);
+    assert!(!tmp("other.ifc").exists());
+    assert_eq!(run(&["convert", &w, tmp("s.glb").to_str().unwrap(), "--segments", "2"]).status.code(), Some(2));
+    assert_eq!(run(&["convert", &w, tmp("s.glb").to_str().unwrap(), "--glb-split-mb", "17592186044416"]).status.code(), Some(2));
     // XER: no tasks in this model, unless one activity per element
     let o = run(&["convert", &w, tmp("x.xer").to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(2));

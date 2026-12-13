@@ -194,7 +194,8 @@ pub enum Cmd {
     /// ifc_clash (clash detection), ifc_get over the IFC files in --root, plus
     /// with --allow-write, ifc_create, which writes new IFC files into --root
     /// (never outside it; never over an existing file unless asked), and
-    /// ifc_edit, which edits a model in place or into a new file. Without
+    /// ifc_edit, which edits a model in place or into a new file, and
+    /// ifc_convert, which writes a model as tables, a schedule or 3D. Without
     /// --allow-write the folder is never changed.
     Mcp {
         /// Folder whose IFC files are served (nothing outside it can be read):
@@ -204,7 +205,7 @@ pub enum Cmd {
         /// Models kept open in memory
         #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
         max_models: usize,
-        /// Offer ifc_create and ifc_edit, which write IFC files in the folder
+        /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
         /// (off by default: text inside a model could steer an agent)
         #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
         allow_write: bool,
@@ -455,7 +456,7 @@ pub struct ServeArgs {
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
-    /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
+    /// Allow POST /v1/create, POST /v1/edit, POST /v1/convert with an output and the MCP tools ifc_create, ifc_edit and ifc_convert to write files in the folder
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
     /// Connections served at once; more are answered 503

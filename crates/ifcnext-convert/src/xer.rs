@@ -33,6 +33,9 @@ const MONTH_HOURS: f64 = 172.0;
 const YEAR_HOURS: f64 = 2000.0;
 const CALENDAR_ID: u64 = 1;
 const PROJECT_ID: u64 = 1;
+/// The longest duration or lag read, in hours: 1,000 years of work days. Longer
+/// values (and ones that are not finite numbers) are treated as missing.
+const MAX_HOURS: f64 = 2_000_000.0;
 /// The P6 version the header names.
 const XER_VERSION: &str = "20.12";
 
@@ -69,28 +72,91 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// Days in a month of the proleptic Gregorian calendar.
+fn month_days(y: i64, m: i64) -> i64 {
+    match m {
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Minutes into the working day (08:00 to 12:00, 13:00 to 17:00) as work hours done.
+fn worked_by(minutes: i64) -> f64 {
+    let m = minutes as f64;
+    if m <= 480.0 {
+        0.0
+    } else if m <= 720.0 {
+        (m - 480.0) / 60.0
+    } else if m <= 780.0 {
+        4.0
+    } else if m <= 1020.0 {
+        4.0 + (m - 780.0) / 60.0
+    } else {
+        DAY_HOURS
+    }
+}
+
+/// Work days in `[from, to)` (days since 1970-01-01), in constant time.
+fn workdays_between(from: i64, to: i64) -> i64 {
+    if to <= from {
+        return 0;
+    }
+    let n = to - from;
+    let mut count = n / 7 * 5;
+    for d in from + n / 7 * 7..to {
+        if (DateTime { days: d, minutes: 0 }).is_workday() {
+            count += 1;
+        }
+    }
+    count
+}
+
 impl DateTime {
-    /// ISO 8601: `YYYY-MM-DD`, optionally `THH:MM[:SS[.fff]]` and a zone (ignored).
-    pub fn parse(s: &str) -> Option<DateTime> {
-        let s = s.trim();
-        let num = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<i64>().ok());
-        let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-        if s.as_bytes().get(4) != Some(&b'-') || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    /// A checked date: years 1 to 9999, a day that exists, a time of day up to 24:00.
+    fn checked(y: i64, m: i64, d: i64, h: i64, mi: i64) -> Option<DateTime> {
+        if !(1..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=month_days(y, m)).contains(&d) || !(0..=24).contains(&h) || !(0..60).contains(&mi) || (h == 24 && mi > 0) {
             return None;
         }
-        let mut minutes = 0;
-        if matches!(s.as_bytes().get(10), Some(b'T') | Some(b' ')) {
-            let (h, mi) = (num(11, 13)?, num(14, 16)?);
-            if !(0..=24).contains(&h) || !(0..60).contains(&mi) {
-                return None;
-            }
-            minutes = h * 60 + mi;
-        }
-        Some(DateTime { days: days_from_civil(y, m, d), minutes })
+        let (days, minutes) = (days_from_civil(y, m, d), h * 60 + mi);
+        // 24:00 is the next day's 00:00
+        Some(if minutes == 1440 { DateTime { days: days + 1, minutes: 0 } } else { DateTime { days, minutes } })
     }
 
-    fn from_ymd_hm(y: i64, m: i64, d: i64, h: i64, mi: i64) -> DateTime {
-        DateTime { days: days_from_civil(y, m, d), minutes: h * 60 + mi }
+    /// ISO 8601: `YYYY-MM-DD`, optionally `THH[:MM[:SS[.fff]]]` and a zone (ignored).
+    pub fn parse(s: &str) -> Option<DateTime> {
+        let s = s.trim();
+        let num = |a: usize, b: usize| s.get(a..b).filter(|x| x.bytes().all(|c| c.is_ascii_digit())).and_then(|x| x.parse::<i64>().ok());
+        if s.as_bytes().get(4) != Some(&b'-') || s.as_bytes().get(7) != Some(&b'-') {
+            return None;
+        }
+        let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+        let (mut h, mut mi) = (0, 0);
+        if matches!(s.as_bytes().get(10), Some(b'T') | Some(b' ')) {
+            h = num(11, 13)?;
+            if s.as_bytes().get(13) == Some(&b':') {
+                mi = num(14, 16)?;
+            }
+        }
+        DateTime::checked(y, m, d, h, mi)
+    }
+
+    /// The first working moment at or after this one (08:00 to 12:00 or 13:00 to 17:00 of a
+    /// work day; 17:00 itself is kept, the end of a day, as for a finish milestone).
+    fn to_work_time(self) -> DateTime {
+        let mut d = self;
+        if d.minutes > 1020 {
+            d = DateTime { days: d.days + 1, minutes: 480 };
+        } else if d.minutes < 480 {
+            d.minutes = 480;
+        } else if (720..780).contains(&d.minutes) {
+            d.minutes = 780;
+        }
+        while !d.is_workday() {
+            d = DateTime { days: d.days + 1, minutes: 480 };
+        }
+        d
     }
 
     /// XER's `YYYY-MM-DD HH:MM`.
@@ -110,48 +176,49 @@ impl DateTime {
         self.weekday() < 5
     }
 
-    /// The date this many work hours later on the 8-hour, 5-day calendar
-    /// (08:00 to 12:00 and 13:00 to 17:00), starting at `self`.
+    /// The moment this many work hours later on the 8-hour, 5-day calendar
+    /// (08:00 to 12:00 and 13:00 to 17:00), counted from `self` (moved to working time first).
+    /// `hours` must be finite and at most [`MAX_HOURS`] (see [`duration_hours`]).
     fn plus_work_hours(self, hours: f64) -> DateTime {
+        let start = self.to_work_time();
         if hours <= 0.0 {
-            return self;
+            return start;
         }
-        let mut d = DateTime { days: self.days, minutes: 0 };
-        while !d.is_workday() {
-            d.days += 1;
+        let k = worked_by(start.minutes) + hours.min(MAX_HOURS);
+        let mut whole = (k / DAY_HOURS).floor() as i64;
+        let mut rest = k - whole as f64 * DAY_HOURS;
+        if rest < 1e-9 {
+            whole -= 1; // ends at 17:00 of the last day
+            rest = DAY_HOURS;
         }
-        let days = (hours / DAY_HOURS).floor() as i64;
-        let rest = hours - days as f64 * DAY_HOURS;
-        let mut left = days;
-        if rest == 0.0 {
-            left -= 1; // ends at 17:00 of the last day
-        }
+        // `whole` work days after the start day: whole weeks at once, then day by day
+        let mut day = start.days + whole / 5 * 7;
+        let mut left = whole % 5;
         while left > 0 {
-            d.days += 1;
-            if d.is_workday() {
+            day += 1;
+            if (DateTime { days: day, minutes: 0 }).is_workday() {
                 left -= 1;
             }
         }
-        let worked = if rest == 0.0 { DAY_HOURS } else { rest };
-        let end_minutes = if worked <= 4.0 { 8 * 60 + (worked * 60.0).round() as i64 } else { 13 * 60 + ((worked - 4.0) * 60.0).round() as i64 };
-        DateTime { days: d.days, minutes: end_minutes }
+        let minutes = if rest <= 4.0 { 480 + (rest * 60.0).round() as i64 } else { 780 + ((rest - 4.0) * 60.0).round() as i64 };
+        DateTime { days: day, minutes }
     }
 
-    /// Work hours from `self` to `end` on the 8-hour, 5-day calendar, counted
-    /// in whole work days (both ends included).
+    /// Work hours from `self` to `end` on the 8-hour, 5-day calendar; an end at
+    /// 00:00 (a date without a time) counts its whole day.
     fn work_hours_to(self, end: DateTime) -> f64 {
-        if end < self {
+        let end = if end.minutes == 0 { DateTime { days: end.days, minutes: 1440 } } else { end };
+        if end <= self {
             return 0.0;
         }
-        let mut n = 0;
-        let mut d = self.days;
-        while d <= end.days {
-            if (DateTime { days: d, minutes: 0 }).is_workday() {
-                n += 1;
-            }
-            d += 1;
-        }
-        n as f64 * DAY_HOURS
+        let at = |d: DateTime| if d.is_workday() { worked_by(d.minutes) } else { 0.0 };
+        workdays_between(self.days, end.days) as f64 * DAY_HOURS - at(self) + at(DateTime { days: end.days, minutes: end.minutes })
+    }
+
+    /// This moment plus wall-clock hours (elapsed time).
+    fn plus_hours(self, hours: f64) -> DateTime {
+        let total = self.days * 1440 + self.minutes + (hours.min(MAX_HOURS) * 60.0).round() as i64;
+        DateTime { days: total.div_euclid(1440), minutes: total.rem_euclid(1440) }
     }
 
     /// Now (UTC), to the minute.
@@ -161,11 +228,15 @@ impl DateTime {
     }
 }
 
-/// An ISO 8601 duration (`P3D`, `PT4H30M`, `P1W`) in hours: work time on the
-/// 8-hour calendar, or elapsed (24 hours a day) when `elapsed`.
+/// An ISO 8601 duration (`P3D`, `PT4H30M`, `P1W`, `-P1D`) in hours: work time on
+/// the 8-hour calendar, or elapsed (24 hours a day) when `elapsed`. Negative
+/// with a leading `-`; `None` when malformed, not finite or longer than [`MAX_HOURS`].
 pub(crate) fn duration_hours(s: &str, elapsed: bool) -> Option<f64> {
     let s = s.trim();
-    let rest = s.strip_prefix('P').or_else(|| s.strip_prefix("-P"))?;
+    let (sign, rest) = match s.strip_prefix('-') {
+        Some(r) => (-1.0, r.strip_prefix('P')?),
+        None => (1.0, s.strip_prefix('P')?),
+    };
     let (day, week, month, year) = if elapsed { (24.0, 168.0, 730.0, 8760.0) } else { (DAY_HOURS, WEEK_HOURS, MONTH_HOURS, YEAR_HOURS) };
     let mut hours = 0.0;
     let mut num = String::new();
@@ -192,7 +263,7 @@ pub(crate) fn duration_hours(s: &str, elapsed: bool) -> Option<f64> {
             }
         }
     }
-    (any && num.is_empty()).then_some(hours)
+    (any && num.is_empty() && hours.is_finite() && hours <= MAX_HOURS).then_some(sign * hours)
 }
 
 /// An activity or WBS node.
@@ -205,8 +276,10 @@ struct Task {
     milestone: bool,
     start: Option<DateTime>,
     finish: Option<DateTime>,
-    /// Planned duration, hours.
+    /// Planned duration, hours (work hours, or wall-clock hours when `elapsed`).
     hours: Option<f64>,
+    /// The duration is elapsed time (IfcTaskDurationEnum ELAPSEDTIME).
+    elapsed: bool,
     actual_start: Option<DateTime>,
     actual_finish: Option<DateTime>,
     /// 0 to 100.
@@ -250,12 +323,15 @@ fn ifc_date(m: &Model, v: Option<&Value>) -> Option<DateTime> {
     let id = v.as_ref()?;
     let a = args(m, id);
     match m.type_of(id)? {
-        "IFCCALENDARDATE" => Some(DateTime::from_ymd_hm(a.get(2)?.as_int()?, a.get(1)?.as_int()?, a.first()?.as_int()?, 0, 0)),
+        "IFCCALENDARDATE" => DateTime::checked(a.get(2)?.as_int()?, a.get(1)?.as_int()?, a.first()?.as_int()?, 0, 0),
         "IFCDATEANDTIME" => {
             let d = ifc_date(m, a.first())?;
             let t = a.get(1).and_then(|v| v.as_ref()).map(|t| args(m, t)).unwrap_or_default();
             let h = t.first().and_then(|v| v.as_int()).unwrap_or(0);
             let mi = t.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if !(0..24).contains(&h) || !(0..60).contains(&mi) {
+                return None;
+            }
             Some(DateTime { days: d.days, minutes: h * 60 + mi })
         }
         _ => None,
@@ -288,7 +364,8 @@ fn read_schedule(m: &Model) -> Schedule {
             if let Some(tt) = a.get(11).and_then(|v| v.as_ref()) {
                 let ta = args(m, tt);
                 let elapsed = ta.get(3).and_then(|v| v.as_enum()) == Some("ELAPSEDTIME");
-                t.hours = ta.get(4).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed));
+                t.hours = ta.get(4).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed)).filter(|h| *h >= 0.0);
+                t.elapsed = elapsed;
                 t.start = ifc_date(m, ta.get(5));
                 t.finish = ifc_date(m, ta.get(6));
                 t.actual_start = ifc_date(m, ta.get(16));
@@ -311,7 +388,8 @@ fn read_schedule(m: &Model) -> Schedule {
                     t.start = ifc_date(m, ta.get(8));
                     t.actual_finish = ifc_date(m, ta.get(9));
                     t.finish = ifc_date(m, ta.get(12));
-                    t.hours = ta.get(13).and_then(|v| v.as_f64()).map(|s| s / 3600.0);
+                    // ScheduleDuration in seconds, read as work time (IFC2X3 does not say which)
+                    t.hours = ta.get(13).and_then(|v| v.as_f64()).map(|s| s / 3600.0).filter(|h| h.is_finite() && (0.0..=MAX_HOURS).contains(h));
                     t.complete = ta.get(22).and_then(|v| v.as_f64()).map(completion).unwrap_or(0.0);
                 }
             }
@@ -358,13 +436,14 @@ fn read_schedule(m: &Model) -> Schedule {
             _ => "PR_FS",
         };
         let lag_hours = match a.get(6) {
-            Some(v) if ifc2x3 => v.as_f64().map(|s| s / 3600.0).unwrap_or(0.0),
+            Some(v) if ifc2x3 => v.as_f64().map(|s| s / 3600.0).filter(|h| h.is_finite() && h.abs() <= MAX_HOURS).unwrap_or(0.0),
             Some(v) => v
                 .as_ref()
                 .map(|lag| {
                     let la = args(m, lag);
                     let elapsed = la.get(4).and_then(|v| v.as_enum()) == Some("ELAPSEDTIME");
-                    la.get(3).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed)).unwrap_or(0.0)
+                    // an elapsed lag on the 40-hour week: its share of a 168-hour week
+                    la.get(3).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed)).map(|h| if elapsed { h * WEEK_HOURS / 168.0 } else { h }).unwrap_or(0.0)
                 })
                 .unwrap_or(0.0),
             None => 0.0,
@@ -375,6 +454,21 @@ fn read_schedule(m: &Model) -> Schedule {
 }
 
 /// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.
+/// Whether `to` can be reached from `from` through `next` (iterative, no recursion).
+fn reaches(next: &FxMap<u64, Vec<u64>>, from: u64, to: u64) -> bool {
+    let mut stack = vec![from];
+    let mut seen: FxMap<u64, ()> = FxMap::default();
+    while let Some(n) = stack.pop() {
+        if n == to {
+            return true;
+        }
+        if seen.insert(n, ()).is_none() {
+            stack.extend(next.get(&n).into_iter().flatten().copied());
+        }
+    }
+    false
+}
+
 fn completion(r: f64) -> f64 {
     if r <= 1.0 {
         (r * 100.0).clamp(0.0, 100.0)
@@ -483,6 +577,9 @@ struct Builder {
     finish: Option<DateTime>,
     default_start: DateTime,
     codes: u64,
+    /// Activity codes written, and how many were renamed to keep them unique.
+    used_codes: FxMap<String, ()>,
+    renamed: usize,
 }
 
 impl Builder {
@@ -520,13 +617,36 @@ impl Builder {
             self.ids.insert(t.ifc, id);
         }
         self.codes += 10;
-        let code = if t.code.is_empty() { format!("A{}", 1000 + self.codes) } else { t.code.chars().take(40).collect() };
-        let mut hours = t.hours.or_else(|| Some(t.start?.work_hours_to(t.finish?))).unwrap_or(if t.milestone { 0.0 } else { DAY_HOURS });
+        let mut code: String = if t.code.is_empty() { format!("A{}", 1000 + self.codes) } else { t.code.chars().take(40).collect() };
+        // P6 needs unique activity codes
+        if self.used_codes.contains_key(&code) {
+            let base: String = code.chars().take(34).collect();
+            let mut n = 2;
+            while self.used_codes.contains_key(&format!("{base}-{n}")) {
+                n += 1;
+            }
+            code = format!("{base}-{n}");
+            self.renamed += 1;
+        }
+        self.used_codes.insert(code.clone(), ());
+        let start = t.start.or(t.actual_start).unwrap_or(self.default_start).to_work_time();
+        let planned = t.finish.filter(|f| *f > start);
+        let (mut hours, finish) = match (t.hours, planned) {
+            (Some(h), _) if t.elapsed => {
+                let f = planned.unwrap_or_else(|| start.plus_hours(h));
+                (start.work_hours_to(f), f)
+            }
+            (Some(h), Some(f)) => (h, f),
+            (Some(h), None) => (h, start.plus_work_hours(h)),
+            (None, Some(f)) => (start.work_hours_to(f), f),
+            (None, None) => {
+                let h = if t.milestone { 0.0 } else { DAY_HOURS };
+                (h, start.plus_work_hours(h))
+            }
+        };
         if t.milestone {
             hours = 0.0;
         }
-        let start = t.start.or(t.actual_start).unwrap_or(self.default_start);
-        let finish = t.finish.filter(|f| *f >= start).unwrap_or_else(|| start.plus_work_hours(hours));
         self.start = Some(self.start.map_or(start, |s| s.min(start)));
         self.finish = Some(self.finish.map_or(finish, |f| f.max(finish)));
         let done = t.complete >= 100.0 || t.actual_finish.is_some();
@@ -616,6 +736,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         finish: None,
         default_start: today,
         codes: 0,
+        used_codes: FxMap::default(),
+        renamed: 0,
     };
     let project;
     match o.activities {
@@ -639,12 +761,19 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
             for &t in &s.loose {
                 place(&mut b, &s, t, root, 0);
             }
-            let mut skipped = 0;
+            let (mut skipped, mut bad) = (0, 0);
+            // successors written so far, to refuse self links, repeats and loops (P6 rejects them)
+            let mut next: FxMap<u64, Vec<u64>> = FxMap::default();
             for (k, q) in s.sequences.iter().enumerate() {
                 let (Some(&pt), Some(&st)) = (b.ids.get(&q.pred), b.ids.get(&q.succ)) else {
                     skipped += 1;
                     continue;
                 };
+                if pt == st || next.get(&pt).is_some_and(|v| v.contains(&st)) || reaches(&next, st, pt) {
+                    bad += 1;
+                    continue;
+                }
+                next.entry(pt).or_default().push(st);
                 b.pred.add(&[
                     ("task_pred_id", (k + 1).to_string()),
                     ("task_id", st.to_string()),
@@ -657,6 +786,9 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
             }
             if skipped > 0 {
                 report.warnings.push(format!("{skipped} task relationships were left out: P6 links activities, not WBS nodes (summary tasks), and both tasks must be in the model"));
+            }
+            if bad > 0 {
+                report.warnings.push(format!("{bad} task relationships were left out: a task linked to itself, a second link between the same two tasks, or a link that closes a loop"));
             }
         }
         Activities::Elements => {
@@ -696,6 +828,9 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                 b.activity(node, t);
             }
         }
+    }
+    if b.renamed > 0 {
+        report.warnings.push(format!("{} activities had a code already used and were given a suffix (-2, -3, ...): P6 needs unique activity codes", b.renamed));
     }
 
     let start = b.start.unwrap_or(b.default_start);
@@ -826,6 +961,14 @@ mod tests {
         assert_eq!(DateTime::parse("1999-12-31 23:59Z").unwrap().xer(), "1999-12-31 23:59");
         assert!(DateTime::parse("2024-13-01").is_none());
         assert!(DateTime::parse("junk").is_none());
+        // days that do not exist, years out of range, hours without minutes
+        assert!(DateTime::parse("2024-02-31").is_none());
+        assert!(DateTime::parse("2023-02-29").is_none());
+        assert!(DateTime::parse("2024-04-31T08:00").is_none());
+        assert!(DateTime::checked(9_000_000_000_000_000_000, 1, 1, 0, 0).is_none());
+        assert!(DateTime::checked(0, 1, 1, 0, 0).is_none());
+        assert_eq!(DateTime::parse("2024-03-04T08").unwrap().xer(), "2024-03-04 08:00");
+        assert_eq!(DateTime::parse("2024-03-04T24:00").unwrap().xer(), "2024-03-05 00:00");
         for z in [-800_000, -1, 0, 1, 19_000, 2_000_000] {
             let (y, m, dd) = civil_from_days(z);
             assert_eq!(days_from_civil(y, m, dd), z);
@@ -844,6 +987,23 @@ mod tests {
         assert_eq!(sat.plus_work_hours(8.0).xer(), "2024-01-22 17:00");
         assert_eq!(mon.work_hours_to(DateTime::parse("2024-01-19T17:00").unwrap()), 40.0);
         assert_eq!(mon.work_hours_to(DateTime::parse("2024-01-22T17:00").unwrap()), 48.0);
+        // the time of day counts
+        let afternoon = DateTime::parse("2024-01-15T13:00").unwrap();
+        assert_eq!(afternoon.plus_work_hours(8.0).xer(), "2024-01-16 12:00");
+        assert_eq!(DateTime::parse("2024-01-15T17:00").unwrap().plus_work_hours(1.0).xer(), "2024-01-16 09:00");
+        assert_eq!(afternoon.work_hours_to(DateTime::parse("2024-01-16T12:00").unwrap()), 8.0);
+        assert_eq!(mon.work_hours_to(DateTime::parse("2024-01-19").unwrap()), 40.0); // a date: its whole day
+        // starts move onto working time; 17:00 stays (a finish milestone)
+        assert_eq!(DateTime::parse("2026-12-13T08:00").unwrap().to_work_time().xer(), "2026-12-14 08:00"); // Sunday
+        assert_eq!(DateTime::parse("2024-01-15T12:30").unwrap().to_work_time().xer(), "2024-01-15 13:00");
+        assert_eq!(DateTime::parse("2024-01-15T17:00").unwrap().to_work_time().xer(), "2024-01-15 17:00");
+        assert_eq!(DateTime::parse("2024-01-19T18:00").unwrap().to_work_time().xer(), "2024-01-22 08:00");
+        // elapsed time is wall-clock time
+        assert_eq!(mon.plus_hours(48.0).xer(), "2024-01-17 08:00");
+        // long spans in constant time: 1,000 years of work days
+        let far = mon.plus_work_hours(MAX_HOURS);
+        assert!(far > mon && far.is_workday());
+        assert_eq!(mon.work_hours_to(DateTime::parse("9999-12-31T17:00").unwrap()) % DAY_HOURS, 0.0);
     }
 
     #[test]
@@ -857,5 +1017,9 @@ mod tests {
         assert_eq!(duration_hours("5D", false), None);
         assert_eq!(duration_hours("P", false), None);
         assert_eq!(duration_hours("P5X", false), None);
+        // the sign is kept; too long or not a number is missing (no endless calendar walk)
+        assert_eq!(duration_hours("-P1D", false), Some(-8.0));
+        assert_eq!(duration_hours("P99999999999D", false), None);
+        assert_eq!(duration_hours(&format!("P{}D", "9".repeat(400)), false), None);
     }
 }

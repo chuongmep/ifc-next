@@ -73,7 +73,9 @@ fn xml_text(s: &str, out: &mut String) {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\t' | '\n' | '\r' => out.push(c),
+            '\t' | '\n' => out.push(c),
+            // XML parsers turn a raw CR (and CR LF) into LF: Excel's escape keeps it
+            '\r' => out.push_str("_x000D_"),
             c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => out.push_str(&format!("_x{:04X}_", c as u32)),
             '_' if b.len() >= i + 7 && b[i + 1] == b'x' && b[i + 2..i + 6].iter().all(u8::is_ascii_hexdigit) && b[i + 6] == b'_' => out.push_str("_x005F_"),
             c => out.push(c),
@@ -244,6 +246,13 @@ mod tests {
         assert_eq!(col_name(701), "ZZ");
         assert_eq!(col_name(702), "AAA");
         assert_eq!(col_name(16_383), "XFD");
+    }
+
+    #[test]
+    fn text_escapes() {
+        let mut s = String::new();
+        xml_text("a\r\nb<&\u{1}_x0041_", &mut s);
+        assert_eq!(s, "a_x000D_\nb&lt;&amp;_x0001__x005F_x0041_");
     }
 
     #[test]

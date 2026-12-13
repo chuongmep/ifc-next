@@ -397,7 +397,7 @@ impl TableSink for ParquetSink<'_> {
         self.columns = columns.to_vec();
         self.bufs = columns.iter().map(|c| ColBuf::new(c.ty)).collect();
         if table == Table::Elements {
-            self.units = columns.iter().filter_map(|c| ds.unit(&c.name).map(|u| (c.name.clone(), u.to_string()))).collect();
+            self.units = columns.iter().filter_map(|c| ds.unit(c).map(|u| (c.name.clone(), u.to_string()))).collect();
         }
         Ok(())
     }

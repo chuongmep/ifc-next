@@ -62,6 +62,10 @@ int main(int argc, char** argv) {
     CHECK(std::string(glb.data.begin(), glb.data.begin() + 4) == "glTF", "GLB magic");
     CHECK(glb.report.geometry() && glb.report.geometry()->products() == 2, "GLB products");
     CHECK(code_of([&] { m.convert_bytes("obj"); }) == "bad_request", "obj has no bytes");
+    // the arguments win over options of the same name
+    ifcnext::ConvertedBytes fixed = m.convert_bytes("csv", R"({"format":"tsv","output":"convert_test_cpp_no.csv"})");
+    CHECK(fixed.report.format() == "csv" && !fixed.data.empty() && fixed.report.files().empty(), "format and output from the arguments");
+    CHECK(!std::ifstream("convert_test_cpp_no.csv").good(), "no file written by convert_bytes");
 
     // static, tables, overwrite
     r = ifcnext::convert(fixture, "convert_test_cpp.sqlite");

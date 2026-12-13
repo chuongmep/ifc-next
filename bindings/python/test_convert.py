@@ -53,6 +53,11 @@ class ConvertTests(unittest.TestCase):
         with self.assertRaises(ifcnext.Error) as e:
             self.m.convert_bytes("obj")
         self.assertEqual(e.exception.code, "bad_request")
+        # bytes even when the options name an output; geometry only for 3D
+        data, r = self.m.convert_bytes("csv", output=self.out("never.csv"))  # type: ignore[call-arg]
+        self.assertTrue(data.startswith(b"id,type,"))
+        self.assertFalse(os.path.exists(self.out("never.csv")))
+        self.assertNotIn("geometry", r)
 
     def test_static_tables_and_overwrite(self):
         r = ifcnext.convert(FIXTURE, self.out("w.sqlite"))

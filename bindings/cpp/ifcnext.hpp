@@ -275,6 +275,14 @@ inline std::string merge(const std::string& head, const std::string& fields) {
     if (i == std::string::npos || inner[i] == '}') return head + "}";
     return head + "," + inner;
 }
+// Like merge(), with `tail` (",\"output\":...") after the fields, so the fixed arguments win:
+// with a key twice the library keeps the last one.
+inline std::string merge_last(const std::string& head, const std::string& fields, const std::string& tail) {
+    std::string s = merge(head, fields);
+    auto e = s.find_last_not_of(" \t\r\n");
+    s.erase(e);  // the closing brace (and any space after it)
+    return s + tail + "}";
+}
 // Integer value of `"key":` (first occurrence), for {"id":28} style replies.
 inline int64_t integer(const std::string& js, const std::string& key) {
     auto k = js.find("\"" + key + "\":");
@@ -2050,14 +2058,15 @@ public:
     /// @param options JSON object text: format, overwrite, types, where, tables, wide, select, properties,
     ///        activities, exclude, openings, segments, y_up, center, split_mb, embed (see docs/ABI.md, "convert").
     ConvertReport convert(const std::string& output, const std::string& options = "{}") const {
-        return ConvertReport(call(detail::merge("{\"op\":\"convert\",\"output\":" + detail::quote(output), options)));
+        return ConvertReport(call(detail::merge_last("{\"op\":\"convert\"", options, ",\"output\":" + detail::quote(output))));
     }
 
     /// Converts this model to bytes in memory (every format but obj and duckdb).
     /// @param format csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd.
     /// @param options As for convert(), without "output".
     ConvertedBytes convert_bytes(const std::string& format, const std::string& options = "{}") const {
-        Result r = call_raw(detail::merge("{\"op\":\"convert\",\"format\":" + detail::quote(format), options));
+        // "output": null: bytes, even if options has an output
+        Result r = call_raw(detail::merge_last("{\"op\":\"convert\"", options, ",\"format\":" + detail::quote(format) + ",\"output\":null"));
         return ConvertedBytes{std::move(r.bin), ConvertReport(r.json)};
     }
 private:
@@ -2543,7 +2552,7 @@ inline ClashReport clash(const std::string& models, const std::string& tests) {
 /// Converts the IFC file `path` to `output` without keeping it open (see Model::convert()).
 /// @param options JSON object text, as for Model::convert().
 inline ConvertReport convert(const std::string& path, const std::string& output, const std::string& options = "{}") {
-    return ConvertReport(call_static(detail::merge("{\"op\":\"convert\",\"path\":" + detail::quote(path) + ",\"output\":" + detail::quote(output), options)));
+    return ConvertReport(call_static(detail::merge_last("{\"op\":\"convert\"", options, ",\"path\":" + detail::quote(path) + ",\"output\":" + detail::quote(output))));
 }
 
 /// The formats ifcnext::convert() writes.

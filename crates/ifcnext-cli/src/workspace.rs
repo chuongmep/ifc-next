@@ -211,7 +211,7 @@ impl Workspace {
     pub fn convert(&self, args: &Json) -> OpResult<ifcnext_ops::Out> {
         let mut req = convert_args(args)?;
         // the formats need no model (`formats=true` in a query string is text)
-        if matches!(req.get("formats"), Some(Json::Bool(true))) || req.get("formats").and_then(Json::as_str) == Some("true") {
+        if matches!(req.get("formats"), Some(Json::Bool(true))) || req.get("formats").and_then(Json::as_str).is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "")) {
             return Ok(ifcnext_ops::Out::json(json!({"formats": ifcnext_convert::json::formats_json()})));
         }
         let out_rel = match req.get("output") {
@@ -230,9 +230,10 @@ impl Workspace {
         // the output names a format, so it never replaces a model (.ifc) or an index (.ifcx)
         ifcnext_convert::Format::from_path(&relp).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("{}: {}", client_path(&out_rel), e.message)))?;
         let model = model_arg(&req)?.to_string();
+        // a missing model creates no folder
+        let obj = self.model(&model)?;
         let dest = self.make_parent(&out_rel, &self.root.join(&relp))?.join(relp.file_name().unwrap_or_default());
         req["output"] = json!(dest.to_string_lossy());
-        let obj = self.model(&model)?;
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(&self.root).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let client_names = |mut e: OpError| {

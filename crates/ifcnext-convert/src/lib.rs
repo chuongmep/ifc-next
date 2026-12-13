@@ -257,6 +257,9 @@ pub fn convert_file(model: &Model, path: &Path, o: &Options) -> Result<Report> {
         None => Format::from_path(path)?,
     };
     check_options(format, o)?;
+    if is_ifc_path(path) {
+        return Err(Error::option(format!("{} is an IFC file: the output would replace it (convert writes tables, schedules and 3D, not IFC)", path.display())));
+    }
     let mut out = output::Output::files(path, o.overwrite);
     let mut report = Report::new(format);
     run(model, format, o, &mut out, &mut report)?;
@@ -265,6 +268,12 @@ pub fn convert_file(model: &Model, path: &Path, o: &Options) -> Result<Report> {
     report.bytes = bytes;
     report.seconds = t.seconds();
     Ok(report)
+}
+
+/// Whether `path` names an IFC file (`.ifc`, `.ifczip`, `.ifcxml`, `.ifc.gz`).
+fn is_ifc_path(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    [".ifc", ".ifczip", ".ifcxml", ".ifc.gz"].iter().any(|e| name.ends_with(e))
 }
 
 /// Convert `model` to bytes in memory (for a browser, a network reply, ...).

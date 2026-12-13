@@ -98,7 +98,7 @@ final class IfcException extends \RuntimeException
  * - EditResult (edit): path (the file written); saved (a SaveResult without path); results.
  * - ConvertReport (Model::convert, Model::convertBytes, convert): format; files (written, main file
  *   first; empty for convertBytes); bytes; tables (ConvertTable: name, rows, columns); geometry
- *   (3D formats: products, triangles, failed, warnings, errors; else null); warnings; seconds.
+ *   (3D formats only, else absent: products, triangles, failed, warnings, errors); warnings; seconds.
  * - ConvertFormat (convertFormats): name; extensions; kind ("data", "schedule", "geometry");
  *   multi_table; bytes (Model::convertBytes can make it); description.
  * - ClashReport (Model::clash, clash): units (length unit of distances, points and boxes: "m");
@@ -196,7 +196,7 @@ final class IfcException extends \RuntimeException
  *     files: list<string>,
  *     bytes: int,
  *     tables: list<ConvertTable>,
- *     geometry: ConvertGeometry|null,
+ *     geometry?: ConvertGeometry,
  *     warnings: list<string>,
  *     seconds: float|int
  * }

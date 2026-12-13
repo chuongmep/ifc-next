@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9e62a5de24c3">
+<meta name="ifcnext-source" content="0fefa8980024">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -54,7 +54,8 @@ elements: 1 rows, 3 columns
 100,Wall 'A',REI60</code></pre>
 <p>File đầu ra đã có sẽ bị thay thế. Với <code>-n</code> (<code>--no-clobber</code>) file cũ được giữ lại và lệnh thoát với mã 2.
 File chỉ xuất hiện khi đã ghi xong: nó được ghi bên cạnh đích rồi đổi tên vào chỗ, nên một lần chuyển đổi thất bại
-không bao giờ để lại file ghi dở. <code>-t</code> (kiểu, hỗ trợ glob <code>*</code>) và <code>-w</code>
+không bao giờ để lại file ghi dở. Các file của một đầu ra (OBJ và <code>.mtl</code>, glTF và <code>.bin</code>) được thay
+cùng lúc hoặc không file nào, và đầu ra không bao giờ là file đầu vào hay một file IFC khác. <code>-t</code> (kiểu, hỗ trợ glob <code>*</code>) và <code>-w</code>
 (<a href="querying.html">bộ lọc</a>) chọn đối tượng ở mọi định dạng.</p>
 
 <h2 id="tables">Các bảng</h2>
@@ -119,7 +120,10 @@ nút WBS bên dưới nó.</li>
 <li>Task có task con là một nút WBS. Task không có task con là một activity, hoặc một milestone.</li>
 <li>Ngày, thời lượng và tiến độ hoàn thành lấy từ <code>IfcTaskTime</code> (IFC4) hoặc <code>IfcScheduleTimeControl</code> (IFC2X3),
 còn các quan hệ cùng độ trễ (lag) lấy từ <code>IfcRelSequence</code> (FS, SS, FF, SF).</li>
-<li>Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ, đúng như cách P6 tính.</li>
+<li>Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ (08:00 đến 12:00 và 13:00 đến 17:00), đúng như cách P6
+tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.</li>
+<li>Những gì P6 từ chối được làm sạch, kèm cảnh báo: mã hoạt động bị trùng được thêm hậu tố (<code>-2</code>), còn liên kết
+của một task với chính nó, liên kết lặp lại và liên kết tạo vòng bị bỏ đi.</li>
 </ul>
 <p>Mô hình không có task thì không có tiến độ để ghi. Khi đó <code>--activities elements</code> tạo một activity cho mỗi
 element, nhóm theo công trình và tầng, làm điểm khởi đầu cho một kế hoạch 4D:</p>

@@ -224,6 +224,49 @@ fn tables_layouts_and_selection() {
     }
 }
 
+/// Property columns match their set and property exactly, also when names
+/// differ only in case or a set name has a dot; names stay unique for SQLite.
+#[test]
+fn property_columns_are_exact_and_unique() {
+    let m = ifc(concat!(
+        "#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n",
+        "#20=IFCPROPERTYSINGLEVALUE('X',$,IFCLABEL('upper'),$);\n",
+        "#21=IFCPROPERTYSINGLEVALUE('x',$,IFCLABEL('lower'),$);\n",
+        "#22=IFCPROPERTYSINGLEVALUE('Rating',$,IFCLABEL('dotted'),$);\n",
+        "#30=IFCPROPERTYSET('0000000000000000000030',$,'Pset',$,(#20));\n",
+        "#31=IFCPROPERTYSET('0000000000000000000031',$,'pset',$,(#21));\n",
+        "#32=IFCPROPERTYSET('0000000000000000000032',$,'My.Set',$,(#22));\n",
+        "#40=IFCRELDEFINESBYPROPERTIES('0000000000000000000040',$,$,$,(#100),#30);\n",
+        "#41=IFCRELDEFINESBYPROPERTIES('0000000000000000000041',$,$,$,(#100),#31);\n",
+        "#42=IFCRELDEFINESBYPROPERTIES('0000000000000000000042',$,$,$,(#100),#32);\n",
+    ));
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    let w = rows.iter().find(|r| r[0] == "100").unwrap();
+    let col = |name: &str| w[rows[0].iter().position(|h| h == name).unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))].clone();
+    assert_eq!(&rows[0][11..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
+    assert_eq!((col("Pset.X"), col("pset.x_2"), col("My.Set.Rating")), ("upper".into(), "lower".into(), "dotted".into()));
+    // a selected property with a dotted set; a field asked twice is one column
+    let sel = Options { format: Some(Format::Csv), select: Some(vec!["name".into(), "Name".into(), "My.Set.Rating".into(), "pset.x".into()]), ..opts() };
+    let (b, _) = convert_bytes(&m, &sel).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!(rows[0], ["name", "My.Set.Rating", "pset.x"]);
+    let w = rows.iter().find(|r| r[0] == "W").unwrap();
+    assert_eq!(&w[1..], ["dotted", "lower"]);
+    // SQLite: column names unique ignoring case, the file valid
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), wide: Some(true), ..opts() }).unwrap();
+    if let Some(py) = readers_python() {
+        let d = scratch("sqlite-case");
+        std::fs::write(d.join("t.sqlite"), &b).unwrap();
+        let out = std::process::Command::new(&py)
+            .args(["-I", "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('PRAGMA integrity_check').fetchone()[0], c.execute('select \"Pset.X\", \"pset.x_2\" from elements where id=100').fetchone())"])
+            .arg(d.join("t.sqlite"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok ('upper', 'lower')", "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
 #[test]
 fn sqlite_writes_valid_pages() {
     // many rows (several B-tree levels), long rows (overflow pages), a wide table
@@ -413,6 +456,41 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     let dig = &t["TASK"][0];
     assert_eq!((dig["task_code"].as_str(), dig["early_start_date"].as_str(), dig["target_drtn_hr_cnt"].as_str(), dig["early_end_date"].as_str()), ("T1", "2024-03-05 08:00", "24", "2024-03-07 17:00"));
     assert_eq!((t["TASKPRED"][0]["pred_type"].as_str(), t["TASKPRED"][0]["lag_hr_cnt"].as_str()), ("PR_SS", "2"));
+}
+
+/// Links and codes P6 would refuse are cleaned; time of day and elapsed time are kept.
+#[test]
+fn xer_cleans_links_and_codes() {
+    let src = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','2024-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('0000000000000000000001',$,'Tower',$,$,$,$,$,$);\n\
+#31=IFCTASK('0000000000000000000031',$,'Afternoon',$,$,'A',$,$,$,.F.,$,#41,.CONSTRUCTION.);\n\
+#41=IFCTASKTIME($,$,$,.WORKTIME.,'PT8H','2024-01-15T13:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#32=IFCTASK('0000000000000000000032',$,'Elapsed',$,$,'B',$,$,$,.F.,$,#42,.CONSTRUCTION.);\n\
+#42=IFCTASKTIME($,$,$,.ELAPSEDTIME.,'P2D','2024-01-15T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#33=IFCTASK('0000000000000000000033',$,'Dup',$,$,'A',$,$,$,.F.,$,#43,.CONSTRUCTION.);\n\
+#43=IFCTASKTIME($,$,$,.WORKTIME.,'P99999999999D','2024-02-31T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#31,#32,#70,.FINISH_START.,$);\n\
+#70=IFCLAGTIME($,$,$,IFCDURATION('-P1D'),.WORKTIME.);\n\
+#61=IFCRELSEQUENCE('0000000000000000000061',$,$,$,#32,#31,$,.FINISH_START.,$);\n\
+#62=IFCRELSEQUENCE('0000000000000000000062',$,$,$,#33,#33,$,.FINISH_START.,$);\n\
+#63=IFCRELSEQUENCE('0000000000000000000063',$,$,$,#31,#32,$,.FINISH_START.,$);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let m = Model::from_bytes(src.as_bytes().to_vec()).unwrap();
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let row = |name: &str| t["TASK"].iter().find(|x| x["task_name"] == name).unwrap().clone();
+    let a = row("Afternoon");
+    assert_eq!((a["early_start_date"].as_str(), a["early_end_date"].as_str()), ("2024-01-15 13:00", "2024-01-16 12:00"));
+    let e = row("Elapsed");
+    assert_eq!((e["early_end_date"].as_str(), e["target_drtn_hr_cnt"].as_str()), ("2024-01-17 08:00", "16"));
+    // a code used twice gets a suffix; a bad date and an endless duration fall back to defaults
+    let d = row("Dup");
+    assert_eq!((d["task_code"].as_str(), d["early_start_date"].as_str(), d["target_drtn_hr_cnt"].as_str()), ("A-2", "2024-01-15 08:00", "8"));
+    // one link left (the loop, the self link and the repeat are dropped), its lead kept
+    assert_eq!(t["TASKPRED"].len(), 1);
+    assert_eq!(t["TASKPRED"][0]["lag_hr_cnt"], "-8");
+    assert!(r.warnings.iter().any(|w| w.starts_with("3 task relationships")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 activities had a code")), "{:?}", r.warnings);
 }
 
 #[test]

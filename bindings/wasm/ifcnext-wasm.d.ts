@@ -65,7 +65,8 @@ export interface ConvertReport {
   bytes: number;
   tables: { name: string; rows: number; columns: number }[];
   /** 3D formats: what was written; null for the others. */
-  geometry: { products: number; triangles: number; failed: number; warnings: number; errors: { id: number; error: string }[] } | null;
+  /** 3D formats only (absent for the others). */
+  geometry?: { products: number; triangles: number; failed: number; warnings: number; errors: { id: number; error: string }[] };
   warnings: string[];
   seconds: number;
 }

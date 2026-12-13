@@ -485,7 +485,7 @@ export class IfcModel {
    * Convert this model to another format in memory: `format` is csv, tsv,
    * json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd; `options`
    * the fields of the `convert` operation (types, where, tables, wide, select,
-   * no_properties, activities, exclude, openings, y_up, center, ...).
+   * properties (false: no property values), activities, exclude, openings, y_up, center, ...).
    * Returns `{data: Uint8Array, report}`; `report` is `{format, files: [],
    * bytes, tables: [{name, rows, columns}], geometry, warnings, seconds}`.
    *

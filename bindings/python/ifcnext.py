@@ -1486,7 +1486,8 @@ class Model(Handle):
         Returns:
             (the file's bytes, a `ConvertReport` dict).
         """
-        report, data = self.call_raw("convert", format=format, **options)
+        options.pop("output", None)  # type: ignore[typeddict-item]  # bytes, never a file
+        report, data = self.call_raw("convert", **{**options, "format": format})
         return data, report
 
 

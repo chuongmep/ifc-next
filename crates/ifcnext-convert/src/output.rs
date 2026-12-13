@@ -142,8 +142,11 @@ impl Output {
         Ok(tmp)
     }
 
-    /// Move every file into place; the files and their total size. Without
-    /// `overwrite`, an existing target fails before any file is moved.
+    /// Move every file into place; the files (main first) and their total size.
+    /// Without `overwrite`, an existing target fails before any file is moved.
+    /// All or nothing: the main file is moved last, an existing target is first
+    /// moved aside, and if any move fails the files moved so far are taken back
+    /// and the old ones restored.
     pub fn commit(mut self) -> Result<(Vec<PathBuf>, u64)> {
         if let Some(p) = self.pending.iter().find(|p| !p.done) {
             return Err(Error::new(ErrorKind::Io, format!("{} was not finished", p.target.display())));
@@ -153,19 +156,60 @@ impl Output {
                 return Err(exists(&p.target));
             }
         }
-        let targets: Vec<&Path> = self.pending.iter().map(|p| p.target.as_path()).collect();
-        let _locks = atomic::lock_all(&targets);
-        let mut bytes = 0;
-        let mut files = Vec::new();
-        for p in std::mem::take(&mut self.pending) {
-            bytes += std::fs::metadata(&p.tmp).map(|m| m.len()).unwrap_or(0);
-            if let Err(e) = atomic::persist(&p.tmp, &p.target, self.overwrite) {
-                // the files not moved yet are removed by drop
-                return Err(io_err(&p.target, e));
-            }
-            files.push(p.target);
+        if let Some(p) = self.pending.iter().find(|p| p.target.is_dir()) {
+            return Err(Error::new(ErrorKind::Io, format!("{} is a folder", p.target.display())));
         }
-        Ok((files, bytes))
+        let targets: Vec<PathBuf> = self.pending.iter().map(|p| p.target.clone()).collect();
+        let refs: Vec<&Path> = targets.iter().map(|t| t.as_path()).collect();
+        let _locks = atomic::lock_all(&refs);
+        let mut bytes = 0;
+        // sidecars first, the main file last
+        let mut order: Vec<usize> = (0..self.pending.len()).collect();
+        order.sort_by_key(|&i| self.pending[i].target == self.main);
+        // (target, the old file moved aside)
+        let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+        for i in order {
+            let (tmp, target) = (std::mem::take(&mut self.pending[i].tmp), self.pending[i].target.clone());
+            bytes += std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+            let res = (|| {
+                let backup = if self.overwrite && target.exists() {
+                    let b = atomic::temp_path(&target);
+                    std::fs::rename(&target, &b)?;
+                    Some(b)
+                } else {
+                    None
+                };
+                match atomic::persist(&tmp, &target, self.overwrite) {
+                    Ok(()) => Ok(backup),
+                    Err(e) => {
+                        if let Some(b) = &backup {
+                            let _ = std::fs::rename(b, &target);
+                        }
+                        Err(e)
+                    }
+                }
+            })();
+            match res {
+                Ok(backup) => moved.push((target, backup)),
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    for (t, b) in moved.into_iter().rev() {
+                        let _ = std::fs::remove_file(&t);
+                        if let Some(b) = b {
+                            let _ = std::fs::rename(&b, &t);
+                        }
+                    }
+                    return Err(io_err(&target, e));
+                }
+            }
+        }
+        for (_, b) in &moved {
+            if let Some(b) = b {
+                let _ = std::fs::remove_file(b);
+            }
+        }
+        self.pending.clear();
+        Ok((targets, bytes))
     }
 
     /// The bytes written in memory.
@@ -201,4 +245,65 @@ pub(crate) fn io_err(target: &Path, e: io::Error) -> Error {
 /// the whole file name's extension (`house.obj` + `mtl` = `house.mtl`).
 pub(crate) fn sibling(main: &Path, ext: &str) -> PathBuf {
     main.with_extension(ext)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ifcnext-output-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn write(out: &mut Output, target: &Path, text: &str) {
+        let mut s = out.create(target).unwrap();
+        s.write_all(text.as_bytes()).unwrap();
+        out.finish(s).unwrap();
+    }
+
+    #[test]
+    fn commit_is_all_or_nothing() {
+        let d = dir("rollback");
+        let (main, side) = (d.join("m.obj"), d.join("m.mtl"));
+        std::fs::write(&main, "old obj").unwrap();
+        std::fs::write(&side, "old mtl").unwrap();
+        let mut out = Output::files(&main, true);
+        write(&mut out, &main, "new obj");
+        write(&mut out, &side, "new mtl");
+        // the main file is moved last: make it fail, after the sidecar has moved
+        let tmp = out.pending.iter().find(|p| p.target == main).unwrap().tmp.clone();
+        std::fs::remove_file(&tmp).unwrap();
+        assert!(out.commit().is_err());
+        assert_eq!(std::fs::read_to_string(&main).unwrap(), "old obj");
+        assert_eq!(std::fs::read_to_string(&side).unwrap(), "old mtl", "the sidecar is restored");
+        let mut left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["m.mtl", "m.obj"], "no temporary or backup file left");
+        // and a good commit replaces both, main first in the list
+        let mut out = Output::files(&main, true);
+        write(&mut out, &main, "new obj");
+        write(&mut out, &side, "new mtl");
+        let (files, bytes) = out.commit().unwrap();
+        assert_eq!((files, bytes), (vec![main.clone(), side.clone()], 14));
+        assert_eq!(std::fs::read_to_string(&side).unwrap(), "new mtl");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_in_the_way_writes_nothing() {
+        let d = dir("folder");
+        let (main, side) = (d.join("e.obj"), d.join("e.mtl"));
+        std::fs::create_dir(&side).unwrap();
+        let mut out = Output::files(&main, true);
+        write(&mut out, &main, "obj");
+        write(&mut out, &side, "mtl");
+        assert!(out.commit().unwrap_err().message.contains("is a folder"));
+        assert!(!main.exists());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

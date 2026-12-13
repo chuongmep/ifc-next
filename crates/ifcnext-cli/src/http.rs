@@ -371,7 +371,9 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>)
         Ok(Reply::Bytes(status, body)) => (status, send(req, cfg, status, body, "application/json")),
         Ok(Reply::Download(ctype, name, body)) => {
             let n = body.len();
-            let r = Response::bytes(200, body).with_header(header("Content-Type", ctype)).with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")));
+            let r = Response::bytes(200, body).with_header(header("Content-Type", ctype)).with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
+                // a browser script may read the file name
+                .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"));
             let r = with_cors(r, &req, cfg);
             let _ = req.respond(r);
             (200, n)
@@ -541,6 +543,7 @@ fn download(ws: &Workspace, args: &Json) -> Result<Reply, OpError> {
     let model = args.get("model").and_then(Json::as_str).unwrap_or("model");
     // a header holds printable ASCII only
     let stem: String = ifcnext_ops::ops::clash::model_name(model).chars().map(|c| if c == ' ' || (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';')) { c } else { '_' }).collect();
+    let stem = if stem.trim_matches(['.', ' ', '_']).is_empty() { "model".to_string() } else { stem };
     let name = format!("{stem}.{}", format.info().extensions[0]);
     Ok(Reply::Download(content_type(format), name, out.bin))
 }

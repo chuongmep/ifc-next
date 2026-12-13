@@ -28,6 +28,13 @@ fn fail(e: ifcnext_convert::Error) -> Fail {
 
 /// The options of the flags.
 fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
+    // the same ranges as the JSON options of the `convert` operation
+    if !(3..=1024).contains(&a.segments) {
+        return Err(Fail::input("--segments must be from 3 to 1024"));
+    }
+    if a.glb_split_mb > 4095 {
+        return Err(Fail::input("--glb-split-mb must be at most 4095 (a GLB part is under 4 GiB)"));
+    }
     let tables = match &a.tables {
         None => None,
         Some(t) => Some(t.iter().map(|s| Table::parse(s)).collect::<Result<Vec<_>, _>>().map_err(fail)?),
@@ -45,7 +52,7 @@ fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
         source: input.file_name().map(|n| n.to_string_lossy().to_string()),
         exclude: a.exclude.clone(),
         openings: !a.no_openings,
-        segments: a.segments.clamp(3, 1024),
+        segments: a.segments,
         y_up: if a.y_up { Some(true) } else if a.z_up { Some(false) } else { None },
         center: a.center,
         // 0 splits after every product (a test of the splitting)
@@ -68,10 +75,21 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> R {
     if o.format.is_none() {
         To::from_path(output).map_err(fail)?;
     }
+    if same_file(input, output) {
+        return Err(Fail::input(format!("{} is the input: write the output to another file", output.display())));
+    }
     let (m, parse) = cx.load(input)?;
     let r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
     summary(cx.fmt, &r, parse)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Whether two paths name one existing file (after links and `..`).
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
 }
 
 /// The formats, as a table or (machine formats) JSON.
