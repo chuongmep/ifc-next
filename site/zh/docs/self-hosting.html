@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b15aca2e073d">
+<meta name="ifcnext-source" content="f523f901d108">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -37,7 +37,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>每次发布都会向 GitHub Container Registry 推送 <code>linux/amd64</code> 和 <code>linux/arm64</code> 的镜像，
-标签为版本号（如 <code>0.2.2</code>）、对应的次版本号以及 <code>latest</code>：</p>
+标签为版本号（如 <code>0.3.0</code>）、对应的次版本号以及 <code>latest</code>：</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>也可以从克隆的仓库自行构建：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>之后你只需要
@@ -50,11 +50,12 @@ docker compose up -d                                 # starts the image (pulls i
 
 curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
 <p>或者不使用 Compose：</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
-  -e IFCNEXT_TOKEN=change-me --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
+<pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next</code></pre>
 <p>要直接从存储桶而不是文件夹提供模型，把位置作为 <code>--root</code> 传入，凭据用环境变量提供
 （见<a href="cloud-storage.html#serve">从 S3、Azure、HTTP 读取</a>）：</p>
-<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN=change-me \
+<pre data-lang="sh"><code>docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
   ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080</code></pre>
 
@@ -112,21 +113,27 @@ Windows 和 macOS 上的 Docker Desktop 两者都不需要。
 <h2 id="linux-service-systemd">Linux 服务（systemd）</h2>
 <pre data-lang="sh"><code>sudo cp target/release/ifcnext /usr/local/bin/
 sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env &gt;/dev/null
+sudo chmod 600 /etc/ifcnext/env
 sudo cp deploy/ifcnext.service /etc/systemd/system/
-sudo systemctl edit ifcnext          # [Service] Environment=IFCNEXT_TOKEN=&lt;your token&gt;
 sudo systemctl enable --now ifcnext</code></pre>
 <p><code>deploy/ifcnext.service</code> 以非特权用户运行服务器，系统目录只读
-（<code>ProtectSystem=strict</code>）。只有模型文件夹可写，这是上传所需要的。</p>
+（<code>ProtectSystem=strict</code>）。只有模型文件夹可写，这是上传所需要的。令牌从
+<code>/etc/ifcnext/env</code> 读取（<code>EnvironmentFile=</code>，仅 root 可读）；缺少该文件，或令牌短于 16 个字符、
+是 <code>change-me</code> 之类的占位值时，服务都不会启动。其他设置（<code>IFCNEXT_ALLOW_UPLOAD</code>、
+<code>IFCNEXT_ALLOW_WRITE</code> 等）也可以写在同一个文件中。</p>
 
 <h2 id="https-with-a-reverse-proxy">通过反向代理提供 HTTPS</h2>
 <p>ifcnext 只提供普通 HTTP。请把它放在终结 TLS 的代理之后，使令牌绝不会以明文在网络上传输。把 ifcnext 绑定到
 <code>127.0.0.1</code>，由代理面向互联网：只有代理才能访问 ifcnext 的端口。当 <code>--bind</code> 不是回环地址时，
-<code>ifcnext serve</code> 会打印警告，因为其内置 HTTP 服务器既不限制请求头大小，也不限制客户端发送请求的时间
-（两者都发生在检查令牌之前）。这些限制由代理设置。</p>
+<code>ifcnext serve</code> 会打印警告。其内置 HTTP 服务器有固定限制（请求行和每个请求头 8 KiB、100 个请求头、
+发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），但没有 TLS、没有速率限制，也没有按客户端的限制：
+这些由代理补充。</p>
 <div class="callout warn">
 <strong>在 localhost 之外暴露 serve</strong>
-不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理限制请求头大小、
-请求体大小和超时（慢速客户端），并且始终设置令牌（<code>IFCNEXT_TOKEN</code>），即使在代理之后也是如此。
+不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理终结 TLS，
+并按客户端限制请求速率和请求体大小，并且始终设置令牌（<code>IFCNEXT_TOKEN</code>），即使在代理之后也是如此。
 只有自行认证每个请求的身份感知代理才能替代令牌（<code>--no-auth</code>，见下文安全模型）。
 </div>
 <div class="tabs">

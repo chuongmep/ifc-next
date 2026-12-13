@@ -24,10 +24,10 @@ edit = ["dep:ifcnext-edit"]
 clash = ["dep:ifcnext-clash"]
 
 [dependencies]
-ifcnext-core = { path = "../ifcnext-core", version = "0.2.2" }
-ifcnext-write = { path = "../ifcnext-write", version = "0.2.2", features = ["json"], optional = true }
-ifcnext-edit = { path = "../ifcnext-edit", version = "0.2.2", optional = true }
-ifcnext-clash = { path = "../ifcnext-clash", version = "0.2.2", optional = true }
+ifcnext-core = { path = "../ifcnext-core", version = "0.3.0" }
+ifcnext-write = { path = "../ifcnext-write", version = "0.3.0", features = ["json"], optional = true }
+ifcnext-edit = { path = "../ifcnext-edit", version = "0.3.0", optional = true }
+ifcnext-clash = { path = "../ifcnext-clash", version = "0.3.0", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

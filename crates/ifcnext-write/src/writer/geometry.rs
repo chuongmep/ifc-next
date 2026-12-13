@@ -57,9 +57,8 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
-    /// Add a triangle mesh; returns the geometry item to pass in
-    /// [`ElementDef::items`]. An item may be shared by several elements.
-    pub fn add_mesh(&mut self, m: &Mesh) -> Result<Id> {
+    /// Check a mesh as [`Writer::add_mesh`] would, without writing anything.
+    pub fn check_mesh(&self, m: &Mesh) -> Result<()> {
         if !m.positions.len().is_multiple_of(3) {
             bail!("mesh positions length {} is not a multiple of 3", m.positions.len());
         }
@@ -73,6 +72,55 @@ impl<W: Write> Writer<W> {
         if let Some(i) = m.positions.iter().position(|v| !v.is_finite()) {
             bail!("mesh vertex {} is not finite", i / 3);
         }
+        if !m.indices.chunks_exact(3).any(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+            bail!("mesh has no triangles");
+        }
+        Ok(())
+    }
+
+    /// Check an extrusion as [`Writer::add_extrusion`] would, without
+    /// writing anything: a refused extrusion leaves no partial profile.
+    pub fn check_extrusion(&self, x: &Extrusion) -> Result<()> {
+        if !(x.depth > 0.0 && x.depth.is_finite()) {
+            bail!("extrusion depth must be positive");
+        }
+        let poly = |pts: &[[f64; 2]]| -> Result<()> {
+            if pts.len() < 3 {
+                bail!("a profile polygon needs at least 3 points");
+            }
+            if pts.iter().flatten().any(|v| !v.is_finite()) {
+                bail!("profile point is not finite");
+            }
+            Ok(())
+        };
+        match &x.profile {
+            Profile::Rectangle { x: a, y: b } => {
+                if !(*a > 0.0 && *b > 0.0 && a.is_finite() && b.is_finite()) {
+                    bail!("rectangle profile sizes must be positive");
+                }
+            }
+            Profile::Circle { radius } => {
+                if !(*radius > 0.0 && radius.is_finite()) {
+                    bail!("circle profile radius must be positive");
+                }
+            }
+            Profile::Polygon { outer, holes } => {
+                poly(outer)?;
+                for h in holes {
+                    poly(h)?;
+                }
+            }
+        }
+        x.position.axes()?;
+        norm(x.direction).ok_or_else(|| Error("extrusion direction is zero".into()))?;
+        Ok(())
+    }
+
+    /// Add a triangle mesh; returns the geometry item to pass in
+    /// [`ElementDef::items`]. An item may be shared by several elements.
+    pub fn add_mesh(&mut self, m: &Mesh) -> Result<Id> {
+        self.check_mesh(m)?;
+        let nv = m.positions.len() / 3;
         let tris: Vec<[u32; 3]> = m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
         let dropped = m.indices.len() / 3 - tris.len();
         if dropped > 0 {
@@ -164,9 +212,7 @@ impl<W: Write> Writer<W> {
 
     /// Add a profile extrusion; returns the geometry item.
     pub fn add_extrusion(&mut self, x: &Extrusion) -> Result<Id> {
-        if !(x.depth > 0.0 && x.depth.is_finite()) {
-            bail!("extrusion depth must be positive");
-        }
+        self.check_extrusion(x)?;
         let profile = match &x.profile {
             Profile::Rectangle { x: a, y: b } => {
                 if !(*a > 0.0 && *b > 0.0 && a.is_finite() && b.is_finite()) {

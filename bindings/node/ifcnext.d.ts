@@ -102,7 +102,6 @@ export interface GroupRow {
   sums: number[];
 }
 
-/** Reply of {@link Model.group}. */
 /** One node of {@link Model.tree}: a project, site, building, storey, space or element. */
 export interface TreeNode {
   /** STEP id (`#12` is 12). */
@@ -117,6 +116,15 @@ export interface TreeNode {
   children: TreeNode[];
 }
 
+/** Reply of {@link Model.units}. */
+export interface UnitsResult {
+  /** Unit type to symbol, e.g. `{"LENGTHUNIT": "mm", "PLANEANGLEUNIT": "rad"}`. */
+  project: Record<string, string>;
+  /** Each asked field that has a unit, to its symbol (fields without one are left out). */
+  fields: Record<string, string>;
+}
+
+/** Reply of {@link Model.group}. */
 export interface GroupResult {
   /** The grouping fields. */
   by: string[];
@@ -763,6 +771,9 @@ export declare class Model extends Handle {
   group(q: GroupQuery): GroupResult;
   /** The spatial structure: project, site, building, storeys, spaces and the elements in them; one root per IfcProject. */
   tree(): TreeNode[];
+  /** The project's units, and the unit of each property field that has one: the unit named on the
+   *  property, else the project's unit of the value's kind. `fields` are `"Pset.Property"` names. */
+  units(fields?: Iterable<string>): UnitsResult;
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
 }

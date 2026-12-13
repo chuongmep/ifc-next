@@ -437,3 +437,65 @@ fn a_real_attribute_must_be_finite() {
     assert_eq!(set_attr(&mut ed, 28, "Elevation", json!("2.5")).unwrap()["set"]["Elevation"], 9);
     assert!(line(&text(&mut ed), 28).ends_with(",2.5);"));
 }
+
+/// A wall (#100) of type #110 whose set #200 it gets by a relationship and
+/// the type lists in HasPropertySets.
+fn shared_with_type() -> Editor {
+    let s = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('P0000000000000000000a1',$,'P',$,$,$,$,(#20),#10);\n#10=IFCUNITASSIGNMENT((#11));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n\
+#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);\n#21=IFCAXIS2PLACEMENT3D(#22,$,$);\n#22=IFCCARTESIANPOINT((0.,0.,0.));\n\
+#50=IFCBUILDINGSTOREY('S000000000000000000001',$,'Level 1',$,$,#51,$,$,.ELEMENT.,0.);\n#51=IFCLOCALPLACEMENT($,#21);\n#60=IFCRELAGGREGATES('R000000000000000000001',$,$,$,#1,(#50));\n\
+#100=IFCWALL('W000000000000000000001',$,'w',$,$,$,$,$,$);\n\
+#110=IFCWALLTYPE('T000000000000000000001',$,'wt',$,$,(#200),$,$,$,.STANDARD.);\n\
+#200=IFCPROPERTYSET('PS00000000000000000001',$,'Pset_X',$,(#201));\n#201=IFCPROPERTYSINGLEVALUE('A',$,IFCLABEL('x'),$);\n\
+#210=IFCRELDEFINESBYPROPERTIES('RD0000000000000000001',$,$,$,(#100),#200);\n\
+#220=IFCRELDEFINESBYTYPE('RT0000000000000000001',$,$,$,(#100),#110);\n\
+#230=IFCRELCONTAINEDINSPATIALSTRUCTURE('RC0000000000000000001',$,$,$,(#100),#50);\nENDSEC;\nEND-ISO-10303-21;\n";
+    Editor::from_bytes(tmp("type_pset.ifc"), s.as_bytes().to_vec()).unwrap()
+}
+
+#[test]
+fn a_set_shared_with_a_type_is_copied_before_it_changes() {
+    let mut ed = shared_with_type();
+    ed.call("set_property", &json!({"element": 100, "pset": "Pset_X", "name": "A", "value": "changed"}), &[]).unwrap();
+    let t = text(&mut ed);
+    // the type keeps its set and its value; the wall gets a copy
+    assert!(line(&t, 110).contains("(#200)"), "{t}");
+    assert!(line(&t, 201).contains("IFCLABEL('x')"), "{t}");
+    assert!(!line(&t, 210).contains("#200)"), "the wall's relationship names the copy: {t}");
+    assert!(t.contains("IFCLABEL('changed')"), "{t}");
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert!(m.get(200).is_some());
+}
+
+#[test]
+fn removing_the_last_property_of_a_set_a_type_uses_keeps_it_for_the_type() {
+    let mut ed = shared_with_type();
+    ed.call("set_property", &json!({"element": 100, "pset": "Pset_X", "name": "A", "value": null}), &[]).unwrap();
+    let t = text(&mut ed);
+    // the type still points at an existing set, with its property
+    assert!(line(&t, 110).contains("(#200)"), "{t}");
+    assert!(line(&t, 200).contains("(#201)"), "{t}");
+    assert!(line(&t, 201).contains("IFCLABEL('x')"), "{t}");
+    let m = Model::from_bytes(t.into_bytes()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+}
+
+#[test]
+fn a_global_id_set_by_index_is_checked_as_by_name() {
+    let mut ed = base();
+    for bad in [json!("not a guid"), json!("x".repeat(22)), json!(5), json!(true)] {
+        let e = set_index(&mut ed, 36, json!(0), bad.clone()).unwrap_err();
+        assert!(e.contains("GlobalId") || e.contains("not a valid value"), "{bad}: {e}");
+        let e2 = set_index(&mut ed, 36, json!("0"), bad.clone()).unwrap_err();
+        assert!(e2.contains("GlobalId") || e2.contains("not a valid value"), "{bad}: {e2}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    let g = "3vB2YO$MX4xv5uCqZZG0Xq";
+    set_index(&mut ed, 36, json!(0), json!(g)).unwrap();
+    assert!(line(&text(&mut ed), 36).contains(&format!("('{g}',")));
+}
+
+fn set_index(ed: &mut Editor, id: u64, index: Json, value: Json) -> Result<Json, String> {
+    ed.call("set_attribute", &json!({"id": id, "attribute": index, "value": value}), &[]).map_err(|e| e.0)
+}

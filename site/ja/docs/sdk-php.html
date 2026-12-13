@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fbd4ecdcb7dc">
+<meta name="ifcnext-source" content="8fd6612ab8ee">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PHP SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -28,11 +28,11 @@ PHP SDK は新しく、ほかの SDK ほど使われていません。うまく�
 </div>
 
 <h2 id="1-install">1. インストール</h2>
-<p><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-php-0.2.2.zip</code> は、
+<p><a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> の <code>ifcnext-php-0.3.0.zip</code> は、
 Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリを含む Composer パッケージです。フォルダーに置き、Composer にそのフォルダーを指定します。</p>
 <pre data-lang="json"><code>{
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.2.2" }
+  "require": { "ifcnext/ifcnext": "0.3.0" }
 }</code></pre>
 <pre data-lang="php"><code>require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";</code></pre>
 <p>FFI を有効にした PHP 8.1+ が必要です（<code>php.ini</code> で <code>ffi.enable=1</code>、コマンド

@@ -2,10 +2,11 @@
 //! (property sets of an object, users of a set or property, GlobalIds), and
 //! kept current as the overlay changes.
 
-use crate::attr::{REL_DEFS, REL_OBJECTS};
+use crate::attr::{REL_DEFS, REL_OBJECTS, TYPE_PSETS};
 use crate::edits::SetKind;
 use crate::{raw, Editor};
 use ifcnext::FxMap;
+use ifcnext_write::schema;
 use std::sync::Arc;
 
 /// Property-set-like entities and the argument that lists their members.
@@ -23,7 +24,18 @@ impl Editor {
             return;
         }
         let Some((ty, raw)) = self.raw(id) else { return };
-        if ty == "IFCRELDEFINESBYPROPERTIES" {
+        if schema::is_type_name(ty) {
+            // a type object counts as a user of the sets it lists in HasPropertySets
+            if self.set_users.is_none() || !self.rooted(id) {
+                return;
+            }
+            let sets = type_psets(raw);
+            let map = self.set_users.as_mut().expect("checked");
+            for d in sets {
+                let c = map.entry(d).or_insert(0);
+                *c = if sign > 0 { *c + 1 } else { c.saturating_sub(1) };
+            }
+        } else if ty == "IFCRELDEFINESBYPROPERTIES" {
             let (objs, defs) = rel_objects_and_defs(raw);
             if let Some(map) = self.set_users.as_mut() {
                 for &d in &defs {
@@ -73,8 +85,18 @@ impl Editor {
         self.defined_by.as_ref().and_then(|m| m.get(&obj).cloned()).unwrap_or_default()
     }
 
-    /// Number of objects that `IfcRelDefinesByProperties` give the set `#id`
-    /// to (over all relationships naming it).
+    /// Type objects (rooted entities of a type class) after the edits.
+    pub(crate) fn type_objects(&self) -> Vec<u64> {
+        let mut v = vec![];
+        for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
+            v.extend(self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)));
+        }
+        v
+    }
+
+    /// Number of users of the set `#id`: the objects `IfcRelDefinesByProperties`
+    /// give it to (over all relationships naming it), plus the type objects
+    /// listing it in HasPropertySets.
     pub(crate) fn set_users(&mut self, id: u64) -> u32 {
         if self.set_users.is_none() {
             let mut map: FxMap<u64, u32> = FxMap::default();
@@ -83,6 +105,12 @@ impl Editor {
                 let (objs, defs) = rel_objects_and_defs(raw);
                 for d in defs {
                     *map.entry(d).or_insert(0) += objs.len() as u32;
+                }
+            }
+            for t in self.type_objects() {
+                let Some((_, raw)) = self.raw(t) else { continue };
+                for d in type_psets(raw) {
+                    *map.entry(d).or_insert(0) += 1;
                 }
             }
             self.set_users = Some(map);
@@ -132,6 +160,15 @@ impl Editor {
         }
         self.guids.clone().expect("built")
     }
+}
+
+/// The sets a raw type object lists in HasPropertySets.
+pub(crate) fn type_psets(raw: &[u8]) -> Vec<u64> {
+    let mut v = vec![];
+    if let Some(l) = raw::split(raw).ok().and_then(|a| a.get(TYPE_PSETS).copied()) {
+        raw::refs(l, |r| v.push(r));
+    }
+    v
 }
 
 /// Objects and property definitions (one, or an

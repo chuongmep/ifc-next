@@ -241,7 +241,12 @@ mod tests {
         std::fs::write(d.join("failed.ifc"), "precious").unwrap();
         let w = new("failed.ifc");
         let ext = json!([{"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1}]);
+        // a bad argument is refused before anything is written
         assert!(w.call("element", &json!({"class": "IfcWall", "extrusions": ext, "openings": [{"placement": "bad"}]}), &[]).is_err());
+        w.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+        // a fill's opening reusing the outer key fails after entities were written
+        let door = json!({"class": "IfcDoor", "extrusions": ext, "openings": [{"extrusions": ext, "key": "K"}]});
+        assert!(w.call("element", &json!({"class": "IfcWall", "extrusions": ext, "openings": [{"extrusions": ext, "key": "K", "fill": door}]}), &[]).is_err());
         assert!(w.call("storey", &json!({"name": "L2"}), &[]).unwrap_err().message.contains("failed earlier"));
         let e = w.call("finish", &json!({}), &[]).unwrap_err();
         assert_eq!(e.code, "bad_request");

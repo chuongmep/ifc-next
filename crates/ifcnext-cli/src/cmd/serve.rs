@@ -11,24 +11,45 @@ use std::process::ExitCode;
 const MB: u64 = 1 << 20;
 
 /// Printed at start-up when `--bind` is not a loopback address (the same
-/// advice is in `serve --help`): tiny_http offers no limit on header size and
-/// no socket timeout, and both apply before the token is checked.
+/// advice is in `serve --help`): the server speaks plain HTTP and has no rate
+/// limits of its own.
 fn public_bind_warning(bind: &str) -> String {
     format!(
-        "warning: {bind} accepts connections from other machines, and the built-in HTTP server limits neither the size of request headers nor the time a client may take to send a request (both before the token is checked). Put a reverse proxy (nginx, Caddy) in front of it with header-size and request-time limits, and let only the proxy reach this address."
+        "warning: {bind} accepts connections from other machines over plain HTTP. Put a reverse proxy (nginx, Caddy) in front of it for TLS and rate limits, and let only the proxy reach this address."
     )
+}
+
+/// Shortest token accepted on a non-local `--bind`.
+const MIN_TOKEN_LEN: usize = 16;
+/// Tokens copied from examples, refused on a non-local `--bind` whatever their
+/// length (compared without case).
+const PLACEHOLDER_TOKENS: &[&str] = &["change-me", "changeme", "change_me", "secret", "token", "password", "your-token", "<token>"];
+
+/// Why `token` is too weak to guard a server other machines can reach.
+fn weak_token(token: &str) -> Option<String> {
+    let t = token.trim();
+    if PLACEHOLDER_TOKENS.iter().any(|p| t.eq_ignore_ascii_case(p)) {
+        return Some(format!("{t:?} is a placeholder"));
+    }
+    if t.chars().count() < MIN_TOKEN_LEN {
+        return Some(format!("is shorter than {MIN_TOKEN_LEN} characters"));
+    }
+    None
 }
 
 /// Workers when `-j` is not given and the number of cores is unknown.
 const DEFAULT_WORKERS: usize = 4;
 
 pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
-    let ServeArgs { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_model_mb, max_models, no_mcp, allow_write } = a;
+    let ServeArgs { root, bind, token, no_auth, cors, allow_upload, max_upload_mb, max_model_mb, max_models, no_mcp, allow_write, max_connections } = a;
     let token = token.filter(|t| !t.is_empty());
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind);
     let local = http::is_loopback(host);
     if !local && token.is_none() && !no_auth {
         return Err(Fail::input(format!("refusing to serve {bind} without authentication: set --token or IFCNEXT_TOKEN (or pass --no-auth behind your own auth proxy)")));
+    }
+    if let Some(why) = token.as_deref().filter(|_| !local).and_then(weak_token) {
+        return Err(Fail::input(format!("refusing to serve {bind}: the token {why}; use a random one, e.g. IFCNEXT_TOKEN=$(openssl rand -hex 32)")));
     }
     if !local {
         eprintln!("{}", public_bind_warning(&bind));
@@ -49,13 +70,18 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     }
     let ws = ws.with_writes(allow_write).with_index(!no_index).with_max_model_bytes(max_model_mb.saturating_mul(MB));
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(DEFAULT_WORKERS)).max(2);
-    let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(MB), mcp: !no_mcp, local, port: 0 };
+    let cfg = http::Config { bind, token, cors, workers, allow_upload, max_upload_bytes: max_upload_mb.saturating_mul(MB), mcp: !no_mcp, local, port: 0, max_connections: usize::try_from(max_connections).unwrap_or(usize::MAX) };
     http::run(std::sync::Arc::new(ws), cfg)?;
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, read_only: bool, no_index: bool) -> R {
-    let ws = workspace(root, max_models)?.with_writes(!read_only).with_index(!no_index).with_max_model_bytes(max_model_mb.saturating_mul(MB));
+/// `ifcnext mcp`: ifc_create and ifc_edit only with `--allow-write`.
+pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, allow_write: bool, no_index: bool) -> R {
+    let ws = workspace(root, max_models)?;
+    if ws.is_remote() && allow_write {
+        return Err(Fail::input(format!("--root {}: models in object storage or on a web server are served read-only; drop --allow-write (or serve a local folder)", ws.root_display())));
+    }
+    let ws = ws.with_writes(allow_write).with_index(!no_index).with_max_model_bytes(max_model_mb.saturating_mul(MB));
     mcp::run_stdio(&ws)?;
     Ok(ExitCode::SUCCESS)
 }

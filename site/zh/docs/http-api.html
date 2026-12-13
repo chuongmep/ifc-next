@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="71628c4fe148">
+<meta name="ifcnext-source" content="cac1502d9698">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -81,6 +81,8 @@ curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models
 <ul>
 <li>token 保护 <code>/v1/*</code> 和 <code>/mcp</code>。<code>/health</code> 始终开放。</li>
 <li>通过 <code>IFCNEXT_TOKEN</code> 而不是 <code>--token</code> 传递，这样它不会出现在进程列表中。</li>
+<li>在非本地 <code>--bind</code> 上，如果 token 短于 16 个字符，或是 <code>change-me</code>、<code>secret</code>、
+<code>password</code> 之类的占位值，服务器会拒绝启动。</li>
 <li>认证方案不区分大小写（<code>Bearer</code>、<code>bearer</code>），并且无论 token 是什么，比较耗时都相同，因此无法通过计时推测其值。</li>
 <li>缺少 token 或 token 错误时返回 <code>401</code> 及 <code>WWW-Authenticate: Bearer realm="ifcnext"</code>：</li>
 </ul>
@@ -259,7 +261,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <div class="table-wrap"><table>
 <tr><th>选项</th><th>默认值</th><th>含义</th></tr>
 <tr><td><code>--root DIR</code></td><td><code>.</code></td><td>提供服务的文件夹，或 <code>s3://bucket/prefix</code>、<code>az://account/container/prefix</code>、<code>https://host/folder</code>：只读，见 <a href="cloud-storage.html#serve">从 S3、Azure、HTTP 读取</a></td></tr>
-<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>监听地址。非本地地址需要 token 或 <code>--no-auth</code>，并会打印警告，提示使用<a href="self-hosting.html#https-with-a-reverse-proxy">反向代理</a></td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>监听地址。非本地地址需要 token（至少 16 个字符，且不是占位值）或 <code>--no-auth</code>，并会打印警告，提示使用<a href="self-hosting.html#https-with-a-reverse-proxy">反向代理</a></td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>无</td><td>要求 <code>Authorization: Bearer T</code></td></tr>
 <tr><td><code>--no-auth</code></td><td>关闭</td><td>允许在没有 token 的情况下绑定非本地地址，位于你自己的认证代理之后</td></tr>
 <tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>无</td><td>允许调用 API 的浏览器来源</td></tr>
@@ -267,6 +269,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>关闭</td><td>启用 <code>create</code> 和 <code>edit</code></td></tr>
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>最大上传大小（MB）；<code>0</code>：不限制</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>内存中保存的最大模型（MB）：解压后的 <code>.ifc.gz</code>，或来自 <code>s3://</code>、<code>az://</code>、<code>https://</code> 的模型。普通本地文件使用内存映射，不受限制。超出时：<code>413 too_large</code>；<code>0</code>：不限制</td></tr>
+<tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>同时服务的连接数；超出后，新连接会收到 <code>503</code> 并被关闭</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>保持打开的模型数；最久未使用的最先关闭</td></tr>
 <tr><td><code>--no-mcp</code></td><td>关闭</td><td>不提供 <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>全部核心</td><td>同时处理模型的请求数。慢速客户端不会阻塞其他客户端</td></tr>

@@ -325,8 +325,8 @@ when every operation succeeded, so a failure never leaves a half-written model. 
 you pass <code>overwrite</code>.</p>
 
 <h2>From an AI agent</h2>
-<p><code>ifcnext mcp --root ./models</code> offers <code>ifc_create</code> next to the query tools (start it with
-<code>--read-only</code> to hide it). The tool's description teaches the agent the operations above, so a prompt such
+<p><code>ifcnext mcp --root ./models --allow-write</code> offers <code>ifc_create</code> next to the query tools
+(without <code>--allow-write</code> the server only reads). The tool's description teaches the agent the operations above, so a prompt such
 as <em>"Create designs/flat.ifc: a 6 × 4 m flat, 3 m high, entrance door on the south side, a bedroom on the east
 with a window"</em> produces a file the agent can immediately check with <code>ifc_count</code> or
 <code>ifc_elements</code>. Paths stay inside <code>--root</code> and must end in <code>.ifc</code>. With

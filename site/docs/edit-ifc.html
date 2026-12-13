@@ -108,7 +108,7 @@ with ifcnext.Editor("flat.ifc") as ed:
     ed.save()</code></pre>
 
 <h2>For AI agents</h2>
-<p><code>ifcnext mcp --root DIR</code> offers <code>ifc_edit</code> (unless <code>--read-only</code>);
+<p><code>ifcnext mcp --root DIR --allow-write</code> offers <code>ifc_edit</code>;
 <code>ifcnext serve</code> offers it, and <code>POST /v1/edit</code>, only with <code>--allow-write</code>. It takes
 <code>model</code>, <code>ops</code>, and optionally <code>output</code> and <code>overwrite</code>, and returns the
 result of every operation. A prompt such as <em>"Set the fire rating of every external wall in tower.ifc to REI90"</em>

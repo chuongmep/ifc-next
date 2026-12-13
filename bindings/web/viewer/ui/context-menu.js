@@ -59,13 +59,16 @@ export class ContextMenu {
     m.style.left = `${Math.max(6, Math.min(left, root.width - w - 6))}px`;
     m.style.top = `${Math.max(6, Math.min(top, root.height - h - 6))}px`;
     (m.querySelector('.ifc-menu-item[aria-checked="true"]:not([disabled])') ?? m.querySelector(".ifc-menu-item:not([disabled])"))?.focus({ preventScroll: true });
-    setTimeout(() => document.addEventListener("pointerdown", this._close, true));
+    // from the next task on: the pointerdown that opened the menu does not close it
+    clearTimeout(this._arm);
+    this._arm = setTimeout(() => document.addEventListener("pointerdown", this._close, true));
     this.viewer.emit("context-menu", { context, items });
   }
   hide() {
     // focus in the menu would fall to the page, and the viewer's shortcuts with it
     if (!this.element.hidden && this.element.contains(document.activeElement)) this.viewer.root.focus({ preventScroll: true });
     this.element.hidden = true;
+    clearTimeout(this._arm); // a menu closed at once never listens
     document.removeEventListener("pointerdown", this._close, true);
   }
 }

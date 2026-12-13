@@ -333,3 +333,44 @@ fn prepare_meshes_ahead_and_the_run_only_checks() {
     let mut tiny = Cache::with_budget(0);
     assert_eq!(prepare(&m, &mut tiny), 0);
 }
+
+#[test]
+fn clearance_with_zero_tolerance_keeps_real_overlaps() {
+    let m = ifc(
+        &[
+            b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]),
+            // straight through the wall
+            b("IFCDUCTSEGMENT", "duct", [1., -1., 1.], [0.3, 2., 0.3]),
+            // wholly inside the wall
+            b("IFCBEAM", "inside", [1.5, 0.05, 2.5], [0.1, 0.1, 0.1]),
+        ],
+        "",
+    );
+    let want = vec![pair("duct", "wall"), pair("inside", "wall")];
+    for t in [json!({"kind": "hard"}), json!({"kind": "clearance", "tolerance": 0}), json!({"kind": "clearance", "tolerance": 0.0001}), json!({"kind": "clearance"})] {
+        let r = run(&[("m", &m)], &[test(t.clone())]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let mut got = names(&r, 0);
+        got.sort();
+        assert_eq!(got, want, "{t}");
+        for c in &r.tests[0].clashes {
+            assert!(c.distance < 0.0, "{t}: overlaps have a negative distance: {}", c.distance);
+        }
+    }
+}
+
+#[test]
+fn a_selection_naming_ifcspace_finds_spaces() {
+    let m = ifc(&[b("IFCSPACE", "room1", [0., 0., 0.], [4., 4., 3.]), b("IFCSPACE", "room2", [2., 0., 0.], [4., 4., 3.]), b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.])], "");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "a": {"types": ["IfcSpace"]}}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(names(&r, 0), vec![pair("room1", "room2")]);
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "a": {"types": ["IfcSpace"]}, "b": {"types": ["IfcWall"]}}))]);
+    let mut got = names(&r, 0);
+    got.sort();
+    assert_eq!(got, vec![pair("room1", "wall"), pair("room2", "wall")]);
+    // naming no types still leaves spaces out
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert!(r.tests[0].clashes.is_empty(), "{:?}", names(&r, 0));
+    assert!(r.items.iter().all(|i| i.name == "wall"), "only the wall is an element");
+}

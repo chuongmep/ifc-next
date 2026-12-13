@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a84b918f68dd">
+<meta name="ifcnext-source" content="390521ef1677">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -226,8 +226,8 @@ duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
 <p>将 <code>--root</code> 下的 IFC 文件作为 JSON API（<code>GET|POST /v1/{op}</code>、NDJSON 流）和 MCP 端点（<code>POST /mcp</code>）提供服务。<code>--root</code> 也可以是 bucket 或容器前缀（<code>s3://bucket/prefix</code>、<code>az://account/container/prefix</code>）或 Web 文件夹，以只读方式提供。非本地的 <code>--bind</code> 需要 token，并会打印警告：请在其前面放置反向代理。使用 <code>-v</code> 时，每个请求记录一行日志（<a href="logging.html#server-request-logs">请求日志</a>）。所有选项见 <a href="http-api.html">HTTP API</a> 页面；部署见 <a href="self-hosting.html">自托管</a>。</p>
 
 <h2 id="mcp">mcp</h2>
-<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--read-only]</code></pre>
-<p>基于 stdio 的 Model Context Protocol 服务器，适用于 Claude Desktop、Claude Code、VS Code 及其他 MCP 客户端。见 <a href="mcp.html">MCP 服务器</a>。<code>--max-model-mb</code>（<code>IFCNEXT_MAX_MODEL_MB</code>）的作用与 <a href="http-api.html#server-options">serve</a> 中相同。</p>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]</code></pre>
+<p>基于 stdio 的 Model Context Protocol 服务器，适用于 Claude Desktop、Claude Code、VS Code 及其他 MCP 客户端。见 <a href="mcp.html">MCP 服务器</a>。除非传入 <code>--allow-write</code>（<code>IFCNEXT_ALLOW_WRITE</code>），否则它只读；传入后会增加 <code>ifc_create</code> 和 <code>ifc_edit</code>。<code>--max-model-mb</code>（<code>IFCNEXT_MAX_MODEL_MB</code>）的作用与 <a href="http-api.html#server-options">serve</a> 中相同。</p>
 
 <h2 id="doctor">doctor</h2>
 <pre data-lang="sh"><code>ifcnext doctor [FILE] [--geometry] [--json]</code></pre>

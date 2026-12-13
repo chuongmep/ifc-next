@@ -14,7 +14,13 @@
  *  - Memory: every ifcnext_bytes returned to you is owned by you and must be
  *    released with ifcnext_free (passing an empty one is fine).
  *  - Threads: handles may be used from several threads at once for read
- *    operations; a stream must be used by one thread at a time.
+ *    operations. Threads may share a stream: each ifcnext_next call takes the
+ *    next record (they are serialised).
+ *  - Closing: ifcnext_close / ifcnext_stream_close may run while another
+ *    thread is inside a call on the same object; the object is freed when the
+ *    last such call returns. A closed (or never opened) handle or stream is an
+ *    error (code "bad_handle"), never undefined behaviour; closing twice is a
+ *    no-op. Handles are opaque tokens, not pointers to memory.
  */
 #ifndef IFCNEXT_H
 #define IFCNEXT_H
@@ -59,6 +65,14 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_WRITER_NEW "writer.new"
 /** Edit an existing file: {"path"} -> {"kind":"editor","schema","entities",...}. */
 #define IFCNEXT_OP_EDITOR_OPEN "editor.open"
+/** A model read from bytes: {"size"?,"name"?,"max_bytes"?} -> {"kind":"model","loading":true,...};
+ *  send the file with IFCNEXT_OP_APPEND, then IFCNEXT_OP_FINISH. */
+#define IFCNEXT_OP_OPEN_STREAM "open.stream"
+
+/* Model read from bytes (an "open.stream" handle, before IFCNEXT_OP_FINISH) */
+/** The next piece of the file as binary input -> {"bytes"}: bytes received so far. */
+#define IFCNEXT_OP_APPEND "append"
+/* IFCNEXT_OP_FINISH ({} -> the model's description) ends the loading; the handle is then a model. */
 
 /* Model (ifcnext_call / ifcnext_stream on an "open" handle) */
 /** {} -> {"schema","entities","bytes","duplicates","types":{"IFCWALL":n,...}}. */
@@ -73,6 +87,14 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_ELEMENTS "elements"
 /** Stream. {"type"?} -> per record {"id","type","args"}. */
 #define IFCNEXT_OP_ENTITIES "entities"
+/** {} -> [{"id","type","name","guid","children":[..]}]: the spatial structure, one root per IfcProject. */
+#define IFCNEXT_OP_TREE "tree"
+/** {"fields"?:["Pset.Prop",..]} -> {"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}. */
+#define IFCNEXT_OP_UNITS "units"
+/** Model: {"tests":[..],"name"?}; stateless: {"models":[{"path","name"?}|path,..],"tests":[..]}.
+ *  A test is {"name"?,"kind":"hard"|"clearance"|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}
+ *  -> {"units","models","elements","triangles","mesh_ms","errors","tests":[..]}. */
+#define IFCNEXT_OP_CLASH "clash"
 
 /* Building (writer and editor handles); element replies are
  * {"id","guid","openings"?:[{"id","fill"?:{"id","guid"}}]} */
@@ -104,7 +126,8 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_BEAM "beam"
 /** {"class","min","max"} -> element reply. */
 #define IFCNEXT_OP_BOX "box"
-/** Writer: {} -> {"entities","elements","spaces","storeys","types","materials","items","triangles","psets","openings","warnings"}. */
+/** Writer: {} -> {"entities","elements","spaces","storeys","types","materials","items","triangles","psets","openings","warnings"}.
+ *  Model read from bytes ("open.stream"): {} -> the model's description. */
 #define IFCNEXT_OP_FINISH "finish"
 
 /* Editor */

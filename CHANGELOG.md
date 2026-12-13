@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
 
 - `tree()` in every SDK (Python, JavaScript/TypeScript, C#, Java, Kotlin, Go, Swift, Ruby, PHP,
@@ -32,8 +34,59 @@ when the minor version goes up, and each one is listed here.
 - SDK pages start with installing and using the SDK; the test report and the table of internals
   are gone.
 
+### Security
+
+- **`ifcnext serve` has its own HTTP server** (tiny_http is gone): one request with a huge
+  `Content-Length` no longer kills the process (before the token is checked), request lines and
+  headers are limited (8 KiB each, 100 headers, 30 s to send them), sockets time out, and at most
+  `--max-connections` (new, default 512) connections are served at once; more get a `503` from a
+  thread of their own, so a slow client cannot stall the others. Conflicting framings
+  (`Content-Length` with `Transfer-Encoding`) are refused.
+- **Breaking:** on a non-loopback `--bind`, `serve` refuses a token shorter than 16 characters or
+  a placeholder (`change-me`, `secret`, …). `deploy/ifcnext.service` reads it from a required
+  `EnvironmentFile=/etc/ifcnext/env` instead of shipping `change-me`.
+- **Breaking:** `ifcnext mcp` only reads unless `--allow-write` is given, like `serve`
+  (`--read-only` is still accepted).
+- A hostile IFC file can no longer hang a query: material lists, complex properties and derived
+  units that refer to themselves are read once (they took seconds to forever); exponents of
+  derived units out of range are refused instead of overflowing.
+- C ABI: a handle or stream closed while another thread is in a call on it is freed when the
+  last call ends; a stale handle is an error (`bad_handle`) instead of undefined behaviour; a
+  stream can be read from several threads. Every SDK marks a closed object and refuses calls on it.
+- glTF import: buffer URIs outside the file's folder and accessors larger than their buffer are
+  refused (exit 2) instead of read or allocated.
+
 ### Fixed
 
+- Geometry: an `IfcCartesianTransformationOperator` without Axis2 keeps a mirror (it was turned
+  into a rotation), and the 2D operator follows IfcBaseAxis; parameter trims on `IfcPolyline` and
+  `IfcIndexedPolyCurve` count segments (not tessellated points); a trimmed polyline against its
+  sense starts at Trim1; a representation map that maps itself is an error, not 65,535 copies.
+- Writer: an `element` (or `wall`, `opening`, …) with an unknown storey, type, material or item
+  id, or a bad placement, is refused before anything is written, so the session goes on;
+  `Writer::create` keeps the old file until `finish`.
+- Edit: a property set shared with a type object is copied before it changes, and is not deleted
+  while the type lists it; `set_attribute` at index 0 checks the GlobalId.
+- Clash: clearance with `tolerance: 0` reports real overlaps; a selection naming `IfcSpace`
+  finds spaces.
+- Queries: `tag` comes from the entity type (no more task status as a tag); `name=a*c` matches
+  names containing `*`; built-in field names match in any case (`Name=W1`); a material used by
+  two layers is listed once.
+- STEP: large integral reals are written with a decimal point, non-finite ones as `$`; a record
+  with text after its arguments (a missing `;`) is an error instead of silently swallowing the
+  next one.
+- `edit` refuses files that are not `.ifc` (a `.ifc.gz` is served read-only).
+- A model loaded from a stream whose `finish` failed says so, instead of "still loading".
+- SDKs: `units()` in every SDK (it was in Python only); C++ numbers no longer depend on the
+  locale; .NET and Ruby read deep `tree()` results; Python accepts `bytes` paths; the C header
+  lists the `tree`, `units`, `clash`, `open.stream` and `append` operations.
+- Web: `viewer.load(arrayBuffer)` works without the cache; opening a second model while the
+  first is looked up stops the first one's converter; queries before a model is open reject
+  instead of throwing; CSV/TSV exports guard against formulas (`=`, `+`, `-`, `@`); GPU resources,
+  the context menu timer and the table's ResizeObserver are released; a malformed URL no longer
+  crashes the dev servers; `?file=` names with `%` load.
+- Docs tools: `i18n.mjs stamp` needs the pages named; `check.mjs` checks stale translations too.
+- `install.sh` runs nothing when the download is cut short.
 - Docs: number cells in tables (benchmarks, geometry, large models) no longer render as circles;
   the logo shows the current version; backslashes in the PHP, C and C++ examples of the SDK
   pages (`Ifcnext\setLog`, `"\n"`) are shown as written.

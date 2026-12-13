@@ -27,14 +27,17 @@ pub fn entity_json(id: u64, type_name: &str, args: &[Value]) -> String {
 
 /// The `IfcMaterial` ids reached from a material selection `id` (an
 /// `IfcMaterial`, a layer / profile / constituent set or its usage, a
-/// material list, a layer, profile or constituent), in file order.
+/// material list, a layer, profile or constituent), in file order, each
+/// material once (at its first occurrence).
 ///
 /// Every slot accepts a single reference or a list, the `*WithOffsets`
 /// subtypes are followed, and the walk follows chains of at most 6
-/// references from `id` (7 levels, `id` included).
+/// references from `id` (7 levels, `id` included). Each entity is visited
+/// at most once, so self-referencing or shared selections stay linear.
 pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
     let mut out = Vec::new();
-    walk(m, id, 0, &mut out);
+    let mut seen = crate::FxSet::default();
+    walk(m, id, 0, &mut seen, &mut out);
     out
 }
 
@@ -49,8 +52,8 @@ pub fn material_names(m: &Model, id: u64) -> Vec<String> {
 /// Deepest reference chain followed by [`material_ids`].
 const MAX_MATERIAL_DEPTH: usize = 6;
 
-fn walk(m: &Model, id: u64, depth: usize, out: &mut Vec<u64>) {
-    if depth > MAX_MATERIAL_DEPTH {
+fn walk(m: &Model, id: u64, depth: usize, seen: &mut crate::FxSet<u64>, out: &mut Vec<u64>) {
+    if depth > MAX_MATERIAL_DEPTH || !seen.insert(id) {
         return;
     }
     let Some(e) = m.get(id) else { return };
@@ -71,7 +74,7 @@ fn walk(m: &Model, id: u64, depth: usize, out: &mut Vec<u64>) {
     let Ok(a) = e.args() else { return };
     let Some(v) = a.get(at) else { return };
     for r in v.as_refs().into_iter().chain(v.as_ref()) {
-        walk(m, r, depth + 1, out);
+        walk(m, r, depth + 1, seen, out);
     }
 }
 
@@ -106,6 +109,24 @@ ENDSEC;\nEND-ISO-10303-21;\n";
         assert_eq!(material_ids(&m, 13), [12]);
         assert!(material_names(&m, 13).is_empty(), "unnamed materials have no name");
         assert!(material_ids(&m, 999).is_empty());
+    }
+
+    #[test]
+    fn material_walk_self_reference_is_linear_and_deduped() {
+        // a list holding itself 40 times and a cycle through a second list
+        let refs = vec!["#20"; 40].join(",");
+        let f = FILE.replace("ENDSEC;\nEND", &format!("#20=IFCMATERIALLIST((#1,{refs},#21,#2));\n#21=IFCMATERIALLIST((#20,#2,#1,#21));\nENDSEC;\nEND"));
+        let m = Model::from_bytes(f.into_bytes()).unwrap();
+        let t = std::time::Instant::now();
+        for _ in 0..1000 {
+            assert_eq!(material_ids(&m, 20), [1, 2]);
+            assert_eq!(material_names(&m, 21), ["Brick", "Concrete"]);
+        }
+        assert!(t.elapsed().as_secs() < 1, "{:?}", t.elapsed());
+        // the same material in two layers is reported once
+        let f = FILE.replace("ENDSEC;\nEND", "#30=IFCMATERIALLAYER(#1,0.1,$,$,$,$,$);\n#31=IFCMATERIALLAYERSET((#3,#30),'W2',$);\nENDSEC;\nEND");
+        let m = Model::from_bytes(f.into_bytes()).unwrap();
+        assert_eq!(material_names(&m, 31), ["Brick"]);
     }
 
     #[test]

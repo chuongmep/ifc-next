@@ -269,3 +269,97 @@ fn saved_index_is_rejected_after_same_size_edit() {
     drop(m);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ------------------------------------------------------------ hostile input
+
+#[test]
+fn hostile_fan_out_file_is_read_fast() {
+    // self-referencing material lists (H4), complex properties (H5) and
+    // derived units (M5, M6): each walk visits an entity at most once
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hostile/fanout.ifc");
+    let m = Model::open_with(&p, &OpenOptions::default()).unwrap();
+    let t = std::time::Instant::now();
+    let mut recs = vec![];
+    Query { types: vec!["IfcWall".into()], ..Query::default() }
+        .run(&m, |r| {
+            recs.push(r.clone());
+            true
+        })
+        .unwrap();
+    assert_eq!(recs.len(), 2);
+    for r in &recs {
+        assert_eq!(r.get("material"), Some(&Val::Str("Concrete".into())));
+        assert_eq!(r.get("Pset_Hostile.c: a"), Some(&Val::Str("x".into())));
+        assert_eq!(r.get("Pset_Hostile.L1: L2: L3: L4: a"), Some(&Val::Str("x".into())));
+        assert_eq!(r.props.len(), 2, "{:?}", r.props);
+    }
+    let units = ifcnext_core::units::Units::of(&m);
+    assert_eq!(units.symbol("POWERUNIT"), Some("W"));
+    for t in ["USERDEFINED", "THERMALTRANSMITTANCEUNIT", "HEATFLUXDENSITYUNIT"] {
+        assert_eq!(units.symbol(t), None, "{t}");
+    }
+    let ix = ifcnext_core::meta::pset_index(&m);
+    let j = ifcnext_core::meta::properties_json(&m, &ix, 10);
+    assert!(j.contains("\"c: a\":\"x\""), "{j}");
+    assert!(t.elapsed().as_secs() < 1, "{:?}", t.elapsed());
+}
+
+// ------------------------------------------------------------------ fields
+
+#[test]
+fn glob_star_is_never_eaten_by_a_literal_star() {
+    use ifcnext_core::query::wildcard;
+    assert!(wildcard("a*bc", "a*c"));
+    assert!(wildcard("a*bc", "a*"));
+    assert!(wildcard("*", "*"));
+    assert!(wildcard("a?bc", "a*c"));
+    assert!(!wildcard("a?bc", "a?c"));
+    assert!(!wildcard("a*bc", "a*d"));
+    assert!(wildcard("x*y", "x?y"));
+}
+
+#[test]
+fn tag_is_decided_by_entity_type() {
+    let m = model(
+        "#1=IFCTASK('0aS3BCk291UvhgP2a6eflL',$,'T',$,$,$,$,'IN PROGRESS',$,.F.,$,$,$);
+#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,'TAG1',$,.STANDARD.);
+#3=IFCWALLTYPE('2aS3BCk291UvhgP2a6eflL',$,'WT2',$,$,(#9),$,'TAG2',$,.STANDARD.);
+#4=IFCCOSTSCHEDULE('3aS3BCk291UvhgP2a6eflL',$,'C',$,$,$,$,'APPROVED',$,$);
+#5=IFCTASKTYPE('4aS3BCk291UvhgP2a6eflL',$,'TT',$,$,$,$,'long description',$,$,.CONSTRUCTION.,$);
+#6=IFCDOORSTYLE('5aS3BCk291UvhgP2a6eflL',$,'DS',$,$,$,$,'D-1',.PANEL.,.WOOD.,.F.,.F.);
+#7=IFCLABORRESOURCETYPE('6aS3BCk291UvhgP2a6eflL',$,'LR',$,$,$,$,'long description',$,$,$,.GENERAL.);
+#8=IFCWALL('7aS3BCk291UvhgP2a6eflL',$,'W',$,$,$,$,'T-8',.STANDARD.);
+#9=IFCPROPERTYSET('8aS3BCk291UvhgP2a6eflL',$,'P',$,());",
+    );
+    let ix = Index::new(&m, Need::all());
+    let tag = |id| ix.record(&m.get(id).unwrap()).get("tag").cloned();
+    for id in [1, 4, 5, 7] {
+        assert_eq!(tag(id), Some(Val::Null), "#{id} has no Tag");
+    }
+    assert_eq!(tag(2), Some(Val::Str("TAG1".into())));
+    assert_eq!(tag(3), Some(Val::Str("TAG2".into())), "with property sets too");
+    assert_eq!(tag(6), Some(Val::Str("D-1".into())));
+    assert_eq!(tag(8), Some(Val::Str("T-8".into())));
+}
+
+#[test]
+fn built_in_field_names_are_case_insensitive() {
+    let m = model(
+        "#1=IFCBUILDINGSTOREY('0aS3BCk291UvhgP2a6eflL',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);
+#2=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,'007',$);
+#3=IFCWALL('2aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,'7',$);
+#4=IFCRELCONTAINEDINSPATIALSTRUCTURE('3aS3BCk291UvhgP2a6eflL',$,$,$,(#2),#1);",
+    );
+    assert_eq!(ids(&m, &["Name=W1"]), vec![2]);
+    assert_eq!(ids(&m, &["NAME=w1"]), vec![2]);
+    assert_eq!(ids(&m, &["Tag=7"]), vec![2, 3]);
+    // the index a field needs follows its name in any case
+    let q = Query { types: vec!["IfcWall".into()], filters: vec![Filter::parse("Storey=Level 1").unwrap()], select: Some(vec!["Name".into()]), limit: None };
+    let mut out = vec![];
+    q.run(&m, |r| {
+        out.push(r.to_json(q.select.as_deref()));
+        true
+    })
+    .unwrap();
+    assert_eq!(out, [r#"{"Name":"W1"}"#]);
+}

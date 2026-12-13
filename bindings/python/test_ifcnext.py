@@ -491,3 +491,95 @@ class Loading(unittest.TestCase):
                 ifcnext._load()
         cdll.assert_not_called()  # no bare-name load through the loader search path
         self.assertIn("IFCNEXT_LIB", str(cm.exception))
+
+
+import threading  # noqa: E402
+
+
+class Threads(unittest.TestCase):
+    """close() racing calls and streams on other threads (once a use-after-free)."""
+
+    def _big(self, n=3000):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "big.ifc")
+        with open(p, "w") as f:
+            f.write("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n")
+            for i in range(1, n + 1):
+                f.write(f"#{i}=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'W{i}',$,$,$,$,$,$);\n")
+            f.write("ENDSEC;\nEND-ISO-10303-21;\n")
+        return p
+
+    def test_close_while_calls_run(self):
+        for _ in range(10):
+            m = ifcnext.open(FIXTURE)
+            errors = []
+
+            def work():
+                try:
+                    while True:
+                        m.tree()
+                        m.count()
+                except ifcnext.Error as e:
+                    if e.code != "closed":
+                        errors.append(e)
+
+            ts = [threading.Thread(target=work) for _ in range(3)]
+            [t.start() for t in ts]
+            m.close()
+            [t.join() for t in ts]
+            self.assertEqual(errors, [])
+            with self.assertRaises(ifcnext.Error) as cm:
+                m.info()
+            self.assertEqual(cm.exception.code, "closed")
+
+    def test_threads_share_a_stream(self):
+        p = self._big()
+        with ifcnext.open(p) as m:
+            for _ in range(3):
+                s = m.stream_raw("entities")
+                n = [0, 0]
+
+                def read(i):
+                    for _ in s:
+                        n[i] += 1
+
+                ts = [threading.Thread(target=read, args=(i,)) for i in range(2)]
+                [t.start() for t in ts]
+                [t.join() for t in ts]
+                self.assertEqual(sum(n), 3000)  # every record exactly once
+
+    def test_close_a_stream_while_it_is_read(self):
+        p = self._big()
+        with ifcnext.open(p) as m:
+            for _ in range(5):
+                s = m.stream_raw("entities")
+                t = threading.Thread(target=lambda: sum(1 for _ in s))
+                t.start()
+                for _ in range(50):
+                    s.close()
+                t.join()
+                self.assertEqual(list(s), [])  # closed: the iteration is over
+
+    def test_bytes_and_pathlike_paths(self):
+        import pathlib
+
+        for p in (os.fsencode(FIXTURE), pathlib.Path(FIXTURE)):
+            with ifcnext.open(p) as m:
+                self.assertEqual(m.count(types=["IfcSlab"]), 1)
+
+    def test_failed_stream_load_says_so(self):
+        with self.assertRaises(ifcnext.Error):
+            ifcnext.open_bytes(b"hello world")
+        m = ifcnext.Model.__new__(ifcnext.Model)
+        ifcnext.Handle.__init__(m, b'{"op":"open.stream"}')
+        try:
+            m.call("append", b"hello world")
+            with self.assertRaises(ifcnext.Error):
+                m.call("finish")
+            with self.assertRaises(ifcnext.Error) as cm:
+                m.info()
+            self.assertIn("loading the model failed", cm.exception.message)
+        finally:
+            m.close()
+

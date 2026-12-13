@@ -76,3 +76,77 @@ fn a_refused_type_does_not_use_up_its_global_id() {
     s.call("type", &json!({"class": "IfcWall", "name": "WT2", "key": "T1"}), &[]).unwrap();
     s.call("finish", &json!({}), &[]).unwrap();
 }
+
+#[test]
+fn an_element_with_a_bad_id_does_not_fail_the_session() {
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    s.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+    let ex = json!([{"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1}]);
+    for (field, v) in [("storey", json!(999)), ("type", json!(999)), ("material", json!(999)), ("items", json!([999]))] {
+        let mut req = json!({"class": "IfcWall", "extrusions": ex, "key": "W1"});
+        req[field] = v;
+        let e = s.call("element", &req, &[]).unwrap_err();
+        assert!(e.0.contains("#999"), "{field}: {e:?}");
+        assert_eq!(s.failed(), None, "{field}: refused before anything was written");
+    }
+    // a placement not finite relative to its storey, a bad second extrusion
+    // or mesh, a bad opening or fill: refused too
+    s.call("storey", &json!({"name": "Deep", "elevation": -1.7e308}), &[]).unwrap();
+    let before = s.call("status", &json!({}), &[]).unwrap()["entities"].clone();
+    for req in [
+        json!({"class": "IfcWall", "extrusions": ex, "storey": "Deep", "placement": {"origin": [0, 0, 1.7e308]}}),
+        json!({"class": "IfcWall", "extrusions": [ex[0], {"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1, "direction": [0, 0, 0]}]}),
+        json!({"class": "IfcWall", "extrusions": [ex[0], {"profile": {"type": "polygon", "points": [[0, 0], [1, 0], [1, 1]], "holes": [[[0, 0]]]}, "depth": 1}]}),
+        json!({"class": "IfcWall", "extrusions": ex, "openings": [{"extrusions": ex, "fill": 999}]}),
+        json!({"class": "IfcWall", "extrusions": ex, "openings": [{"extrusions": ex, "fill": {"class": "IfcDoor", "storey": 999}}]}),
+        json!({"class": "IfcWall", "extrusions": ex, "openings": [{"name": "no geometry"}]}),
+        json!({"class": "IfcWall", "meshes": [{"positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "indices": [0, 1, 2]}, {"positions": [0, 0, 0], "indices": [0, 0, 5]}]}),
+    ] {
+        assert!(s.call("element", &req, &[]).is_err(), "{req}");
+        assert_eq!(s.failed(), None, "{req}");
+    }
+    assert!(s.call("extrusion", &json!({"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1, "direction": [0, 0, 0]}), &[]).is_err());
+    assert!(s.call("wall", &json!({"start": [0, 0], "end": [1, 0], "thickness": 0.2, "height": 3, "type": 999}), &[]).is_err());
+    assert!(s.call("opening", &json!({"host": 999, "extrusions": ex}), &[]).is_err());
+    assert_eq!(s.failed(), None);
+    assert_eq!(s.call("status", &json!({}), &[]).unwrap()["entities"], before, "nothing was written");
+    // the key was not used up and the session goes on
+    let w = s.call("element", &json!({"class": "IfcWall", "extrusions": ex, "key": "W1", "openings": [{"extrusions": ex, "fill": {"class": "IfcDoor", "extrusions": ex}}]}), &[]).unwrap();
+    assert!(w["openings"][0]["fill"]["id"].is_u64(), "{w}");
+    s.call("finish", &json!({}), &[]).unwrap();
+    drop(s);
+    let out = String::from_utf8(buf).unwrap();
+    assert_eq!(out.matches("IFCWALL(").count(), 1);
+    assert_eq!(out.matches("IFCDOOR(").count(), 1);
+}
+
+#[test]
+fn create_keeps_the_old_file_until_finish() {
+    use ifcnext_write::{Options, Writer};
+    let dir = std::env::temp_dir().join(format!("ifcnext_write_create_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("out.ifc");
+    let tmp_files = || std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+    std::fs::write(&path, "old").unwrap();
+    // dropped without finishing: the old file stays, no temporary file is left
+    {
+        let w = Writer::create(&path, Options::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old", "not truncated while writing");
+        assert_eq!(tmp_files(), 1);
+        drop(w);
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+    assert_eq!(tmp_files(), 0);
+    // finished: replaced by the whole new file
+    let w = Writer::create(&path, Options::default()).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+    w.finish().unwrap();
+    let s = std::fs::read_to_string(&path).unwrap();
+    assert!(s.starts_with("ISO-10303-21;") && s.ends_with("END-ISO-10303-21;\n"), "{s}");
+    assert_eq!(tmp_files(), 0);
+    // a folder that does not exist is still refused at once
+    assert!(Writer::create(dir.join("missing").join("x.ifc"), Options::default()).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

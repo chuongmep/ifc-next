@@ -173,19 +173,22 @@ pub enum Cmd {
     /// elements and entities stream NDJSON. Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
     ///
-    /// Reachable from other machines, run it behind a reverse proxy (nginx,
-    /// Caddy) that limits request header sizes and request times: the
-    /// built-in server limits neither, and both apply before the token is
-    /// checked (a warning is printed at start-up for a non-local --bind).
+    /// A non-local --bind also needs a token of at least 16 characters (not a
+    /// placeholder such as change-me). The built-in server caps request
+    /// headers (8 KiB a line, 100 headers), times out slow clients and
+    /// serves at most --max-connections at once; reachable from other
+    /// machines, still run it behind a reverse proxy (nginx, Caddy) for TLS
+    /// and rate limits (a warning is printed at start-up for a non-local
+    /// --bind).
     Serve(ServeArgs),
     /// Run a Model Context Protocol server on stdin/stdout for AI agents
     ///
     /// Tools: ifc_list_models, ifc_info, ifc_count, ifc_group, ifc_elements,
     /// ifc_clash (clash detection), ifc_get over the IFC files in --root, plus
-    /// ifc_create, which writes new
-    /// IFC files into --root (never outside it; never over an existing file
-    /// unless asked), and ifc_edit, which edits a model in place or into a
-    /// new file, unless --read-only is given.
+    /// with --allow-write, ifc_create, which writes new IFC files into --root
+    /// (never outside it; never over an existing file unless asked), and
+    /// ifc_edit, which edits a model in place or into a new file. Without
+    /// --allow-write the folder is never changed.
     Mcp {
         /// Folder whose IFC files are served (nothing outside it can be read):
         /// a local folder, or s3://, az://, https:// (read-only)
@@ -194,8 +197,12 @@ pub enum Cmd {
         /// Models kept open in memory
         #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
         max_models: usize,
-        /// Do not offer ifc_create and ifc_edit (no writes to the folder)
-        #[arg(long)]
+        /// Offer ifc_create and ifc_edit, which write IFC files in the folder
+        /// (off by default: text inside a model could steer an agent)
+        #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
+        allow_write: bool,
+        /// Accepted for compatibility (writes are off unless --allow-write); wins over --allow-write
+        #[arg(long, hide = true)]
         read_only: bool,
         /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
         /// model from s3://, az://, https://); 0 = no limit
@@ -354,6 +361,9 @@ const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must 
 pub const DEFAULT_MAX_MODEL_MB: u64 = 4096;
 const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must not be 0 (no limit)");
 
+/// `--max-connections` when not given.
+pub const DEFAULT_MAX_CONNECTIONS: u64 = 512;
+
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
@@ -396,6 +406,9 @@ pub struct ServeArgs {
     /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
+    /// Connections served at once; more are answered 503
+    #[arg(long, env = "IFCNEXT_MAX_CONNECTIONS", default_value_t = DEFAULT_MAX_CONNECTIONS, value_parser = clap::value_parser!(u64).range(1..=65536))]
+    pub max_connections: u64,
 }
 
 #[cfg(test)]

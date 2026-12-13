@@ -20,6 +20,9 @@
 //! must be `application/json` (uploads: `application/octet-stream`), which
 //! no HTML form can send; writes (`create`, `edit`) need POST.
 //!
+//! The HTTP/1.1 protocol itself is [`crate::httpd`]: request heads, bodies
+//! and connections are bounded there, before any of the checks above.
+//!
 //! Each request is logged at `info` (`-v`): method, path without the query
 //! string, status, time and bytes sent; never headers, tokens or queries.
 
@@ -30,7 +33,7 @@ use serde_json::{json, Map, Value as Json};
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+use crate::httpd::{Header, Request, Response, Server};
 
 pub struct Config {
     pub bind: String,
@@ -45,6 +48,8 @@ pub struct Config {
     pub local: bool,
     /// The port listened on (filled in by [`run`]).
     pub port: u16,
+    /// Connections served at once; more get a 503 (`--max-connections`).
+    pub max_connections: usize,
 }
 
 /// Whether a `--bind` host is a loopback address.
@@ -59,8 +64,8 @@ pub fn parse_cors(v: Option<&str>) -> Vec<String> {
 }
 
 pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
-    let server = Arc::new(Server::http(&cfg.bind).map_err(|e| io::Error::new(io::ErrorKind::AddrInUse, format!("cannot listen on {}: {e}", cfg.bind)))?);
-    let local = server.server_addr().to_ip();
+    let server = Server::bind(&cfg.bind, cfg.max_connections).map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {}: {e}", cfg.bind)))?;
+    let local = server.local_addr().ok();
     cfg.port = local.map(|a| a.port()).unwrap_or(0);
     // the address actually bound: with `--bind 127.0.0.1:0` it names the port the OS picked
     eprintln!(
@@ -73,52 +78,21 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
         if cfg.allow_upload { "on" } else { "off" },
         if ws.is_writable() { "on" } else { "off" },
     );
-    let cfg = Arc::new(cfg);
-    // Every request gets its own thread, so a client that stalls while sending
-    // a body (or reading a reply) holds only that thread: /health and other
-    // requests keep being answered. The work on models (opening, queries,
-    // writes) is limited to `workers` requests at a time by `permits`.
-    let permits = Arc::new(Permits::new(cfg.workers.max(1)));
-    let open = Arc::new(AtomicUsize::new(0));
-    let max_open = MAX_REQUESTS.max(cfg.workers * 4);
-    while let Ok(req) = server.recv() {
-        if open.load(Ordering::Acquire) >= max_open {
-            ifcnext_ops::log::record(log::Level::Warn, "ifcnext::http", format_args!("{} requests in progress: {} {} refused (503)", max_open, req.method(), req.url().split('?').next().unwrap_or_default()));
-            send_err(req, &cfg, &OpError::new(ErrorCode::Busy, "too many requests in progress; retry later"));
-            continue;
-        }
-        open.fetch_add(1, Ordering::AcqRel);
-        let (ws, cfg, permits, guard) = (ws.clone(), cfg.clone(), permits.clone(), OpenGuard(open.clone()));
-        let spawned = std::thread::Builder::new().name("ifcnext-request".into()).spawn(move || {
-            let _guard = guard;
-            // a panic in one request must not take the server down
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&ws, &cfg, &permits, req)));
-        });
-        if spawned.is_err() {
-            eprintln!("ifcnext: cannot start a request thread");
-            ifcnext_ops::log::record(log::Level::Error, "ifcnext::http", format_args!("cannot start a request thread"));
-        }
-    }
-    Ok(())
+    // Every connection gets its own thread (at most `max_connections`; see
+    // `httpd`), so a client that stalls while sending a body (or reading a
+    // reply) holds only that thread: /health and other requests keep being
+    // answered. The work on models (opening, queries, writes) is limited to
+    // `workers` requests at a time by `permits`.
+    let permits = Permits::new(cfg.workers.max(1));
+    server.run(move |req| handle(&ws, &cfg, &permits, req))
 }
 
-/// Requests handled at once (each on its own thread); more get 503.
-const MAX_REQUESTS: usize = 512;
 /// Largest body of a POST to /mcp.
 const MCP_BODY_LIMIT: usize = 1 << 20;
 /// Largest body of a POST to /v1/{op}.
 const OP_BODY_LIMIT: usize = 16 << 20;
 /// NDJSON bytes produced per batch (under one permit).
 const NDJSON_CHUNK: usize = 64 << 10;
-
-/// Counts a request in progress until dropped.
-struct OpenGuard(Arc<AtomicUsize>);
-
-impl Drop for OpenGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
 
 /// A counting semaphore: at most `n` requests work on models at once (`-j`).
 struct Permits {
@@ -150,7 +124,7 @@ impl Drop for Permit<'_> {
 }
 
 fn header(k: &str, v: &str) -> Header {
-    Header::from_bytes(k.as_bytes(), v.as_bytes()).expect("valid header")
+    Header::new(k, v)
 }
 
 /// The HTTP status of an error code. Exhaustive: a new code must pick one.
@@ -175,13 +149,13 @@ fn status_of(code: ErrorCode) -> u16 {
 }
 
 /// The value of header `name`, if present.
-fn header_value<'a>(req: &'a Request, name: &'static str) -> Option<&'a str> {
-    req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str())
+fn header_value<'a>(req: &'a Request<'_>, name: &'static str) -> Option<&'a str> {
+    req.header(name)
 }
 
 /// CORS headers for a request from an origin given with `--cors` (none otherwise:
 /// the browser then keeps the reply from the page).
-fn cors_headers(req: &Request, cfg: &Config) -> Vec<Header> {
+fn cors_headers(req: &Request<'_>, cfg: &Config) -> Vec<Header> {
     let Some(origin) = header_value(req, "Origin") else { return vec![] };
     let allow = if cfg.cors.iter().any(|c| c == "*") {
         "*".to_string()
@@ -193,7 +167,7 @@ fn cors_headers(req: &Request, cfg: &Config) -> Vec<Header> {
     vec![header("Access-Control-Allow-Origin", &allow), header("Vary", "Origin")]
 }
 
-fn with_cors<R: Read>(mut r: Response<R>, req: &Request, cfg: &Config) -> Response<R> {
+fn with_cors<'a>(mut r: Response<'a>, req: &Request<'_>, cfg: &Config) -> Response<'a> {
     for h in cors_headers(req, cfg) {
         r = r.with_header(h);
     }
@@ -201,16 +175,16 @@ fn with_cors<R: Read>(mut r: Response<R>, req: &Request, cfg: &Config) -> Respon
 }
 
 /// Send a reply; the bytes of its body.
-fn send(req: Request, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) -> usize {
+fn send(req: Request<'_>, cfg: &Config, status: u16, body: Vec<u8>, ctype: &str) -> usize {
     let n = body.len();
-    let r = Response::from_data(body).with_status_code(StatusCode(status)).with_header(header("Content-Type", ctype));
+    let r = Response::bytes(status, body).with_header(header("Content-Type", ctype));
     let r = with_cors(r, &req, cfg);
     let _ = req.respond(r);
     n
 }
 
 /// `Host` and `Origin` checks (see the module documentation).
-fn check_host_and_origin(req: &Request, cfg: &Config) -> Result<(), OpError> {
+fn check_host_and_origin(req: &Request<'_>, cfg: &Config) -> Result<(), OpError> {
     let host = header_value(req, "Host").map(str::trim);
     if cfg.local {
         // clients without a Host header (HTTP/1.0 tools) are not browsers
@@ -250,7 +224,7 @@ fn local_host_ok(h: &str, port: u16) -> bool {
 }
 
 /// The media type of the body must be one of `allowed` (parameters such as `charset` are ignored).
-fn check_content_type(req: &Request, allowed: &[&str]) -> Result<(), OpError> {
+fn check_content_type(req: &Request<'_>, allowed: &[&str]) -> Result<(), OpError> {
     let ct = header_value(req, "Content-Type").unwrap_or("");
     let media = ct.split(';').next().unwrap_or("").trim();
     if allowed.iter().any(|a| media.eq_ignore_ascii_case(a)) {
@@ -260,18 +234,16 @@ fn check_content_type(req: &Request, allowed: &[&str]) -> Result<(), OpError> {
     }
 }
 
-fn send_json(req: Request, cfg: &Config, status: u16, v: &Json) -> usize {
+fn send_json(req: Request<'_>, cfg: &Config, status: u16, v: &Json) -> usize {
     send(req, cfg, status, v.to_string().into_bytes(), "application/json")
 }
 
 /// Send an error reply; the bytes of its body.
-fn send_err(req: Request, cfg: &Config, e: &OpError) -> usize {
+fn send_err(req: Request<'_>, cfg: &Config, e: &OpError) -> usize {
     let status = status_of(e.code);
     let body = e.to_json().to_string().into_bytes();
     let n = body.len();
-    let mut r = Response::from_data(body)
-        .with_status_code(StatusCode(status))
-        .with_header(header("Content-Type", "application/json"));
+    let mut r = Response::bytes(status, body).with_header(header("Content-Type", "application/json"));
     if status == 401 {
         // RFC 6750: tell the client which scheme to use
         r = r.with_header(header("WWW-Authenticate", "Bearer realm=\"ifcnext\""));
@@ -336,9 +308,9 @@ impl Read for Ndjson<'_> {
     }
 }
 
-fn authorized(req: &Request, cfg: &Config) -> bool {
+fn authorized(req: &Request<'_>, cfg: &Config) -> bool {
     let Some(token) = &cfg.token else { return true };
-    req.headers().iter().filter(|h| h.field.equiv("Authorization")).any(|h| bearer_ok(h.value.as_str(), token))
+    req.headers().iter().filter(|h| h.is("Authorization")).any(|h| bearer_ok(&h.value, token))
 }
 
 /// `Authorization: Bearer <token>`; the scheme is case-insensitive (RFC 7235).
@@ -360,9 +332,13 @@ fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>, OpError> {
+fn read_body(req: &mut Request<'_>, limit: usize) -> Result<Vec<u8>, OpError> {
+    // refused before a byte is read: the connection then closes instead of skipping it
+    if let Some(n) = req.body_length().filter(|&n| n > limit as u64) {
+        return Err(OpError::new(ErrorCode::TooLarge, format!("request body of {n} bytes is over {limit} bytes")));
+    }
     let mut body = Vec::new();
-    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::io(e.to_string(), &e))?;
+    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("cannot read the request body: {e}")))?;
     if body.len() > limit {
         return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {limit} bytes")));
     }
@@ -381,7 +357,7 @@ enum Reply {
     Stream(Records),
 }
 
-fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
+fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>) {
     let t = ifcnext_ops::log::Timer::start();
     let method = req.method().to_string();
     // the path only: a query string may carry anything
@@ -390,7 +366,7 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
         Ok(Reply::Json(status, v)) => (status, send_json(req, cfg, status, &v)),
         Ok(Reply::Bytes(status, body)) => (status, send(req, cfg, status, body, "application/json")),
         Ok(Reply::Preflight(headers)) => {
-            let mut r = Response::empty(StatusCode(204));
+            let mut r = Response::empty(204);
             for h in headers {
                 r = r.with_header(h);
             }
@@ -400,7 +376,7 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
         Ok(Reply::Stream(recs)) => {
             let sent = AtomicUsize::new(0);
             let body = Ndjson { recs, permits, buf: Vec::new(), pos: 0, done: false, sent: &sent };
-            let r = Response::new(StatusCode(200), vec![header("Content-Type", "application/x-ndjson")], body, None, None);
+            let r = Response::stream(200, body).with_header(header("Content-Type", "application/x-ndjson"));
             let r = with_cors(r, &req, cfg);
             let _ = req.respond(r);
             (200, sent.load(Ordering::Relaxed))
@@ -411,15 +387,15 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request) {
 }
 
 /// Dispatch a request; the checks run in this order (see the module docs).
-fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request) -> Result<Reply, OpError> {
+fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>) -> Result<Reply, OpError> {
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let path = percent_decode(path, false);
-    let method = req.method().clone();
+    let method = req.method().to_string();
 
     // before anything else: a browser page from elsewhere (or a rebound DNS name) gets nothing
     check_host_and_origin(req, cfg)?;
-    if method == Method::Options {
+    if method == "OPTIONS" {
         return Ok(route_options(req, cfg));
     }
     if path == "/health" || path == "/" {
@@ -441,7 +417,7 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request) -> 
 }
 
 /// CORS preflight: the allowed methods and headers, for an origin given with `--cors`.
-fn route_options(req: &Request, cfg: &Config) -> Reply {
+fn route_options(req: &Request<'_>, cfg: &Config) -> Reply {
     let mut headers = cors_headers(req, cfg);
     if !headers.is_empty() {
         headers.push(header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS"));
@@ -464,11 +440,11 @@ fn route_health() -> Reply {
 }
 
 /// `POST /mcp`: one JSON-RPC message or batch; 202 when there is nothing to answer.
-fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request, method: &Method) -> Result<Reply, OpError> {
+fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>, method: &str) -> Result<Reply, OpError> {
     if !cfg.mcp {
         return Err(OpError::new(ErrorCode::NotFound, "MCP is disabled (--no-mcp)"));
     }
-    if *method != Method::Post {
+    if method != "POST" {
         return Err(OpError::new(ErrorCode::MethodNotAllowed, "MCP over HTTP: POST JSON-RPC messages to /mcp"));
     }
     check_content_type(req, &["application/json"])?;
@@ -484,32 +460,32 @@ fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request,
 }
 
 /// `PUT /v1/files/{path}`: store an uploaded .ifc file (only with `--allow-upload`).
-fn route_upload(ws: &Workspace, cfg: &Config, req: &mut Request, method: &Method, file: &str) -> Result<Reply, OpError> {
-    if *method != Method::Put {
+fn route_upload(ws: &Workspace, cfg: &Config, req: &mut Request<'_>, method: &str, file: &str) -> Result<Reply, OpError> {
+    if method != "PUT" {
         return Err(OpError::new(ErrorCode::MethodNotAllowed, "upload with PUT /v1/files/{path}"));
     }
     if !cfg.allow_upload {
         return Err(OpError::new(ErrorCode::Forbidden, "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"));
     }
     check_content_type(req, &["application/octet-stream", "application/json"])?;
-    let expected = req.body_length().map(|n| n as u64);
-    let v = ifcnext_ops::log::traced("upload", || ws.upload(file, req.as_reader(), cfg.max_upload_bytes, expected)).map_err(in_use)?;
+    let expected = req.body_length();
+    let v = ifcnext_ops::log::traced("upload", || ws.upload(file, &mut req.as_reader(), cfg.max_upload_bytes, expected)).map_err(in_use)?;
     Ok(Reply::Json(201, v))
 }
 
 /// `GET|POST /v1/{op}`: arguments from the query string, plus a JSON body for POST.
-fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request, method: &Method, rest: &str, query: &str) -> Result<Reply, OpError> {
+fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &str, rest: &str, query: &str) -> Result<Reply, OpError> {
     let op = rest.trim_end_matches('/').to_string();
     let mut args = query_args(query)?;
     match method {
-        Method::Get if matches!(op.as_str(), "create" | "edit") => {
+        "GET" if matches!(op.as_str(), "create" | "edit") => {
             return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /v1/{op} with a JSON body")));
         }
-        Method::Get if op == "clash" => {
+        "GET" if op == "clash" => {
             return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /v1/clash with a JSON body"));
         }
-        Method::Get => {}
-        Method::Post => {
+        "GET" => {}
+        "POST" => {
             check_content_type(req, &["application/json"])?;
             let body = read_body(req, OP_BODY_LIMIT)?;
             if !body.iter().all(u8::is_ascii_whitespace) {

@@ -62,14 +62,42 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
     }?;
     let name = a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
     let mut props = Vec::new();
-    read_props(m, &list.as_refs(), "", 0, &mut props);
+    let mut walk = Walk { ancestors: Vec::new(), budget: MAX_ENTRIES_PER_SET, truncated: false };
+    read_props(m, &list.as_refs(), "", &mut walk, &mut props);
+    if walk.truncated {
+        log::warn!("#{id}: property set with more than {MAX_ENTRIES_PER_SET} properties (complex ones included), the rest are skipped");
+    }
     Some(PsetView { name, props })
+}
+
+/// Deepest nesting of complex properties / quantities that is flattened.
+const MAX_COMPLEX_DEPTH: usize = 4;
+
+/// Most property / quantity references read for one set (complex parts
+/// included): a hostile file sharing complex properties many times over
+/// cannot make one set expensive.
+const MAX_ENTRIES_PER_SET: usize = 10_000;
+
+/// State of one [`read_props`] walk.
+struct Walk {
+    /// The complex properties enclosing the current level: one containing
+    /// itself (directly or not) is not entered again.
+    ancestors: Vec<u64>,
+    /// References still allowed to be read.
+    budget: usize,
+    /// Set when the budget ran out.
+    truncated: bool,
 }
 
 /// Read the properties (or quantities) `refs` into `props`, complex ones
 /// flattened: their parts are named `"<complex name>: <part name>"`.
-fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, depth: usize, props: &mut Vec<(String, PropValue<'a>, UnitOf)>) {
+fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, props: &mut Vec<(String, PropValue<'a>, UnitOf)>) {
     for &p in refs {
+        if walk.budget == 0 {
+            walk.truncated = true;
+            return;
+        }
+        walk.budget -= 1;
         let Some(pe) = m.get(p) else { continue };
         let Ok(mut pa) = pe.args() else { continue };
         let pname = pa.get(attr::PROP_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
@@ -81,9 +109,11 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, depth: usize, props:
             _ => None,
         };
         if let Some(i) = parts_at {
-            if depth < 4 {
+            if walk.ancestors.len() < MAX_COMPLEX_DEPTH && !walk.ancestors.contains(&p) {
                 let parts = pa.get(i).map(|v| v.as_refs()).unwrap_or_default();
-                read_props(m, &parts, &pname, depth + 1, props);
+                walk.ancestors.push(p);
+                read_props(m, &parts, &pname, walk, props);
+                walk.ancestors.pop();
             }
             continue;
         }
@@ -130,21 +160,28 @@ pub(crate) fn merged<V>(m: &Model, ids: &[u64], mut conv: impl FnMut(PropValue<'
 /// As [`merged`], `conv` also given where each value's unit comes from.
 pub(crate) fn merged_with_units<V>(m: &Model, ids: &[u64], mut conv: impl FnMut(PropValue<'_>, UnitOf) -> V) -> PropSets<V> {
     let mut sets: PropSets<V> = Vec::new();
+    // per set: property name -> position in it (large sets stay linear)
+    let mut index: Vec<crate::FxMap<String, usize>> = Vec::new();
     for &id in ids {
         let Some(view) = read_pset(m, id) else { continue };
         let at = match sets.iter().position(|s| s.0 == view.name) {
             Some(i) => i,
             None => {
                 sets.push((view.name, Vec::new()));
+                index.push(crate::FxMap::default());
                 sets.len() - 1
             }
         };
         let set = &mut sets[at].1;
+        let ix = &mut index[at];
         for (k, v, u) in view.props {
             let v = conv(v, u);
-            match set.iter_mut().find(|x| x.0 == k) {
-                Some(x) => x.1 = v,
-                None => set.push((k, v)),
+            match ix.get(&k) {
+                Some(&i) => set[i].1 = v,
+                None => {
+                    ix.insert(k.clone(), set.len());
+                    set.push((k, v));
+                }
             }
         }
     }
@@ -173,5 +210,40 @@ mod tests {
         assert!(matches!(q.props[0].2, UnitOf::Type(ref t) if t == "LENGTHUNIT"));
         let p = read_pset(&m, 7).unwrap();
         assert_eq!(p.props[0].0, "Concrete: Grade");
+    }
+
+    #[test]
+    fn hostile_complex_properties_stay_cheap() {
+        let x40 = |r: &str| vec![r; 40].join(",");
+        let s = format!(
+            "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCPROPERTYSINGLEVALUE('a',$,IFCLABEL('x'),$);\n\
+            #2=IFCCOMPLEXPROPERTY('c',$,'u',(#1,{}));\n\
+            #3=IFCPROPERTYSET('p',$,'Self',$,(#2));\n\
+            #4=IFCCOMPLEXPROPERTY('A',$,'u',(#1,#5));\n\
+            #5=IFCCOMPLEXPROPERTY('B',$,'u',(#4));\n\
+            #6=IFCPROPERTYSET('p',$,'Cycle',$,(#4));\n\
+            #10=IFCCOMPLEXPROPERTY('L1',$,'u',({}));\n\
+            #11=IFCCOMPLEXPROPERTY('L2',$,'u',({}));\n\
+            #12=IFCCOMPLEXPROPERTY('L3',$,'u',({}));\n\
+            #13=IFCCOMPLEXPROPERTY('L4',$,'u',({}));\n\
+            #14=IFCPROPERTYSET('p',$,'Wide',$,(#10));\n\
+            ENDSEC;\nEND-ISO-10303-21;\n",
+            x40("#2"),
+            x40("#11"),
+            x40("#12"),
+            x40("#13"),
+            x40("#1")
+        );
+        let m = Model::from_bytes(s.into_bytes()).unwrap();
+        let t = std::time::Instant::now();
+        let names = |id| read_pset(&m, id).unwrap().props.into_iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(names(3), ["c: a"], "a complex property holding itself is not entered again");
+        assert_eq!(names(6), ["A: a"], "the cycle A -> B -> A is not entered again");
+        let wide = names(14);
+        assert!(wide.len() <= MAX_ENTRIES_PER_SET && wide.iter().all(|n| n == "L1: L2: L3: L4: a"), "{}", wide.len());
+        let merged = merged(&m, &[14, 14], |_| ());
+        assert_eq!(merged, [("Wide".to_string(), vec![("L1: L2: L3: L4: a".to_string(), ())])]);
+        assert!(t.elapsed().as_secs() < 1, "{:?}", t.elapsed());
     }
 }

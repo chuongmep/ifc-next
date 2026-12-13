@@ -557,3 +557,37 @@ func TestTypedWriter(t *testing.T) {
 	}
 	os.Remove(path)
 }
+
+func TestUnitsAndCloseWhileCallsRun(t *testing.T) {
+	file := os.Getenv("IFCNEXT_FIXTURE")
+	if file == "" {
+		t.Skip("IFCNEXT_FIXTURE not set")
+	}
+	m, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := m.Units(nil)
+	if err != nil || u.Project["LENGTHUNIT"] == "" {
+		t.Fatalf("units: %+v %v", u, err)
+	}
+	// Close while other goroutines are in calls: they end with "closed", never a crash
+	done := make(chan error, 3)
+	for i := 0; i < 3; i++ {
+		go func() {
+			for {
+				if _, err := m.Tree(); err != nil {
+					done <- err
+					return
+				}
+			}
+		}()
+	}
+	m.Close()
+	for i := 0; i < 3; i++ {
+		var e *Error
+		if err := <-done; !errors.As(err, &e) || e.Code != "closed" {
+			t.Fatalf("after close: %v", err)
+		}
+	}
+}

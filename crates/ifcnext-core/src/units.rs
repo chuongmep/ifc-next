@@ -134,8 +134,14 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
             let (mut num, mut den) = (Vec::new(), Vec::new());
             for el in a.first()?.as_refs() {
                 let ea = m.get(el)?.args().ok()?;
-                let (_, sym) = named_unit_depth(m, ea.first()?.as_ref()?, depth + 1)?;
-                let exp = ea.get(1)?.as_int()?;
+                // an element's unit is a named unit (SI or conversion based), never a
+                // derived one: no recursion, so a self-referencing unit cannot fan out
+                let uid = ea.first()?.as_ref()?;
+                if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+                    return None;
+                }
+                let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
+                let exp = derived_exponent(&ea)?;
                 let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
                 if exp > 0 {
                     num.push(part(exp));
@@ -197,15 +203,24 @@ fn si_dims(m: &Model, id: u64) -> Option<Dims> {
     Some(d)
 }
 
+/// Most an `IfcDerivedUnitElement` exponent may be (either sign): beyond it
+/// the unit is not read (no real unit needs more; larger ones would overflow).
+const MAX_EXPONENT: i64 = 32;
+
+/// The exponent of a derived unit element (its args), within [`MAX_EXPONENT`].
+fn derived_exponent(ea: &[crate::Value<'_>]) -> Option<i64> {
+    ea.get(1)?.as_int().filter(|e| (-MAX_EXPONENT..=MAX_EXPONENT).contains(e))
+}
+
 /// The dimensions of a derived unit (its args) made only of SI units.
 fn derived_dims(m: &Model, a: &[crate::Value<'_>]) -> Option<Dims> {
-    let mut d = [0; 7];
+    let mut d: Dims = [0; 7];
     for el in a.first()?.as_refs() {
         let ea = m.get(el)?.args().ok()?;
         let part = si_dims(m, ea.first()?.as_ref()?)?;
-        let exp = ea.get(1)?.as_int()? as i32;
+        let exp = derived_exponent(&ea)? as i32;
         for k in 0..7 {
-            d[k] += part[k] * exp;
+            d[k] = d[k].checked_add(part[k] * exp)?;
         }
     }
     Some(d)
@@ -404,5 +419,35 @@ END-ISO-10303-21;
         let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
         assert_eq!(named_unit_depth(&m, 7, 0).unwrap().1, "W/(m²·K)");
         assert_eq!(named_unit_depth(&m, 8, 0).unwrap().1, "kg/(K·s³)");
+    }
+
+    #[test]
+    fn hostile_derived_units_are_rejected_fast() {
+        let x40 = vec!["#5"; 40].join(",");
+        let s = format!(
+            "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCSIUNIT(*,.POWERUNIT.,$,.WATT.);\n\
+            #2=IFCDERIVEDUNITELEMENT(#1,2000000000);\n\
+            #3=IFCDERIVEDUNITELEMENT(#1,-9223372036854775808);\n\
+            #4=IFCDERIVEDUNITELEMENT(#6,1);\n\
+            #5=IFCDERIVEDUNITELEMENT(#6,1);\n\
+            #6=IFCDERIVEDUNIT(({x40}),.USERDEFINED.,$);\n\
+            #7=IFCDERIVEDUNIT((#2),.THERMALTRANSMITTANCEUNIT.,$);\n\
+            #8=IFCDERIVEDUNIT((#3),.HEATFLUXDENSITYUNIT.,$);\n\
+            #9=IFCDERIVEDUNITELEMENT(#1,32);\n\
+            #10=IFCDERIVEDUNIT((#9),.LINEARFORCEUNIT.,$);\n\
+            #11=IFCDERIVEDUNIT((#4),.MASSDENSITYUNIT.,$);\n\
+            #20=IFCUNITASSIGNMENT((#6,#7,#8,#10,#11));\n\
+            ENDSEC;\nEND-ISO-10303-21;\n"
+        );
+        let m = Model::from_bytes(s.into_bytes()).unwrap();
+        let t = std::time::Instant::now();
+        let u = Units::of(&m);
+        assert!(t.elapsed().as_secs() < 1, "{:?}", t.elapsed());
+        assert_eq!(u.symbol("USERDEFINED"), None, "a derived unit made of derived units");
+        assert_eq!(u.symbol("MASSDENSITYUNIT"), None);
+        assert_eq!(u.symbol("THERMALTRANSMITTANCEUNIT"), None, "exponent 2e9");
+        assert_eq!(u.symbol("HEATFLUXDENSITYUNIT"), None, "exponent i64::MIN");
+        assert_eq!(u.symbol("LINEARFORCEUNIT"), Some("W³²"), "the largest exponent read");
     }
 }

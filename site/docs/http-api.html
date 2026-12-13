@@ -85,6 +85,8 @@ curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models
 <ul>
 <li>The token protects <code>/v1/*</code> and <code>/mcp</code>. <code>/health</code> is always open.</li>
 <li>Pass it as <code>IFCNEXT_TOKEN</code> rather than <code>--token</code>, so it does not show up in the process list.</li>
+<li>On a non-local <code>--bind</code> the server refuses to start with a token shorter than 16 characters or a
+placeholder such as <code>change-me</code>, <code>secret</code> or <code>password</code>.</li>
 <li>The scheme is case-insensitive (<code>Bearer</code>, <code>bearer</code>), and the comparison takes the same time
 whatever the token, so its value cannot be guessed from timing.</li>
 <li>A missing or wrong token gets <code>401</code> with <code>WWW-Authenticate: Bearer realm="ifcnext"</code>:</li>
@@ -289,7 +291,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <div class="table-wrap"><table>
 <tr><th>Option</th><th>Default</th><th>Meaning</th></tr>
 <tr><td><code>--root DIR</code></td><td><code>.</code></td><td>The folder that is served, or <code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>, <code>https://host/folder</code>: read-only, see <a href="cloud-storage.html#serve">Read from S3, Azure, HTTP</a></td></tr>
-<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Listen address. A non-local address needs a token or <code>--no-auth</code>, and prints a warning to use a <a href="self-hosting.html#https-with-a-reverse-proxy">reverse proxy</a></td></tr>
+<tr><td><code>--bind ADDR</code></td><td><code>127.0.0.1:8080</code></td><td>Listen address. A non-local address needs a token (at least 16 characters, not a placeholder) or <code>--no-auth</code>, and prints a warning to use a <a href="self-hosting.html#https-with-a-reverse-proxy">reverse proxy</a></td></tr>
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>none</td><td>Require <code>Authorization: Bearer T</code></td></tr>
 <tr><td><code>--no-auth</code></td><td>off</td><td>Allow a non-local bind without a token, behind your own auth proxy</td></tr>
 <tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>none</td><td>Browser origins allowed to call the API</td></tr>
@@ -297,6 +299,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>off</td><td>Enable <code>create</code> and <code>edit</code></td></tr>
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Largest model held in memory in MB: a <code>.ifc.gz</code> once unpacked, or a model from <code>s3://</code>, <code>az://</code>, <code>https://</code>. Plain local files are memory-mapped and not limited. Over it: <code>413 too_large</code>; <code>0</code>: no limit</td></tr>
+<tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Connections served at once; past it a new connection gets <code>503</code> and is closed</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Models kept open; the least recently used one closes first</td></tr>
 <tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Requests that work on models at the same time. A slow client never blocks the others</td></tr>

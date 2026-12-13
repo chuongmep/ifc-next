@@ -1670,6 +1670,10 @@ export class IfcTileScene {
     for (const t of this.tiles) if (t?.state === "ready") this._evict(t);
     for (const g of this.geometries.values()) g.dispose();
     for (const m of this.materials) m.dispose();
+    for (const m of this.ghostMaterials ?? []) m.dispose();
+    this._uploadMat?.dispose();
+    this._quad?.material.dispose();
+    this._quad?.geometry.dispose();
     this._acc?.dispose();
     this._pickRT?.dispose();
     this._rectRT?.dispose();

@@ -152,7 +152,8 @@ module Ifcnext
     end
 
     def self.check(status, json)
-      doc = json.empty? ? nil : JSON.parse(json.force_encoding(Encoding::UTF_8))
+      # deep trees (Model#tree) nest past JSON's default limit of 100
+      doc = json.empty? ? nil : JSON.parse(json.force_encoding(Encoding::UTF_8), max_nesting: 256)
       if status.negative?
         e = (doc.is_a?(Hash) && doc["error"]) || {}
         raise Error.new(e["code"] || (status == PANIC ? "panic" : "error"), e["message"] || "status #{status}")
@@ -162,24 +163,72 @@ module Ifcnext
 
     def self.request(op, args) = JSON.generate({ op: op }.merge(args.compact)) + "\0"
 
-    # A finalizer that releases the pointer in +box+ (a one-element Array) with +fn+, at most
-    # once. Built here, outside any instance, so that the proc does not capture the owner
-    # (a finalizer that references its object keeps it alive forever).
-    def self.releaser(box, fn)
-      proc do
-        p = box[0]
-        box[0] = nil
-        fn.call(p) if p && !p.zero?
+    # A native pointer shared by threads (the model of .NET's SafeHandle): every call runs
+    # inside #use, counted as in flight; #close only marks it closed, and the native release
+    # (+fn+) runs when the last call in flight returns, so closing on one thread never frees
+    # the object under a call on another. After #close, #use raises Error("closed").
+    class Guard
+      def initialize(ptr, fn, what)
+        @ptr = ptr
+        @fn = fn
+        @what = what
+        @lock = Mutex.new
+        @busy = 0
+        @closed = false
       end
-    end
 
-    # Releases the pointer in +box+ now (idempotent) and drops +owner+'s finalizer.
-    def self.release(owner, box, fn)
-      p = box[0]
-      box[0] = nil
-      ObjectSpace.undefine_finalizer(owner)
-      fn.call(p) if p && !p.zero?
-      nil
+      def closed? = @lock.synchronize { @closed }
+
+      # Yields the pointer, counted as a call in flight.
+      def use
+        p = @lock.synchronize do
+          raise Error.new("closed", "#{@what} is closed") if @closed
+
+          @busy += 1
+          @ptr
+        end
+        begin
+          yield p
+        ensure
+          free = @lock.synchronize do
+            @busy -= 1
+            take_if_idle
+          end
+          @fn.call(free) if free
+        end
+      end
+
+      # Marks it closed; frees it now unless a call is in flight. Idempotent.
+      def close
+        free = @lock.synchronize do
+          next nil if @closed
+
+          @closed = true
+          take_if_idle
+        end
+        @fn.call(free) if free
+        nil
+      end
+
+      # The finalizer: it captures this guard, never the owner (a finalizer that
+      # references its object keeps it alive forever).
+      def finalizer
+        proc do
+          close
+        rescue StandardError
+          nil
+        end
+      end
+
+      private
+
+      def take_if_idle
+        return nil unless @closed && @busy.zero? && @ptr
+
+        p = @ptr
+        @ptr = nil
+        p.zero? ? nil : p
+      end
     end
   end
 
@@ -203,12 +252,12 @@ module Ifcnext
       h = Native.read_ptr(out)
       Native::CLOSE.call(h) if st.negative? && !h.zero?
       @description = Native.check(st, json)
-      @h = [h]
-      ObjectSpace.define_finalizer(self, Native.releaser(@h, Native::CLOSE))
+      @h = Native::Guard.new(h, Native::CLOSE, "handle")
+      ObjectSpace.define_finalizer(self, @h.finalizer)
     end
 
     # @return [Boolean] whether the handle was closed.
-    def closed? = @h[0].nil?
+    def closed? = @h.closed?
 
     # Runs an operation by name and returns the reply with its binary payload.
     # @param op [String] operation name, see docs/ABI.md.
@@ -217,7 +266,7 @@ module Ifcnext
     # @return [Array(Object, String)] the decoded reply and the binary side buffer.
     # @raise [Error] when the operation fails or the handle is closed.
     def call_raw(op, input = nil, **args)
-      Ifcnext.call_raw(live, op, input, args)
+      with_live { |h| Ifcnext.call_raw(h, op, input, args) }
     end
 
     # Runs an operation by name, e.g. +call("group", by: ["storey"])+.
@@ -236,7 +285,8 @@ module Ifcnext
     # @raise [Error] when the request is invalid or the handle is closed.
     def stream(op, input = nil, **args)
       out, j = Native.ptr_slot, Native.slot
-      st = Native::STREAM.call(live, Native.request(op, args), input, input ? input.bytesize : 0, out, j)
+      req = Native.request(op, args)
+      st = with_live { |h| Native::STREAM.call(h, req, input, input ? input.bytesize : 0, out, j) }
       json = Native.take(j)
       s = Native.read_ptr(out)
       Native::STREAM_CLOSE.call(s) if st.negative? && !s.zero?
@@ -245,17 +295,18 @@ module Ifcnext
     end
 
     # Closes the object (a writer completes its file; an editor discards unsaved edits).
-    # Idempotent: later calls do nothing (no double free).
+    # Idempotent: later calls do nothing (no double free). Safe while other threads are in
+    # a call: the object is freed when the last of them returns; later calls raise "closed".
     # @return [nil]
     def close
-      Native.release(self, @h, Native::CLOSE)
+      ObjectSpace.undefine_finalizer(self)
+      @h.close
     end
 
     private
 
-    def live
-      @h[0] || raise(Error.new("closed", "handle is closed"))
-    end
+    # Yields the native pointer for one call (raises Error "closed" once closed).
+    def with_live(&block) = @h.use(&block)
   end
 
   # Runs an operation on a native handle (nil: a stateless operation).
@@ -281,9 +332,9 @@ module Ifcnext
     # @param s [Integer] the native stream (from Handle#stream).
     # @param owner [Handle, nil] the handle it reads, kept alive while the stream is.
     def initialize(s, owner = nil)
-      @s = [s]
+      @s = Native::Guard.new(s, Native::STREAM_CLOSE, "stream")
       @owner = owner
-      ObjectSpace.define_finalizer(self, Native.releaser(@s, Native::STREAM_CLOSE))
+      ObjectSpace.define_finalizer(self, @s.finalizer)
     end
 
     # Yields the records to the block and closes the stream afterwards, even if the block
@@ -297,7 +348,7 @@ module Ifcnext
     end
 
     # @return [Boolean] whether the native stream was released (closed, exhausted or failed).
-    def closed? = @s[0].nil?
+    def closed? = @s.closed?
 
     # Yields the records, one at a time.
     # @yieldparam rec [Hash{String=>Object}] one record.
@@ -306,9 +357,13 @@ module Ifcnext
     def each
       return enum_for(:each) unless block_given?
 
-      while (s = @s[0])
+      loop do
         j, b = Native.slot, Native.slot
-        st = Native::NEXT.call(s, j, b)
+        st = begin
+          @s.use { |s| Native::NEXT.call(s, j, b) }
+        rescue Error
+          break # closed, here or on another thread: the end
+        end
         json = Native.take(j)
         Native.take(b)
         if st == END_
@@ -328,7 +383,8 @@ module Ifcnext
     # Stops the stream early and releases it. Idempotent: later calls do nothing (no double free).
     # @return [nil]
     def close
-      Native.release(self, @s, Native::STREAM_CLOSE)
+      ObjectSpace.undefine_finalizer(self)
+      @s.close
     end
   end
 
@@ -433,6 +489,15 @@ module Ifcnext
     # @raise [Error] when the model is closed.
     def tree = call("tree")
 
+    # The project's units, and the unit of each property field that has one (the unit named on
+    # the property, else the project's unit of the value's kind).
+    #   m.units(["Qto_WallBaseQuantities.Length"]) # => {"project" => {"LENGTHUNIT" => "mm", ...},
+    #                                              #     "fields" => {"Qto_WallBaseQuantities.Length" => "mm"}}
+    # @param fields [Array<String>] "Pset.Property" names, as for #elements select:.
+    # @return [Hash{String=>Hash{String=>String}}] "project" (unit type to symbol) and "fields" (field to symbol).
+    # @raise [Error] when a field is invalid (bad_request) or the model is closed.
+    def units(fields = []) = call("units", fields: fields.to_a)
+
     # Clash detection inside this model: hard clashes, clearance, duplicates.
     #   m.clash([{ "kind" => "clearance", "tolerance" => 0.05, "a" => { "types" => ["IfcPipeSegment"] } }])
     # @param tests [Array<Hash>] the tests, each { "kind" => "hard" | "clearance" | "duplicate", "name",
@@ -471,7 +536,7 @@ module Ifcnext
     # @return [Object] the decoded reply.
     # @raise [Error] when the operation fails or the handle is closed.
     def call(op, fields = {}, **kw)
-      Ifcnext.call_raw(live, op, nil, Ifcnext.fields(fields.merge(kw)))[0]
+      with_live { |h| Ifcnext.call_raw(h, op, nil, Ifcnext.fields(fields.merge(kw))) }[0]
     end
 
     # A storey (IfcBuildingStorey); the same name returns the existing one.

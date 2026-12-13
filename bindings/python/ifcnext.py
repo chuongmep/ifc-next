@@ -33,6 +33,7 @@ import ctypes as C
 import json
 import os
 import sys
+import threading
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Sequence, TypedDict, Union
 
 if TYPE_CHECKING:  # for type checkers only: no runtime dependency on typing_extensions
@@ -907,6 +908,57 @@ def _in(data: bytes | None):
     return (data, len(data)) if data else (None, 0)
 
 
+def _path(p: str | bytes | os.PathLike) -> str:
+    """A path as text for the JSON request: str, bytes (decoded as the OS does) or PathLike."""
+    return os.fsdecode(p)
+
+
+class _Native:
+    """A native pointer shared by threads (the model of .NET's SafeHandle).
+
+    Every call holds it with `use()`; `close()` only marks it closed, and the native
+    release runs when the last call in flight returns, so closing from another thread
+    never frees an object under a running call. After `close()`, `use()` raises
+    Error("closed").
+    """
+
+    __slots__ = ("_ptr", "_free", "_lock", "_busy", "_closed", "_what")
+
+    def __init__(self, ptr: C.c_void_p, free: Any, what: str):
+        self._ptr, self._free, self._what = ptr, free, what
+        self._lock = threading.Lock()
+        self._busy = 0
+        self._closed = False
+
+    def __bool__(self) -> bool:
+        return not self._closed
+
+    def acquire(self) -> C.c_void_p:
+        with self._lock:
+            if self._closed:
+                raise Error("closed", f"{self._what} is closed")
+            self._busy += 1
+            return self._ptr
+
+    def release(self) -> None:
+        with self._lock:
+            self._busy -= 1
+            if not self._closed or self._busy or self._ptr is None:
+                return
+            p, self._ptr = self._ptr, None
+        self._free(p)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._busy or self._ptr is None:
+                return  # the last call in flight frees it
+            p, self._ptr = self._ptr, None
+        self._free(p)
+
+
 class Handle:
     """Any ABI object (model, writer, editor) with generic `call` and `stream`, for every
     operation by name. Closes on `close()` or when leaving a ``with`` block.
@@ -926,7 +978,7 @@ class Handle:
         h, j = C.c_void_p(), _Bytes()
         st = _lib.ifcnext_new(request, C.byref(h), C.byref(j))
         self.description = _check(st, _take(j))
-        self._h = h
+        self._h = _Native(h, _lib.ifcnext_close, "handle")
 
     def call_raw(self, op: str, data: bytes | None = None, **args: Any) -> tuple[Any, bytes]:
         """Runs an operation by name and returns the JSON reply with its binary payload.
@@ -944,7 +996,13 @@ class Handle:
         """
         j, b = _Bytes(), _Bytes()
         p, n = _in(data)
-        st = _lib.ifcnext_call(self._live(), _req(op, args), p, n, C.byref(j), C.byref(b))
+        req = _req(op, args)
+        h = self._live()
+        ptr = h.acquire()
+        try:
+            st = _lib.ifcnext_call(ptr, req, p, n, C.byref(j), C.byref(b))
+        finally:
+            h.release()
         js, bin_ = _take(j), _take(b)
         return _check(st, js), bin_
 
@@ -986,7 +1044,13 @@ class Handle:
         """Like `stream`, but yields (record, binary payload) pairs."""
         s, j = C.c_void_p(), _Bytes()
         p, n = _in(data)
-        st = _lib.ifcnext_stream(self._live(), _req(op, args), p, n, C.byref(s), C.byref(j))
+        req = _req(op, args)
+        h = self._live()
+        ptr = h.acquire()
+        try:
+            st = _lib.ifcnext_stream(ptr, req, p, n, C.byref(s), C.byref(j))
+        finally:
+            h.release()
         _check(st, _take(j))  # errors in the request are raised here, eagerly
         return _records(s)
 
@@ -996,16 +1060,18 @@ class Handle:
         self._release()
 
     def _release(self) -> None:
-        """Releases the native object only (ifcnext_close): never finishes a writer."""
+        """Releases the native object only (ifcnext_close): never finishes a writer.
+        Safe while other threads are in a call: the last of them frees it."""
         h = getattr(self, "_h", None)
-        if h:
-            self._h = None
-            _lib.ifcnext_close(h)
+        if h is not None:
+            self._h = None  # calls in flight hold their own reference
+            h.close()
 
-    def _live(self):
-        if not self._h:
+    def _live(self) -> _Native:
+        h = getattr(self, "_h", None)
+        if not h:
             raise Error("closed", "handle is closed")
-        return self._h
+        return h
 
     def __enter__(self):
         return self
@@ -1022,19 +1088,27 @@ class Handle:
 
 
 class _Records:
-    """Iterator over a stream; closes it when exhausted, on error, or when dropped."""
+    """Iterator over a stream; closes it when exhausted, on error, or when dropped.
+
+    Threads may share one: each record goes to one of them. Closing it from another
+    thread ends the iteration (StopIteration) once the record being read is done."""
 
     def __init__(self, s: C.c_void_p):
-        self._s = s
+        self._s = _Native(s, _lib.ifcnext_stream_close, "stream")
 
     def __iter__(self):
         return self
 
     def __next__(self) -> tuple[Any, bytes]:
-        if not self._s:
-            raise StopIteration
+        try:
+            ptr = self._s.acquire()
+        except Error:
+            raise StopIteration from None  # closed: the iteration is over
         j, b = _Bytes(), _Bytes()
-        st = _lib.ifcnext_next(self._s, C.byref(j), C.byref(b))
+        try:
+            st = _lib.ifcnext_next(ptr, C.byref(j), C.byref(b))
+        finally:
+            self._s.release()
         js, bin_ = _take(j), _take(b)
         if st == END:
             self.close()
@@ -1046,12 +1120,16 @@ class _Records:
             raise
 
     def close(self) -> None:
-        if self._s:
-            _lib.ifcnext_stream_close(self._s)
-            self._s = None
+        s = getattr(self, "_s", None)
+        if s is not None:
+            s.close()
 
     def __del__(self):
-        self.close()
+        # also runs at interpreter exit, when the library may be gone
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 def _records(s: C.c_void_p) -> "_Records":
@@ -1069,7 +1147,7 @@ class Model(Handle):
                 print(door["guid"], door["name"], "on", door["storey"])
     """
 
-    def __init__(self, path: str | os.PathLike[str]):
+    def __init__(self, path: str | bytes | os.PathLike[str]):
         """Opens an IFC file (STEP, .ifc).
 
         Args:
@@ -1078,7 +1156,7 @@ class Model(Handle):
         Raises:
             Error: When it cannot be read (code "io" or "ifc").
         """
-        super().__init__(_req("open", {"path": os.fspath(path)}))
+        super().__init__(_req("open", {"path": _path(path)}))
 
     @classmethod
     def _from_pieces(cls, pieces: Iterable[Any], size: int | None, name: str | None) -> "Model":
@@ -1253,7 +1331,7 @@ class Model(Handle):
         return self.call("clash", tests=list(tests), name=name)
 
 
-def open(path: str | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op name
+def open(path: str | bytes | os.PathLike[str]) -> Model:  # noqa: A001 - mirrors the op name
     """Opens an IFC file (STEP, .ifc) read-only; use it in a ``with`` block.
 
     Args:
@@ -1590,7 +1668,7 @@ class Writer(_Building, Handle):
         summary: The `WriteSummary` once the file is finished, else None.
     """
 
-    def __init__(self, path: str | os.PathLike[str], schema: str = "IFC4", units: str = "m", **options: Unpack[WriterOptions]):
+    def __init__(self, path: str | bytes | os.PathLike[str], schema: str = "IFC4", units: str = "m", **options: Unpack[WriterOptions]):
         """Starts a new IFC file.
 
         Args:
@@ -1602,7 +1680,7 @@ class Writer(_Building, Handle):
         Raises:
             Error: When the file cannot be started.
         """
-        super().__init__(_req("writer.new", {"path": os.fspath(path), "schema": schema, "units": units, **options}))
+        super().__init__(_req("writer.new", {"path": _path(path), "schema": schema, "units": units, **options}))
         self.summary: WriteSummary | None = None
 
     def finish(self) -> WriteSummary:
@@ -1662,7 +1740,7 @@ class Editor(_Building, Handle):
     `save()` discards the edits.
     """
 
-    def __init__(self, path: str | os.PathLike[str]):
+    def __init__(self, path: str | bytes | os.PathLike[str]):
         """Opens an IFC file for editing (nothing is loaded into memory).
 
         Args:
@@ -1671,7 +1749,7 @@ class Editor(_Building, Handle):
         Raises:
             Error: When it cannot be read (code "io" or "ifc").
         """
-        super().__init__(_req("editor.open", {"path": os.fspath(path)}))
+        super().__init__(_req("editor.open", {"path": _path(path)}))
 
     def set_attribute(self, id: Ref, attribute: str | int, value: Any) -> AttributeResult:  # noqa: A002
         """Sets one attribute of an entity.
@@ -1804,7 +1882,7 @@ class Editor(_Building, Handle):
         """
         return self.call("status")
 
-    def save(self, path: str | os.PathLike[str] | None = None, overwrite: bool = False) -> SaveResult:
+    def save(self, path: str | bytes | os.PathLike[str] | None = None, overwrite: bool = False) -> SaveResult:
         """Writes the edited file to `path`, or atomically over the opened file when None.
 
         Args:
@@ -1819,13 +1897,13 @@ class Editor(_Building, Handle):
         """
         if path is None:
             return self.call("save")
-        return self.call("save", path=os.fspath(path), overwrite=overwrite)
+        return self.call("save", path=_path(path), overwrite=overwrite)
 
 
 def edit(
-    path: str | os.PathLike[str],
+    path: str | bytes | os.PathLike[str],
     ops: Sequence[Mapping[str, Any]],
-    output: str | os.PathLike[str] | None = None,
+    output: str | bytes | os.PathLike[str] | None = None,
     overwrite: bool = False,
 ) -> EditResult:
     """Edit a file in one call: open, run `ops` (``{"op": "set_property", ...}``), save
@@ -1843,13 +1921,13 @@ def edit(
     Raises:
         Error: When an operation fails (the message names it, e.g. "ops[0] (delete_element)").
     """
-    args: dict = {"path": os.fspath(path), "ops": list(ops), "overwrite": overwrite}
+    args: dict = {"path": _path(path), "ops": list(ops), "overwrite": overwrite}
     if output is not None:
-        args["output"] = os.fspath(output)
+        args["output"] = _path(output)
     return call("edit", **args)
 
 
-def create(path: str | os.PathLike[str], ops: Sequence[Mapping[str, Any]], **options: Unpack[CreateOptions]) -> CreateResult:
+def create(path: str | bytes | os.PathLike[str], ops: Sequence[Mapping[str, Any]], **options: Unpack[CreateOptions]) -> CreateResult:
     """Write a whole IFC file in one call: writer options plus a list of
     operations (``{"op": "wall", ...}``). The file appears only when every operation succeeded.
 
@@ -1864,11 +1942,11 @@ def create(path: str | os.PathLike[str], ops: Sequence[Mapping[str, Any]], **opt
     Raises:
         Error: When an operation fails (the message names it, e.g. "ops[0] (wall)").
     """
-    return call("create", path=os.fspath(path), ops=list(ops), **options)
+    return call("create", path=_path(path), ops=list(ops), **options)
 
 
 def clash(
-    models: Sequence[str | os.PathLike[str] | Mapping[str, Any]], tests: Sequence[Mapping[str, Any]]
+    models: Sequence[str | bytes | os.PathLike[str] | Mapping[str, Any]], tests: Sequence[Mapping[str, Any]]
 ) -> ClashReport:
     """Clash detection across several IFC files: opens them and checks them together.
 
@@ -1889,10 +1967,10 @@ def clash(
         if isinstance(m, Mapping):
             d = dict(m)
             if "path" in d:
-                d["path"] = os.fspath(d["path"])
+                d["path"] = _path(d["path"])
             ms.append(d)
         else:
-            ms.append(os.fspath(m))
+            ms.append(_path(m))
     return call("clash", models=ms, tests=list(tests))
 
 
@@ -1950,7 +2028,7 @@ KEEP: Any = _Keep()
 """Default of `set_log(file=...)`: leave the log file as it is (None stops writing to a file)."""
 
 
-def set_log(level: LogLevel | None = None, file: str | os.PathLike[str] | None = KEEP, stderr: bool | None = None) -> LogConfig:
+def set_log(level: LogLevel | None = None, file: str | bytes | os.PathLike[str] | None = KEEP, stderr: bool | None = None) -> LogConfig:
     """Changes where the library's log records go, for the whole process; with no
     argument it only reports. The environment variables IFCNEXT_LOG and
     IFCNEXT_LOG_FILE set the same at start-up.
@@ -1971,7 +2049,7 @@ def set_log(level: LogLevel | None = None, file: str | os.PathLike[str] | None =
     if level is not None:
         req["level"] = level
     if file is not KEEP:
-        req["file"] = None if file is None else os.fspath(file)
+        req["file"] = None if file is None else _path(file)
     if stderr is not None:
         req["stderr"] = stderr
     return _call_static(json.dumps(req).encode())

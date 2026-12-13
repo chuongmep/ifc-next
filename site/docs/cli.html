@@ -276,9 +276,10 @@ non-local <code>--bind</code> needs a token, and prints a warning: put a reverse
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
 
 <h2 id="mcp">mcp</h2>
-<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--read-only]</code></pre>
+<pre data-lang="sh"><code>ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]</code></pre>
 <p>A Model Context Protocol server over stdio, for Claude Desktop, Claude Code, VS Code and other MCP clients. See
-<a href="mcp.html">MCP server</a>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) works as for
+<a href="mcp.html">MCP server</a>. It only reads unless you pass <code>--allow-write</code> (<code>IFCNEXT_ALLOW_WRITE</code>),
+which adds <code>ifc_create</code> and <code>ifc_edit</code>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) works as for
 <a href="http-api.html#server-options">serve</a>.</p>
 
 <h2 id="doctor">doctor</h2>

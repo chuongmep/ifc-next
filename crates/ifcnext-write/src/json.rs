@@ -268,6 +268,21 @@ pub enum NameKind {
     Type,
 }
 
+/// The existing geometry items a request names in `items`.
+fn item_ids(req: &Json) -> Result<Vec<Id>> {
+    match req.get("items") {
+        None | Some(Json::Null) => Ok(vec![]),
+        Some(Json::Array(a)) => a.iter().map(|x| x.as_u64().ok_or_else(|| Error("items must be ids".into()))).collect(),
+        Some(_) => err("items must be an array of ids"),
+    }
+}
+
+/// New geometry of a request, parsed and checked, not yet written.
+enum Geometry {
+    Mesh(Vec<f64>, Vec<u32>, Option<Rgba>),
+    Extrusion(Extrusion),
+}
+
 /// A writer driven by JSON operations, with name lookups for storeys,
 /// materials and types.
 pub struct Session<W: Write> {
@@ -397,13 +412,26 @@ impl<W: Write> Session<W> {
         self.lookup(v, &self.storeys, "element or storey")?.ok_or_else(|| Error("pset needs \"element\"".into()))
     }
 
-    /// Geometry items from `mesh`, `meshes` and `extrusions` fields.
+    /// Geometry items from `items`, `mesh`, `meshes` and `extrusions` fields.
     fn items(&mut self, req: &Json, bin: &[u8]) -> Result<Vec<Id>> {
-        let mut items: Vec<Id> = match req.get("items") {
-            None | Some(Json::Null) => vec![],
-            Some(Json::Array(a)) => a.iter().map(|x| x.as_u64().ok_or_else(|| Error("items must be ids".into()))).collect::<Result<_>>()?,
-            Some(_) => return err("items must be an array of ids"),
-        };
+        let mut items = item_ids(req)?;
+        let geometry = self.geometry(req, bin)?;
+        let w = self.writer()?;
+        for g in geometry {
+            items.push(match g {
+                Geometry::Mesh(p, i, c) => w.add_mesh(&Mesh { positions: &p, indices: &i, color: c })?,
+                Geometry::Extrusion(x) => w.add_extrusion(&x)?,
+            });
+        }
+        Ok(items)
+    }
+
+    /// The new geometry of the `mesh`, `meshes` and `extrusions` fields,
+    /// parsed and checked but not written: a refused item leaves nothing
+    /// behind, even when the request has several.
+    fn geometry(&self, req: &Json, bin: &[u8]) -> Result<Vec<Geometry>> {
+        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let mut out = vec![];
         let mut meshes: Vec<&Json> = vec![];
         if let Some(m) = req.get("mesh").filter(|m| !m.is_null()) {
             meshes.push(m);
@@ -424,7 +452,8 @@ impl<W: Write> Session<W> {
             let (p, i, used) = mesh_arrays(&m2, bin)?;
             cursor = m2.get("offset").and_then(Json::as_u64).unwrap_or(0) as usize + used;
             let c = color(m.get("color").unwrap_or(&Json::Null))?;
-            items.push(self.writer()?.add_mesh(&Mesh { positions: &p, indices: &i, color: c })?);
+            w.check_mesh(&Mesh { positions: &p, indices: &i, color: c })?;
+            out.push(Geometry::Mesh(p, i, c));
         }
         let mut ex: Vec<&Json> = vec![];
         if let Some(x) = req.get("extrusion").filter(|x| !x.is_null()) {
@@ -435,9 +464,10 @@ impl<W: Write> Session<W> {
         }
         for x in ex {
             let x = extrusion(x)?;
-            items.push(self.writer()?.add_extrusion(&x)?);
+            w.check_extrusion(&x)?;
+            out.push(Geometry::Extrusion(x));
         }
-        Ok(items)
+        Ok(out)
     }
 
     /// Check the GlobalIds an `element` (with its `openings` and their
@@ -468,18 +498,13 @@ impl<W: Write> Session<W> {
         Ok(())
     }
 
-    /// `element`, plus its `openings` (each cut into it and optionally filled).
-    fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
-        self.check_guids(req, true)?;
+    /// The [`ElementDef`] of an `element` request, with only its existing
+    /// geometry `items` (the new geometry is written once it is accepted).
+    fn element_def(&self, req: &Json) -> Result<ElementDef> {
         let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?;
         let type_id = self.lookup(req.get("type"), &self.types, "type")?;
         let material = self.lookup(req.get("material"), &self.materials, "material")?;
-        // everything that can be refused is parsed before the geometry is written
-        let (placement_, color_) = (placement(req.get("placement").unwrap_or(&Json::Null))?, color(req.get("color").unwrap_or(&Json::Null))?);
-        let (height, width) = (num(req, "overall_height")?, num(req, "overall_width")?);
-        let (psets_, quantities_) = (psets(req.get("psets"))?, quantity_sets(req.get("quantities"))?);
-        let items = self.items(req, bin)?;
-        let d = ElementDef {
+        Ok(ElementDef {
             class: string(req, "class").unwrap_or_else(|| "IfcBuildingElementProxy".into()),
             name: string(req, "name"),
             description: string(req, "description"),
@@ -490,16 +515,67 @@ impl<W: Write> Session<W> {
             guid: string(req, "guid"),
             key: string(req, "key"),
             storey,
-            placement: placement_,
-            items,
+            placement: placement(req.get("placement").unwrap_or(&Json::Null))?,
+            items: item_ids(req)?,
             type_id,
             material,
-            color: color_,
-            overall_height: height,
-            overall_width: width,
-            psets: psets_,
-            quantities: quantities_,
-        };
+            color: color(req.get("color").unwrap_or(&Json::Null))?,
+            overall_height: num(req, "overall_height")?,
+            overall_width: num(req, "overall_width")?,
+            psets: psets(req.get("psets"))?,
+            quantities: quantity_sets(req.get("quantities"))?,
+        })
+    }
+
+    /// Check an `element` request (its arguments, geometry, openings and
+    /// their fills) without writing anything; returns its definition.
+    fn check_element(&self, req: &Json, bin: &[u8]) -> Result<ElementDef> {
+        let d = self.element_def(req)?;
+        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        w.check_element(&d)?;
+        self.geometry(req, bin)?;
+        if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
+            let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+            for (i, o) in a.iter().enumerate() {
+                self.check_opening(None, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?;
+            }
+        }
+        Ok(d)
+    }
+
+    /// Check an opening request cut into `host` (`None`: an element not
+    /// written yet) and its fill, without writing anything.
+    fn check_opening(&self, host: Option<Id>, req: &Json) -> Result<()> {
+        if !req.is_object() {
+            return err("an opening must be an object");
+        }
+        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let pl = placement(req.get("placement").unwrap_or(&Json::Null))?;
+        let items = item_ids(req)?;
+        let new = self.geometry(req, &[])?;
+        if items.is_empty() && new.is_empty() {
+            return err("an opening needs geometry (the solid to cut)");
+        }
+        w.check_opening_parts(host, &items, &pl)?;
+        match req.get("fill") {
+            None | Some(Json::Null) => Ok(()),
+            Some(Json::Number(n)) => match n.as_u64() {
+                Some(e) if w.is_element(e) => Ok(()),
+                Some(e) => err(format!("#{e} is not an element added to this writer")),
+                None => err("fill must be an element id or an element request"),
+            },
+            Some(f @ Json::Object(_)) => self.check_element(f, &[]).map(|_| ()),
+            Some(_) => err("fill must be an element id or an element request"),
+        }
+    }
+
+    /// `element`, plus its `openings` (each cut into it and optionally filled).
+    /// The whole request is checked before anything is written, so a refused
+    /// one leaves the session usable.
+    fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
+        self.check_guids(req, true)?;
+        let mut d = self.check_element(req, bin)?;
+        d.items = self.items(req, bin)?;
         let w = self.writer()?;
         let id = w.add_element(&d)?;
         let mut out = json!({"id": id, "guid": w.last_guid()});
@@ -517,6 +593,7 @@ impl<W: Write> Session<W> {
     /// Cut an opening into `host`; `fill` is an element id or an element request.
     fn opening(&mut self, host: Id, req: &Json) -> Result<Json> {
         self.check_guids(req, false)?;
+        self.check_opening(Some(host), req)?;
         let placement = placement(req.get("placement").unwrap_or(&Json::Null))?;
         let items = self.items(req, &[])?;
         let d = OpeningDef { name: string(req, "name"), guid: string(req, "guid"), key: string(req, "key"), placement, items };
@@ -788,9 +865,15 @@ mod tests {
         // a bad request that writes nothing is only refused
         assert!(s.call("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), &[]).is_err());
         assert_eq!(s.failed(), None);
-        // the wall is written before its opening is found to be bad
+        // a bad opening is found before the wall is written
         let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"openings":[{"placement":"bad"}]}), &[]).unwrap_err();
         assert!(e.0.contains("placement"), "{e:?}");
+        assert_eq!(s.failed(), None);
+        // the wall and its opening are written before the opening of the
+        // filling door is found to reuse the opening's key
+        let door = json!({"class":"IfcDoor","extrusions":ext,"openings":[{"extrusions":ext,"key":"K"}]});
+        let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"openings":[{"extrusions":ext,"key":"K","fill":door}]}), &[]).unwrap_err();
+        assert!(e.0.contains("duplicate GlobalId"), "{e:?}");
         assert!(s.failed().unwrap().starts_with("element: "));
         assert!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap_err().0.contains("failed earlier"));
         assert!(s.call("finish", &json!({}), &[]).unwrap_err().0.contains("incomplete"));
