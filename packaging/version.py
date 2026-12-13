@@ -30,6 +30,7 @@ DOC_VERSIONS = [
     ("site/docs/mcp.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)( MCP server on stdio)")),
     ("site/docs/mcp.html", re.compile(r'("title":"ifcnext IFC query server","version":")(\d+\.\d+\.\d+)(")')),
     ("site/docs/installation.html", re.compile(r"(<code>IFCNEXT_VERSION=)(\d+\.\d+\.\d+)(</code>)")),
+    ("site/assets/app.js", re.compile(r"(ifcnext <small>v)(\d+\.\d+\.\d+)(</small>)")),
     ("site/docs/self-hosting.html", re.compile(r"(tagged with the version \(such as <code>)(\d+\.\d+\.\d+)(</code>)")),
 ]
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency

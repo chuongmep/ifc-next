@@ -172,11 +172,17 @@ pre[data-title]::before {
   content: attr(data-title); position: absolute; top: 0; left: 0; right: 0; padding: 8px 18px;
   font: 12px var(--font); color: var(--code-faint); border-bottom: 1px solid var(--code-line); background: rgba(255, 255, 255, .02);
 }
-pre .c { color: var(--code-faint); }
+/* syntax colours (code blocks are dark in both themes) */
+pre .c { color: var(--code-faint); font-style: italic; }
 pre .p { color: #5fd8bb; user-select: none; }
-pre .o { color: #c3ccd8; }
+pre .o { color: #a1a1aa; }
 pre .s { color: var(--code-str); }
-pre .k { color: #f0b86e; }
+pre .k { color: #c4b5fd; }
+pre .f { color: #7dd3fc; }
+pre .t { color: #f0b86e; }
+pre .n, pre .l { color: #fdba74; }
+pre .v { color: #f9a8d4; }
+pre .a { color: #93c5fd; }
 .copy {
   position: absolute; top: 7px; right: 8px; font: 12px var(--font); cursor: pointer;
   background: #1b2633; color: var(--code-faint); border: 1px solid #2b3a4c; border-radius: 6px; padding: 3px 8px;
@@ -293,7 +299,7 @@ a.tile.brand:hover { background: color-mix(in srgb, var(--brand) 14%, var(--bg))
 .tile .go::after { content: "→"; transition: transform .15s; }
 a.tile:hover .go::after { transform: translateX(4px); }
 .tile .ic { width: 24px; height: 24px; color: var(--brand); margin-bottom: 12px; }
-.num {
+.tile .num {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; margin-bottom: 14px;
   background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: 15px;
 }

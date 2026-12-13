@@ -94,7 +94,7 @@
   top.className = "topbar";
   top.innerHTML =
     (isDocs ? '<button class="iconbtn menu-btn" aria-label="Menu">' + ICON.menu + "</button>" : "") +
-    '<a class="logo" href="' + root + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.1</small></a>" +
+    '<a class="logo" href="' + root + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.2.2</small></a>" +
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">Docs</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +
@@ -203,18 +203,129 @@
     w.appendChild(t);
   });
 
-  // ---------- code: light highlighting, copy ----------
+  // ---------- code: syntax highlighting, copy ----------
+  // A small tokenizer per language: no library, works from disk. Classes: c comment, s string,
+  // k keyword, l literal, n number, f function or command, t type, v variable, a flag / key / attribute,
+  // p shell prompt, o program output.
+  var KW = {
+    rs: "as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait type unsafe use where while",
+    c: "auto break case char const continue default do double else enum extern float for goto if inline int long return short signed sizeof static struct switch typedef union unsigned void volatile while size_t bool",
+    cpp: "auto break case catch char class const constexpr continue default delete do double else enum explicit extern float for if inline int long namespace new noexcept nullptr operator override private protected public return short signed sizeof static struct switch template this throw try typedef typename union unsigned using virtual void volatile while bool size_t",
+    py: "and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield",
+    js: "as async await break case catch class const continue default delete do else enum export extends finally for from function if implements import in instanceof interface let new of return static super switch this throw try type typeof var void while yield",
+    cs: "abstract as async await base bool break case catch class const continue decimal default do double else enum false finally float for foreach get if in init int interface internal is long namespace new object out override params private protected public readonly record ref return sealed set static string struct switch this throw try using var virtual void while",
+    java: "abstract boolean break byte case catch char class continue default do double else enum extends final finally float for if implements import instanceof int interface long new package private protected public return short static super switch this throw throws try var void while",
+    kt: "as break by catch class companion continue data do else enum for fun if import in interface internal is object open override package private protected public return sealed suspend this throw try typealias val var when while",
+    go: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var",
+    swift: "as break case catch class continue default defer do else enum extension fileprivate for func guard if import in init inout internal let private protocol public return self static struct switch throw throws try var where while",
+    rb: "begin break case class def do else elsif end ensure for if in module next require require_relative rescue return self then unless until when while yield",
+    php: "abstract as break case catch class const continue declare default do echo else elseif extends final fn for foreach function if implements include interface namespace new private protected public readonly require require_once return static switch throw trait try use while",
+    sh: "case do done elif else esac export fi for function if in local then until while",
+    ps: "begin break catch continue do else elseif end exit filter finally for foreach function if in param process return switch throw trap try until while"
+  };
+  var LIT = "true false null nil None True False undefined NULL nullptr";
+  var ALIAS = { rust: "rs", h: "c", "c++": "cpp", python: "py", ts: "js", javascript: "js", typescript: "js", csharp: "cs",
+    kotlin: "kt", ruby: "rb", ps1: "ps", powershell: "ps", bash: "sh", shell: "sh", html: "xml" };
+  var SLASH = { rs: 1, c: 1, cpp: 1, js: 1, cs: 1, java: 1, kt: 1, go: 1, swift: 1, php: 1, css: 1 };
+  var HASH = { py: 1, rb: 1, php: 1, sh: 1, ps: 1, toml: 1 };
+  var sets = {};
+  function words(s) { var o = {}; s.split(" ").forEach(function (w) { o[w] = 1; }); return o; }
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function span(cls, s) { return cls ? '<span class="' + cls + '">' + esc(s) + "</span>" : esc(s); }
+  var lits = words(LIT);
+
+  // Ordered patterns, tried at each position (sticky regexes).
+  function rules(lang) {
+    var r = [];
+    if (lang === "xml") return [
+      [/<!--[\s\S]*?-->/y, "c"], [/<\/?[\w:.-]+/y, "k"], [/\/?>/y, "k"],
+      [/[\w:.-]+(?=\s*=)/y, "a"], [/"[^"]*"|'[^']*'/y, "s"], [/[^<>"'\w]+|\w+/y, ""]];
+    if (lang === "json") return [
+      [/"(?:\\.|[^"\\])*"(?=\s*:)/y, "a"], [/"(?:\\.|[^"\\])*"/y, "s"],
+      [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y, "n"], [/\b(?:true|false|null)\b/y, "l"], [/[^"\d\-tfn]+|./y, ""]];
+    if (SLASH[lang]) r.push([/\/\*[\s\S]*?\*\//y, "c"]);
+    if (SLASH[lang] && lang !== "css") r.push([/\/\/.*/y, "c"]);
+    if (HASH[lang]) r.push([/#.*/y, "c"]);
+    if (lang === "c" || lang === "cpp") r.push([/^[ \t]*#\s*\w+(?:[ \t]*<[^>\n]*>)?/my, "k"]);
+    if (lang === "rs") r.push([/#!?\[[^\]\n]*\]/y, "t"]);
+    if (lang === "toml") r.push([/^\s*\[[^\]\n]*\]/my, "t"], [/^\s*[\w.-]+(?=\s*=)/my, "a"]);
+    if (lang === "css") r.push([/[\w-]+(?=\s*:[^:])/y, "a"], [/[.#]?[\w-]+(?=[^{};]*\{)/y, "t"]);
+    if (lang === "py") r.push([/[rbfuRBFU]{0,2}("""|''')[\s\S]*?\1/y, "s"]);
+    if (lang === "js" || lang === "go" || lang === "kt") r.push([/`[^`]*`/y, "s"]);
+    if (lang === "swift" || lang === "kt" || lang === "java" || lang === "cs") r.push([/"""[\s\S]*?"""/y, "s"]);
+    r.push([/(?:[rbfuRBFU]{1,2}(?=["'])|[@$]{1,2}(?="))?"(?:\\.|[^"\\\n])*"/y, "s"]);
+    if (lang !== "rs" && lang !== "css") r.push([/'(?:\\.|[^'\\\n])*'/y, "s"]);
+    else r.push([/'(?:\\.|[^'\\\n])'/y, "s"]);
+    if (lang === "php" || lang === "rb") r.push([/[$@]{1,2}\w+/y, "v"]);
+    if (lang === "rb") r.push([/:\w+/y, "l"]);
+    r.push([/\b(?:0[xX][\da-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)\w*/y, "n"]);
+    r.push([/@\w+/y, "t"]);
+    r.push([/[A-Za-z_]\w*/y, "w"]);
+    r.push([/[^\w"'`#\/@$]+|./y, ""]);
+    return r;
+  }
+
+  function hlCode(text, lang) {
+    var r = rules(lang), kw = sets[lang] || (sets[lang] = words(KW[lang] || "")), out = "", i = 0;
+    while (i < text.length) {
+      for (var j = 0; j < r.length; j++) {
+        var re = r[j][0]; re.lastIndex = i;
+        var m = re.exec(text);
+        if (!m || !m[0]) continue;
+        var cls = r[j][1], s = m[0];
+        if (cls === "w") {
+          var next = text.slice(i + s.length).match(/^\s*(\(|!\(|<[\w, ]*>\()/);
+          cls = kw[s] ? "k" : lits[s] ? "l" : next ? "f" : /^[A-Z]/.test(s) && lang !== "css" ? "t" : "";
+        }
+        out += span(cls, s); i += s.length; break;
+      }
+      if (j === r.length) { out += esc(text[i]); i++; }
+    }
+    return out;
+  }
+
+  // One shell line: the first word of each command is a command, -x / --x are flags.
+  function hlShellLine(line, lang) {
+    var kw = sets[lang] || (sets[lang] = words(KW[lang])), out = "", i = 0, cmd = true, m;
+    while (i < line.length) {
+      var rest = line.slice(i), prev = i ? line[i - 1] : " ";
+      if (/\s/.test(rest[0])) { m = rest.match(/^\s+/); out += m[0]; i += m[0].length; continue; }
+      if (rest[0] === "#" && /\s/.test(prev)) { out += span("c", rest); break; }
+      if ((m = rest.match(/^"(?:\\.|`.|[^"\\`])*"?|^'[^']*'?/))) { out += span("s", m[0]); i += m[0].length; cmd = false; continue; }
+      if ((m = rest.match(/^\$(?:\{[^}]*\}|[\w:?]+)/))) { out += span("v", m[0]); i += m[0].length; cmd = false; continue; }
+      if ((m = rest.match(/^(?:\|\||&&|[|;&(){}]|\$\()/))) { out += esc(m[0]); i += m[0].length; cmd = m[0] !== ")" && m[0] !== "}"; continue; }
+      if (/\s/.test(prev) && (m = rest.match(/^--?[A-Za-z][\w-]*(?:=)?/))) { out += span("a", m[0]); i += m[0].length; continue; }
+      m = rest.match(/^[^\s|;&(){}"'$]+/) || [rest[0]];
+      var w = m[0], cls = "";
+      if (kw[w.toLowerCase()]) cls = "k";
+      else if (cmd || (lang === "ps" && /^[A-Z][a-z]+-[A-Z]\w+$/.test(w))) { cls = "f"; cmd = false; }
+      else if (/^\d+(?:\.\d+)*$/.test(w)) cls = "n";
+      else if (lits[w] || /^\$(true|false|null)$/i.test(w)) cls = "l";
+      out += span(cls, w); i += w.length;
+    }
+    return out;
+  }
+
+  function hlShell(text, lang, verify) {
+    var lines = text.split("\n"), prompt = lines.some(function (l) { return /^\$ /.test(l); }), cont = false;
+    return lines.map(function (line) {
+      var html;
+      if (!cont && /^\s*#/.test(line)) return span("c", line);
+      if (/^\$ /.test(line)) { html = '<span class="p">$ </span>' + hlShellLine(line.slice(2), lang); }
+      else if (!cont && (prompt || verify)) return line ? span("o", line) : "";
+      else html = hlShellLine(line, lang);
+      cont = /[\\`|]\s*$/.test(line);
+      return html;
+    }).join("\n");
+  }
+
   document.querySelectorAll("pre").forEach(function (pre) {
     var code = pre.querySelector("code") || pre;
-    var lang = pre.getAttribute("data-lang") || "";
-    if (lang === "sh" || lang === "ps") {
-      code.innerHTML = code.innerHTML.split("\n").map(function (line) {
-        if (/^\s*#/.test(line)) return '<span class="c">' + line + "</span>";
-        if (/^\$ /.test(line)) return '<span class="p">$ </span>' + line.slice(2);
-        if (pre.hasAttribute("data-verify")) return '<span class="o">' + line + "</span>";
-        return line;
-      }).join("\n");
-    }
+    var lang = (pre.getAttribute("data-lang") || "").toLowerCase();
+    lang = ALIAS[lang] || lang;
+    var text = code.textContent;
+    if (lang === "sh" || lang === "ps") code.innerHTML = hlShell(text, lang, pre.hasAttribute("data-verify"));
+    else if (KW[lang] || lang === "json" || lang === "xml" || lang === "toml" || lang === "css") code.innerHTML = hlCode(text, lang);
     var btn = document.createElement("button");
     btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
     btn.addEventListener("click", function () {
