@@ -1,30 +1,35 @@
 //! The folder of IFC files that `ifcnext serve` and `ifcnext mcp` expose.
 //!
-//! Clients name models by their path relative to the root; nothing outside the
-//! root can be opened. Open models are cached (and reopened when the file
-//! changes), so repeated queries cost milliseconds. The root may also be a
-//! bucket or container prefix (`s3://`, `az://`) or a web folder
-//! (`https://`): models are then read from there into memory, read-only. Every query is one of the
-//! shared operations in `ifcnext-ops`, exactly as through the C ABI.
+//! Clients name models by their path relative to the root, or by the id of a
+//! file the API wrote (see [`crate::files`]); nothing outside the root can be
+//! opened. Open models are cached (and reopened when the file changes), so
+//! repeated queries cost milliseconds. The root may also be a bucket or
+//! container prefix (`s3://`, `gs://`, `az://`) or a web folder (`https://`,
+//! read-only). Every query is one of the shared operations in `ifcnext-ops`,
+//! exactly as through the C ABI.
+//!
+//! The API writes models (uploads, `create`, `edit`) as new files under an
+//! id, never over a file: the files people put in the folder themselves stay
+//! as they are, and every version stays until it is deleted.
 
+use crate::files::{self, Files, Meta, Store};
 use crate::remote::{Location, Remote};
 use ifcnext_ops::{ops, ErrorCode, Object, OpError, OpResult, Records};
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+
+/// The folder of the files the API writes, skipped when the root is listed.
+const OWN_DIR: &str = ".ifcnext";
 
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
 pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "units", "elements", "entities"];
-/// Bytes read from an upload at a time.
-const UPLOAD_BUFFER: usize = 1 << 20;
-/// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
-const UPLOAD_TAIL: usize = 256;
 /// A remote model in the cache is checked for a new version (one `HEAD`
 /// request) at most this often.
 const REMOTE_RECHECK: Duration = Duration::from_secs(30);
@@ -45,8 +50,10 @@ pub struct Workspace {
     remote: Option<(Location, Remote)>,
     max_models: usize,
     cache: Mutex<HashMap<PathBuf, Cached>>,
-    /// Whether `create` may write new IFC files into the root.
+    /// Whether `create`, `edit` and `convert` to a file may write.
     writable: bool,
+    /// The files the API wrote (uploads, `create`, `edit`).
+    files: Files,
     /// Whether a saved index (`<file>.ifcx`) may be used to open models.
     use_index: bool,
     /// The largest model held in memory (a gzip file unpacked, or a model
@@ -55,16 +62,59 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// A workspace over `root`; a remote root uses the credentials in the environment.
     pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
+        Workspace::with_credentials(root, max_models, None)
+    }
+
+    /// A workspace over `root`; a remote root uses the credentials `creds`
+    /// gives (by the variable names of [`crate::remote`]), or those in the
+    /// environment when it is `None`.
+    pub fn with_credentials(root: &Path, max_models: usize, creds: Option<&HashMap<String, String>>) -> io::Result<Workspace> {
+        let files = Files::new(None, 0);
         if let Some(loc) = root.to_str().and_then(Location::parse) {
-            let client = Remote::from_env().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
-            return Ok(Workspace { root: PathBuf::new(), remote: Some((loc, client)), max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: false, max_model_bytes: None });
+            let client = match creds {
+                Some(c) => Remote::from_vars(|k| c.get(k).cloned()),
+                None => Remote::from_env(),
+            };
+            let client = client.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.message))?;
+            return Ok(Workspace { root: PathBuf::new(), remote: Some((loc, client)), max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, files, use_index: false, max_model_bytes: None });
         }
         let root = fs::canonicalize(root)?;
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a folder", root.display())));
         }
-        Ok(Workspace { root, remote: None, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, use_index: true, max_model_bytes: None })
+        Ok(Workspace { root, remote: None, max_models: max_models.max(1), cache: Mutex::new(HashMap::new()), writable: false, files, use_index: true, max_model_bytes: None })
+    }
+
+    /// Where files of a remote root are copied before they are opened, and
+    /// the most bytes kept there (0: no limit).
+    pub fn with_cache(mut self, dir: PathBuf, max_bytes: u64) -> Workspace {
+        self.files = Files::new(Some(dir), max_bytes);
+        self
+    }
+
+    /// The store the API's files are kept in; `None` for a web folder (read-only).
+    fn store(&self) -> Option<Store<'_>> {
+        match &self.remote {
+            None => Some(Store::Local(&self.root)),
+            Some((Location::Http(_), _)) => None,
+            Some((base, client)) => Some(Store::Remote(base, client)),
+        }
+    }
+
+    fn store_for(&self, doing: &str) -> OpResult<Store<'_>> {
+        self.store().ok_or_else(|| OpError::new(ErrorCode::Forbidden, format!("{doing} needs a folder or a bucket: {} is a web server, read-only", self.root_display())))
+    }
+
+    /// Check that the root can be read (a bucket that exists, credentials
+    /// that work) and delete the temporary files of uploads that did not
+    /// finish. Run at start-up: a wrong root fails there, not at the first request.
+    pub fn check(&self) -> OpResult<usize> {
+        let Some(st) = self.store() else { return Ok(0) };
+        self.files.clean(st);
+        self.files.refresh(st, true).map_err(|e| self.hide_root(e))?;
+        Ok(self.files.latest(st)?.len())
     }
 
     /// Use (or ignore, `--no-index`) saved indexes when opening models.
@@ -82,10 +132,9 @@ impl Workspace {
         self
     }
 
-    /// Allow (or forbid) `create` to write IFC files into the root (never
-    /// into a remote one).
+    /// Allow (or forbid) `create`, `edit` and `convert` to a file.
     pub fn with_writes(mut self, on: bool) -> Workspace {
-        self.writable = on && self.remote.is_none();
+        self.writable = on;
         self
     }
 
@@ -103,42 +152,62 @@ impl Workspace {
         if self.writable {
             return Ok(());
         }
-        if self.remote.is_some() {
-            return Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files needs a local --root: this server reads its models from {}", self.root_display())));
-        }
         Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp --allow-write)")))
     }
 
-    /// Write a new IFC file at `path` (relative to the root) from writer
-    /// options plus `ops` (see `ifcnext_write::json::build`). Existing files
-    /// are kept unless `"overwrite": true`. The file appears atomically.
+    /// Write a new IFC model named `path` from writer options plus `ops`
+    /// (see `ifcnext_write::json::build`), as a new file. A path that names a
+    /// model already is refused unless `"overwrite": true` (a new version).
     pub fn create(&self, args: &Json) -> OpResult<Json> {
         self.require_writable("creating")?;
+        let st = self.store_for("creating models")?;
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
-        let dest = self.new_file(rel)?;
-        self.forget(&dest);
+        let path = model_path(rel)?;
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+        if !overwrite {
+            self.refuse_existing(&path, "pass \"overwrite\": true")?;
+        }
         let mut spec = args.clone();
         if let Some(m) = spec.as_object_mut() {
             for k in ["op", "path", "overwrite", "model"] {
                 m.remove(k);
             }
         }
-        let mut out = ops::write::create_at(&dest, &spec, overwrite).map_err(|e| self.hide_root(e))?;
-        let rel = client_path(rel);
-        out["path"] = json!(rel);
-        out["model"] = json!(rel);
+        let tmp = self.files.temp(st).map_err(|e| self.hide_root(e))?;
+        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.hide_root(e));
+        self.add_written(st, &path, tmp, out)
+    }
+
+    /// Add the model just written to `tmp` as the next version of `path`; the
+    /// reply is `out` (the writer's report), naming the new file.
+    fn add_written(&self, st: Store, path: &str, tmp: PathBuf, out: OpResult<Json>) -> OpResult<Json> {
+        let mut out = match out {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        let received = self.files.received(tmp.clone()).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        });
+        let meta = self.files.add(st, path, received?).map_err(|e| self.hide_root(e))?;
+        out["path"] = json!(meta.path);
+        out["model"] = json!(meta.path);
+        out["id"] = json!(meta.id);
+        out["version"] = json!(meta.version);
         Ok(out)
     }
 
-    /// A client path for a file to write: `.ifc`, inside the root (parent
-    /// folders are created).
-    fn new_file(&self, rel: &str) -> OpResult<PathBuf> {
-        let relp = check_rel(rel)?;
-        require_ifc_ext(&relp, "the path must end in .ifc")?;
-        let dest = self.root.join(&relp);
-        let real_parent = self.make_parent(rel, &dest)?;
-        Ok(real_parent.join(dest.file_name().unwrap_or_default()))
+    /// `exists` when `path` names a model already (a file the API wrote, or
+    /// one in the folder).
+    fn refuse_existing(&self, path: &str, how: &str) -> OpResult<()> {
+        let st = self.store_for("writing models")?;
+        let plain = self.remote.is_none() && self.resolve(path).is_ok();
+        if plain || self.files.find(st, path)?.is_some() {
+            return Err(OpError::new(ErrorCode::Exists, format!("{path} exists; {how} to add a new version")));
+        }
+        Ok(())
     }
 
     /// Create the parent folders of `dest` (inside the root) and return the
@@ -163,42 +232,41 @@ impl Workspace {
         Ok(real_parent)
     }
 
-    /// Drop a cached model, so that its file (mapped) can be replaced.
-    fn forget(&self, path: &Path) {
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache.remove(path);
-        if let Ok(real) = fs::canonicalize(path) {
-            cache.remove(&real);
-        }
-    }
 
-    /// Edit the model `model` (relative to the root) with `ops` (see
-    /// `ifcnext_edit::json`) and save it to `output` (relative; existing files
-    /// are kept unless `"overwrite": true`) or, without `output`, in place.
-    /// The result appears atomically; a failing operation writes nothing.
+    /// Edit the model `model` (a path or a file id) with `ops` (see
+    /// `ifcnext_edit::json`). A failing operation writes nothing; a model
+    /// named by `output` is kept unless `"overwrite": true`.
+    ///
+    /// The result is a new file: the next version of the model's path, or of
+    /// `output`. The model edited is not changed.
     pub fn edit(&self, args: &Json) -> OpResult<Json> {
         self.require_writable("editing")?;
+        let st = self.store_for("editing models")?;
         let rel = model_arg(args)?;
-        let input = self.resolve(rel)?;
-        let out_rel = args.get("output").and_then(Json::as_str);
-        // only plain .ifc models are edited: the editor reads the file as it
-        // is, and saving in place would put plain text under a .gz name
+        let (input, path) = match self.files.find(st, rel)? {
+            Some(m) => (self.files.local(st, &m).map_err(|e| self.hide_root(e))?, m.path),
+            None if self.remote.is_some() => return Err(OpError::new(ErrorCode::BadRequest, format!("{rel}: only models added through the API (an upload, create or edit) can be edited in {}", self.root_display()))),
+            None => (self.resolve(rel)?, client_path(rel)),
+        };
+        // only plain .ifc models are edited: the editor reads the file as it is
         if !is_ifc(&input) {
             let why = if is_model(&input) { "a .ifc.gz is served read-only: unpack it to a .ifc to edit it" } else { "only .ifc models can be edited" };
             return Err(OpError::new(ErrorCode::BadRequest, format!("{}: {why}", client_path(rel))));
         }
-        let output = out_rel.map(|o| self.new_file(o)).transpose()?;
-        let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
-        // the editor maps the file itself; cached copies must let go of it
-        self.forget(&input);
-        if let Some(o) = &output {
-            self.forget(o);
-        }
-        let mut out = ops::edit::edit_at(&input, output.as_deref(), args, overwrite).map_err(|e| self.hide_root(e))?;
-        let model = client_path(out_rel.unwrap_or(rel));
-        out["path"] = json!(model);
-        out["model"] = json!(model);
-        Ok(out)
+        let path = model_path(&path)?;
+        let path = match args.get("output").and_then(Json::as_str) {
+            Some(o) => {
+                let o = model_path(o)?;
+                if !args.get("overwrite").and_then(Json::as_bool).unwrap_or(false) {
+                    self.refuse_existing(&o, "pass \"overwrite\": true")?;
+                }
+                o
+            }
+            None => path,
+        };
+        let tmp = self.files.temp(st).map_err(|e| self.hide_root(e))?;
+        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.hide_root(e));
+        self.add_written(st, &path, tmp, out)
     }
 
     /// `convert`: the model `model` (relative to the root) to another format
@@ -226,6 +294,9 @@ impl Workspace {
             return obj.call("convert", &req, &[]).map_err(|e| self.hide_root(e));
         };
         self.require_writable("converting to")?;
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::Forbidden, format!("converting to files needs a local --root: this server reads its models from {} (download the result instead: convert without \"output\")", self.root_display())));
+        }
         let relp = check_rel(&out_rel)?;
         // the output names a format, so it never replaces a model (.ifc) or an index (.ifcx)
         ifcnext_convert::Format::from_path(&relp).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("{}: {}", client_path(&out_rel), e.message)))?;
@@ -300,8 +371,18 @@ impl Workspace {
         Ok(real)
     }
 
-    /// The open model for a client path, from the cache when the file is unchanged.
+    /// The open model for a file id or a client path (a file the API wrote
+    /// first, then one in the folder), from the cache when the file is unchanged.
     pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
+        // a bad path is refused before any store is asked
+        if !files::is_id(rel) {
+            check_rel(rel)?;
+        }
+        if let Some(st) = self.store() {
+            if let Some(m) = self.files.find(st, rel).map_err(|e| self.hide_root(e))? {
+                return self.file_model(st, &m);
+            }
+        }
         if let Some((base, client)) = &self.remote {
             return self.remote_model(base, client, rel).map_err(|e| self.hide_root(e));
         }
@@ -318,6 +399,20 @@ impl Workspace {
         drop(cache); // opening a large file without an index takes a while: don't block other requests
         let obj = load_model(Source::File { path: &path, use_index: self.use_index }, self.max_model_bytes)?;
         self.keep(path, stamp, obj.clone());
+        Ok(obj)
+    }
+
+    /// A file the API wrote, opened: it never changes, so its id is its stamp.
+    fn file_model(&self, st: Store, m: &Meta) -> OpResult<Arc<dyn Object>> {
+        let key = PathBuf::from(&m.id);
+        if let Some(c) = self.cache.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&key) {
+            c.used = Instant::now();
+            return Ok(c.obj.clone());
+        }
+        let path = self.files.local(st, m).map_err(|e| self.hide_root(e))?;
+        let shown = path.to_string_lossy().into_owned();
+        let obj = load_model(Source::File { path: &path, use_index: self.remote.is_none() && self.use_index }, self.max_model_bytes).map_err(|e| OpError { message: e.message.replace(&shown, &m.path), ..e })?;
+        self.keep(key, m.id.clone(), obj.clone());
         Ok(obj)
     }
 
@@ -367,36 +462,51 @@ impl Workspace {
         Ok(obj)
     }
 
-    /// IFC files (`.ifc`, `.ifc.gz`) under the root (recursively), sorted by path.
+    /// The models: the latest version of each file the API wrote (with its
+    /// `id` and `version`), then the IFC files (`.ifc`, `.ifc.gz`) under the
+    /// root (recursively) that no such file hides; sorted by path.
     pub fn list(&self) -> OpResult<Json> {
+        if let Some((Location::Http(_), _)) = &self.remote {
+            return Ok(json!({"models": [], "note": "models on a web server cannot be listed: open them by their path"}));
+        }
         let mut out = Vec::new();
-        if let Some((base, client)) = &self.remote {
-            if matches!(base, Location::Http(_)) {
-                return Ok(json!({"models": [], "note": "models on a web server cannot be listed: open them by their path"}));
+        let mut named = std::collections::HashSet::new();
+        if let Some(st) = self.store() {
+            for m in self.files.latest(st).map_err(|e| self.hide_root(e))? {
+                named.insert(m.path.to_lowercase());
+                out.push(json!({"path": m.path, "id": m.id, "version": m.version, "bytes": m.bytes, "indexed": false}));
             }
+        }
+        let mut plain = Vec::new();
+        if let Some((base, client)) = &self.remote {
             for o in client.list(base).map_err(|e| self.hide_root(e))? {
-                if is_model(Path::new(&o.rel)) {
-                    out.push(json!({"path": o.rel, "bytes": o.bytes, "indexed": false}));
+                if is_model(Path::new(&o.rel)) && !o.rel.starts_with(&format!("{OWN_DIR}/")) {
+                    plain.push((o.rel, o.bytes, false));
                 }
             }
-            out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-            return Ok(json!({"models": out}));
         }
-        let mut dirs = vec![self.root.clone()];
+        let mut dirs = if self.remote.is_none() { vec![self.root.clone()] } else { Vec::new() };
         while let Some(d) = dirs.pop() {
             let Ok(rd) = fs::read_dir(&d) else { continue };
             for e in rd.flatten() {
                 let p = e.path();
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
-                    dirs.push(p);
+                    if !(d == self.root && e.file_name() == OWN_DIR) {
+                        dirs.push(p);
+                    }
                 } else if ft.is_file() && is_model(&p) {
                     let rel = client_path(&p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy());
                     let mut ix = p.clone().into_os_string();
                     ix.push(".ifcx");
                     let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
-                    out.push(json!({"path": rel, "bytes": bytes, "indexed": Path::new(&ix).is_file()}));
+                    plain.push((rel, bytes, Path::new(&ix).is_file()));
                 }
+            }
+        }
+        for (path, bytes, indexed) in plain {
+            if !named.contains(&path.to_lowercase()) {
+                out.push(json!({"path": path, "bytes": bytes, "indexed": indexed}));
             }
         }
         out.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
@@ -460,61 +570,76 @@ impl Workspace {
         Ok(ifcnext_ops::log::traced_records(op, recs))
     }
 
-    /// Store an uploaded IFC file at `rel` (atomically: temp file, then rename).
-    /// `expected` is the declared length (`Content-Length`): a body that ends
-    /// early is refused and the existing file kept. Without one (chunked), the
-    /// body must end like an IFC file (`END-ISO-10303-21;`).
-    pub fn upload(&self, rel: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>) -> OpResult<Json> {
-        if self.remote.is_some() {
-            return Err(OpError::new(ErrorCode::Forbidden, format!("uploads need a local --root: this server reads its models from {}", self.root_display())));
+    /// Store an uploaded IFC file as the next version of `path` (`only_new`:
+    /// refused when `path` names a model already). `expected` is the declared
+    /// length (`Content-Length`): a body that ends early stores nothing.
+    /// Without one (chunked), the body must end like an IFC file
+    /// (`END-ISO-10303-21;`). The reply is the new file (see [`crate::files`]).
+    pub fn upload(&self, path: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>, only_new: bool) -> OpResult<Json> {
+        let st = self.store_for("uploading models")?;
+        let path = model_path(path)?;
+        if only_new {
+            self.refuse_existing(&path, "upload without If-None-Match")?;
         }
-        let relp = check_rel(rel)?;
-        require_ifc_ext(&relp, "uploads must be .ifc files")?;
-        if let Some(len) = expected.filter(|&l| max_bytes > 0 && l > max_bytes) {
-            return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max_bytes} bytes")));
-        }
-        let dest = self.root.join(&relp);
-        let dest = self.make_parent(rel, &dest)?.join(dest.file_name().unwrap_or_default());
-        let tmp = ifcnext_write::atomic::temp_path(&dest);
-        let res = (|| -> OpResult<u64> {
-            let mut f = fs::File::create(&tmp).map_err(|e| OpError::io(e.to_string(), &e))?;
-            let mut buf = vec![0u8; UPLOAD_BUFFER];
-            let mut n: u64 = 0;
-            let mut tail: Vec<u8> = Vec::new();
-            loop {
-                let k = body.read(&mut buf).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); the file was not changed")))?;
-                if k == 0 {
-                    break;
-                }
-                n += k as u64;
-                if max_bytes > 0 && n > max_bytes {
-                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max_bytes} bytes")));
-                }
-                f.write_all(&buf[..k]).map_err(|e| OpError::io(e.to_string(), &e))?;
-                tail.extend_from_slice(&buf[..k]);
-                if tail.len() > UPLOAD_TAIL {
-                    tail.drain(..tail.len() - UPLOAD_TAIL);
-                }
-            }
-            match expected {
-                Some(len) if n != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {n} of {len} bytes; the file was not changed"))),
-                None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
-                    Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; the file was not changed"))
-                }
-                _ => Ok(n),
-            }
-        })();
-        let n = match res {
-            Ok(n) => n,
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                return Err(e);
-            }
+        let r = self.files.receive(st, body, max_bytes, expected).map_err(|e| self.hide_root(e))?;
+        Ok(self.files.add(st, &path, r).map_err(|e| self.hide_root(e))?.to_json())
+    }
+
+    /// The files the API wrote that `target` names: one version (an id), or
+    /// every version of a path, oldest first. `not_found` when there is none.
+    fn named_files(&self, target: &str) -> OpResult<(Store<'_>, Vec<Meta>)> {
+        let st = self.store_for("files")?;
+        let found = if files::is_id(target) {
+            self.files.find(st, target)?.into_iter().collect()
+        } else {
+            self.files.refresh(st, false)?;
+            self.files.versions(target)
         };
-        // a cached (memory-mapped) copy must let go of the file it replaces
-        self.forget(&dest);
-        ifcnext_write::atomic::commit(&tmp, &dest).map_err(|e| in_use(OpError::io(e.to_string(), &e)))?;
-        Ok(json!({"path": client_path(rel), "bytes": n}))
+        if found.is_empty() {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} (an id, or the path of a file uploaded or written through the API)")));
+        }
+        Ok((st, found))
+    }
+
+    /// What `target` is: one version (an id: its record), or a path (its versions).
+    pub fn file_info(&self, target: &str) -> OpResult<Json> {
+        let (_, found) = self.named_files(target).map_err(|e| self.hide_root(e))?;
+        if files::is_id(target) {
+            return Ok(found[0].to_json());
+        }
+        Ok(json!({"path": found.last().map(|m| m.path.clone()), "versions": found.iter().map(Meta::to_json).collect::<Vec<_>>()}))
+    }
+
+    /// Delete one version (an id) or every version of a path.
+    pub fn delete(&self, target: &str) -> OpResult<Json> {
+        let (st, found) = self.named_files(target).map_err(|e| self.hide_root(e))?;
+        let mut deleted = Vec::new();
+        for m in &found {
+            self.cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&PathBuf::from(&m.id));
+            self.files.delete(st, m).map_err(|e| self.hide_root(e))?;
+            deleted.push(m.id.clone());
+        }
+        Ok(json!({"deleted": deleted}))
+    }
+
+    /// The bytes of a file, to download: a version (an id), the latest version
+    /// of a path, or a file in a local folder. Returns its name and a local file.
+    pub fn file_content(&self, target: &str) -> OpResult<(String, PathBuf)> {
+        if let Some(st) = self.store() {
+            if let Some(m) = self.files.find(st, target).map_err(|e| self.hide_root(e))? {
+                let path = self.files.local(st, &m).map_err(|e| self.hide_root(e))?;
+                return Ok((m.path, path));
+            }
+        }
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} written through the API in {}", self.root_display())));
+        }
+        // only models: other files in the folder are not the API's to hand out
+        let path = self.resolve(target)?;
+        if !is_model(&path) {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc or .ifc.gz)")));
+        }
+        Ok((client_path(target), path))
     }
 }
 
@@ -618,13 +743,17 @@ fn is_model(p: &Path) -> bool {
     is_ifc(p) || (p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gz")) && is_ifc(Path::new(p.file_stem().unwrap_or_default())))
 }
 
-/// `bad_request` with `message` unless `p` names an .ifc file.
-fn require_ifc_ext(p: &Path, message: &str) -> OpResult<()> {
-    if is_ifc(p) {
-        Ok(())
-    } else {
-        Err(OpError::new(ErrorCode::BadRequest, message))
+/// The name of a model to write: a safe client path (see [`check_rel`])
+/// ending in `.ifc`, `/`-separated, outside the server's own folder.
+fn model_path(rel: &str) -> OpResult<String> {
+    let p = check_rel(rel)?;
+    if !is_ifc(&p) {
+        return Err(OpError::new(ErrorCode::BadRequest, format!("{}: models are .ifc files", client_path(rel))));
     }
+    if p.starts_with(OWN_DIR) {
+        return Err(OpError::new(ErrorCode::Forbidden, format!("{OWN_DIR}/ is the server's own folder")));
+    }
+    Ok(client_path(&p.to_string_lossy()))
 }
 
 /// The arguments of a client's `convert`, with the strings of a query string
@@ -688,7 +817,7 @@ mod tests {
             assert_eq!(ws.resolve(bad).unwrap_err().code, "forbidden", "{bad}");
         }
         let writable = Workspace::new(&dir, 2).unwrap().with_writes(true);
-        assert_eq!(writable.upload("..\\..\\x.ifc", &mut &b"ISO-10303-21;END-ISO-10303-21;"[..], 0, None).unwrap_err().code, "forbidden");
+        assert_eq!(writable.upload("..\\..\\x.ifc", &mut &b"ISO-10303-21;END-ISO-10303-21;"[..], 0, None, false).unwrap_err().code, "forbidden");
         assert_eq!(writable.create(&json!({"path": "sub\\..\\..\\x.ifc"})).unwrap_err().code, "forbidden");
         fs::write(dir.join("sub/b.IFC.gz"), "x").unwrap();
         fs::write(dir.join("sub/c.gz"), "x").unwrap();

@@ -411,7 +411,9 @@ fn mcp_creates_files() {
     let bad = r[8]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(bad.contains("ops[0] (wall)"), "{bad}");
     assert!(!dir.join("bad.ifc").exists(), "failed creates leave nothing behind");
-    assert_eq!(std::fs::read_dir(dir.join("designs")).unwrap().count(), 1, "no temp files left");
+    // two versions of designs/house.ifc, each an .ifc and its .json; no temp files
+    assert_eq!(std::fs::read_dir(dir.join(".ifcnext/files")).unwrap().count(), 4);
+    assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0, "no temp files left");
 
     // without --allow-write (the default), and with the old --read-only (still
     // accepted, and stronger than --allow-write): the tools are not offered
@@ -469,16 +471,16 @@ fn mcp_edits_files() {
     assert_eq!(call("ifc_count", json!({"model": "house.ifc", "types": ["IfcWall"]}))["structuredContent"]["count"], 2);
     let r = call("ifc_edit", json!({"model": "house.ifc", "output": "v2/house.ifc", "ops": []}));
     assert!(r["content"][0]["text"].as_str().unwrap().contains("exists"), "{r}");
-    let before = std::fs::read(dir.join("house.ifc")).unwrap();
+    let files = || std::fs::read_dir(dir.join(".ifcnext/files")).unwrap().count();
+    let before = files();
     let r = call("ifc_edit", json!({"model": "house.ifc", "ops": [{"op": "set_attribute", "id": east_guid, "attribute": "Name", "value": "x"}, {"op": "delete_element", "ids": [999999]}]}));
     assert!(r["content"][0]["text"].as_str().unwrap().contains("ops[1] (delete_element)"), "{r}");
-    assert_eq!(std::fs::read(dir.join("house.ifc")).unwrap(), before);
+    assert_eq!(files(), before, "a failed edit adds no version");
     let r = call("ifc_edit", json!({"model": "../x.ifc", "ops": []}));
     assert_eq!(r["isError"], true);
     drop(stdin);
     assert!(child.wait().unwrap().success());
-    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+    assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0, "no temp files left");
     // read-only servers do not offer it
     let mut ro = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--read-only", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut stdin = ro.stdin.take().unwrap();
@@ -566,11 +568,12 @@ fn browsers_cannot_drive_a_local_server() {
         assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Origin", origin), ("Content-Type", "application/octet-stream")], b"x").0, 403);
     }
     // a form without an Origin header still cannot send a body a form can make
+    // (forms cannot PUT: an upload takes any type, and must be an IFC file)
     for ct in ["application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "text/plain", ""] {
         let (st, _, b) = http(a, "POST", "/v1/create", &[("Content-Type", ct)], body.as_bytes());
         assert_eq!(st, 415, "{ct:?}: {b}");
         assert_eq!(http(a, "POST", "/mcp", &[("Content-Type", ct)], ping).0, 415);
-        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Content-Type", ct)], b"x").0, 415);
+        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Content-Type", ct)], b"x").0, 400);
     }
     // writes never go through GET (an <img src> or a link)
     assert_eq!(http(a, "GET", "/v1/create?path=evil.ifc&ops=x", &[], b"").0, 405);
@@ -944,5 +947,174 @@ fn http_and_mcp_convert() {
     drop(s);
     let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(names.iter().all(|n| !n.contains(".tmp") && !n.starts_with('.')), "no temp files left: {names:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Uploads are files under an id: a path written again is a new version,
+/// a model is opened by path (its latest version) or by id (that version),
+/// and versions can be read back, listed and deleted.
+#[test]
+fn files_are_versions_under_an_id() {
+    let dir = tmp_root("versions");
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let a = &s.addr;
+    let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+    let put = |path: &str, headers: &[(&str, &str)], body: &[u8]| {
+        let (st, _, b) = http(a, "PUT", path, headers, body);
+        (st, serde_json::from_str::<Value>(&b).unwrap_or_else(|e| panic!("{e}: {b}")))
+    };
+    // no Content-Type needed (a browser's fetch of a File sends none, or application/x-step)
+    let (st, v1) = put("/v1/files/Hospital/Block%20A/ARC.ifc", &[], &ifc);
+    assert_eq!(st, 201, "{v1}");
+    let (st, v2) = put("/v1/files/hospital/block%20a/arc.IFC", &[("Content-Type", "application/x-step")], &ifc);
+    assert_eq!(st, 201, "{v2}");
+    assert_eq!((v1["version"].as_u64(), v2["version"].as_u64()), (Some(1), Some(2)), "the same path in any case");
+    assert_eq!(v1["sha256"], v2["sha256"]);
+    let (id1, id2) = (v1["id"].as_str().unwrap(), v2["id"].as_str().unwrap());
+    assert!(id1.len() == 36 && id1 < id2, "{id1} {id2}");
+    // If-None-Match: * refuses a path that is taken
+    assert_eq!(put("/v1/files/Hospital/Block%20A/ARC.ifc", &[("If-None-Match", "*")], &ifc).0, 409);
+    // anything that is not an IFC file is refused, and nothing is stored
+    let (st, v) = put("/v1/files/junk.ifc", &[], &[0u8; 5000]);
+    assert_eq!(st, 400, "{v}");
+    assert!(v["error"]["message"].as_str().unwrap().contains("ISO-10303-21"), "{v}");
+    // the models: one per path, its latest version
+    let models = get(a, "/v1/models").1["models"].clone();
+    assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
+    assert_eq!((models[0]["id"].as_str(), models[0]["version"].as_u64()), (Some(id2), Some(2)));
+    // queries by path and by id
+    assert_eq!(get(a, "/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall").1, json!({"count": 1}));
+    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall")).1, json!({"count": 1}));
+    // records and bytes
+    let (st, info) = get(a, "/v1/files/Hospital/Block%20A/ARC.ifc");
+    assert_eq!((st, info["versions"].as_array().unwrap().len()), (200, 2), "{info}");
+    assert_eq!(get(a, &format!("/v1/files/{id1}")).1["version"], 1);
+    let (st, head, body) = http(a, "GET", &format!("/v1/files/{id1}/content"), &[], b"");
+    assert_eq!(st, 200);
+    assert!(head.contains("filename=\"ARC.ifc\""), "{head}");
+    assert_eq!(body.as_bytes(), &ifc[..]);
+    // files in the folder: its models can be downloaded, nothing else
+    std::fs::write(dir.join("plain.ifc"), &ifc).unwrap();
+    std::fs::write(dir.join("secret.env"), "TOKEN=x").unwrap();
+    assert_eq!(http(a, "GET", "/v1/files/plain.ifc/content", &[], b"").0, 200);
+    assert_eq!(http(a, "GET", "/v1/files/secret.env/content", &[], b"").0, 404);
+    assert_eq!(http(a, "GET", "/v1/files/.ifcnext/files/x.json/content", &[], b"").0, 404);
+    std::fs::remove_file(dir.join("plain.ifc")).unwrap();
+    std::fs::remove_file(dir.join("secret.env")).unwrap();
+    // an edit of version 1 is version 3 of the path; version 1 stays
+    let wall = get(a, &format!("/v1/elements?model={id1}&types=IfcWall&select=id")).1;
+    let edit = json!({"model": id1, "ops": [{"op": "set_attribute", "id": wall["id"], "attribute": "Name", "value": "Edited"}]}).to_string();
+    let (st, _, b) = http(a, "POST", "/v1/edit", JSON, edit.as_bytes());
+    assert_eq!(st, 200, "{b}");
+    let v3: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((v3["version"].as_u64(), v3["path"].as_str()), (Some(3), Some("Hospital/Block A/ARC.ifc")), "{v3}");
+    assert_eq!(get(a, "/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
+    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall&where=name%3DEdited")).1, json!({"count": 0}));
+    // delete one version, then the path
+    let v3id = v3["id"].as_str().unwrap();
+    assert_eq!(http(a, "DELETE", &format!("/v1/files/{v3id}"), &[], b"").0, 200);
+    assert_eq!(http(a, "DELETE", &format!("/v1/files/{id2}"), &[], b"").0, 200);
+    assert_eq!(get(a, "/v1/models").1["models"][0]["id"].as_str(), Some(id1));
+    assert_eq!(http(a, "DELETE", "/v1/files/Hospital/Block%20A/ARC.ifc", &[], b"").0, 200);
+    assert_eq!(get(a, "/v1/models").1["models"], json!([]));
+    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall")).0, 404);
+    drop(s);
+    assert_eq!(std::fs::read_dir(dir.join(".ifcnext/files")).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One `ifcnext.toml`, several environments: each on its own port, with its
+/// own folder and token; `--env` serves some, `--check` tests them and exits.
+#[test]
+fn environments_from_a_config_file() {
+    let dir = tmp_root("config");
+    std::fs::create_dir_all(dir.join("dev")).unwrap();
+    std::fs::create_dir_all(dir.join("prod")).unwrap();
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("prod/building.ifc")).unwrap();
+    std::fs::write(dir.join("prod.token"), "prod-token-0123456789abcdef\n").unwrap();
+    let config = dir.join("ifcnext.toml");
+    let text = "[defaults]\nbind = \"127.0.0.1:0\"\nuploads = true\n\n[env.dev]\nstore = \"dev\"\ntoken = \"dev-token-0123456789abcdef\"\n\n[env.prod]\nstore = \"prod\"\nuploads = false\ntoken = { file = \"prod.token\" }\n";
+    std::fs::write(&config, text).unwrap();
+    let run = |extra: &[&str]| Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--config"]).arg(&config).args(extra).env_remove("IFCNEXT_TOKEN").output().unwrap();
+    let out = run(&["--check"]);
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{printed}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(printed.contains("dev: ") && printed.contains("prod: ") && printed.contains("uploads: off"), "{printed}");
+    let out = run(&["--env", "staging", "--check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no [env.staging] (there are: dev, prod)"));
+
+    // both environments in one process, each on the port the OS picked
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").stderr(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut addr = std::collections::HashMap::new();
+    while addr.len() < 2 {
+        let line = lines.next().expect("the server stopped").unwrap();
+        if let Some((head, rest)) = line.split_once(" on http://") {
+            let env = if head.contains("[env.dev]") { "dev" } else { "prod" };
+            addr.insert(env, rest.split_whitespace().next().unwrap().to_string());
+        }
+    }
+    std::thread::spawn(move || lines.for_each(drop));
+    let (dev, prod) = (&addr["dev"], &addr["prod"]);
+    let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+    // dev: uploads on, its own token
+    let dev_auth = "Bearer dev-token-0123456789abcdef";
+    assert_eq!(http(dev, "PUT", "/v1/files/x.ifc", &[("Authorization", dev_auth)], &ifc).0, 201);
+    // prod: the dev token is not its token; uploads off; its folder only
+    assert_eq!(http(prod, "GET", "/v1/models", &[("Authorization", dev_auth)], b"").0, 401);
+    let prod_auth = "Bearer prod-token-0123456789abcdef";
+    assert_eq!(http(prod, "PUT", "/v1/files/x.ifc", &[("Authorization", prod_auth)], &ifc).0, 403);
+    let (_, _, models) = http(prod, "GET", "/v1/models", &[("Authorization", prod_auth)], b"");
+    assert!(models.contains("building.ifc") && !models.contains("x.ifc"), "{models}");
+    // behind a reverse proxy the Host is the public name
+    let proxied = [("Authorization", prod_auth), ("Host", "bim.example.com"), ("Origin", "https://bim.example.com")];
+    assert_eq!(http(prod, "GET", "/v1/models", &proxied, b"").0, 200);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Platforms that pick the port (Render, Railway, Cloud Run, Heroku) say it in PORT.
+#[test]
+fn port_from_the_environment() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        .args(["serve", "--check", "--token", "a-random-token-of-32-characters!", "--root"])
+        .arg(data_dir())
+        .env("PORT", "18765")
+        .env_remove("IFCNEXT_BIND")
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && printed.contains("0.0.0.0:18765"), "{printed}{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A store that cannot be read stops the server at start-up, not at the first request.
+#[test]
+fn a_missing_bucket_fails_at_start_up() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--check", "--root", "s3://no-such-bucket/x"]).env("AWS_ENDPOINT_URL", "http://127.0.0.1:9").env_remove("IFCNEXT_TOKEN").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("--root s3://no-such-bucket/x"), "{err}");
+}
+
+/// An environment behind a reverse proxy listens on 127.0.0.1 but is on the
+/// internet: in ifcnext.toml every environment needs a token, or no_auth.
+#[test]
+fn config_environments_need_a_token() {
+    let dir = tmp_root("config_token");
+    let config = dir.join("ifcnext.toml");
+    let check = |text: &str| {
+        std::fs::write(&config, text).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--check", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (code, err) = check("[env.prod]\nbind = \"127.0.0.1:0\"\nstore = \".\"\n");
+    assert_eq!(code, Some(2));
+    assert!(err.contains("[env.prod] refusing") && err.contains("no_auth = true"), "{err}");
+    let (code, err) = check("[env.prod]\nbind = \"127.0.0.1:0\"\nstore = \".\"\ntoken = \"change-me\"\n");
+    assert!(code == Some(2) && err.contains("placeholder"), "{err}");
+    assert_eq!(check("[env.prod]\nbind = \"127.0.0.1:0\"\nstore = \".\"\nno_auth = true\n").0, Some(0));
     let _ = std::fs::remove_dir_all(&dir);
 }

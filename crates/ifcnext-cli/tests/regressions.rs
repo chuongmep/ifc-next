@@ -116,7 +116,7 @@ fn truncated_upload_keeps_the_file() {
     chunked.extend_from_slice(b"\r\n0\r\n\r\n");
     let head = format!("PUT /v1/files/b.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
     assert_eq!(raw(a, &head, &chunked, false).0, 201);
-    assert_eq!(std::fs::read(dir.join("b.ifc")).unwrap(), ifc);
+    assert_eq!(get(a, "/v1/count?model=b.ifc&types=IfcWall").1, json!({"count": 1}));
     // a declared length over the limit is refused before reading
     let s2 = start(&dir, &["--allow-upload", "--max-upload-mb", "1"]);
     let head = format!("PUT /v1/files/c.ifc HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 5000000\r\nConnection: close\r\n\r\n", s2.addr);
@@ -126,7 +126,10 @@ fn truncated_upload_keeps_the_file() {
     let head = format!("PUT /v1/files/d.ifc HTTP/1.1\r\nHost: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 2000000000\r\nConnection: close\r\n\r\n", s3.addr);
     assert_eq!(raw(&s3.addr, &head, b"", true).0, 413);
     drop((s, s2, s3));
-    assert_eq!(names(&dir), ["a.ifc", "b.ifc"], "no temp files left");
+    // uploads are kept as files under an id: the one that finished, nothing else
+    assert_eq!(names(&dir), [".ifcnext", "a.ifc"]);
+    assert!(names(&dir.join(".ifcnext/tmp")).is_empty(), "no temp files left");
+    assert_eq!(names(&dir.join(".ifcnext/files")).len(), 2, "one .ifc and its .json");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -173,12 +176,15 @@ fn no_folders_created_outside_the_root() {
     }
     let s = start(&root, &["--allow-upload", "--allow-write"]);
     let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
-    assert_eq!(put(&s.addr, "/v1/files/j/newdir/x.ifc", &ifc).0, 403);
+    // an uploaded or created model's path is a name: no folder is made for it
+    assert_eq!(put(&s.addr, "/v1/files/j/newdir/x.ifc", &ifc).0, 201);
     let (st, _) = http(&s.addr, "POST", "/v1/create", &[("Content-Type", "application/json")], br#"{"path":"j/newdir2/x.ifc","ops":[]}"#);
+    assert_eq!(st, 201);
+    // convert writes into the folder: not through the link
+    let (st, _) = http(&s.addr, "POST", "/v1/convert", &[("Content-Type", "application/json")], br#"{"model":"j/newdir/x.ifc","output":"j/newdir3/x.csv"}"#);
     assert_eq!(st, 403);
     assert!(names(&outside).is_empty(), "created outside the root: {:?}", names(&outside));
-    // inside the root, folders are still created
-    assert_eq!(put(&s.addr, "/v1/files/sub/deeper/x.ifc", &ifc).0, 201);
+    assert_eq!(names(&root), [".ifcnext", "j"]);
     drop(s);
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -192,14 +198,14 @@ fn upload_path_names() {
     let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
     let (st, v) = put(a, "/v1/files/a+b.ifc", &ifc);
     assert_eq!((st, v["path"].as_str()), (201, Some("a+b.ifc")));
-    assert!(dir.join("a+b.ifc").is_file());
     assert_eq!(get(a, "/v1/count?model=a%2Bb.ifc&types=IfcWall").1, json!({"count": 1}));
     for bad in ["a.ifc:evil.ifc", "x.ifc%3Aevil.ifc", "CON.ifc", "nul.ifc", "aux.tar.ifc", "sub/COM1.ifc", "lpt9.IFC", "prn/x.ifc", "dir./x.ifc", "dir%20/x.ifc", "x.ifc.", "x.ifc%20", "a%3Fb.ifc"] {
         let (st, v) = put(a, &format!("/v1/files/{bad}"), b"x");
         assert_eq!(st, 400, "{bad}: {v}");
     }
     drop(s);
-    assert_eq!(names(&dir), ["a+b.ifc"], "no stray files");
+    assert_eq!(names(&dir), [".ifcnext"]);
+    assert_eq!(names(&dir.join(".ifcnext/files")).len(), 2, "no stray files: one .ifc and its .json");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -382,29 +388,17 @@ fn replacing_a_streamed_model() {
     let mut first = [0u8; 64];
     slow.read_exact(&mut first).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    // an in-place edit of the streamed model
+    // an edit and an upload of the streamed model: new versions, the file
+    // being streamed is not touched, so neither waits for the stream
     let edit = br#"{"model":"big.ifc","ops":[{"op":"set_attribute","id":100,"attribute":"Name","value":"x"}]}"#;
     let (st, body) = http(a, "POST", "/v1/edit", &[("Content-Type", "application/json")], edit);
-    let v: Value = serde_json::from_str(&body).unwrap();
-    assert!(st == 200 || (st == 409 && v["error"]["code"] == "conflict"), "{st} {v}");
+    assert_eq!(st, 200, "{body}");
     let small = std::fs::read(data("wall_opening.ifc")).unwrap();
     let (st, v) = put(a, "/v1/files/big.ifc", &small);
-    assert!(st == 201 || (st == 409 && v["error"]["code"] == "conflict"), "{st} {v}");
-    if st == 409 {
-        assert!(v["error"]["message"].as_str().unwrap().contains("retry"), "{v}");
-    }
+    assert_eq!(st, 201, "{v}");
+    assert_eq!(v["version"], 2, "{v}");
     drop(slow);
-    // once the stream is gone, the upload goes through
-    let t = Instant::now();
-    loop {
-        let (st, v) = put(a, "/v1/files/big.ifc", &small);
-        if st == 201 {
-            break;
-        }
-        assert!(st == 409 && t.elapsed() < Duration::from_secs(20), "{st} {v}");
-        std::thread::sleep(Duration::from_millis(200));
-    }
     drop(s);
-    assert_eq!(std::fs::read(dir.join("big.ifc")).unwrap(), small);
+    assert_eq!(std::fs::read_to_string(dir.join("big.ifc")).unwrap(), big, "the file in the folder is kept");
     let _ = std::fs::remove_dir_all(&dir);
 }

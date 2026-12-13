@@ -27,6 +27,8 @@ no database, no account and no telemetry.</p>
   <a class="card" href="#on-your-own-computer"><h4>Your computer</h4><p>Agents and scripts on this machine only. No token, nothing exposed.</p></a>
   <a class="card" href="#docker"><h4>Docker</h4><p>A server for a team: one container, a folder of models, a token.</p></a>
   <a class="card" href="#linux-service-systemd"><h4>Linux service</h4><p>The binary under systemd, without Docker.</p></a>
+  <a class="card" href="#environments"><h4>Dev and prod</h4><p>Every environment in one <code>ifcnext.toml</code>: one machine, or one each.</p></a>
+  <a class="card" href="#your-domain"><h4>Your domain</h4><p>HTTPS on <code>bim.example.com</code> with Caddy, certificates included.</p></a>
 </div>
 
 <h2 id="on-your-own-computer">On your own computer</h2>
@@ -75,6 +77,9 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Image tag</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Port on the host</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Folder with the <code>.ifc</code> files, served as <code>/data</code></td></tr>
+<tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>A bucket instead: <code>s3://bucket/prefix</code>, <code>gs://…</code>, <code>az://account/container/…</code>, with its credentials in <code>.env</code> (<code>AWS_*</code>, <code>GCS_HMAC_*</code>, <code>AZURE_STORAGE_*</code>)</td></tr>
+<tr><td><code>IFCNEXT_DOMAIN</code></td><td>none</td><td>Your domain, for <code>docker compose --profile https up -d</code> (<a href="#your-domain">below</a>)</td></tr>
+<tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>Disk kept for models fetched from a bucket (the <code>ifcnext-cache</code> volume)</td></tr>
 <tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> enables <code>PUT /v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> enables <code>create</code> and <code>edit</code> (HTTP and MCP)</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
@@ -123,6 +128,62 @@ sudo systemctl enable --now ifcnext</code></pre>
 <code>/etc/ifcnext/env</code> (<code>EnvironmentFile=</code>, readable by root only); the service does not start
 without that file, nor with a token shorter than 16 characters or a placeholder such as <code>change-me</code>. Other
 settings (<code>IFCNEXT_ALLOW_UPLOAD</code>, <code>IFCNEXT_ALLOW_WRITE</code>, …) can go in the same file.</p>
+
+<h2 id="environments">Dev and prod in one file</h2>
+<p>An <code>ifcnext.toml</code> lists the environments of a server: each has its own port, store and token, and the
+same API. Start from
+<a href="https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml"><code>ifcnext.example.toml</code></a>:</p>
+<pre data-lang="toml"><code>[defaults]                       # every environment, unless it says otherwise
+uploads = true
+
+[env.dev]
+bind  = "127.0.0.1:8081"
+store = "./models-dev"           # a folder (relative to this file), s3://, gs://, az://
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+
+[env.prod]
+bind  = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors  = ["https://app.example.com"]
+[env.prod.credentials]           # this environment's storage account
+AWS_ACCESS_KEY_ID     = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION            = "eu-west-1"</code></pre>
+<pre data-lang="sh"><code>ifcnext serve --config ifcnext.toml --check      # open every store, check every token, then exit
+ifcnext serve --config ifcnext.toml              # one machine: every environment, one port each
+ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file</code></pre>
+<ul>
+<li><b>No secret in the file.</b> A value can be <code>{ env = "NAME" }</code> or <code>{ file = "path" }</code> (Docker
+and Kubernetes secrets), so the file can be committed with your code.</li>
+<li><b>A token for each.</b> Every environment needs a token, wherever it listens (it is usually on the internet
+through a proxy), or <code>no_auth = true</code> behind your own auth proxy. Short tokens and placeholders such as
+<code>change-me</code> are refused.</li>
+<li><b>Everything fails at start-up.</b> A misspelt key, a missing variable, a bucket that cannot be listed or wrong
+credentials stop the server before it opens a port, naming the environment.</li>
+<li><b>Variables work too.</b> <code>IFCNEXT_CONFIG</code> and <code>IFCNEXT_ENV</code> stand for
+<code>--config</code> and <code>--env</code>. Without a file, <code>IFCNEXT_ROOT</code>, <code>IFCNEXT_BIND</code> and
+<code>PORT</code> (set by Render, Railway, Cloud Run and Heroku; the server then listens on
+<code>0.0.0.0:$PORT</code>) set the store and the address.</li>
+</ul>
+<p>Uploaded, created and edited models are kept under an id in <code>.ifcnext/files</code> of each store, and a path
+written again is a new version (see <a href="http-api.html#files">Files</a>). Files the server stored in a bucket are fetched once into
+a disk cache (<code>cache_dir</code>, trimmed past <code>cache_max_mb</code>, 10 GiB by default).</p>
+
+<h2 id="your-domain">HTTPS on your domain</h2>
+<ol class="steps">
+<li>Point a DNS record of the domain (<code>bim.example.com</code>) at the machine, and open ports 80 and 443.</li>
+<li>With Docker: <code>echo "IFCNEXT_DOMAIN=bim.example.com" &gt;&gt; .env</code>, then
+<code>docker compose --profile https up -d</code>. Compose starts Caddy with
+<a href="https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile"><code>deploy/Caddyfile</code></a>; it gets
+the certificate and renews it.</li>
+<li>Without Docker: <a href="https://caddyserver.com/docs/install">install Caddy</a> and give each environment a site
+in <code>/etc/caddy/Caddyfile</code>:
+<pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
+<li>Check: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+</ol>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS with a reverse proxy</h2>
 <p>ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear
@@ -181,8 +242,8 @@ ifc.example.com {
 address requires a token (<code>IFCNEXT_TOKEN</code>), or an explicit <code>--no-auth</code> when your proxy already
 authenticates. See <a href="http-api.html#authorization">Authorization</a>.</li>
 <li><b>Read-only unless you say otherwise.</b> Uploads need <code>--allow-upload</code>, and <code>create</code> /
-<code>edit</code> need <code>--allow-write</code>. Without them, a token holder can only read. Writes are atomic: a file
-is replaced only once its new version is complete.</li>
+<code>edit</code> need <code>--allow-write</code>. Without them, a token holder can only read. Nothing is overwritten:
+every upload, create and edit adds a version, recorded only once its file is complete.</li>
 <li><b>Confined to one folder.</b> Model paths are relative to <code>--root</code>, separated by <code>/</code>
 (<code>\</code> is read as <code>/</code>). Empty, <code>.</code> and <code>..</code> parts, absolute paths, drive
 letters and symlinks that point outside the folder are refused with <code>403 forbidden</code>. Under a bucket or web
@@ -213,7 +274,7 @@ out as needed, so a model larger than RAM still works, only more slowly.</li>
 <tr><td>Logs</td><td>One start-up line on stderr. With <code>-v</code> (or <code>IFCNEXT_LOG=info</code>) one line per request, without query, headers or token; or use the proxy's access log. See <a href="logging.html#server-request-logs">Logging</a>.</td></tr>
 <tr><td>Upgrade</td><td>Replace the binary or rebuild the image, then restart. There is no state besides your files and their <code>.ifcx</code> indexes.</td></tr>
 <tr><td>Concurrency</td><td><code>-j N</code> requests work on models at once (default: all cores). A slow client never blocks the others; over 512 requests in progress get <code>503 busy</code>.</td></tr>
-<tr><td>Several folders</td><td>Run one server per folder on different ports, or serve their common parent.</td></tr>
+<tr><td>Several folders or buckets</td><td>One <a href="#environments"><code>ifcnext.toml</code></a> with an environment for each, or serve their common parent.</td></tr>
 </table></div>
 </main>
 <script src="../assets/search-index.js"></script>

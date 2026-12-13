@@ -179,16 +179,34 @@ has is refused (`duplicate GlobalId`).
 
 `ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
 `/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
-`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `az://account/container/prefix`
-or `https://host/folder`, served read-only: models are read into memory and checked
-for a new version at most every 30 s; paths under a remote root cannot reach other paths on
+`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `gs://bucket/prefix`, `az://account/container/prefix`
+(read and written) or `https://host/folder` (read-only): files the server stored in a bucket are fetched once into a disk
+cache (`--cache-dir`, trimmed past `--cache-max-mb`, 10240), other models are read into memory, and the listing is read again at most every 30 s; paths under a remote root cannot reach other paths on
 the host, other buckets or other containers (see below). Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
 sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
 `IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
-`IFCNEXT_MAX_MODELS` and `IFCNEXT_CORS`. `create` answers 201.
+`IFCNEXT_MAX_MODELS`, `IFCNEXT_CORS`, `IFCNEXT_ROOT`, `IFCNEXT_BIND`, `IFCNEXT_CACHE_DIR` and
+`IFCNEXT_CACHE_MAX_MB`; without `--bind`, `PORT` (set by PaaS hosts) means `0.0.0.0:$PORT`. `create` answers 201.
+
+`--config ifcnext.toml` (`IFCNEXT_CONFIG`) serves the environments of a file instead, each with its
+own bind, store, token and storage credentials (see `ifcnext.example.toml`); `--env a,b`
+(`IFCNEXT_ENV`) serves some of them. In a file every environment needs a token or
+`no_auth = true`. `--check` opens every store, checks the settings, prints them and exits.
+
+### Files
+
+Uploads (`PUT /v1/files/PATH`), `create` and `edit` store each file under a UUIDv7 id in
+`.ifcnext/files` of the store (`ID.ifc` and its record `ID.json`, written last):
+`{"id","path","version","bytes","sha256","created"}`. `PATH` is a name, compared without case;
+writing it again adds a version. `model=` takes a path (latest version) or an id (that version);
+plain files in a local folder are still found by path. `GET /v1/files/X` is the record of an id,
+or every version of a path; `GET /v1/files/X/content` downloads; `DELETE /v1/files/X` (needs
+`--allow-upload`) deletes a version or every version of a path. `If-None-Match: *` on a `PUT`
+refuses a path that is taken (`409 exists`). An upload must start with `ISO-10303-21;`
+(`400` otherwise); its `Content-Type` is not checked.
 
 | Limit | Default | |
 |---|---|---|
@@ -211,22 +229,20 @@ a warning when `--bind` is not a loopback address: the built-in server limits
 neither the size of request headers nor the time a client takes to send them.
 See `site/docs/self-hosting.html`.
 
-Uploads are atomic: the file is replaced only by a complete body. A body
+Uploads are atomic: a version is recorded only for a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length
-the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and the old
-file is kept; a `Content-Length` over `--max-upload-mb` gets `413` before any
+the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and stores
+nothing; a `Content-Length` over `--max-upload-mb` gets `413` before any
 byte is read. Paths are percent-decoded (`+` stays a plus) and must not
 contain `:` `<` `>` `"` `|` `?` `*`, Windows device names (`CON`, `PRN`, `AUX`,
 `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with any extension, in any folder) or names
-ending in `.` or a space (`400`); no folder is created unless its existing
-parent is inside the root (`403`). A write that the system refuses because
-another request still has the file open answers `409 conflict`: retry.
+ending in `.` or a space (`400`), so the same names work in every store.
 
 A local server needs no token, so it refuses what a web page could send it:
 
 | Check | Refused with |
 |---|---|
-| on a loopback bind, the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
+| on a loopback bind without a token (not an environment of `--config`), the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
 | an `Origin` header must be the server's own origin (`http://localhost:PORT`, ...) or one given with `--cors` | `403 forbidden` |
 | POST bodies (`/v1/*`, `/mcp`) must be `Content-Type: application/json` (`; charset=...` allowed); uploads `application/octet-stream` or `application/json` — types no HTML form can send | `415 unsupported_media_type` |
 | `create` and `edit` only by POST | `405 method_not_allowed` |

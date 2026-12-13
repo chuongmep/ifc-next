@@ -19,7 +19,9 @@ use std::process::ExitCode;
 
 mod cli;
 mod cmd;
+mod config;
 mod error;
+mod files;
 mod http;
 mod httpd;
 mod mcp;

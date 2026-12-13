@@ -12,13 +12,17 @@ const REMOTE_HELP: &str = "Models: a FILE is a path, `-` (standard input), a .if
 or a location read straight into memory (no copy on disk):
   https://host/path/model.ifc        a web server, a presigned S3 or SAS Azure URL
   s3://bucket/key.ifc.gz             AWS S3, or an S3-compatible store (R2, MinIO)
+  gs://bucket/key.ifc                Google Cloud Storage
   az://account/container/blob.ifc    Azure Blob Storage
 Credentials come from the environment (none: anonymous access):
   S3     AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION,
          AWS_ENDPOINT_URL (R2: https://<account>.r2.cloudflarestorage.com)
+  GCS    GCS_HMAC_ACCESS_ID, GCS_HMAC_SECRET (an HMAC key of a service account)
   Azure  AZURE_STORAGE_SAS_TOKEN, or AZURE_STORAGE_KEY (the account key)
 `serve --root` and `mcp --root` take the same locations (a bucket prefix or
-container folder), served read-only.
+container folder); uploads and writes go to them too. `serve --config
+ifcnext.toml` serves several environments, each with its own store and
+credentials (see ifcnext.example.toml).
 
 Something wrong? `ifcnext doctor [FILE]` prints a report to attach to a bug
 report; -v / -vv (or --log-level, IFCNEXT_LOG) print what ifcnext does on
@@ -417,18 +421,43 @@ const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must no
 /// `--max-connections` when not given.
 pub const DEFAULT_MAX_CONNECTIONS: u64 = 512;
 
+/// `--cache-max-mb` when not given: 10 GiB of models copied from object storage.
+pub const DEFAULT_CACHE_MAX_MB: u64 = 10 << 10;
+
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
+    /// Environments to serve from a file (see `ifcnext.example.toml`): each
+    /// `[env.NAME]` is a server with its own port, store, token and storage
+    /// credentials. With it, the settings come from the file, not from the
+    /// flags below
+    #[arg(long, env = "IFCNEXT_CONFIG")]
+    pub config: Option<PathBuf>,
+    /// The environments of --config to serve, comma separated (default: all)
+    #[arg(long, env = "IFCNEXT_ENV", value_delimiter = ',', requires = "config")]
+    pub env: Vec<String>,
+    /// Check the settings and that every store can be read (a bucket that
+    /// exists, credentials that work), print them, and exit
+    #[arg(long)]
+    pub check: bool,
     /// Folder whose IFC files are served (nothing outside it can be read):
-    /// a local folder, or s3://bucket/prefix, az://account/container/prefix,
-    /// https://host/folder (read-only; credentials from the environment, see
-    /// `ifcnext --help`)
-    #[arg(long, default_value = ".")]
+    /// a local folder, or s3://bucket/prefix, gs://bucket/prefix,
+    /// az://account/container/prefix (credentials from the environment, see
+    /// `ifcnext --help`), or https://host/folder (read-only)
+    #[arg(long, env = "IFCNEXT_ROOT", default_value = ".")]
     pub root: PathBuf,
-    /// Address to listen on (use 0.0.0.0:8080 to accept other machines)
-    #[arg(long, default_value = "127.0.0.1:8080")]
-    pub bind: String,
+    /// Address to listen on (use 0.0.0.0:8080 to accept other machines).
+    /// Default: 127.0.0.1:8080, or 0.0.0.0:$PORT when PORT is set (Render,
+    /// Railway, Cloud Run, Heroku)
+    #[arg(long, env = "IFCNEXT_BIND")]
+    pub bind: Option<String>,
+    /// Folder where models from object storage are copied before they are
+    /// opened (default: a folder in the system's temporary folder)
+    #[arg(long, env = "IFCNEXT_CACHE_DIR")]
+    pub cache_dir: Option<PathBuf>,
+    /// Most MB kept in --cache-dir (the least recently used go first); 0 = no limit
+    #[arg(long, env = "IFCNEXT_CACHE_MAX_MB", default_value_t = DEFAULT_CACHE_MAX_MB)]
+    pub cache_max_mb: u64,
     /// Require `Authorization: Bearer <token>` on /v1 and /mcp
     #[arg(long, env = "IFCNEXT_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
@@ -439,7 +468,8 @@ pub struct ServeArgs {
     /// (e.g. https://app.example.com); `*` (any origin) needs --token
     #[arg(long, env = "IFCNEXT_CORS")]
     pub cors: Option<String>,
-    /// Accept PUT /v1/files/{path} uploads into the folder
+    /// Accept PUT /v1/files/{path} uploads (each a new version, under an id)
+    /// and DELETE /v1/files/{id|path}
     #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
     pub allow_upload: bool,
     /// Largest upload in MB; 0 = no limit
@@ -456,7 +486,7 @@ pub struct ServeArgs {
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
-    /// Allow POST /v1/create, POST /v1/edit, POST /v1/convert with an output and the MCP tools ifc_create, ifc_edit and ifc_convert to write files in the folder
+    /// Allow POST /v1/create, POST /v1/edit (each writes a new version), POST /v1/convert with an output (local folders only) and the MCP tools ifc_create, ifc_edit and ifc_convert
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
     /// Connections served at once; more are answered 503

@@ -5,6 +5,13 @@
 #   3. docker compose up -d
 #   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/v1/models
 #
+# HTTPS on your domain (Caddy gets the certificate; ports 80 and 443 open, the
+# domain's DNS record pointing at this machine):
+#
+#   echo "IFCNEXT_DOMAIN=bim.example.com" >> .env
+#   docker compose --profile https up -d
+#   curl -H "Authorization: Bearer <token>" https://bim.example.com/v1/models
+#
 # Every setting lives in .env (see .env.example); this file never needs editing.
 services:
   ifcnext:
@@ -13,6 +20,7 @@ services:
       - "${IFCNEXT_PORT:-8080}:8080"
     volumes:
       - ${IFCNEXT_MODELS:-./models}:/data
+      - ifcnext-cache:/cache
     environment:
       IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env (openssl rand -hex 32)}
       IFCNEXT_ALLOW_UPLOAD: ${IFCNEXT_ALLOW_UPLOAD:-false}
@@ -21,6 +29,20 @@ services:
       IFCNEXT_MAX_MODEL_MB: ${IFCNEXT_MAX_MODEL_MB:-4096}
       IFCNEXT_LOG: ${IFCNEXT_LOG:-info}
       IFCNEXT_CORS: ${IFCNEXT_CORS:-}
+      # a bucket instead of the models folder: s3://bucket/prefix, gs://..., az://...
+      # (with its AWS_*, GCS_HMAC_* or AZURE_STORAGE_* variables in .env)
+      IFCNEXT_ROOT: ${IFCNEXT_STORE:-/data}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
+      GCS_HMAC_ACCESS_ID: ${GCS_HMAC_ACCESS_ID:-}
+      GCS_HMAC_SECRET: ${GCS_HMAC_SECRET:-}
+      AZURE_STORAGE_KEY: ${AZURE_STORAGE_KEY:-}
+      AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
+      # models in a bucket are kept on disk here (IFCNEXT_CACHE_MAX_MB, default 10 GiB)
+      IFCNEXT_CACHE_DIR: /cache
+      IFCNEXT_CACHE_MAX_MB: ${IFCNEXT_CACHE_MAX_MB:-10240}
     # The models folder must be writable by this user when uploads or writes are on.
     # On Linux set IFCNEXT_USER to the folder owner: IFCNEXT_USER=$(id -u):$(id -g)
     user: ${IFCNEXT_USER:-10001:10001}
@@ -28,3 +50,25 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # docker compose --profile https up -d: HTTPS on IFCNEXT_DOMAIN (deploy/Caddyfile)
+  caddy:
+    profiles: [https]
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      IFCNEXT_DOMAIN: ${IFCNEXT_DOMAIN:-localhost}
+    depends_on: [ifcnext]
+    restart: unless-stopped
+
+volumes:
+  ifcnext-cache:
+  caddy-data:
+  caddy-config:

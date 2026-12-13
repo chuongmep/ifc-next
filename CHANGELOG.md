@@ -10,11 +10,39 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Self-hosting: `ifcnext serve --config ifcnext.toml` serves several environments (dev, staging,
+  prod) from one file, each on its own port with its own store, token and storage credentials, so
+  one machine runs them all and `--env prod` runs one per machine with the same file. Secrets are
+  written as `{ env = "NAME" }` or `{ file = "path" }`, so the file can be committed. `--check`
+  opens every store, checks the settings and exits. See `ifcnext.example.toml`.
+- Uploads, `create` and `edit` keep every file under a UUIDv7 id in `.ifcnext/files` of the store
+  with a record (path, version, size, sha256, time). A path written again adds a version; `model=`
+  takes a path (its latest version) or an id (that version). New endpoints:
+  `GET /v1/files/{path or id}` (records), `GET /v1/files/{path or id}/content` (download) and
+  `DELETE /v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken.
+- Uploads and writes to S3, Google Cloud Storage (`gs://`, new, with an HMAC key) and Azure Blob
+  Storage, not only to folders. Files the server stored in a bucket are read from a disk cache (`--cache-dir`,
+  `--cache-max-mb`, 10 GiB), memory-mapped like local files.
+- HTTPS on your own domain: `deploy/Caddyfile` and `docker compose --profile https up -d` with
+  `IFCNEXT_DOMAIN`. `compose.yaml` takes a bucket (`IFCNEXT_STORE`) and its credentials from `.env`.
+- `serve` reads `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (Render, Railway, Cloud Run, Heroku), and
+  checks the store at start-up: a missing bucket or wrong credentials stop it before a port opens.
 - `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
   networkx graph and writes one offline HTML page with plotly: a floor plan graph per storey
   (walls joined by IfcRelConnectsPathElements, doors and windows on their host wall, gaps in red),
   a storey › class › type sunburst, a storey → class → material sankey and a relationship health
   summary. The graph also exports to GraphML and JSON.
+
+### Changed
+
+- Uploads, `create` and `edit` no longer replace files in the folder: the result is a new version
+  under `.ifcnext/files`, and an edit no longer needs `"overwrite": true` to save over the model it
+  edits. Files already in the folder are still served and edited by path (an edit of one is saved
+  as version 1 of its path; the file stays). An upload must be an IFC file (`ISO-10303-21;`); its
+  `Content-Type` is no longer checked.
+- Behind a reverse proxy, a server on `127.0.0.1` with a token accepts the proxy's `Host` (the
+  localhost `Host` check is for servers without a token). An environment of `ifcnext.toml` needs a
+  token wherever it listens, or `no_auth = true`.
 
 ## [0.4.0] - 2026-12-13
 

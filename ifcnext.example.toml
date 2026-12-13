@@ -1,0 +1,59 @@
+# ifcnext.toml: every environment of an ifcnext server in one file.
+#
+#   cp ifcnext.example.toml ifcnext.toml
+#   ifcnext serve --config ifcnext.toml --check     # test the stores and tokens, then exit
+#   ifcnext serve --config ifcnext.toml             # all environments, one port each
+#   ifcnext serve --config ifcnext.toml --env prod  # one of them (a machine per environment)
+#
+# The API is the same in every environment; only the address differs. Put
+# HTTPS and your domain in front with Caddy (deploy/Caddyfile), and keep each
+# environment on 127.0.0.1 so only Caddy reaches it.
+#
+# Secrets are never needed in this file, so it can be committed: a value can
+# be written as { env = "NAME" } (read from the environment) or
+# { file = "path" } (a Docker or Kubernetes secret). Every environment needs
+# a token (openssl rand -hex 32), or no_auth = true behind your own auth proxy.
+#
+# A store is a folder (relative to this file), s3://bucket/prefix,
+# gs://bucket/prefix or az://account/container/prefix. Files uploaded or
+# written through the server are kept under an id in <store>/.ifcnext/files:
+# writing a path again adds a version, and nothing is overwritten.
+
+# Settings every environment takes, unless it says otherwise.
+[defaults]
+uploads = true          # PUT /v1/files/{path}, DELETE /v1/files/{path or id}
+writes = false          # POST /v1/create and /v1/edit, MCP ifc_create and ifc_edit
+max_upload_mb = 1024    # 0: no limit
+# mcp = true            # MCP on /mcp
+# max_model_mb = 4096   # largest model held in memory (a .ifc.gz, a remote model)
+# max_models = 16       # models kept open
+# max_connections = 512
+# cache_dir = "/var/cache/ifcnext"  # where models in object storage are kept on disk
+# cache_max_mb = 10240
+
+[env.dev]
+bind = "127.0.0.1:8081"
+store = "./models-dev"
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+cors = ["http://localhost:5173", "https://dev.app.example.com"]
+
+[env.prod]
+bind = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors = ["https://app.example.com"]
+
+# This environment's storage account. Without this table the standard
+# variables are read from the environment (AWS_*, GCS_HMAC_*, AZURE_STORAGE_*).
+[env.prod.credentials]
+AWS_ACCESS_KEY_ID = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION = "eu-west-1"
+# Google Cloud Storage (gs://): an HMAC key of a service account
+#   GCS_HMAC_ACCESS_ID = { env = "GCS_HMAC_ACCESS_ID" }
+#   GCS_HMAC_SECRET = { env = "GCS_HMAC_SECRET" }
+# Azure (az://): an account key or a SAS token
+#   AZURE_STORAGE_KEY = { file = "/run/secrets/azure_key" }
+# Cloudflare R2, MinIO, Backblaze and other S3-compatible stores
+#   AWS_ENDPOINT_URL = "https://<account>.r2.cloudflarestorage.com"

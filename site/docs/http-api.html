@@ -45,14 +45,17 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Purpose</th><th>Token, if set</th><th>Enabled by</th></tr>
 <tr><td><code>GET /health</code></td><td>Liveness and version, for load balancers</td><td>never</td><td>always</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>The IFC files under the root, with size and index status</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /v1/models</code></td><td>The IFC models under the root: path, size, index status, and for <a href="#files">files</a> their id and version</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/{op}</code></td><td>Run a read operation (table below)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>POST /v1/clash</code></td><td>Clash detection in one model or between several (<a href="#clash-detection">below</a>)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /v1/convert</code></td><td>The model as CSV, Excel, SQLite, Parquet, GLB, ... (a download; <a href="#convert">below</a>)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>POST /v1/convert</code> with <code>output</code></td><td>Convert into a file in the served folder</td><td>yes</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>PUT /v1/files/{path}</code></td><td>Upload or replace an <code>.ifc</code> file</td><td>yes</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>PUT /v1/files/{path}</code></td><td>Upload an <code>.ifc</code> file: a new version of the path (<a href="#files">Files</a>)</td><td>yes</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET /v1/files/{path or id}</code></td><td>A file's record; for a path, every version</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /v1/files/{path or id}/content</code></td><td>Download the file (a path: its latest version)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>DELETE /v1/files/{path or id}</code></td><td>Delete one version (an id) or every version of a path</td><td>yes</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /v1/create</code></td><td>Write a new IFC file (<a href="create-ifc.html">Create IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>POST /v1/edit</code></td><td>Edit a model in place or into a new file (<a href="edit-ifc.html">Edit IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /v1/edit</code></td><td>Edit a model: the result is a new version, of it or of another path (<a href="edit-ifc.html">Edit IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /mcp</code></td><td><a href="mcp.html">Model Context Protocol</a> for AI agents</td><td>yes</td><td>on (<code>--no-mcp</code> turns it off)</td></tr>
 </table></div>
 
@@ -199,26 +202,40 @@ format's extension) writes the file there and answers the report. An existing fi
      -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
 # {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
-<h2>Writing files</h2>
+<h2 id="files">Writing files</h2>
 <h3>Upload</h3>
-<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
-     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
-# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z"}</code></pre>
+<p>A file uploaded, created or edited through the server is stored under an id of its own (a UUIDv7, so ids sort by
+time) in <code>.ifcnext/files</code> of the store: a folder or a bucket. Its path is a name, compared without case:
+<code>Project/Building/Model.ifc</code> organises models any way you like, and no folders are made for it. Writing a
+path again adds a version; nothing is ever overwritten.</p>
 <ul>
-<li>The file streams to a temporary file and is renamed into place only when it is complete, so clients never see a
-half-written model. A dropped connection gets <code>400</code> and keeps the old file.</li>
-<li>Only <code>.ifc</code> paths inside the root are accepted. Folders are created as needed.</li>
-<li>Uploads are limited to 1024 MB by default; change it with <code>--max-upload-mb N</code> (<code>0</code>: no limit). A
-larger <code>Content-Length</code> is refused with <code>413</code> before any byte is read.</li>
+<li><b>By path or by id.</b> Every <code>model=</code> takes a path (its latest version) or an id (that version), so a
+link to an id keeps showing the same model after new uploads. Plain files in the folder are still served by their
+path.</li>
+<li><b>Only once.</b> Send <code>If-None-Match: *</code> to refuse a path that is taken (<code>409 exists</code>).</li>
+<li><b>Only IFC.</b> The body must be an IFC file (it starts with <code>ISO-10303-21;</code>); any
+<code>Content-Type</code> is accepted. A dropped connection gets <code>400</code> and stores nothing.</li>
+<li><b>Size.</b> Uploads are limited to 1024 MB by default; change it with <code>--max-upload-mb N</code>
+(<code>0</code>: no limit). A larger <code>Content-Length</code> is refused with <code>413</code> before any byte is
+read. Each version keeps its <code>sha256</code>.</li>
 </ul>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/v1/files/0193f6c2-…"   # one version</code></pre>
 
 <h3>Create and edit</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
      -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
      https://ifc.example.com/v1/edit</code></pre>
 <p><code>POST /v1/create</code> takes <code>{"path","ops",…}</code> and answers <code>201</code>. <code>POST /v1/edit</code> takes
-<code>{"model","ops","output"?,"overwrite"?}</code>. Both refuse to replace an existing file unless <code>"overwrite":
-true</code> is given (<code>409 exists</code>). Concurrent edits of the same file run one after the other. The operations are
+<code>{"model","ops","output"?,"overwrite"?}</code> and saves the result as a new version of the model, or of
+<code>output</code>; the version edited stays as it was. Both answer with the new version's <code>id</code> and
+<code>version</code>, and refuse a path that names a model already unless <code>"overwrite": true</code> is given
+(<code>409 exists</code>); then they add a version. The operations are
 described in <a href="create-ifc.html">Create IFC</a> and <a href="edit-ifc.html">Edit IFC</a>.</p>
 
 <h2>Errors</h2>

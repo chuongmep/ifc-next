@@ -1,13 +1,18 @@
-//! Models kept in object storage or on a web server, read with no copy on
-//! disk: `https://` (and `http://`), `s3://bucket/key` (AWS S3 and
-//! S3-compatible stores: Cloudflare R2, MinIO, ...) and
-//! `az://account/container/blob` (Azure Blob Storage).
+//! Models kept in object storage or on a web server: `https://` (and
+//! `http://`), `s3://bucket/key` (AWS S3 and S3-compatible stores:
+//! Cloudflare R2, MinIO, ...), `gs://bucket/key` (Google Cloud Storage,
+//! through its S3-compatible XML API) and `az://account/container/blob`
+//! (Azure Blob Storage). Objects are read, listed, written (`PUT`, one
+//! request: up to 5 GB) and deleted.
 //!
-//! Credentials come from the usual environment variables:
+//! Credentials come from the usual variable names, read from the
+//! environment ([`Remote::from_env`]) or from a table of an `ifcnext.toml`
+//! ([`Remote::from_vars`]):
 //!
 //! | Store | Variables |
 //! |---|---|
 //! | S3 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` (or `AWS_DEFAULT_REGION`), `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` (R2, MinIO) |
+//! | GCS | `GCS_HMAC_ACCESS_ID`, `GCS_HMAC_SECRET` (an HMAC key of a service account) |
 //! | Azure | `AZURE_STORAGE_SAS_TOKEN`, or `AZURE_STORAGE_KEY` (the account key); `AZURE_STORAGE_BLOB_ENDPOINT` (Azurite, sovereign clouds) |
 //!
 //! Without credentials the requests are anonymous (public buckets and
@@ -22,6 +27,7 @@ use hmac::{Hmac, Mac};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use sha2::{Digest, Sha256};
 use std::io::Read;
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A model's location outside the local file system.
@@ -29,8 +35,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub enum Location {
     /// `http://` or `https://`, as given (a presigned or SAS URL included).
     Http(String),
-    /// `s3://bucket/key`.
-    S3 { bucket: String, key: String },
+    /// `s3://bucket/key`, or `gs://bucket/key` (`gcs`: Google Cloud Storage,
+    /// spoken to as an S3 store at `storage.googleapis.com`).
+    S3 { bucket: String, key: String, gcs: bool },
     /// `az://account/container/blob`.
     Azure { account: String, container: String, blob: String },
 }
@@ -41,9 +48,9 @@ impl Location {
         let (scheme, rest) = s.split_once("://")?;
         match scheme.to_ascii_lowercase().as_str() {
             "http" | "https" => Some(Location::Http(s.to_string())),
-            "s3" => {
+            "s3" | "gs" => {
                 let (bucket, key) = rest.split_once('/').unwrap_or((rest, ""));
-                (!bucket.is_empty()).then(|| Location::S3 { bucket: bucket.into(), key: key.into() })
+                (!bucket.is_empty()).then(|| Location::S3 { bucket: bucket.into(), key: key.into(), gcs: scheme.eq_ignore_ascii_case("gs") })
             }
             "az" => {
                 let mut parts = rest.splitn(3, '/');
@@ -74,7 +81,7 @@ impl Location {
                     None => joined,
                 })
             }
-            Location::S3 { bucket, key } => Location::S3 { bucket: bucket.clone(), key: under(key) },
+            Location::S3 { bucket, key, gcs } => Location::S3 { bucket: bucket.clone(), key: under(key), gcs: *gcs },
             Location::Azure { account, container, blob } => Location::Azure { account: account.clone(), container: container.clone(), blob: under(blob) },
         })
     }
@@ -97,7 +104,7 @@ impl std::fmt::Display for Location {
                 Some((path, _)) => write!(f, "{path}?..."),
                 None => f.write_str(url),
             },
-            Location::S3 { bucket, key } => write!(f, "s3://{bucket}/{key}"),
+            Location::S3 { bucket, key, gcs } => write!(f, "{}://{bucket}/{key}", if *gcs { "gs" } else { "s3" }),
             Location::Azure { account, container, blob } => write!(f, "az://{account}/{container}/{blob}"),
         }
     }
@@ -152,8 +159,22 @@ pub struct Remote {
     s3: Option<S3Cfg>,
     s3_region: String,
     s3_endpoint: Option<String>,
+    /// The HMAC key for `gs://` locations.
+    gcs: Option<S3Cfg>,
     az: AzCfg,
 }
+
+/// The body of a `PUT`: a file or bytes, with its length and SHA-256 (hex),
+/// which an S3 signature covers.
+pub enum Body<'a> {
+    File { path: &'a Path, bytes: u64, sha256: &'a str },
+    Bytes(&'a [u8]),
+}
+
+/// Where Google Cloud Storage takes S3-style requests.
+const GCS_ENDPOINT: &str = "https://storage.googleapis.com";
+/// The largest object one `PUT` may write (S3: 5 GiB; Azure: about 4.9 GiB).
+pub const MAX_PUT: u64 = 5000 << 20;
 
 /// Seconds to connect, and between two reads of a response.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -165,17 +186,25 @@ fn agents(proxy_from_env: bool) -> (ureq::Agent, ureq::Agent) {
     (base().build(), base().redirects(0).build())
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
-
 impl Remote {
     /// A client with the credentials found in the environment.
     pub fn from_env() -> OpResult<Remote> {
+        Remote::from_vars(|name| std::env::var(name).ok())
+    }
+
+    /// A client with the credentials `var` gives for the variable names of
+    /// the module docs (`AWS_ACCESS_KEY_ID`, ...): an `ifcnext.toml` names
+    /// them per environment, so two environments can use two accounts.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> OpResult<Remote> {
+        let env = |name: &str| var(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let region = env("AWS_REGION").or_else(|| env("AWS_DEFAULT_REGION")).unwrap_or_else(|| "us-east-1".into());
         let endpoint = env("AWS_ENDPOINT_URL_S3").or_else(|| env("AWS_ENDPOINT_URL")).map(|e| e.trim_end_matches('/').to_string());
         let s3 = match (env("AWS_ACCESS_KEY_ID"), env("AWS_SECRET_ACCESS_KEY")) {
             (Some(key_id), Some(secret)) => Some(S3Cfg { key_id, secret, token: env("AWS_SESSION_TOKEN") }),
+            _ => None,
+        };
+        let gcs = match (env("GCS_HMAC_ACCESS_ID"), env("GCS_HMAC_SECRET")) {
+            (Some(key_id), Some(secret)) => Some(S3Cfg { key_id, secret, token: None }),
             _ => None,
         };
         let key = match env("AZURE_STORAGE_KEY") {
@@ -184,7 +213,31 @@ impl Remote {
         };
         let az = AzCfg { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
         let (agent, store) = agents(true);
-        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, az })
+        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, gcs, az })
+    }
+
+    /// Write `body` at `loc` (an S3, GCS or Azure location), replacing any
+    /// object there. One request: at most [`MAX_PUT`] bytes.
+    pub fn put(&self, loc: &Location, body: &Body) -> OpResult<()> {
+        if matches!(loc, Location::Http(_)) {
+            return Err(OpError::new(ErrorCode::Forbidden, format!("{loc}: a web server is read-only")));
+        }
+        let bytes = match body {
+            Body::File { bytes, .. } => *bytes,
+            Body::Bytes(b) => b.len() as u64,
+        };
+        if bytes > MAX_PUT {
+            return Err(OpError::new(ErrorCode::TooLarge, format!("{loc}: {bytes} bytes is more than one upload to object storage takes ({MAX_PUT} bytes)")));
+        }
+        self.request("PUT", loc, &[], Some(body)).map(drop)
+    }
+
+    /// Delete the object at `loc`; one that is not there is no error.
+    pub fn delete(&self, loc: &Location) -> OpResult<()> {
+        match self.send("DELETE", loc, &[]) {
+            Err(e) if e.code == "not_found" => Ok(()),
+            r => r.map(drop),
+        }
     }
 
     /// The object's bytes, read as they arrive. A body that ends before its
@@ -218,12 +271,12 @@ impl Remote {
             // each page says where the next one starts, if there is one
             let after = match dir {
                 Location::Http(_) => return Err(OpError::new(ErrorCode::BadRequest, format!("{dir} cannot be listed: a web server has no listing; use s3:// or az://, or open models by their path"))),
-                Location::S3 { bucket, .. } => {
+                Location::S3 { bucket, gcs, .. } => {
                     let mut q = vec![("list-type", "2".to_string()), ("prefix", prefix.clone())];
                     if let Some(t) = &next {
                         q.push(("continuation-token", t.clone()));
                     }
-                    let xml = self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new() }, &q)?.into_string().map_err(|e| self.io(dir, e))?;
+                    let xml = self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new(), gcs: *gcs }, &q)?.into_string().map_err(|e| self.io(dir, e))?;
                     for c in tags(&xml, "Contents") {
                         let key = text(tags(c, "Key").next().unwrap_or(""));
                         let bytes = tags(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
@@ -261,15 +314,26 @@ impl Remote {
     /// Send a request for `loc`, signed for its store; an error status is an
     /// error, and so is a redirect from S3 or Azure (not followed).
     fn send(&self, method: &str, loc: &Location, query: &[(&str, String)]) -> OpResult<ureq::Response> {
+        self.request(method, loc, query, None)
+    }
+
+    /// [`send`](Self::send) with a body.
+    fn request(&self, method: &str, loc: &Location, query: &[(&str, String)], body: Option<&Body>) -> OpResult<ureq::Response> {
         let mut region = None;
         let store = !matches!(loc, Location::Http(_));
         loop {
-            let (url, headers) = self.prepare(method, loc, query, region.as_deref())?;
+            let (url, headers) = self.prepare(method, loc, query, region.as_deref(), body)?;
             let mut req = if store { &self.store } else { &self.agent }.request(method, &url);
             for (k, v) in &headers {
                 req = req.set(k, v);
             }
-            let (code, r) = match req.call() {
+            let sent = match body {
+                None => req.call(),
+                Some(Body::Bytes(b)) => req.send_bytes(b),
+                // a length, not chunks: S3 and Azure want to know the size up front
+                Some(Body::File { path, bytes, .. }) => req.set("Content-Length", &bytes.to_string()).send(std::fs::File::open(path).map_err(|e| self.io(loc, e))?),
+            };
+            let (code, r) = match sent {
                 Ok(r) if store && (300..400).contains(&r.status()) => (r.status(), r),
                 Ok(r) => return Ok(r),
                 Err(ureq::Error::Status(code, r)) => (code, r),
@@ -278,7 +342,7 @@ impl Remote {
             };
             // S3 tells the bucket's region when it was asked in another one
             let moved = r.header("x-amz-bucket-region").map(str::to_string);
-            if let (Location::S3 { .. }, Some(m), None) = (loc, moved, &region) {
+            if let (Location::S3 { gcs: false, .. }, Some(m), None) = (loc, moved, &region) {
                 if self.s3_endpoint.is_none() && m != self.s3_region {
                     region = Some(m);
                     continue;
@@ -318,7 +382,7 @@ impl Remote {
         if let Some(sas) = &self.az.sas {
             query(sas);
         }
-        if let Some(c) = &self.s3 {
+        for c in [&self.s3, &self.gcs].into_iter().flatten() {
             out.extend(c.token.iter().cloned());
             out.push(c.secret.clone());
         }
@@ -334,17 +398,22 @@ impl Remote {
     }
 
     /// URL and headers (signature included) of a request.
-    fn prepare(&self, method: &str, loc: &Location, query: &[(&str, String)], region: Option<&str>) -> OpResult<(String, Vec<(String, String)>)> {
+    fn prepare(&self, method: &str, loc: &Location, query: &[(&str, String)], region: Option<&str>, body: Option<&Body>) -> OpResult<(String, Vec<(String, String)>)> {
+        let (length, sha256) = match body {
+            None => (None, EMPTY_SHA256.to_string()),
+            Some(Body::File { bytes, sha256, .. }) => (Some(*bytes), sha256.to_string()),
+            Some(Body::Bytes(b)) => (Some(b.len() as u64), hex(&Sha256::digest(b))),
+        };
         match loc {
             Location::Http(url) => Ok((url.clone(), Vec::new())),
-            Location::S3 { bucket, key } => {
-                let region = region.unwrap_or(&self.s3_region);
+            Location::S3 { bucket, key, gcs } => {
+                let (creds, endpoint, region) = if *gcs { (&self.gcs, Some(GCS_ENDPOINT.to_string()), "auto") } else { (&self.s3, self.s3_endpoint.clone(), region.unwrap_or(&self.s3_region)) };
                 let path_key = format!("/{}", encode(key, true));
                 // path-style: /bucket for the bucket itself (a listing), as SDKs send it
                 let in_bucket = |b: &str| if key.is_empty() { format!("/{b}") } else { format!("/{b}{path_key}") };
                 // virtual-hosted addresses, except for custom endpoints and
                 // bucket names with dots (they break the TLS name check)
-                let (base, host, path) = match &self.s3_endpoint {
+                let (base, host, path) = match &endpoint {
                     Some(ep) => {
                         let host = ep.split_once("://").map_or(ep.as_str(), |x| x.1).to_string();
                         (ep.clone(), host, in_bucket(&encode(bucket, false)))
@@ -362,13 +431,13 @@ impl Remote {
                 q.sort();
                 let qs = q.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
                 let url = if qs.is_empty() { format!("{base}{path}") } else { format!("{base}{path}?{qs}") };
-                let Some(c) = &self.s3 else { return Ok((url, Vec::new())) };
+                let Some(c) = creds else { return Ok((url, Vec::new())) };
                 let now = Stamp::now();
-                let mut headers = vec![("host".to_string(), host), ("x-amz-content-sha256".to_string(), EMPTY_SHA256.to_string()), ("x-amz-date".to_string(), now.amz())];
+                let mut headers = vec![("host".to_string(), host), ("x-amz-content-sha256".to_string(), sha256.clone()), ("x-amz-date".to_string(), now.amz())];
                 if let Some(t) = &c.token {
                     headers.push(("x-amz-security-token".to_string(), t.clone()));
                 }
-                let auth = sigv4(method, &path, &qs, &headers, EMPTY_SHA256, &now, &c.key_id, &c.secret, region, "s3");
+                let auth = sigv4(method, &path, &qs, &headers, &sha256, &now, &c.key_id, &c.secret, region, "s3");
                 headers.retain(|(k, _)| k != "host"); // the client sets it
                 headers.push(("authorization".to_string(), auth));
                 Ok((url, headers))
@@ -380,8 +449,14 @@ impl Remote {
                 q.sort();
                 let mut qs = q.iter().map(|(k, v)| format!("{}={}", encode(k, false), encode(v, false))).collect::<Vec<_>>().join("&");
                 let mut headers = Vec::new();
+                if body.is_some() {
+                    headers.push(("x-ms-blob-type".to_string(), "BlockBlob".to_string()));
+                }
                 if let Some(sas) = &self.az.sas {
                     qs = if qs.is_empty() { sas.clone() } else { format!("{qs}&{sas}") };
+                    if body.is_some() {
+                        headers.push(("x-ms-version".to_string(), AZURE_VERSION.to_string()));
+                    }
                 } else if let Some(key) = &self.az.key {
                     let now = Stamp::now();
                     headers.push(("x-ms-date".to_string(), now.http()));
@@ -389,7 +464,7 @@ impl Remote {
                     // the endpoint's own path (Azurite: /account) is part of the resource
                     let ep_path = base.split_once("://").map_or("", |x| x.1).split_once('/').map_or(String::new(), |x| format!("/{}", x.1));
                     let resource = format!("/{account}{ep_path}{path}");
-                    let sig = shared_key(method, &headers, &resource, &q, key);
+                    let sig = shared_key(method, length, &headers, &resource, &q, key);
                     headers.push(("authorization".to_string(), format!("SharedKey {account}:{sig}")));
                 }
                 let url = if qs.is_empty() { format!("{base}{path}") } else { format!("{base}{path}?{qs}") };
@@ -524,8 +599,9 @@ fn sigv4(method: &str, path: &str, query: &str, headers: &[(String, String)], pa
     format!("AWS4-HMAC-SHA256 Credential={key_id}/{scope}, SignedHeaders={signed}, Signature={sig}")
 }
 
-/// The Shared Key signature of an Azure Storage request with no body.
-fn shared_key(method: &str, headers: &[(String, String)], resource: &str, query: &[(String, String)], key: &[u8]) -> String {
+/// The Shared Key signature of an Azure Storage request; `length` is that
+/// of its body (none, or 0: empty).
+fn shared_key(method: &str, length: Option<u64>, headers: &[(String, String)], resource: &str, query: &[(String, String)], key: &[u8]) -> String {
     let mut ms: Vec<(String, String)> = headers.iter().filter(|(k, _)| k.starts_with("x-ms-")).map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string())).collect();
     ms.sort();
     let canonical_headers: String = ms.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
@@ -533,8 +609,10 @@ fn shared_key(method: &str, headers: &[(String, String)], resource: &str, query:
     for (k, v) in query {
         canonical_resource.push_str(&format!("\n{}:{v}", k.to_ascii_lowercase()));
     }
-    // VERB, then Content-Encoding .. Range (all empty here), then the headers and the resource
-    let to_sign = format!("{method}\n\n\n\n\n\n\n\n\n\n\n\n{canonical_headers}{canonical_resource}");
+    // VERB, Content-Encoding, Content-Language, Content-Length (empty for 0),
+    // then Content-MD5 .. Range (all empty here), the headers and the resource
+    let length = length.filter(|&n| n > 0).map(|n| n.to_string()).unwrap_or_default();
+    let to_sign = format!("{method}\n\n\n{length}\n\n\n\n\n\n\n\n\n{canonical_headers}{canonical_resource}");
     base64_encode(&hmac(key, to_sign.as_bytes()))
 }
 
@@ -566,6 +644,12 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Now, in UTC: `2026-12-13T10:00:00Z`.
+pub fn utc_now() -> String {
+    let (y, m, d, hh, mm, ss, _) = Stamp::now().parts();
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
 }
 
 /// A moment in UTC, as the signatures write it.
@@ -680,8 +764,8 @@ mod tests {
     fn locations() {
         assert_eq!(Location::parse("model.ifc"), None);
         assert_eq!(Location::parse("C:\\models\\a.ifc"), None);
-        assert_eq!(Location::parse("s3://b/dir/a.ifc.gz"), Some(Location::S3 { bucket: "b".into(), key: "dir/a.ifc.gz".into() }));
-        assert_eq!(Location::parse("s3://b"), Some(Location::S3 { bucket: "b".into(), key: String::new() }));
+        assert_eq!(Location::parse("s3://b/dir/a.ifc.gz"), Some(Location::S3 { bucket: "b".into(), key: "dir/a.ifc.gz".into(), gcs: false }));
+        assert_eq!(Location::parse("s3://b"), Some(Location::S3 { bucket: "b".into(), key: String::new(), gcs: false }));
         assert_eq!(Location::parse("az://acc/models/x/y.ifc"), Some(Location::Azure { account: "acc".into(), container: "models".into(), blob: "x/y.ifc".into() }));
         assert_eq!(Location::parse("az://acc"), None);
         assert_eq!(Location::parse("ftp://x/y"), None);
@@ -785,7 +869,30 @@ mod tests {
         let key = b"key";
         let q = vec![("comp".to_string(), "list".to_string()), ("restype".to_string(), "container".to_string())];
         let want = "GET\n\n\n\n\n\n\n\n\n\n\n\nx-ms-date:Fri, 24 May 2013 00:00:00 GMT\nx-ms-version:2021-08-06\n/acc/models\ncomp:list\nrestype:container";
-        assert_eq!(shared_key("GET", &headers, "/acc/models", &q, key), base64_encode(&hmac(key, want.as_bytes())));
+        assert_eq!(shared_key("GET", None, &headers, "/acc/models", &q, key), base64_encode(&hmac(key, want.as_bytes())));
+        // a PUT signs its length (the fourth line) and the blob type
+        let headers = vec![("x-ms-blob-type".to_string(), "BlockBlob".to_string()), ("x-ms-date".to_string(), "Fri, 24 May 2013 00:00:00 GMT".to_string())];
+        let want = "PUT\n\n\n5\n\n\n\n\n\n\n\n\nx-ms-blob-type:BlockBlob\nx-ms-date:Fri, 24 May 2013 00:00:00 GMT\n/acc/models/a.ifc";
+        assert_eq!(shared_key("PUT", Some(5), &headers, "/acc/models/a.ifc", &[], key), base64_encode(&hmac(key, want.as_bytes())));
+        assert_eq!(shared_key("PUT", Some(0), &headers, "/r", &[], key), shared_key("PUT", None, &headers, "/r", &[], key), "an empty body signs an empty length");
+    }
+
+    #[test]
+    fn gcs_locations_go_to_google_signed_with_the_hmac_key() {
+        let loc = Location::parse("gs://bkt/ifc/a.ifc").unwrap();
+        assert_eq!(loc.to_string(), "gs://bkt/ifc/a.ifc");
+        let vars: std::collections::HashMap<&str, &str> = [("GCS_HMAC_ACCESS_ID", "GOOG1E"), ("GCS_HMAC_SECRET", "gcs-secret-value"), ("AWS_ACCESS_KEY_ID", "AKID"), ("AWS_SECRET_ACCESS_KEY", "aws")].into();
+        let r = Remote::from_vars(|k| vars.get(k).map(|v| v.to_string())).unwrap();
+        let (url, headers) = r.prepare("GET", &loc, &[], None, None).unwrap();
+        assert_eq!(url, "https://storage.googleapis.com/bkt/ifc/a.ifc");
+        let auth = &headers.iter().find(|(k, _)| k == "authorization").unwrap().1;
+        assert!(auth.contains("Credential=GOOG1E/") && auth.contains("/auto/s3/aws4_request"), "{auth}");
+        // and s3:// still goes to AWS with the AWS key
+        let (url, headers) = r.prepare("GET", &Location::parse("s3://bkt/a.ifc").unwrap(), &[], None, None).unwrap();
+        assert!(url.starts_with("https://bkt.s3.us-east-1.amazonaws.com/"), "{url}");
+        assert!(headers.iter().any(|(k, v)| k == "authorization" && v.contains("Credential=AKID/")));
+        // the GCS secret is masked like the others
+        assert!(r.secrets(&loc).contains(&"gcs-secret-value".to_string()));
     }
 
     #[test]
@@ -842,6 +949,7 @@ mod served {
             s3: Some(S3Cfg { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
             s3_region: "eu-west-1".into(),
             s3_endpoint,
+            gcs: None,
             az,
         }
     }

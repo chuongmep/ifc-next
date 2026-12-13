@@ -1,10 +1,13 @@
 //! `ifcnext serve`: the HTTP API (and MCP over HTTP at /mcp).
 //!
 //!   GET  /health                      liveness, no auth
-//!   GET  /v1/models                   IFC files in the served folder
+//!   GET  /v1/models                   the models: files written through the API, IFC files in the folder
 //!   GET  /v1/{op}?model=..&types=..   any operation; arguments from the query string
 //!   POST /v1/{op}                     any operation; arguments as a JSON body
-//!   PUT  /v1/files/{path}             upload an .ifc file (only with --allow-upload)
+//!   PUT  /v1/files/{path}             upload an .ifc file: a new version of `path` (--allow-upload)
+//!   GET  /v1/files/{id|path}          a file's record, or the versions of a path
+//!   GET  /v1/files/{id|path}/content  a file's bytes (a path: its latest version)
+//!   DELETE /v1/files/{id|path}        delete a version, or every version of a path (--allow-upload)
 //!   POST /v1/clash                    clash detection: {"model"|"models", "tests"}
 //!   GET  /v1/convert?model=..&format=.. the model in another format, as a download
 //!   POST /v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
@@ -15,12 +18,17 @@
 //! any model size. Errors are `{"error":{"code","message"}}` with an HTTP status.
 //!
 //! Browser protection (a web page must not be able to drive a local server,
-//! which needs no token): on a loopback address the `Host` header must name
+//! which needs no token): on a loopback address without a token the `Host` header must name
 //! the loopback (`localhost`, `127.0.0.1`, `[::1]`) with the server's port,
 //! which defeats DNS rebinding; a request with an `Origin` header must come
 //! from the server's own origin or one given with `--cors`; request bodies
-//! must be `application/json` (uploads: `application/octet-stream`), which
-//! no HTML form can send; writes (`create`, `edit`) need POST.
+//! must be `application/json`, which no HTML form can send; writes
+//! (`create`, `edit`) need POST; uploads and deletes need PUT and DELETE,
+//! which no form sends either (a script from elsewhere is stopped by the
+//! `Origin` check, and its browser asks first: CORS preflight).
+//!
+//! Models are named by path or by the id of a file (see [`crate::files`]):
+//! `model=Project/A/ARC.ifc` is its latest version, `model=<id>` one version.
 //!
 //! The HTTP/1.1 protocol itself is [`crate::httpd`]: request heads, bodies
 //! and connections are bounded there, before any of the checks above.
@@ -38,6 +46,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use crate::httpd::{Header, Request, Response, Server};
 
 pub struct Config {
+    /// The environment (`[env.NAME]` of an `ifcnext.toml`; `default` without one).
+    pub name: String,
     pub bind: String,
     pub token: Option<String>,
     /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
@@ -46,7 +56,7 @@ pub struct Config {
     pub allow_upload: bool,
     pub max_upload_bytes: u64,
     pub mcp: bool,
-    /// Bound to a loopback address: the `Host` header is checked.
+    /// A loopback address without a token (not behind a proxy): the `Host` header is checked.
     pub local: bool,
     /// The port listened on (filled in by [`run`]).
     pub port: u16,
@@ -71,8 +81,9 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     cfg.port = local.map(|a| a.port()).unwrap_or(0);
     // the address actually bound: with `--bind 127.0.0.1:0` it names the port the OS picked
     eprintln!(
-        "ifcnext {} serving {} on http://{} (auth: {}, mcp: {}, uploads: {}, writes: {})",
+        "ifcnext {} {}serving {} on http://{} (auth: {}, mcp: {}, uploads: {}, writes: {})",
         env!("CARGO_PKG_VERSION"),
+        if cfg.name == "default" { String::new() } else { format!("[env.{}] ", cfg.name) },
         ws.root_display(),
         local.map(|a| a.to_string()).unwrap_or_else(|| cfg.bind.clone()),
         if cfg.token.is_some() { "bearer token" } else { "none" },
@@ -359,6 +370,8 @@ enum Reply {
     Stream(Records),
     /// A file to download (200): content type, file name, bytes.
     Download(&'static str, String, Vec<u8>),
+    /// A file on disk to send (200): its name, and where it is.
+    File(String, std::path::PathBuf),
 }
 
 fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>) {
@@ -378,6 +391,22 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, mut req: Request<'_>)
             let _ = req.respond(r);
             (200, n)
         }
+        Ok(Reply::File(name, path)) => match std::fs::File::open(&path) {
+            Ok(f) => {
+                let n = f.metadata().map(|m| m.len() as usize).unwrap_or(0);
+                let r = Response::stream(200, f)
+                    .with_header(header("Content-Type", "application/octet-stream"))
+                    .with_header(header("Content-Disposition", &format!("attachment; filename=\"{}\"", header_file_name(&name))))
+                    .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"));
+                let r = with_cors(r, &req, cfg);
+                let _ = req.respond(r);
+                (200, n)
+            }
+            Err(e) => {
+                let e = OpError::new(ErrorCode::NotFound, format!("{name}: {e}"));
+                (status_of(e.code), send_err(req, cfg, &e))
+            }
+        },
         Ok(Reply::Preflight(headers)) => {
             let mut r = Response::empty(204);
             for h in headers {
@@ -424,7 +453,7 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>)
         return Err(OpError::new(ErrorCode::NotFound, format!("no route {path}; see GET /")));
     };
     if let Some(file) = rest.strip_prefix("files/") {
-        return route_upload(ws, cfg, req, &method, file);
+        return route_files(ws, cfg, permits, req, &method, file);
     }
     route_op(ws, permits, req, &method, rest, query)
 }
@@ -433,8 +462,8 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>)
 fn route_options(req: &Request<'_>, cfg: &Config) -> Reply {
     let mut headers = cors_headers(req, cfg);
     if !headers.is_empty() {
-        headers.push(header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS"));
-        headers.push(header("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version"));
+        headers.push(header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS"));
+        headers.push(header("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, Mcp-Session-Id, Mcp-Protocol-Version"));
     }
     Reply::Preflight(headers)
 }
@@ -447,7 +476,7 @@ fn route_health() -> Reply {
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
-            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
+            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "GET /v1/files/{id|path}", "GET /v1/files/{id|path}/content", "DELETE /v1/files/{id|path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
         }),
     )
 }
@@ -472,18 +501,47 @@ fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<
     })
 }
 
-/// `PUT /v1/files/{path}`: store an uploaded .ifc file (only with `--allow-upload`).
-fn route_upload(ws: &Workspace, cfg: &Config, req: &mut Request<'_>, method: &str, file: &str) -> Result<Reply, OpError> {
-    if method != "PUT" {
-        return Err(OpError::new(ErrorCode::MethodNotAllowed, "upload with PUT /v1/files/{path}"));
+/// `/v1/files/...`: upload (`PUT {path}`), read (`GET {id|path}`, `GET
+/// {id|path}/content`) and delete (`DELETE {id|path}`) files. Writing and
+/// deleting need `--allow-upload`. An upload with `If-None-Match: *` is
+/// refused when the path names a model already.
+fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>, method: &str, file: &str) -> Result<Reply, OpError> {
+    let writes = || {
+        if cfg.allow_upload {
+            Ok(())
+        } else {
+            Err(OpError::new(ErrorCode::Forbidden, "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"))
+        }
+    };
+    match method {
+        "PUT" => {
+            writes()?;
+            let only_new = header_value(req, "If-None-Match").is_some_and(|v| v.trim() == "*");
+            let expected = req.body_length();
+            let v = ifcnext_ops::log::traced("upload", || ws.upload(file, &mut req.as_reader(), cfg.max_upload_bytes, expected, only_new)).map_err(in_use)?;
+            Ok(Reply::Json(201, v))
+        }
+        "DELETE" => {
+            writes()?;
+            let _p = permits.acquire();
+            Ok(Reply::Json(200, ifcnext_ops::log::traced("delete", || ws.delete(file)).map_err(in_use)?))
+        }
+        "GET" => {
+            let _p = permits.acquire();
+            match file.strip_suffix("/content") {
+                Some(target) => ws.file_content(target).map(|(name, path)| Reply::File(name, path)),
+                None => ws.file_info(file).map(|v| Reply::Json(200, v)),
+            }
+        }
+        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /v1/files/{path}, GET /v1/files/{id|path}[/content], DELETE /v1/files/{id|path}")),
     }
-    if !cfg.allow_upload {
-        return Err(OpError::new(ErrorCode::Forbidden, "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"));
-    }
-    check_content_type(req, &["application/octet-stream", "application/json"])?;
-    let expected = req.body_length();
-    let v = ifcnext_ops::log::traced("upload", || ws.upload(file, &mut req.as_reader(), cfg.max_upload_bytes, expected)).map_err(in_use)?;
-    Ok(Reply::Json(201, v))
+}
+
+/// The last part of a path, as a `Content-Disposition` file name holds it (printable ASCII).
+fn header_file_name(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let name: String = name.chars().map(|c| if c == ' ' || (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';')) { c } else { '_' }).collect();
+    if name.trim_matches(['.', ' ', '_']).is_empty() { "model.ifc".to_string() } else { name }
 }
 
 /// `GET|POST /v1/{op}`: arguments from the query string, plus a JSON body for POST.
