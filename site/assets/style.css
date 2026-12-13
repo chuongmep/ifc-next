@@ -389,3 +389,9 @@ a.tile:hover .go::after { transform: translateX(4px); }
   .layout { display: block; }
   pre { white-space: pre-wrap; }
 }
+
+/* Options / methods of an API item (e.g. the web viewer's built-in extensions): label column, value column */
+dl.api-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0 0 1.2em; }
+dl.api-list dt { font-weight: 600; }
+dl.api-list dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { dl.api-list { grid-template-columns: minmax(0, 1fr); gap: 2px; } dl.api-list dd { margin-bottom: 8px; } }
