@@ -11,29 +11,41 @@ use std::path::{Path, PathBuf};
 /// Write buffer of an output file.
 const FILE_BUFFER: usize = 1 << 20;
 
+/// The most a conversion writes to memory (2 GiB): past it, the output is a
+/// `Limit` error, not an allocation failure (a browser has 4 GiB in all).
+pub(crate) const MEMORY_LIMIT: u64 = 2 << 30;
+
+fn mem_write(m: &mut Cursor<Vec<u8>>, b: &[u8], limit: u64) -> io::Result<()> {
+    if m.position() + b.len() as u64 > limit {
+        return Err(io::Error::new(io::ErrorKind::FileTooLarge, format!("the output is over {} MiB, too large for memory: write it to a file", limit >> 20)));
+    }
+    m.write_all(b)
+}
+
 /// An open output: a temporary file or a memory buffer.
 pub(crate) enum Sink {
     File(BufWriter<File>),
-    Mem(Cursor<Vec<u8>>),
+    /// The buffer and the most it may hold.
+    Mem(Cursor<Vec<u8>>, u64),
 }
 
 impl Write for Sink {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         match self {
             Sink::File(f) => f.write(b),
-            Sink::Mem(m) => m.write(b),
+            Sink::Mem(m, limit) => mem_write(m, b, *limit).map(|()| b.len()),
         }
     }
     fn write_all(&mut self, b: &[u8]) -> io::Result<()> {
         match self {
             Sink::File(f) => f.write_all(b),
-            Sink::Mem(m) => m.write_all(b),
+            Sink::Mem(m, limit) => mem_write(m, b, *limit),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Sink::File(f) => f.flush(),
-            Sink::Mem(m) => m.flush(),
+            Sink::Mem(m, _) => m.flush(),
         }
     }
 }
@@ -42,7 +54,7 @@ impl Seek for Sink {
     fn seek(&mut self, p: SeekFrom) -> io::Result<u64> {
         match self {
             Sink::File(f) => f.seek(p),
-            Sink::Mem(m) => m.seek(p),
+            Sink::Mem(m, _) => m.seek(p),
         }
     }
 }
@@ -63,17 +75,29 @@ pub(crate) struct Output {
     bytes: Option<Vec<u8>>,
     /// Scratch files (DuckDB's Parquet inputs), removed at the end.
     scratch: Vec<PathBuf>,
+    /// Files of an earlier output to this name, removed after a commit with `overwrite`.
+    stale: Vec<PathBuf>,
+    /// The most a memory output may hold.
+    memory_limit: u64,
 }
 
 impl Output {
     /// Files, the main one at `main`.
     pub fn files(main: &Path, overwrite: bool) -> Output {
-        Output { main: main.to_path_buf(), memory: false, overwrite, pending: Vec::new(), bytes: None, scratch: Vec::new() }
+        Output { main: main.to_path_buf(), memory: false, overwrite, pending: Vec::new(), bytes: None, scratch: Vec::new(), stale: Vec::new(), memory_limit: 0 }
     }
 
     /// One buffer in memory.
     pub fn memory() -> Output {
-        Output { main: PathBuf::from("output"), memory: true, overwrite: true, pending: Vec::new(), bytes: None, scratch: Vec::new() }
+        Output { main: PathBuf::from("output"), memory: true, overwrite: true, pending: Vec::new(), bytes: None, scratch: Vec::new(), stale: Vec::new(), memory_limit: MEMORY_LIMIT }
+    }
+
+    /// One buffer in memory of at most `limit` bytes (tests).
+    #[cfg(test)]
+    pub fn memory_with_limit(limit: u64) -> Output {
+        let mut o = Output::memory();
+        o.memory_limit = limit;
+        o
     }
 
     /// The main output path (a placeholder in memory).
@@ -94,7 +118,7 @@ impl Output {
                 return Err(Error::option("this conversion writes several files: write it to a file, not to memory"));
             }
             self.pending.push(Pending { target: target.to_path_buf(), tmp: PathBuf::new(), done: false });
-            return Ok(Sink::Mem(Cursor::new(Vec::new())));
+            return Ok(Sink::Mem(Cursor::new(Vec::new()), self.memory_limit));
         }
         if self.pending.iter().any(|p| p.target == target) {
             return Err(Error::new(ErrorKind::Io, format!("{} is written twice", target.display())));
@@ -117,10 +141,19 @@ impl Output {
                 f.flush().map_err(|e| io_err(&p.target, e))?;
                 drop(f);
             }
-            Sink::Mem(c) => self.bytes = Some(c.into_inner()),
+            Sink::Mem(c, _) => self.bytes = Some(c.into_inner()),
         }
         p.done = true;
         Ok(())
+    }
+
+    /// A file an earlier conversion to this name wrote and this one does not
+    /// (a GLB part past the last): removed once the new files are in place,
+    /// and only with `overwrite`.
+    pub fn stale(&mut self, p: PathBuf) {
+        if self.overwrite && !self.pending.iter().any(|x| x.target == p) {
+            self.stale.push(p);
+        }
     }
 
     /// A temporary file next to the main output for a helper program to
@@ -208,6 +241,11 @@ impl Output {
                 let _ = std::fs::remove_file(b);
             }
         }
+        for p in &self.stale {
+            if p.is_file() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
         self.pending.clear();
         Ok((targets, bytes))
     }
@@ -291,6 +329,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&side).unwrap(), "new mtl");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn memory_has_a_limit() {
+        let mut out = Output::memory_with_limit(10);
+        let mut s = out.create(Path::new("x")).unwrap();
+        s.write_all(b"0123456789").unwrap();
+        let e: Error = s.write_all(b"!").unwrap_err().into();
+        assert_eq!(e.kind, ErrorKind::Limit);
+        assert!(e.message.contains("write it to a file"), "{}", e.message);
     }
 
     #[test]

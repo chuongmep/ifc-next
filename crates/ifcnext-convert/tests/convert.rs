@@ -493,6 +493,30 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert!(r.warnings.iter().any(|w| w.starts_with("1 activities had a code")), "{:?}", r.warnings);
 }
 
+/// A ratio lag is a share of the predecessor's duration; WBS short names are unique.
+#[test]
+fn xer_ratio_lags_and_unique_wbs() {
+    let m = ifc(concat!(
+        "#31=IFCTASK('0000000000000000000031',$,'Phase one',$,$,'SUMMARY',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#32=IFCTASK('0000000000000000000032',$,'Phase two',$,$,'SUMMARY',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#33=IFCTASK('0000000000000000000033',$,'Dig',$,$,'D',$,$,$,.F.,$,#43,.CONSTRUCTION.);\n",
+        "#43=IFCTASKTIME($,$,$,.WORKTIME.,'P2D','2024-01-15T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n",
+        "#34=IFCTASK('0000000000000000000034',$,'Pour',$,$,'P',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#50=IFCRELNESTS('0000000000000000000050',$,$,$,#31,(#33));\n",
+        "#51=IFCRELNESTS('0000000000000000000051',$,$,$,#32,(#34));\n",
+        "#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#33,#34,#61,.FINISH_START.,$);\n",
+        "#61=IFCLAGTIME($,$,$,IFCRATIOMEASURE(0.25),.WORKTIME.);\n",
+    ));
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    // a quarter of 16 hours
+    assert_eq!(t["TASKPRED"][0]["lag_hr_cnt"], "4");
+    let mut names: Vec<&str> = t["PROJWBS"].iter().map(|w| w["wbs_short_name"].as_str()).collect();
+    names.sort();
+    assert!(names.contains(&"SUMMARY") && names.contains(&"SUMMARY-2"), "{names:?}");
+    assert!(names.iter().all(|n| n.chars().count() <= 20));
+}
+
 #[test]
 fn xer_from_elements() {
     let m = wall();
@@ -583,6 +607,17 @@ fn glb_splits_into_parts() {
     assert!(r.files.iter().enumerate().all(|(i, f)| f.file_name().unwrap().to_string_lossy() == format!("m.part{}.glb", i + 1)));
     assert!(!d.join("m.glb").exists());
     assert_eq!(g.triangles, whole.geometry.as_ref().unwrap().triangles);
+    // converting again in one file removes the parts of before; splitting again removes it
+    let parts = r.files.len();
+    let one = convert_file(&m, &d.join("m.glb"), &opts()).unwrap();
+    assert_eq!(one.files, [d.join("m.glb")]);
+    assert!((1..=parts).all(|n| !d.join(format!("m.part{n}.glb")).exists()));
+    convert_file(&m, &d.join("m.glb"), &Options { split_bytes: Some(1), ..opts() }).unwrap();
+    assert!(!d.join("m.glb").exists() && d.join("m.part1.glb").exists());
+    // without overwrite nothing else is touched
+    std::fs::write(d.join("k.part9.glb"), "keep").unwrap();
+    convert_file(&m, &d.join("k.glb"), &Options { overwrite: false, ..opts() }).unwrap();
+    assert!(d.join("k.part9.glb").exists());
 }
 
 #[test]

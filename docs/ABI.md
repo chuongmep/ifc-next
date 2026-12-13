@@ -71,7 +71,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
 | — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}` |
-| model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
+| model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
@@ -186,7 +186,11 @@ the `ifcnext-convert` crate: its README describes the tables, the formats and ev
   nothing. An existing file is an `exists` error unless `overwrite` is true.
 - **To bytes** (no `output`): `format` is required. The reply's binary buffer is the file, and the JSON
   reply is the report. Every format except `obj` (two files) and `duckdb` (made by the `duckdb`
-  program) works. A GLB is never split, and a glTF embeds its buffer.
+  program) works. A GLB is never split, and a glTF embeds its buffer. An output over 2 GiB is a
+  `too_large` error: write it to a file.
+- `source` names the model in the `model` table (default: the file name). Other keys (`op`, `path`,
+  `output`) are left alone, but a key that differs from an option only in case, `_` or `-` (`yUp`,
+  `splitMb`) is a `bad_request`, so a misspelt option is never ignored without a word.
 
 The report: `{"format","files":[..],"bytes","tables":[{"name","rows","columns"}],"geometry"?:
 {"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`.

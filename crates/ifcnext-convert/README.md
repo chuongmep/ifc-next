@@ -101,7 +101,8 @@ tables, ready to import into Primavera P6.
   milestone when `IsMilestone` is set.
 - Times come from `IfcTaskTime` (IFC4, IFC4X3) or `IfcScheduleTimeControl` (IFC2X3): scheduled start,
   finish and duration, actual start and finish, and completion.
-- `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags.
+- `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags. A ratio lag
+  (`IfcRatioMeasure`) is that share of the predecessor's duration (0.5 of 16 hours is 8 hours).
 - Durations are work hours on one 5-day, 8-hour calendar (Monday to Friday, 08:00 to 12:00 and
   13:00 to 17:00; a day is 8 hours, a week 40, a month 172, as in P6). A start outside working time
   moves to the next working hour, and the time of day counts: 8 hours from 13:00 end at 12:00 the
@@ -167,7 +168,10 @@ HTTP, MCP, SDKs):
 | `duckdb` | `duckdb` | `IFCNEXT_DUCKDB`, else `duckdb` | DuckDB: the program |
 
 An option that does not apply to the format is ignored. An option with a bad value is an
-`ErrorKind::Option` error, raised before anything is read or written.
+`ErrorKind::Option` error, raised before anything is read or written. In JSON
+(`Options::from_json`), a key that differs from an option only in case, `_` or `-` (`yUp`) is such an
+error too, and the options must be an object (or null). Numbers are written in the shortest form that
+reads back the same, with an exponent when very large or small (`1e300`).
 
 ## Files, bytes and errors
 
@@ -180,7 +184,10 @@ back as they were. The output is never an IFC file (`.ifc`, `.ifczip`, `.ifcxml`
 
 `convert_bytes` returns the file in memory. It handles every format that is a single file, which is
 all of them except OBJ (geometry and materials are two files) and DuckDB (made by another program). In
-memory a GLB is never split, and a glTF always embeds its buffer.
+memory a GLB is never split, and a glTF always embeds its buffer. An output over 2 GiB in memory is
+an `ErrorKind::Limit` error. With `overwrite`, a GLB conversion also removes the parts an earlier
+conversion to the same name left (`house.part3.glb` when there are now two), or its single file once
+the output is split.
 
 The `Report` tells what was written: the format, the files (main file first), the bytes, each table
 with its rows and columns, the geometry counts (products, triangles, failures, warnings), warnings
@@ -201,7 +208,7 @@ Errors have a kind, which the C ABI, HTTP and the CLI map to their codes:
 | `Model` | the model lacks what the format needs (an XER without tasks) | `bad_request` | 400 | 2 |
 | `Exists` | the output exists and `overwrite` is off | `exists` | 409 | 2 |
 | `Io` | reading or writing failed | `io` | 500 | 2 |
-| `Limit` | a format limit (a ZIP over 4 GiB, a GLB part over 4 GiB) | `too_large` | 413 | 2 |
+| `Limit` | a format limit (a ZIP over 4 GiB, a GLB part over 4 GiB, over 2 GiB in memory) | `too_large` | 413 | 2 |
 | `Tool` | the `duckdb` program is missing or failed | `internal` | 500 | 3 |
 
 ## Compared with IfcConvert

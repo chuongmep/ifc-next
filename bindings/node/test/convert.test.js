@@ -53,6 +53,11 @@ describe("convert", () => {
     assert.equal(glb.data.subarray(0, 4).toString("latin1"), "glTF");
     assert.equal(glb.report.geometry.products, 2);
     code(() => m.convertBytes("obj"), "bad_request");
+    // no output is a mistake, not a file named "undefined"
+    assert.throws(() => m.convert(undefined, { format: "csv" }), TypeError);
+    assert.throws(() => ifcnext.convert(F), TypeError);
+    // a near miss of an option name is an error, not ignored
+    code(() => m.convertBytes("glb", { yUp: true }), "bad_request");
   });
 
   test("static, tables, overwrite", () => {

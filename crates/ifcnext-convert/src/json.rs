@@ -51,7 +51,18 @@ impl Options {
     /// is an error.
     pub fn from_json(req: &Json) -> Result<Options> {
         let empty = Map::new();
-        let r = req.as_object().unwrap_or(&empty);
+        let r = match req {
+            Json::Object(r) => r,
+            Json::Null => &empty,
+            _ => return Err(Error::option("the options must be a JSON object")),
+        };
+        // other keys are left alone, but a near miss (`yUp`, `splitMb`, `Format`) is a mistake
+        let norm = |k: &str| k.chars().filter(|c| *c != '_' && *c != '-').collect::<String>().to_ascii_lowercase();
+        for k in r.keys() {
+            if let Some(known) = OPTION_KEYS.iter().find(|o| **o != k && norm(o) == norm(k)) {
+                return Err(Error::option(format!("unknown option {k:?}: did you mean {known:?}?")));
+            }
+        }
         let mut o = Options::default();
         if let Some(f) = string(r, "format")? {
             o.format = Some(Format::parse(&f)?);
@@ -151,9 +162,11 @@ mod tests {
         assert_eq!(o.split_bytes, Some(100 << 20));
         assert_eq!(o.activities, Activities::Elements);
         assert!(o.properties && o.openings && !o.overwrite);
-        for bad in [json!({"format": "dwg"}), json!({"types": 5}), json!({"segments": 2}), json!({"tables": ["rooms"]}), json!({"activities": "x"}), json!({"wide": "yes"}), json!({"split_mb": 0})] {
+        for bad in [json!({"format": "dwg"}), json!({"types": 5}), json!({"segments": 2}), json!({"tables": ["rooms"]}), json!({"activities": "x"}), json!({"wide": "yes"}), json!({"split_mb": 0}), json!(["csv"]), json!("csv"), json!({"yUp": true}), json!({"splitMb": 5}), json!({"Format": "csv"})] {
             assert!(Options::from_json(&bad).is_err(), "{bad}");
         }
+        assert!(Options::from_json(&Json::Null).is_ok());
+        assert!(Options::from_json(&json!({"op": "convert", "path": "a.ifc", "output": "a.csv", "model": "m"})).is_ok());
         assert_eq!(formats_json().as_array().unwrap().len(), FORMATS.len());
     }
 }

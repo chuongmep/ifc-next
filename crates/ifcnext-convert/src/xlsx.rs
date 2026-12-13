@@ -159,7 +159,7 @@ impl TableSink for Workbook<'_> {
             match c {
                 Cell::Null => {}
                 Cell::Int(v) => s.push_str(&format!(r#"<c r="{at}"><v>{v}</v></c>"#)),
-                Cell::Real(v) if v.is_finite() => s.push_str(&format!(r#"<c r="{at}"><v>{v}</v></c>"#)),
+                Cell::Real(v) if v.is_finite() => s.push_str(&format!(r#"<c r="{at}"><v>{}</v></c>"#, crate::table::real(*v))),
                 Cell::Real(_) => {}
                 Cell::Bool(b) => s.push_str(&format!(r#"<c r="{at}" t="b"><v>{}</v></c>"#, *b as u8)),
                 Cell::Text(t) => {

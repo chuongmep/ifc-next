@@ -26,7 +26,7 @@ impl Cell {
         match self {
             Cell::Null => String::new(),
             Cell::Int(i) => i.to_string(),
-            Cell::Real(r) if r.is_finite() => format!("{r}"),
+            Cell::Real(r) if r.is_finite() => real(*r),
             Cell::Real(_) => String::new(),
             Cell::Bool(b) => b.to_string(),
             Cell::Text(s) => s.clone(),
@@ -38,11 +38,24 @@ impl Cell {
         match self {
             Cell::Null => "null".into(),
             Cell::Int(i) => i.to_string(),
-            Cell::Real(r) if r.is_finite() => format!("{r}"),
+            Cell::Real(r) if r.is_finite() => real(*r),
             Cell::Real(_) => "null".into(),
             Cell::Bool(b) => b.to_string(),
             Cell::Text(s) => meta::json_str(s),
         }
+    }
+}
+
+/// A finite number as text, the shortest that reads back the same: with an
+/// exponent when very large or small (`1e300`, not 301 digits), and `0` for `-0`.
+pub(crate) fn real(r: f64) -> String {
+    let a = r.abs();
+    if a == 0.0 {
+        "0".into()
+    } else if !(1e-5..1e16).contains(&a) {
+        format!("{r:e}")
+    } else {
+        format!("{r}")
     }
 }
 
@@ -432,5 +445,18 @@ impl<'m> Dataset<'m> {
             put(&format!("unit.{}", t.to_ascii_lowercase()), s);
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_as_text() {
+        for (v, s) in [(1e300, "1e300"), (-2.5e-7, "-2.5e-7"), (-0.0, "0"), (0.1, "0.1"), (4000.0, "4000"), (123456.789, "123456.789"), (1e16, "1e16"), (9.5e15, "9500000000000000")] {
+            assert_eq!(real(v), s);
+            assert_eq!(real(v).parse::<f64>().unwrap(), if v == 0.0 { 0.0 } else { v });
+        }
     }
 }

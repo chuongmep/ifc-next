@@ -59,6 +59,8 @@ impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Error {
         let kind = match e.kind() {
             std::io::ErrorKind::AlreadyExists => ErrorKind::Exists,
+            // a memory output over its limit
+            std::io::ErrorKind::FileTooLarge => ErrorKind::Limit,
             _ => ErrorKind::Io,
         };
         Error::new(kind, e.to_string())

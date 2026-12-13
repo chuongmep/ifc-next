@@ -65,6 +65,9 @@ do {
     let b = try m.convertBytes("csv", options: ["types": ["IfcWall"], "select": ["id", "name", "Pset_WallCommon.FireRating"]])
     eq("id,name,Pset_WallCommon.FireRating\r\n100,Wall 'A',REI60\r\n", String(decoding: b.data, as: UTF8.self), "CSV bytes")
     verify(b.report.files.isEmpty && b.report.bytes == b.data.count, "bytes report")
+    // an optional value is unwrapped, nil leaves the option out (no crash in JSONSerialization)
+    let center: Bool? = true, yUp: Bool? = nil
+    _ = try m.convertBytes("glb", options: ["center": center as Any, "y_up": yUp as Any])
     let glb = try m.convertBytes("glb")
     eq(Data("glTF".utf8), glb.data.prefix(4), "GLB magic")
     eq(2, glb.report.geometry?.products ?? -1, "GLB products")

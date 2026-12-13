@@ -132,15 +132,32 @@ impl GeomSink {
             }
             GeomSink::Stl(w) => out.finish(w.finish()?),
             GeomSink::Glb { mut glb, parts, .. } => {
-                if parts == 0 {
+                let written = if parts == 0 {
                     let main = out.main().to_path_buf();
-                    write_glb(&mut glb, out, main)
+                    write_glb(&mut glb, out, main)?;
+                    0
                 } else if glb.node_count() > 0 {
                     let p = part_path(out, parts + 1);
-                    write_glb(&mut glb, out, p)
+                    write_glb(&mut glb, out, p)?;
+                    parts + 1
                 } else {
-                    Ok(())
+                    parts
+                };
+                // what an earlier conversion to this name left: its single file, or
+                // parts past the last one written now
+                if !out.is_memory() {
+                    if written > 0 {
+                        let main = out.main().to_path_buf();
+                        out.stale(main);
+                    }
+                    let mut n = written + 1;
+                    while part_path(out, n).exists() {
+                        let p = part_path(out, n);
+                        out.stale(p);
+                        n += 1;
+                    }
                 }
+                Ok(())
             }
             GeomSink::Gltf { mut glb, embed } => {
                 let main = out.main().to_path_buf();

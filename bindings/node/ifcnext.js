@@ -245,7 +245,7 @@ class Model extends Handle {
   clash(tests, name = null) { return this.call("clash", { tests, name }); }
   /** Convert this model to `output` (.csv .xlsx .sqlite .parquet .duckdb .xer .obj .stl .glb .gltf .usda ...;
    *  the extension gives the format unless `options.format`); the report. */
-  convert(output, options = {}) { return this.call("convert", { ...options, output: String(output) }); }
+  convert(output, options = {}) { return this.call("convert", { ...options, output: outputPath(output) }); }
   /** Convert this model to bytes in memory (every format but obj and duckdb): { data: Buffer, report }. */
   convertBytes(format, options = {}) {
     const r = this.callRaw("convert", { ...options, format, output: undefined });
@@ -373,7 +373,14 @@ function clash(models, tests) {
 
 /** Convert the IFC file `file` to `output` without keeping it open (options as in Model.convert). */
 function convert(file, output, options = {}) {
-  return call("convert", { ...options, path: String(file), output: String(output) });
+  return call("convert", { ...options, path: String(file), output: outputPath(output) });
+}
+
+/** The output path of a conversion: a string or a path-like object, never a missing value
+ *  (String(undefined) would write a file named "undefined"). */
+function outputPath(output) {
+  if (output == null || output === "") throw new TypeError("convert needs an output path (convertBytes converts in memory)");
+  return String(output);
 }
 
 /** The formats convert writes: [{ name, extensions, kind, multi_table, bytes, description }]. */

@@ -862,7 +862,13 @@ public final class Ifcnext {
             MemorySegment j = a.allocate(BYTES), b = a.allocate(BYTES);
             MemorySegment in = input == null || input.length == 0 ? MemorySegment.NULL : a.allocateFrom(JAVA_BYTE, input);
             int st = (int) CALL.invoke(h, a.allocateFrom(request), in, input == null ? 0L : (long) input.length, j, b);
-            byte[] json = take(j), bin = take(b);
+            byte[] json, bin;
+            try {
+                json = take(j);
+            } finally {
+                // freed also when the JSON reply is too large for a Java array
+                bin = take(b);
+            }
             return new Result(check(st, json), bin);
         } catch (Throwable t) {
             throw rethrow(t);

@@ -292,7 +292,16 @@ struct Sequence {
     pred: u64,
     succ: u64,
     kind: &'static str,
-    lag_hours: f64,
+    lag: Lag,
+}
+
+/// The lag of a relationship.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lag {
+    /// Work hours (negative: a lead).
+    Hours(f64),
+    /// A share of the predecessor's duration (IfcRatioMeasure: 0.5 = half).
+    Ratio(f64),
 }
 
 /// The schedule read from the model.
@@ -435,20 +444,25 @@ fn read_schedule(m: &Model) -> Schedule {
             Some("START_FINISH") => "PR_SF",
             _ => "PR_FS",
         };
-        let lag_hours = match a.get(6) {
-            Some(v) if ifc2x3 => v.as_f64().map(|s| s / 3600.0).filter(|h| h.is_finite() && h.abs() <= MAX_HOURS).unwrap_or(0.0),
+        let lag = match a.get(6) {
+            Some(v) if ifc2x3 => Lag::Hours(v.as_f64().map(|s| s / 3600.0).filter(|h| h.is_finite() && h.abs() <= MAX_HOURS).unwrap_or(0.0)),
             Some(v) => v
                 .as_ref()
                 .map(|lag| {
                     let la = args(m, lag);
                     let elapsed = la.get(4).and_then(|v| v.as_enum()) == Some("ELAPSEDTIME");
+                    let value = la.get(3);
+                    // LagValue: IfcDuration (text) or IfcRatioMeasure (a number)
+                    if let Some(r) = value.filter(|v| v.as_str().is_none()).and_then(|v| v.as_f64()) {
+                        return Lag::Ratio(if r.is_finite() && r.abs() <= 1000.0 { r } else { 0.0 });
+                    }
                     // an elapsed lag on the 40-hour week: its share of a 168-hour week
-                    la.get(3).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed)).map(|h| if elapsed { h * WEEK_HOURS / 168.0 } else { h }).unwrap_or(0.0)
+                    Lag::Hours(value.and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, elapsed)).map(|h| if elapsed { h * WEEK_HOURS / 168.0 } else { h }).unwrap_or(0.0))
                 })
-                .unwrap_or(0.0),
-            None => 0.0,
+                .unwrap_or(Lag::Hours(0.0)),
+            None => Lag::Hours(0.0),
         };
-        sequences.push(Sequence { pred, succ, kind, lag_hours });
+        sequences.push(Sequence { pred, succ, kind, lag });
     }
     Schedule { project, schedules, tasks, loose, sequences }
 }
@@ -580,6 +594,10 @@ struct Builder {
     /// Activity codes written, and how many were renamed to keep them unique.
     used_codes: FxMap<String, ()>,
     renamed: usize,
+    /// WBS short names written (P6 needs them unique), lower case.
+    used_wbs: FxMap<String, ()>,
+    /// XER task → its duration in work hours (for ratio lags).
+    hours_of: FxMap<u64, f64>,
 }
 
 impl Builder {
@@ -587,6 +605,21 @@ impl Builder {
         let id = self.next_wbs;
         self.next_wbs += 1;
         self.seq += 1;
+        // at most 20 characters, unique: a repeat becomes `Name-2`, `Name-3`, ...
+        let mut code: String = code.chars().take(20).collect();
+        if self.used_wbs.contains_key(&code.to_lowercase()) {
+            let mut n = 2;
+            let with = |n: usize| {
+                let suffix = format!("-{n}");
+                let base: String = code.chars().take(20 - suffix.len()).collect();
+                format!("{}{suffix}", base.trim_end())
+            };
+            while self.used_wbs.contains_key(&with(n).to_lowercase()) {
+                n += 1;
+            }
+            code = with(n);
+        }
+        self.used_wbs.insert(code.to_lowercase(), ());
         self.wbs.add(&[
             ("wbs_id", id.to_string()),
             ("proj_id", PROJECT_ID.to_string()),
@@ -596,7 +629,7 @@ impl Builder {
             ("proj_node_flag", if root { "Y" } else { "N" }.into()),
             ("sum_data_flag", "Y".into()),
             ("status_code", "WS_Open".into()),
-            ("wbs_short_name", code.chars().take(40).collect()),
+            ("wbs_short_name", code),
             ("wbs_name", name.chars().take(100).collect()),
             ("parent_wbs_id", parent.map(|p| p.to_string()).unwrap_or_default()),
             ("ev_user_pct", "6".into()),
@@ -647,6 +680,7 @@ impl Builder {
         if t.milestone {
             hours = 0.0;
         }
+        self.hours_of.insert(id, hours);
         self.start = Some(self.start.map_or(start, |s| s.min(start)));
         self.finish = Some(self.finish.map_or(finish, |f| f.max(finish)));
         let done = t.complete >= 100.0 || t.actual_finish.is_some();
@@ -737,6 +771,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         default_start: today,
         codes: 0,
         used_codes: FxMap::default(),
+        used_wbs: FxMap::default(),
+        hours_of: FxMap::default(),
         renamed: 0,
     };
     let project;
@@ -774,6 +810,10 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                     continue;
                 }
                 next.entry(pt).or_default().push(st);
+                let lag = match q.lag {
+                    Lag::Hours(h) => h,
+                    Lag::Ratio(r) => r * b.hours_of.get(&pt).copied().unwrap_or(0.0),
+                };
                 b.pred.add(&[
                     ("task_pred_id", (k + 1).to_string()),
                     ("task_id", st.to_string()),
@@ -781,7 +821,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                     ("proj_id", PROJECT_ID.to_string()),
                     ("pred_proj_id", PROJECT_ID.to_string()),
                     ("pred_type", q.kind.into()),
-                    ("lag_hr_cnt", hrs(q.lag_hours)),
+                    ("lag_hr_cnt", hrs(lag)),
                 ]);
             }
             if skipped > 0 {

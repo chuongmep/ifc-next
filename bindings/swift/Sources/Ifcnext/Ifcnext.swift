@@ -918,9 +918,18 @@ public func convert(path: String, output: String, options: [String: Any] = [:]) 
 }
 
 /// The options of a conversion as request fields.
+/// An optional stored in the dictionary (`"y_up": flag` with `flag: Bool?`) is unwrapped,
+/// and nil leaves the option out: JSONSerialization cannot write an Optional.
 func convertArgs(_ options: [String: Any]) -> [String: Any?] {
     var args: [String: Any?] = [:]
-    for (k, v) in options { args[k] = v }
+    for (k, v) in options {
+        let m = Mirror(reflecting: v)
+        if m.displayStyle == .optional {
+            if let inner = m.children.first?.value { args[k] = .some(inner) }
+        } else {
+            args[k] = .some(v)
+        }
+    }
     return args
 }
 
