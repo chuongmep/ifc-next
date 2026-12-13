@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="0d5ad1bc9690">
+<meta name="ifcnext-source" content="7702dab0337c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S3、Azure Blob、HTTP から IFC を読む · ifcnext ドキュメント</title>
 <meta name="description" content="メモリや任意のストリーム（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、自前のサーバー）から、非圧縮でも gzip でも、ディスクに書き出さずに IFC ファイルを開けます。すべての SDK と CLI に対応しています。">
@@ -240,8 +240,8 @@ ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."
 リクエスト 1 回、ETag で判定）。各プロバイダーで何を作成し何を設定するかの手順は
 <a href="self-hosting.html#storage">ストレージプロバイダー</a>を参照してください。</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>リモートルート配下のモデルパスには <code>..</code>、<code>.</code>、空の要素を含められません（<code>403
 forbidden</code>）。そのため、クライアントがホスト上の別のパスや別のバケット、別のコンテナーに到達することはありません。コピーできるモデルは
 <code>--max-model-mb</code> まで（既定 4096 MB、<code>0</code> で無制限）で、それより大きいものは
@@ -249,7 +249,7 @@ forbidden</code>）。そのため、クライアントがホスト上の別の�
 <p>バケットはアップロード、<code>create</code>、<code>edit</code> を受け付けます（<code>--allow-upload</code> と
 <code>--allow-write</code> を指定した場合）。これらはプレフィックスの <code>.ifcnext/files</code> 配下に圧縮して保存され、
 バージョン付きの<a href="http-api.html#files">ファイル</a>になります。Web フォルダー（<code>https://</code>）は読み取り専用で一覧も取得できないので、
-そこでは <code>/v1/models</code> は空になりますが、モデルはパスを指定すれば開けます。</p>
+そこでは <code>/api/v1/models</code> は空になりますが、モデルはパスを指定すれば開けます。</p>
 
 <h2 id="c-abi">C ABI</h2>
 <p>新しい関数は不要です。<code>open.stream</code> は <code>ifcnext_new</code> で作るオブジェクトで、

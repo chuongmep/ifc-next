@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ffb593bcfbe3">
+<meta name="ifcnext-source" content="6c48f0ca8082">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP server cho AI agent · Tài liệu ifcnext</title>
 <meta name="description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
@@ -135,7 +135,7 @@ nếu hỗ trợ, nếu không thì dùng phiên bản mới nhất.</li>
 <code>method</code> không phải chuỗi, <code>id</code> là đối tượng hoặc mảng) nhận lỗi <code>-32600</code> Invalid Request; một batch
 gồm các thông điệp như vậy nhận một mảng lỗi. Các response do client gửi lên bị bỏ qua.</li>
 <li>HTTP: server không bao giờ chủ động đẩy dữ liệu, nên <code>GET /mcp</code> trả 405 và mọi phản hồi là một JSON response duy nhất. Khi
-đặt token, <code>/mcp</code> yêu cầu token giống như <code>/v1</code>.</li>
+đặt token, <code>/mcp</code> yêu cầu token giống như <code>/api/v1</code>.</li>
 </ul>
 </main>
 <script src="../../assets/search-index.vi.js"></script>

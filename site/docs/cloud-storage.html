@@ -246,8 +246,8 @@ the JSON answers. Models are copied to the disk cache on first use, memory-mappe
 request, its ETag) at most every 30 seconds. What to create at each provider and what to set, step by step:
 <a href="self-hosting.html#storage">Storage providers</a>.</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>Model paths under a remote root cannot contain <code>..</code>, <code>.</code> or empty parts (<code>403
 forbidden</code>), so clients cannot reach other paths on the host, other buckets or other containers. A model is
 copied up to <code>--max-model-mb</code> (default 4096 MB, <code>0</code>: no limit); a larger one fails with
@@ -255,7 +255,7 @@ copied up to <code>--max-model-mb</code> (default 4096 MB, <code>0</code>: no li
 <p>A bucket takes uploads, <code>create</code> and <code>edit</code> (with <code>--allow-upload</code> and
 <code>--allow-write</code>): they are stored compressed under <code>.ifcnext/files</code> of the prefix, as
 <a href="http-api.html#files">files</a> with versions. A web folder (<code>https://</code>) is read-only and cannot be
-listed, so <code>/v1/models</code> is empty there; models are still opened by their path.</p>
+listed, so <code>/api/v1/models</code> is empty there; models are still opened by their path.</p>
 
 <h2 id="c-abi">C ABI</h2>
 <p>No new function is needed: <code>open.stream</code> is an object made with <code>ifcnext_new</code>, fed with

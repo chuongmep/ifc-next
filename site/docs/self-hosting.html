@@ -51,7 +51,7 @@ mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
 docker compose up -d                                 # starts the image (pulls it once it is published)
 
-curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models</code></pre>
 <p>Or without Compose:</p>
 <pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
 docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
@@ -82,7 +82,7 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>40% of the container's memory</td><td>Memory the open models may take (<a href="#memory">Memory</a>)</td></tr>
 <tr><td><code>IFCNEXT_DOMAIN</code></td><td>none</td><td>Your domain, for <code>docker compose --profile https up -d</code> (<a href="#your-domain">below</a>)</td></tr>
 <tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>Disk kept for models fetched from a bucket (the <code>ifcnext-cache</code> volume)</td></tr>
-<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> enables <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> enables <code>PUT /api/v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> enables <code>create</code> and <code>edit</code> (HTTP and MCP)</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Largest upload in MB; <code>0</code>: no limit</td></tr>
 <tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Largest model held in memory in MB (a <code>.ifc.gz</code> once unpacked, a model from a bucket); <code>0</code>: no limit</td></tr>
@@ -325,7 +325,7 @@ the certificate and renews it.</li>
 in <code>/etc/caddy/Caddyfile</code>:
 <pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
 dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
-<li>Check: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+<li>Check: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models</code></li>
 </ol>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS with a reverse proxy</h2>
@@ -379,6 +379,26 @@ ifc.example.com {
 </div>
 </div>
 
+<h3 id="api-path">A domain shared with a website</h3>
+<p>The API is under <code>/api/v1</code>, and <code>/api/health</code> and <code>/api/mcp</code> answer as <code>/health</code> and <code>/mcp</code>, so the proxy of a domain may send <code>/api/*</code> to ifcnext and everything else to the website. Clients then use <code>https://example.com/api/v1</code> and MCP clients <code>https://example.com/api/mcp</code>. The paths of 0.4 (<code>/v1/...</code>) still work.</p>
+<pre data-lang="sh"><code># Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}</code></pre>
+
 <h2>Security model</h2>
 <ul>
 <li><b>Local by default.</b> Without <code>--bind</code>, the server listens on <code>127.0.0.1</code> only. Binding any other
@@ -404,7 +424,7 @@ read-write users, run two servers on the same folder, one of them with <code>--a
 
 <h2>Large models on a server</h2>
 <ol class="steps">
-<li>Copy the file to the server, or upload it with <code>PUT /v1/files/…</code>.</li>
+<li>Copy the file to the server, or upload it with <code>PUT /api/v1/files/…</code>.</li>
 <li>Build its index once: <code>ifcnext index /srv/ifc/big.ifc</code>. This took 70 s for a 38 GB file in the
 <a href="benchmarks.html">benchmarks</a>, and later opens take milliseconds.</li>
 <li>Give the machine enough RAM for the parts of the file that queries touch. The operating system pages the file in and

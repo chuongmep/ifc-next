@@ -118,7 +118,7 @@ async function serve(port, root, env, extra = []) {
   throw new Error(`serve on ${port} did not start`);
 }
 const api = async (port, q, headers = {}) => {
-  const r = await fetch(`http://127.0.0.1:${port}/v1/${q}`, { headers });
+  const r = await fetch(`http://127.0.0.1:${port}/api/v1/${q}`, { headers });
   return { status: r.status, body: await r.json().catch(() => ({})), headers: r.headers };
 };
 

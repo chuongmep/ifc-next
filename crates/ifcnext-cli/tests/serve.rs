@@ -52,50 +52,58 @@ fn http_api() {
     let a = &s.addr;
     assert_eq!(get(a, "/health").1["status"], "ok");
 
-    let (st, v) = get(a, "/v1/models");
+    let (st, v) = get(a, "/api/v1/models");
     assert_eq!(st, 200);
     let names: Vec<&str> = v["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect();
     assert!(names.contains(&"wall_opening.ifc"), "{names:?}");
 
-    let (st, v) = get(a, "/v1/info?model=wall_opening.ifc");
-    assert_eq!((st, v["schema"].as_str(), v["entities"].as_u64()), (200, Some("IFC4"), Some(69)));
+    // /v1 (as in 0.4) is the same API; /api/health and /api/mcp, for a proxy that sends /api/* only
     assert_eq!(get(a, "/v1/count?model=wall_opening.ifc&types=IfcWall").1, json!({"count": 1}));
+    assert_eq!(get(a, "/api/health").1["status"], "ok");
+    assert_eq!(get(a, "/api/v2/models").0, 404);
+    assert_eq!(get(a, "/api/files/x.ifc").0, 404);
+    let (st, _, body) = http(a, "POST", "/api/mcp", &[("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream")], br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+    assert!(st == 200 && body.contains("ifc_list_models"), "{st} {body}");
+
+    let (st, v) = get(a, "/api/v1/info?model=wall_opening.ifc");
+    assert_eq!((st, v["schema"].as_str(), v["entities"].as_u64()), (200, Some("IFC4"), Some(69)));
+    assert_eq!(get(a, "/api/v1/count?model=wall_opening.ifc&types=IfcWall").1, json!({"count": 1}));
     // POST: arguments in a JSON body
-    let (st, _, body) = http(a, "POST", "/v1/group", &[("Content-Type", "application/json")], br#"{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}"#);
+    let (st, _, body) = http(a, "POST", "/api/v1/group", &[("Content-Type", "application/json")], br#"{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}"#);
     assert_eq!(st, 200);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["rows"], json!([{"count": 2, "keys": ["Level 1"], "sums": []}]));
     // a list given as one (comma-separated) string is the same list, not ignored
-    let (st, _, body) = http(a, "POST", "/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall"}"#);
+    let (st, _, body) = http(a, "POST", "/api/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall"}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({"count": 1})));
-    let (st, _, body) = http(a, "POST", "/v1/group", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall, IfcSlab","by":"storey"}"#);
+    let (st, _, body) = http(a, "POST", "/api/v1/group", JSON, br#"{"model":"wall_opening.ifc","types":"IfcWall, IfcSlab","by":"storey"}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["rows"].clone()), (200, json!([{"count": 2, "keys": ["Level 1"], "sums": []}])));
-    let (st, _, body) = http(a, "POST", "/v1/units", JSON, br#"{"model":"wall_opening.ifc","fields":["Qto_WallBaseQuantities.Length"]}"#);
+    let (st, _, body) = http(a, "POST", "/api/v1/units", JSON, br#"{"model":"wall_opening.ifc","fields":["Qto_WallBaseQuantities.Length"]}"#);
     let u: Value = serde_json::from_str(&body).unwrap();
     assert_eq!((st, &u["project"]["LENGTHUNIT"], &u["fields"]), (200, &json!("mm"), &json!({"Qto_WallBaseQuantities.Length": "mm"})));
-    let (st, _, body) = http(a, "POST", "/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":5}"#);
+    let (st, _, body) = http(a, "POST", "/api/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":5}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["error"]["code"].clone()), (400, json!("bad_request")));
 
     // streams are NDJSON
-    let (st, head, body) = http(a, "GET", "/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey", &[], b"");
+    let (st, head, body) = http(a, "GET", "/api/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey", &[], b"");
     assert_eq!(st, 200);
     assert!(head.to_ascii_lowercase().contains("content-type: application/x-ndjson"), "{head}");
     assert_eq!(body, "{\"id\":100,\"name\":\"Wall 'A'\",\"storey\":\"Level 1\"}\n{\"id\":300,\"name\":\"Slab\",\"storey\":\"Level 1\"}\n");
-    let (_, _, body) = http(a, "GET", "/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id", &[], b"");
+    let (_, _, body) = http(a, "GET", "/api/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id", &[], b"");
     assert_eq!(body, "{\"id\":100}\n");
 
     // errors: JSON with a code and a matching status
-    let (st, v) = get(a, "/v1/elements?model=wall_opening.ifc&where=bad+filter");
+    let (st, v) = get(a, "/api/v1/elements?model=wall_opening.ifc&where=bad+filter");
     assert_eq!((st, v["error"]["code"].as_str()), (400, Some("bad_request")));
-    let (st, v) = get(a, "/v1/info?model=missing.ifc");
+    let (st, v) = get(a, "/api/v1/info?model=missing.ifc");
     assert_eq!((st, v["error"]["code"].as_str()), (404, Some("not_found")));
-    let (st, v) = get(a, "/v1/info?model=../Cargo.toml");
+    let (st, v) = get(a, "/api/v1/info?model=../Cargo.toml");
     assert_eq!((st, v["error"]["code"].as_str()), (403, Some("forbidden")));
-    let (st, v) = get(a, "/v1/frobnicate?model=wall_opening.ifc");
+    let (st, v) = get(a, "/api/v1/frobnicate?model=wall_opening.ifc");
     assert_eq!((st, v["error"]["code"].as_str()), (404, Some("unknown_op")));
-    let (st, v) = get(a, "/v1/info");
+    let (st, v) = get(a, "/api/v1/info");
     assert_eq!((st, v["error"]["code"].as_str()), (400, Some("bad_request")));
     // uploads are off unless --allow-upload
-    let (st, _, _) = http(a, "PUT", "/v1/files/new.ifc", &[], b"ISO-10303-21;");
+    let (st, _, _) = http(a, "PUT", "/api/v1/files/new.ifc", &[], b"ISO-10303-21;");
     assert_eq!(st, 403);
 }
 
@@ -104,12 +112,12 @@ fn token_auth() {
     let s = start(&["--token", "s3cret"]);
     let a = &s.addr;
     assert_eq!(get(a, "/health").0, 200); // health stays open
-    let (st, v) = get(a, "/v1/models");
+    let (st, v) = get(a, "/api/v1/models");
     assert_eq!((st, v["error"]["code"].as_str()), (401, Some("unauthorized")));
-    let (st, hdrs, _) = http(a, "GET", "/v1/models", &[("Authorization", "Bearer wrong")], b"");
+    let (st, hdrs, _) = http(a, "GET", "/api/v1/models", &[("Authorization", "Bearer wrong")], b"");
     assert_eq!(st, 401);
     assert!(hdrs.to_ascii_lowercase().contains("www-authenticate: bearer realm=\"ifcnext\""), "{hdrs}");
-    let (st, _, _) = http(a, "GET", "/v1/models", &[("Authorization", "Bearer s3cret")], b"");
+    let (st, _, _) = http(a, "GET", "/api/v1/models", &[("Authorization", "Bearer s3cret")], b"");
     assert_eq!(st, 200);
     let (st, _, _) = http(a, "POST", "/mcp", &[], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
     assert_eq!(st, 401);
@@ -163,11 +171,11 @@ fn uploads() {
     std::fs::create_dir_all(&dir).unwrap();
     let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
-    let (st, _, body) = http(&s.addr, "PUT", "/v1/files/projects/a.ifc", &[("Content-Type", "application/octet-stream")], &ifc);
+    let (st, _, body) = http(&s.addr, "PUT", "/api/v1/files/projects/a.ifc", &[("Content-Type", "application/octet-stream")], &ifc);
     assert_eq!(st, 201, "{body}");
-    assert_eq!(get(&s.addr, "/v1/count?model=projects/a.ifc&types=IfcWall").1, json!({"count": 1}));
-    assert_eq!(http(&s.addr, "PUT", "/v1/files/../escape.ifc", &[("Content-Type", "application/octet-stream")], b"x").0, 403);
-    assert_eq!(http(&s.addr, "PUT", "/v1/files/notes.txt", &[("Content-Type", "application/octet-stream")], b"x").0, 400);
+    assert_eq!(get(&s.addr, "/api/v1/count?model=projects/a.ifc&types=IfcWall").1, json!({"count": 1}));
+    assert_eq!(http(&s.addr, "PUT", "/api/v1/files/../escape.ifc", &[("Content-Type", "application/octet-stream")], b"x").0, 403);
+    assert_eq!(http(&s.addr, "PUT", "/api/v1/files/notes.txt", &[("Content-Type", "application/octet-stream")], b"x").0, 400);
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -186,7 +194,7 @@ fn http_clash() {
     let s = start(&[]);
     let a = &s.addr;
     // one model: the model operation, named after its file (or "name")
-    let (st, r) = post(a, "/v1/clash", json!({"model": "clash.ifc", "tests": [{"kind": "hard"}, {"kind": "clearance", "tolerance": 0.05}, {"kind": "duplicate"}]}));
+    let (st, r) = post(a, "/api/v1/clash", json!({"model": "clash.ifc", "tests": [{"kind": "hard"}, {"kind": "clearance", "tolerance": 0.05}, {"kind": "duplicate"}]}));
     assert_eq!(st, 200, "{r}");
     assert_eq!((&r["units"], &r["models"], &r["elements"]), (&json!("m"), &json!(["clash"]), &json!(5)));
     let counts: Vec<&Value> = r["tests"].as_array().unwrap().iter().map(|t| &t["count"]).collect();
@@ -194,24 +202,24 @@ fn http_clash() {
     let c = &r["tests"][0]["clashes"][1];
     assert_eq!((&c["a"]["guid"], &c["b"]["guid"], &c["distance"]), (&json!(WALL), &json!(BEAM), &json!(-0.2)));
     assert_eq!(c["key"], format!("{BEAM}|{WALL}"));
-    let (_, r) = post(a, "/v1/clash", json!({"model": "clash.ifc", "name": "site", "tests": [{"kind": "hard", "limit": 1}]}));
+    let (_, r) = post(a, "/api/v1/clash", json!({"model": "clash.ifc", "name": "site", "tests": [{"kind": "hard", "limit": 1}]}));
     assert_eq!((&r["models"], &r["tests"][0]["count"], &r["tests"][0]["listed"]), (&json!(["site"]), &json!(3), &json!(1)));
 
     // several models, by path under the root (the same file twice, named)
     let tests = json!([{"kind": "hard", "a": {"models": ["arch"], "types": ["IfcWall"]}, "b": {"models": ["mep"], "types": ["IfcBeam"]}}]);
-    let (st, r) = post(a, "/v1/clash", json!({"models": [{"path": "clash.ifc", "name": "arch"}, {"path": "clash.ifc", "name": "mep"}], "tests": tests}));
+    let (st, r) = post(a, "/api/v1/clash", json!({"models": [{"path": "clash.ifc", "name": "arch"}, {"path": "clash.ifc", "name": "mep"}], "tests": tests}));
     assert_eq!(st, 200, "{r}");
     assert_eq!((&r["models"], &r["elements"], &r["tests"][0]["count"]), (&json!(["arch", "mep"]), &json!(3), &json!(2)));
     let c = &r["tests"][0]["clashes"][0];
     assert_eq!((&c["a"]["model"], &c["a"]["name"], &c["b"]["model"], &c["b"]["name"]), (&json!("arch"), &json!("Wall A"), &json!("mep"), &json!("Beam 1")));
     // two different files, named after them
-    let (st, r) = post(a, "/v1/clash", json!({"models": ["clash.ifc", "wall_opening.ifc"], "tests": [{"kind": "duplicate"}]}));
+    let (st, r) = post(a, "/api/v1/clash", json!({"models": ["clash.ifc", "wall_opening.ifc"], "tests": [{"kind": "duplicate"}]}));
     assert_eq!((st, &r["models"], &r["elements"]), (200, &json!(["clash", "wall_opening"]), &json!(7)));
     assert_eq!(r["tests"][0]["count"], 1);
 
     // errors
     let err = |body: Value| {
-        let (st, r) = post(a, "/v1/clash", body);
+        let (st, r) = post(a, "/api/v1/clash", body);
         (st, r["error"]["code"].as_str().unwrap_or("").to_string(), r["error"]["message"].as_str().unwrap_or("").to_string())
     };
     let (st, code, msg) = err(json!({"model": "clash.ifc", "tests": [{"kind": "nope"}]}));
@@ -233,9 +241,9 @@ fn http_clash() {
     let outside = data_dir().join("clash.ifc").canonicalize().unwrap();
     assert_eq!(err(json!({"models": [outside.to_string_lossy()], "tests": [{"kind": "hard"}]})).0, 403);
     // tests go in a body: GET says so
-    let (st, v) = get(a, "/v1/clash?model=clash.ifc");
+    let (st, v) = get(a, "/api/v1/clash?model=clash.ifc");
     assert_eq!((st, v["error"]["code"].as_str()), (405, Some("method_not_allowed")));
-    assert!(get(a, "/health").1["endpoints"].to_string().contains("POST /v1/clash"));
+    assert!(get(a, "/health").1["endpoints"].to_string().contains("POST /api/v1/clash"));
 }
 
 #[test]
@@ -499,20 +507,20 @@ fn http_create_needs_allow_write() {
     let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
     let body = json!({"path": "a.ifc", "units": "m", "ops": house_ops()}).to_string();
     let s = serve(&[]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/api/v1/create", JSON, body.as_bytes());
     assert_eq!(st, 403, "{b}");
     let tools = rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
     assert!(!tools.to_string().contains("ifc_create"), "read-only server must not offer ifc_create");
     drop(s);
     let s = serve(&["--allow-write"]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/api/v1/create", JSON, body.as_bytes());
     assert_eq!(st, 201, "{b}");
     let v: Value = serde_json::from_str(&b).unwrap();
     assert_eq!(v["summary"]["elements"], 6, "{v}");
     assert_eq!(v["results"].as_array().unwrap().len(), 6);
-    assert_eq!(get(&s.addr, "/v1/count?model=a.ifc&types=IfcWindow").1, json!({"count": 1}));
+    assert_eq!(get(&s.addr, "/api/v1/count?model=a.ifc&types=IfcWindow").1, json!({"count": 1}));
     // an existing file is kept, and the error names it without the server's absolute path
-    let (st, _, b) = http(&s.addr, "POST", "/v1/create", JSON, body.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/api/v1/create", JSON, body.as_bytes());
     assert_eq!(st, 409, "{b}");
     let e: Value = serde_json::from_str(&b).unwrap();
     assert_eq!(e["error"]["code"], "exists", "{b}");
@@ -522,12 +530,12 @@ fn http_create_needs_allow_write() {
     let root = root.to_string_lossy();
     assert!(!msg.contains(root.trim_start_matches(r"\\?\")), "{msg}");
     let edit = json!({"model": "a.ifc", "output": "b.ifc", "ops": [{"op": "set_attribute", "id": v["results"][1]["id"], "attribute": "Name", "value": "Edited"}]}).to_string();
-    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", JSON, edit.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/api/v1/edit", JSON, edit.as_bytes());
     assert_eq!(st, 200, "{b}");
-    assert_eq!(get(&s.addr, "/v1/count?model=b.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
+    assert_eq!(get(&s.addr, "/api/v1/count?model=b.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
     drop(s);
     let s = serve(&[]);
-    let (st, _, b) = http(&s.addr, "POST", "/v1/edit", JSON, edit.as_bytes());
+    let (st, _, b) = http(&s.addr, "POST", "/api/v1/edit", JSON, edit.as_bytes());
     assert_eq!(st, 403, "{b}");
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
@@ -549,48 +557,48 @@ fn browsers_cannot_drive_a_local_server() {
     let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
     // DNS rebinding: the page's host name resolves to 127.0.0.1, but the Host header gives it away
     for host in [format!("evil.example:{port}"), "localhost:1".to_string(), format!("127.0.0.1.evil.example:{port}")] {
-        let (st, _, b) = http(a, "GET", "/v1/models", &[("Host", &host)], b"");
+        let (st, _, b) = http(a, "GET", "/api/v1/models", &[("Host", &host)], b"");
         assert_eq!(st, 403, "{host}: {b}");
-        assert_eq!(http(a, "POST", "/v1/create", &[("Host", &host), JSON[0]], body.as_bytes()).0, 403, "{host}");
+        assert_eq!(http(a, "POST", "/api/v1/create", &[("Host", &host), JSON[0]], body.as_bytes()).0, 403, "{host}");
     }
     for host in [format!("localhost:{port}"), format!("127.0.0.1:{port}"), format!("[::1]:{port}"), format!("LOCALHOST:{port}"), String::new()] {
-        assert_eq!(http(a, "GET", "/v1/models", &[("Host", &host)], b"").0, 200, "{host:?}");
+        assert_eq!(http(a, "GET", "/api/v1/models", &[("Host", &host)], b"").0, 200, "{host:?}");
     }
     // another site's page (form or fetch): its Origin is refused, whatever the content type
     for origin in ["https://evil.example", "null", "http://localhost:1"] {
         for ct in ["application/x-www-form-urlencoded", "text/plain", "application/json"] {
-            let (st, head, _) = http(a, "POST", "/v1/create", &[("Origin", origin), ("Content-Type", ct)], body.as_bytes());
+            let (st, head, _) = http(a, "POST", "/api/v1/create", &[("Origin", origin), ("Content-Type", ct)], body.as_bytes());
             assert_eq!(st, 403, "{origin} {ct}");
             assert!(!head.to_ascii_lowercase().contains("access-control-allow-origin"), "{head}");
         }
-        assert_eq!(http(a, "GET", "/v1/models", &[("Origin", origin)], b"").0, 403, "{origin}");
+        assert_eq!(http(a, "GET", "/api/v1/models", &[("Origin", origin)], b"").0, 403, "{origin}");
         assert_eq!(http(a, "POST", "/mcp", &[("Origin", origin), JSON[0]], ping).0, 403);
-        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Origin", origin), ("Content-Type", "application/octet-stream")], b"x").0, 403);
+        assert_eq!(http(a, "PUT", "/api/v1/files/evil.ifc", &[("Origin", origin), ("Content-Type", "application/octet-stream")], b"x").0, 403);
     }
     // a form without an Origin header still cannot send a body a form can make
     // (forms cannot PUT: an upload takes any type, and must be an IFC file)
     for ct in ["application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "text/plain", ""] {
-        let (st, _, b) = http(a, "POST", "/v1/create", &[("Content-Type", ct)], body.as_bytes());
+        let (st, _, b) = http(a, "POST", "/api/v1/create", &[("Content-Type", ct)], body.as_bytes());
         assert_eq!(st, 415, "{ct:?}: {b}");
         assert_eq!(http(a, "POST", "/mcp", &[("Content-Type", ct)], ping).0, 415);
-        assert_eq!(http(a, "PUT", "/v1/files/evil.ifc", &[("Content-Type", ct)], b"x").0, 400);
+        assert_eq!(http(a, "PUT", "/api/v1/files/evil.ifc", &[("Content-Type", ct)], b"x").0, 400);
     }
     // writes never go through GET (an <img src> or a link)
-    assert_eq!(http(a, "GET", "/v1/create?path=evil.ifc&ops=x", &[], b"").0, 405);
-    assert_eq!(http(a, "GET", "/v1/edit?model=evil.ifc&ops=x", &[], b"").0, 405);
+    assert_eq!(http(a, "GET", "/api/v1/create?path=evil.ifc&ops=x", &[], b"").0, 405);
+    assert_eq!(http(a, "GET", "/api/v1/edit?model=evil.ifc&ops=x", &[], b"").0, 405);
     assert!(!dir.join("evil.ifc").exists());
     // the server's own pages and the --cors app may call it; CORS names only that app
     let own = format!("http://localhost:{port}");
-    let (st, head, b) = http(a, "POST", "/v1/create", &[("Origin", &own), JSON[0]], body.as_bytes());
+    let (st, head, b) = http(a, "POST", "/api/v1/create", &[("Origin", &own), JSON[0]], body.as_bytes());
     assert_eq!(st, 201, "{b}");
     assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
-    let (st, head, _) = http(a, "GET", "/v1/models", &[("Origin", "https://app.example.com")], b"");
+    let (st, head, _) = http(a, "GET", "/api/v1/models", &[("Origin", "https://app.example.com")], b"");
     assert_eq!(st, 200);
     assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com"), "{head}");
-    let (st, head, _) = http(a, "OPTIONS", "/v1/create", &[("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "POST")], b"");
+    let (st, head, _) = http(a, "OPTIONS", "/api/v1/create", &[("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "POST")], b"");
     assert_eq!(st, 204);
     assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com") && head.contains("Access-Control-Allow-Methods"), "{head}");
-    let (st, head, _) = http(a, "OPTIONS", "/v1/create", &[("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST")], b"");
+    let (st, head, _) = http(a, "OPTIONS", "/api/v1/create", &[("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST")], b"");
     assert_eq!(st, 403);
     assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
     drop(s);
@@ -616,26 +624,26 @@ fn requests_are_logged_without_queries_or_tokens() {
             .env_remove("IFCNEXT_LOG"),
     );
     let auth = [("Authorization", "Bearer tok-SECRET-123")];
-    let (st, _, _) = http(&s.addr, "GET", "/v1/count?model=wall_opening.ifc&where=name%3DQUERYSECRET", &auth, b"");
+    let (st, _, _) = http(&s.addr, "GET", "/api/v1/count?model=wall_opening.ifc&where=name%3DQUERYSECRET", &auth, b"");
     assert_eq!(st, 200);
-    let (st, _, _) = http(&s.addr, "GET", "/v1/info?model=missing.ifc", &auth, b"");
+    let (st, _, _) = http(&s.addr, "GET", "/api/v1/info?model=missing.ifc", &auth, b"");
     assert_eq!(st, 404);
-    let (st, _, body) = http(&s.addr, "GET", "/v1/elements?model=wall_opening.ifc&limit=2", &auth, b"");
+    let (st, _, body) = http(&s.addr, "GET", "/api/v1/elements?model=wall_opening.ifc&limit=2", &auth, b"");
     assert_eq!(st, 200);
-    let (st, _, _) = http(&s.addr, "GET", "/v1/models", &[("Authorization", "Bearer wrong-token")], b"");
+    let (st, _, _) = http(&s.addr, "GET", "/api/v1/models", &[("Authorization", "Bearer wrong-token")], b"");
     assert_eq!(st, 401);
     // the lines are written as the requests end
     let t = Instant::now();
     let text = loop {
         let text = std::fs::read_to_string(&log).unwrap_or_default();
-        if text.contains("GET /v1/models 401") || t.elapsed() > Duration::from_secs(10) {
+        if text.contains("GET /api/v1/models 401") || t.elapsed() > Duration::from_secs(10) {
             break text;
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert!(text.contains(" INFO  ifcnext::http GET /v1/count 200 "), "{text}");
-    assert!(text.contains("GET /v1/info 404 "), "{text}");
-    assert!(text.contains("GET /v1/elements 200 ") && text.contains(&format!(" {} bytes", body.len())), "{text}");
+    assert!(text.contains(" INFO  ifcnext::http GET /api/v1/count 200 "), "{text}");
+    assert!(text.contains("GET /api/v1/info 404 "), "{text}");
+    assert!(text.contains("GET /api/v1/elements 200 ") && text.contains(&format!(" {} bytes", body.len())), "{text}");
     assert!(text.contains(" WARN  ifcnext::op [info] info failed: not_found: "), "{text}");
     for secret in ["QUERYSECRET", "tok-SECRET-123", "wrong-token", "model=", "Authorization"] {
         assert!(!text.contains(secret), "{secret} in the log: {text}");
@@ -689,7 +697,7 @@ fn huge_content_length_does_not_kill_the_server() {
     let s = start(&["--token", STRONG]);
     let a = &s.addr;
     let auth = format!("Authorization: Bearer {STRONG}\r\n");
-    for (method, path, extra) in [("GET", "/v1/models", ""), ("POST", "/health", ""), ("GET", "/nope", auth.as_str()), ("PUT", "/v1/files/x.ifc", auth.as_str()), ("POST", "/v1/count", auth.as_str())] {
+    for (method, path, extra) in [("GET", "/api/v1/models", ""), ("POST", "/health", ""), ("GET", "/nope", auth.as_str()), ("PUT", "/api/v1/files/x.ifc", auth.as_str()), ("POST", "/api/v1/count", auth.as_str())] {
         let req = format!("{method} {path} HTTP/1.1\r\nHost: {a}\r\n{extra}Content-Type: application/json\r\nContent-Length: 100000000000000\r\n\r\n{{\"a\":");
         let reply = raw(a, req.as_bytes()).unwrap_or_else(|| panic!("{method} {path}: the connection was not closed"));
         assert!(matches!(status_of(&reply), 200 | 401 | 403 | 404 | 400 | 413), "{method} {path}: {reply}");
@@ -709,7 +717,7 @@ fn request_heads_are_bounded() {
     let s = start(&["--token", STRONG]);
     let a = &s.addr;
     // one 16 MiB header line: refused after 8 KiB
-    let mut big = format!("GET /v1/models HTTP/1.1\r\nHost: {a}\r\nX-Big: ").into_bytes();
+    let mut big = format!("GET /api/v1/models HTTP/1.1\r\nHost: {a}\r\nX-Big: ").into_bytes();
     big.resize(big.len() + (16 << 20), b'a');
     let reply = raw(a, &big).expect("closed");
     assert_eq!(status_of(&reply), 431, "{reply}");
@@ -752,7 +760,7 @@ fn busy_server_answers_503_without_stalling() {
     std::thread::sleep(Duration::from_millis(300));
     // a refused client announcing a huge body and sending it slowly
     let mut slow = TcpStream::connect(a).unwrap();
-    slow.write_all(format!("POST /v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nContent-Length: 100000000000\r\n\r\n").as_bytes()).unwrap();
+    slow.write_all(format!("POST /api/v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nContent-Length: 100000000000\r\n\r\n").as_bytes()).unwrap();
     for _ in 0..3 {
         let t = Instant::now();
         let reply = raw(a, format!("GET /health HTTP/1.1\r\nHost: {a}\r\n\r\n").as_bytes()).expect("closed");
@@ -790,7 +798,7 @@ fn http11_keep_alive_chunked_and_continue() {
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
     let mut c = TcpStream::connect(a).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    c.write_all(format!("PUT /v1/files/up.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n").as_bytes()).unwrap();
+    c.write_all(format!("PUT /api/v1/files/up.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n").as_bytes()).unwrap();
     let mut first = [0u8; 25];
     c.read_exact(&mut first).unwrap();
     assert_eq!(&first, b"HTTP/1.1 100 Continue\r\n\r\n");
@@ -801,7 +809,7 @@ fn http11_keep_alive_chunked_and_continue() {
     }
     c.write_all(b"0\r\n\r\n").unwrap();
     // then, on the same connection, two pipelined requests: a streamed reply and a last one
-    c.write_all(format!("GET /v1/elements?model=up.ifc&types=IfcWall&select=id HTTP/1.1\r\nHost: {a}\r\n\r\nGET /v1/count?model=up.ifc&types=IfcWall HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+    c.write_all(format!("GET /api/v1/elements?model=up.ifc&types=IfcWall&select=id HTTP/1.1\r\nHost: {a}\r\n\r\nGET /api/v1/count?model=up.ifc&types=IfcWall HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
     let rest = read_to_close(&mut c).unwrap();
     let replies: Vec<&str> = rest.split("HTTP/1.1 ").filter(|r| !r.is_empty()).collect();
     assert_eq!(replies.len(), 3, "{rest}");
@@ -809,7 +817,7 @@ fn http11_keep_alive_chunked_and_continue() {
     assert!(replies[1].starts_with("200 ") && replies[1].contains("Transfer-Encoding: chunked") && replies[1].contains("{\"id\":100}\n") && replies[1].ends_with("0\r\n\r\n"), "{rest}");
     assert!(replies[2].starts_with("200 ") && replies[2].ends_with("{\"count\":1}"), "{rest}");
     // a broken chunked body is a 400 and closes the connection
-    let bad = raw(a, format!("POST /v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").as_bytes()).unwrap();
+    let bad = raw(a, format!("POST /api/v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").as_bytes()).unwrap();
     assert_eq!(status_of(&bad), 400, "{bad}");
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
@@ -866,7 +874,7 @@ fn edits_need_a_plain_ifc_model() {
         if let Some(o) = output {
             body["output"] = json!(o);
         }
-        post(&s.addr, "/v1/edit", body)
+        post(&s.addr, "/api/v1/edit", body)
     };
     for (model, output) in [("m.ifc.gz", None), ("m.ifc.gz", Some("out.ifc")), ("notes.txt", None), ("notes.txt", Some("out.ifc"))] {
         let (st, v) = edit(model, output);
@@ -890,41 +898,41 @@ fn http_and_mcp_convert() {
 
     // read-only: downloads work, writes do not
     let s = serve(&[]);
-    let (st, head, body) = http(&s.addr, "GET", "/v1/convert?model=wall_opening.ifc&format=csv&types=IfcWall&select=id,name", &[], b"");
+    let (st, head, body) = http(&s.addr, "GET", "/api/v1/convert?model=wall_opening.ifc&format=csv&types=IfcWall&select=id,name", &[], b"");
     assert_eq!(st, 200, "{body}");
     let head = head.to_ascii_lowercase();
     assert!(head.contains("content-type: text/csv"), "{head}");
     assert!(head.contains("content-disposition: attachment; filename=\"wall_opening.csv\""), "{head}");
     assert_eq!(body, "id,name\r\n100,Wall 'A'\r\n");
-    let (st, _, body) = http(&s.addr, "POST", "/v1/convert", JSON, json!({"model": "wall_opening.ifc", "format": "glb", "y_up": "false"}).to_string().as_bytes());
+    let (st, _, body) = http(&s.addr, "POST", "/api/v1/convert", JSON, json!({"model": "wall_opening.ifc", "format": "glb", "y_up": "false"}).to_string().as_bytes());
     assert_eq!(st, 200, "{body}");
     assert!(body.starts_with("glTF"));
-    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&format=obj").0, 400, "obj is two files: no download");
-    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc").0, 400, "a download needs a format");
-    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&format=duckdb&duckdb=calc.exe").0, 403, "clients never choose a program");
-    assert_eq!(get(&s.addr, "/v1/convert?model=../x.ifc&format=csv").0, 403);
-    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.csv"})).0, 403);
+    assert_eq!(get(&s.addr, "/api/v1/convert?model=wall_opening.ifc&format=obj").0, 400, "obj is two files: no download");
+    assert_eq!(get(&s.addr, "/api/v1/convert?model=wall_opening.ifc").0, 400, "a download needs a format");
+    assert_eq!(get(&s.addr, "/api/v1/convert?model=wall_opening.ifc&format=duckdb&duckdb=calc.exe").0, 403, "clients never choose a program");
+    assert_eq!(get(&s.addr, "/api/v1/convert?model=../x.ifc&format=csv").0, 403);
+    assert_eq!(post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.csv"})).0, 403);
     assert!(!dir.join("w.csv").exists());
     assert!(!rpc(&s.addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).to_string().contains("ifc_convert"));
     drop(s);
 
     let s = serve(&["--allow-write"]);
-    let (st, v) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
+    let (st, v) = post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["files"], json!(["out/w.sqlite"]));
     assert_eq!(v["model"], "wall_opening.ifc");
     assert_eq!(v["tables"].as_array().unwrap().len(), 4, "{v}");
     assert!(std::fs::read(dir.join("out/w.sqlite")).unwrap().starts_with(b"SQLite format 3\0"));
-    let (st, e) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
+    let (st, e) = post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite"}));
     assert_eq!((st, e["error"]["code"].as_str()), (409, Some("exists")), "{e}");
     let msg = e["error"]["message"].as_str().unwrap();
     assert!(msg.starts_with("out/w.sqlite exists"), "{msg}");
-    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite", "overwrite": true})).0, 200);
-    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "../w.csv"})).0, 403);
+    assert_eq!(post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "out/w.sqlite", "overwrite": true})).0, 200);
+    assert_eq!(post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "../w.csv"})).0, 403);
     assert!(!dir.parent().unwrap().join("w.csv").exists());
-    assert_eq!(post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "wall_opening.ifc", "format": "csv"})).0, 400, "never over a model");
-    assert_eq!(get(&s.addr, "/v1/convert?model=wall_opening.ifc&output=w.csv").0, 405, "writes need POST");
-    let (st, v) = post(&s.addr, "/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.gltf"}));
+    assert_eq!(post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "wall_opening.ifc", "format": "csv"})).0, 400, "never over a model");
+    assert_eq!(get(&s.addr, "/api/v1/convert?model=wall_opening.ifc&output=w.csv").0, 405, "writes need POST");
+    let (st, v) = post(&s.addr, "/api/v1/convert", json!({"model": "wall_opening.ifc", "output": "w.gltf"}));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["files"], json!(["w.gltf", "w.bin"]));
     assert_eq!(v["geometry"]["products"], 2);
@@ -964,60 +972,60 @@ fn files_are_versions_under_an_id() {
         (st, serde_json::from_str::<Value>(&b).unwrap_or_else(|e| panic!("{e}: {b}")))
     };
     // no Content-Type needed (a browser's fetch of a File sends none, or application/x-step)
-    let (st, v1) = put("/v1/files/Hospital/Block%20A/ARC.ifc", &[], &ifc);
+    let (st, v1) = put("/api/v1/files/Hospital/Block%20A/ARC.ifc", &[], &ifc);
     assert_eq!(st, 201, "{v1}");
-    let (st, v2) = put("/v1/files/hospital/block%20a/arc.IFC", &[("Content-Type", "application/x-step")], &ifc);
+    let (st, v2) = put("/api/v1/files/hospital/block%20a/arc.IFC", &[("Content-Type", "application/x-step")], &ifc);
     assert_eq!(st, 201, "{v2}");
     assert_eq!((v1["version"].as_u64(), v2["version"].as_u64()), (Some(1), Some(2)), "the same path in any case");
     assert_eq!(v1["sha256"], v2["sha256"]);
     let (id1, id2) = (v1["id"].as_str().unwrap(), v2["id"].as_str().unwrap());
     assert!(id1.len() == 36 && id1 < id2, "{id1} {id2}");
     // If-None-Match: * refuses a path that is taken
-    assert_eq!(put("/v1/files/Hospital/Block%20A/ARC.ifc", &[("If-None-Match", "*")], &ifc).0, 409);
+    assert_eq!(put("/api/v1/files/Hospital/Block%20A/ARC.ifc", &[("If-None-Match", "*")], &ifc).0, 409);
     // anything that is not an IFC file is refused, and nothing is stored
-    let (st, v) = put("/v1/files/junk.ifc", &[], &[0u8; 5000]);
+    let (st, v) = put("/api/v1/files/junk.ifc", &[], &[0u8; 5000]);
     assert_eq!(st, 400, "{v}");
     assert!(v["error"]["message"].as_str().unwrap().contains("ISO-10303-21"), "{v}");
     // the models: one per path, its latest version
-    let models = get(a, "/v1/models").1["models"].clone();
+    let models = get(a, "/api/v1/models").1["models"].clone();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
     assert_eq!((models[0]["id"].as_str(), models[0]["version"].as_u64()), (Some(id2), Some(2)));
     // queries by path and by id
-    assert_eq!(get(a, "/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall").1, json!({"count": 1}));
-    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall")).1, json!({"count": 1}));
+    assert_eq!(get(a, "/api/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall").1, json!({"count": 1}));
+    assert_eq!(get(a, &format!("/api/v1/count?model={id1}&types=IfcWall")).1, json!({"count": 1}));
     // records and bytes
-    let (st, info) = get(a, "/v1/files/Hospital/Block%20A/ARC.ifc");
+    let (st, info) = get(a, "/api/v1/files/Hospital/Block%20A/ARC.ifc");
     assert_eq!((st, info["versions"].as_array().unwrap().len()), (200, 2), "{info}");
-    assert_eq!(get(a, &format!("/v1/files/{id1}")).1["version"], 1);
-    let (st, head, body) = http(a, "GET", &format!("/v1/files/{id1}/content"), &[], b"");
+    assert_eq!(get(a, &format!("/api/v1/files/{id1}")).1["version"], 1);
+    let (st, head, body) = http(a, "GET", &format!("/api/v1/files/{id1}/content"), &[], b"");
     assert_eq!(st, 200);
     assert!(head.contains("filename=\"ARC.ifc\""), "{head}");
     assert_eq!(body.as_bytes(), &ifc[..]);
     // files in the folder: its models can be downloaded, nothing else
     std::fs::write(dir.join("plain.ifc"), &ifc).unwrap();
     std::fs::write(dir.join("secret.env"), "TOKEN=x").unwrap();
-    assert_eq!(http(a, "GET", "/v1/files/plain.ifc/content", &[], b"").0, 200);
-    assert_eq!(http(a, "GET", "/v1/files/secret.env/content", &[], b"").0, 404);
-    assert_eq!(http(a, "GET", "/v1/files/.ifcnext/files/x.json/content", &[], b"").0, 404);
+    assert_eq!(http(a, "GET", "/api/v1/files/plain.ifc/content", &[], b"").0, 200);
+    assert_eq!(http(a, "GET", "/api/v1/files/secret.env/content", &[], b"").0, 404);
+    assert_eq!(http(a, "GET", "/api/v1/files/.ifcnext/files/x.json/content", &[], b"").0, 404);
     std::fs::remove_file(dir.join("plain.ifc")).unwrap();
     std::fs::remove_file(dir.join("secret.env")).unwrap();
     // an edit of version 1 is version 3 of the path; version 1 stays
-    let wall = get(a, &format!("/v1/elements?model={id1}&types=IfcWall&select=id")).1;
+    let wall = get(a, &format!("/api/v1/elements?model={id1}&types=IfcWall&select=id")).1;
     let edit = json!({"model": id1, "ops": [{"op": "set_attribute", "id": wall["id"], "attribute": "Name", "value": "Edited"}]}).to_string();
-    let (st, _, b) = http(a, "POST", "/v1/edit", JSON, edit.as_bytes());
+    let (st, _, b) = http(a, "POST", "/api/v1/edit", JSON, edit.as_bytes());
     assert_eq!(st, 200, "{b}");
     let v3: Value = serde_json::from_str(&b).unwrap();
     assert_eq!((v3["version"].as_u64(), v3["path"].as_str()), (Some(3), Some("Hospital/Block A/ARC.ifc")), "{v3}");
-    assert_eq!(get(a, "/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
-    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall&where=name%3DEdited")).1, json!({"count": 0}));
+    assert_eq!(get(a, "/api/v1/count?model=Hospital/Block%20A/ARC.ifc&types=IfcWall&where=name%3DEdited").1, json!({"count": 1}));
+    assert_eq!(get(a, &format!("/api/v1/count?model={id1}&types=IfcWall&where=name%3DEdited")).1, json!({"count": 0}));
     // delete one version, then the path
     let v3id = v3["id"].as_str().unwrap();
-    assert_eq!(http(a, "DELETE", &format!("/v1/files/{v3id}"), &[], b"").0, 200);
-    assert_eq!(http(a, "DELETE", &format!("/v1/files/{id2}"), &[], b"").0, 200);
-    assert_eq!(get(a, "/v1/models").1["models"][0]["id"].as_str(), Some(id1));
-    assert_eq!(http(a, "DELETE", "/v1/files/Hospital/Block%20A/ARC.ifc", &[], b"").0, 200);
-    assert_eq!(get(a, "/v1/models").1["models"], json!([]));
-    assert_eq!(get(a, &format!("/v1/count?model={id1}&types=IfcWall")).0, 404);
+    assert_eq!(http(a, "DELETE", &format!("/api/v1/files/{v3id}"), &[], b"").0, 200);
+    assert_eq!(http(a, "DELETE", &format!("/api/v1/files/{id2}"), &[], b"").0, 200);
+    assert_eq!(get(a, "/api/v1/models").1["models"][0]["id"].as_str(), Some(id1));
+    assert_eq!(http(a, "DELETE", "/api/v1/files/Hospital/Block%20A/ARC.ifc", &[], b"").0, 200);
+    assert_eq!(get(a, "/api/v1/models").1["models"], json!([]));
+    assert_eq!(get(a, &format!("/api/v1/count?model={id1}&types=IfcWall")).0, 404);
     drop(s);
     assert_eq!(std::fs::read_dir(dir.join(".ifcnext/files")).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0);
@@ -1061,16 +1069,16 @@ fn environments_from_a_config_file() {
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
     // dev: uploads on, its own token
     let dev_auth = "Bearer dev-token-0123456789abcdef";
-    assert_eq!(http(dev, "PUT", "/v1/files/x.ifc", &[("Authorization", dev_auth)], &ifc).0, 201);
+    assert_eq!(http(dev, "PUT", "/api/v1/files/x.ifc", &[("Authorization", dev_auth)], &ifc).0, 201);
     // prod: the dev token is not its token; uploads off; its folder only
-    assert_eq!(http(prod, "GET", "/v1/models", &[("Authorization", dev_auth)], b"").0, 401);
+    assert_eq!(http(prod, "GET", "/api/v1/models", &[("Authorization", dev_auth)], b"").0, 401);
     let prod_auth = "Bearer prod-token-0123456789abcdef";
-    assert_eq!(http(prod, "PUT", "/v1/files/x.ifc", &[("Authorization", prod_auth)], &ifc).0, 403);
-    let (_, _, models) = http(prod, "GET", "/v1/models", &[("Authorization", prod_auth)], b"");
+    assert_eq!(http(prod, "PUT", "/api/v1/files/x.ifc", &[("Authorization", prod_auth)], &ifc).0, 403);
+    let (_, _, models) = http(prod, "GET", "/api/v1/models", &[("Authorization", prod_auth)], b"");
     assert!(models.contains("building.ifc") && !models.contains("x.ifc"), "{models}");
     // behind a reverse proxy the Host is the public name
     let proxied = [("Authorization", prod_auth), ("Host", "bim.example.com"), ("Origin", "https://bim.example.com")];
-    assert_eq!(http(prod, "GET", "/v1/models", &proxied, b"").0, 200);
+    assert_eq!(http(prod, "GET", "/api/v1/models", &proxied, b"").0, 200);
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
@@ -1136,107 +1144,107 @@ fn projects_keys_and_rate_limits() {
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
 
     // projects: made by the admin (the server's token, here as X-API-Key)
-    let (st, _, p) = call(token, "POST", "/v1/projects", br#"{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}"#);
+    let (st, _, p) = call(token, "POST", "/api/v1/projects", br#"{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}"#);
     assert_eq!((st, p["project_name"].as_str(), p["model_count"].as_u64()), (201, Some("City hospital"), Some(0)), "{p}");
     assert!(p["created_at"].as_str().unwrap().ends_with('Z'));
-    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"hospital"}"#).0, 409);
-    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"Bad Id"}"#).0, 400);
-    assert_eq!(call(token, "POST", "/v1/projects", br#"{"project_id":"school"}"#).0, 201);
+    assert_eq!(call(token, "POST", "/api/v1/projects", br#"{"project_id":"hospital"}"#).0, 409);
+    assert_eq!(call(token, "POST", "/api/v1/projects", br#"{"project_id":"Bad Id"}"#).0, 400);
+    assert_eq!(call(token, "POST", "/api/v1/projects", br#"{"project_id":"school"}"#).0, 201);
     for (project, rest) in [("hospital", "Block%20A/ARC.ifc"), ("hospital", "Block%20A/STR.ifc"), ("hospital", "Block%20B/ARC.ifc"), ("school", "ARC.ifc")] {
-        let (st, _, v) = call(token, "PUT", &format!("/v1/projects/{project}/models/{rest}"), &ifc);
+        let (st, _, v) = call(token, "PUT", &format!("/api/v1/projects/{project}/models/{rest}"), &ifc);
         assert_eq!(st, 201, "{rest}: {v}");
     }
-    assert_eq!(call(token, "PUT", "/v1/projects/nope/models/a.ifc", &ifc).0, 404, "a project must exist");
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital", b"");
+    assert_eq!(call(token, "PUT", "/api/v1/projects/nope/models/a.ifc", &ifc).0, 404, "a project must exist");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital", b"");
     assert_eq!(v["model_count"], 3, "{v}");
-    let (_, _, v) = call(token, "GET", "/v1/projects?search=hosp&fields=project_id,model_count", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects?search=hosp&fields=project_id,model_count", b"");
     assert_eq!(v["data"], json!([{"project_id": "hospital", "model_count": 3}]), "{v}");
 
     // the standard list: limit, offset, search, sort_by, order, fields
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1", b"");
     assert_eq!(v["pagination"], json!({"total": 2, "limit": 1, "offset": 0, "returned": 1, "has_more": true, "next_offset": 1}), "{v}");
     assert_eq!(v["data"][0]["path"], "hospital/Block A/STR.ifc");
     assert_eq!(v["filters_applied"]["under"], "block a");
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1&offset=1", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models?under=Block%20A&sort_by=path&order=desc&limit=1&offset=1", b"");
     assert_eq!((v["data"][0]["path"].as_str(), &v["pagination"]["has_more"], &v["pagination"]["next_offset"]), (Some("hospital/Block A/ARC.ifc"), &json!(false), &Value::Null));
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?search=arc&fields=path,name", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models?search=arc&fields=path,name", b"");
     assert_eq!(v["data"], json!([{"name": "ARC.ifc", "path": "hospital/Block A/ARC.ifc"}, {"name": "ARC.ifc", "path": "hospital/Block B/ARC.ifc"}]), "{v}");
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models/Block%20B", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models/Block%20B", b"");
     assert_eq!(v["pagination"]["total"], 1, "a folder of the project: its models");
-    let (_, _, v) = call(token, "GET", "/v1/projects/hospital/models?created_after=2000-01-01&created_before=2000-01-02", b"");
+    let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models?created_after=2000-01-01&created_before=2000-01-02", b"");
     assert_eq!(v["pagination"]["total"], 0);
-    assert_eq!(call(token, "GET", "/v1/projects/hospital/models?sort_by=colour", b"").0, 400);
-    assert_eq!(call(token, "GET", "/v1/projects/hospital/models?limit=5000", b"").0, 400);
+    assert_eq!(call(token, "GET", "/api/v1/projects/hospital/models?sort_by=colour", b"").0, 400);
+    assert_eq!(call(token, "GET", "/api/v1/projects/hospital/models?limit=5000", b"").0, 400);
 
     // a key that may read one folder of one project
-    let (st, _, k) = call(token, "POST", "/v1/auth/api-keys", br#"{"name":"viewer","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":30,"rate_limit":6}"#);
+    let (st, _, k) = call(token, "POST", "/api/v1/auth/api-keys", br#"{"name":"viewer","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":30,"rate_limit":6}"#);
     assert_eq!(st, 201, "{k}");
     let viewer = k["api_key"].as_str().unwrap().to_string();
     assert!(viewer.starts_with("ifk_") && k.get("hash").is_none() && k["status"] == "active" && k["expires_at"].is_string(), "{k}");
     assert!(k["key_preview"].as_str().unwrap().ends_with(&viewer[viewer.len() - 4..]));
     let stored = std::fs::read_to_string(dir.join(format!(".ifcnext/keys/{}.json", k["key_id"].as_str().unwrap()))).unwrap();
     assert!(!stored.contains(viewer.rsplit('_').next().unwrap()), "only a hash is stored");
-    let (st, head, me) = call(&viewer, "GET", "/v1/auth/status", b"");
+    let (st, head, me) = call(&viewer, "GET", "/api/v1/auth/status", b"");
     assert_eq!((st, me["auth_type"].as_str(), me["name"].as_str(), me["scopes"].clone()), (200, Some("api_key"), Some("viewer"), json!(["project:hospital/Block A"])));
     assert!(head.contains("RateLimit-Limit: 6") && head.contains("RateLimit-Remaining: 5"), "{head}");
     // Authorization: Bearer works too
-    let (_, _, b) = http(a, "GET", "/v1/models", &[("Authorization", &format!("Bearer {viewer}"))], b"");
+    let (_, _, b) = http(a, "GET", "/api/v1/models", &[("Authorization", &format!("Bearer {viewer}"))], b"");
     let v: Value = serde_json::from_str(&b).unwrap();
     let seen: Vec<&str> = v["models"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect();
     assert_eq!(seen, ["hospital/Block A/ARC.ifc", "hospital/Block A/STR.ifc"], "{v}");
-    let (st, _, v) = call(&viewer, "GET", "/v1/projects", b"");
+    let (st, _, v) = call(&viewer, "GET", "/api/v1/projects", b"");
     assert_eq!((st, v["pagination"]["total"].as_u64()), (200, Some(1)), "only the projects it has a scope on");
-    let (st, _, v) = call(&viewer, "GET", "/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall", b"");
+    let (st, _, v) = call(&viewer, "GET", "/api/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall", b"");
     assert_eq!((st, v), (200, json!({"count": 1})));
-    let (st, _, v) = call(&viewer, "GET", "/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"");
+    let (st, _, v) = call(&viewer, "GET", "/api/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"");
     assert_eq!((st, v["error"]["code"].as_str()), (403, Some("forbidden")), "another folder");
-    assert_eq!(call(&viewer, "PUT", "/v1/projects/hospital/models/Block%20A/X.ifc", &ifc).0, 403, "read only");
+    assert_eq!(call(&viewer, "PUT", "/api/v1/projects/hospital/models/Block%20A/X.ifc", &ifc).0, 403, "read only");
     // the 7th request of the minute: over its own limit
-    let (st, head, v) = call(&viewer, "GET", "/v1/auth/status", b"");
+    let (st, head, v) = call(&viewer, "GET", "/api/v1/auth/status", b"");
     assert_eq!((st, v["error"]["code"].as_str()), (429, Some("rate_limited")), "{head}");
     assert!(head.contains("Retry-After: "), "{head}");
 
     // a key that may write a project, but not read another
-    let (_, _, w) = call(token, "POST", "/v1/auth/api-keys", br#"{"name":"ci","permissions":"read,write","scopes":["project:hospital"]}"#);
+    let (_, _, w) = call(token, "POST", "/api/v1/auth/api-keys", br#"{"name":"ci","permissions":"read,write","scopes":["project:hospital"]}"#);
     let writer = w["api_key"].as_str().unwrap().to_string();
-    assert_eq!(call(&writer, "GET", "/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"").0, 200);
-    assert_eq!(call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc).0, 201);
-    let (st, _, v) = call(&writer, "GET", "/v1/count?model=school/ARC.ifc&types=IfcWall", b"");
+    assert_eq!(call(&writer, "GET", "/api/v1/count?model=hospital/Block%20B/ARC.ifc&types=IfcWall", b"").0, 200);
+    assert_eq!(call(&writer, "PUT", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc).0, 201);
+    let (st, _, v) = call(&writer, "GET", "/api/v1/count?model=school/ARC.ifc&types=IfcWall", b"");
     assert_eq!((st, v["error"]["code"].as_str()), (403, Some("forbidden")), "{v}");
-    assert_eq!(call(&writer, "PUT", "/v1/files/school/x.ifc", &ifc).0, 403, "uploads outside its scopes");
-    assert_eq!(call(&writer, "GET", "/v1/projects/school", b"").0, 404, "a project it may not see");
-    let school_id = call(token, "GET", "/v1/projects/school/models/ARC.ifc", b"").2["id"].as_str().unwrap().to_string();
-    assert_eq!(call(&writer, "GET", &format!("/v1/files/{school_id}"), b"").0, 403, "by id too");
-    assert_eq!(call(&writer, "GET", &format!("/v1/info?model={school_id}"), b"").0, 403, "by id too");
-    assert_eq!(call(&writer, "POST", "/v1/projects", br#"{"project_id":"x"}"#).0, 403, "projects need admin");
-    assert_eq!(call(&writer, "GET", "/v1/auth/api-keys", b"").0, 403, "keys need admin");
+    assert_eq!(call(&writer, "PUT", "/api/v1/files/school/x.ifc", &ifc).0, 403, "uploads outside its scopes");
+    assert_eq!(call(&writer, "GET", "/api/v1/projects/school", b"").0, 404, "a project it may not see");
+    let school_id = call(token, "GET", "/api/v1/projects/school/models/ARC.ifc", b"").2["id"].as_str().unwrap().to_string();
+    assert_eq!(call(&writer, "GET", &format!("/api/v1/files/{school_id}"), b"").0, 403, "by id too");
+    assert_eq!(call(&writer, "GET", &format!("/api/v1/info?model={school_id}"), b"").0, 403, "by id too");
+    assert_eq!(call(&writer, "POST", "/api/v1/projects", br#"{"project_id":"x"}"#).0, 403, "projects need admin");
+    assert_eq!(call(&writer, "GET", "/api/v1/auth/api-keys", b"").0, 403, "keys need admin");
     // versions: newest first, version_from / version_to, a version's bytes
-    call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
-    call(&writer, "PUT", "/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
-    let (_, _, v) = call(&writer, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc", b"");
+    call(&writer, "PUT", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
+    call(&writer, "PUT", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc", &ifc);
+    let (_, _, v) = call(&writer, "GET", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc", b"");
     assert_eq!((v["version"].as_u64(), v["version_count"].as_u64()), (Some(3), Some(3)), "{v}");
-    let (_, _, v) = call(&writer, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc/versions?version_from=2&fields=version", b"");
+    let (_, _, v) = call(&writer, "GET", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc/versions?version_from=2&fields=version", b"");
     assert_eq!((v["data"].clone(), v["latest_version"].as_u64()), (json!([{"version": 3}, {"version": 2}]), Some(3)), "{v}");
-    let (st, _, _) = http(a, "GET", "/v1/projects/hospital/models/Block%20C/MEP.ifc/content?version=1", &[("X-API-Key", &writer)], b"");
+    let (st, _, _) = http(a, "GET", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc/content?version=1", &[("X-API-Key", &writer)], b"");
     assert_eq!(st, 200);
-    assert_eq!(call(&writer, "DELETE", "/v1/projects/hospital/models/Block%20C/MEP.ifc?version=1", b"").0, 200);
+    assert_eq!(call(&writer, "DELETE", "/api/v1/projects/hospital/models/Block%20C/MEP.ifc?version=1", b"").0, 200);
     // MCP sees what the key may see
     let (_, _, v) = http(a, "POST", "/mcp", &[("X-API-Key", &writer), ("Content-Type", "application/json")], json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"school/ARC.ifc","types":["IfcWall"]}}}).to_string().as_bytes());
     assert!(v.contains("may not read"), "{v}");
 
     // a project with models is deleted only with cascade
-    assert_eq!(call(token, "DELETE", "/v1/projects/school", b"").0, 409);
-    let (st, _, v) = call(token, "DELETE", "/v1/projects/school?cascade=true", b"");
+    assert_eq!(call(token, "DELETE", "/api/v1/projects/school", b"").0, 409);
+    let (st, _, v) = call(token, "DELETE", "/api/v1/projects/school?cascade=true", b"");
     assert_eq!((st, v["models_deleted"].as_u64()), (200, Some(1)), "{v}");
-    assert_eq!(call(token, "GET", "/v1/projects/school", b"").0, 404);
+    assert_eq!(call(token, "GET", "/api/v1/projects/school", b"").0, 404);
     // a revoked key stops working at once
-    let (st, _, v) = call(token, "DELETE", &format!("/v1/auth/api-keys/{}", w["key_id"].as_str().unwrap()), b"");
+    let (st, _, v) = call(token, "DELETE", &format!("/api/v1/auth/api-keys/{}", w["key_id"].as_str().unwrap()), b"");
     assert_eq!((st, v["status"].as_str()), (200, Some("success")));
-    assert_eq!(call(&writer, "GET", "/v1/auth/status", b"").0, 401);
-    let (_, _, keys) = call(token, "GET", "/v1/auth/api-keys", b"");
+    assert_eq!(call(&writer, "GET", "/api/v1/auth/status", b"").0, 401);
+    let (_, _, keys) = call(token, "GET", "/api/v1/auth/api-keys", b"");
     assert_eq!((keys["pagination"]["total"].as_u64(), keys["data"][0]["name"].as_str()), (Some(1), Some("viewer")));
     // wrong keys are counted per address (here 3 a minute): guessing is slow
-    let codes: Vec<u16> = (0..4).map(|_| call("ifk_0000000000000000_nope", "GET", "/v1/auth/status", b"").0).collect();
+    let codes: Vec<u16> = (0..4).map(|_| call("ifk_0000000000000000_nope", "GET", "/api/v1/auth/status", b"").0).collect();
     assert_eq!(codes, [401, 401, 429, 429], "the revoked key above was the first of the 3");
     drop(s);
 

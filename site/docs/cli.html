@@ -280,7 +280,7 @@ the file is never loaded into memory. Nothing is written if an operation fails. 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
               [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]</code></pre>
-<p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams, projects
+<p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /api/v1/{op}</code>, NDJSON streams, projects
 and API keys) and as an MCP endpoint (<code>POST /mcp</code>). <code>--root</code> may also be a bucket
 (<code>s3://bucket/prefix</code>, <code>gs://bucket/prefix</code>, <code>az://account/container/prefix</code>), which takes
 uploads like a folder, or a web folder, served read-only. A

@@ -28,7 +28,7 @@ loaded into memory: every entity you did not touch is copied byte for byte from 
     <code>edit(input, output, ops)</code>.</li>
   <li><strong>CLI</strong>: <code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>.</li>
   <li><strong>AI agents</strong>: the MCP tool <code>ifc_edit</code> (see <a href="mcp.html">MCP server</a>).</li>
-  <li><strong>HTTP</strong>: <code>POST /v1/edit</code> on <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>HTTP</strong>: <code>POST /api/v1/edit</code> on <code>ifcnext serve --allow-write</code>.</li>
   <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>, then
     <code>ifcnext_call</code> (see <a href="c-abi.html">C ABI</a>).</li>
 </ul>
@@ -109,7 +109,7 @@ with ifcnext.Editor("flat.ifc") as ed:
 
 <h2>For AI agents</h2>
 <p><code>ifcnext mcp --root DIR --allow-write</code> offers <code>ifc_edit</code>;
-<code>ifcnext serve</code> offers it, and <code>POST /v1/edit</code>, only with <code>--allow-write</code>. It takes
+<code>ifcnext serve</code> offers it, and <code>POST /api/v1/edit</code>, only with <code>--allow-write</code>. It takes
 <code>model</code>, <code>ops</code>, and optionally <code>output</code> and <code>overwrite</code>, and returns the
 result of every operation. A prompt such as <em>"Set the fire rating of every external wall in tower.ifc to REI90"</em>
 lets the agent find the walls with <code>ifc_elements</code> and change them with one <code>ifc_edit</code> call. Paths

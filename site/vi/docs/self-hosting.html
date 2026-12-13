@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d544e40c5b54">
+<meta name="ifcnext-source" content="afa5d0013346">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -52,7 +52,7 @@ mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
 docker compose up -d                                 # starts the image (pulls it once it is published)
 
-curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models</code></pre>
 <p>Hoặc không dùng Compose:</p>
 <pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
 docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
@@ -83,7 +83,7 @@ thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.htm
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>40% bộ nhớ của container</td><td>Bộ nhớ mà các mô hình đang mở được dùng (<a href="#memory">Bộ nhớ</a>)</td></tr>
 <tr><td><code>IFCNEXT_DOMAIN</code></td><td>không có</td><td>Tên miền của bạn, cho <code>docker compose --profile https up -d</code> (<a href="#your-domain">bên dưới</a>)</td></tr>
 <tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>Dung lượng đĩa dành cho các mô hình tải về từ bucket (volume <code>ifcnext-cache</code>)</td></tr>
-<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> bật <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> bật <code>PUT /api/v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> bật <code>create</code> và <code>edit</code> (HTTP và MCP)</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>Dung lượng upload lớn nhất, tính bằng MB; <code>0</code>: không giới hạn</td></tr>
 <tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>Mô hình lớn nhất được giữ trong bộ nhớ, tính bằng MB (<code>.ifc.gz</code> sau khi giải nén, mô hình từ bucket); <code>0</code>: không giới hạn</td></tr>
@@ -326,7 +326,7 @@ chứng chỉ và gia hạn nó.</li>
 trong <code>/etc/caddy/Caddyfile</code>:
 <pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
 dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
-<li>Kiểm tra: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+<li>Kiểm tra: <code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models</code></li>
 </ol>
 
 <h2 id="https-with-a-reverse-proxy">HTTPS với reverse proxy</h2>
@@ -380,6 +380,26 @@ ifc.example.com {
 </div>
 </div>
 
+<h3 id="api-path">Một domain dùng chung với website</h3>
+<p>API nằm dưới <code>/api/v1</code>, còn <code>/api/health</code> và <code>/api/mcp</code> trả lời như <code>/health</code> và <code>/mcp</code>, nên proxy của một domain có thể chuyển <code>/api/*</code> sang ifcnext và mọi đường dẫn khác sang website. Client khi đó dùng <code>https://example.com/api/v1</code>, client MCP dùng <code>https://example.com/api/mcp</code>. Các đường dẫn của 0.4 (<code>/v1/...</code>) vẫn chạy.</p>
+<pre data-lang="sh"><code># Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}</code></pre>
+
 <h2 id="security-model">Mô hình bảo mật</h2>
 <ul>
 <li><b>Mặc định chỉ local.</b> Không có <code>--bind</code>, server chỉ lắng nghe trên <code>127.0.0.1</code>. Bind vào bất kỳ địa chỉ
@@ -405,7 +425,7 @@ người dùng đọc-ghi, chạy hai server trên cùng thư mục, một trong
 
 <h2 id="large-models-on-a-server">Mô hình lớn trên server</h2>
 <ol class="steps">
-<li>Chép file lên server, hoặc upload bằng <code>PUT /v1/files/…</code>.</li>
+<li>Chép file lên server, hoặc upload bằng <code>PUT /api/v1/files/…</code>.</li>
 <li>Lập chỉ mục một lần: <code>ifcnext index /srv/ifc/big.ifc</code>. Việc này mất 70 s với file 38 GB trong
 <a href="benchmarks.html">benchmark</a>, và các lần mở sau chỉ mất vài mili giây.</li>
 <li>Cấp cho máy đủ RAM cho những phần của file mà truy vấn chạm tới. Hệ điều hành tự nạp và đẩy các trang của file ra vào

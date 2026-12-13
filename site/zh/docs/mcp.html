@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ffb593bcfbe3">
+<meta name="ifcnext-source" content="6c48f0ca8082">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>面向 AI 智能体的 MCP 服务器 · ifcnext 文档</title>
 <meta name="description" content="通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。">
@@ -128,7 +128,7 @@ ifcnext 0.4.0 MCP server on stdio, serving …
 <code>resources/list</code> 和 <code>prompts/list</code>。支持 JSON-RPC 批处理。</li>
 <li>不是 JSON-RPC 请求对象的消息（数字、字符串、空批处理 <code>[]</code>、非字符串的
 <code>method</code>、对象或数组形式的 <code>id</code>）会得到错误 <code>-32600</code> Invalid Request；由这类消息组成的批处理会得到一个错误数组。客户端发来的响应会被忽略。</li>
-<li>HTTP：服务器从不主动推送，因此 <code>GET /mcp</code> 返回 405，每个回复都是单个 JSON 响应。设置了令牌时，<code>/mcp</code> 与 <code>/v1</code> 一样需要令牌。</li>
+<li>HTTP：服务器从不主动推送，因此 <code>GET /mcp</code> 返回 405，每个回复都是单个 JSON 响应。设置了令牌时，<code>/mcp</code> 与 <code>/api/v1</code> 一样需要令牌。</li>
 </ul>
 </main>
 <script src="../../assets/search-index.zh.js"></script>

@@ -648,7 +648,7 @@ impl Workspace {
     /// - `sort_by`: `path` (default), `name`, `created_at`, `bytes`; `order`: `asc`, `desc`
     /// - `limit` (1 to 1000, default 100), `offset`, `fields`
     ///
-    /// `legacy` (`GET /v1/models`, MCP `ifc_list_models`): the models are in
+    /// `legacy` (`GET /api/v1/models`, MCP `ifc_list_models`): the models are in
     /// `"models"`, not `"data"`, and `limit` defaults to 1000.
     pub fn list_query(&self, req: &Json, legacy: bool) -> OpResult<Json> {
         let mut q = req.as_object().cloned().unwrap_or_default();
@@ -1130,7 +1130,7 @@ fn client_path(rel: &str) -> String {
 }
 
 fn model_arg(req: &Json) -> OpResult<&str> {
-    req.get("model").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"model\" (a path from /v1/models)"))
+    req.get("model").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"model\" (a path from /api/v1/models)"))
 }
 
 #[cfg(test)]

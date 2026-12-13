@@ -1,24 +1,24 @@
 //! `ifcnext serve`: the HTTP API (and MCP over HTTP at /mcp).
 //!
 //!   GET  /health                      liveness, no auth
-//!   GET  /v1/auth/status              who the caller is (its key, permissions, scopes)
-//!   GET|POST /v1/auth/api-keys, GET|DELETE /v1/auth/api-keys/{key_id}   API keys (admin)
-//!   GET|POST /v1/projects             the projects the caller may see; create one (admin)
-//!   GET|PATCH|DELETE /v1/projects/{p} a project; change it; delete it (?cascade=true: its models too) (admin)
-//!   GET  /v1/projects/{p}/models      its models: limit, offset, search, sort_by, order, fields
-//!   PUT|GET|DELETE /v1/projects/{p}/models/{path}   upload a version; its record; delete
-//!   GET  /v1/projects/{p}/models/{path}/versions|content   its versions; its bytes (?version=N)
-//!   GET|POST /v1/projects/{p}/models/{path}/{op}    an operation on the model
-//!   GET  /v1/models                   the models: files written through the API, IFC files in the folder
-//!   GET  /v1/{op}?model=..&types=..   any operation; arguments from the query string
-//!   POST /v1/{op}                     any operation; arguments as a JSON body
-//!   PUT  /v1/files/{path}             upload an .ifc file: a new version of `path` (--allow-upload)
-//!   GET  /v1/files/{id|path}          a file's record, or the versions of a path
-//!   GET  /v1/files/{id|path}/content  a file's bytes (a path: its latest version)
-//!   DELETE /v1/files/{id|path}        delete a version, or every version of a path (--allow-upload)
-//!   POST /v1/clash                    clash detection: {"model"|"models", "tests"}
-//!   GET  /v1/convert?model=..&format=.. the model in another format, as a download
-//!   POST /v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
+//!   GET  /api/v1/auth/status              who the caller is (its key, permissions, scopes)
+//!   GET|POST /api/v1/auth/api-keys, GET|DELETE /api/v1/auth/api-keys/{key_id}   API keys (admin)
+//!   GET|POST /api/v1/projects             the projects the caller may see; create one (admin)
+//!   GET|PATCH|DELETE /api/v1/projects/{p} a project; change it; delete it (?cascade=true: its models too) (admin)
+//!   GET  /api/v1/projects/{p}/models      its models: limit, offset, search, sort_by, order, fields
+//!   PUT|GET|DELETE /api/v1/projects/{p}/models/{path}   upload a version; its record; delete
+//!   GET  /api/v1/projects/{p}/models/{path}/versions|content   its versions; its bytes (?version=N)
+//!   GET|POST /api/v1/projects/{p}/models/{path}/{op}    an operation on the model
+//!   GET  /api/v1/models                   the models: files written through the API, IFC files in the folder
+//!   GET  /api/v1/{op}?model=..&types=..   any operation; arguments from the query string
+//!   POST /api/v1/{op}                     any operation; arguments as a JSON body
+//!   PUT  /api/v1/files/{path}             upload an .ifc file: a new version of `path` (--allow-upload)
+//!   GET  /api/v1/files/{id|path}          a file's record, or the versions of a path
+//!   GET  /api/v1/files/{id|path}/content  a file's bytes (a path: its latest version)
+//!   DELETE /api/v1/files/{id|path}        delete a version, or every version of a path (--allow-upload)
+//!   POST /api/v1/clash                    clash detection: {"model"|"models", "tests"}
+//!   GET  /api/v1/convert?model=..&format=.. the model in another format, as a download
+//!   POST /api/v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
 //!   POST /mcp                         Model Context Protocol (JSON-RPC), unless --no-mcp
 //!
 //! One-reply operations answer `application/json`; `elements` and `entities`
@@ -168,7 +168,7 @@ fn set_extra(h: Vec<Header>) {
 
 /// Largest body of a POST to /mcp.
 const MCP_BODY_LIMIT: usize = 1 << 20;
-/// Largest body of a POST to /v1/{op}.
+/// Largest body of a POST to /api/v1/{op}.
 const OP_BODY_LIMIT: usize = 16 << 20;
 /// Request bodies held in memory at once, in all: past it, a request gets
 /// `503 busy` (else 512 connections of 16 MB could take 8 GB).
@@ -444,6 +444,17 @@ fn caller_of(ws: &Workspace, cfg: &Config, req: &Request<'_>) -> Result<(Caller,
     }
 }
 
+/// The route of a request path: the API is under `/api/v1` (and, as in
+/// 0.4 and before, under `/v1`), so a proxy on a domain may send it `/api/*` alone;
+/// `/api/health` and `/api/mcp` are `/health` and `/mcp`. Routes are
+/// matched on what follows: `/v1/...`, `/health`, `/mcp`.
+fn api_path(path: &str) -> String {
+    match path.strip_prefix("/api") {
+        Some(p) if p == "/health" || p == "/mcp" || p == "/v1" || p.starts_with("/v1/") => p.to_string(),
+        _ => path.to_string(),
+    }
+}
+
 /// The credentials of `Authorization: Bearer <token>`; the scheme is case-insensitive (RFC 7235).
 fn bearer(value: &str) -> Option<&str> {
     let (scheme, given) = value.trim().split_once(' ')?;
@@ -590,7 +601,7 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, mu
 fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req: &mut Request<'_>) -> Result<Reply, OpError> {
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let path = percent_decode(path, false);
+    let path = api_path(&percent_decode(path, false));
     let method = req.method().to_string();
 
     // before anything else: a browser page from elsewhere (or a rebound DNS name) gets nothing
@@ -625,10 +636,10 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req
             "auth" => match tail.split_once('/').unwrap_or((tail, "")) {
                 ("status", "") => match method.as_str() {
                     "GET" => Ok(Reply::Json(200, access::status(cfg.token.is_some()))),
-                    _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "GET /v1/auth/status")),
+                    _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "GET /api/v1/auth/status")),
                 },
                 ("api-keys", id) => route_keys(ws, req, &method, id, query),
-                _ => Err(OpError::new(ErrorCode::NotFound, format!("no route {path}: /v1/auth/status, /v1/auth/api-keys"))),
+                _ => Err(OpError::new(ErrorCode::NotFound, format!("no route {path}: /api/v1/auth/status, /api/v1/auth/api-keys"))),
             },
             "projects" => route_projects(ws, cfg, permits, req, &method, tail, query),
             _ => route_op(ws, permits, req, &method, rest, query, None),
@@ -653,7 +664,7 @@ fn json_body(req: &mut Request<'_>, limit: usize) -> Result<(Map<String, Json>, 
 /// Largest body of a request that changes a project or a key.
 const SMALL_BODY_LIMIT: usize = 64 << 10;
 
-/// `/v1/auth/api-keys[/{key_id}]`: API keys (admin only, see [`crate::access`]).
+/// `/api/v1/auth/api-keys[/{key_id}]`: API keys (admin only, see [`crate::access`]).
 fn route_keys(ws: &Workspace, req: &mut Request<'_>, method: &str, id: &str, query: &str) -> Result<Reply, OpError> {
     let id = id.trim_end_matches('/');
     match (method, id.is_empty()) {
@@ -664,11 +675,11 @@ fn route_keys(ws: &Workspace, req: &mut Request<'_>, method: &str, id: &str, que
         }
         ("GET", false) => Ok(Reply::Json(200, access::get_key(ws, id)?)),
         ("DELETE", false) => Ok(Reply::Json(200, access::revoke_key(ws, id)?)),
-        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "API keys: GET|POST /v1/auth/api-keys, GET|DELETE /v1/auth/api-keys/{key_id}")),
+        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "API keys: GET|POST /api/v1/auth/api-keys, GET|DELETE /api/v1/auth/api-keys/{key_id}")),
     }
 }
 
-/// `/v1/projects...` (see the module documentation).
+/// `/api/v1/projects...` (see the module documentation).
 fn route_projects(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>, method: &str, rest: &str, query: &str) -> Result<Reply, OpError> {
     let rest = rest.trim_end_matches('/');
     let (project, tail) = rest.split_once('/').unwrap_or((rest, ""));
@@ -679,7 +690,7 @@ fn route_projects(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Req
                 let (body, _held) = json_body(req, SMALL_BODY_LIMIT)?;
                 Ok(Reply::Json(201, access::create_project(ws, &Json::Object(body))?))
             }
-            _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "projects: GET|POST /v1/projects")),
+            _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "projects: GET|POST /api/v1/projects")),
         };
     }
     // a project the caller may not see does not exist for it
@@ -700,11 +711,11 @@ fn route_projects(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Req
                 let _p = permits.acquire();
                 Ok(Reply::Json(200, access::delete_project(ws, project, cascade)?))
             }
-            _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "a project: GET|PATCH|DELETE /v1/projects/{id}")),
+            _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "a project: GET|PATCH|DELETE /api/v1/projects/{id}")),
         };
     }
     let Some(models) = tail.strip_prefix("models").filter(|m| m.is_empty() || m.starts_with('/')) else {
-        return Err(OpError::new(ErrorCode::NotFound, format!("no route /v1/projects/{project}/{tail}: its models are at /v1/projects/{project}/models")));
+        return Err(OpError::new(ErrorCode::NotFound, format!("no route /api/v1/projects/{project}/{tail}: its models are at /api/v1/projects/{project}/models")));
     };
     let models = models.trim_start_matches('/');
     // the model is the path up to its `.ifc`; what follows names what to do with it
@@ -722,7 +733,7 @@ fn route_projects(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Req
     let Some(end) = end else {
         // no model: the models (of a folder)
         if method != "GET" {
-            return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("models are .ifc files: PUT /v1/projects/{project}/models/{{folder/name.ifc}}")));
+            return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("models are .ifc files: PUT /api/v1/projects/{project}/models/{{folder/name.ifc}}")));
         }
         q.insert("project_id".into(), json!(project));
         if !models.is_empty() {
@@ -826,7 +837,7 @@ fn route_health(ws: &Workspace) -> Reply {
             // the memory the open models take (about), and their limit: when it is
             // always full, give the server more (memory_mb)
             "memory_mb": {"models": mb(ws.memory_used()), "limit": ws.memory().map(mb)},
-            "endpoints": ["GET /v1/auth/status", "GET|POST /v1/auth/api-keys", "GET|DELETE /v1/auth/api-keys/{key_id}", "GET|POST /v1/projects", "GET|PATCH|DELETE /v1/projects/{p}", "GET /v1/projects/{p}/models", "PUT|GET|DELETE /v1/projects/{p}/models/{path}", "GET /v1/projects/{p}/models/{path}/versions", "GET /v1/projects/{p}/models/{path}/content", "GET|POST /v1/projects/{p}/models/{path}/{op}", "GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "GET /v1/files/{id|path}", "GET /v1/files/{id|path}/content", "DELETE /v1/files/{id|path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
+            "endpoints": ["GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET /api/v1/projects/{p}/models/{path}/content", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET /api/v1/files/{id|path}/content", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
         }),
     )
 }
@@ -851,7 +862,7 @@ fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<
     })
 }
 
-/// `/v1/files/...`: upload (`PUT {path}`), read (`GET {id|path}`, `GET
+/// `/api/v1/files/...`: upload (`PUT {path}`), read (`GET {id|path}`, `GET
 /// {id|path}/content`) and delete (`DELETE {id|path}`) files. Writing and
 /// deleting need `--allow-upload`. An upload with `If-None-Match: *` is
 /// refused when the path names a model already.
@@ -877,7 +888,7 @@ fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Reques
                 None => ws.file_info(file).map(|v| Reply::Json(200, v)),
             }
         }
-        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /v1/files/{path}, GET /v1/files/{id|path}[/content], DELETE /v1/files/{id|path}")),
+        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /api/v1/files/{path}, GET /api/v1/files/{id|path}[/content], DELETE /api/v1/files/{id|path}")),
     }
 }
 
@@ -914,17 +925,17 @@ fn header_file_name(path: &str) -> String {
     if name.trim_matches(['.', ' ', '_']).is_empty() { "model.ifc".to_string() } else { name }
 }
 
-/// `GET|POST /v1/{op}`: arguments from the query string, plus a JSON body for POST.
+/// `GET|POST /api/v1/{op}`: arguments from the query string, plus a JSON body for POST.
 fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &str, rest: &str, query: &str, model: Option<String>) -> Result<Reply, OpError> {
     let op = rest.trim_end_matches('/').to_string();
     let mut args = query_args(query)?;
     let mut _held = None;
     match method {
         "GET" if matches!(op.as_str(), "create" | "edit") => {
-            return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /v1/{op} with a JSON body")));
+            return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /api/v1/{op} with a JSON body")));
         }
         "GET" if op == "clash" => {
-            return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /v1/clash with a JSON body"));
+            return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /api/v1/clash with a JSON body"));
         }
         "GET" => {}
         "POST" => {
@@ -937,7 +948,7 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
     if let Some(m) = model {
         // the model of the URL: a body cannot name another
         if matches!(op.as_str(), "models" | "version" | "create") || args.contains_key("models") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("{op} takes no model of the URL: use /v1/{op}")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("{op} takes no model of the URL: use /api/v1/{op}")));
         }
         args.insert("model".into(), json!(m));
     }
@@ -949,7 +960,7 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
         return download(ws, &args);
     }
     if op == "convert" && method == "GET" {
-        return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /v1/convert with a JSON body"));
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
     }
     if STREAM_OPS.contains(&op.as_str()) {
         // the permit is released before streaming: each batch takes its own
@@ -1065,7 +1076,7 @@ mod tests {
         assert_eq!(a["ids"], json!([1, 2]));
         assert!(query_args("limit=x").is_err());
         assert_eq!(percent_decode("%41%zz%4", true), "A%zz%4");
-        assert_eq!(percent_decode("/v1/files/a+b%20c.ifc", false), "/v1/files/a+b c.ifc");
+        assert_eq!(percent_decode("/api/v1/files/a+b%20c.ifc", false), "/api/v1/files/a+b c.ifc");
         assert_eq!(percent_decode("a+b", true), "a b");
     }
 

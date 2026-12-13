@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5a7a68c9d53e">
+<meta name="ifcnext-source" content="d1763e88d6a9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日志与问题报告 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 会记录和绝不记录哪些内容，如何在 CLI、SDK 和浏览器中开启日志，内存日志，以及用于问题报告的 ifcnext doctor 和 diagnostics 操作。">
@@ -135,7 +135,7 @@ lib.diagnostics({ recent: 50 });</code></pre>
 <h2 id="server-request-logs">服务器请求日志</h2>
 <p><code>ifcnext serve -v</code> 以 <code>info</code> 级别为每个请求记录一行，包含方法、不带查询部分的
 路径、状态码、耗时和发送的字节数。请求头和令牌从不记录。</p>
-<pre data-lang="sh"><code>GET /v1/count 200 1.2 ms 345 bytes</code></pre>
+<pre data-lang="sh"><code>GET /api/v1/count 200 1.2 ms 345 bytes</code></pre>
 <p>不加 <code>-v</code> 时不记录请求；也可以使用反向代理的访问日志（见
 <a href="self-hosting.html#https-with-a-reverse-proxy">自托管</a>）。</p>
 </main>

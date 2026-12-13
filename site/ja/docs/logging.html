@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5a7a68c9d53e">
+<meta name="ifcnext-source" content="d1763e88d6a9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ログとバグ報告 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext が記録するもの・決して記録しないもの、CLI・SDK・ブラウザーでログを有効にする方法、メモリ内のログ、ifcnext doctor、バグ報告用の diagnostics 操作。">
@@ -135,7 +135,7 @@ lib.diagnostics({ recent: 50 });</code></pre>
 <h2 id="server-request-logs">サーバーのリクエストログ</h2>
 <p><code>ifcnext serve -v</code> は、リクエストごとに 1 行を <code>info</code> で記録します。内容はメソッド、クエリを除いた
 パス、ステータス、時間、送信バイト数です。ヘッダーとトークンは決して記録されません。</p>
-<pre data-lang="sh"><code>GET /v1/count 200 1.2 ms 345 bytes</code></pre>
+<pre data-lang="sh"><code>GET /api/v1/count 200 1.2 ms 345 bytes</code></pre>
 <p><code>-v</code> がなければリクエストは記録されません。リバースプロキシのアクセスログも使えます（
 <a href="self-hosting.html#https-with-a-reverse-proxy">セルフホスティング</a>を参照）。</p>
 </main>

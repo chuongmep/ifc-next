@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="0fefa8980024">
+<meta name="ifcnext-source" content="1d574123f342">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -240,8 +240,8 @@ let (data, _) = convert_bytes(&amp;m, &amp;Options { format: Some(Format::Parque
 即除 OBJ（两个文件）和 DuckDB 外的全部格式。在内存中，GLB 永远不会被拆分，glTF 会内嵌其缓冲区。</p>
 
 <h3 id="over-http-and-mcp">通过 HTTP 和 MCP</h3>
-<p><code>ifcnext serve</code> 对 <code>GET /v1/convert?model=…&amp;format=…</code> 以下载方式返回转换后的文件；
-启用 <code>--allow-write</code> 后，带 <code>output</code> 路径的 <code>POST /v1/convert</code> 会把文件写入服务目录
+<p><code>ifcnext serve</code> 对 <code>GET /api/v1/convert?model=…&amp;format=…</code> 以下载方式返回转换后的文件；
+启用 <code>--allow-write</code> 后，带 <code>output</code> 路径的 <code>POST /api/v1/convert</code> 会把文件写入服务目录
 （见 <a href="http-api.html#convert">HTTP API</a>）。允许写入时，AI 智能体会获得 <code>ifc_convert</code> 工具
 （见 <a href="mcp.html">MCP 服务器</a>）。</p>
 

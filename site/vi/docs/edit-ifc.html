@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="94c3911b908f">
+<meta name="ifcnext-source" content="f2e22ca18196">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sửa file IFC · Tài liệu ifcnext</title>
 <meta name="description" content="Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP).">
@@ -29,7 +29,7 @@ bị nạp vào bộ nhớ: mọi entity bạn không động tới đều đư�
     <code>edit(input, output, ops)</code>.</li>
   <li><strong>CLI</strong>: <code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>.</li>
   <li><strong>AI agent</strong>: MCP tool <code>ifc_edit</code> (xem <a href="mcp.html">MCP server</a>).</li>
-  <li><strong>HTTP</strong>: <code>POST /v1/edit</code> trên <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>HTTP</strong>: <code>POST /api/v1/edit</code> trên <code>ifcnext serve --allow-write</code>.</li>
   <li><strong>C ABI</strong>: <code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>, sau đó
     <code>ifcnext_call</code> (xem <a href="c-abi.html">C ABI</a>).</li>
 </ul>
@@ -110,7 +110,7 @@ with ifcnext.Editor("flat.ifc") as ed:
 
 <h2 id="for-ai-agents">Cho AI agent</h2>
 <p><code>ifcnext mcp --root DIR --allow-write</code> cung cấp <code>ifc_edit</code>;
-<code>ifcnext serve</code> chỉ cung cấp nó, cùng <code>POST /v1/edit</code>, khi có <code>--allow-write</code>. Tool nhận
+<code>ifcnext serve</code> chỉ cung cấp nó, cùng <code>POST /api/v1/edit</code>, khi có <code>--allow-write</code>. Tool nhận
 <code>model</code>, <code>ops</code>, và tùy chọn <code>output</code> và <code>overwrite</code>, rồi trả về
 kết quả của từng thao tác. Một prompt như <em>"Đặt cấp chống cháy của mọi tường ngoài trong tower.ifc thành REI90"</em>
 cho phép agent tìm các tường bằng <code>ifc_elements</code> và sửa chúng bằng một lời gọi <code>ifc_edit</code>. Đường dẫn

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d544e40c5b54">
+<meta name="ifcnext-source" content="afa5d0013346">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -51,7 +51,7 @@ mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
 docker compose up -d                                 # starts the image (pulls it once it is published)
 
-curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models</code></pre>
 <p>或者不使用 Compose：</p>
 <pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
 docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
@@ -82,7 +82,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>容器内存的 40%</td><td>打开的模型可占用的内存（见<a href="#memory">内存</a>）</td></tr>
 <tr><td><code>IFCNEXT_DOMAIN</code></td><td>无</td><td>你的域名，用于 <code>docker compose --profile https up -d</code>（见<a href="#your-domain">下文</a>）</td></tr>
 <tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>为从存储桶获取的模型保留的磁盘空间（<code>ifcnext-cache</code> 卷）</td></tr>
-<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>PUT /api/v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>create</code> 和 <code>edit</code>（HTTP 和 MCP）</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>最大上传大小（MB）；<code>0</code> 表示不限</td></tr>
 <tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>内存中可保存的最大模型（MB）（<code>.ifc.gz</code> 按解压后计算，或来自存储桶的模型）；<code>0</code> 表示不限</td></tr>
@@ -311,7 +311,7 @@ AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&amp;ss=...  # or AZURE_STORAGE_KEY=&lt;key
 <code>/etc/caddy/Caddyfile</code> 中为每个环境配置一个站点：
 <pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
 dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
-<li>检查：<code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+<li>检查：<code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models</code></li>
 </ol>
 
 <h2 id="https-with-a-reverse-proxy">通过反向代理提供 HTTPS</h2>
@@ -363,6 +363,26 @@ ifc.example.com {
 </div>
 </div>
 
+<h3 id="api-path">与网站共用一个域名</h3>
+<p>API 位于 <code>/api/v1</code> 之下，<code>/api/health</code> 和 <code>/api/mcp</code> 的响应与 <code>/health</code> 和 <code>/mcp</code> 相同，因此域名的代理可以把 <code>/api/*</code> 转给 ifcnext，其余路径转给网站。客户端随后使用 <code>https://example.com/api/v1</code>，MCP 客户端使用 <code>https://example.com/api/mcp</code>。0.4 的路径（<code>/v1/...</code>）仍然可用。</p>
+<pre data-lang="sh"><code># Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}</code></pre>
+
 <h2 id="security-model">安全模型</h2>
 <ul>
 <li><b>默认仅本地。</b>不指定 <code>--bind</code> 时，服务器只监听 <code>127.0.0.1</code>。绑定其他任何地址都需要令牌
@@ -388,7 +408,7 @@ ifc.example.com {
 
 <h2 id="large-models-on-a-server">服务器上的大型模型</h2>
 <ol class="steps">
-<li>把文件复制到服务器，或用 <code>PUT /v1/files/…</code> 上传。</li>
+<li>把文件复制到服务器，或用 <code>PUT /api/v1/files/…</code> 上传。</li>
 <li>为它构建一次索引：<code>ifcnext index /srv/ifc/big.ifc</code>。在<a href="benchmarks.html">基准测试</a>中，
 一个 38 GB 的文件耗时 70 s，之后每次打开只需几毫秒。</li>
 <li>为机器提供足够的 RAM，以容纳查询所涉及的文件部分。操作系统会按需换入换出文件页，因此大于 RAM 的模型仍然可用，只是更慢。</li>

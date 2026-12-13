@@ -134,7 +134,7 @@ by the <code>ifcnext::</code> targets above), and the in-memory log still keeps 
 <h2 id="server-request-logs">Server request logs</h2>
 <p><code>ifcnext serve -v</code> logs one line per request at <code>info</code>, with the method, the path without its
 query, the status, the time and the bytes sent. Headers and the token are never logged.</p>
-<pre data-lang="sh"><code>GET /v1/count 200 1.2 ms 345 bytes</code></pre>
+<pre data-lang="sh"><code>GET /api/v1/count 200 1.2 ms 345 bytes</code></pre>
 <p>Without <code>-v</code> requests are not logged; a reverse proxy's access log works too (see
 <a href="self-hosting.html#https-with-a-reverse-proxy">Self-hosting</a>).</p>
 </main>

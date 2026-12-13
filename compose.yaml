@@ -1,16 +1,16 @@
-# ifcnext server: HTTP API (/v1) and MCP (/mcp) on one port.
+# ifcnext server: HTTP API (/api/v1) and MCP (/mcp) on one port.
 #
 #   1. put your .ifc files in ./models
 #   2. echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" > .env
 #   3. docker compose up -d
-#   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/v1/models
+#   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/models
 #
 # HTTPS on your domain (Caddy gets the certificate; ports 80 and 443 open, the
 # domain's DNS record pointing at this machine):
 #
 #   echo "IFCNEXT_DOMAIN=bim.example.com" >> .env
 #   docker compose --profile https up -d
-#   curl -H "Authorization: Bearer <token>" https://bim.example.com/v1/models
+#   curl -H "Authorization: Bearer <token>" https://bim.example.com/api/v1/models
 #
 # Every setting lives in .env (see .env.example); this file never needs editing.
 services:

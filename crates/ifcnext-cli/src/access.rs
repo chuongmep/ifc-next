@@ -1,11 +1,11 @@
 //! Who may do what (`ifcnext serve`): projects, and API keys that may read
 //! or write some of them.
 //!
-//! A **project** (`POST /v1/projects`) is a named group of models: its
+//! A **project** (`POST /api/v1/projects`) is a named group of models: its
 //! models are the files whose path starts with its id (`hospital/Block
 //! A/ARC.ifc` is in project `hospital`).
 //!
-//! An **API key** (`POST /v1/auth/api-keys`) is `ifk_<id>_<secret>`, sent as
+//! An **API key** (`POST /api/v1/auth/api-keys`) is `ifk_<id>_<secret>`, sent as
 //! `X-API-Key` or `Authorization: Bearer`. The store keeps only the SHA-256
 //! of the secret (`.ifcnext/keys/<id>.json`, see [`crate::registry`]), so it
 //! is shown once, when it is made. A key has **permissions** (`read`: list,
@@ -292,7 +292,7 @@ pub fn require_admin(doing: &str) -> OpResult<()> {
     Err(OpError::new(ErrorCode::Forbidden, format!("{doing} needs the admin permission")))
 }
 
-/// `GET /v1/auth/status`: who the caller is.
+/// `GET /api/v1/auth/status`: who the caller is.
 pub fn status(auth_enabled: bool) -> Json {
     match current() {
         Some(Caller::Key(k)) => {
@@ -374,7 +374,7 @@ fn string_list(v: Option<&Json>, what: &str) -> OpResult<Option<Vec<String>>> {
     }
 }
 
-/// `POST /v1/auth/api-keys`: `{"name", "permissions"?: ["read"], "scopes"?:
+/// `POST /api/v1/auth/api-keys`: `{"name", "permissions"?: ["read"], "scopes"?:
 /// ["full_access"], "expires_in_days"? | "expires_at"?, "rate_limit"?}`. The
 /// reply holds the key (`"api_key": "ifk_..."`), shown this once.
 pub fn create_key(ws: &Workspace, req: &Json) -> OpResult<Json> {
@@ -395,7 +395,7 @@ pub fn create_key(ws: &Workspace, req: &Json) -> OpResult<Json> {
     for s in &scopes {
         if let Scope::Project { project, .. } = s {
             if ws.projects.get(st, project)?.is_none() {
-                return Err(OpError::new(ErrorCode::NotFound, format!("no project {project:?}: create it first (POST /v1/projects)")));
+                return Err(OpError::new(ErrorCode::NotFound, format!("no project {project:?}: create it first (POST /api/v1/projects)")));
             }
         }
     }
@@ -428,7 +428,7 @@ pub fn create_key(ws: &Workspace, req: &Json) -> OpResult<Json> {
     Ok(out)
 }
 
-/// `GET /v1/auth/api-keys`: the keys, without secrets (`search` in the name).
+/// `GET /api/v1/auth/api-keys`: the keys, without secrets (`search` in the name).
 pub fn list_keys(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
     require_admin("listing API keys")?;
     let all: Vec<Json> = ws.keys.all(store(ws)?)?.values().filter_map(Key::from_json).map(|k| k.to_json()).collect();
@@ -448,7 +448,7 @@ fn found_key(ws: &Workspace, id: &str) -> OpResult<Key> {
     ws.keys.get(store(ws)?, id)?.as_ref().and_then(Key::from_json).ok_or_else(none)
 }
 
-/// `DELETE /v1/auth/api-keys/{key_id}`: the key stops working (on other
+/// `DELETE /api/v1/auth/api-keys/{key_id}`: the key stops working (on other
 /// servers sharing the store, within 30 s for a bucket).
 pub fn revoke_key(ws: &Workspace, id: &str) -> OpResult<Json> {
     require_admin("revoking API keys")?;
@@ -463,7 +463,7 @@ fn project_json(v: &Json) -> Json {
     json!({"project_id": v["project_id"], "project_name": v["project_name"], "description": v["description"], "created_at": v["created_at"], "updated_at": v["updated_at"]})
 }
 
-/// `POST /v1/projects`: `{"project_id", "project_name"?, "description"?}`.
+/// `POST /api/v1/projects`: `{"project_id", "project_name"?, "description"?}`.
 pub fn create_project(ws: &Workspace, req: &Json) -> OpResult<Json> {
     require_admin("creating projects")?;
     let st = store(ws)?;
@@ -503,7 +503,7 @@ pub fn project(ws: &Workspace, id: &str) -> OpResult<Json> {
     ws.projects.get(store(ws)?, id)?.ok_or_else(none)
 }
 
-/// `GET /v1/projects/{id}`: the project, with the number of its models the caller may read.
+/// `GET /api/v1/projects/{id}`: the project, with the number of its models the caller may read.
 pub fn get_project(ws: &Workspace, id: &str) -> OpResult<Json> {
     let v = project(ws, id)?;
     let mut out = project_json(&v);
@@ -511,7 +511,7 @@ pub fn get_project(ws: &Workspace, id: &str) -> OpResult<Json> {
     Ok(out)
 }
 
-/// `GET /v1/projects`: those the caller may see, as a [`List`]
+/// `GET /api/v1/projects`: those the caller may see, as a [`List`]
 /// (`search` in the id and name; `sort_by`: created_at, project_id, project_name).
 pub fn list_projects(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
     let st = store(ws)?;
@@ -531,7 +531,7 @@ pub fn list_projects(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
         .run(all, |p, s| p["project_id"].as_str().unwrap_or("").contains(s) || p["project_name"].as_str().unwrap_or("").to_lowercase().contains(s))
 }
 
-/// `PATCH /v1/projects/{id}`: `{"project_name"?, "description"?}`.
+/// `PATCH /api/v1/projects/{id}`: `{"project_name"?, "description"?}`.
 pub fn update_project(ws: &Workspace, id: &str, req: &Json) -> OpResult<Json> {
     require_admin("changing projects")?;
     let mut v = project(ws, id)?;
@@ -543,7 +543,7 @@ pub fn update_project(ws: &Workspace, id: &str, req: &Json) -> OpResult<Json> {
     Ok(out)
 }
 
-/// `DELETE /v1/projects/{id}`: an empty project, or with `cascade` (and
+/// `DELETE /api/v1/projects/{id}`: an empty project, or with `cascade` (and
 /// uploads allowed: `deletes`) every model of it the API wrote first.
 pub fn delete_project(ws: &Workspace, id: &str, cascade: bool) -> OpResult<Json> {
     require_admin("deleting projects")?;

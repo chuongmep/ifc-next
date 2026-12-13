@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d544e40c5b54">
+<meta name="ifcnext-source" content="afa5d0013346">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -52,7 +52,7 @@ mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
 docker compose up -d                                 # starts the image (pulls it once it is published)
 
-curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models</code></pre>
 <p>Compose を使わない場合：</p>
 <pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
 docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
@@ -83,7 +83,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>コンテナーのメモリの 40%</td><td>開いているモデルが使えるメモリ（<a href="#memory">メモリ</a>）</td></tr>
 <tr><td><code>IFCNEXT_DOMAIN</code></td><td>なし</td><td>自分のドメイン。<code>docker compose --profile https up -d</code> 用（<a href="#your-domain">後述</a>）</td></tr>
 <tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>バケットから取得したモデル用に確保するディスク容量（<code>ifcnext-cache</code> ボリューム）</td></tr>
-<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> で <code>PUT /v1/files/{path}</code> を有効化</td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td><code>true</code> で <code>PUT /api/v1/files/{path}</code> を有効化</td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td><code>true</code> で <code>create</code> と <code>edit</code> を有効化（HTTP と MCP）</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>アップロードの最大サイズ（MB）。<code>0</code>：無制限</td></tr>
 <tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>メモリに保持するモデルの最大サイズ（MB）（展開後の <code>.ifc.gz</code>、バケットからのモデル）。<code>0</code>：無制限</td></tr>
@@ -326,7 +326,7 @@ AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&amp;ss=...  # or AZURE_STORAGE_KEY=&lt;key
 <code>/etc/caddy/Caddyfile</code> で環境ごとにサイトを設定します：
 <pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
 dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
-<li>確認：<code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/v1/models</code></li>
+<li>確認：<code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models</code></li>
 </ol>
 
 <h2 id="https-with-a-reverse-proxy">リバースプロキシで HTTPS</h2>
@@ -379,6 +379,26 @@ ifc.example.com {
 </div>
 </div>
 
+<h3 id="api-path">Web サイトとドメインを共有する</h3>
+<p>API は <code>/api/v1</code> の下にあり、<code>/api/health</code> と <code>/api/mcp</code> は <code>/health</code> と <code>/mcp</code> と同じく応答します。そのため、ドメインのプロキシは <code>/api/*</code> を ifcnext に、それ以外を Web サイトに送れます。クライアントは <code>https://example.com/api/v1</code>、MCP クライアントは <code>https://example.com/api/mcp</code> を使います。0.4 のパス（<code>/v1/...</code>）も引き続き使えます。</p>
+<pre data-lang="sh"><code># Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}</code></pre>
+
 <h2 id="security-model">セキュリティモデル</h2>
 <ul>
 <li><b>既定ではローカルのみ。</b><code>--bind</code> を指定しなければ、サーバーは <code>127.0.0.1</code> でのみ待ち受けます。それ以外のアドレスに
@@ -405,7 +425,7 @@ ID 認識型プロキシ（OAuth2 Proxy、Cloudflare Access、Tailscale）の背
 
 <h2 id="large-models-on-a-server">サーバーでの大規模モデル</h2>
 <ol class="steps">
-<li>ファイルをサーバーにコピーするか、<code>PUT /v1/files/…</code> でアップロードします。</li>
+<li>ファイルをサーバーにコピーするか、<code>PUT /api/v1/files/…</code> でアップロードします。</li>
 <li>インデックスを一度作ります：<code>ifcnext index /srv/ifc/big.ifc</code>。<a href="benchmarks.html">ベンチマーク</a>では
 38 GB のファイルで 70 s かかり、以降のオープンは数ミリ秒です。</li>
 <li>クエリが触れるファイル部分に見合う RAM をマシンに用意します。OS が必要に応じてファイルをページイン・アウトするので、

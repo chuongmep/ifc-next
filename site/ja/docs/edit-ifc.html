@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="94c3911b908f">
+<meta name="ifcnext-source" content="f2e22ca18196">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IFC ファイルの編集 · ifcnext ドキュメント</title>
 <meta name="description" content="既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。">
@@ -27,7 +27,7 @@
     <code>edit(input, output, ops)</code>。</li>
   <li><strong>CLI</strong>：<code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>。</li>
   <li><strong>AI エージェント</strong>：MCP ツール <code>ifc_edit</code>（<a href="mcp.html">MCP サーバー</a>を参照）。</li>
-  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> の <code>POST /v1/edit</code>。</li>
+  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> の <code>POST /api/v1/edit</code>。</li>
   <li><strong>C ABI</strong>：<code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code> の後に
     <code>ifcnext_call</code>（<a href="c-abi.html">C ABI</a> を参照）。</li>
 </ul>
@@ -103,7 +103,7 @@ with ifcnext.Editor("flat.ifc") as ed:
 
 <h2 id="for-ai-agents">AI エージェント向け</h2>
 <p><code>ifcnext mcp --root DIR --allow-write</code> は <code>ifc_edit</code> を提供します。
-<code>ifcnext serve</code> は <code>--allow-write</code> を指定したときだけ、これと <code>POST /v1/edit</code> を提供します。引数は
+<code>ifcnext serve</code> は <code>--allow-write</code> を指定したときだけ、これと <code>POST /api/v1/edit</code> を提供します。引数は
 <code>model</code>、<code>ops</code>、省略可能な <code>output</code> と <code>overwrite</code> で、すべての操作の結果を返します。<em>「tower.ifc のすべての外壁の耐火等級を REI90 にして」</em>のようなプロンプトなら、エージェントは <code>ifc_elements</code> で壁を見つけ、1 回の <code>ifc_edit</code> 呼び出しで変更します。パスは <code>--root</code> の内側に限られます。</p>
 
 <h2 id="big-files">大きなファイル</h2>

@@ -252,9 +252,9 @@ pub enum Cmd {
     },
     /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
     ///
-    /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
+    /// GET /api/v1/models lists the models; GET or POST /api/v1/{op} runs an operation
     /// (info, count, group, units, get, elements, entities) on `model=<path>`;
-    /// elements and entities stream NDJSON; GET /v1/convert?model=..&format=..
+    /// elements and entities stream NDJSON; GET /api/v1/convert?model=..&format=..
     /// downloads the model as CSV, Excel, Parquet, GLB, ... Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
     ///
@@ -561,7 +561,7 @@ pub struct ServeArgs {
     /// Most MB kept in --cache-dir (the least recently used go first); 0 = no limit
     #[arg(long, env = "IFCNEXT_CACHE_MAX_MB", default_value_t = DEFAULT_CACHE_MAX_MB)]
     pub cache_max_mb: u64,
-    /// Require `Authorization: Bearer <token>` on /v1 and /mcp
+    /// Require `Authorization: Bearer <token>` on /api/v1 and /mcp
     #[arg(long, env = "IFCNEXT_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
     /// Allow a non-local --bind without a token (only behind your own auth proxy)
@@ -571,8 +571,8 @@ pub struct ServeArgs {
     /// (e.g. https://app.example.com); `*` (any origin) needs --token
     #[arg(long, env = "IFCNEXT_CORS")]
     pub cors: Option<String>,
-    /// Accept PUT /v1/files/{path} uploads (each a new version, under an id)
-    /// and DELETE /v1/files/{id|path}
+    /// Accept PUT /api/v1/files/{path} uploads (each a new version, under an id)
+    /// and DELETE /api/v1/files/{id|path}
     #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
     pub allow_upload: bool,
     /// Largest upload in MB; 0 = no limit
@@ -594,7 +594,7 @@ pub struct ServeArgs {
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
-    /// Allow POST /v1/create, POST /v1/edit (each writes a new version), POST /v1/convert with an output (local folders only) and the MCP tools ifc_create, ifc_edit and ifc_convert
+    /// Allow POST /api/v1/create, POST /api/v1/edit (each writes a new version), POST /api/v1/convert with an output (local folders only) and the MCP tools ifc_create, ifc_edit and ifc_convert
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
     /// Connections served at once; more are answered 503

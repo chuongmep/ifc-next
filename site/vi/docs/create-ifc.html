@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e25d991fe1b7">
+<meta name="ifcnext-source" content="b87e8a1a347a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tạo file IFC · Tài liệu ifcnext</title>
 <meta name="description" content="Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP).">
@@ -31,7 +31,7 @@ cột, dầm, đồ nội thất) và ifcnext ghi ra một file IFC4 hoặc IFC2
   <li><strong>CLI</strong>: <code>ifcnext create spec.json -o out.ifc</code>.</li>
   <li><strong>AI agent</strong>: công cụ MCP <code>ifc_create</code> (xem <a href="mcp.html">MCP server</a>), nên bạn có thể
     nhờ Claude tạo "một căn hộ 6 × 4 m có một phòng ngủ" và nhận về một file.</li>
-  <li><strong>HTTP</strong>: <code>POST /v1/create</code> trên <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>HTTP</strong>: <code>POST /api/v1/create</code> trên <code>ifcnext serve --allow-write</code>.</li>
 </ul>
 
 <h2 id="a-small-flat-in-one-command">Một căn hộ nhỏ chỉ với một lệnh</h2>
@@ -331,7 +331,7 @@ bạn truyền <code>overwrite</code>.</p>
 <em>"Tạo designs/flat.ifc: một căn hộ 6 × 4 m, cao 3 m, cửa ra vào ở phía nam, một phòng ngủ ở phía đông
 có cửa sổ"</em> sẽ cho ra một file mà agent có thể kiểm tra ngay bằng <code>ifc_count</code> hoặc
 <code>ifc_elements</code>. Đường dẫn phải nằm trong <code>--root</code> và kết thúc bằng <code>.ifc</code>. Với
-<code>ifcnext serve</code>, công cụ này và <code>POST /v1/create</code> chỉ có khi bật <code>--allow-write</code>.</p>
+<code>ifcnext serve</code>, công cụ này và <code>POST /api/v1/create</code> chỉ có khi bật <code>--allow-write</code>.</p>
 
 <h2 id="lower-level">Mức thấp hơn</h2>
 <p>Với các trình export đã có sẵn hình học (Revit, Blender, glTF), hãy dùng <code>element</code> với

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="3348d4d80246">
+<meta name="ifcnext-source" content="77a24dee35d6">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -281,7 +281,7 @@ file không bao giờ được nạp vào bộ nhớ. Không có gì được gh
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
               [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]</code></pre>
-<p>Phục vụ các file IFC trong <code>--root</code> dưới dạng JSON API (<code>GET|POST /v1/{op}</code>, stream NDJSON, dự án
+<p>Phục vụ các file IFC trong <code>--root</code> dưới dạng JSON API (<code>GET|POST /api/v1/{op}</code>, stream NDJSON, dự án
 và API key) và một MCP endpoint (<code>POST /mcp</code>). <code>--root</code> cũng có thể là một bucket
 (<code>s3://bucket/prefix</code>, <code>gs://bucket/prefix</code>, <code>az://account/container/prefix</code>), nhận upload
 giống như một thư mục, hoặc một thư mục web, phục vụ ở chế độ chỉ đọc.

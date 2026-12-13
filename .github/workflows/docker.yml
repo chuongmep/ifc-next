@@ -74,9 +74,9 @@ jobs:
           mkdir -p models && cp crates/ifcnext-core/tests/data/wall_opening.ifc models/
           docker run -d --name ifcnext-smoke -p 8080:8080 -e IFCNEXT_TOKEN=smoke-test-token-0123456789 -v "$PWD/models:/data:ro" ifcnext:test
           for i in $(seq 30); do curl -sf http://localhost:8080/health && break; sleep 1; done
-          curl -sf -H "Authorization: Bearer smoke-test-token-0123456789" 'http://localhost:8080/v1/count?model=wall_opening.ifc&types=IfcWall' | tee out.json
+          curl -sf -H "Authorization: Bearer smoke-test-token-0123456789" 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&types=IfcWall' | tee out.json
           grep -q '"count":1' out.json
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/v1/models)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/models)" = 401
           for i in $(seq 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' ifcnext-smoke)" = healthy ] && break; sleep 2; done
           docker inspect -f '{{.State.Health.Status}}' ifcnext-smoke | grep -qx healthy
           docker rm -f ifcnext-smoke

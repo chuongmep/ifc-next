@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="0d5ad1bc9690">
+<meta name="ifcnext-source" content="7702dab0337c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Đọc IFC từ S3, Azure Blob hoặc HTTP · Tài liệu ifcnext</title>
 <meta name="description" content="Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa.">
@@ -247,15 +247,15 @@ các câu trả lời JSON. Mô hình được sao chép vào cache trên đĩa 
 theo ETag) nhiều nhất 30 giây một lần. Cần tạo gì ở mỗi nhà cung cấp và đặt gì, từng bước một:
 <a href="self-hosting.html#storage">Nhà cung cấp lưu trữ</a>.</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>Đường dẫn mô hình dưới một root từ xa không được chứa <code>..</code>, <code>.</code> hay phần rỗng (<code>403
 forbidden</code>), nên client không thể truy cập đường dẫn khác trên host, bucket khác hay container khác. Mô hình được sao chép
 với kích thước tối đa <code>--max-model-mb</code> (mặc định 4096 MB, <code>0</code>: không giới hạn); mô hình lớn hơn sẽ thất bại với
 <code>too_large</code>.</p>
 <p>Bucket nhận upload, <code>create</code> và <code>edit</code> (với <code>--allow-upload</code> và
 <code>--allow-write</code>): chúng được lưu dạng nén dưới <code>.ifcnext/files</code> của prefix, dưới dạng
-<a href="http-api.html#files">file</a> có phiên bản. Thư mục web (<code>https://</code>) chỉ đọc và không liệt kê được, nên <code>/v1/models</code> ở đó trống; mô hình vẫn mở được theo
+<a href="http-api.html#files">file</a> có phiên bản. Thư mục web (<code>https://</code>) chỉ đọc và không liệt kê được, nên <code>/api/v1/models</code> ở đó trống; mô hình vẫn mở được theo
 đường dẫn.</p>
 
 <h2 id="c-abi">C ABI</h2>

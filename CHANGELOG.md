@@ -10,18 +10,18 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
-- Projects and API keys for `ifcnext serve`. A project (`POST /v1/projects`, or
+- Projects and API keys for `ifcnext serve`. A project (`POST /api/v1/projects`, or
   `ifcnext projects create`) groups the models whose path starts with its id, with its own routes:
-  `/v1/projects/{p}/models[/{folder}]` lists them, `PUT|GET|DELETE /v1/projects/{p}/models/{path}`
-  uploads, reads and deletes a model (`?version=N`), and `/v1/projects/{p}/models/{path}/{op}`
-  runs any operation on it; `DELETE /v1/projects/{p}?cascade=true` deletes it with its models. An
-  API key (`POST /v1/auth/api-keys`, or `ifcnext keys create`, sent as `X-API-Key` or
+  `/api/v1/projects/{p}/models[/{folder}]` lists them, `PUT|GET|DELETE /api/v1/projects/{p}/models/{path}`
+  uploads, reads and deletes a model (`?version=N`), and `/api/v1/projects/{p}/models/{path}/{op}`
+  runs any operation on it; `DELETE /api/v1/projects/{p}?cascade=true` deletes it with its models. An
+  API key (`POST /api/v1/auth/api-keys`, or `ifcnext keys create`, sent as `X-API-Key` or
   `Authorization: Bearer`) has permissions (`read`, `write`, `admin`) over scopes (`full_access`,
   `project:hospital`, `project:hospital/Block A`), and may expire (`expires_in_days`). It is shown
   once: the store keeps its SHA-256 in `.ifcnext/keys`, so every server on the store accepts it, and
-  `DELETE /v1/auth/api-keys/{key_id}` revokes it without a restart. Scopes are checked on every
-  model a request reads or writes, by path or id, over REST and MCP; `GET /v1/models` and
-  `GET /v1/projects` list only what the key may read; `GET /v1/auth/status` shows the caller. The
+  `DELETE /api/v1/auth/api-keys/{key_id}` revokes it without a restart. Scopes are checked on every
+  model a request reads or writes, by path or id, over REST and MCP; `GET /api/v1/models` and
+  `GET /api/v1/projects` list only what the key may read; `GET /api/v1/auth/status` shows the caller. The
   server's token stays the admin.
 - Rate limits: `--rate-limit` (`IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; 1000
   requests a minute, `0` turns it off) per API key, and a key may have its own;
@@ -41,8 +41,8 @@ when the minor version goes up, and each one is listed here.
 - Uploads, `create` and `edit` keep every file under a UUIDv7 id in `.ifcnext/files` of the store
   with a record (path, version, size, sha256, time). A path written again adds a version; `model=`
   takes a path (its latest version) or an id (that version). New endpoints:
-  `GET /v1/files/{path or id}` (records), `GET /v1/files/{path or id}/content` (download) and
-  `DELETE /v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken.
+  `GET /api/v1/files/{path or id}` (records), `GET /api/v1/files/{path or id}/content` (download) and
+  `DELETE /api/v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken.
 - Uploads and writes to S3, Google Cloud Storage (`gs://`, new, with an HMAC key) and Azure Blob
   Storage, not only to folders. Files the server stored in a bucket are read from a disk cache (`--cache-dir`,
   `--cache-max-mb`, 10 GiB), memory-mapped like local files.
@@ -52,7 +52,7 @@ when the minor version goes up, and each one is listed here.
   to a fifth or less of its size, and the store costs that much less). An upload may be sent plain
   or as gzip. The record adds `"encoding": "gzip"` and `stored_bytes`; `bytes` and `sha256` stay
   those of the IFC file. A file is unpacked once to the cache folder to be opened (and checked
-  against its `sha256`), and `GET /v1/files/{path or id}/content` sends it compressed
+  against its `sha256`), and `GET /api/v1/files/{path or id}/content` sends it compressed
   (`Content-Encoding: gzip`) to clients that accept it. Files stored plain by an earlier version
   are still read.
 - A memory limit for the open models: `--memory-mb`, `IFCNEXT_MEMORY_MB` or `memory_mb` in
@@ -77,8 +77,11 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- The HTTP API of `ifcnext serve` is under `/api/v1` (`/api/v1/models`, `/api/v1/count`, ...),
+  so a domain's proxy can send `/api/*` to ifcnext and the rest to a website; `/api/health` and
+  `/api/mcp` answer as `/health` and `/mcp`. The `/v1/...` paths keep working.
 - `ifcnext serve` limits each API key to 1000 requests a minute and each address without a key to
-  100 by default (`0` turns a limit off; the server's token is not limited), and `GET /v1/models`
+  100 by default (`0` turns a limit off; the server's token is not limited), and `GET /api/v1/models`
   answers at most 1000 models a page (its reply adds `pagination`: follow `next_offset`).
 - Uploads, `create` and `edit` no longer replace files in the folder: the result is a new version
   under `.ifcnext/files`, and an edit no longer needs `"overwrite": true` to save over the model it
