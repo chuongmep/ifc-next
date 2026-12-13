@@ -18,6 +18,41 @@ when the minor version goes up, and each one is listed here.
   `localId` manage them. A new **Models** panel (`ifc.models`) adds, shows, hides and closes
   models; the console has `ifc.models()`; `ifcnext-embed.js` takes a list
   (`data-ifcnext='["a.ifc", "b.ifc"]'` or `src: [...]`); the example opens several files at once.
+- `ifcnext-convert`, a new crate that converts models to tables, schedules and 3D, in pure Rust
+  with no C library: CSV, TSV, JSON, NDJSON, Excel (`.xlsx`), SQLite, Parquet and DuckDB (through
+  the `duckdb` program); Primavera P6 XER from the model's `IfcTask` work schedule (or one activity
+  per element); OBJ, STL, glTF, GLB and USD (`.usda`). Every table format holds the same tables
+  (`elements`, `properties`, `tree`, `model`) with typed values. Files appear only when complete, a
+  large Excel table continues on further sheets, a GLB is split below 4 GiB, and the files of one
+  output (OBJ and MTL, glTF and BIN) are replaced together or not at all. XER activities keep their
+  time of day on an 8-hour, 5-day calendar, and codes, loops and repeated links P6 would refuse are
+  cleaned with a warning. Also in the
+  `ifcnext` crate as `ifcnext::convert` (feature `convert`, on by default).
+- `ifcnext convert` writes every format above, chosen by the output's extension or `--to`, with
+  `--formats` to list them. New options: `-t`/`--type` (`--include` still works), `-w`/`--where`,
+  `--tables`, `--wide`/`--narrow`, `-s`/`--select`, `--no-properties`, `--activities`, `--duckdb`,
+  `--embed` and `-n`/`--no-clobber` (keep an existing output).
+- The `convert` operation in the C ABI (to a file, or to bytes in the binary reply; the static
+  `convert` opens a file, and `{"formats": true}` lists the formats), and `convert` with a bytes
+  variant and the static `convert` / `convertFormats` in every SDK (Python, JavaScript/TypeScript,
+  C#, Java, Kotlin, Go, Swift, Ruby, PHP, C++, Rust).
+- HTTP: `GET|POST /v1/convert` returns the converted model as a download; with `--allow-write`,
+  `POST /v1/convert` with `output` writes it into the served folder. MCP: the `ifc_convert` tool
+  (with `--allow-write`).
+- Web: `IfcModel.convert(format, options)` in `@chuongmep/ifcnext-web` converts in the browser
+  (`{data, report}`), `Ifcnext.convertFormats()`, and `exportModel` in the worker client.
+- Docs: a "Convert: tables, schedules, 3D" page; the CLI, HTTP, MCP, C ABI, Geometry and SDK pages
+  cover `convert`.
+
+### Changed
+
+- `ifcnext convert` prints its summary on two lines (the counts, then
+  `BYTES bytes in FILES | parse S, convert S`), and with `-f json` the report is the `convert`
+  operation's: `format`, `files`, `bytes`, `tables`, `geometry` (`products`, `triangles`, `failed`,
+  `warnings`, `errors`), `warnings`, `seconds` (a number) and `parse_seconds`. Before, the
+  geometry counts were top-level fields and `seconds` was an object of phases.
+- The browser module's WASI shim (`bindings/web/wasi.js`) answers the file calls the threaded
+  module links with errors, since the browser has no file system.
 
 ## [0.3.0] - 2026-12-13
 

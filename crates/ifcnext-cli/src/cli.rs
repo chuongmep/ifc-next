@@ -37,8 +37,8 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub no_index: bool,
     /// Log what ifcnext does on stderr: -v info (models opened, requests
-    /// served), -vv debug (timings, decisions), -vvv trace; `convert -v`
-    /// also prints per-product warnings
+    /// served), -vv debug (timings, decisions, and
+    /// the per-product warnings of `convert`), -vvv trace
     #[arg(short = 'v', long = "verbose", global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
     /// Log level: off, error, warn, info, debug or trace (printed on stderr,
@@ -110,7 +110,13 @@ pub enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Convert geometry to .obj, .stl, .glb (streamed in batches)
+    /// Convert a model to tables, a schedule or 3D: CSV, TSV, JSON, NDJSON,
+    /// Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF, GLB, USD.
+    ///
+    /// The format comes from the output extension (or --to). Data formats
+    /// hold the tables elements, properties, tree and model; 3D formats the
+    /// geometry of every product. The output is written next to its target
+    /// and renamed into place when complete. `--formats` lists the formats.
     Convert(ConvertArgs),
     /// Find clashes in one model or between several (hard, clearance, duplicates).
     ///
@@ -170,7 +176,8 @@ pub enum Cmd {
     ///
     /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
     /// (info, count, group, units, get, elements, entities) on `model=<path>`;
-    /// elements and entities stream NDJSON. Binding to a non-local address
+    /// elements and entities stream NDJSON; GET /v1/convert?model=..&format=..
+    /// downloads the model as CSV, Excel, Parquet, GLB, ... Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
     ///
     /// A non-local --bind also needs a token of at least 16 characters (not a
@@ -187,7 +194,8 @@ pub enum Cmd {
     /// ifc_clash (clash detection), ifc_get over the IFC files in --root, plus
     /// with --allow-write, ifc_create, which writes new IFC files into --root
     /// (never outside it; never over an existing file unless asked), and
-    /// ifc_edit, which edits a model in place or into a new file. Without
+    /// ifc_edit, which edits a model in place or into a new file, and
+    /// ifc_convert, which writes a model as tables, a schedule or 3D. Without
     /// --allow-write the folder is never changed.
     Mcp {
         /// Folder whose IFC files are served (nothing outside it can be read):
@@ -197,7 +205,7 @@ pub enum Cmd {
         /// Models kept open in memory
         #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
         max_models: usize,
-        /// Offer ifc_create and ifc_edit, which write IFC files in the folder
+        /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
         /// (off by default: text inside a model could steer an agent)
         #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
         allow_write: bool,
@@ -298,32 +306,77 @@ pub struct ClashArgs {
 // `ifcnext convert` (help: on `Cmd::Convert`)
 #[derive(Args)]
 pub struct ConvertArgs {
-    pub input: PathBuf,
-    pub output: PathBuf,
-    /// Only these entity types (repeatable / comma separated)
+    /// The IFC file
+    #[arg(required_unless_present = "formats")]
+    pub input: Option<PathBuf>,
+    /// The output file; its extension gives the format unless --to does
+    #[arg(required_unless_present = "formats")]
+    pub output: Option<PathBuf>,
+    /// Output format: csv, tsv, json, ndjson, xlsx, sqlite, parquet, duckdb,
+    /// xer, obj, stl, glb, gltf, usd (default: from the output extension)
+    #[arg(long, value_name = "FORMAT")]
+    pub to: Option<String>,
+    /// Keep an existing output file: fail instead of replacing it
+    #[arg(short = 'n', long)]
+    pub no_clobber: bool,
+    /// Only these entity types or globs, case-insensitive (repeatable /
+    /// comma separated; `--include` is the older name)
+    #[arg(short = 't', long = "type", alias = "include", value_delimiter = ',')]
+    pub types: Vec<String>,
+    /// Filter expression, as for `elements` (repeatable, all must match)
+    #[arg(short = 'w', long = "where")]
+    pub filters: Vec<String>,
+    /// Data formats: the tables to write (elements, properties, tree, model;
+    /// default: elements, or all four for xlsx, sqlite and duckdb)
     #[arg(long, value_delimiter = ',')]
-    pub include: Vec<String>,
-    /// Skip these entity types (default: IfcOpeningElement,IfcSpace)
+    pub tables: Option<Vec<String>>,
+    /// Data formats: one column per property in `elements` (default for
+    /// csv, tsv, xlsx and parquet)
+    #[arg(long)]
+    pub wide: bool,
+    /// Data formats: built-in columns only, properties in `properties`
+    /// (default for sqlite and duckdb)
+    #[arg(long, conflicts_with = "wide")]
+    pub narrow: bool,
+    /// Data formats: the columns of `elements`, in order (comma separated)
+    #[arg(short, long, value_delimiter = ',')]
+    pub select: Option<Vec<String>>,
+    /// Data formats: leave property and quantity values out
+    #[arg(long)]
+    pub no_properties: bool,
+    /// XER: activities from the model's tasks (default) or one per element
+    #[arg(long, value_name = "tasks|elements", value_parser = ["tasks", "elements"])]
+    pub activities: Option<String>,
+    /// DuckDB: the duckdb program (default: IFCNEXT_DUCKDB, else duckdb on the PATH)
+    #[arg(long, value_name = "PROGRAM")]
+    pub duckdb: Option<PathBuf>,
+    /// Geometry: skip these entity types (default: IfcOpeningElement,IfcSpace)
     #[arg(long, value_delimiter = ',')]
     pub exclude: Option<Vec<String>>,
-    /// Do not subtract openings
+    /// Geometry: do not subtract openings
     #[arg(long)]
     pub no_openings: bool,
-    /// Segments per full circle
+    /// Geometry: segments per full circle
     #[arg(long, default_value_t = 24)]
     pub segments: usize,
-    /// Y-up output (default for .glb)
+    /// Geometry: Y-up output (default for .glb and .gltf)
     #[arg(long)]
     pub y_up: bool,
-    /// Z-up output (IFC convention; default for .obj/.stl)
+    /// Geometry: Z-up output (IFC convention; default for .obj, .stl and .usda)
     #[arg(long, conflicts_with = "y_up")]
     pub z_up: bool,
-    /// Move the model bounding-box centre to the origin (needs an extra pass)
+    /// Geometry: move the model bounding-box centre to the origin (needs an extra pass)
     #[arg(long)]
     pub center: bool,
-    /// Start a new .glb part when the binary buffer exceeds this many MB
+    /// GLB: start a new part when the binary buffer exceeds this many MB
     #[arg(long, default_value_t = 1536)]
     pub glb_split_mb: usize,
+    /// glTF: the buffer inside the .gltf (base64) instead of a .bin next to it
+    #[arg(long)]
+    pub embed: bool,
+    /// List the formats and exit (-f json: as JSON)
+    #[arg(long)]
+    pub formats: bool,
 }
 
 // `ifcnext write` (help: on `Cmd::Write`)
@@ -403,7 +456,7 @@ pub struct ServeArgs {
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
-    /// Allow POST /v1/create, POST /v1/edit and the MCP tools ifc_create and ifc_edit to write IFC files in the folder
+    /// Allow POST /v1/create, POST /v1/edit, POST /v1/convert with an output and the MCP tools ifc_create, ifc_edit and ifc_convert to write files in the folder
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
     /// Connections served at once; more are answered 503

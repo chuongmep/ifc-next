@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7b86cc92e09f">
+<meta name="ifcnext-source" content="db1e6adbcfa1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn PHP SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -206,6 +206,9 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>$m-&gt;elements(types:, where:, select:, limit:)</code></td><td>Records</td><td>Dùng được với <code>foreach</code>, trả ra các mảng</td></tr>
 <tr><td><code>$m-&gt;clash($tests, $name = null)</code></td><td>array (ClashReport)</td><td>Phát hiện va chạm (clash): <code>tests</code> như trong <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>Ifcnext\clash($models, $tests)</code></td><td>array (ClashReport)</td><td>Kiểm tra nhiều file cùng lúc; <code>models</code> là đường dẫn hoặc <code>{path, name}</code></td></tr>
+<tr><td><code>$m-&gt;convert($output, $options = [])</code></td><td>array (ConvertReport)</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
+<tr><td><code>$m-&gt;convertBytes($format, $options = [])</code></td><td>[string, array]</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
+<tr><td><code>Ifcnext\convert($path, $output, $options = [])</code></td><td>array (ConvertReport)</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifcnext\convertFormats()</code> liệt kê các định dạng</td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>Mọi operation</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
 <tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

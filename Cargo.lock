@@ -404,6 +404,7 @@ name = "ifcnext"
 version = "0.3.0"
 dependencies = [
  "ifcnext-clash",
+ "ifcnext-convert",
  "ifcnext-core",
  "ifcnext-edit",
  "ifcnext-write",
@@ -428,6 +429,7 @@ dependencies = [
  "flate2",
  "hmac",
  "ifcnext-clash",
+ "ifcnext-convert",
  "ifcnext-core",
  "ifcnext-ops",
  "ifcnext-write",
@@ -437,6 +439,18 @@ dependencies = [
  "sha2",
  "tiny_http",
  "ureq",
+]
+
+[[package]]
+name = "ifcnext-convert"
+version = "0.3.0"
+dependencies = [
+ "flate2",
+ "ifcnext-core",
+ "ifcnext-write",
+ "log",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]
@@ -477,6 +491,7 @@ version = "0.3.0"
 dependencies = [
  "flate2",
  "ifcnext-clash",
+ "ifcnext-convert",
  "ifcnext-core",
  "ifcnext-edit",
  "ifcnext-write",
@@ -490,6 +505,7 @@ name = "ifcnext-wasm"
 version = "0.3.0"
 dependencies = [
  "ifcnext-clash",
+ "ifcnext-convert",
  "ifcnext-core",
  "ifcnext-ops",
  "rayon",

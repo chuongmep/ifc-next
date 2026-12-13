@@ -2,57 +2,65 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="724bc0fbdccd">
+<meta name="ifcnext-source" content="8966a273fea2">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何与转换 · ifcnext 文档</title>
-<meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、OBJ 和 STL：选项、坐标系、支持范围与性能。">
+<meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
 <meta property="og:title" content="几何与转换 · ifcnext 文档">
-<meta property="og:description" content="用 ifcnext 将 IFC 几何转换为 GLB、OBJ 和 STL：选项、坐标系、支持范围与性能。">
+<meta property="og:description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="geometry" data-updated="2026-12-13">
 <main>
 <h1>几何与转换</h1>
 <p class="lead"><code>ifcnext convert</code> 把 IFC 模型中的产品转换为三角网格，并写出为
-<b>GLB</b>（二进制 glTF 2.0）、<b>OBJ</b>（+ MTL）或 <b>STL</b>。洞口会被扣减，所有网格的法向
+<b>GLB</b>（二进制 glTF 2.0）、<b>glTF</b>、<b>OBJ</b>（+ MTL）、<b>STL</b> 或 <b>USD</b>。（它也能写出表格和
+进度计划：见 <a href="convert.html">转换</a>。）洞口会被扣减，所有网格的法向
 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
 
 <h2 id="basic-usage">基本用法</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
+19 products, 1460 triangles, 0 failed, 0 warnings
+… bytes in model.glb | parse …</code></pre>
 <p>输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 <code>IfcConvert</code> 一致：
 不导出 <code>IfcOpeningElement</code> 和 <code>IfcSpace</code>，扣减洞口，GLB 采用 Y 轴向上。</p>
 
 <h2 id="options">选项</h2>
 <div class="table-wrap"><table>
 <tr><th>选项</th><th>默认值</th><th>作用</th></tr>
-<tr><td><code>--include T,…</code></td><td>所有产品</td><td>只导出这些实体类型（可重复，逗号分隔）</td></tr>
+<tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>所有产品</td><td>只导出这些实体类型或通配模式（可重复，逗号分隔）</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>跳过这些类型。设置后会替换默认列表。</td></tr>
 <tr><td><code>--no-openings</code></td><td>关闭</td><td>不扣减洞口（更快；墙保持实心）</td></tr>
 <tr><td><code>--segments N</code></td><td>24</td><td>曲线几何每整圆的分段数</td></tr>
-<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB 为 Y 轴向上，OBJ/STL 为 Z 轴向上</td><td>输出的向上轴</td></tr>
+<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB 和 glTF 为 Y 轴向上，OBJ、STL 和 USD 为 Z 轴向上</td><td>输出的向上轴</td></tr>
 <tr><td><code>--center</code></td><td>关闭</td><td>把模型包围盒的中心移到原点（多一遍处理）。适用于坐标值很大的带地理坐标的模型。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>二进制缓冲区超过 N MB 时开始写新的 <code>.partN.glb</code>（GLB 上限为 4 GiB）</td></tr>
+<tr><td><code>--embed</code></td><td>关闭</td><td>glTF：把缓冲区（base64）放在 <code>.gltf</code> 内，而不是旁边的 <code>.bin</code> 中</td></tr>
+<tr><td><code>-n</code></td><td>关闭</td><td>保留已存在的输出：以退出码 2 退出，而不是替换它</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>关闭</td><td>全局日志选项（见<a href="logging.html">日志</a>）：<code>-vv</code> 会记录被跳过的产品及其警告</td></tr>
 <tr><td><code>-j N</code></td><td>所有核心</td><td>工作线程数</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
-1 products, 44 triangles, 0 failed, 0 warnings | parse …
+1 products, 44 triangles, 0 failed, 0 warnings
+… bytes in columns.obj, columns.mtl | parse …
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
-2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 24 triangles, 0 failed, 0 warnings
+… bytes in solid.stl | parse …</code></pre>
 
 <h2 id="output-formats">输出格式</h2>
 <div class="table-wrap"><table>
 <tr><th>格式</th><th>结构</th><th>元数据</th><th>说明</th></tr>
 <tr><td>GLB</td><td>每个产品一个节点，映射项使用实例化网格</td><td>节点名 = GlobalId；extras 为 <code>{id, type, name}</code>；材质来自 IFC 样式</td><td>拆分为小于 4 GiB 的多个部分；最适合查看器和 Web</td></tr>
+<tr><td>glTF</td><td>同 GLB，缓冲区放在 <code>.gltf</code> 旁边的 <code>.bin</code> 中（使用 <code>--embed</code> 时放在其内部）</td><td>同 GLB</td><td>文本 JSON；便于查看</td></tr>
 <tr><td>OBJ + MTL</td><td>每个产品一个组</td><td>组名 = GlobalId；材质在 <code>.mtl</code> 中</td><td>文本格式，体积大；几乎所有软件都能导入</td></tr>
 <tr><td>STL</td><td>一个二进制三角形集合</td><td>无</td><td>用于 3D 打印和网格工具；三角形数量在流的末尾回填</td></tr>
+<tr><td>USD (<code>.usda</code>)</td><td><code>/Model</code> 下每个产品一个 <code>Xform</code>，每种颜色一个 <code>Mesh</code></td><td>属性 <code>ifc:globalId</code>、<code>ifc:class</code>、<code>ifc:name</code>、<code>ifc:id</code></td><td>Omniverse、Reality Composer、USD 管线；<code>metersPerUnit = 1</code></td></tr>
 </table></div>
 <p>颜色依次取自表示上的样式项、材质样式和按类型设定的默认值。例如，
 窗呈玻璃质感，楼板为灰色。</p>
@@ -63,49 +71,33 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <div class="table-wrap"><table>
 <tr><th>问题</th><th>回答</th></tr>
 <tr><td>坐标的单位</td><td>米，所有格式都一样</td></tr>
-<tr><td>向上轴</td><td>GLB 中为 Y 轴向上（glTF 的要求），OBJ 和 STL 中为 Z 轴向上（与 IFC 相同）。可用 <code>--y-up</code> / <code>--z-up</code> 更改。</td></tr>
+<tr><td>向上轴</td><td>GLB 和 glTF 中为 Y 轴向上（glTF 的要求），OBJ、STL 和 USD 中为 Z 轴向上（与 IFC 相同）。可用 <code>--y-up</code> / <code>--z-up</code> 更改。</td></tr>
 <tr><td>原点</td><td>模型自身的原点。带地理坐标的模型可能离原点数公里，在查看器中会损失精度：请加上 <code>--center</code>。</td></tr>
 <tr><td>哪个网格对应哪个构件</td><td>GLB 节点名和 OBJ 组名就是构件的 GlobalId；GLB extras 中还带有 <code>id</code>、<code>type</code> 和 <code>name</code>，因此在查看器中点击即可回溯到构件的属性。</td></tr>
 </table></div>
 
 <h2 id="from-code">在程序中使用</h2>
-<p>转换是命令行功能。程序可以运行 <code>ifcnext convert</code>，并通过
-<code>-f json</code> 读取其摘要：</p>
-<pre data-lang="sh"><code>$ ifcnext -f json convert wall_opening.ifc walls.glb --include IfcWall
-{
-  "errors": [],
-  "failed": 0,
-  "files": ["walls.glb"],
-  "products": 1,
-  "seconds": { "geometry_and_write": 0.0011, "parse": 0.0010, "prepare": 0.0002 },
-  "triangles": 32,
-  "warnings": 0
-}</code></pre>
+<p>每个 SDK 也都能转换，输出到文件或内存中的字节，上面的选项以 JSON 字段给出
+（<code>types</code>、<code>exclude</code>、<code>openings</code>、<code>y_up</code>、<code>center</code> 等）。各语言的调用、返回的报告以及 HTTP 和 MCP
+接口见 <a href="convert.html#from-code">转换</a>。</p>
 <div class="tabs">
 <div class="panel" data-tab="Python">
-<pre data-lang="py"><code>import json, subprocess
+<pre data-lang="py"><code>import ifcnext
 
-r = subprocess.run(["ifcnext", "-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"],
-                   capture_output=True, text=True, check=True)
-summary = json.loads(r.stdout)
-print(summary["products"], "products,", summary["failed"], "failed")</code></pre>
+report = ifcnext.convert("wall_opening.ifc", "walls.glb", types=["IfcWall"])
+print(report["geometry"]["products"], "products,", report["geometry"]["failed"], "failed")</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const { execFileSync } = require("node:child_process");
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
 
-const out = execFileSync("ifcnext", ["-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"]);
-const summary = JSON.parse(out);
-console.log(summary.products, "products,", summary.failed, "failed");</code></pre>
+const report = ifcnext.convert("wall_opening.ifc", "walls.glb", { types: ["IfcWall"] });
+console.log(report.geometry.products, "products,", report.geometry.failed, "failed");</code></pre>
 </div>
 <div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>using System.Diagnostics;
-using System.Text.Json;
+<pre data-lang="cs"><code>using Ifcnext;
 
-var p = Process.Start(new ProcessStartInfo("ifcnext", "-f json convert wall_opening.ifc walls.glb --include IfcWall")
-    { RedirectStandardOutput = true })!;
-var summary = JsonDocument.Parse(p.StandardOutput.ReadToEnd()).RootElement;
-p.WaitForExit();
-Console.WriteLine($"{summary.GetProperty("products")} products, {summary.GetProperty("failed")} failed");</code></pre>
+var report = Ifc.Convert("wall_opening.ifc", "walls.glb", new ConvertOptions { Types = ["IfcWall"] });
+Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Failed} failed");</code></pre>
 </div>
 </div>
 <p>要在浏览器中显示模型，<a href="web-viewer.html">Web 查看器</a>直接用

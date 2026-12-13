@@ -59,7 +59,7 @@ fn main() -> ExitCode {
     if let Some(n) = cli.threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
-    let cx = Ctx { fmt: cli.format, no_index: cli.no_index, verbose: cli.verbose };
+    let cx = Ctx { fmt: cli.format, no_index: cli.no_index };
     if let Err(f) = setup_logging(&cli) {
         return fail(cx.fmt, f);
     }

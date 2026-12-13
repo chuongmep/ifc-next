@@ -187,6 +187,15 @@ export class IfcEngine {
   }
 
   /**
+   * The open model in another format, made in the worker: `format` and
+   * `options` as in `IfcModel.convert` (csv, xlsx, sqlite, parquet, xer, glb,
+   * gltf, usd, ...). Resolves to `{data: Uint8Array, report}`.
+   */
+  exportModel(format, options = {}) {
+    return this._ask(() => this._props(), "exportModel", { format, options });
+  }
+
+  /**
    * Clash tests on the open model, and against `others` (`[{name, source: File|Blob}]`,
    * opened for the tests only): `tests` as in the `clash` operation. `name`
    * names the open model in the report (and in a test's `a.models` / `b.models`).
@@ -405,6 +414,13 @@ if (inWorker) {
     },
     async units({ fields }) {
       return withModel((m) => m.units(fields));
+    },
+    async exportModel({ format, options }, _emit, transfer) {
+      const r = await withModel((m) => m.convert(format, options));
+      // the bytes move to the page instead of being copied
+      const data = r.data.byteOffset === 0 && r.data.byteLength === r.data.buffer.byteLength ? r.data : r.data.slice();
+      transfer.push(data.buffer);
+      return { data, report: r.report };
     },
     async clash({ tests, name, others }) {
       const m = await openModel();

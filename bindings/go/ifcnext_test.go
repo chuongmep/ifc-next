@@ -401,7 +401,7 @@ func TestTypedModel(t *testing.T) {
 
 func TestLogAndDiagnostics(t *testing.T) {
 	v, err := Version()
-	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "clash", "log", "diagnostics"}) {
+	if err != nil || !slices.Equal(v.StaticOps, []string{"version", "create", "edit", "clash", "convert", "log", "diagnostics"}) {
 		t.Fatalf("static ops: %v %v", v.StaticOps, err)
 	}
 	d, err := Diagnostics(0)

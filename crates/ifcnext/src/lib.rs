@@ -1,7 +1,7 @@
 //! `ifcnext` — a fast IFC (BIM) toolkit in pure Rust, in one crate.
 //!
 //! Read, query and mesh IFC2X3, IFC4 and IFC4X3 files, write new ones, edit existing
-//! ones of any size and find clashes. Everything of the core
+//! ones of any size, find clashes and convert models to other formats. Everything of the core
 //! ([`ifcnext-core`](https://docs.rs/ifcnext-core)) is at the root of this crate
 //! ([`Model`], [`query`], [`geom`], [`export`], ...); the other parts are modules,
 //! each behind a feature that is on by default:
@@ -11,6 +11,7 @@
 //! | `write` | `write` | [`ifcnext-write`](https://docs.rs/ifcnext-write): new IFC files |
 //! | `edit` | `edit` | [`ifcnext-edit`](https://docs.rs/ifcnext-edit): edit existing files |
 //! | `clash` | `clash` | [`ifcnext-clash`](https://docs.rs/ifcnext-clash): clash detection |
+//! | `convert` | `convert` | [`ifcnext-convert`](https://docs.rs/ifcnext-convert): CSV, Excel, SQLite, Parquet, DuckDB, XER, OBJ, STL, glTF, USD |
 //!
 //! `ifcnext = { version = "0.2", default-features = false }` keeps only the reader.
 //!
@@ -108,6 +109,24 @@
 //! # #[cfg(not(feature = "clash"))]
 //! # fn main() {}
 //! ```
+//!
+//! # Convert
+//!
+//! ```no_run
+//! # #[cfg(feature = "convert")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use ifcnext::convert::{convert_file, Options};
+//!
+//! let m = ifcnext::Model::open("house.ifc")?;
+//! convert_file(&m, "house.xlsx".as_ref(), &Options::default())?;
+//! let walls = Options { types: vec!["IfcWall*".into()], ..Options::default() };
+//! let report = convert_file(&m, "walls.parquet".as_ref(), &walls)?;
+//! println!("{} rows", report.tables[0].rows);
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "convert"))]
+//! # fn main() {}
+//! ```
 #![warn(missing_docs)]
 
 #[doc(inline)]
@@ -127,3 +146,9 @@ pub use ifcnext_edit as edit;
 /// [`ifcnext-clash`](https://docs.rs/ifcnext-clash) crate).
 #[cfg(feature = "clash")]
 pub use ifcnext_clash as clash;
+
+/// Convert models to tables (CSV, Excel, SQLite, Parquet, DuckDB), a
+/// Primavera P6 schedule (XER) or 3D (OBJ, STL, glTF / GLB, USD) (the
+/// [`ifcnext-convert`](https://docs.rs/ifcnext-convert) crate).
+#[cfg(feature = "convert")]
+pub use ifcnext_convert as convert;

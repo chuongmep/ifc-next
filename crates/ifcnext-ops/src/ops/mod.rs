@@ -2,6 +2,7 @@
 //! features can be added without touching the ABI or other modules.
 
 pub mod clash;
+pub mod convert;
 pub mod diag;
 pub mod edit;
 pub mod model;
@@ -23,7 +24,7 @@ pub fn new_object(op: &str, req: &Json) -> OpResult<Arc<dyn Object>> {
 }
 
 /// Operations that need no handle ([`call_static`]).
-pub const STATIC_OPS: &[&str] = &["version", "create", "edit", "clash", "log", "diagnostics"];
+pub const STATIC_OPS: &[&str] = &["version", "create", "edit", "clash", "convert", "log", "diagnostics"];
 
 /// Operations that need no handle.
 /// The `version` reply: ABI version, crate version and the operation names.
@@ -44,6 +45,7 @@ pub fn call_static(op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
         "create" => write::create(req).map(Out::json),
         "edit" => edit::edit(req).map(Out::json),
         "clash" => clash::run_files(req).map(Out::json),
+        "convert" => convert::run_file(req),
         "log" => diag::log(req).map(Out::json),
         "diagnostics" => diag::diagnostics(req).map(Out::json),
         "version" => Ok(Out::json(version())),

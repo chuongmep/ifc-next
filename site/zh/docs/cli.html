@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="390521ef1677">
+<meta name="ifcnext-source" content="4df187cf50af">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-13">
 <main>
 <h1>CLI 参考</h1>
 <p class="lead">这是 <code>ifcnext</code> 命令的完整参考。要从程序本身获取相同信息，可运行 <code>ifcnext --help</code>、<code>ifcnext &lt;command&gt; --help</code>，或用 <code>ifcnext describe</code> 获取 JSON。</p>
@@ -62,7 +62,7 @@
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>以扁平记录形式输出对象：筛选、选择字段、分组、求和、计数</td></tr>
 <tr><td><a href="#tree"><code>tree</code></a></td><td>空间分解树</td></tr>
 <tr><td><a href="#props"><code>props</code></a></td><td>以 JSON 输出对象的属性集</td></tr>
-<tr><td><a href="#convert"><code>convert</code></a></td><td>将几何转换为 GLB、OBJ 或 STL</td></tr>
+<tr><td><a href="#convert"><code>convert</code></a></td><td>表格（CSV、Excel、SQLite、Parquet、DuckDB、JSON）、P6 进度计划（XER）或 3D（GLB、glTF、OBJ、STL、USD）</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>将 glTF、GLB 或 OBJ（+ 元数据附属文件）转换为 IFC</td></tr>
 <tr><td><a href="#clash"><code>clash</code></a></td><td>单个模型内或多个模型之间的碰撞检测：硬碰撞、净距、重复，支持规则</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>根据 JSON 操作创建新的 IFC 文件（墙、门、窗、楼板、空间）</td></tr>
@@ -177,11 +177,21 @@ IFCPROJECT #1 "Demo École"
 ]</code></pre>
 
 <h2 id="convert">convert</h2>
-<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
-                [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
-<p>所有选项和输出细节见 <a href="geometry.html">几何与转换</a>。</p>
+<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats</code></pre>
+<p>按输出文件的扩展名（或 <code>--to</code>）指定的格式写出模型：表格、Primavera P6 进度计划或 3D。
+已存在的输出文件会被替换，除非给出 <code>-n</code>；文件只在写完后才出现。摘要输出到 stderr。
+使用 <code>-f json</code> 时报告输出到 stdout。表格、所有选项和格式见 <a href="convert.html">转换</a>，3D 选项见 <a href="geometry.html">几何</a>。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …</code></pre>
 
 <h2 id="clash">clash</h2>
 <pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]

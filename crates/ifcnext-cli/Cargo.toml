@@ -1,6 +1,6 @@
 [package]
 name = "ifcnext-cli"
-description = "Native command line for ifcnext (info, validate, query, tree, props, convert, write) with an HTTP API and an MCP server"
+description = "Native command line for ifcnext (info, validate, query, tree, props, convert to data and 3D formats, write) with an HTTP API and an MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,6 +22,7 @@ ifcnext-write = { workspace = true, features = ["json"] }
 clap = { version = "4", features = ["derive", "env"] }
 ifcnext-ops = { workspace = true }
 ifcnext-clash = { workspace = true }
+ifcnext-convert = { workspace = true }
 # reading models from https://, s3:// and az:// (rustls: no OpenSSL to install)
 ureq = "2"
 hmac = "0.12"

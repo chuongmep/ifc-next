@@ -4,54 +4,62 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Geometry &amp; conversion · ifcnext docs</title>
-<meta name="description" content="Convert IFC geometry to GLB, OBJ and STL with ifcnext: options, coordinate systems, coverage and performance.">
+<meta name="description" content="Convert IFC geometry to GLB, glTF, OBJ, STL and USD with ifcnext: options, coordinate systems, coverage and performance.">
 <link rel="stylesheet" href="../assets/style.css">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <meta property="og:title" content="Geometry &amp; conversion · ifcnext docs">
-<meta property="og:description" content="Convert IFC geometry to GLB, OBJ and STL with ifcnext: options, coordinate systems, coverage and performance.">
+<meta property="og:description" content="Convert IFC geometry to GLB, glTF, OBJ, STL and USD with ifcnext: options, coordinate systems, coverage and performance.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../" data-page="geometry" data-updated="2026-12-08">
+<body class="docs" data-root="../" data-page="geometry" data-updated="2026-12-13">
 <main>
 <h1>Geometry &amp; conversion</h1>
 <p class="lead"><code>ifcnext convert</code> turns the products of an IFC model into triangle meshes and writes them as
-<b>GLB</b> (binary glTF 2.0), <b>OBJ</b> (+ MTL) or <b>STL</b>. Openings are subtracted and every mesh is oriented
+<b>GLB</b> (binary glTF 2.0), <b>glTF</b>, <b>OBJ</b> (+ MTL), <b>STL</b> or <b>USD</b>. (It also writes tables and
+schedules: see <a href="convert.html">Convert</a>.) Openings are subtracted and every mesh is oriented
 outward. Output is streamed, so even very large models convert in bounded memory.</p>
 
 <h2>Basic usage</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings | parse …</code></pre>
+19 products, 1460 triangles, 0 failed, 0 warnings
+… bytes in model.glb | parse …</code></pre>
 <p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
 <code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>
 
 <h2>Options</h2>
 <div class="table-wrap"><table>
 <tr><th>Option</th><th>Default</th><th>Effect</th></tr>
-<tr><td><code>--include T,…</code></td><td>all products</td><td>Only these entity types (repeatable, comma separated)</td></tr>
+<tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>all products</td><td>Only these entity types or globs (repeatable, comma separated)</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>Skip these types. Setting it replaces the default list.</td></tr>
 <tr><td><code>--no-openings</code></td><td>off</td><td>Do not subtract openings (faster; walls stay solid)</td></tr>
 <tr><td><code>--segments N</code></td><td>24</td><td>Segments per full circle for curved geometry</td></tr>
-<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB, Z-up for OBJ/STL</td><td>Up axis of the output</td></tr>
+<tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB and glTF, Z-up for OBJ, STL and USD</td><td>Up axis of the output</td></tr>
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
+<tr><td><code>--embed</code></td><td>off</td><td>glTF: the buffer inside the <code>.gltf</code> (base64) instead of a <code>.bin</code> next to it</td></tr>
+<tr><td><code>-n</code></td><td>off</td><td>Keep an existing output: exit 2 instead of replacing it</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>
 </table></div>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
-1 products, 44 triangles, 0 failed, 0 warnings | parse …
+1 products, 44 triangles, 0 failed, 0 warnings
+… bytes in columns.obj, columns.mtl | parse …
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
-2 products, 24 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 24 triangles, 0 failed, 0 warnings
+… bytes in solid.stl | parse …</code></pre>
 
 <h2>Output formats</h2>
 <div class="table-wrap"><table>
 <tr><th>Format</th><th>Structure</th><th>Metadata</th><th>Notes</th></tr>
 <tr><td>GLB</td><td>One node per product, instanced meshes for mapped items</td><td>Node name = GlobalId; extras <code>{id, type, name}</code>; materials from IFC styles</td><td>Split into parts below 4 GiB; best for viewers and web</td></tr>
+<tr><td>glTF</td><td>As GLB, with the buffer in a <code>.bin</code> next to the <code>.gltf</code> (or inside it with <code>--embed</code>)</td><td>As GLB</td><td>Text JSON; easy to inspect</td></tr>
 <tr><td>OBJ + MTL</td><td>One group per product</td><td>Group name = GlobalId; materials in <code>.mtl</code></td><td>Text, large; universal import</td></tr>
 <tr><td>STL</td><td>One binary triangle soup</td><td>None</td><td>For 3D printing and mesh tools; the triangle count is patched at the end of the stream</td></tr>
+<tr><td>USD (<code>.usda</code>)</td><td>One <code>Xform</code> per product under <code>/Model</code>, a <code>Mesh</code> per colour</td><td>Attributes <code>ifc:globalId</code>, <code>ifc:class</code>, <code>ifc:name</code>, <code>ifc:id</code></td><td>Omniverse, Reality Composer, USD pipelines; <code>metersPerUnit = 1</code></td></tr>
 </table></div>
 <p>Colours come from styled items on the representation, then from material styles, then from per-type defaults. For
 example, windows are glass-like and slabs are grey.</p>
@@ -62,49 +70,34 @@ is 4 units long in the GLB, and a model in feet is converted the same way. You n
 <div class="table-wrap"><table>
 <tr><th>Question</th><th>Answer</th></tr>
 <tr><td>Unit of the coordinates</td><td>Metres, in every format</td></tr>
-<tr><td>Up axis</td><td>Y-up in GLB (as glTF requires), Z-up in OBJ and STL (as IFC). Change it with <code>--y-up</code> / <code>--z-up</code>.</td></tr>
+<tr><td>Up axis</td><td>Y-up in GLB and glTF (as glTF requires), Z-up in OBJ, STL and USD (as IFC). Change it with <code>--y-up</code> / <code>--z-up</code>.</td></tr>
 <tr><td>Origin</td><td>The model's own origin. Georeferenced models can be kilometres away from it, which loses precision in viewers: add <code>--center</code>.</td></tr>
 <tr><td>Which mesh is which element</td><td>GLB node names and OBJ group names are the element's GlobalId; GLB extras also carry <code>id</code>, <code>type</code> and <code>name</code>, so a click in a viewer leads back to the element's properties.</td></tr>
 </table></div>
 
 <h2 id="from-code">From a program</h2>
-<p>Conversion is a command-line feature. A program runs <code>ifcnext convert</code> and reads its summary with
-<code>-f json</code>:</p>
-<pre data-lang="sh"><code>$ ifcnext -f json convert wall_opening.ifc walls.glb --include IfcWall
-{
-  "errors": [],
-  "failed": 0,
-  "files": ["walls.glb"],
-  "products": 1,
-  "seconds": { "geometry_and_write": 0.0011, "parse": 0.0010, "prepare": 0.0002 },
-  "triangles": 32,
-  "warnings": 0
-}</code></pre>
+<p>Every SDK converts too, to a file or to bytes in memory, with the options above as JSON fields
+(<code>types</code>, <code>exclude</code>, <code>openings</code>, <code>y_up</code>, <code>center</code>, ...). See
+<a href="convert.html#from-code">Convert</a> for the calls in each language, the report they return, and the HTTP and MCP
+routes.</p>
 <div class="tabs">
 <div class="panel" data-tab="Python">
-<pre data-lang="py"><code>import json, subprocess
+<pre data-lang="py"><code>import ifcnext
 
-r = subprocess.run(["ifcnext", "-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"],
-                   capture_output=True, text=True, check=True)
-summary = json.loads(r.stdout)
-print(summary["products"], "products,", summary["failed"], "failed")</code></pre>
+report = ifcnext.convert("wall_opening.ifc", "walls.glb", types=["IfcWall"])
+print(report["geometry"]["products"], "products,", report["geometry"]["failed"], "failed")</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const { execFileSync } = require("node:child_process");
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
 
-const out = execFileSync("ifcnext", ["-f", "json", "convert", "wall_opening.ifc", "walls.glb", "--include", "IfcWall"]);
-const summary = JSON.parse(out);
-console.log(summary.products, "products,", summary.failed, "failed");</code></pre>
+const report = ifcnext.convert("wall_opening.ifc", "walls.glb", { types: ["IfcWall"] });
+console.log(report.geometry.products, "products,", report.geometry.failed, "failed");</code></pre>
 </div>
 <div class="panel" data-tab="C#">
-<pre data-lang="cs"><code>using System.Diagnostics;
-using System.Text.Json;
+<pre data-lang="cs"><code>using Ifcnext;
 
-var p = Process.Start(new ProcessStartInfo("ifcnext", "-f json convert wall_opening.ifc walls.glb --include IfcWall")
-    { RedirectStandardOutput = true })!;
-var summary = JsonDocument.Parse(p.StandardOutput.ReadToEnd()).RootElement;
-p.WaitForExit();
-Console.WriteLine($"{summary.GetProperty("products")} products, {summary.GetProperty("failed")} failed");</code></pre>
+var report = Ifc.Convert("wall_opening.ifc", "walls.glb", new ConvertOptions { Types = ["IfcWall"] });
+Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Failed} failed");</code></pre>
 </div>
 </div>
 <p>To show a model in a browser, the <a href="web-viewer.html">web viewer</a> meshes the IFC file itself with

@@ -96,6 +96,11 @@ final class IfcException extends \RuntimeException
  * - CreateResult (create): path (the file written); summary (a WriteSummary); results (the
  *   reply of each operation, in order).
  * - EditResult (edit): path (the file written); saved (a SaveResult without path); results.
+ * - ConvertReport (Model::convert, Model::convertBytes, convert): format; files (written, main file
+ *   first; empty for convertBytes); bytes; tables (ConvertTable: name, rows, columns); geometry
+ *   (3D formats only, else absent: products, triangles, failed, warnings, errors); warnings; seconds.
+ * - ConvertFormat (convertFormats): name; extensions; kind ("data", "schedule", "geometry");
+ *   multi_table; bytes (Model::convertBytes can make it); description.
  * - ClashReport (Model::clash, clash): units (length unit of distances, points and boxes: "m");
  *   models (the model names, in order); elements (elements meshed); triangles (triangles
  *   meshed); mesh_ms (time spent meshing, ms); errors (ClashError: elements that could not be
@@ -178,6 +183,31 @@ final class IfcException extends \RuntimeException
  *     clashes: list<Clash>
  * }
  * @psalm-type ClashError = array{model: string, id: int, error: string}
+ * @psalm-type ConvertTable = array{name: string, rows: int, columns: int}
+ * @psalm-type ConvertGeometry = array{
+ *     products: int,
+ *     triangles: int,
+ *     failed: int,
+ *     warnings: int,
+ *     errors: list<array{id: int, error: string}>
+ * }
+ * @psalm-type ConvertReport = array{
+ *     format: string,
+ *     files: list<string>,
+ *     bytes: int,
+ *     tables: list<ConvertTable>,
+ *     geometry?: ConvertGeometry,
+ *     warnings: list<string>,
+ *     seconds: float|int
+ * }
+ * @psalm-type ConvertFormat = array{
+ *     name: string,
+ *     extensions: list<string>,
+ *     kind: string,
+ *     multi_table: bool,
+ *     bytes: bool,
+ *     description: string
+ * }
  * @psalm-type ClashReport = array{
  *     units: string,
  *     models: list<string>,
@@ -846,6 +876,7 @@ final class Records implements \IteratorAggregate
  * @psalm-import-type GroupResult from Types
  * @psalm-import-type TreeNode from Types
  * @psalm-import-type ClashReport from Types
+ * @psalm-import-type ConvertReport from Types
  */
 final class Model extends Handle
 {
@@ -1063,6 +1094,39 @@ final class Model extends Handle
     public function clash(array $tests, ?string $name = null): array
     {
         return $this->call('clash', ['tests' => array_values($tests), 'name' => $name]);
+    }
+
+    /**
+     * Converts this model to another format, written to $output (its extension gives the format
+     * unless $options has 'format'): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+     * a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+     *
+     *   $m->convert('walls.xlsx', ['types' => ['IfcWall'], 'wide' => true]);
+     *
+     * @param string $output The file to write.
+     * @param array<string, mixed> $options The fields of docs/ABI.md, "convert": types, where, tables,
+     *     wide, select, overwrite, activities, y_up, center, ...
+     * @return ConvertReport
+     * @throws IfcException "exists" when the file exists and overwrite is off; "bad_request" for a bad
+     *     option or a model the format cannot hold (XER without tasks, ...).
+     */
+    public function convert(string $output, array $options = []): array
+    {
+        return $this->call('convert', ['output' => $output] + $options);
+    }
+
+    /**
+     * Converts this model to bytes in memory (every format but obj and duckdb).
+     *
+     * @param string $format csv, tsv, json, ndjson, xlsx, sqlite, parquet, xer, stl, glb, gltf or usd.
+     * @param array<string, mixed> $options As for convert().
+     * @return array{0: string, 1: ConvertReport} The bytes and their report.
+     */
+    public function convertBytes(string $format, array $options = []): array
+    {
+        unset($options['output']);
+        [$report, $bytes] = $this->callRaw('convert', ['format' => $format] + $options);
+        return [$bytes, $report];
     }
 }
 
@@ -1704,11 +1768,35 @@ function clash(array $models, array $tests): array
 }
 
 /**
+ * Converts the IFC file $path to $output without keeping it open (see Model::convert).
+ *
+ * @param string $path The IFC file.
+ * @param string $output The file to write.
+ * @param array<string, mixed> $options As for Model::convert.
+ * @return array<string, mixed> The report (see Types: ConvertReport).
+ * @throws IfcException As Model::convert, and when the file cannot be read (io, ifc).
+ */
+function convert(string $path, string $output, array $options = []): array
+{
+    return call('convert', ['path' => $path, 'output' => $output] + $options);
+}
+
+/**
+ * The formats convert() writes.
+ *
+ * @return list<array<string, mixed>> The formats (see Types: ConvertFormat).
+ */
+function convertFormats(): array
+{
+    return call('convert', ['formats' => true])['formats'];
+}
+
+/**
  * A stateless operation by name, e.g. call('version') (ABI and library version, and every
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit, clash, log, diagnostics.
+ * @param string $op Operation name: version, create, edit, clash, convert, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.

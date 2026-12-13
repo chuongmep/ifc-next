@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="390521ef1677">
+<meta name="ifcnext-source" content="4df187cf50af">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="cli" data-updated="2026-12-13">
 <main>
 <h1>Tham chiếu CLI</h1>
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh <code>ifcnext</code>. Để lấy cùng thông tin đó
@@ -73,7 +73,7 @@ một vị trí trên object storage hay web server, với mọi lệnh đọc: 
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>Đối tượng dưới dạng bản ghi phẳng: lọc, chọn, nhóm, cộng tổng, đếm</td></tr>
 <tr><td><a href="#tree"><code>tree</code></a></td><td>Cây phân rã không gian</td></tr>
 <tr><td><a href="#props"><code>props</code></a></td><td>Bộ thuộc tính của các đối tượng dưới dạng JSON</td></tr>
-<tr><td><a href="#convert"><code>convert</code></a></td><td>Hình học sang GLB, OBJ hoặc STL</td></tr>
+<tr><td><a href="#convert"><code>convert</code></a></td><td>Bảng (CSV, Excel, SQLite, Parquet, DuckDB, JSON), tiến độ P6 (XER) hoặc 3D (GLB, glTF, OBJ, STL, USD)</td></tr>
 <tr><td><a href="ifc-export.html"><code>write</code></a></td><td>glTF, GLB hoặc OBJ (+ một file metadata đi kèm) sang IFC</td></tr>
 <tr><td><a href="#clash"><code>clash</code></a></td><td>Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình: va chạm cứng, khoảng hở, trùng lặp, theo quy tắc</td></tr>
 <tr><td><a href="#create"><code>create</code></a></td><td>Tạo file IFC mới từ các thao tác JSON (tường, cửa đi, cửa sổ, sàn, không gian)</td></tr>
@@ -206,11 +206,22 @@ ghi ra file.</p>
 ]</code></pre>
 
 <h2 id="convert">convert</h2>
-<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT.{glb,obj,stl} [--include T,..] [--exclude T,..] [--no-openings]
-                [--segments N] [--y-up | --z-up] [--center] [--glb-split-mb N] [-v]</code></pre>
-<p>Mọi tùy chọn và chi tiết đầu ra có ở <a href="geometry.html">Hình học &amp; chuyển đổi</a>.</p>
+<pre data-lang="sh"><code>ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats</code></pre>
+<p>Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc <code>--to</code>): bảng, tiến độ Primavera P6 hoặc 3D.
+File đầu ra đã có sẽ bị thay thế trừ khi truyền <code>-n</code>, và file chỉ xuất hiện khi đã ghi xong. Phần tóm tắt được ghi
+ra stderr. Với <code>-f json</code> báo cáo được ghi ra stdout. Các bảng, mọi tùy chọn và các định dạng có ở
+<a href="convert.html">Chuyển đổi</a>, còn các tùy chọn 3D ở <a href="geometry.html">Hình học</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …</code></pre>
 
 <h2 id="clash">clash</h2>
 <pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d385f1435390">
+<meta name="ifcnext-source" content="30bf23037358">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bắt đầu nhanh · Tài liệu ifcnext</title>
 <meta name="description" content="Cài ifcnext và chạy các truy vấn đầu tiên trên một mô hình IFC trong năm phút.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="quickstart" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="quickstart" data-updated="2026-12-13">
 <main>
 <h1>Bắt đầu nhanh</h1>
 <p class="lead">Cài công cụ dòng lệnh, mở một mô hình và trả lời các câu hỏi thực tế về nó, tất cả trong khoảng năm phút. Mọi
@@ -102,9 +102,12 @@ duplicate id #1
 
 <h2 id="5-convert-geometry">5. Chuyển đổi hình học</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …</code></pre>
 <p>Mở <code>wall.glb</code> trong bất kỳ trình xem glTF nào, như Blender hoặc một trình xem glTF trên web. Bức tường đã được cắt lỗ mở.
-Mỗi node được đặt tên theo GlobalId của phần tử và mang <code>{id, type, name}</code> trong phần extras.</p>
+Mỗi node được đặt tên theo GlobalId của phần tử và mang <code>{id, type, name}</code> trong phần extras. Cùng lệnh này
+cũng ghi ra bảng và tiến độ, ví dụ <code>wall.xlsx</code>, <code>wall.sqlite</code>, <code>wall.parquet</code> hoặc
+<code>plan.xer</code>: xem <a href="convert.html">Chuyển đổi</a>.</p>
 
 <h2 id="6-make-it-instant-for-big-files">6. Mở tức thì với file lớn</h2>
 <p>Với mô hình lớn, hãy xây chỉ mục một lần. Mọi lệnh sau đó mở file chỉ trong vài mili giây:</p>

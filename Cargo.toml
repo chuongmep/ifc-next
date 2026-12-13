@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ifcnext", "crates/ifcnext-core", "crates/ifcnext-clash", "crates/ifcnext-cli", "crates/ifcnext-edit", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-wasm", "crates/ifcnext-write"]
+members = ["crates/ifcnext", "crates/ifcnext-core", "crates/ifcnext-clash", "crates/ifcnext-cli", "crates/ifcnext-convert", "crates/ifcnext-edit", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-wasm", "crates/ifcnext-write"]
 
 [workspace.package]
 version = "0.3.0"
@@ -22,6 +22,7 @@ ifcnext-write = { path = "crates/ifcnext-write", version = "0.3.0" }
 ifcnext-edit = { path = "crates/ifcnext-edit", version = "0.3.0" }
 ifcnext-clash = { path = "crates/ifcnext-clash", version = "0.3.0" }
 ifcnext-ops = { path = "crates/ifcnext-ops", version = "0.3.0" }
+ifcnext-convert = { path = "crates/ifcnext-convert", version = "0.3.0" }
 
 [profile.release]
 opt-level = 3

@@ -172,6 +172,24 @@ An allocation the module cannot satisfy (WebAssembly memory is full) also throws
 changed, so the instance is then broken: that call and every later one throw
 `IfcError` `panic` ("load it again"). Call `load()` for a new instance.
 
+### Converting: `convert(format, options)`
+
+```js
+const { data, report } = model.convert("xlsx", { types: ["IfcWall*"] }); // data: Uint8Array
+const url = URL.createObjectURL(new Blob([data]));                      // a download link
+ifc.convertFormats();                                                    // [{ name, extensions, kind, bytes, ... }]
+```
+
+The same converter as `ifcnext convert`, run in the page: tables (`csv`, `tsv`,
+`json`, `ndjson`, `xlsx`, `sqlite`, `parquet`), a Primavera P6 schedule (`xer`)
+and 3D (`glb`, `gltf` with its buffer embedded, `stl`, `usd`). OBJ and DuckDB
+write several files or need a program, so they are not offered here (`bad_request`).
+`options` are the JSON options of the `convert` operation (`types`, `where`,
+`tables`, `wide`, `select`, `properties`, `activities`, `y_up`, `center`, ...);
+`report` is its report (`format`, `bytes`, `tables`, `geometry`, `warnings`).
+`IfcEngine` does it in its worker with `engine.exportModel(format, options)`,
+and the bytes are moved to the page, not copied. Details: `site/docs/convert.html`.
+
 ### Logging and diagnostics
 
 ```js

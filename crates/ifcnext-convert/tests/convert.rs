@@ -1,0 +1,721 @@
+//! Every format on the test models, the options, and the edge cases of each
+//! writer. Files are read back with small readers written here; for checks with
+//! the libraries other programs use (sqlite3, pyarrow, DuckDB, openpyxl, USD,
+//! pygltflib), set `IFCNEXT_CONVERT_READERS` to a Python that has them: the
+//! `readers_agree` test then runs `tests/readers.py` on the outputs.
+//! `IFCNEXT_DUCKDB` (a duckdb program) adds the DuckDB checks. CI sets
+//! `IFCNEXT_CONVERT_REQUIRE=readers,duckdb`, so a missing one fails instead of skipping.
+
+use ifcnext::Model;
+use ifcnext_convert::{convert_bytes, convert_file, Activities, ErrorKind, Format, Options, Report, Table, FORMATS};
+use serde_json::Value as Json;
+use std::path::{Path, PathBuf};
+
+fn data(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../ifcnext-core/tests/data").join(name)
+}
+
+/// A fresh, empty folder for one test's outputs.
+fn scratch(test: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ifcnext-convert-{}-{test}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn wall() -> Model {
+    Model::open(data("wall_opening.ifc")).unwrap()
+}
+
+/// An IFC4 file with these DATA lines after a project, units and a storey.
+fn ifc(extra: &str) -> Model {
+    let head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\nFILE_NAME('t.ifc','2024-01-01T00:00:00',('a'),('b'),'c','d','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('0000000000000000000001',$,'Tower',$,$,$,$,$,#10);\n#10=IFCUNITASSIGNMENT((#11));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n\
+#2=IFCBUILDINGSTOREY('0000000000000000000002',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);\n#3=IFCRELAGGREGATES('0000000000000000000003',$,$,$,#1,(#2));\n";
+    Model::from_bytes(format!("{head}{extra}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap()
+}
+
+fn opts() -> Options {
+    Options { overwrite: true, ..Options::default() }
+}
+
+fn csv_rows(s: &str) -> Vec<Vec<String>> {
+    // RFC 4180 reader
+    let mut rows = vec![];
+    let mut row = vec![];
+    let mut cell = String::new();
+    let mut q = false;
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match (q, c) {
+            (true, '"') if it.peek() == Some(&'"') => {
+                it.next();
+                cell.push('"');
+            }
+            (true, '"') => q = false,
+            (true, c) => cell.push(c),
+            (false, '"') => q = true,
+            (false, ',') => row.push(std::mem::take(&mut cell)),
+            (false, '\r') => {}
+            (false, '\n') => {
+                row.push(std::mem::take(&mut cell));
+                rows.push(std::mem::take(&mut row));
+            }
+            (false, c) => cell.push(c),
+        }
+    }
+    rows
+}
+
+#[test]
+fn every_format_writes_and_reports() {
+    let d = scratch("every");
+    let m = wall();
+    for i in FORMATS {
+        if i.format == Format::Duckdb {
+            continue; // needs the duckdb program: see duckdb_*
+        }
+        let path = d.join(format!("wall.{}", i.extensions[0]));
+        // the model has no work schedule: XER gets one activity per element
+        let r = convert_file(&m, &path, &Options { activities: Activities::Elements, ..opts() }).unwrap_or_else(|e| panic!("{}: {e}", i.name));
+        assert_eq!(r.format, i.format);
+        assert_eq!(r.files[0], path, "{}", i.name);
+        let on_disk: u64 = r.files.iter().map(|f| std::fs::metadata(f).unwrap().len()).sum();
+        assert_eq!(r.bytes, on_disk, "{}", i.name);
+        match i.kind {
+            ifcnext_convert::Kind::Geometry => {
+                let g = r.geometry.as_ref().unwrap();
+                assert_eq!((g.products, g.triangles, g.failed.len()), (2, 44, 0), "{}", i.name);
+            }
+            _ => assert!(!r.tables.is_empty(), "{}", i.name),
+        }
+        // no temporary file is left behind
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".tmp")).collect();
+        assert!(left.is_empty(), "{}: {left:?}", i.name);
+    }
+}
+
+#[test]
+fn bytes_equal_the_file() {
+    let d = scratch("bytes");
+    let m = wall();
+    for i in FORMATS.iter().filter(|i| i.bytes) {
+        let o = Options { format: Some(i.format), activities: Activities::Elements, ..opts() };
+        let (bytes, r) = convert_bytes(&m, &o).unwrap_or_else(|e| panic!("{}: {e}", i.name));
+        assert!(r.files.is_empty());
+        assert_eq!(r.bytes as usize, bytes.len());
+        if matches!(i.format, Format::Xer | Format::Gltf) {
+            continue; // the XER names the export date; a .gltf on disk has its buffer in a .bin
+        }
+        let path = d.join(format!("x.{}", i.extensions[0]));
+        convert_file(&m, &path, &opts()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{}", i.name);
+    }
+    for f in [Format::Obj, Format::Duckdb] {
+        let e = convert_bytes(&m, &Options { format: Some(f), ..opts() }).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Option, "{f:?}");
+    }
+    assert_eq!(convert_bytes(&m, &opts()).unwrap_err().kind, ErrorKind::Option); // no format
+}
+
+#[test]
+fn csv_holds_the_wide_elements_table() {
+    let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Csv), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    let h = &rows[0];
+    assert_eq!(&h[..11], ["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"]);
+    assert_eq!(&h[11..], ["Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal", "Qto_WallBaseQuantities.Length"]);
+    let wall = rows.iter().find(|r| r[0] == "100").unwrap();
+    assert_eq!(wall[1], "IFCWALL");
+    assert_eq!(wall[3], "Wall 'A'");
+    assert_eq!(wall[7], "Level 1");
+    assert_eq!(&wall[11..], ["REI60", "true", "4000"]);
+    let slab = rows.iter().find(|r| r[0] == "300").unwrap();
+    assert_eq!(slab[10], "Concrete");
+    assert_eq!(&slab[11..], ["", "", ""]);
+    assert_eq!(r.tables[0].rows as usize, rows.len() - 1);
+    assert_eq!(r.tables[0].columns, h.len());
+}
+
+#[test]
+fn text_is_quoted_and_escaped() {
+    let big = "x".repeat(40_000);
+    let m = ifc(&format!(
+        "#100=IFCWALL('0000000000000000000100',$,'a,\"b\"\nc\td \\X2\\1EA0\\X0\\ _x0041_',$,$,$,$,$,$);\n#101=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000101',$,$,$,(#100),#2);\n\
+#110=IFCPROPERTYSET('0000000000000000000110',$,'Big',$,(#111,#112));\n#111=IFCPROPERTYSINGLEVALUE('Text',$,IFCTEXT('{big}'),$);\n#112=IFCPROPERTYSINGLEVALUE('Empty',$,$,$);\n\
+#113=IFCRELDEFINESBYPROPERTIES('0000000000000000000113',$,$,$,(#100),#110);\n"
+    ));
+    let name = "a,\"b\"\nc\td \u{1EA0} _x0041_";
+    let csv = String::from_utf8(convert_bytes(&m, &Options { format: Some(Format::Csv), ..opts() }).unwrap().0).unwrap();
+    let rows = csv_rows(&csv);
+    let r = rows.iter().find(|r| r[0] == "100").unwrap();
+    assert_eq!(r[3], name);
+    assert_eq!(r[rows[0].iter().position(|h| h == "Big.Text").unwrap()].len(), 40_000);
+    let tsv = String::from_utf8(convert_bytes(&m, &Options { format: Some(Format::Tsv), ..opts() }).unwrap().0).unwrap();
+    assert!(tsv.contains("a,\"b\"\\nc\\td \u{1EA0} _x0041_\t"), "{}", &tsv[..300.min(tsv.len())]);
+    assert_eq!(tsv.lines().count(), 4); // header, project, storey, wall: line breaks are escaped
+    let json: Json = serde_json::from_slice(&convert_bytes(&m, &Options { format: Some(Format::Json), ..opts() }).unwrap().0).unwrap();
+    let w = json.as_array().unwrap().iter().find(|r| r["id"] == 100).unwrap();
+    assert_eq!(w["name"], name);
+    assert_eq!(w["props"]["Big"]["Text"].as_str().unwrap().len(), 40_000);
+    // Excel cuts the cell to 32767 characters and says so
+    let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), ..opts() }).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("32767")), "{:?}", r.warnings);
+}
+
+#[test]
+fn tsv_line_count() {
+    let tsv = String::from_utf8(convert_bytes(&wall(), &Options { format: Some(Format::Tsv), ..opts() }).unwrap().0).unwrap();
+    assert_eq!(tsv.lines().count(), 8); // header + 7 objects
+    assert!(tsv.lines().all(|l| l.split('\t').count() == 14));
+}
+
+#[test]
+fn tables_layouts_and_selection() {
+    let m = wall();
+    // relational formats: narrow elements, all four tables
+    let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
+    let names: Vec<_> = r.tables.iter().map(|t| (t.name.as_str(), t.rows, t.columns)).collect();
+    assert_eq!(names, [("elements", 7, 11), ("properties", 3, 6), ("tree", 6, 6), ("model", 14, 2)]);
+    // one table of a multi-table format
+    let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), tables: Some(vec![Table::Tree]), ..opts() }).unwrap();
+    assert_eq!(r.tables.len(), 1);
+    assert_eq!(r.tables[0].name, "tree");
+    // a single-table format takes one table
+    let e = convert_bytes(&m, &Options { format: Some(Format::Csv), tables: Some(vec![Table::Elements, Table::Tree]), ..opts() }).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Option);
+    for t in Table::ALL {
+        let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Csv), tables: Some(vec![t]), ..opts() }).unwrap();
+        assert_eq!(r.tables[0].name, t.name());
+        assert_eq!(csv_rows(&String::from_utf8(b).unwrap()).len() as u64, r.tables[0].rows + 1);
+    }
+    // the properties table
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), tables: Some(vec![Table::Properties]), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!(rows[0], ["element_id", "pset", "name", "value", "number", "unit"]);
+    assert!(rows.contains(&vec!["100".into(), "Qto_WallBaseQuantities".into(), "Length".into(), "4000".into(), "4000".into(), "mm".into()]), "{rows:?}");
+    assert!(rows.contains(&vec!["100".into(), "Pset_WallCommon".into(), "IsExternal".into(), "true".into(), "".into(), "".into()]));
+    // the tree table: depth-first, parents first
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), tables: Some(vec![Table::Tree]), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!(rows[1][..4], ["1".to_string(), "".into(), "0".into(), "IFCPROJECT".into()]);
+    assert!(rows.iter().any(|r| r[0] == "100" && r[1] == "50" && r[2] == "4"));
+    // the model table
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), tables: Some(vec![Table::Model]), source: Some("wall_opening.ifc".into()), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    let get = |k: &str| rows.iter().find(|r| r[0] == k).map(|r| r[1].clone());
+    assert_eq!(get("schema").as_deref(), Some("IFC4"));
+    assert_eq!(get("source").as_deref(), Some("wall_opening.ifc"));
+    assert_eq!(get("project").as_deref(), Some("Demo \u{c9}cole"));
+    assert_eq!(get("unit.lengthunit").as_deref(), Some("mm"));
+    assert!(get("generator").unwrap().starts_with("ifcnext-convert "));
+    // select, types, filters, properties off
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), select: Some(vec!["Name".into(), "id".into(), "Pset_WallCommon.FireRating".into()]), types: vec!["IfcWall".into()], ..opts() }).unwrap();
+    assert_eq!(csv_rows(&String::from_utf8(b).unwrap()), [vec!["name", "id", "Pset_WallCommon.FireRating"], vec!["Wall 'A'", "100", "REI60"]]);
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), filters: vec!["Pset_WallCommon.IsExternal=true".into()], properties: false, ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].len(), 11);
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), wide: Some(false), ..opts() }).unwrap();
+    assert_eq!(csv_rows(&String::from_utf8(b).unwrap())[0].len(), 11);
+    // bad options fail before anything is written
+    for o in [Options { filters: vec!["name~".into(), "=x".into()], ..opts() }, Options { select: Some(vec!["props".into()]), ..opts() }, Options { select: Some(vec![]), ..opts() }] {
+        assert_eq!(convert_bytes(&m, &Options { format: Some(Format::Csv), ..o }).unwrap_err().kind, ErrorKind::Option);
+    }
+}
+
+/// Property columns match their set and property exactly, also when names
+/// differ only in case or a set name has a dot; names stay unique for SQLite.
+#[test]
+fn property_columns_are_exact_and_unique() {
+    let m = ifc(concat!(
+        "#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n",
+        "#20=IFCPROPERTYSINGLEVALUE('X',$,IFCLABEL('upper'),$);\n",
+        "#21=IFCPROPERTYSINGLEVALUE('x',$,IFCLABEL('lower'),$);\n",
+        "#22=IFCPROPERTYSINGLEVALUE('Rating',$,IFCLABEL('dotted'),$);\n",
+        "#30=IFCPROPERTYSET('0000000000000000000030',$,'Pset',$,(#20));\n",
+        "#31=IFCPROPERTYSET('0000000000000000000031',$,'pset',$,(#21));\n",
+        "#32=IFCPROPERTYSET('0000000000000000000032',$,'My.Set',$,(#22));\n",
+        "#40=IFCRELDEFINESBYPROPERTIES('0000000000000000000040',$,$,$,(#100),#30);\n",
+        "#41=IFCRELDEFINESBYPROPERTIES('0000000000000000000041',$,$,$,(#100),#31);\n",
+        "#42=IFCRELDEFINESBYPROPERTIES('0000000000000000000042',$,$,$,(#100),#32);\n",
+    ));
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), ..opts() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    let w = rows.iter().find(|r| r[0] == "100").unwrap();
+    let col = |name: &str| w[rows[0].iter().position(|h| h == name).unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))].clone();
+    assert_eq!(&rows[0][11..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
+    assert_eq!((col("Pset.X"), col("pset.x_2"), col("My.Set.Rating")), ("upper".into(), "lower".into(), "dotted".into()));
+    // a selected property with a dotted set; a field asked twice is one column
+    let sel = Options { format: Some(Format::Csv), select: Some(vec!["name".into(), "Name".into(), "My.Set.Rating".into(), "pset.x".into()]), ..opts() };
+    let (b, _) = convert_bytes(&m, &sel).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!(rows[0], ["name", "My.Set.Rating", "pset.x"]);
+    let w = rows.iter().find(|r| r[0] == "W").unwrap();
+    assert_eq!(&w[1..], ["dotted", "lower"]);
+    // SQLite: column names unique ignoring case, the file valid
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), wide: Some(true), ..opts() }).unwrap();
+    if let Some(py) = readers_python() {
+        let d = scratch("sqlite-case");
+        std::fs::write(d.join("t.sqlite"), &b).unwrap();
+        let out = std::process::Command::new(&py)
+            .args(["-I", "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('PRAGMA integrity_check').fetchone()[0], c.execute('select \"Pset.X\", \"pset.x_2\" from elements where id=100').fetchone())"])
+            .arg(d.join("t.sqlite"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok ('upper', 'lower')", "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+#[test]
+fn sqlite_writes_valid_pages() {
+    // many rows (several B-tree levels), long rows (overflow pages), a wide table
+    // whose CREATE TABLE does not fit on page 1
+    let mut extra = String::new();
+    let mut ids = vec![];
+    for i in 0..3000u64 {
+        let id = 1000 + i * 3;
+        ids.push(format!("#{id}"));
+        extra.push_str(&format!("#{id}=IFCWALL('{:0>22}',$,'W{i}',$,$,$,$,$,$);\n", id));
+    }
+    extra.push_str(&format!("#900=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000900',$,$,$,({}),#2);\n", ids.join(",")));
+    let props: Vec<String> = (0..300).map(|k| format!("#{}", 20000 + k)).collect();
+    for k in 0..300 {
+        let v = if k == 7 { "y".repeat(20_000) } else { format!("v{k}") };
+        extra.push_str(&format!("#{}=IFCPROPERTYSINGLEVALUE('P{k:03}',$,IFCLABEL('{v}'),$);\n", 20000 + k));
+    }
+    extra.push_str(&format!("#901=IFCPROPERTYSET('0000000000000000000901',$,'Wide',$,({}));\n", props.join(",")));
+    extra.push_str(&format!("#902=IFCRELDEFINESBYPROPERTIES('0000000000000000000902',$,$,$,({}),#901);\n", ids[..50].join(",")));
+    let m = ifc(&extra);
+    for wide in [false, true] {
+        let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), wide: Some(wide), ..opts() }).unwrap();
+        assert_eq!(&b[..16], b"SQLite format 3\0");
+        let pages = u32::from_be_bytes(b[28..32].try_into().unwrap()) as usize;
+        assert_eq!(pages * 4096, b.len());
+        assert_eq!(r.tables[0].rows, 3002); // walls, project, storey
+        assert_eq!(r.tables[1].rows, 50 * 300);
+        assert_eq!(r.tables[0].columns, if wide { 311 } else { 11 });
+        if let Some(py) = readers_python() {
+            let d = scratch(&format!("sqlite-{wide}"));
+            std::fs::write(d.join("t.sqlite"), &b).unwrap();
+            let out = std::process::Command::new(&py)
+                .args(["-I", "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('PRAGMA integrity_check').fetchone()[0], c.execute('select count(*) from elements').fetchone()[0], c.execute('select length(value) from properties where name=\"P007\" limit 1').fetchone()[0], c.execute('select name from elements where id=1003').fetchone()[0])"])
+                .arg(d.join("t.sqlite"))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok 3002 20000 W1", "{}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+    // more columns than SQLite allows
+    let props: Vec<String> = (0..2100).map(|k| format!("#{}", 40000 + k)).collect();
+    let mut extra = String::from("#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n");
+    for k in 0..2100 {
+        extra.push_str(&format!("#{}=IFCPROPERTYSINGLEVALUE('P{k}',$,IFCREAL(1.),$);\n", 40000 + k));
+    }
+    extra.push_str(&format!("#101=IFCPROPERTYSET('0000000000000000000101',$,'S',$,({}));\n#102=IFCRELDEFINESBYPROPERTIES('0000000000000000000102',$,$,$,(#100),#101);\n", props.join(",")));
+    let m = ifc(&extra);
+    let e = convert_bytes(&m, &Options { format: Some(Format::Sqlite), wide: Some(true), ..opts() }).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Limit);
+    assert!(e.message.contains("2000"));
+    convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
+    let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), ..opts() }).unwrap();
+    assert_eq!(r.tables[0].columns, 2111);
+}
+
+#[test]
+fn parquet_footer_and_row_groups() {
+    // 70 000 property rows: two row groups
+    let mut extra = String::from("#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n");
+    let mut sets = vec![];
+    for s in 0..700 {
+        let props: Vec<String> = (0..100).map(|k| format!("#{}", 100_000 + s * 100 + k)).collect();
+        for k in 0..100 {
+            let v = if k % 3 == 0 { "IFCBOOLEAN(.T.)".to_string() } else { format!("IFCREAL({k}.5)") };
+            extra.push_str(&format!("#{}=IFCPROPERTYSINGLEVALUE('P{k}',$,{v},$);\n", 100_000 + s * 100 + k));
+        }
+        extra.push_str(&format!("#{}=IFCPROPERTYSET('{:0>22}',$,'S{s}',$,({}));\n", 50_000 + s, 50_000 + s, props.join(",")));
+        sets.push(format!("#{}", 50_000 + s));
+    }
+    for (i, s) in sets.iter().enumerate() {
+        extra.push_str(&format!("#{}=IFCRELDEFINESBYPROPERTIES('{:0>22}',$,$,$,(#100),{s});\n", 60_000 + i, 60_000 + i));
+    }
+    let m = ifc(&extra);
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Parquet), tables: Some(vec![Table::Properties]), ..opts() }).unwrap();
+    assert_eq!(r.tables[0].rows, 70_000);
+    assert_eq!(&b[..4], b"PAR1");
+    assert_eq!(&b[b.len() - 4..], b"PAR1");
+    let footer = u32::from_le_bytes(b[b.len() - 8..b.len() - 4].try_into().unwrap()) as usize;
+    assert!(footer < b.len());
+    if let Some(py) = readers_python() {
+        let d = scratch("parquet");
+        std::fs::write(d.join("p.parquet"), &b).unwrap();
+        let out = std::process::Command::new(&py)
+            .args(["-I", "-c", "import pyarrow.parquet as pq,sys; f=pq.ParquetFile(sys.argv[1]); t=f.read(); print(f.metadata.num_row_groups, t.num_rows, t.column('number').null_count, sum(1 for v in t.column('value').to_pylist() if v=='true'))"])
+            .arg(d.join("p.parquet"))
+            .output()
+            .unwrap();
+        // booleans have no number: 34 of every 100
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2 70000 23800 23800", "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    // the wide elements table: one column of 70 000 properties would be too many for nothing; use a few
+    let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Parquet), ..opts() }).unwrap();
+    assert_eq!(r.tables[0].columns, 14);
+    let s = String::from_utf8_lossy(&b);
+    assert!(s.contains("ifcnext.units") && s.contains("Qto_WallBaseQuantities.Length"));
+}
+
+const SCHEDULE: &str = "\
+#20=IFCWORKSCHEDULE('0000000000000000000020',$,'Construction',$,$,'WS1',$,$,$,$,$,'2024-01-15T08:00:00',$,.PLANNED.);\n\
+#30=IFCTASK('0000000000000000000030',$,'Structure',$,$,'S',$,$,$,.F.,$,$,.CONSTRUCTION.);\n\
+#31=IFCTASK('0000000000000000000031',$,'Foundations',$,$,'S.1',$,$,$,.F.,$,#41,.CONSTRUCTION.);\n\
+#32=IFCTASK('0000000000000000000032',$,'Columns',$,$,'S.2',$,$,$,.F.,$,#42,.CONSTRUCTION.);\n\
+#33=IFCTASK('0000000000000000000033',$,'Topping out',$,$,'M1',$,$,$,.T.,$,#43,.CONSTRUCTION.);\n\
+#34=IFCTASK('0000000000000000000034',$,'Loose\tend',$,$,$,$,$,$,.F.,$,$,.CONSTRUCTION.);\n\
+#41=IFCTASKTIME($,$,$,.WORKTIME.,'P5D','2024-01-15T08:00:00',$,$,$,$,$,$,$,$,$,$,'2024-01-15T08:00:00',$,$,0.5);\n\
+#42=IFCTASKTIME($,$,$,.WORKTIME.,'P2W','2024-01-22T08:00:00','2024-02-02T17:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#43=IFCTASKTIME($,$,$,.WORKTIME.,'P0D','2024-02-02T17:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#50=IFCRELNESTS('0000000000000000000050',$,$,$,#30,(#31,#32));\n\
+#51=IFCRELASSIGNSTOCONTROL('0000000000000000000051',$,$,$,(#30,#33),$,#20);\n\
+#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#31,#32,#61,.FINISH_START.,$);\n\
+#61=IFCLAGTIME($,$,$,IFCDURATION('P1D'),.WORKTIME.);\n\
+#62=IFCRELSEQUENCE('0000000000000000000062',$,$,$,#32,#33,$,.FINISH_FINISH.,$);\n\
+#63=IFCRELSEQUENCE('0000000000000000000063',$,$,$,#30,#33,$,.FINISH_START.,$);\n";
+
+/// The tables of an XER file: name → records as field → value.
+fn xer(s: &str) -> std::collections::BTreeMap<String, Vec<std::collections::BTreeMap<String, String>>> {
+    let mut t = std::collections::BTreeMap::new();
+    let (mut cur, mut fields) = (String::new(), vec![]);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(lines[0].starts_with("ERMHDR\t"));
+    assert_eq!(*lines.last().unwrap(), "%E");
+    for l in &lines[1..lines.len() - 1] {
+        let mut it = l.split('\t');
+        match it.next().unwrap() {
+            "%T" => {
+                cur = it.next().unwrap().to_string();
+                t.insert(cur.clone(), vec![]);
+            }
+            "%F" => fields = it.map(str::to_string).collect(),
+            "%R" => {
+                let v: Vec<&str> = it.collect();
+                assert_eq!(v.len(), fields.len(), "{cur}");
+                t.get_mut(&cur).unwrap().push(fields.iter().cloned().zip(v.iter().map(|s| s.to_string())).collect());
+            }
+            x => panic!("unexpected line {x}"),
+        }
+    }
+    t
+}
+
+#[test]
+fn xer_from_an_ifc4_schedule() {
+    let (b, r) = convert_bytes(&ifc(SCHEDULE), &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let counts: Vec<_> = r.tables.iter().map(|t| (t.name.as_str(), t.rows)).collect();
+    assert_eq!(counts, [("CALENDAR", 1), ("PROJECT", 1), ("PROJWBS", 3), ("TASK", 4), ("TASKPRED", 2)]);
+    assert!(r.warnings.iter().any(|w| w.contains("1 task relationships")), "{:?}", r.warnings);
+    let wbs = &t["PROJWBS"];
+    assert_eq!(wbs[0]["wbs_name"], "Tower");
+    assert_eq!(wbs[0]["proj_node_flag"], "Y");
+    assert_eq!((wbs[1]["wbs_name"].as_str(), wbs[1]["parent_wbs_id"].as_str()), ("Construction", "1"));
+    assert_eq!((wbs[2]["wbs_short_name"].as_str(), wbs[2]["parent_wbs_id"].as_str()), ("S", "2"));
+    let task = |code: &str| t["TASK"].iter().find(|x| x["task_code"] == code).unwrap_or_else(|| panic!("{code}")).clone();
+    let f = task("S.1");
+    assert_eq!((f["wbs_id"].as_str(), f["target_drtn_hr_cnt"].as_str(), f["remain_drtn_hr_cnt"].as_str()), ("3", "40", "20"));
+    assert_eq!((f["early_start_date"].as_str(), f["early_end_date"].as_str()), ("2024-01-15 08:00", "2024-01-19 17:00"));
+    assert_eq!((f["status_code"].as_str(), f["phys_complete_pct"].as_str(), f["act_start_date"].as_str()), ("TK_Active", "50", "2024-01-15 08:00"));
+    let c = task("S.2");
+    assert_eq!((c["target_drtn_hr_cnt"].as_str(), c["early_end_date"].as_str(), c["status_code"].as_str()), ("80", "2024-02-02 17:00", "TK_NotStart"));
+    let ms = task("M1");
+    assert_eq!((ms["task_type"].as_str(), ms["target_drtn_hr_cnt"].as_str(), ms["wbs_id"].as_str()), ("TT_Mile", "0", "2"));
+    let loose = t["TASK"].iter().find(|x| x["task_name"] == "Loose end").unwrap();
+    assert_eq!((loose["wbs_id"].as_str(), loose["early_start_date"].as_str(), loose["target_drtn_hr_cnt"].as_str()), ("1", "2024-01-15 08:00", "8"));
+    assert!(loose["task_code"].starts_with('A'));
+    let preds = &t["TASKPRED"];
+    assert_eq!((preds[0]["pred_task_id"].as_str(), preds[0]["task_id"].as_str(), preds[0]["pred_type"].as_str(), preds[0]["lag_hr_cnt"].as_str()), (f["task_id"].as_str(), c["task_id"].as_str(), "PR_FS", "8"));
+    assert_eq!((preds[1]["pred_type"].as_str(), preds[1]["lag_hr_cnt"].as_str()), ("PR_FF", "0"));
+    let p = &t["PROJECT"][0];
+    assert_eq!((p["proj_short_name"].as_str(), p["plan_start_date"].as_str(), p["plan_end_date"].as_str()), ("Tower", "2024-01-15 08:00", "2024-02-02 17:00"));
+    assert_eq!(t["CALENDAR"][0]["day_hr_cnt"], "8");
+}
+
+#[test]
+fn xer_from_an_ifc2x3_schedule() {
+    let src = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','2024-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC2X3'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('0000000000000000000001',$,'Old',$,$,$,$,$,$);\n\
+#10=IFCTASK('0000000000000000000010',$,'Dig',$,$,'T1',$,$,.F.,$);\n\
+#11=IFCTASK('0000000000000000000011',$,'Pour',$,$,'T2',$,$,.F.,$);\n\
+#20=IFCSCHEDULETIMECONTROL('0000000000000000000020',$,$,$,$,$,$,$,#30,$,$,$,$,86400.,$,$,$,$,$,$,$,$,$);\n\
+#30=IFCDATEANDTIME(#31,#32);\n#31=IFCCALENDARDATE(5,3,2024);\n#32=IFCLOCALTIME(8,0,$,$,$);\n\
+#21=IFCRELASSIGNSTASKS('0000000000000000000021',$,$,$,(#10),$,$,#20);\n\
+#40=IFCRELSEQUENCE('0000000000000000000040',$,$,$,#10,#11,7200.,.START_START.);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let m = Model::from_bytes(src.as_bytes().to_vec()).unwrap();
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let dig = &t["TASK"][0];
+    assert_eq!((dig["task_code"].as_str(), dig["early_start_date"].as_str(), dig["target_drtn_hr_cnt"].as_str(), dig["early_end_date"].as_str()), ("T1", "2024-03-05 08:00", "24", "2024-03-07 17:00"));
+    assert_eq!((t["TASKPRED"][0]["pred_type"].as_str(), t["TASKPRED"][0]["lag_hr_cnt"].as_str()), ("PR_SS", "2"));
+}
+
+/// Links and codes P6 would refuse are cleaned; time of day and elapsed time are kept.
+#[test]
+fn xer_cleans_links_and_codes() {
+    let src = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','2024-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('0000000000000000000001',$,'Tower',$,$,$,$,$,$);\n\
+#31=IFCTASK('0000000000000000000031',$,'Afternoon',$,$,'A',$,$,$,.F.,$,#41,.CONSTRUCTION.);\n\
+#41=IFCTASKTIME($,$,$,.WORKTIME.,'PT8H','2024-01-15T13:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#32=IFCTASK('0000000000000000000032',$,'Elapsed',$,$,'B',$,$,$,.F.,$,#42,.CONSTRUCTION.);\n\
+#42=IFCTASKTIME($,$,$,.ELAPSEDTIME.,'P2D','2024-01-15T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#33=IFCTASK('0000000000000000000033',$,'Dup',$,$,'A',$,$,$,.F.,$,#43,.CONSTRUCTION.);\n\
+#43=IFCTASKTIME($,$,$,.WORKTIME.,'P99999999999D','2024-02-31T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#31,#32,#70,.FINISH_START.,$);\n\
+#70=IFCLAGTIME($,$,$,IFCDURATION('-P1D'),.WORKTIME.);\n\
+#61=IFCRELSEQUENCE('0000000000000000000061',$,$,$,#32,#31,$,.FINISH_START.,$);\n\
+#62=IFCRELSEQUENCE('0000000000000000000062',$,$,$,#33,#33,$,.FINISH_START.,$);\n\
+#63=IFCRELSEQUENCE('0000000000000000000063',$,$,$,#31,#32,$,.FINISH_START.,$);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let m = Model::from_bytes(src.as_bytes().to_vec()).unwrap();
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let row = |name: &str| t["TASK"].iter().find(|x| x["task_name"] == name).unwrap().clone();
+    let a = row("Afternoon");
+    assert_eq!((a["early_start_date"].as_str(), a["early_end_date"].as_str()), ("2024-01-15 13:00", "2024-01-16 12:00"));
+    let e = row("Elapsed");
+    assert_eq!((e["early_end_date"].as_str(), e["target_drtn_hr_cnt"].as_str()), ("2024-01-17 08:00", "16"));
+    // a code used twice gets a suffix; a bad date and an endless duration fall back to defaults
+    let d = row("Dup");
+    assert_eq!((d["task_code"].as_str(), d["early_start_date"].as_str(), d["target_drtn_hr_cnt"].as_str()), ("A-2", "2024-01-15 08:00", "8"));
+    // one link left (the loop, the self link and the repeat are dropped), its lead kept
+    assert_eq!(t["TASKPRED"].len(), 1);
+    assert_eq!(t["TASKPRED"][0]["lag_hr_cnt"], "-8");
+    assert!(r.warnings.iter().any(|w| w.starts_with("3 task relationships")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 activities had a code")), "{:?}", r.warnings);
+}
+
+/// A ratio lag is a share of the predecessor's duration; WBS short names are unique.
+#[test]
+fn xer_ratio_lags_and_unique_wbs() {
+    let m = ifc(concat!(
+        "#31=IFCTASK('0000000000000000000031',$,'Phase one',$,$,'SUMMARY',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#32=IFCTASK('0000000000000000000032',$,'Phase two',$,$,'SUMMARY',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#33=IFCTASK('0000000000000000000033',$,'Dig',$,$,'D',$,$,$,.F.,$,#43,.CONSTRUCTION.);\n",
+        "#43=IFCTASKTIME($,$,$,.WORKTIME.,'P2D','2024-01-15T08:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n",
+        "#34=IFCTASK('0000000000000000000034',$,'Pour',$,$,'P',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#50=IFCRELNESTS('0000000000000000000050',$,$,$,#31,(#33));\n",
+        "#51=IFCRELNESTS('0000000000000000000051',$,$,$,#32,(#34));\n",
+        "#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#33,#34,#61,.FINISH_START.,$);\n",
+        "#61=IFCLAGTIME($,$,$,IFCRATIOMEASURE(0.25),.WORKTIME.);\n",
+    ));
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    // a quarter of 16 hours
+    assert_eq!(t["TASKPRED"][0]["lag_hr_cnt"], "4");
+    let mut names: Vec<&str> = t["PROJWBS"].iter().map(|w| w["wbs_short_name"].as_str()).collect();
+    names.sort();
+    assert!(names.contains(&"SUMMARY") && names.contains(&"SUMMARY-2"), "{names:?}");
+    assert!(names.iter().all(|n| n.chars().count() <= 20));
+}
+
+#[test]
+fn xer_from_elements() {
+    let m = wall();
+    let e = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Model);
+    assert!(e.message.contains("elements"));
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), activities: Activities::Elements, ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    assert_eq!(r.tables.iter().find(|t| t.name == "TASK").unwrap().rows, 2);
+    let names: Vec<_> = t["PROJWBS"].iter().map(|w| w["wbs_name"].clone()).collect();
+    assert_eq!(names, ["Demo \u{c9}cole", "Level 1"]);
+    let codes: Vec<_> = t["TASK"].iter().map(|x| (x["task_code"].clone(), x["task_name"].clone())).collect();
+    assert_eq!(codes, [("0aS3BCk291UvhgP2a6eflL".to_string(), "Wall Wall 'A'".to_string()), ("0dS3BCk291UvhgP2a6eflL".to_string(), "Slab Slab".to_string())]);
+}
+
+#[test]
+fn geometry_options() {
+    let d = scratch("geom");
+    let m = wall();
+    let tri = |r: &Report| r.geometry.as_ref().unwrap().triangles;
+    let only_wall = convert_file(&m, &d.join("w.stl"), &Options { types: vec!["IfcWall".into()], ..opts() }).unwrap();
+    assert_eq!(only_wall.geometry.as_ref().unwrap().products, 1);
+    let by_filter = convert_file(&m, &d.join("f.stl"), &Options { filters: vec!["name=Slab".into()], ..opts() }).unwrap();
+    assert_eq!(by_filter.geometry.as_ref().unwrap().products, 1);
+    assert_eq!(tri(&only_wall) + tri(&by_filter), 44);
+    let none = convert_file(&m, &d.join("n.glb"), &Options { types: vec!["IfcDoor".into()], ..opts() }).unwrap();
+    assert_eq!(none.geometry.as_ref().unwrap().products, 0);
+    let b = std::fs::read(d.join("n.glb")).unwrap();
+    assert_eq!(&b[..4], b"glTF");
+    // openings off: a plain box wall
+    let solid = convert_file(&m, &d.join("s.stl"), &Options { openings: false, types: vec!["IfcWall".into()], ..opts() }).unwrap();
+    assert_eq!(tri(&solid), 12);
+    // centred: the box is around the origin
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), center: true, ..opts() }).unwrap();
+    let g: Json = serde_json::from_slice(&b).unwrap();
+    let (lo, hi) = bounds(&g);
+    for k in 0..3 {
+        assert!((lo[k] + hi[k]).abs() < 1e-3, "{lo:?} {hi:?}");
+    }
+    assert!(g["buffers"][0]["uri"].as_str().unwrap().starts_with("data:application/octet-stream;base64,"));
+    // Z-up glTF when asked: the wall's height (3 m) is on Z
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), y_up: Some(false), types: vec!["IfcWall".into()], ..opts() }).unwrap();
+    let (lo, hi) = bounds(&serde_json::from_slice(&b).unwrap());
+    assert!((hi[2] - lo[2] - 3.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), types: vec!["IfcWall".into()], ..opts() }).unwrap();
+    let (lo, hi) = bounds(&serde_json::from_slice(&b).unwrap());
+    assert!((hi[1] - lo[1] - 3.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    // a .gltf on disk has its buffer next to it
+    let r = convert_file(&m, &d.join("m.gltf"), &opts()).unwrap();
+    assert_eq!(r.files, [d.join("m.gltf"), d.join("m.bin")]);
+    let g: Json = serde_json::from_slice(&std::fs::read(d.join("m.gltf")).unwrap()).unwrap();
+    assert_eq!(g["buffers"][0]["uri"], "m.bin");
+    assert_eq!(g["buffers"][0]["byteLength"].as_u64().unwrap(), std::fs::metadata(d.join("m.bin")).unwrap().len());
+    // USD: the classes and ids
+    let usd = String::from_utf8(convert_bytes(&m, &Options { format: Some(Format::Usda), ..opts() }).unwrap().0).unwrap();
+    assert!(usd.starts_with("#usda 1.0\n"));
+    assert!(usd.contains("def Xform \"IFCWALL_100\"") && usd.contains("custom string ifc:globalId = \"0aS3BCk291UvhgP2a6eflL\"") && usd.contains("upAxis = \"Z\""));
+    // OBJ: groups by GlobalId, the MTL next to it
+    let r = convert_file(&m, &d.join("o.obj"), &opts()).unwrap();
+    assert_eq!(r.files, [d.join("o.obj"), d.join("o.mtl")]);
+    let obj = std::fs::read_to_string(d.join("o.obj")).unwrap();
+    assert!(obj.contains("mtllib o.mtl") && obj.contains("g 0aS3BCk291UvhgP2a6eflL"));
+}
+
+/// Bounds of every POSITION accessor of a glTF.
+fn bounds(g: &Json) -> ([f64; 3], [f64; 3]) {
+    let mut lo = [f64::MAX; 3];
+    let mut hi = [f64::MIN; 3];
+    for a in g["accessors"].as_array().unwrap() {
+        if a["type"] == "VEC3" {
+            for k in 0..3 {
+                lo[k] = lo[k].min(a["min"][k].as_f64().unwrap());
+                hi[k] = hi[k].max(a["max"][k].as_f64().unwrap());
+            }
+        }
+    }
+    (lo, hi)
+}
+
+#[test]
+fn glb_splits_into_parts() {
+    let d = scratch("split");
+    let m = Model::open(data("geometry.ifc")).unwrap();
+    let whole = convert_file(&m, &d.join("whole.glb"), &opts()).unwrap();
+    let r = convert_file(&m, &d.join("m.glb"), &Options { split_bytes: Some(1), ..opts() }).unwrap();
+    let g = r.geometry.as_ref().unwrap();
+    assert_eq!(r.files.len(), g.products, "one part per product with a 1-byte limit");
+    assert!(r.files.iter().enumerate().all(|(i, f)| f.file_name().unwrap().to_string_lossy() == format!("m.part{}.glb", i + 1)));
+    assert!(!d.join("m.glb").exists());
+    assert_eq!(g.triangles, whole.geometry.as_ref().unwrap().triangles);
+    // converting again in one file removes the parts of before; splitting again removes it
+    let parts = r.files.len();
+    let one = convert_file(&m, &d.join("m.glb"), &opts()).unwrap();
+    assert_eq!(one.files, [d.join("m.glb")]);
+    assert!((1..=parts).all(|n| !d.join(format!("m.part{n}.glb")).exists()));
+    convert_file(&m, &d.join("m.glb"), &Options { split_bytes: Some(1), ..opts() }).unwrap();
+    assert!(!d.join("m.glb").exists() && d.join("m.part1.glb").exists());
+    // without overwrite nothing else is touched
+    std::fs::write(d.join("k.part9.glb"), "keep").unwrap();
+    convert_file(&m, &d.join("k.glb"), &Options { overwrite: false, ..opts() }).unwrap();
+    assert!(d.join("k.part9.glb").exists());
+}
+
+#[test]
+fn existing_files_are_kept_unless_overwrite() {
+    let d = scratch("exists");
+    let m = wall();
+    let p = d.join("w.csv");
+    std::fs::write(&p, "keep").unwrap();
+    let e = convert_file(&m, &p, &Options::default()).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Exists);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "keep");
+    convert_file(&m, &p, &Options { overwrite: true, ..Options::default() }).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().starts_with("id,type"));
+    // a second file (the .mtl of an .obj) that exists stops the whole conversion
+    std::fs::write(d.join("o.mtl"), "keep").unwrap();
+    assert_eq!(convert_file(&m, &d.join("o.obj"), &Options::default()).unwrap_err().kind, ErrorKind::Exists);
+    assert!(!d.join("o.obj").exists());
+    assert_eq!(std::fs::read_to_string(d.join("o.mtl")).unwrap(), "keep");
+    let left: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    // the format comes from the extension, or is named
+    assert_eq!(convert_file(&m, &d.join("x.dwg"), &opts()).unwrap_err().kind, ErrorKind::Option);
+    assert_eq!(convert_file(&m, &d.join("noext"), &opts()).unwrap_err().kind, ErrorKind::Option);
+    let r = convert_file(&m, &d.join("data.out"), &Options { format: Some(Format::Json), ..opts() }).unwrap();
+    assert_eq!(r.format, Format::Json);
+}
+
+#[test]
+fn duckdb_without_the_program_fails_cleanly() {
+    let d = scratch("duck-missing");
+    let o = Options { duckdb: Some(d.join("no-such-duckdb")), ..opts() };
+    let e = convert_file(&wall(), &d.join("w.duckdb"), &o).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Tool);
+    assert!(e.message.contains("install DuckDB"), "{}", e.message);
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "nothing is left behind");
+}
+
+#[test]
+fn duckdb_with_the_program() {
+    // IFCNEXT_DUCKDB (or duckdb on the PATH) must be a working duckdb program
+    let Some(prog) = std::env::var_os("IFCNEXT_DUCKDB") else { return skipped("duckdb", "IFCNEXT_DUCKDB") };
+    let d = scratch("duck");
+    let r = convert_file(&wall(), &d.join("w.duckdb"), &Options { duckdb: Some(prog.into()), ..opts() }).unwrap();
+    assert_eq!(r.tables.len(), 4);
+    assert!(std::fs::metadata(d.join("w.duckdb")).unwrap().len() > 0);
+    let left: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "only the database is left: {left:?}");
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn reports_as_json() {
+    let (_, r) = convert_bytes(&wall(), &Options { format: Some(Format::Glb), ..opts() }).unwrap();
+    let j = r.to_json();
+    assert_eq!(j["format"], "glb");
+    assert_eq!(j["geometry"]["triangles"], 44);
+    assert_eq!(j["geometry"]["failed"], 0);
+    let o = Options::from_json(&serde_json::json!({"format": "xlsx", "tables": "elements,tree", "properties": false})).unwrap();
+    let (_, r) = convert_bytes(&wall(), &o).unwrap();
+    assert_eq!(r.to_json()["tables"].as_array().unwrap().len(), 2);
+}
+
+/// A Python with the readers of tests/readers.py, when one is configured.
+fn readers_python() -> Option<PathBuf> {
+    std::env::var_os("IFCNEXT_CONVERT_READERS").map(PathBuf::from)
+}
+
+/// A check that needs an outside program is skipped, unless IFCNEXT_CONVERT_REQUIRE
+/// (comma separated) names it: then the missing variable is a failure.
+fn skipped(check: &str, var: &str) {
+    let required = std::env::var("IFCNEXT_CONVERT_REQUIRE").unwrap_or_default();
+    assert!(!required.split(',').any(|c| c.trim() == check), "IFCNEXT_CONVERT_REQUIRE has {check}, but {var} is not set");
+}
+
+#[test]
+fn readers_agree() {
+    let Some(py) = readers_python() else { return skipped("readers", "IFCNEXT_CONVERT_READERS") };
+    let d = scratch("readers");
+    for (model, stem) in [(data("wall_opening.ifc"), "wall"), (data("geometry.ifc"), "geometry"), (data("ifc2x3_feet.ifc"), "feet")] {
+        let m = Model::open(&model).unwrap();
+        for i in FORMATS {
+            if i.format == Format::Duckdb && std::env::var_os("IFCNEXT_DUCKDB").is_none() {
+                skipped("duckdb", "IFCNEXT_DUCKDB");
+                continue;
+            }
+            if i.format == Format::Xer {
+                continue;
+            }
+            convert_file(&m, &d.join(format!("{stem}.{}", i.extensions[0])), &opts()).unwrap_or_else(|e| panic!("{stem} {}: {e}", i.name));
+        }
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/readers.py");
+        let out = std::process::Command::new(&py).args(["-I", "-X", "utf8"]).arg(&script).arg(&d).arg(stem).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stem}:\n{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    }
+    // the schedule, too
+    convert_file(&ifc(SCHEDULE), &d.join("sched.xer"), &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/readers.py");
+    let out = std::process::Command::new(&py).args(["-I", "-X", "utf8"]).arg(&script).arg(&d).arg("sched").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+}

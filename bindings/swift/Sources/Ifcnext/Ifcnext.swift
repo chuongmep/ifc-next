@@ -390,6 +390,31 @@ public final class Model: Handle {
         let r = try call("clash", ["tests": tests, "name": name])
         return ClashReport(raw: r as? [String: Any] ?? [:])
     }
+
+    /// Converts this model to another format, written to `output` (its extension gives the format
+    /// unless `options` has "format"): tables (.csv .tsv .json .ndjson .xlsx .sqlite .parquet .duckdb),
+    /// a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
+    /// - Parameters:
+    ///   - output: The file to write.
+    ///   - options: The JSON fields of docs/ABI.md, "convert" (types, where, tables, wide, select,
+    ///     overwrite, activities, y_up, center, ...).
+    /// - Throws: `IfcError` "exists" when the file exists and overwrite is off; "bad_request" for a bad
+    ///   option or a model the format cannot hold (XER without tasks, ...).
+    public func convert(_ output: String, options: [String: Any] = [:]) throws -> ConvertReport {
+        var args = convertArgs(options)
+        args["output"] = output
+        return try ConvertReport(raw: call("convert", args) as? [String: Any] ?? [:])
+    }
+
+    /// Converts this model to bytes in memory (every format but obj and duckdb; a GLB is never split
+    /// and a glTF embeds its buffer). Returns the bytes and their report.
+    public func convertBytes(_ format: String, options: [String: Any] = [:]) throws -> (data: Data, report: ConvertReport) {
+        var args = convertArgs(options)
+        args.removeValue(forKey: "output")
+        args["format"] = format
+        let (js, bin) = try callRaw("convert", args)
+        return (bin, ConvertReport(raw: js as? [String: Any] ?? [:]))
+    }
 }
 
 /// A stateless operation by name, e.g. `try call("version")`; returns the decoded JSON reply.
@@ -884,6 +909,36 @@ public func clash(models: [Any], tests: [[String: Any]]) throws -> ClashReport {
     try ClashReport(raw: call("clash", ["models": models, "tests": tests]) as? [String: Any] ?? [:])
 }
 
+/// Converts the IFC file `path` to `output` without keeping it open (see `Model.convert(_:options:)`).
+public func convert(path: String, output: String, options: [String: Any] = [:]) throws -> ConvertReport {
+    var args = convertArgs(options)
+    args["path"] = path
+    args["output"] = output
+    return try ConvertReport(raw: call("convert", args) as? [String: Any] ?? [:])
+}
+
+/// The options of a conversion as request fields.
+/// An optional stored in the dictionary (`"y_up": flag` with `flag: Bool?`) is unwrapped,
+/// and nil leaves the option out: JSONSerialization cannot write an Optional.
+func convertArgs(_ options: [String: Any]) -> [String: Any?] {
+    var args: [String: Any?] = [:]
+    for (k, v) in options {
+        let m = Mirror(reflecting: v)
+        if m.displayStyle == .optional {
+            if let inner = m.children.first?.value { args[k] = .some(inner) }
+        } else {
+            args[k] = .some(v)
+        }
+    }
+    return args
+}
+
+/// The formats `convert(path:output:options:)` writes.
+public func convertFormats() throws -> [ConvertFormat] {
+    let r = try call("convert", ["formats": true]) as? [String: Any] ?? [:]
+    return jArray(r["formats"]).map { ConvertFormat(raw: $0 as? [String: Any] ?? [:]) }
+}
+
 // ------------------------------------------------------------------ JSON helpers
 
 func jsonText(_ o: [String: Any]) -> String {
@@ -1088,6 +1143,78 @@ public struct GroupRow: JSONReply {
     public var count: Int { jInt(raw["count"]) }
     /// Sums of the `GroupResult.sum` properties (empty when none).
     public var sums: [Double] { jArray(raw["sums"]).map { jDouble($0) ?? 0 } }
+}
+
+/// Reply of `Model.convert(_:options:)`, `Model.convertBytes(_:options:)` and `convert(path:output:options:)`.
+public struct ConvertReport: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `convert` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The format written (csv, xlsx, sqlite, parquet, glb, ...).
+    public var format: String { jString(raw["format"]) ?? "" }
+    /// The files written, main file first (empty for `Model.convertBytes`).
+    public var files: [String] { jStrings(raw["files"]) }
+    /// Bytes written, all files together.
+    public var bytes: Int { jInt(raw["bytes"]) }
+    /// Data and schedule formats: each table written.
+    public var tables: [ConvertTable] { jArray(raw["tables"]).map { ConvertTable(raw: $0 as? [String: Any] ?? [:]) } }
+    /// What a 3D format wrote; nil for the others.
+    public var geometry: ConvertGeometry? { (raw["geometry"] as? [String: Any]).map { ConvertGeometry(raw: $0) } }
+    /// Things worth knowing that did not stop the conversion.
+    public var warnings: [String] { jStrings(raw["warnings"]) }
+    /// Wall-clock seconds.
+    public var seconds: Double { jDouble(raw["seconds"]) ?? 0 }
+}
+
+/// A table of a `ConvertReport` (a sheet in Excel, a record type in XER).
+public struct ConvertTable: JSONReply {
+    /// The table as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded table.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// elements, properties, tree, model (Excel continuation sheets: "elements 2").
+    public var name: String { jString(raw["name"]) ?? "" }
+    /// Rows written (header not counted).
+    public var rows: Int { jInt(raw["rows"]) }
+    /// Columns.
+    public var columns: Int { jInt(raw["columns"]) }
+}
+
+/// What a 3D conversion wrote.
+public struct ConvertGeometry: JSONReply {
+    /// The object as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded geometry report.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Products written.
+    public var products: Int { jInt(raw["products"]) }
+    /// Triangles written.
+    public var triangles: Int { jInt(raw["triangles"]) }
+    /// Products whose geometry failed (`raw["errors"]`: id, error).
+    public var failed: Int { jInt(raw["failed"]) }
+    /// Geometry warnings (parts skipped, fallbacks used).
+    public var warnings: Int { jInt(raw["warnings"]) }
+}
+
+/// A format of `convertFormats()`.
+public struct ConvertFormat: JSONReply {
+    /// The format as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded format.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Its name, as the "format" option takes it.
+    public var name: String { jString(raw["name"]) ?? "" }
+    /// File extensions, without the dot.
+    public var extensions: [String] { jStrings(raw["extensions"]) }
+    /// "data", "schedule" or "geometry".
+    public var kind: String { jString(raw["kind"]) ?? "" }
+    /// Whether one file holds several tables.
+    public var multiTable: Bool { jBool(raw["multi_table"]) }
+    /// Whether `Model.convertBytes` can make it.
+    public var inMemory: Bool { jBool(raw["bytes"]) }
+    /// What it is, for people.
+    public var summary: String { jString(raw["description"]) ?? "" }
 }
 
 /// Reply of `Model.clash(tests:name:)` and `clash(models:tests:)`.
@@ -1395,7 +1522,7 @@ public struct VersionInfo: JSONReply {
     public var writerOps: [String] { jStrings(raw["writer_ops"]) }
     /// Operations on an `Editor`.
     public var editorOps: [String] { jStrings(raw["editor_ops"]) }
-    /// Stateless operations (`version`, `create`, `edit`, `clash`, `log`, `diagnostics`).
+    /// Stateless operations (`version`, `create`, `edit`, `clash`, `convert`, `log`, `diagnostics`).
     public var staticOps: [String] { jStrings(raw["static_ops"]) }
 }
 

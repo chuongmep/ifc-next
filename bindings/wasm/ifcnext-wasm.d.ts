@@ -32,6 +32,54 @@ export interface Runtime {
    * runs `tests` on them together. Give names when the same file is passed twice.
    */
   clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
+  /** Converts the IFC file `path` to `output` (WASI paths); `options` as in `Model.convert`. */
+  convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
+  /** The formats `convert` writes. */
+  convertFormats(): ConvertFormat[];
+}
+
+/**
+ * Options of a conversion (the fields of the `convert` operation, see docs/ABI.md): `format` (else the output's
+ * extension), `overwrite`, `types`, `where`, `tables`, `wide`, `select`, `properties`, `activities`, `exclude`,
+ * `openings`, `y_up`, `center`, ...
+ */
+export interface ConvertOptions {
+  format?: string;
+  overwrite?: boolean;
+  types?: string[];
+  where?: string[];
+  tables?: ("elements" | "properties" | "tree" | "model")[];
+  wide?: boolean;
+  select?: string[];
+  activities?: "tasks" | "elements";
+  y_up?: boolean;
+  center?: boolean;
+  [field: string]: unknown;
+}
+
+/** Reply of a conversion. */
+export interface ConvertReport {
+  format: string;
+  /** Files written, main file first (empty in memory). */
+  files: string[];
+  bytes: number;
+  tables: { name: string; rows: number; columns: number }[];
+  /** 3D formats: what was written; null for the others. */
+  /** 3D formats only (absent for the others). */
+  geometry?: { products: number; triangles: number; failed: number; warnings: number; errors: { id: number; error: string }[] };
+  warnings: string[];
+  seconds: number;
+}
+
+/** A format `convert` writes. */
+export interface ConvertFormat {
+  name: string;
+  extensions: string[];
+  kind: "data" | "schedule" | "geometry";
+  multi_table: boolean;
+  /** Whether `Model.convertBytes` can make it. */
+  bytes: boolean;
+  description: string;
 }
 
 /** A read-only IFC model. */
@@ -60,6 +108,10 @@ export interface Model {
   tree(): { id: number; type: string; name: string; guid: string; children: unknown[] }[];
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
+  /** Converts to `output` (a WASI path; its extension gives the format unless `options.format` is set). */
+  convert(output: string, options?: ConvertOptions): ConvertReport;
+  /** Converts in memory (every format but obj and duckdb). */
+  convertBytes(format: string, options?: ConvertOptions): { data: Uint8Array; report: ConvertReport };
   /** Frees the native object. */
   close(): void;
 }

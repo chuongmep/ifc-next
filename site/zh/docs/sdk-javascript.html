@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="60a7aced887e">
+<meta name="ifcnext-source" content="1612d9fa0021">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JavaScript / TypeScript SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 JavaScript / TypeScript 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -193,6 +193,9 @@ console.log(JSON.stringify(report, null, 2));</code></pre>
 <tr><td><code>m.entities(type)</code></td><td>迭代器</td><td>原始实体</td></tr>
 <tr><td><code>m.clash(tests, name?)</code></td><td>ClashReport</td><td>碰撞检测：<code>tests</code> 与 <a href="cli.html#clash">ifcnext clash</a> 相同</td></tr>
 <tr><td><code>ifcnext.clash(models, tests)</code></td><td>ClashReport</td><td>多个文件一起检测；<code>models</code> 为路径或 <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output, options?)</code></td><td>ConvertReport</td><td>转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 <a href="convert.html">转换</a> 相同</td></tr>
+<tr><td><code>m.convertBytes(format, options?)</code></td><td>{data: Buffer, report}</td><td>在内存中转换（除 obj 和 duckdb 外的所有格式）</td></tr>
+<tr><td><code>ifcnext.convert(path, output, options?)</code></td><td>ConvertReport</td><td>转换文件而不保持其打开；<code>ifcnext.convertFormats()</code> 列出支持的格式</td></tr>
 <tr><td><code>m.call(op, args), m.stream(op, args)</code></td><td>any，迭代器</td><td>任意操作</td></tr>
 <tr><td><code>ifcnext.call(op, args)</code></td><td>any</td><td>无状态操作，例如 <code>version</code></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">属性值与单位</a></td></tr>

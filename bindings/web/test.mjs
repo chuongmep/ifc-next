@@ -84,6 +84,38 @@ test("errors are IfcError with a code", () => {
   assert.throws(() => m.info(), (e) => e.code === "bad_handle");
 });
 
+test("convert: tables, Excel, SQLite, Parquet, XER and 3D as bytes", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const ascii = (d, n) => String.fromCharCode(...d.subarray(0, n));
+  const csv = m.convert("csv", { types: ["IfcWall"], select: ["id", "name", "Pset_WallCommon.FireRating"] });
+  assert.equal(new TextDecoder().decode(csv.data), "id,name,Pset_WallCommon.FireRating\r\n100,Wall 'A',REI60\r\n");
+  assert.deepEqual(csv.report.files, []);
+  assert.equal(csv.report.bytes, csv.data.length);
+  assert.deepEqual(csv.report.tables, [{ name: "elements", rows: 1, columns: 3 }]);
+  assert.equal(ascii(m.convert("xlsx").data, 2), "PK");
+  const db = m.convert("sqlite");
+  assert.equal(ascii(db.data, 16), "SQLite format 3\0");
+  assert.deepEqual(db.report.tables.map((t) => t.name), ["elements", "properties", "tree", "model"]);
+  assert.equal(ascii(m.convert("parquet", { tables: ["elements"] }).data, 4), "PAR1");
+  assert.deepEqual(m.convert("xer", { activities: "elements" }).report.tables.map((t) => t.name), ["CALENDAR", "PROJECT", "PROJWBS", "TASK", "TASKPRED"]);
+  assert.throws(() => m.convert("xer"), (e) => e.code === "bad_request");
+  const glb = m.convert("glb", { center: true });
+  assert.equal(ascii(glb.data, 4), "glTF");
+  assert.equal(glb.report.geometry.products, 2);
+  assert.ok(JSON.parse(new TextDecoder().decode(m.convert("gltf").data)).buffers[0].uri.startsWith("data:"));
+  assert.match(new TextDecoder().decode(m.convert("usd").data), /^#usda 1\.0/);
+  // two files or a database engine: not in memory; and no paths here
+  assert.throws(() => m.convert("obj"), (e) => e.code === "bad_request");
+  assert.throws(() => m.convert("duckdb"), (e) => e.code === "bad_request");
+  assert.throws(() => m.convert("nope"), (e) => e.code === "bad_request");
+  // an output is ignored by the JS side, refused by the module
+  assert.equal(m.convert("csv", { output: "x.csv" }).report.format, "csv");
+  const fs = ifc.convertFormats();
+  for (const n of ["csv", "xlsx", "sqlite", "parquet", "duckdb", "xer", "obj", "glb", "gltf", "usd"]) assert.ok(fs.some((f) => f.name === n), n);
+  assert.equal(fs.find((f) => f.name === "obj").bytes, false);
+  m.close();
+});
+
 /** Every chunk of a stream, decoded, checked for consistency. */
 function streamAll(m, opts = {}, budget = 50) {
   const info = m.streamBegin(opts);
@@ -422,7 +454,7 @@ test("setLog and followLog: levels, and records handed over after each call", as
   assert.throws(() => lib.setLog({ level: "loud" }), (e) => e instanceof IfcError && e.code === "bad_request");
   // in memory only: no file, no stderr
   assert.throws(() => lib.setLog({ file: "x.log" }), (e) => e.code === "bad_request");
-  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics");
+  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics,convert");
   const got = [];
   lib.followLog("debug", (r) => got.push(r));
   const m = lib.open(bytes("wall_opening.ifc"));

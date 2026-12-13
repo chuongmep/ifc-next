@@ -212,6 +212,9 @@ called <code>to_stderr</code>: <code>stderr</code> is a macro on some compilers.
 <tr><td><code>m.elements(types_json, where_json, select_json)</code></td><td>Stream</td><td>Range-for over <code>std::string</code> records</td></tr>
 <tr><td><code>m.clash(tests_json, name = "")</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>ifcnext::clash(models_json, tests_json)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
+<tr><td><code>m.convert(output, options_json = "{}")</code></td><td>ConvertReport</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
+<tr><td><code>m.convert_bytes(format, options_json)</code></td><td>ConvertedBytes</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
+<tr><td><code>ifcnext::convert(path, output, options_json)</code></td><td>ConvertReport</td><td>Convert a file without keeping it open; <code>ifcnext::convert_formats()</code> lists the formats</td></tr>
 <tr><td><code>m.call(request_json), m.stream(request_json)</code></td><td>std::string, Stream</td><td>Any operation</td></tr>
 <tr><td><code>ifcnext::call_static(request_json)</code></td><td>std::string</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>ifcnext::Error::code(), message()</code></td><td>const std::string&amp;</td><td></td></tr>

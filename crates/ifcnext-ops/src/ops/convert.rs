@@ -1,0 +1,99 @@
+//! `convert`: a model to another format (see the `ifcnext-convert` crate).
+//!
+//! On a model: `{"output"?, ..options}`. As a static operation:
+//! `{"path", "output"?, "max_bytes"?, ..options}` opens the file first. With
+//! `output` the result is written there (atomically) and the reply is the
+//! report; without it `format` is needed and the converted bytes come back
+//! in the binary side buffer, the report in the JSON. The options are those
+//! of [`ifcnext_convert::json::OPTION_KEYS`]; `formats` lists the formats.
+
+use crate::{ErrorCode, OpError, OpResult, Out};
+use ifcnext::Model;
+use ifcnext_convert::{ErrorKind, Options};
+use serde_json::{json, Value as Json};
+use std::path::Path;
+
+/// The error code of a conversion error.
+pub fn op_err(e: ifcnext_convert::Error) -> OpError {
+    let code = match e.kind {
+        ErrorKind::Option | ErrorKind::Model => ErrorCode::BadRequest,
+        ErrorKind::Exists => ErrorCode::Exists,
+        ErrorKind::Io => ErrorCode::Io,
+        ErrorKind::Tool => ErrorCode::Internal,
+        ErrorKind::Limit => ErrorCode::TooLarge,
+    };
+    OpError::new(code, e.message)
+}
+
+/// The options of `req` (unknown keys, such as `op` and `path`, are left alone).
+pub fn options(req: &Json) -> OpResult<Options> {
+    Options::from_json(req).map_err(op_err)
+}
+
+/// Convert `m` as `req` says, `path` naming the model in the `model` table.
+pub fn run(m: &Model, path: &str, req: &Json) -> OpResult<Out> {
+    let mut o = options(req)?;
+    if o.source.is_none() && !path.is_empty() {
+        o.source = Some(super::clash::model_name(path));
+    }
+    match req.get("output") {
+        None | Some(Json::Null) => {
+            let (bytes, report) = ifcnext_convert::convert_bytes(m, &o).map_err(op_err)?;
+            Ok(Out { json: report.to_json().to_string().into_bytes(), bin: bytes })
+        }
+        Some(Json::String(out)) => {
+            let report = ifcnext_convert::convert_file(m, Path::new(out), &o).map_err(op_err)?;
+            Ok(Out::json(report.to_json()))
+        }
+        Some(_) => Err(OpError::new(ErrorCode::BadRequest, "\"output\" must be a path")),
+    }
+}
+
+/// The static `convert`: open `path`, then [`run`]. `{"formats": true}` lists
+/// the formats instead.
+pub fn run_file(req: &Json) -> OpResult<Out> {
+    if req.get("formats").and_then(Json::as_bool) == Some(true) {
+        return Ok(Out::json(json!({"formats": ifcnext_convert::json::formats_json()})));
+    }
+    // option errors before a large file is opened
+    options(req)?;
+    let path = super::arg_str(req, "path")?;
+    let m = super::model::open_model(path, super::model::max_bytes(req)?)?;
+    run(&m, path, req)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WALL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
+
+    #[test]
+    fn bytes_files_and_errors() {
+        let out = run_file(&json!({"path": WALL, "format": "csv"})).unwrap();
+        let report: Json = serde_json::from_slice(&out.json).unwrap();
+        assert_eq!(report["format"], "csv");
+        assert!(String::from_utf8(out.bin).unwrap().starts_with("id,type,"));
+
+        let dir = std::env::temp_dir().join(format!("ifcnext-ops-convert-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("w.sqlite");
+        let _ = std::fs::remove_file(&target);
+        let out = run_file(&json!({"path": WALL, "output": target.to_str().unwrap()})).unwrap();
+        let report: Json = serde_json::from_slice(&out.json).unwrap();
+        assert_eq!(report["files"][0], target.to_str().unwrap());
+        assert!(out.bin.is_empty());
+        let e = run_file(&json!({"path": WALL, "output": target.to_str().unwrap()})).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Exists);
+        run_file(&json!({"path": WALL, "output": target.to_str().unwrap(), "overwrite": true})).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(run_file(&json!({"path": WALL})).unwrap_err().code, ErrorCode::BadRequest);
+        assert_eq!(run_file(&json!({"path": WALL, "format": "obj"})).unwrap_err().code, ErrorCode::BadRequest);
+        assert_eq!(run_file(&json!({"path": WALL, "format": "nope"})).unwrap_err().code, ErrorCode::BadRequest);
+        assert_eq!(run_file(&json!({"format": "csv"})).unwrap_err().code, ErrorCode::BadRequest);
+        let f = run_file(&json!({"formats": true})).unwrap();
+        let f: Json = serde_json::from_slice(&f.json).unwrap();
+        assert!(f["formats"].as_array().unwrap().iter().any(|x| x["name"] == "parquet"));
+    }
+}

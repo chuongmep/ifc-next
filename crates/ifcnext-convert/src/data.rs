@@ -1,0 +1,99 @@
+//! Data formats: which tables each writes, and the loop that feeds them.
+
+use crate::output::Output;
+use crate::table::{Cell, Column, Dataset};
+use crate::{duckdb, parquet, sqlite, text, xlsx, Error, Format, Options, Report, Result, Table, TableReport};
+use ifcnext::query::Record;
+use ifcnext::Model;
+
+/// A writer of one or more tables.
+pub(crate) trait TableSink {
+    /// Start `table` with these columns.
+    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()>;
+    /// One row (as many cells as columns).
+    fn row(&mut self, cells: &[Cell]) -> Result<()>;
+    /// The table is complete: report what was written.
+    fn end(&mut self) -> Result<Vec<TableReport>>;
+    /// Whether `elements` is written from whole records ([`TableSink::record`])
+    /// instead of rows: JSON nests the property sets as `ifcnext elements` does.
+    fn wants_records(&self) -> bool {
+        false
+    }
+    /// One element as a record (when [`TableSink::wants_records`]).
+    fn record(&mut self, _r: &Record) -> Result<()> {
+        Err(Error::option("this format writes rows, not records"))
+    }
+    /// Every table is written: finish the file. Returns warnings.
+    fn close(self: Box<Self>) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+}
+
+/// The tables `o` asks of `format`, in the order they are written.
+pub(crate) fn tables(format: Format, o: &Options) -> Result<Vec<Table>> {
+    let multi = format.info().multi_table;
+    let mut t: Vec<Table> = match &o.tables {
+        Some(t) => t.clone(),
+        None if multi => Table::ALL.to_vec(),
+        None => vec![Table::Elements],
+    };
+    let mut seen = Vec::new();
+    t.retain(|x| {
+        let new = !seen.contains(x);
+        seen.push(*x);
+        new
+    });
+    if !o.properties {
+        t.retain(|x| *x != Table::Properties);
+    }
+    if !multi && t.len() > 1 {
+        return Err(Error::option(format!("{} holds one table; pick one of {} (or use xlsx, sqlite or duckdb for several)", format.name(), t.iter().map(|x| x.name()).collect::<Vec<_>>().join(", "))));
+    }
+    Ok(t)
+}
+
+/// Whether `elements` has a column per property by default.
+fn default_wide(format: Format) -> bool {
+    !matches!(format, Format::Sqlite | Format::Duckdb)
+}
+
+pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, report: &mut Report) -> Result<()> {
+    let tables = tables(format, o)?;
+    let wide = o.wide.unwrap_or_else(|| default_wide(format));
+    let ds = Dataset::new(m, o, wide, &tables)?;
+    if format == Format::Duckdb {
+        return duckdb::write(&ds, &tables, o, out, report);
+    }
+    let main = out.main().to_path_buf();
+    let mut sink = out.create(&main)?;
+    {
+        let mut w: Box<dyn TableSink + '_> = match format {
+            Format::Csv => Box::new(text::Delimited::new(&mut sink, b',')),
+            Format::Tsv => Box::new(text::Delimited::new(&mut sink, b'\t')),
+            Format::Json => Box::new(text::Json::new(&mut sink, false)),
+            Format::Ndjson => Box::new(text::Json::new(&mut sink, true)),
+            Format::Xlsx => Box::new(xlsx::Workbook::new(&mut sink)),
+            Format::Sqlite => Box::new(sqlite::Database::new(&mut sink)),
+            Format::Parquet => Box::new(parquet::ParquetSink::new(&mut sink)),
+            _ => unreachable!("not a data format"),
+        };
+        feed(&ds, &tables, w.as_mut(), report)?;
+        report.warnings.extend(w.close()?);
+    }
+    out.finish(sink)
+}
+
+/// Every row of every table into `w`.
+pub(crate) fn feed(ds: &Dataset, tables: &[Table], w: &mut dyn TableSink, report: &mut Report) -> Result<()> {
+    for &t in tables {
+        let cols = ds.columns(t);
+        w.begin(t, &cols, ds)?;
+        if t == Table::Elements && w.wants_records() {
+            ds.records(|r| w.record(r))?;
+        } else {
+            ds.rows(t, |cells| w.row(cells))?;
+        }
+        report.tables.extend(w.end()?);
+    }
+    Ok(())
+}

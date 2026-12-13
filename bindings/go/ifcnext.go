@@ -31,6 +31,11 @@
 //		[]map[string]any{{"kind": "clearance", "tolerance": 0.05}})
 //	for _, c := range r.Tests[0].Clashes { fmt.Println(c.Key, c.Distance) }
 //
+// Conversion to tables, a schedule or 3D (the extension gives the format):
+//
+//	rep, err := m.Convert("model.xlsx", nil)
+//	rep, err = m.Convert("walls.parquet", map[string]any{"types": []string{"IfcWall*"}})
+//
 // Options are typed structs (WallOptions, SlabOptions, ...; their Extra map adds
 // any other request field) or plain map[string]any with the JSON field names.
 //
@@ -536,6 +541,67 @@ type GroupRow struct {
 	Sums []float64 `json:"sums"`
 }
 
+// ConvertReport is the reply of Model.Convert, Model.ConvertBytes and Convert.
+type ConvertReport struct {
+	// Format is the format written (csv, xlsx, sqlite, parquet, glb, ...).
+	Format string `json:"format"`
+	// Files lists the files written, main file first (empty for Model.ConvertBytes).
+	Files []string `json:"files"`
+	// Bytes is the size of everything written.
+	Bytes int64 `json:"bytes"`
+	// Tables lists the tables written (data and schedule formats).
+	Tables []ConvertTable `json:"tables"`
+	// Geometry is what a 3D format wrote (nil for the others).
+	Geometry *ConvertGeometry `json:"geometry,omitempty"`
+	// Warnings are things worth knowing that did not stop the conversion.
+	Warnings []string `json:"warnings"`
+	// Seconds is the wall-clock time.
+	Seconds float64 `json:"seconds"`
+}
+
+// ConvertTable is a table of a ConvertReport (a sheet in Excel, a record type in XER).
+type ConvertTable struct {
+	// Name is elements, properties, tree or model (Excel continuation sheets: "elements 2").
+	Name string `json:"name"`
+	// Rows is the number of rows written (header not counted).
+	Rows int64 `json:"rows"`
+	// Columns is the number of columns.
+	Columns int64 `json:"columns"`
+}
+
+// ConvertGeometry is what a 3D conversion wrote.
+type ConvertGeometry struct {
+	// Products is the number of products written.
+	Products int64 `json:"products"`
+	// Triangles is the number of triangles written.
+	Triangles int64 `json:"triangles"`
+	// Failed is the number of products whose geometry failed.
+	Failed int64 `json:"failed"`
+	// Errors lists those products, with the reason.
+	Errors []struct {
+		ID    int64  `json:"id"`
+		Error string `json:"error"`
+	} `json:"errors"`
+	// Warnings is the number of geometry warnings (parts skipped, fallbacks used).
+	Warnings int64 `json:"warnings"`
+}
+
+// ConvertFormat is a format of ConvertFormats.
+type ConvertFormat struct {
+	// Name is the format's name, as the "format" option takes it.
+	Name string `json:"name"`
+	// Extensions are its file extensions, without the dot.
+	Extensions []string `json:"extensions"`
+	// Kind is "data", "schedule" or "geometry".
+	Kind string `json:"kind"`
+	// MultiTable tells whether one file holds several tables.
+	MultiTable bool `json:"multi_table"`
+	// InMemory tells whether Model.ConvertBytes can make it.
+	InMemory bool `json:"bytes"`
+	// Description is for people.
+	Description string `json:"description"`
+}
+
 // ClashReport is the reply of Model.Clash and Clash.
 type ClashReport struct {
 	// Units is the unit of distances and coordinates ("m").
@@ -801,7 +867,7 @@ type VersionInfo struct {
 	WriterOps []string `json:"writer_ops"`
 	// EditorOps lists the operations on an Editor.
 	EditorOps []string `json:"editor_ops"`
-	// StaticOps lists the stateless operations: version, create, edit, clash, log, diagnostics.
+	// StaticOps lists the stateless operations: version, create, edit, clash, convert, log, diagnostics.
 	StaticOps []string `json:"static_ops"`
 	Reply
 }
@@ -1333,6 +1399,43 @@ func (m *Model) Clash(tests []map[string]any, name string) (ClashReport, error) 
 	return r, err
 }
 
+// convertArgs copies options (nil: none) and sets the fixed fields.
+func convertArgs(options map[string]any, fixed map[string]any) map[string]any {
+	args := make(map[string]any, len(options)+len(fixed))
+	for k, v := range options {
+		args[k] = v
+	}
+	for k, v := range fixed {
+		args[k] = v
+	}
+	return args
+}
+
+// Convert converts this model to another format, written to output (its extension gives
+// the format unless options has "format"): tables (.csv .tsv .json .ndjson .xlsx .sqlite
+// .parquet .duckdb), a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda).
+// options are the JSON fields of docs/ABI.md, "convert" (types, where, tables, wide,
+// select, overwrite, activities, y_up, center, ...); nil for the defaults. The file
+// appears only when complete; an existing file is an "exists" error unless "overwrite".
+func (m *Model) Convert(output string, options map[string]any) (ConvertReport, error) {
+	var r ConvertReport
+	err := m.Call("convert", convertArgs(options, map[string]any{"output": output}), &r)
+	return r, err
+}
+
+// ConvertBytes converts this model to bytes in memory (every format but obj and duckdb;
+// a GLB is never split and a glTF embeds its buffer).
+func (m *Model) ConvertBytes(format string, options map[string]any) ([]byte, ConvertReport, error) {
+	args := convertArgs(options, map[string]any{"format": format})
+	delete(args, "output")
+	var r ConvertReport
+	js, bin, err := m.CallRaw("convert", args, nil)
+	if err != nil {
+		return nil, r, err
+	}
+	return bin, r, json.Unmarshal(js, &r)
+}
+
 // Call runs a stateless operation (no handle), e.g. Call("version", nil, &v).
 func Call(op string, args map[string]any, out any) error {
 	var h *Handle
@@ -1813,4 +1916,20 @@ func Clash(models []any, tests []map[string]any) (ClashReport, error) {
 	var r ClashReport
 	err := Call("clash", map[string]any{"models": models, "tests": tests}, &r)
 	return r, err
+}
+
+// Convert converts the IFC file path to output without keeping it open (see Model.Convert).
+func Convert(path, output string, options map[string]any) (ConvertReport, error) {
+	var r ConvertReport
+	err := Call("convert", convertArgs(options, map[string]any{"path": path, "output": output}), &r)
+	return r, err
+}
+
+// ConvertFormats lists the formats Convert writes.
+func ConvertFormats() ([]ConvertFormat, error) {
+	var r struct {
+		Formats []ConvertFormat `json:"formats"`
+	}
+	err := Call("convert", map[string]any{"formats": true}, &r)
+	return r.Formats, err
 }

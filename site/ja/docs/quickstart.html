@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d385f1435390">
+<meta name="ifcnext-source" content="30bf23037358">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>クイックスタート · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext を用意し、5 分で IFC モデルに最初のクエリを実行します。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="quickstart" data-updated="2026-12-08">
+<body class="docs" data-root="../../" data-page="quickstart" data-updated="2026-12-13">
 <main>
 <h1>クイックスタート</h1>
 <p class="lead">コマンドラインをインストールし、モデルを開いて、実際の質問に答えるまで、すべて約 5 分です。このページのコマンドはすべてリポジトリの小さなサンプルファイルに対して実行されるため、ここに示す出力がそのまま得られます。</p>
@@ -98,9 +98,12 @@ duplicate id #1
 
 <h2 id="5-convert-geometry">5. ジオメトリを変換する</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
-2 products, 44 triangles, 0 failed, 0 warnings | parse …</code></pre>
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …</code></pre>
 <p><code>wall.glb</code> を Blender やウェブの glTF ビューアーなど、任意の glTF ビューアーで開きます。壁には開口が切り抜かれています。
-各ノードには要素の GlobalId に基づく名前が付き、extras に <code>{id, type, name}</code> を持ちます。</p>
+各ノードには要素の GlobalId に基づく名前が付き、extras に <code>{id, type, name}</code> を持ちます。同じコマンドで
+<code>wall.xlsx</code>、<code>wall.sqlite</code>、<code>wall.parquet</code>、<code>plan.xer</code> のようなテーブルやスケジュールも
+書き出せます：<a href="convert.html">変換</a>を参照してください。</p>
 
 <h2 id="6-make-it-instant-for-big-files">6. 大きなファイルを瞬時に開けるようにする</h2>
 <p>大きなモデルでは、インデックスを一度作っておきます。以降のコマンドはファイルを数ミリ秒で開きます。</p>

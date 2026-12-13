@@ -214,6 +214,9 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 <tr><td><code>try m.elements(types:, where:, select:, limit:)</code></td><td>Records</td><td><code>Sequence</code> of <code>Result&lt;Any, Error&gt;</code></td></tr>
 <tr><td><code>try m.clash(tests:name:)</code></td><td>ClashReport</td><td>Clash detection: <code>tests</code> as in <a href="cli.html#clash">ifcnext clash</a></td></tr>
 <tr><td><code>try clash(models:tests:)</code></td><td>ClashReport</td><td>Several files checked together; <code>models</code> are paths or <code>{path, name}</code></td></tr>
+<tr><td><code>try m.convert(output, options:)</code></td><td>ConvertReport</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
+<tr><td><code>try m.convertBytes(format, options:)</code></td><td>(data: Data, report: ConvertReport)</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
+<tr><td><code>try convert(path:output:options:)</code></td><td>ConvertReport</td><td>Convert a file without keeping it open; <code>convertFormats()</code> lists the formats</td></tr>
 <tr><td><code>try m.call(op, args), try m.stream(op, args)</code></td><td>Any?, Records</td><td>Any operation</td></tr>
 <tr><td><code>try call(op, args)</code></td><td>Any?</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>IfcError</code></td><td>Error</td><td><code>.code</code>, <code>.message</code></td></tr>
