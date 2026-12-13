@@ -86,6 +86,12 @@ kbd {
 @media (max-width: 1180px) { .topnav { gap: 14px; } .topbar .search { width: 220px; } }
 @media (max-width: 1080px) { .topnav a:nth-child(n+6) { display: none; } .topbar .logo { flex-shrink: 0; } }
 @media (max-width: 520px) { .topbar { gap: 8px; padding: 0 12px; } .topbar .logo small { display: none; } .topbar .search { flex: 1; width: auto; min-width: 0; } }
+@media (max-width: 520px) {
+  .topbar .github { display: none; }
+  .topbar select.lang { padding: 0 4px; }
+  .topbar .search input { padding-right: 8px; }
+}
+@media (max-width: 400px) { .topbar .logo { font-size: 0; gap: 0; } }
 .topnav a.active, .topnav a:hover { color: var(--fg); text-decoration: none; }
 .spacer { flex: 1; }
 .search { position: relative; width: min(340px, 40vw); }

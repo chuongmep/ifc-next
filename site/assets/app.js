@@ -68,7 +68,7 @@
   ];
   var PAGES = [];
   // ---------- languages: site/<lang>/ holds the translated pages (site/tools/i18n.mjs) ----------
-  var LANGS = [["en", "English"], ["vi", "Tiếng Việt"], ["zh", "中文"], ["ja", "日本語"]];
+  var LANGS = [["en", "English", "EN"], ["vi", "Tiếng Việt", "VI"], ["zh", "中文", "中文"], ["ja", "日本語", "日本語"]];
   var L10N = {
     vi: {
       ui: { docs: "Tài liệu", selfhost: "Tự host", benchmarks: "Hiệu năng", roadmap: "Lộ trình", search: "Tìm trong tài liệu",
@@ -183,8 +183,15 @@
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("ifcnext-theme", next); } catch (e) { /* ignore */ }
   });
-  // the same page in another language (same anchor)
-  top.querySelector(".lang").addEventListener("change", function (e) {
+  // the same page in another language (same anchor); short names on phones
+  var langSel = top.querySelector(".lang");
+  if (window.matchMedia) {
+    var narrow = window.matchMedia("(max-width: 520px)");
+    var names = function () { LANGS.forEach(function (l, i) { langSel.options[i].textContent = narrow.matches ? l[2] : l[1]; }); };
+    names();
+    if (narrow.addEventListener) narrow.addEventListener("change", names);
+  }
+  langSel.addEventListener("change", function (e) {
     var l = e.target.value, pre = l === "en" ? "" : l + "/";
     location.href = root + pre + (isDocs && current ? "docs/" + current + ".html" : "index.html") + location.hash;
   });
