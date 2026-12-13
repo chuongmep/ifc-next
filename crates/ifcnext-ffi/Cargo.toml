@@ -13,6 +13,10 @@ name = "ifcnext"
 # library file: ifcnext.dll / libifcnext.so / libifcnext.dylib
 crate-type = ["cdylib", "staticlib"]
 
+[features]
+# DuckDB built into the library: cargo build -p ifcnext-ffi --release --features duckdb-embedded
+duckdb-embedded = ["ifcnext-ops/duckdb-embedded"]
+
 [dependencies]
 ifcnext-ops = { workspace = true }
 ifcnext = { workspace = true }

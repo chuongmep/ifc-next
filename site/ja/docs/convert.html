@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9e62a5de24c3">
+<meta name="ifcnext-source" content="294e3a0ff5ba">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -105,7 +105,8 @@ GROUP BY e.storey;</code></pre>
 プロパティ列の単位はファイルのメタデータ（<code>ifcnext.units</code>）に入ります</td></tr>
 <tr><td>DuckDB</td><td>DuckDB のファイル形式は文書化されていないため、テーブルを Parquet として書き出し、<code>duckdb</code>
 プログラムがそれを読み込みます。プログラムは <code>--duckdb</code>、<code>IFCNEXT_DUCKDB</code>、<code>PATH</code> の順で探され、
-見つからなければコマンドは終了コード 3 で終了します。DuckDB は Parquet をそのまま読むこともできます：<code>SELECT * FROM 'walls.parquet'</code>。</td></tr>
+見つからなければコマンドは終了コード 3 で終了します。DuckDB は Parquet をそのまま読むこともできます：<code>SELECT * FROM 'walls.parquet'</code>。
+<code>cargo install ifcnext-cli --features duckdb-embedded</code> でビルドした CLI は DuckDB を内蔵しており、プログラムは不要です。</td></tr>
 </table></div>
 <p>すべてのライターは ifcnext の一部で、SQLite、Arrow、Excel のライブラリを下に使っていません。そのため
 ブラウザーでも変換できます。</p>

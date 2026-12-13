@@ -16,6 +16,10 @@ categories = ["command-line-utilities", "science::geo"]
 name = "ifcnext"
 path = "src/main.rs"
 
+[features]
+# DuckDB built in, so .duckdb needs no duckdb program: cargo install ifcnext-cli --features duckdb-embedded
+duckdb-embedded = ["ifcnext-convert/duckdb-embedded", "ifcnext-ops/duckdb-embedded"]
+
 [dependencies]
 ifcnext = { workspace = true }
 ifcnext-write = { workspace = true, features = ["json"] }

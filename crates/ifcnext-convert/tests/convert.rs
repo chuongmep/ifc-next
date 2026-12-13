@@ -545,13 +545,39 @@ fn duckdb_without_the_program_fails_cleanly() {
 #[test]
 fn duckdb_with_the_program() {
     // IFCNEXT_DUCKDB (or duckdb on the PATH) must be a working duckdb program
-    let Some(prog) = std::env::var_os("IFCNEXT_DUCKDB") else { return skipped("duckdb", "IFCNEXT_DUCKDB") };
+    let Some(prog) = std::env::var_os("IFCNEXT_DUCKDB").filter(|p| !p.is_empty()) else {
+        // an empty IFCNEXT_DUCKDB names no program: DuckDB built in (feature duckdb-embedded)
+        if !cfg!(feature = "duckdb-embedded") {
+            skipped("duckdb", "IFCNEXT_DUCKDB");
+        }
+        return;
+    };
     let d = scratch("duck");
     let r = convert_file(&wall(), &d.join("w.duckdb"), &Options { duckdb: Some(prog.into()), ..opts() }).unwrap();
     assert_eq!(r.tables.len(), 4);
     assert!(std::fs::metadata(d.join("w.duckdb")).unwrap().len() > 0);
     let left: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "only the database is left: {left:?}");
+}
+
+/// DuckDB built in: no program named (IFCNEXT_DUCKDB unset or empty).
+#[cfg(feature = "duckdb-embedded")]
+#[test]
+fn duckdb_built_in() {
+    if std::env::var_os("IFCNEXT_DUCKDB").is_some_and(|p| !p.is_empty()) {
+        return; // a program is named: duckdb_with_the_program covers it
+    }
+    let d = scratch("duck-built-in");
+    let r = convert_file(&wall(), &d.join("w.duckdb"), &opts()).unwrap();
+    assert_eq!(r.tables.len(), 4);
+    let b = std::fs::read(d.join("w.duckdb")).unwrap();
+    assert_eq!(&b[8..12], b"DUCK", "a DuckDB file");
+    let left: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "only the database is left: {left:?}");
+    // an existing database is kept unless overwrite is set
+    let bad = convert_file(&wall(), &d.join("w.duckdb"), &Options { overwrite: false, ..opts() }).unwrap_err();
+    assert_eq!(bad.kind, ErrorKind::Exists);
+    assert_eq!(std::fs::read(d.join("w.duckdb")).unwrap(), b);
 }
 
 #[cfg(feature = "json")]

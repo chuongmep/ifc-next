@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9e62a5de24c3">
+<meta name="ifcnext-source" content="294e3a0ff5ba">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -104,7 +104,8 @@ GROUP BY e.storey;</code></pre>
 属性列的单位记录在文件元数据中（<code>ifcnext.units</code>）</td></tr>
 <tr><td>DuckDB</td><td>DuckDB 的文件格式没有公开文档，因此表先写成 Parquet，再由 <code>duckdb</code>
 程序加载。程序依次从 <code>--duckdb</code>、<code>IFCNEXT_DUCKDB</code> 和 <code>PATH</code> 中查找；找不到时
-命令以退出码 3 退出。DuckDB 也可以直接读取 Parquet：<code>SELECT * FROM 'walls.parquet'</code>。</td></tr>
+命令以退出码 3 退出。DuckDB 也可以直接读取 Parquet：<code>SELECT * FROM 'walls.parquet'</code>。
+用 <code>cargo install ifcnext-cli --features duckdb-embedded</code> 构建的 CLI 内置 DuckDB，无需任何外部程序。</td></tr>
 </table></div>
 <p>所有写出器都是 ifcnext 自身的一部分，底层不依赖 SQLite、Arrow 或 Excel 库，因此浏览器中也能转换。</p>
 

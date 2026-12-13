@@ -79,7 +79,8 @@ ifcnext convert --formats
 - `.xer` writes the model's work schedule (`IfcTask`). A model without tasks exits 2, unless
   `--activities elements` asks for one activity per element.
 - `.duckdb` needs the `duckdb` program (`--duckdb`, else `IFCNEXT_DUCKDB`, else the `PATH`). If it is
-  missing, the exit code is 3.
+  missing, the exit code is 3. A CLI built with `--features duckdb-embedded`
+  (`cargo install ifcnext-cli --features duckdb-embedded`) has DuckDB built in and needs no program.
 - 3D formats: `IfcOpeningElement` and `IfcSpace` are left out (`--exclude` replaces that list),
   openings are cut (`--no-openings`), GLB and glTF are Y-up, OBJ, STL and USD Z-up, and coordinates
   are in metres. A GLB is split into `.partN.glb` files past `--glb-split-mb` (1536).

@@ -87,6 +87,13 @@ Parquet file's key-value metadata (`ifcnext.units`).
   program is `Options::duckdb`, else the `IFCNEXT_DUCKDB` environment variable, else `duckdb` on the
   `PATH`. A missing program is an `ErrorKind::Tool` error and leaves nothing behind. To skip the
   program altogether, write Parquet: DuckDB queries it in place (`SELECT * FROM 'walls.parquet'`).
+  With the optional feature `duckdb-embedded` (off by default), DuckDB is built in through the
+  [`duckdb`](https://crates.io/crates/duckdb) crate (DuckDB 2.0.1) and runs the same statements when
+  no program is named, so `.duckdb` needs nothing installed. It compiles DuckDB's C++ sources: a C++
+  compiler, several minutes of build and tens of MB in the binary, and not for wasm32. That is why
+  it is off by default and the SDK packages and the browser module do not include it.
+  `cargo install ifcnext-cli --features duckdb-embedded` gives a CLI with it, and
+  `cargo build -p ifcnext-ffi --release --features duckdb-embedded` a native library for the SDKs.
 
 ## Schedules: Primavera P6 XER
 
