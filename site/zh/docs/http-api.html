@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7369c4ed9108">
+<meta name="ifcnext-source" content="e57199e7be0c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -75,6 +75,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
 <tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>由分组键、数量和求和组成的行</td></tr>
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>原始实体</td></tr>
+<tr><td><code>tree</code></td><td><code>model</code></td><td>空间结构：<code>[{"id", "type", "name", "guid", "children"}]</code>，每个项目一个根；场地、建筑、楼层、空间以及各自包含的构件</td></tr>
+<tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>项目的单位，以及每个 <code>fields</code>（<code>Pset.Property</code>）的单位</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>记录的 NDJSON 流</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>原始实体的 NDJSON 流</td></tr>
 <tr><td><code>version</code></td><td>无</td><td>库和 ABI 版本</td></tr>

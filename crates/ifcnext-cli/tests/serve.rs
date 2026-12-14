@@ -80,6 +80,16 @@ fn http_api() {
     let (st, _, body) = http(a, "POST", "/api/v1/units", JSON, br#"{"model":"wall_opening.ifc","fields":["Qto_WallBaseQuantities.Length"]}"#);
     let u: Value = serde_json::from_str(&body).unwrap();
     assert_eq!((st, &u["project"]["LENGTHUNIT"], &u["fields"]), (200, &json!("mm"), &json!({"Qto_WallBaseQuantities.Length": "mm"})));
+    // the spatial structure: project, site, building, storey, then what each contains
+    let (st, t) = get(a, "/api/v1/tree?model=wall_opening.ifc");
+    assert_eq!((st, &t[0]["type"], t.as_array().map(Vec::len)), (200, &json!("IFCPROJECT"), Some(1)), "{t}");
+    let mut seen = Vec::new();
+    let mut stack = vec![&t[0]];
+    while let Some(n) = stack.pop() {
+        seen.push(n["type"].as_str().unwrap_or_default().to_string());
+        stack.extend(n["children"].as_array().into_iter().flatten());
+    }
+    assert!(["IFCSITE", "IFCBUILDING", "IFCBUILDINGSTOREY", "IFCWALL"].iter().all(|ty| seen.iter().any(|s| s == ty)), "{seen:?}");
     let (st, _, body) = http(a, "POST", "/api/v1/count", JSON, br#"{"model":"wall_opening.ifc","types":5}"#);
     assert_eq!((st, serde_json::from_str::<Value>(&body).unwrap()["error"]["code"].clone()), (400, json!("bad_request")));
 

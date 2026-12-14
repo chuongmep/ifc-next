@@ -10,6 +10,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `GET /api/v1/tree?model=...` (and `/api/v1/projects/{p}/models/{path}/tree`): the spatial
+  structure of a model over HTTP, as `ifcnext tree` prints it: one root per project, then site,
+  buildings, storeys, spaces and the elements each contains.
 - Projects and API keys for `ifcnext serve`. A project (`POST /api/v1/projects`, or
   `ifcnext projects create`) groups the models whose path starts with its id, with its own routes:
   `/api/v1/projects/{p}/models[/{folder}]` lists them, `PUT|GET|DELETE /api/v1/projects/{p}/models/{path}`

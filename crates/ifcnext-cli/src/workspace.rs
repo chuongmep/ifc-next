@@ -31,7 +31,7 @@ const OWN_DIR: &str = ".ifcnext";
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
-pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "units", "elements", "entities"];
+pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "tree", "units", "elements", "entities"];
 /// A remote model in the cache is checked for a new version (one `HEAD`
 /// request) at most this often.
 const REMOTE_RECHECK: Duration = Duration::from_secs(30);

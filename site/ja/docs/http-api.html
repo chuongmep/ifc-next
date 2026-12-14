@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7369c4ed9108">
+<meta name="ifcnext-source" content="e57199e7be0c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -79,6 +79,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
 <tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>キー、数、合計の行</td></tr>
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>生のエンティティ</td></tr>
+<tr><td><code>tree</code></td><td><code>model</code></td><td>空間構造：<code>[{"id", "type", "name", "guid", "children"}]</code>。プロジェクトごとに 1 つのルートを持ち、サイト、建物、階、スペースと、それぞれに含まれる要素が並びます</td></tr>
+<tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>プロジェクトの単位と、各 <code>fields</code>（<code>Pset.Property</code>）の単位</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>レコードの NDJSON ストリーム</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>生のエンティティの NDJSON ストリーム</td></tr>
 <tr><td><code>version</code></td><td>なし</td><td>ライブラリと ABI のバージョン</td></tr>

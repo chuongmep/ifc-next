@@ -78,6 +78,8 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
 <tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>Rows of keys, count and sums</td></tr>
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>Raw entities</td></tr>
+<tr><td><code>tree</code></td><td><code>model</code></td><td>The spatial structure: <code>[{"id", "type", "name", "guid", "children"}]</code>, one root per project; site, buildings, storeys, spaces and the elements each contains</td></tr>
+<tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>Units of the project, and of each <code>fields</code> (<code>Pset.Property</code>)</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>NDJSON stream of records</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>NDJSON stream of raw entities</td></tr>
 <tr><td><code>version</code></td><td>none</td><td>Library and ABI versions</td></tr>

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7369c4ed9108">
+<meta name="ifcnext-source" content="e57199e7be0c">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -79,6 +79,8 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
 <tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>Các hàng gồm key, số lượng và tổng</td></tr>
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity thô</td></tr>
+<tr><td><code>tree</code></td><td><code>model</code></td><td>Cấu trúc không gian: <code>[{"id", "type", "name", "guid", "children"}]</code>, mỗi project một gốc; site, building, tầng, space và các phần tử mỗi nơi chứa</td></tr>
+<tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>Đơn vị của project, và của từng <code>fields</code> (<code>Pset.Property</code>)</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Stream NDJSON các bản ghi</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>Stream NDJSON các entity thô</td></tr>
 <tr><td><code>version</code></td><td>không có</td><td>Phiên bản thư viện và ABI</td></tr>
