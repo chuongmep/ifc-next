@@ -58,7 +58,7 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
                 cfg.name,
                 ws.root_display(),
                 cfg.bind,
-                if cfg.token.is_some() { "bearer token" } else { "none" },
+                if cfg.token.is_some() { "token and API keys" } else { "none" },
                 on_off(cfg.allow_upload),
                 on_off(ws.is_writable()),
                 mb(ws.memory()),

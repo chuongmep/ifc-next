@@ -105,15 +105,16 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     cfg.port = local.map(|a| a.port()).unwrap_or(0);
     // the address actually bound: with `--bind 127.0.0.1:0` it names the port the OS picked
     eprintln!(
-        "ifcnext {} {}serving {} on http://{} (auth: {}, mcp: {}, uploads: {}, writes: {})",
+        "ifcnext {} {}serving {} on http://{} (api: /api/v1, auth: {}, mcp: {}, uploads: {}, writes: {}, rate limit: {})",
         env!("CARGO_PKG_VERSION"),
         if cfg.name == "default" { String::new() } else { format!("[env.{}] ", cfg.name) },
         ws.root_display(),
         local.map(|a| a.to_string()).unwrap_or_else(|| cfg.bind.clone()),
-        if cfg.token.is_some() { "bearer token" } else { "none" },
+        if cfg.token.is_some() { "token and API keys" } else { "none" },
         if cfg.mcp { "/mcp" } else { "off" },
         if cfg.allow_upload { "on" } else { "off" },
         if ws.is_writable() { "on" } else { "off" },
+        rate_limits(&cfg),
     );
     // Every connection gets its own thread (at most `max_connections`; see
     // `httpd`), so a client that stalls while sending a body (or reading a
@@ -442,6 +443,12 @@ fn caller_of(ws: &Workspace, cfg: &Config, req: &Request<'_>) -> Result<(Caller,
         None => Ok(anonymous()),
         _ => Err(OpError::new(ErrorCode::Unauthorized, "wrong token or API key")),
     }
+}
+
+/// `1000/min per key, 100/min per address`, for the start-up line.
+fn rate_limits(cfg: &Config) -> String {
+    let per = |n: u32| if n == 0 { "none".to_string() } else { format!("{n}/min") };
+    format!("{} per key, {} per address", per(cfg.rate_limit), per(cfg.rate_limit_anonymous))
 }
 
 /// The route of a request path: the API is under `/api/v1` (and, as in

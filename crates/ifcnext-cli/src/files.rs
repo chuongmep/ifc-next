@@ -474,7 +474,8 @@ impl Files {
             let _ = fs::File::options().append(true).open(&path).and_then(|f| f.set_modified(SystemTime::now()));
             return Ok(path);
         }
-        let tmp = self.temp(st)?;
+        // on the filesystem of `path`: a cache folder may be another disk or volume than the store
+        let tmp = self.unpack_temp(st)?;
         let copied = (|| -> OpResult<()> {
             let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
             let raw: Box<dyn Read> = match st {
@@ -508,6 +509,18 @@ impl Files {
 
     /// Where files are unpacked to be opened: the cache folder, or, for a
     /// local store without one, a folder of the store.
+    /// A temporary file next to the unpacked copies, so it can be renamed to
+    /// one: in the cache folder when there is one (`--cache-dir` for a local
+    /// folder too, often another volume: a rename across them fails).
+    fn unpack_temp(&self, st: Store) -> OpResult<PathBuf> {
+        if self.cache.is_none() {
+            return self.temp(st);
+        }
+        let dir = self.cache_dir()?.join("tmp");
+        fs::create_dir_all(&dir).map_err(|e| OpError::io(e.to_string(), &e))?;
+        Ok(dir.join(format!("{}.ifc", new_id())))
+    }
+
     fn unpacked_dir(&self, st: Store) -> OpResult<PathBuf> {
         match (st, &self.cache) {
             (Store::Local(root), None) => {
@@ -523,15 +536,15 @@ impl Files {
     /// did not finish, older than an hour (another server, or another
     /// environment, may share the folder or the cache and be writing the others).
     pub fn clean(&self, st: Store) {
-        let dir = match st {
-            Store::Local(root) => root.join(TMP),
-            Store::Remote(..) => match self.cache_dir() {
-                Ok(d) => d.join("tmp"),
-                Err(_) => return,
-            },
-        };
+        let mut dirs = Vec::new();
+        if let Store::Local(root) = st {
+            dirs.push(root.join(TMP));
+        }
+        if let (Some(_), Ok(d)) = (&self.cache, self.cache_dir()) {
+            dirs.push(d.join("tmp"));
+        }
         let age = STALE_TMP;
-        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        for e in dirs.iter().flat_map(fs::read_dir).flatten().flatten() {
             let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= age);
             if old {
                 let _ = fs::remove_file(e.path());
@@ -817,6 +830,11 @@ mod tests {
     /// Files are stored compressed, sent plain or as gzip; they are unpacked
     /// to be opened, checked against their hash, and sent packed to clients
     /// that take it. Files of an older server (plain `.ifc`) still read.
+    /// A compressed file added to `st`.
+    fn packed_ok(files: &Files, st: Store, body: &[u8]) -> Meta {
+        files.add(st, "c.ifc", files.receive(st, &mut &body[..], 0, None).unwrap(), false).unwrap()
+    }
+
     #[test]
     fn files_are_stored_compressed() {
         let root = std::env::temp_dir().join(format!("ifcnext_files_gz_{}", std::process::id()));
@@ -864,6 +882,13 @@ mod tests {
         assert!(!files.content(st, &m, true).unwrap().1, "sent as it is stored");
         files.delete(st, &plain).unwrap();
         assert!(!root.join(plain.blob()).exists() && !root.join(UNPACKED).join(format!("{}.ifc", plain.id)).exists());
+        // with a cache folder (Docker: /cache, another volume than /data), unpacked there
+        // through a temporary file there: a rename from the store's folder would fail
+        let cache = root.join("cache");
+        let cached = Files::new(Some(cache.clone()), 0);
+        let local = cached.local(st, &packed_ok(&cached, st, &big)).unwrap();
+        assert!(local.starts_with(&cache) && fs::read(&local).unwrap() == big, "{}", local.display());
+        assert!(cached.unpack_temp(st).unwrap().starts_with(cache.join("tmp")));
         let _ = fs::remove_dir_all(&root);
     }
 
