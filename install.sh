@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the ifcnext command line on Linux or macOS from the GitHub release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh
+#   curl -fsSL https://ifcnext.org/install.sh | sh
 #
 # Options (environment variables):
 #   IFCNEXT_VERSION   a version such as 0.2.1 (default: the latest release)

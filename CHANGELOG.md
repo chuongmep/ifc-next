@@ -8,6 +8,12 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- Short install commands on the project domain: `curl -fsSL https://ifcnext.org/install.sh | sh`
+  and `irm https://ifcnext.org/install.ps1 | iex` (the site redirects them to the scripts in the
+  repository). The long `raw.githubusercontent.com` URLs keep working.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
