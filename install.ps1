@@ -1,6 +1,6 @@
 # Install the ifcnext command line on Windows from the GitHub release.
 #
-#   irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex
+#   irm https://ifcnext.org/install.ps1 | iex
 #
 # Options (environment variables):
 #   IFCNEXT_VERSION   a version such as 0.2.1 (default: the latest release)

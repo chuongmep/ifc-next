@@ -10,6 +10,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Short install commands on the project domain: `curl -fsSL https://ifcnext.org/install.sh | sh`
+  and `irm https://ifcnext.org/install.ps1 | iex` (the site redirects them to the scripts in the
+  repository). The long `raw.githubusercontent.com` URLs keep working.
 - `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
   networkx graph and writes one offline HTML page with plotly: a floor plan graph per storey
   (walls joined by IfcRelConnectsPathElements, doors and windows on their host wall, gaps in red),

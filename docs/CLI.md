@@ -14,8 +14,8 @@ One self-contained executable for Windows, Linux and macOS (x64 and ARM64). The 
 the latest release, checks it against `SHA256SUMS.txt` and puts it on your `PATH`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh     # Linux, macOS: ~/.local/bin
-irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex          # Windows: %LOCALAPPDATA%\Programs\ifcnext
+curl -fsSL https://ifcnext.org/install.sh | sh  # Linux, macOS: ~/.local/bin
+irm https://ifcnext.org/install.ps1 | iex       # Windows: %LOCALAPPDATA%\Programs\ifcnext
 ```
 
 Run it again to update; `IFCNEXT_VERSION=X.Y.Z` picks a version, `IFCNEXT_INSTALL=<dir>` the folder.

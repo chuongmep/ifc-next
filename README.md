@@ -53,8 +53,8 @@ Pick what you use. Each package already contains everything it needs: no compile
 
 | Use ifcnext from | Install with |
 |---|---|
-| **Command line** on Windows | `irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 \| iex` (in PowerShell) |
-| **Command line** on macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh \| sh` |
+| **Command line** on Windows | `irm https://ifcnext.org/install.ps1 \| iex` (in PowerShell) |
+| **Command line** on macOS, Linux | `curl -fsSL https://ifcnext.org/install.sh \| sh` |
 | **Python** | `pip install ifcnext` |
 | **JavaScript / TypeScript** (Node.js, Bun) | `npm install @chuongmep/ifcnext` |
 | **C# / .NET** | `dotnet add package Ifcnext` |
