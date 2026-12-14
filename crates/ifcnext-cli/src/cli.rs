@@ -69,13 +69,16 @@ pub enum Cmd {
         #[arg(long, default_value_t = 20)]
         top: usize,
     },
-    /// Check syntax, duplicate ids and dangling references
-    Validate {
-        file: PathBuf,
-        /// Maximum problems to list
-        #[arg(long, default_value_t = 1000)]
-        max: usize,
-    },
+    /// Check a model's data against rules, or its syntax.
+    ///
+    /// With --rules FILE (JSON, IDS, a check table in CSV or Excel, or one formula per line) or --rule
+    /// FORMULA, every rule runs on the elements it names and the failing
+    /// elements are listed: `--rule "IfcDoor: exists([Identity Data].[Mark])"`.
+    /// Exit code 1 when a rule of severity error fails. --eval prints a
+    /// formula's value on each element, --check compiles a formula only.
+    /// With none of these, checks syntax, duplicate ids and dangling
+    /// references (exit code 1 on a problem).
+    Validate(ValidateArgs),
     /// Build and save the index (<file>.ifcx) so later commands open instantly
     Index {
         file: PathBuf,
@@ -485,4 +488,42 @@ mod tests {
         assert_eq!(serve_args(&["--max-upload-mb", "0"]).max_upload_mb, 0);
         assert_eq!(serve_args(&["--max-upload-mb", "5"]).max_upload_mb, 5);
     }
+}
+
+// `ifcnext validate` (help: on `Cmd::Validate`)
+#[derive(Args)]
+pub struct ValidateArgs {
+    /// The model (not needed with --check, or with --rules alone: then the rule files are checked)
+    #[arg(required_unless_present_any = ["check", "rules"])]
+    pub file: Option<PathBuf>,
+    /// Rule set file (JSON, an IDS file, a check table: CSV, TSV or an Excel .xlsx workbook, or one formula per line; repeatable); `-` reads stdin. Without a model, the files are checked and their rules listed
+    #[arg(short, long)]
+    pub rules: Vec<PathBuf>,
+    /// A rule: "TYPES: FORMULA" or a formula over every element (repeatable)
+    #[arg(long)]
+    pub rule: Vec<String>,
+    /// Print the value of a formula on each element (with --type / --where)
+    #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"])]
+    pub eval: Option<String>,
+    /// Compile a formula and list the fields it reads; no model is opened
+    #[arg(long, conflicts_with_all = ["rules", "rule"])]
+    pub check: Option<String>,
+    /// Types for --eval (globs, comma separated)
+    #[arg(short, long, value_delimiter = ',')]
+    pub r#type: Vec<String>,
+    /// Filter for --eval (repeatable), as in `elements -w`
+    #[arg(short, long)]
+    pub r#where: Vec<String>,
+    /// Run only these rule ids (comma separated)
+    #[arg(long, value_delimiter = ',')]
+    pub only: Vec<String>,
+    /// Least severe rules to run: error, warning or info
+    #[arg(long, value_parser = ["error", "warning", "info"])]
+    pub severity: Option<String>,
+    /// Leave the values of the fields out of each failure
+    #[arg(long)]
+    pub no_values: bool,
+    /// Maximum failures listed per rule (syntax check: problems listed; --eval: values)
+    #[arg(long, default_value_t = 1000)]
+    pub max: usize,
 }

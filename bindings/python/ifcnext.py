@@ -268,6 +268,79 @@ class ClashReport(TypedDict):
     """One result per test, in order."""
 
 
+class ValidationFailure(TypedDict, total=False):
+    """An element that did not pass a rule."""
+
+    id: int
+    """STEP id."""
+    guid: str
+    type: str
+    """Entity type, upper case (IFCDOOR)."""
+    name: str
+    result: str
+    """"fail" (the check is false), "missing" (it read no value) or "error"."""
+    message: str
+    values: Dict[str, Any]
+    """The fields the check read, and their values on this element."""
+
+
+class RuleResult(TypedDict, total=False):
+    """The outcome of one rule of `Model.validate()`."""
+
+    id: str
+    name: str
+    severity: str
+    """"error", "warning" or "info"."""
+    status: str
+    """"passed", "failed", "error", "empty" (no element in scope) or "not_applicable"."""
+    scope: int
+    """Elements of the rule's types and where."""
+    applicable: int
+    """Elements where its "if" holds."""
+    passed: int
+    failed: int
+    missing: int
+    errors: int
+    failures: List[ValidationFailure]
+    """The first failures (all are counted)."""
+    truncated: bool
+    fields_without_value: List[str]
+    """Fields no element in scope has: often a misspelt property."""
+
+
+class ValidationReport(TypedDict, total=False):
+    """Reply of `Model.validate()` and `validate()`."""
+
+    name: str
+    schema: str
+    ok: bool
+    """No rule of severity "error" failed."""
+    elements: int
+    ms: float
+    summary: Dict[str, Any]
+    rules: List[RuleResult]
+
+
+class ValidateOptions(TypedDict, total=False):
+    """Options of `Model.validate()`."""
+
+    max_failures: int
+    """Failures listed per rule (all are counted)."""
+    values: bool
+    """False: leave out the values each failing check read."""
+    ids: List[int]
+    """Only these STEP ids."""
+    only: List[str]
+    """Only these rule ids."""
+    severity: str
+    """The least severe rules to run: "error", "warning" or "info"."""
+    format: str
+    """"json" (default), or "csv" / "text": then the reply is {"ok", "text"}."""
+    rules_file: str
+    """Read the rules from this file instead (pass None as `rules`): JSON, IDS, a CSV
+    or Excel (.xlsx) check table, or formulas, in any encoding Excel saves."""
+
+
 class ConvertTable(TypedDict):
     """A table written by `convert` (a sheet in Excel, a record type in XER)."""
 
@@ -1446,6 +1519,50 @@ class Model(Handle):
         """
         return self.call("clash", tests=list(tests), name=name)
 
+    def validate(self, rules: Any, **options: Unpack[ValidateOptions]) -> ValidationReport:
+        """Checks this model's data against rules.
+
+        A rule is a formula over an element's attributes, properties and relations,
+        with regular expressions; a missing value is null, and a check that reads
+        null counts as "missing", not as passed::
+
+            r = m.validate([
+                "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+                {"id": "F1", "types": "IfcDoor", "if": "exists([Host])",
+                 "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+                 "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+                {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+            ])
+            if not r["ok"]: ...
+
+        Args:
+            rules: A list of rules (strings "TYPES: FORMULA" or dicts with types, where,
+                if, check, message, severity, id, name), a rule set {"name", "rules"},
+                or text: JSON, an IDS file, a CSV check table, or one formula per line.
+            **options: See `ValidateOptions`.
+
+        Returns:
+            A `ValidationReport` dict: ok, summary, and per rule its counts and failures.
+
+        Raises:
+            Error: "bad_request" for a rule that does not compile (the message shows
+                where, with a caret under the mistake).
+        """
+        return self.call("validate", rules=rules, **options)
+
+    def evaluate(self, formula: str, types: Sequence[str] | str | None = None, where: Sequence[str] | str | None = None, limit: int | None = None) -> List[Dict[str, Any]]:
+        """The value of a formula on each element (or once, for a model formula).
+
+        Try a formula before writing a rule::
+
+            m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5)
+            m.evaluate("count(elements('IfcWall'))")[0]["value"]
+
+        Returns:
+            One dict per element: id, type, name, and "value" or "error".
+        """
+        return self.call("evaluate", formula=formula, types=types, where=where, limit=limit)["values"]
+
     def convert(self, output: str | bytes | os.PathLike[str], **options: Unpack[ConvertOptions]) -> ConvertReport:
         """Converts this model to another format: tables, a schedule or 3D.
 
@@ -2146,6 +2263,22 @@ def convert(path: str | bytes | os.PathLike[str], output: str | bytes | os.PathL
         A `ConvertReport` dict.
     """
     return call("convert", path=_path(path), output=_path(output), **options)
+
+
+def validate(path: str | bytes | os.PathLike[str], rules: Any, **options: Unpack[ValidateOptions]) -> ValidationReport:
+    """Checks the IFC file `path` against rules without keeping it open (see `Model.validate`)."""
+    return call("validate", path=_path(path), rules=rules, **options)
+
+
+def check_formula(formula: str | None = None) -> Dict[str, Any]:
+    """Compiles a validation formula without a model.
+
+    Returns:
+        {"ok": True, "fields": [...]} with the fields it reads, or {"ok": False,
+        "problem": {"message", "line", "column", "snippet"}}; with no formula,
+        {"functions": [...]}, every function name.
+    """
+    return call("validate_check", formula=formula)
 
 
 def convert_formats() -> List[ConvertFormat]:

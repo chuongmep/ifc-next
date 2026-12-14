@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "name": "Revit model health",
+  "description": "Checks for an IFC exported from Revit (any view definition: only standard IFC property sets are read, not Revit's Identity Data). Fire ratings may read '2 HR' / '90 MIN' (US) or 'EI 60' (EN 13501).",
+  "rules": [
+    {
+      "id": "RH-01",
+      "name": "GlobalIds are valid and unique",
+      "check": "is_guid([GlobalId]) and is_unique([GlobalId], true)",
+      "message": "GlobalId {[GlobalId]} is invalid or used {count_of([GlobalId], true)} times"
+    },
+    {
+      "id": "RH-02",
+      "name": "The model has a project, a site, a building and storeys",
+      "scope": "model",
+      "check": "count(elements('IfcProject')) == 1 and count(elements('IfcSite')) >= 1 and count(elements('IfcBuilding')) >= 1 and count(elements('IfcBuildingStorey')) >= 1",
+      "message": "{count(elements('IfcProject'))} project(s), {count(elements('IfcSite'))} site(s), {count(elements('IfcBuilding'))} building(s), {count(elements('IfcBuildingStorey'))} storey(s)"
+    },
+    {
+      "id": "RH-03",
+      "name": "Storeys have distinct names and elevations",
+      "types": ["IfcBuildingStorey"],
+      "check": "is_unique([Name]) and is_unique(round(convert([Elevation], 'mm'), 0))",
+      "message": "storey {[Name]} at {round(convert([Elevation], 'm'), 3)} m shares its name or elevation"
+    },
+    {
+      "id": "RH-04",
+      "name": "Building elements are on a storey",
+      "types": ["IfcWall", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam", "IfcStair", "IfcRailing", "IfcCovering", "IfcCurtainWall", "IfcRoof", "IfcFurniture"],
+      "if": "not exists([Parent])",
+      "check": "exists([Storey])",
+      "message": "{[Class]} on no storey"
+    },
+    {
+      "id": "RH-05",
+      "name": "Elements have a type",
+      "severity": "warning",
+      "types": ["IfcWall", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam", "IfcStair", "IfcRailing", "IfcFurniture"],
+      "check": "exists([Type])",
+      "message": "{[Class]} has no type object"
+    },
+    {
+      "id": "RH-06",
+      "name": "Walls say whether they are external, and have materials",
+      "types": ["IfcWall"],
+      "check": "exists([Pset_WallCommon.IsExternal]) and count([Materials]) > 0",
+      "message": "IsExternal = {[Pset_WallCommon.IsExternal]}, {count([Materials])} material(s)"
+    },
+    {
+      "id": "RH-07",
+      "name": "External walls have a U-value",
+      "severity": "warning",
+      "types": ["IfcWall"],
+      "if": "[Pset_WallCommon.IsExternal] == true",
+      "check": "[Pset_WallCommon.ThermalTransmittance] > 0",
+      "message": "external wall without Pset_WallCommon.ThermalTransmittance"
+    },
+    {
+      "id": "RH-08",
+      "name": "Doors have a fire rating",
+      "severity": "warning",
+      "types": ["IfcDoor"],
+      "check": "exists([Pset_DoorCommon.FireRating])",
+      "message": "no Pset_DoorCommon.FireRating"
+    },
+    {
+      "id": "RH-09",
+      "name": "A door is rated for its wall (at least 3/4 of the wall's minutes; NR counts as 0)",
+      "types": ["IfcDoor"],
+      "if": "exists([Pset_DoorCommon.FireRating]) and coalesce(num(capture([Host].[Pset_WallCommon.FireRating], '(?i)(\\d+(?:\\.\\d+)?)\\s*HR')) * 60, num(capture([Host].[Pset_WallCommon.FireRating], '(?i)EI\\s*(\\d+)')), 0) > 0",
+      "check": "coalesce(num(capture([Pset_DoorCommon.FireRating], '(?i)(\\d+)\\s*MIN')), num(capture([Pset_DoorCommon.FireRating], '(?i)(\\d+(?:\\.\\d+)?)\\s*HR')) * 60, num(capture([Pset_DoorCommon.FireRating], '(?i)EI\\s*(\\d+)')), 0) >= 0.75 * coalesce(num(capture([Host].[Pset_WallCommon.FireRating], '(?i)(\\d+(?:\\.\\d+)?)\\s*HR')) * 60, num(capture([Host].[Pset_WallCommon.FireRating], '(?i)EI\\s*(\\d+)')))",
+      "message": "door '{[Pset_DoorCommon.FireRating]}' in a '{[Host].[Pset_WallCommon.FireRating]}' wall ({[Host].[Name]})"
+    },
+    {
+      "id": "RH-10",
+      "name": "Doors are at least 813 mm (32 in) wide",
+      "severity": "warning",
+      "types": ["IfcDoor"],
+      "if": "exists([OverallWidth])",
+      "check": "convert([OverallWidth], 'mm') >= 813",
+      "message": "{round(convert([OverallWidth], 'mm'))} mm wide"
+    },
+    {
+      "id": "RH-11",
+      "name": "Doors and windows sit in a wall (curtain wall doors excepted)",
+      "severity": "warning",
+      "types": ["IfcDoor", "IfcWindow"],
+      "if": "not contains(lower([Name]), 'curtain')",
+      "check": "exists([Host])",
+      "message": "{[Class]} without an opening in a host element"
+    },
+    {
+      "id": "RH-12",
+      "name": "Spaces have a unique number, a name and a floor area",
+      "types": ["IfcSpace"],
+      "check": "is_unique([Name]) and exists([LongName]) and [Qto_SpaceBaseQuantities.NetFloorArea] > 0",
+      "message": "space {[Name]} '{[LongName]}' on {[Storey]}: number used {count_of([Name])} time(s), area {round(convert([Qto_SpaceBaseQuantities.NetFloorArea], 'm2'), 1)} m²"
+    },
+    {
+      "id": "RH-13",
+      "name": "Few generic proxies",
+      "severity": "warning",
+      "scope": "model",
+      "check": "count(elements('IfcBuildingElementProxy')) <= 50",
+      "message": "{count(elements('IfcBuildingElementProxy'))} IfcBuildingElementProxy: map their Revit categories to IFC classes on export"
+    },
+    {
+      "id": "RH-14",
+      "name": "Main elements are classified",
+      "severity": "info",
+      "types": ["IfcWall", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam"],
+      "check": "count([Classifications]) > 0",
+      "message": "no classification reference"
+    }
+  ]
+}

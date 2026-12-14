@@ -8,11 +8,96 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation lives at [ifcnext.org](https://ifcnext.org/). Links in the README, the
+  package metadata (PyPI, npm), the CLI's help text and the docs pages point there now;
+  `ifc-next.pages.dev` still serves the same site.
+
+## [0.5.0] - 2026-12-14
+
 ### Added
 
 - Short install commands on the project domain: `curl -fsSL https://ifcnext.org/install.sh | sh`
   and `irm https://ifcnext.org/install.ps1 | iex` (the site redirects them to the scripts in the
   repository). The long `raw.githubusercontent.com` URLs keep working.
+- `sample/ifc-graph`: a Python sample that reads a model's relationships with the SDK into a
+  networkx graph and writes one offline HTML page with plotly: a floor plan graph per storey
+  (walls joined by IfcRelConnectsPathElements, doors and windows on their host wall, gaps in red),
+  a storey › class › type sunburst, a storey → class → material sankey and a relationship health
+  summary. The graph also exports to GraphML and JSON.
+- `ifcnext-validate`, a new crate for rule-based data checks. A rule is a formula over an
+  element's attributes (`[Name]`, `[Tag]`, `[OverallWidth]`), properties (`[Pset_WallCommon.FireRating]`,
+  `[Identity Data].[Mark]`, or just `[Mark]`) and relations (`[Type]`, `[Host]`, `[Openings]`,
+  `[Fillings]`, `[Storey]`, `[Space]`, `[System]`, `[Ports]`, `[ConnectedTo]`, `[Materials]`,
+  `[Classification]`, `[Parent]`, `[Parts]`, ... and their fields: `[Host].[Name]`), with
+  arithmetic, text, regular expressions (`=~`, `matches`, `capture`, `regex_replace`, ...), list
+  functions with a test on each item, unit conversion, `rank` on ordered scales, and aggregates over
+  the rule's elements (`count_of`, `is_unique`, `sum_of`, `avg_of`, ...). Missing values follow
+  three-valued logic and are reported as *missing*, not passed. Rules have a severity, an `if`, a
+  message with `{formula}` parts, and run as one parallel pass over the model (a Revit export of
+  376 000 entities: eight rules over 13 700 elements in about 0.2 s). Every mistake in a rule set
+  is reported at once with its line, column and a caret; spreadsheet-style names (`IF`, `AND`,
+  `Regex()`, `IsNullOrEmpty`, `CountOf`, `IsUnique`) work as written. Sample rule sets for Revit
+  export hygiene, MEP systems, fire doors and ISO 19650 basics are in
+  `crates/ifcnext-validate/rules/`. Also in the `ifcnext` crate as `ifcnext::validate` (feature
+  `validate`, on by default).
+- IDS import: a buildingSMART IDS 1.0 file (`.ids`) is a rule set wherever rules are read
+  (`--rules model.ids`, the SDKs, HTTP, MCP). Every facet (entity with predefined type, attribute,
+  property, classification, material, partOf), value restrictions (enumeration, pattern, bounds,
+  lengths), facet cardinalities and specification cardinalities (`minOccurs`, `maxOccurs="0"`),
+  with IDS's SI units (model values are converted) and numeric tolerance;
+  what it cannot express is reported, never dropped. A failure says which requirement failed and
+  what the element has ("attribute OverallWidth must be >= 0.813 m (is 0.7239 m)"). Formulas gain `[PredefinedType]` (from the
+  type object when the element leaves it undefined) and `attr('Name')`, an attribute by name.
+  Each facet is checked by `ids_facet()`, a formula function that follows the IDS 1.0 rules
+  (exact classes, IFC2X3 class mapping, type and material property sets, classification
+  systems, indirect partOf, `dataType`, `minOccurs` defaulting to 1): all 333 cases of
+  buildingSMART's IDS test suite give the expected result. A class name in lower case or
+  misspelt, a pattern that is not a regular expression or a bound that is not a number is
+  reported with a hint before the model is read.
+- Rules as checks with names, without formulas: a table (CSV, TSV or `;`-separated, as Excel
+  saves it) with one condition per row (`WHERE Class equals IfcDoor`, `CHECK OverallWidth at
+  least 813 mm`), or the same conditions as JSON objects in `check` and `if`. Predicates: exists,
+  equals, at least, at most, between, in list, contains, starts with, matches, like, equals
+  property, unique, formula and their negations; values in any unit; properties of related
+  elements (`@host.`, `@storey.`, `@materials.`). A failure says what was asked and what the
+  element has ("OverallWidth must be at least 813 mm (is 723.9 mm)"). `# name: ...` names a
+  table's rule set.
+- Rule tables in Excel workbooks (`.xlsx`), read directly: every sheet whose first row names the
+  columns is a rule table. CSV files in UTF-8, UTF-16 or Windows-1252, as Excel saves them.
+- Rule files are checked before anything runs, and every mistake is reported at once with its
+  place and how to fix it: `rule M-01, row 4, Predicate: unknown predicate "at leest" (did you
+  mean "at least"?)`, the sheet in a workbook, the condition in JSON, a caret under a formula
+  written in a cell, "did you mean" for predicates, columns, units, relations, logic, severity
+  and class names. Empty, binary and old `.xls` files say so.
+- CLI: `ifcnext validate --rules FILE` without a model checks rule files and lists their rules
+  (exit code 2 on a mistake). Reports add notes for a class the model has none of, or a field
+  close to one it has (`note: the model has no IFCDOR (did you mean "IFCDOOR"?)`).
+- Formulas: `and`, `or`, `xor` and `&` chains of any length (thousands of operands, as a long
+  IDS specification gives); `[Container]` is the spatial element that contains the element, or
+  contains the whole it is part of (a curtain wall panel, a port), as in IFC and IDS.
+- `examples/validate`: an IDS file, a check table (as CSV, as an Excel workbook and as JSON
+  conditions, with `mistakes.csv` to show the error messages) and a Revit health rule set, run from the Python SDK
+  (`validate.py`) or the CLI (`validate-cli.ps1`, `validate-cli.sh`), with an HTML, JSON and CSV
+  report; tried on the Snowdon Towers sample (117 MB) in under 0.1 s.
+- CLI: `ifcnext validate FILE --rules RULES.json` / `--rule "IfcDoor: exists([Tag])"` checks the
+  data against rules (text, JSON, CSV or NDJSON; exit 1 when a rule of severity error fails),
+  `--eval FORMULA` prints a formula's value per element, and `--check FORMULA` compiles one without
+  a model. Without these options `validate` checks the syntax as before.
+- C ABI and every SDK: the model operations `validate` and `evaluate` and the static operations
+  `validate` and `validate_check` (`Model.validate`, `Model.evaluate`, `validate`, `checkFormula`
+  in each language).
+- HTTP API: `POST /v1/validate` (rules inline, or `rules_file` under the served folder),
+  `/v1/evaluate` and `/v1/validate_check`. MCP: the tools `ifc_validate`, `ifc_evaluate` and
+  `ifc_validate_check`.
+- Web package and browser module: `IfcModel.validate`, `IfcModel.evaluate`, `Ifcnext.checkFormula`,
+  and `validate` / `evaluate` on the worker client.
+
+### Changed
+
+- A type object (`IfcDoorType`, ...) now carries its own property sets in `elements` records and
+  filters, as its occurrences already did.
 
 ## [0.4.0] - 2026-12-13
 
@@ -174,7 +259,7 @@ when the minor version goes up, and each one is listed here.
 
 - **Docs install from the registries**: the README, Installation, Quickstart and every SDK page
   install the published packages; building from the repository moved to a page for contributors,
-  [Build from source](https://ifc-next.pages.dev/docs/build-from-source.html).
+  [Build from source](https://ifcnext.org/docs/build-from-source).
 
 ## [0.2.1] - 2026-12-12
 

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="943d055d6e64">
+<meta name="ifcnext-source" content="33dcb84fbf3d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kotlin SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Kotlin から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Kotlin SDK ガイド · ifcnext ドキュメント">
 <meta property="og:description" content="Kotlin から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -28,13 +28,13 @@ Kotlin SDK は新しく、ほかの SDK ほど使われていません。うま�
 </div>
 
 <h2 id="1-install">1. インストール</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.4.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.5.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Java パッケージに対する Kotlin 拡張です。Java パッケージには Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが含まれます。Java 22+ が必要で、
 <code>--enable-native-access=ALL-UNNAMED</code> を付けて実行します。</p>
 <div class="callout warn">
 <strong>Maven Central にはまだありません</strong>
 公開されるまでは、<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.4.0.jar", "libs/ifcnext-kotlin-0.4.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.5.0.jar", "libs/ifcnext-kotlin-0.5.0.jar"))</code></pre>
 </div>
 <p>要件：JDK 22+ 上の Kotlin 1.9+。</p>
 
@@ -202,6 +202,9 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 <tr><td><code>m.convert(output, options = emptyMap())</code></td><td>ConvertReport</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
 <tr><td><code>m.convertBytes(format, options = emptyMap())</code></td><td>ConvertedBytes</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
 <tr><td><code>IfcModel.convert(path, output, options)</code></td><td>ConvertReport</td><td>ファイルを開いたままにせずに変換。<code>IfcModel.convertFormats()</code> で形式の一覧を取得</td></tr>
+<tr><td><code>m.validate(rules, options = emptyMap())</code></td><td>ValidationReport</td><td>ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは <a href="validate.html">検証</a> を参照</td></tr>
+<tr><td><code>m.evaluate(formula, types, where, limit)</code></td><td>List&lt;FormulaValue&gt;</td><td>各要素での式の値</td></tr>
+<tr><td><code>IfcModel.validate(path, rules, options)</code></td><td>ValidationReport</td><td>ファイルを開いたままにせずに検証。<code>IfcModel.checkFormula(formula)</code> で式をコンパイル</td></tr>
 <tr><td><code>m.call(request), m.stream(request)</code></td><td>String, Sequence&lt;String&gt;</td><td>任意の操作</td></tr>
 <tr><td><code>IfcModel.version()</code></td><td>String</td><td></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">プロパティ値と単位</a></td></tr>

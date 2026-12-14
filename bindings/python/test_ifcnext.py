@@ -34,7 +34,7 @@ class Stateless(unittest.TestCase):
             ifcnext.no_such_attribute  # noqa: B018
 
     def test_static_ops(self):
-        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "convert", "log", "diagnostics"])
+        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"])
 
     def test_diagnostics(self):
         d = ifcnext.diagnostics()

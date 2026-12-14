@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+     xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+  <info>
+    <title>Architectural handover</title>
+    <description>What an architectural model must carry at handover: storeys, door and wall data, spaces with areas, materials, no proxies. IDS 1.0; values are in SI units (metres, square metres).</description>
+    <purpose>Handover</purpose>
+  </info>
+  <specifications>
+    <specification name="Building elements are on a storey" ifcVersion="IFC2X3 IFC4" identifier="HO-01">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCDOOR"/><xs:enumeration value="IFCWINDOW"/><xs:enumeration value="IFCSLAB"/></xs:restriction></name></entity>
+      </applicability>
+      <requirements>
+        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
+      </requirements>
+    </specification>
+    <specification name="Doors have a fire rating" ifcVersion="IFC2X3 IFC4" identifier="HO-02">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <property cardinality="required" dataType="IFCLABEL"><propertySet><simpleValue>Pset_DoorCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName></property>
+      </requirements>
+    </specification>
+    <specification name="Doors are at least 0.813 m wide" ifcVersion="IFC2X3 IFC4" identifier="HO-03">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <attribute cardinality="required"><name><simpleValue>OverallWidth</simpleValue></name>
+          <value><xs:restriction base="xs:double"><xs:minInclusive value="0.813"/></xs:restriction></value></attribute>
+      </requirements>
+    </specification>
+    <specification name="Walls say whether they are external" ifcVersion="IFC2X3 IFC4" identifier="HO-04">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCWALLSTANDARDCASE"/></xs:restriction></name></entity>
+      </applicability>
+      <requirements>
+        <property cardinality="required" dataType="IFCBOOLEAN"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName></property>
+        <material cardinality="required"/>
+      </requirements>
+    </specification>
+    <specification name="Wall fire ratings read like 2 HR, 90 MIN, NR or EI 60" ifcVersion="IFC2X3 IFC4" identifier="HO-05">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCWALLSTANDARDCASE"/></xs:restriction></name></entity>
+      </applicability>
+      <requirements>
+        <property cardinality="optional" dataType="IFCLABEL"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName>
+          <value><xs:restriction base="xs:string"><xs:pattern value="NR|\d+ HR( Smoke)?|\d+ MIN|R?EI ?\d{2,3}"/></xs:restriction></value></property>
+      </requirements>
+    </specification>
+    <specification name="Spaces have a name, a long name and a floor area" ifcVersion="IFC4" identifier="HO-06">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCSPACE</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <attribute cardinality="required"><name><simpleValue>Name</simpleValue></name></attribute>
+        <attribute cardinality="required"><name><simpleValue>LongName</simpleValue></name></attribute>
+        <property cardinality="required" dataType="IFCAREAMEASURE"><propertySet><simpleValue>Qto_SpaceBaseQuantities</simpleValue></propertySet><baseName><simpleValue>NetFloorArea</simpleValue></baseName>
+          <value><xs:restriction base="xs:double"><xs:minExclusive value="0"/></xs:restriction></value></property>
+      </requirements>
+    </specification>
+    <specification name="No generic proxies" ifcVersion="IFC2X3 IFC4" identifier="HO-07">
+      <applicability minOccurs="0" maxOccurs="0">
+        <entity><name><simpleValue>IFCBUILDINGELEMENTPROXY</simpleValue></name></entity>
+      </applicability>
+      <requirements/>
+    </specification>
+  </specifications>
+</ids>

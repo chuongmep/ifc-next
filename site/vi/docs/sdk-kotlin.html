@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="943d055d6e64">
+<meta name="ifcnext-source" content="33dcb84fbf3d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Kotlin SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Hướng dẫn Kotlin SDK · Tài liệu ifcnext">
 <meta property="og:description" content="Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -28,13 +28,13 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 </div>
 
 <h2 id="1-install">1. Cài đặt</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.4.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.5.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Các extension Kotlin trên package Java, vốn chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Cần Java 22+; chạy với
 <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Chưa có trên Maven Central</strong>
 Trong lúc chờ, hãy tải các file từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (release nào cũng đính kèm) và cài đặt như sau:
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.4.0.jar", "libs/ifcnext-kotlin-0.4.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.5.0.jar", "libs/ifcnext-kotlin-0.5.0.jar"))</code></pre>
 </div>
 <p>Yêu cầu: Kotlin 1.9+ trên JDK 22+.</p>
 
@@ -202,6 +202,9 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 <tr><td><code>m.convert(output, options = emptyMap())</code></td><td>ConvertReport</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>m.convertBytes(format, options = emptyMap())</code></td><td>ConvertedBytes</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>IfcModel.convert(path, output, options)</code></td><td>ConvertReport</td><td>Chuyển đổi một file mà không giữ nó mở; <code>IfcModel.convertFormats()</code> liệt kê các định dạng</td></tr>
+<tr><td><code>m.validate(rules, options = emptyMap())</code></td><td>ValidationReport</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>m.evaluate(formula, types, where, limit)</code></td><td>List&lt;FormulaValue&gt;</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>IfcModel.validate(path, rules, options)</code></td><td>ValidationReport</td><td>Kiểm tra một file mà không giữ nó mở; <code>IfcModel.checkFormula(formula)</code> biên dịch một công thức</td></tr>
 <tr><td><code>m.call(request), m.stream(request)</code></td><td>String, Sequence&lt;String&gt;</td><td>Mọi operation</td></tr>
 <tr><td><code>IfcModel.version()</code></td><td>String</td><td></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

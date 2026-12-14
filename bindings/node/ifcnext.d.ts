@@ -323,6 +323,117 @@ export interface ConvertReport {
   seconds: number;
 }
 
+/** A rule of {@link Model.validate}: `"TYPES: FORMULA"`, or an object. */
+export type ValidationRule = string | {
+  /** Rule id in the report (default: R1, R2, ...). */
+  id?: string;
+  name?: string;
+  /** IFC types the rule checks, e.g. `"IfcDoor, IfcWindow"` or `["IfcDoor"]`. */
+  types?: string | string[];
+  /** Filters (FIELD OP VALUE), all must match. */
+  where?: string | string[];
+  /** A formula: the rule applies only where it holds. */
+  if?: string;
+  /** The formula that must hold. */
+  check: string;
+  /** Failure message; `{formula}` parts are filled in per element. */
+  message?: string;
+  severity?: "error" | "warning" | "info";
+};
+
+/** Rules of {@link Model.validate}: a list, a named rule set, or text (JSON, an IDS file, a CSV check table, or one formula per line). */
+export type ValidationRules = ValidationRule[] | { name?: string; rules: ValidationRule[] } | string;
+
+/** Options of {@link Model.validate} and {@link validate}. */
+export interface ValidateOptions {
+  /** Failures listed per rule (all are counted). */
+  max_failures?: number;
+  /** `false`: leave out the values each failing check read. */
+  values?: boolean;
+  /** Only these STEP ids. */
+  ids?: number[];
+  /** Only these rule ids. */
+  only?: string[];
+  /** The least severe rules to run. */
+  severity?: "error" | "warning" | "info";
+  /** `"json"` (default), or `"csv"` / `"text"`: then the reply is {@link ValidationText}. */
+  format?: "json" | "csv" | "text";
+}
+
+/** An element that did not pass a rule. */
+export interface ValidationFailure {
+  /** STEP id. */
+  id: number;
+  guid: string | null;
+  /** Entity type, upper case (`IFCDOOR`). */
+  type: string;
+  name: string | null;
+  /** `"fail"` (the check is false), `"missing"` (it read no value) or `"error"`. */
+  result: "fail" | "missing" | "error";
+  message: string;
+  /** The fields the check read, and their values on this element. */
+  values?: Record<string, unknown>;
+}
+
+/** The outcome of one rule of a {@link ValidationReport}. */
+export interface RuleResult {
+  id: string;
+  name: string;
+  severity: "error" | "warning" | "info";
+  /** `"empty"`: no element in scope. */
+  status: "passed" | "failed" | "error" | "empty" | "not_applicable";
+  /** Elements of the rule's types and where. */
+  scope: number;
+  /** Elements where its `if` holds. */
+  applicable: number;
+  passed: number;
+  failed: number;
+  missing: number;
+  errors: number;
+  /** The first failures (all are counted). */
+  failures: ValidationFailure[];
+  truncated: boolean;
+  /** Fields no element in scope has: often a misspelt property (left out when there are none). */
+  fields_without_value?: string[];
+  /** The rule's check formula. */
+  check: string;
+  [key: string]: unknown;
+}
+
+/** Reply of {@link Model.validate} and {@link validate}. */
+export interface ValidationReport {
+  name: string;
+  schema: string;
+  /** No rule of severity "error" failed. */
+  ok: boolean;
+  elements: number;
+  ms: number;
+  summary: Record<string, unknown>;
+  rules: RuleResult[];
+}
+
+/** Reply of {@link Model.validate} with `format` `"csv"` or `"text"`. */
+export interface ValidationText {
+  ok: boolean;
+  text: string;
+}
+
+/** One value of {@link Model.evaluate}: `id` 0 for a model formula. */
+export interface EvaluatedValue {
+  id: number;
+  /** Entity type, upper case; `""` for a model formula. */
+  type: string;
+  name: string | null;
+  value?: unknown;
+  /** Why the formula has no value on this element. */
+  error?: string;
+}
+
+/** Reply of {@link checkFormula}. */
+export type FormulaCheck =
+  | { ok: true; fields: string[] }
+  | { ok: false; problem: { message: string; line: number; column: number; snippet: string } };
+
 /** A format of {@link convertFormats}. */
 export interface ConvertFormat {
   name: string;
@@ -876,6 +987,14 @@ export declare class Model extends Handle {
   convert(output: string, options?: ConvertOptions): ConvertReport;
   /** Converts this model to bytes in memory (every format but obj and duckdb). */
   convertBytes(format: string, options?: ConvertOptions): { data: Buffer; report: ConvertReport };
+  /**
+   * Checks this model's data against rules: formulas over attributes, properties and relations.
+   * A rule that does not compile throws `IfcError("bad_request")`.
+   */
+  validate(rules: ValidationRules, options?: ValidateOptions & { format?: "json" }): ValidationReport;
+  validate(rules: ValidationRules, options: ValidateOptions & { format: "csv" | "text" }): ValidationText;
+  /** The value of a formula on each element of `types` / `where` (or once, for a model formula). */
+  evaluate(formula: string, options?: { types?: string | string[]; where?: string | string[]; limit?: number }): EvaluatedValue[];
 }
 
 /**
@@ -1011,6 +1130,12 @@ export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]):
 export declare function convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
 /** The formats {@link convert} writes. */
 export declare function convertFormats(): ConvertFormat[];
+/** Checks the IFC file `path` against rules without keeping it open (see {@link Model.validate}). */
+export declare function validate(path: string, rules: ValidationRules, options?: ValidateOptions & { format?: "json" }): ValidationReport;
+export declare function validate(path: string, rules: ValidationRules, options: ValidateOptions & { format: "csv" | "text" }): ValidationText;
+/** Compiles a validation formula without a model; with no formula, every function name. */
+export declare function checkFormula(formula: string): FormulaCheck;
+export declare function checkFormula(): { functions: string[] };
 /** A stateless operation by name, e.g. `call("version")`. */
 export declare function call(op: string, args?: object, data?: ArrayBufferView | ArrayBuffer): any;
 /** Library version and the operations it supports. */

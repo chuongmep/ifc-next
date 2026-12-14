@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="754d44b8d4e4">
+<meta name="ifcnext-source" content="406e1d2db3a4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Python SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Python: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Hướng dẫn Python SDK · Tài liệu ifcnext">
 <meta property="og:description" content="Dùng ifcnext từ Python: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -195,6 +195,9 @@ print(json.dumps(report, indent=2))</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>ConvertReport (dict)</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>(bytes, ConvertReport)</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>ifcnext.convert(path, output, **options)</code></td><td>ConvertReport (dict)</td><td>Chuyển đổi một file mà không giữ nó mở; <code>ifcnext.convert_formats()</code> liệt kê các định dạng</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>ValidationReport (dict)</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>m.evaluate(formula, types=None, where=None, limit=None)</code></td><td>list[dict]</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>ifcnext.validate(path, rules, **options)</code></td><td>ValidationReport (dict)</td><td>Kiểm tra một file mà không giữ nó mở; <code>ifcnext.check_formula(formula)</code> biên dịch một công thức (không truyền công thức: tên các hàm)</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Any, iterator</td><td>Mọi operation, ví dụ <code>m.call("group", by=["storey"])</code></td></tr>
 <tr><td><code>ifcnext.version(), ifcnext.call(op, **args)</code></td><td>dict, Any</td><td>Operation không cần trạng thái</td></tr>
 <tr><td><code>m.units(fields)</code></td><td>UnitsResult (dict)</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

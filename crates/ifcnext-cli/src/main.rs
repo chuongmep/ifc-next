@@ -66,7 +66,7 @@ fn main() -> ExitCode {
     let threads = cli.threads;
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
         Cmd::Info { file, top } => cmd::info::run(&cx, &file, top),
-        Cmd::Validate { file, max } => cmd::validate::run(&cx, &file, max),
+        Cmd::Validate(a) => cmd::validate::run(&cx, a),
         Cmd::Index { file, output } => cmd::index::run(&cx, &file, output),
         Cmd::Query { file, selectors, json } => cmd::query::run(&cx, &file, &selectors, json),
         Cmd::Elements(a) => cmd::elements::run(&cx, a),

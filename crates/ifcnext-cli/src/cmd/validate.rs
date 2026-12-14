@@ -1,13 +1,15 @@
-//! `ifcnext validate`: syntax, duplicate ids and dangling references.
+//! `ifcnext validate`: rules (see `ifcnext-validate`), or syntax, duplicate
+//! ids and dangling references.
 
 use super::Ctx;
-use crate::cli::Format;
-use crate::error::R;
+use crate::cli::{Format, ValidateArgs};
+use crate::error::{Fail, R};
 use crate::output::Out;
 use ifcnext::{Model, Value};
 use rayon::prelude::*;
 use serde_json::json;
-use std::io::Write;
+use ifcnext_validate::{evaluate, Formula, Options, Report, RuleSet, Severity, V};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -21,7 +23,8 @@ fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
     }
 }
 
-pub fn run(cx: &Ctx, file: &Path, max: usize) -> R {
+/// Syntax, duplicate ids and dangling references.
+fn syntax(cx: &Ctx, file: &Path, max: usize) -> R {
     let (m, _) = cx.load(file)?;
     let mut problems: Vec<(u64, String)> = m
         .par_iter()
@@ -58,4 +61,206 @@ pub fn run(cx: &Ctx, file: &Path, max: usize) -> R {
     }
     out.w.flush()?;
     Ok(if n == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) })
+}
+
+/// A rule file (`-`: stdin): JSON, IDS, a check table (CSV, TSV, an Excel
+/// workbook) or formulas. A set without a name takes the file's.
+fn rule_file(p: &std::path::Path) -> Result<RuleSet, Fail> {
+    let mut b = Vec::new();
+    if p.as_os_str() == "-" {
+        std::io::stdin().read_to_end(&mut b)?;
+    } else {
+        b = std::fs::read(p).map_err(|e| Fail::io(format!("{}: {e}", p.display()), &e))?;
+    }
+    let mut set = RuleSet::parse_bytes(&b).map_err(|e| Fail::input(format!("{}:\n{e}\n(rules: {RULES_HELP})", p.display())))?;
+    if set.name.is_empty() && p.as_os_str() != "-" {
+        set.name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    }
+    Ok(set)
+}
+
+/// Where a mistaken rule file can see how rules are written.
+const RULES_HELP: &str = "see https://ifcnext.org/docs/validate and the samples in examples/validate";
+
+/// Compile rule files without a model: every mistake, or what each set holds.
+fn lint(cx: &Ctx, a: &ValidateArgs) -> R {
+    let mut out = Out::new(cx.fmt);
+    let mut docs = Vec::new();
+    for p in &a.rules {
+        let set = rule_file(p)?;
+        match cx.fmt {
+            Format::Json => docs.push(json!({"source": p.display().to_string(), "name": set.name, "rules": set.rules.iter().map(|r| json!({"id": r.id, "name": r.name, "severity": r.severity.name(), "types": r.types, "check": r.check.src})).collect::<Vec<_>>()})),
+            _ => {
+                out.line(&format!("{}: {} rule(s), no mistakes ({})", p.display(), set.rules.len(), if set.name.is_empty() { "unnamed" } else { &set.name }))?;
+                for r in &set.rules {
+                    let types = if r.types.is_empty() { "every element".to_string() } else { r.types.join(", ") };
+                    out.line(&format!("  {:<8} {:<7} {}  [{}]", r.id, r.severity.name(), r.name, types))?;
+                }
+            }
+        }
+    }
+    if cx.fmt == Format::Json {
+        out.doc(&json!({"ok": true, "sets": docs}))?;
+    }
+    out.w.flush()?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
+    if let Some(src) = &a.check {
+        return check(cx, src);
+    }
+    if a.file.is_none() && !a.rules.is_empty() && a.eval.is_none() {
+        return lint(cx, &a);
+    }
+    let file = a.file.as_deref().ok_or_else(|| Fail::input("validate needs a model (or --rules FILE alone, to check rule files)"))?;
+    if let Some(src) = &a.eval {
+        return eval(cx, file, src, &a);
+    }
+    if a.rules.is_empty() && a.rule.is_empty() {
+        return syntax(cx, file, a.max);
+    }
+    // the rule sets first: a mistake in them is reported before the model is read
+    let mut sets: Vec<(String, RuleSet)> = vec![];
+    for p in &a.rules {
+        sets.push((p.display().to_string(), rule_file(p)?));
+    }
+    if !a.rule.is_empty() {
+        let mut set = RuleSet::parse(&a.rule.join("\n")).map_err(|e| Fail::input(format!("--rule:\n{e}")))?;
+        set.name = "command line".into();
+        sets.push(("--rule".into(), set));
+    }
+    let o = Options {
+        max_failures: Some(a.max),
+        no_values: a.no_values,
+        ids: None,
+        only: (!a.only.is_empty()).then(|| a.only.clone()),
+        min_severity: a.severity.as_deref().and_then(Severity::parse),
+    };
+    let (m, _) = cx.load(file)?;
+    let reports: Vec<(String, Report)> = sets.iter().map(|(src, s)| (src.clone(), ifcnext_validate::validate(&m, s, &o))).collect();
+    let ok = reports.iter().all(|(_, r)| r.ok());
+    let mut out = Out::new(cx.fmt);
+    match cx.fmt {
+        Format::Text => {
+            for (i, (_, r)) in reports.iter().enumerate() {
+                if reports.len() > 1 {
+                    out.line(&format!("{}== {}", if i > 0 { "\n" } else { "" }, r.name))?;
+                }
+                out.w.write_all(r.to_text(a.max).as_bytes())?;
+            }
+        }
+        Format::Json => {
+            if let [(_, r)] = reports.as_slice() {
+                out.doc(&r.to_json())?;
+            } else {
+                out.doc(&json!({"ok": ok, "reports": reports.iter().map(|(src, r)| {
+                    let mut j = r.to_json();
+                    j["source"] = src.as_str().into();
+                    j
+                }).collect::<Vec<_>>()}))?;
+            }
+        }
+        Format::Csv => {
+            for (i, (_, r)) in reports.iter().enumerate() {
+                let csv = r.to_csv();
+                // one header for all the sets
+                let body = if i == 0 { csv.as_str() } else { csv.split_once('\n').map_or("", |x| x.1) };
+                out.w.write_all(body.as_bytes())?;
+            }
+        }
+        Format::Ndjson => {
+            for (_, r) in &reports {
+                for rr in &r.rules {
+                    for f in &rr.failures {
+                        let mut j = f.to_json();
+                        j["rule"] = rr.id.as_str().into();
+                        j["severity"] = rr.severity.name().into();
+                        out.line(&j.to_string())?;
+                    }
+                }
+            }
+        }
+    }
+    out.w.flush()?;
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
+}
+
+/// `--check`: compile only.
+fn check(cx: &Ctx, src: &str) -> R {
+    let mut out = Out::new(cx.fmt);
+    match ifcnext_validate::check_formula(src) {
+        Ok(fields) => {
+            match cx.fmt {
+                Format::Text => out.line(&format!("ok; reads {}", if fields.is_empty() { "no field".to_string() } else { fields.iter().map(|f| format!("[{f}]")).collect::<Vec<_>>().join(", ") }))?,
+                _ => out.doc(&json!({"ok": true, "fields": fields}))?,
+            }
+            out.w.flush()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(p) => match cx.fmt {
+            Format::Text => Err(Fail::input(format!("{}{}", p.message, p.snippet.map(|s| format!("\n{s}")).unwrap_or_default()))),
+            _ => {
+                out.doc(&json!({"ok": false, "problem": p.to_json()}))?;
+                out.w.flush()?;
+                Ok(ExitCode::from(1))
+            }
+        },
+    }
+}
+
+/// `--eval`: a formula's value on each element.
+fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> R {
+    let f = Formula::compile(src).map_err(|e| Fail::input(e.render(src)))?;
+    let filters = a.r#where.iter().map(|w| ifcnext::query::Filter::parse(w).map_err(|e| Fail::input(e.0))).collect::<Result<Vec<_>, _>>()?;
+    let (m, _) = cx.load(file)?;
+    let values = evaluate(&m, &f, &a.r#type, &filters, a.max);
+    let mut out = Out::new(cx.fmt);
+    let show = |v: &V| match v {
+        V::Str(s) => s.to_string(),
+        v => v.to_string(),
+    };
+    match cx.fmt {
+        Format::Text => {
+            for e in &values {
+                let who = if e.id == 0 { "model".to_string() } else { format!("#{} {} {:?}", e.id, e.class, e.name.as_deref().unwrap_or("")) };
+                match &e.value {
+                    Ok(v) => out.line(&format!("{who}: {}", show(v)))?,
+                    Err(msg) => out.line(&format!("{who}: error: {msg}"))?,
+                }
+            }
+            if values.is_empty() {
+                out.line("no element matches")?;
+            }
+        }
+        Format::Csv => {
+            out.line("id,type,name,value,error")?;
+            for e in &values {
+                let cell = ifcnext_validate::csv_cell;
+                let (v, err) = match &e.value {
+                    Ok(v) => (show(v), String::new()),
+                    Err(m) => (String::new(), m.clone()),
+                };
+                out.line(&format!("{},{},{},{},{}", e.id, e.class, cell(e.name.as_deref().unwrap_or("")), cell(&v), cell(&err)))?;
+            }
+        }
+        _ => {
+            let rows: Vec<serde_json::Value> = values
+                .iter()
+                .map(|e| match &e.value {
+                    Ok(v) => json!({"id": e.id, "type": e.class, "name": e.name, "value": v.to_json()}),
+                    Err(msg) => json!({"id": e.id, "type": e.class, "name": e.name, "error": msg}),
+                })
+                .collect();
+            if cx.fmt == Format::Json {
+                out.doc(&json!({"formula": src, "values": rows}))?;
+            } else {
+                for r in rows {
+                    out.line(&r.to_string())?;
+                }
+            }
+        }
+    }
+    out.w.flush()?;
+    Ok(ExitCode::SUCCESS)
 }

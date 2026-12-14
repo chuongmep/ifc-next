@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f88c85c7adb8">
+<meta name="ifcnext-source" content="656c4e4f6664">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Java SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Java: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Hướng dẫn Java SDK · Tài liệu ifcnext">
 <meta property="og:description" content="Dùng ifcnext từ Java: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -31,16 +31,16 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 <pre data-lang="xml"><code>&lt;dependency&gt;
   &lt;groupId&gt;io.github.chuongmep&lt;/groupId&gt;
   &lt;artifactId&gt;ifcnext&lt;/artifactId&gt;
-  &lt;version&gt;0.4.0&lt;/version&gt;
+  &lt;version&gt;0.5.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.4.0")   // Gradle</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.5.0")   // Gradle</code></pre>
 <p>Một file jar chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64, được giải nén ra file tạm ở lần dùng đầu tiên. Cần Java 22+ (
 Foreign Function &amp; Memory API); chạy với <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Chưa có trên Maven Central</strong>
 Trong lúc chờ, hãy tải các file từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (release nào cũng đính kèm) và cài đặt như sau:
-<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.4.0.jar -DpomFile=ifcnext-0.4.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.4.0.jar"))</code></pre>
+<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.5.0.jar -DpomFile=ifcnext-0.5.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.5.0.jar"))</code></pre>
 </div>
 <p>Yêu cầu: JDK 22+.</p>
 
@@ -83,12 +83,12 @@ public class Example {
 <h3 id="run-it">Chạy ví dụ</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>javac -cp ifcnext-0.4.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.4.0.jar;." Example C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code>javac -cp ifcnext-0.5.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.5.0.jar;." Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>javac -cp ifcnext-0.4.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.4.0.jar:. Example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>javac -cp ifcnext-0.5.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.5.0.jar:. Example ./model.ifc</code></pre>
 </div>
 </div>
 
@@ -213,6 +213,9 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 <tr><td><code>m.convert(output), m.convert(output, options)</code></td><td>ConvertReport</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>m.convertBytes(format, options)</code></td><td>ConvertedBytes</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>Ifcnext.convert(path, output, options)</code></td><td>ConvertReport</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifcnext.convertFormats()</code> liệt kê các định dạng</td></tr>
+<tr><td><code>m.validate(rules, options)</code></td><td>ValidationReport</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>m.evaluate(formula, types, where, limit)</code></td><td>List&lt;FormulaValue&gt;</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>Ifcnext.validate(path, rules, options)</code></td><td>ValidationReport</td><td>Kiểm tra một file mà không giữ nó mở; <code>Ifcnext.checkFormula(formula)</code> biên dịch một công thức</td></tr>
 <tr><td><code>m.call(requestJson), m.stream(requestJson)</code></td><td>String, Records</td><td>Mọi operation</td></tr>
 <tr><td><code>Ifcnext.version(), Ifcnext.call(requestJson)</code></td><td>String</td><td>Operation không cần trạng thái</td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Ifcnext.UnitsResult</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

@@ -285,7 +285,7 @@ fn mcp_over_http() {
     assert_eq!((st, body.as_str()), (202, ""));
     let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_get"]);
+    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_validate", "ifc_evaluate", "ifc_validate_check", "ifc_get"]);
 
     let r = rpc(a, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "select": ["id", "name"], "limit": 1}}}));
     assert_eq!(r["result"]["isError"], false);
@@ -945,4 +945,45 @@ fn http_and_mcp_convert() {
     let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(names.iter().all(|n| !n.contains(".tmp") && !n.starts_with('.')), "no temp files left: {names:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn http_and_mcp_validate() {
+    // a served folder of its own, with a rule set next to the model
+    let root = tmp_root("validate");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), root.join("m.ifc")).unwrap();
+    std::fs::create_dir_all(root.join("rules")).unwrap();
+    std::fs::write(root.join("rules/walls.json"), r#"{"name": "walls", "rules": [{"id": "W1", "types": "IfcWall", "check": "[Tag] is not null", "message": "{[Name]} has no tag"}]}"#).unwrap();
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(&root).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"));
+    let a = &s.addr;
+    let (st, v) = post(a, "/v1/validate", json!({"model": "m.ifc", "rules": ["IfcWall: [Name] =~ '^Wall'"]}));
+    assert_eq!((st, v["ok"].as_bool()), (200, Some(true)), "{v}");
+    let (st, v) = post(a, "/v1/validate", json!({"model": "m.ifc", "rules_file": "rules/walls.json"}));
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((v["name"].as_str(), v["ok"].as_bool()), (Some("walls"), Some(false)));
+    assert_eq!(v["rules"][0]["failures"][0]["message"], "Wall 'A' has no tag");
+    // rules files stay inside the served folder; bad rules are a bad request
+    let (st, v) = post(a, "/v1/validate", json!({"model": "m.ifc", "rules_file": "../../Cargo.toml"}));
+    assert!(st == 403 || st == 404, "{st} {v}");
+    let (st, v) = post(a, "/v1/validate", json!({"model": "m.ifc", "rules": ["IfcWall: [Name] =="]}));
+    assert_eq!(st, 400, "{v}");
+    assert!(v["error"]["message"].as_str().unwrap().contains("bad rules"), "{v}");
+    let (st, v) = post(a, "/v1/evaluate", json!({"model": "m.ifc", "formula": "upper([Name])", "types": ["IfcWall"]}));
+    assert_eq!((st, &v["values"][0]["value"]), (200, &json!("WALL 'A'")), "{v}");
+    let (st, v) = post(a, "/v1/validate_check", json!({"formula": "matches([Name], '(')"}));
+    assert_eq!((st, v["ok"].as_bool()), (200, Some(false)), "{v}");
+
+    let call = |id: u64, name: &str, args: Value| rpc(a, json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}}));
+    let r = call(1, "ifc_validate", json!({"model": "m.ifc", "rules": ["IfcWall: false"], "max_failures": 0}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let rep = &r["result"]["structuredContent"];
+    assert_eq!((rep["rules"][0]["failed"].as_u64(), rep["rules"][0]["failures"].as_array().map(Vec::len)), (Some(1), Some(0)));
+    let r = call(2, "ifc_evaluate", json!({"model": "m.ifc", "formula": "count(elements('IfcWall'))"}));
+    assert_eq!(r["result"]["structuredContent"]["values"][0]["value"], 1, "{r}");
+    let r = call(3, "ifc_validate_check", json!({"formula": "lenn([Name])"}));
+    assert!(r["result"]["structuredContent"]["problem"]["message"].as_str().unwrap().contains("did you mean"), "{r}");
+    let r = call(4, "ifc_validate_check", json!({}));
+    assert!(r["result"]["structuredContent"]["functions"].as_array().unwrap().len() > 100);
+    let r = call(5, "ifc_validate", json!({"model": "m.ifc", "rules": "IfcWall: [Name] +"}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
 }

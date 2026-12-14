@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [documentation](https://ifc-next.pages.dev/) may already answer it: see Installation, Quick start and the SDK pages.
+        The [documentation](https://ifcnext.org/) may already answer it: see Installation, Quick start and the SDK pages.
   - type: textarea
     id: question
     attributes:

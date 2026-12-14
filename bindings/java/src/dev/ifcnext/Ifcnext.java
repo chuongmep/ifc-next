@@ -1263,6 +1263,73 @@ public final class Ifcnext {
             return new ConvertedBytes(r.bin(), new ConvertReport(r.json()));
         }
 
+        /**
+         * Checks this model's data against rules. A rule is a formula over an element's attributes, properties
+         * and relations, with regular expressions; a missing value is null, and a check that reads null counts
+         * as "missing", not as passed.
+         *
+         * @param rules   a list of rules (strings "TYPES: FORMULA" or maps with types, where, if, check, message,
+         *                severity, id, name), a rule set map {"name", "rules"}, or text (JSON, an IDS file, a CSV check table, or one formula per line)
+         * @param options the JSON fields of docs/ABI.md, "validate" (max_failures, values, ids, only, severity,
+         *                format "json", "csv" or "text"), or null for the defaults
+         * @return the report (with format csv or text: {@link ValidationReport#ok()} and {@link ValidationReport#text()})
+         * @throws IfcException code "bad_request" for a rule that does not compile
+         */
+        public ValidationReport validate(Object rules, Map<String, ?> options) {
+            return new ValidationReport(call(request("validate", convertFields(options, "rules", rules))));
+        }
+
+        /**
+         * Checks this model's data against rules with the default options (see {@link #validate(Object, Map)}).
+         *
+         * @param rules a list of rules, a rule set map or text
+         * @return the report
+         */
+        public ValidationReport validate(Object rules) {
+            return validate(rules, null);
+        }
+
+        /**
+         * The value of a formula on each element (or once, for a model formula); try a formula before
+         * writing a rule.
+         *
+         * @param formula the formula, e.g. "[Host].[Name]"
+         * @param types   entity types, or null for every element
+         * @param where   filters (FIELD OP VALUE), or null
+         * @param limit   at most this many elements, or null
+         * @return one value per element: id, type, name, and value or error
+         * @throws IfcException code "bad_request" for a formula that does not compile
+         */
+        public List<FormulaValue> evaluate(String formula, List<String> types, List<String> where, Integer limit) {
+            Object reply = parse(call(request("evaluate", fields(null, "formula", formula, "types", types, "where", where, "limit", limit))));
+            List<FormulaValue> out = new ArrayList<>();
+            if (reply instanceof Map<?, ?> m && m.get("values") instanceof List<?> l) {
+                for (Object x : l) out.add(new FormulaValue(x));
+            }
+            return Collections.unmodifiableList(out);
+        }
+
+        /**
+         * The value of a formula on each element of {@code types}.
+         *
+         * @param formula the formula
+         * @param types   entity types, or null for every element
+         * @return one value per element
+         */
+        public List<FormulaValue> evaluate(String formula, List<String> types) {
+            return evaluate(formula, types, null, null);
+        }
+
+        /**
+         * The value of a formula on every element (or once, for a model formula).
+         *
+         * @param formula the formula
+         * @return one value per element
+         */
+        public List<FormulaValue> evaluate(String formula) {
+            return evaluate(formula, null, null, null);
+        }
+
         static String query(String op, List<String> types, List<String> where, List<String> select, Integer limit) {
             StringBuilder b = new StringBuilder("{\"op\":").append(quote(op));
             if (types != null) b.append(",\"types\":").append(array(types));
@@ -2068,6 +2135,49 @@ public final class Ifcnext {
     }
 
     /**
+     * Checks the IFC file {@code path} against rules without keeping it open
+     * (see {@link Model#validate(Object, Map)}).
+     *
+     * @param path    the IFC file
+     * @param rules   a list of rules, a rule set map or text
+     * @param options as for {@link Model#validate(Object, Map)}, or null
+     * @return the report
+     */
+    public static ValidationReport validate(String path, Object rules, Map<String, ?> options) {
+        return new ValidationReport(call(request("validate", convertFields(options, "path", path, "rules", rules))));
+    }
+
+    /**
+     * Checks the IFC file {@code path} against rules with the default options.
+     *
+     * @param path  the IFC file
+     * @param rules a list of rules, a rule set map or text
+     * @return the report
+     */
+    public static ValidationReport validate(String path, Object rules) {
+        return validate(path, rules, null);
+    }
+
+    /**
+     * Compiles a validation formula without a model.
+     *
+     * @param formula the formula; null lists every function name ({@link FormulaCheck#functions()})
+     * @return ok with the fields it reads, or not ok with the problem
+     */
+    public static FormulaCheck checkFormula(String formula) {
+        return new FormulaCheck(call(request("validate_check", fields(null, "formula", formula))));
+    }
+
+    /**
+     * Every function name a validation formula can use.
+     *
+     * @return the reply, with {@link FormulaCheck#functions()}
+     */
+    public static FormulaCheck checkFormula() {
+        return checkFormula(null);
+    }
+
+    /**
      * A stateless operation, e.g. call("{\"op\":\"version\"}").
      *
      * @param request JSON request
@@ -2838,6 +2948,261 @@ public final class Ifcnext {
         /** @return what went wrong, or null */
         public String error() {
             return str("error");
+        }
+    }
+
+    /** Reply of {@link Model#validate(Object, Map)} and {@link Ifcnext#validate(String, Object, Map)}. */
+    public static final class ValidationReport extends JsonView {
+        ValidationReport(Object json) {
+            super(json);
+        }
+
+        /** @return the rule set's name */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return the model's schema (IFC2X3, IFC4, ...) */
+        public String schema() {
+            return str("schema");
+        }
+
+        /** @return whether no rule of severity "error" failed (missing values and errors count as failures) */
+        public boolean ok() {
+            return bool("ok");
+        }
+
+        /** @return elements looked at */
+        public long elements() {
+            return lng("elements");
+        }
+
+        /** @return wall time in milliseconds */
+        public double ms() {
+            return get("ms") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+
+        /** @return counts per severity and in all (rules, rules_passed, rules_failed, issues, ...), or empty */
+        @SuppressWarnings("unchecked")
+        public Map<String, Object> summary() {
+            Object s = get("summary");
+            return s instanceof Map<?, ?> ? (Map<String, Object>) s : Map.of();
+        }
+
+        /** @return one result per rule, in rule set order */
+        public List<ValidationRule> rules() {
+            List<ValidationRule> r = new ArrayList<>();
+            for (Object x : items("rules")) r.add(new ValidationRule(x));
+            return Collections.unmodifiableList(r);
+        }
+
+        /** @return with format "csv" or "text": the report as text, else null */
+        public String text() {
+            return str("text");
+        }
+    }
+
+    /** The result of one rule of a {@link ValidationReport}. */
+    public static final class ValidationRule extends JsonView {
+        ValidationRule(Object json) {
+            super(json);
+        }
+
+        /** @return the rule's id */
+        public String id() {
+            return str("id");
+        }
+
+        /** @return the rule's name */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return "error", "warning" or "info" */
+        public String severity() {
+            return str("severity");
+        }
+
+        /** @return "passed", "failed", "error", "empty" or "not_applicable" */
+        public String status() {
+            return str("status");
+        }
+
+        /** @return elements of the rule's types */
+        public long scope() {
+            return lng("scope");
+        }
+
+        /** @return elements where its "if" holds */
+        public long applicable() {
+            return lng("applicable");
+        }
+
+        /** @return elements that passed */
+        public long passed() {
+            return lng("passed");
+        }
+
+        /** @return elements that failed */
+        public long failed() {
+            return lng("failed");
+        }
+
+        /** @return elements whose check read a missing value */
+        public long missing() {
+            return lng("missing");
+        }
+
+        /** @return elements whose check could not be evaluated */
+        public long errors() {
+            return lng("errors");
+        }
+
+        /** @return the failures listed (at most max_failures; all are counted) */
+        public List<ValidationFailure> failures() {
+            List<ValidationFailure> f = new ArrayList<>();
+            for (Object x : items("failures")) f.add(new ValidationFailure(x));
+            return Collections.unmodifiableList(f);
+        }
+
+        /** @return whether more failures were found than listed */
+        public boolean truncated() {
+            return bool("truncated");
+        }
+
+        /** @return fields the check read that no element in scope has */
+        public List<String> fieldsWithoutValue() {
+            return strings("fields_without_value");
+        }
+    }
+
+    /** An element that did not pass a {@link ValidationRule}. */
+    public static final class ValidationFailure extends JsonView {
+        ValidationFailure(Object json) {
+            super(json);
+        }
+
+        /** @return STEP id (0 for a model rule) */
+        public long id() {
+            return lng("id");
+        }
+
+        /** @return IFC GlobalId, or null */
+        public String guid() {
+            return str("guid");
+        }
+
+        /** @return entity type (IFCWALL, ...), or null */
+        public String type() {
+            return str("type");
+        }
+
+        /** @return the element's Name, or null */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return "fail", "missing" or "error" */
+        public String result() {
+            return str("result");
+        }
+
+        /** @return the rule's message for this element */
+        public String message() {
+            return str("message");
+        }
+
+        /** @return the values the check read, by field (empty when none, or when values are off) */
+        @SuppressWarnings("unchecked")
+        public Map<String, Object> values() {
+            Object v = get("values");
+            return v instanceof Map<?, ?> ? (Map<String, Object>) v : Map.of();
+        }
+    }
+
+    /** One value of {@link Model#evaluate(String, List, List, Integer)}. */
+    public static final class FormulaValue extends JsonView {
+        FormulaValue(Object json) {
+            super(json);
+        }
+
+        /** @return STEP id (0 for a model formula) */
+        public long id() {
+            return lng("id");
+        }
+
+        /** @return entity type, or null */
+        public String type() {
+            return str("type");
+        }
+
+        /** @return the element's Name, or null */
+        public String name() {
+            return str("name");
+        }
+
+        /** @return the value as a plain value (null, Boolean, Long, Double, String, List, Map) */
+        public Object value() {
+            return get("value");
+        }
+
+        /** @return why the formula could not be evaluated on this element, or null */
+        public String error() {
+            return str("error");
+        }
+    }
+
+    /** Reply of {@link Ifcnext#checkFormula(String)}. */
+    public static final class FormulaCheck extends JsonView {
+        FormulaCheck(Object json) {
+            super(json);
+        }
+
+        /** @return whether the formula compiles */
+        public boolean ok() {
+            return bool("ok");
+        }
+
+        /** @return the fields the formula reads */
+        public List<String> fields() {
+            return strings("fields");
+        }
+
+        /** @return where the formula does not compile, or null */
+        public FormulaProblem problem() {
+            return get("problem") instanceof Map<?, ?> p ? new FormulaProblem(p) : null;
+        }
+
+        /** @return with no formula: every function name */
+        public List<String> functions() {
+            return strings("functions");
+        }
+    }
+
+    /** Why a formula of {@link Ifcnext#checkFormula(String)} does not compile. */
+    public static final class FormulaProblem extends JsonView {
+        FormulaProblem(Object json) {
+            super(json);
+        }
+
+        /** @return what is wrong */
+        public String message() {
+            return str("message");
+        }
+
+        /** @return line, from 1 */
+        public long line() {
+            return lng("line");
+        }
+
+        /** @return column, from 1 */
+        public long column() {
+            return lng("column");
+        }
+
+        /** @return the line with a caret under the mistake */
+        public String snippet() {
+            return str("snippet");
         }
     }
 

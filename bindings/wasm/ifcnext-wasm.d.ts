@@ -36,6 +36,10 @@ export interface Runtime {
   convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
   /** The formats `convert` writes. */
   convertFormats(): ConvertFormat[];
+  /** Runs `rules` on the IFC file `path` (a WASI path). */
+  validate(path: string, rules: ValidationRules, options?: ValidateOptions): ValidationReport;
+  /** Compiles a validation formula without a model; with none, the function names. */
+  checkFormula(formula?: string): FormulaCheck;
 }
 
 /**
@@ -108,6 +112,10 @@ export interface Model {
   tree(): { id: number; type: string; name: string; guid: string; children: unknown[] }[];
   /** Clash detection in this model; `name` is its name in the report (default: the file name without `.ifc`). */
   clash(tests: ClashTest[], name?: string | null): ClashReport;
+  /** Checks the data against rules (formulas over attributes, properties and relations). */
+  validate(rules: ValidationRules, options?: ValidateOptions): ValidationReport;
+  /** The value of a formula on each element of `q` (or once, for a model formula). */
+  evaluate(formula: string, q?: { types?: string[] | string; where?: string[] | string; limit?: number }): { formula: string; values: FormulaValue[] };
   /** Converts to `output` (a WASI path; its extension gives the format unless `options.format` is set). */
   convert(output: string, options?: ConvertOptions): ConvertReport;
   /** Converts in memory (every format but obj and duckdb). */
@@ -118,3 +126,92 @@ export interface Model {
 
 /** Instantiates ifcnext.wasm from a path (Node) or its bytes. */
 export declare function load(wasmPathOrBytes: string | BufferSource, options?: LoadOptions): Promise<Runtime>;
+
+/** One validation rule: `"IfcDoor, IfcWindow: FORMULA"` or an object. */
+export type ValidationRule =
+  | string
+  | {
+      id?: string;
+      name?: string;
+      description?: string;
+      severity?: "error" | "warning" | "info";
+      /** "elements" (default) or "model" (runs once). */
+      scope?: "elements" | "model";
+      types?: string[] | string;
+      where?: string[] | string;
+      /** The rule applies only where this formula is true. */
+      if?: string;
+      check: string;
+      /** Text with `{FORMULA}` parts, e.g. `"{[Name]} has no mark"`. */
+      message?: string;
+      tags?: string[];
+      enabled?: boolean;
+    };
+
+/** Rules: a list, a rule set `{name, rules}`, or text (JSON, an IDS file, a CSV check table, or one formula per line). */
+export type ValidationRules = ValidationRule[] | { schema_version?: 1; name?: string; description?: string; severity?: string; rules: ValidationRule[] } | string;
+
+export interface ValidateOptions {
+  /** Failures listed per rule (all are counted). */
+  max_failures?: number;
+  /** `false`: leave out the values each failing check read. */
+  values?: boolean;
+  /** Only these STEP ids. */
+  ids?: (number | string)[];
+  /** Only these rule ids. */
+  only?: string[];
+  /** The least severe rules to run. */
+  severity?: "error" | "warning" | "info";
+  /** "json" (default), or "csv" / "text": `{ok, text}`. */
+  format?: "json" | "csv" | "text";
+}
+
+export interface ValidationFailure {
+  id: number;
+  guid?: string;
+  type: string;
+  name?: string;
+  result: "fail" | "missing" | "error";
+  message: string;
+  values?: Record<string, unknown>;
+}
+
+export interface RuleResult {
+  id: string;
+  name: string;
+  severity: "error" | "warning" | "info";
+  status: "passed" | "failed" | "error" | "empty" | "not_applicable";
+  scope: number;
+  applicable: number;
+  passed: number;
+  failed: number;
+  missing: number;
+  errors: number;
+  failures: ValidationFailure[];
+  truncated: boolean;
+  fields_without_value: string[];
+  [key: string]: unknown;
+}
+
+export interface ValidationReport {
+  name: string;
+  schema: string;
+  ok: boolean;
+  elements: number;
+  ms: number;
+  summary: Record<string, unknown>;
+  rules: RuleResult[];
+}
+
+export interface FormulaValue {
+  id: number;
+  type: string;
+  name: string | null;
+  value?: unknown;
+  error?: string;
+}
+
+export type FormulaCheck =
+  | { ok: true; fields: string[] }
+  | { ok: false; problem: { message: string; line?: number; column?: number; snippet?: string } }
+  | { functions: string[] };

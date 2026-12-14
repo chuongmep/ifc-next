@@ -680,6 +680,115 @@ type ClashError struct {
 	Error string `json:"error"`
 }
 
+// ValidationReport is the reply of Model.Validate and Validate. With the option
+// "format": "csv" or "text", only OK and Text are set.
+type ValidationReport struct {
+	// Name is the rule set's name.
+	Name string `json:"name"`
+	// Schema is the model's schema (IFC2X3, IFC4, ...).
+	Schema string `json:"schema"`
+	// OK tells that no rule of severity "error" failed (missing values and errors count as failures).
+	OK bool `json:"ok"`
+	// Elements is the number of elements looked at.
+	Elements int64 `json:"elements"`
+	// Ms is the wall time in milliseconds.
+	Ms float64 `json:"ms"`
+	// Summary holds the counts per severity and in all (rules, rules_passed, rules_failed, issues, ...).
+	Summary map[string]any `json:"summary"`
+	// Rules holds one result per rule, in rule set order.
+	Rules []ValidationRule `json:"rules"`
+	// Text is the report as text, with the option "format": "csv" or "text".
+	Text string `json:"text"`
+}
+
+// ValidationRule is the result of one rule of a ValidationReport.
+type ValidationRule struct {
+	// ID is the rule's id.
+	ID string `json:"id"`
+	// Name is the rule's name.
+	Name string `json:"name"`
+	// Severity is "error", "warning" or "info".
+	Severity string `json:"severity"`
+	// Status is "passed", "failed", "error", "empty" or "not_applicable".
+	Status string `json:"status"`
+	// Check is the rule's check formula.
+	Check string `json:"check"`
+	// Scope is the number of elements of the rule's types.
+	Scope int64 `json:"scope"`
+	// Applicable is the number of elements where its "if" holds.
+	Applicable int64 `json:"applicable"`
+	// Passed is the number of elements that passed.
+	Passed int64 `json:"passed"`
+	// Failed is the number of elements that failed.
+	Failed int64 `json:"failed"`
+	// Missing is the number of elements whose check read a missing value.
+	Missing int64 `json:"missing"`
+	// Errors is the number of elements whose check could not be evaluated.
+	Errors int64 `json:"errors"`
+	// FieldsWithoutValue are fields the check read that no element in scope has.
+	FieldsWithoutValue []string `json:"fields_without_value"`
+	// Failures lists the failures (at most max_failures; all are counted).
+	Failures []ValidationFailure `json:"failures"`
+	// Truncated tells that more failures were found than listed.
+	Truncated bool `json:"truncated"`
+}
+
+// ValidationFailure is an element that did not pass a ValidationRule.
+type ValidationFailure struct {
+	// ID is the STEP id (0 for a model rule).
+	ID int64 `json:"id"`
+	// GUID is the IFC GlobalId ("" when none).
+	GUID string `json:"guid"`
+	// Type is the IFC type, upper-case (e.g. "IFCWALL").
+	Type string `json:"type"`
+	// Name is the element's Name ("" when none).
+	Name string `json:"name"`
+	// Result is "fail", "missing" or "error".
+	Result string `json:"result"`
+	// Message is the rule's message for this element.
+	Message string `json:"message"`
+	// Values are the values the check read, by field (nil when none, or when values are off).
+	Values map[string]any `json:"values"`
+}
+
+// FormulaValue is one value of Model.Evaluate.
+type FormulaValue struct {
+	// ID is the STEP id (0 for a model formula).
+	ID int64 `json:"id"`
+	// Type is the IFC type, upper-case.
+	Type string `json:"type"`
+	// Name is the element's Name ("" when none).
+	Name string `json:"name"`
+	// Value is the value as decoded JSON (numbers are float64), nil when Error is set.
+	Value any `json:"value"`
+	// Error says why the formula could not be evaluated on this element ("" when it could).
+	Error string `json:"error"`
+}
+
+// FormulaCheck is the reply of CheckFormula.
+type FormulaCheck struct {
+	// OK tells that the formula compiles.
+	OK bool `json:"ok"`
+	// Fields are the fields the formula reads.
+	Fields []string `json:"fields"`
+	// Problem says where the formula does not compile (nil when it does).
+	Problem *FormulaProblem `json:"problem"`
+	// Functions lists every function name (CheckFormula with no formula).
+	Functions []string `json:"functions"`
+}
+
+// FormulaProblem is why a formula of CheckFormula does not compile.
+type FormulaProblem struct {
+	// Message says what is wrong.
+	Message string `json:"message"`
+	// Line is the line, from 1.
+	Line int64 `json:"line"`
+	// Column is the column, from 1.
+	Column int64 `json:"column"`
+	// Snippet is the line with a caret under the mistake.
+	Snippet string `json:"snippet"`
+}
+
 // ElementRef is an element (e.g. a door or window) that was written: its id and GlobalId.
 type ElementRef struct {
 	// ID is the STEP id.
@@ -867,7 +976,7 @@ type VersionInfo struct {
 	WriterOps []string `json:"writer_ops"`
 	// EditorOps lists the operations on an Editor.
 	EditorOps []string `json:"editor_ops"`
-	// StaticOps lists the stateless operations: version, create, edit, clash, convert, log, diagnostics.
+	// StaticOps lists the stateless operations: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
 	StaticOps []string `json:"static_ops"`
 	Reply
 }
@@ -1436,6 +1545,39 @@ func (m *Model) ConvertBytes(format string, options map[string]any) ([]byte, Con
 	return bin, r, json.Unmarshal(js, &r)
 }
 
+// Validate checks this model's data against rules. A rule is a formula over an
+// element's attributes, properties and relations, with regular expressions; a
+// missing value is null, and a check that reads null counts as "missing", not as
+// passed. rules is a list ([]string or []any of strings "TYPES: FORMULA" and maps
+// with types, where, if, check, message, severity, id, name), a rule set
+// map[string]any{"name": ..., "rules": [...]}, or text (JSON, or one formula per
+// line). options are the JSON fields of docs/ABI.md, "validate" (max_failures,
+// values, ids, only, severity, format "json", "csv" or "text"); nil for the
+// defaults. A rule that does not compile is a bad_request *Error.
+//
+//	r, err := m.Validate([]string{"IfcDoor: exists([Tag])"}, nil)
+func (m *Model) Validate(rules any, options map[string]any) (ValidationReport, error) {
+	var r ValidationReport
+	err := m.Call("validate", convertArgs(options, map[string]any{"rules": rules}), &r)
+	return r, err
+}
+
+// Evaluate returns the value of a formula on each element that q selects (its
+// Types, Where and Limit; Select is not used), or once for a model formula; try a
+// formula before writing a rule. A formula that does not compile is a bad_request *Error.
+//
+//	v, err := m.Evaluate("[Host].[Name]", ifcnext.Query{Types: []string{"IfcDoor"}, Limit: 5})
+func (m *Model) Evaluate(formula string, q Query) ([]FormulaValue, error) {
+	args := q.args()
+	delete(args, "select")
+	args["formula"] = formula
+	var r struct {
+		Values []FormulaValue `json:"values"`
+	}
+	err := m.Call("evaluate", args, &r)
+	return r.Values, err
+}
+
 // Call runs a stateless operation (no handle), e.g. Call("version", nil, &v).
 func Call(op string, args map[string]any, out any) error {
 	var h *Handle
@@ -1932,4 +2074,23 @@ func ConvertFormats() ([]ConvertFormat, error) {
 	}
 	err := Call("convert", map[string]any{"formats": true}, &r)
 	return r.Formats, err
+}
+
+// Validate checks the IFC file path against rules without keeping it open (see Model.Validate).
+func Validate(path string, rules any, options map[string]any) (ValidationReport, error) {
+	var r ValidationReport
+	err := Call("validate", convertArgs(options, map[string]any{"path": path, "rules": rules}), &r)
+	return r, err
+}
+
+// CheckFormula compiles a validation formula without a model: OK with the Fields it
+// reads, or not OK with the Problem. With formula "", Functions lists every function name.
+func CheckFormula(formula string) (FormulaCheck, error) {
+	args := map[string]any{}
+	if formula != "" {
+		args["formula"] = formula
+	}
+	var r FormulaCheck
+	err := Call("validate_check", args, &r)
+	return r, err
 }

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "name": "Fire doors",
+  "description": "A door in a fire-rated wall is rated, at least as high as the wall.",
+  "rules": [
+    {
+      "id": "FIRE-01",
+      "name": "Doors in fire-rated walls have a fire rating",
+      "types": ["IfcDoor"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "exists([Pset_DoorCommon.FireRating])",
+      "message": "{[Name]} is in {[Host].[Name]} ({[Host].[Pset_WallCommon.FireRating]}) but has no fire rating"
+    },
+    {
+      "id": "FIRE-02",
+      "name": "A door is rated at least as high as its wall",
+      "types": ["IfcDoor"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating]) and exists([Pset_DoorCommon.FireRating])",
+      "check": "rank(capture([Pset_DoorCommon.FireRating], '(\\d+)'), '30,60,90,120,180,240') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\\d+)'), '30,60,90,120,180,240')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {
+      "id": "FIRE-03",
+      "name": "Fire ratings read like EI 60 / REI 90 / 1 HR",
+      "severity": "warning",
+      "types": ["IfcDoor", "IfcWall", "IfcWallStandardCase", "IfcSlab"],
+      "if": "exists([FireRating])",
+      "check": "[FireRating] =~ '(?i)^(R|E|EI|REI|EW)\\s?\\d{2,3}$|^\\d+(\\.\\d+)?\\s?(h|hr|hour)s?$'",
+      "message": "fire rating {[FireRating]} is not in a known form"
+    },
+    {
+      "id": "FIRE-04",
+      "name": "External doors keep heat in",
+      "severity": "warning",
+      "types": ["IfcDoor"],
+      "if": "[Pset_DoorCommon.IsExternal] and exists([Pset_DoorCommon.ThermalTransmittance])",
+      "check": "[Pset_DoorCommon.ThermalTransmittance] <= 1.8",
+      "message": "{[Name]}: U = {round([Pset_DoorCommon.ThermalTransmittance], 2)} W/(m²K), at most 1.8"
+    }
+  ]
+}

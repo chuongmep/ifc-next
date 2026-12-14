@@ -10,7 +10,7 @@
 <meta property="og:title" content="Kotlin SDK guide · ifcnext docs">
 <meta property="og:description" content="Use ifcnext from Kotlin: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -27,13 +27,13 @@ The Kotlin SDK is new and has had less use than the others. If something does no
 </div>
 
 <h2>1. Install</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.4.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.5.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Kotlin extensions over the Java package, which carries the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Java 22+; run with
 <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Not on Maven Central yet</strong>
 Until it is, download the files from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (every release attaches them) and install them like this:
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.4.0.jar", "libs/ifcnext-kotlin-0.4.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.5.0.jar", "libs/ifcnext-kotlin-0.5.0.jar"))</code></pre>
 </div>
 <p>Requirements: Kotlin 1.9+ on JDK 22+.</p>
 
@@ -206,6 +206,9 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 <tr><td><code>m.convert(output, options = emptyMap())</code></td><td>ConvertReport</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
 <tr><td><code>m.convertBytes(format, options = emptyMap())</code></td><td>ConvertedBytes</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
 <tr><td><code>IfcModel.convert(path, output, options)</code></td><td>ConvertReport</td><td>Convert a file without keeping it open; <code>IfcModel.convertFormats()</code> lists the formats</td></tr>
+<tr><td><code>m.validate(rules, options = emptyMap())</code></td><td>ValidationReport</td><td>Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in <a href="validate.html">Validate</a></td></tr>
+<tr><td><code>m.evaluate(formula, types, where, limit)</code></td><td>List&lt;FormulaValue&gt;</td><td>A formula's value on each element</td></tr>
+<tr><td><code>IfcModel.validate(path, rules, options)</code></td><td>ValidationReport</td><td>Validate a file without keeping it open; <code>IfcModel.checkFormula(formula)</code> compiles a formula</td></tr>
 <tr><td><code>m.call(request), m.stream(request)</code></td><td>String, Sequence&lt;String&gt;</td><td>Any operation</td></tr>
 <tr><td><code>IfcModel.version()</code></td><td>String</td><td></td></tr>
 <tr><td><code>IfcException</code></td><td>typealias of the Java exception</td><td><code>.code</code></td></tr>

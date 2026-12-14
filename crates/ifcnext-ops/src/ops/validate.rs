@@ -1,0 +1,153 @@
+//! `validate`: rule-based data checks (see the `ifcnext-validate` crate).
+//!
+//! On a model: `{"rules": .., "max_failures"?, "values"?, "ids"?, "only"?,
+//! "severity"?, "format"?}` runs a rule set and returns its report. `rules`
+//! is a rule set (`{"name"?, "rules": [..]}`), a list of rules, or text (JSON,
+//! an IDS file, a check table in CSV, or one formula per line); `rules_file`
+//! reads it from a file instead (the same, or an Excel workbook of check
+//! tables).
+//! `"format": "csv"` or `"text"` returns `{"text": ..}` in place of the
+//! JSON report.
+//!
+//! `evaluate` on a model: `{"formula", "types"?, "where"?, "limit"?}`, the
+//! formula's value on each element (or once, for a model formula).
+//!
+//! Static: `validate` takes `path` and opens the model; `validate_check`
+//! takes `formula` and needs no model: `{"ok": true, "fields"}` or
+//! `{"ok": false, "problem"}`; with no formula, the function names.
+
+use super::model::open_model;
+use crate::args::str_list;
+use crate::{ErrorCode, OpError, OpResult};
+use ifcnext::query::Filter;
+use ifcnext::Model;
+use ifcnext_validate::{evaluate as eval_formula, Formula, Options, RuleSet};
+use serde_json::{json, Value as Json};
+
+fn bad(e: impl Into<String>) -> OpError {
+    OpError::new(ErrorCode::BadRequest, e)
+}
+
+/// The rule set of `req`: `rules` (JSON or text) or `rules_file`.
+pub fn rule_set(req: &Json) -> OpResult<RuleSet> {
+    let parsed = match (req.get("rules").filter(|r| !r.is_null()), req.get("rules_file").and_then(Json::as_str)) {
+        (Some(_), Some(_)) => return Err(bad("give \"rules\" or \"rules_file\", not both")),
+        (Some(Json::String(text)), None) => RuleSet::parse(text),
+        (Some(v), None) => RuleSet::from_json(v),
+        (None, Some(path)) => {
+            let bytes = std::fs::read(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
+            RuleSet::parse_bytes(&bytes).map(|mut set| {
+                if set.name.is_empty() {
+                    set.name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                }
+                set
+            })
+        }
+        (None, None) => return Err(bad("missing \"rules\": a rule set, a list of rules or one formula per line")),
+    };
+    parsed.map_err(|e| bad(format!("bad rules: {e}")))
+}
+
+/// Run the rules of `req` on `m`.
+pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
+    let set = rule_set(req)?;
+    let o = Options::from_json(req).map_err(bad)?;
+    let report = ifcnext_validate::validate(m, &set, &o);
+    match req.get("format").and_then(Json::as_str).unwrap_or("json") {
+        "json" => Ok(report.to_json()),
+        "csv" => Ok(json!({"ok": report.ok(), "text": report.to_csv()})),
+        "text" => Ok(json!({"ok": report.ok(), "text": report.to_text(o.max_failures.unwrap_or(10))})),
+        f => Err(bad(format!("format is \"json\", \"csv\" or \"text\", not {f:?}"))),
+    }
+}
+
+/// The static `validate`: open `path`, run the rules.
+pub fn run_file(req: &Json) -> OpResult<Json> {
+    let path = super::arg_str(req, "path")?;
+    let m = open_model(path, None)?;
+    run(&m, req)
+}
+
+/// A formula's value on the elements of `req` (`formula`, `types`, `where`, `limit`).
+pub fn evaluate(m: &Model, req: &Json) -> OpResult<Json> {
+    let src = super::arg_str(req, "formula")?;
+    let f = Formula::compile(src).map_err(|e| bad(e.render(src)))?;
+    let types = str_list(req, "types")?.unwrap_or_default();
+    let filters = str_list(req, "where")?.unwrap_or_default().iter().map(|f| Filter::parse(f).map_err(|e| bad(e.0))).collect::<OpResult<Vec<_>>>()?;
+    let limit = match req.get("limit") {
+        None | Some(Json::Null) => 100,
+        Some(l) => l.as_u64().ok_or_else(|| bad("limit is a whole number"))? as usize,
+    };
+    let values: Vec<Json> = eval_formula(m, &f, &types, &filters, limit)
+        .into_iter()
+        .map(|e| {
+            let mut o = json!({"id": e.id, "type": e.class, "name": e.name});
+            match e.value {
+                Ok(v) => o["value"] = v.to_json(),
+                Err(msg) => o["error"] = Json::from(msg),
+            }
+            o
+        })
+        .collect();
+    Ok(json!({"formula": src, "values": values}))
+}
+
+/// The static `validate_check`: compile a formula without a model.
+pub fn check(req: &Json) -> OpResult<Json> {
+    match req.get("formula").filter(|f| !f.is_null()) {
+        None => Ok(json!({"functions": ifcnext_validate::function_names()})),
+        Some(f) => {
+            let src = f.as_str().ok_or_else(|| bad("formula is text"))?;
+            Ok(match ifcnext_validate::check_formula(src) {
+                Ok(fields) => json!({"ok": true, "fields": fields}),
+                Err(p) => json!({"ok": false, "problem": p.to_json()}),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATA: &str = "ISO-10303-21;HEADER;FILE_SCHEMA(('IFC4'));ENDSEC;DATA;\n\
+        #1=IFCDOOR('0000000000000000000001',$,'D1',$,$,$,$,'A',2100.,900.,$,$,$);\n\
+        #2=IFCDOOR('0000000000000000000002',$,'D2',$,$,$,$,$,2100.,800.,$,$,$);\n\
+        ENDSEC;END-ISO-10303-21;";
+
+    fn model() -> Model {
+        Model::from_bytes(DATA.as_bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn runs_rules_in_every_form() {
+        let m = model();
+        for rules in [json!(["IfcDoor: exists([Tag])"]), json!({"rules": ["IfcDoor: exists([Tag])"]}), json!("IfcDoor: exists([Tag])\n# comment")] {
+            let r = run(&m, &json!({"rules": rules})).unwrap();
+            assert_eq!(r["ok"], false, "{rules}");
+            assert_eq!(r["rules"][0]["failures"][0]["name"], "D2");
+        }
+        let r = run(&m, &json!({"rules": ["IfcDoor: false"], "format": "csv", "max_failures": 1})).unwrap();
+        assert_eq!(r["text"].as_str().unwrap().lines().count(), 2);
+        assert!(run(&m, &json!({"rules": ["IfcDoor: true"], "format": "xml"})).is_err());
+        let e = run(&m, &json!({"rules": ["IfcDoor: [Tag] =="]})).unwrap_err();
+        assert!(e.message.starts_with("bad rules:"), "{}", e.message);
+        assert!(run(&m, &json!({})).is_err());
+        assert!(run(&m, &json!({"rules": [], "rules_file": "x"})).is_err());
+    }
+
+    #[test]
+    fn evaluates_and_checks() {
+        let m = model();
+        let r = evaluate(&m, &json!({"formula": "[OverallWidth] / 100", "types": "IfcDoor", "limit": 1})).unwrap();
+        assert_eq!(r["values"], json!([{"id": 1, "type": "IFCDOOR", "name": "D1", "value": 9}]));
+        let r = evaluate(&m, &json!({"formula": "[Name] + 1", "types": ["IfcDoor"], "where": "name=D2"})).unwrap();
+        assert!(r["values"][0]["error"].as_str().unwrap().contains("not a number"));
+        assert!(evaluate(&m, &json!({"formula": "(("})).is_err());
+        assert_eq!(check(&json!({"formula": "[A] == 1 and [B.C] > 2"})).unwrap(), json!({"ok": true, "fields": ["A", "B.C"]}));
+        let p = check(&json!({"formula": "lenn([A])"})).unwrap();
+        assert_eq!(p["ok"], false);
+        assert!(p["problem"]["message"].as_str().unwrap().contains("len"));
+        assert!(check(&json!({})).unwrap()["functions"].as_array().unwrap().len() > 100);
+    }
+}

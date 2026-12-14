@@ -14,6 +14,7 @@
 ///                              R"([{"kind":"clearance","tolerance":0.05}])");  // several files together
 ///   m.convert("model.xlsx");                                   // tables, a schedule or 3D: ConvertReport
 ///   m.convert("walls.parquet", R"({"types":["IfcWall*"]})");
+///   auto check = m.validate(R"(["IfcDoor: exists([Tag])"])");  // ValidationReport: ok(), rules()[i].failures()
 ///
 ///   ifcnext::Writer w("flat.ifc", R"({"units":"mm"})");      // create IFC files
 ///   w.storey("Level 1", 0);
@@ -1046,6 +1047,136 @@ public:
     std::string description() const { return str_field("description"); }
 };
 
+/// An element that did not pass a rule (RuleResult::failures()).
+class ValidationFailure : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// STEP id.
+    int64_t id() const { return int_field("id"); }
+    /// GlobalId.
+    std::string guid() const { return str_field("guid"); }
+    /// Entity type, upper case (IFCDOOR).
+    std::string type() const { return str_field("type"); }
+    /// Name.
+    std::string name() const { return str_field("name"); }
+    /// "fail" (the check is false), "missing" (it read no value) or "error".
+    std::string result() const { return str_field("result"); }
+    /// The rule's message for this element.
+    std::string message() const { return str_field("message"); }
+    /// The fields the check read, and their values on this element (an object; null with "values": false).
+    const Json& values() const { return json["values"]; }
+};
+
+/// The outcome of one rule of a ValidationReport.
+class RuleResult : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The rule's id (R01, R02, ... unless given).
+    std::string id() const { return str_field("id"); }
+    /// The rule's name.
+    std::string name() const { return str_field("name"); }
+    /// "error", "warning" or "info".
+    std::string severity() const { return str_field("severity"); }
+    /// "passed", "failed", "error", "empty" (no element in scope) or "not_applicable".
+    std::string status() const { return str_field("status"); }
+    /// Elements of the rule's types and where.
+    int64_t scope() const { return int_field("scope"); }
+    /// Elements where its "if" holds.
+    int64_t applicable() const { return int_field("applicable"); }
+    /// Elements that passed.
+    int64_t passed() const { return int_field("passed"); }
+    /// Elements whose check is false.
+    int64_t failed() const { return int_field("failed"); }
+    /// Elements whose check read no value.
+    int64_t missing() const { return int_field("missing"); }
+    /// Elements whose check could not be evaluated.
+    int64_t errors() const { return int_field("errors"); }
+    /// The first failures (all are counted).
+    std::vector<ValidationFailure> failures() const {
+        std::vector<ValidationFailure> out;
+        for (const Json& f : json["failures"].values()) out.emplace_back(f);
+        return out;
+    }
+    /// More failures than listed.
+    bool truncated() const { return bool_field("truncated"); }
+    /// Fields no element in scope has: often a misspelt property.
+    std::vector<std::string> fields_without_value() const { return strings("fields_without_value"); }
+};
+
+/// Reply of Model::validate() and ifcnext::validate().
+class ValidationReport : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The rule set's name.
+    std::string name() const { return str_field("name"); }
+    /// The model's schema.
+    std::string schema() const { return str_field("schema"); }
+    /// No rule of severity "error" failed.
+    bool ok() const { return bool_field("ok"); }
+    /// Elements in the model.
+    int64_t elements() const { return int_field("elements"); }
+    /// Time spent, in milliseconds.
+    double ms() const { return json["ms"].as_double(); }
+    /// Counts over all rules (rules, rules_passed, rules_failed, issues, per severity, ...).
+    const Json& summary() const { return json["summary"]; }
+    /// One result per rule, in order.
+    std::vector<RuleResult> rules() const {
+        std::vector<RuleResult> out;
+        for (const Json& r : json["rules"].values()) out.emplace_back(r);
+        return out;
+    }
+    /// With options "format": "csv" or "text", the report in that format ("" for "json").
+    std::string formatted() const { return str_field("text"); }
+};
+
+/// One value of Model::evaluate().
+class EvaluatedValue : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// STEP id; 0 for a model formula.
+    int64_t id() const { return int_field("id"); }
+    /// Entity type, upper case.
+    std::string type() const { return str_field("type"); }
+    /// Name.
+    std::string name() const { return str_field("name"); }
+    /// The value (null for a missing value or an error).
+    const Json& value() const { return json["value"]; }
+    /// Why the formula has no value on this element, or nullopt.
+    std::optional<std::string> error() const { return opt_str("error"); }
+};
+
+/// Why a formula does not compile (FormulaCheck::problem()).
+class FormulaProblem : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// What is wrong.
+    std::string message() const { return str_field("message"); }
+    /// Line, from 1.
+    int64_t line() const { return int_field("line"); }
+    /// Column, from 1.
+    int64_t column() const { return int_field("column"); }
+    /// The line with a caret under the mistake.
+    std::string snippet() const { return str_field("snippet"); }
+};
+
+/// Reply of ifcnext::check_formula().
+class FormulaCheck : public JsonView {
+public:
+    using JsonView::JsonView;
+    /// The formula compiles.
+    bool ok() const { return bool_field("ok"); }
+    /// The fields it reads.
+    std::vector<std::string> fields() const { return strings("fields"); }
+    /// Why it does not compile, or nullopt.
+    std::optional<FormulaProblem> problem() const {
+        const Json& p = json["problem"];
+        if (p.is_object()) return FormulaProblem(p);
+        return std::nullopt;
+    }
+    /// With no formula: every function name.
+    std::vector<std::string> functions() const { return strings("functions"); }
+};
+
 /// The bytes of Model::convert_bytes() and their report.
 struct ConvertedBytes {
     /// The converted file.
@@ -1250,7 +1381,7 @@ public:
     std::vector<std::string> writer_ops() const { return strings("writer_ops"); }
     /// Operations on an Editor.
     std::vector<std::string> editor_ops() const { return strings("editor_ops"); }
-    /// Stateless operations (version, create, edit, clash, convert, log, diagnostics).
+    /// Stateless operations (version, create, edit, clash, convert, validate, validate_check, log, diagnostics).
     std::vector<std::string> static_ops() const { return strings("static_ops"); }
 };
 
@@ -2069,6 +2200,31 @@ public:
         Result r = call_raw(detail::merge_last("{\"op\":\"convert\"", options, ",\"format\":" + detail::quote(format) + ",\"output\":null"));
         return ConvertedBytes{std::move(r.bin), ConvertReport(r.json)};
     }
+
+    /// Checks this model's data against rules: formulas over an element's attributes, properties and
+    /// relations, with regular expressions. A missing value is null, and a check that reads null counts
+    /// as "missing", not as passed.
+    /// @param rules JSON text (a list of rules: "TYPES: FORMULA" strings or {types, where, if, check, message,
+    ///        severity, id, name} objects; or a rule set {"name", "rules"}), an IDS file, a CSV check table, or one formula per line.
+    /// @param options JSON object text: max_failures, values, ids, only, severity, format ("json", "csv" or
+    ///        "text"; then the report has only ok() and formatted()).
+    /// @throws Error "bad_request" for a rule that does not compile (the message shows where).
+    ValidationReport validate(const std::string& rules, const std::string& options = "{}") const {
+        return ValidationReport(call(detail::merge_last("{\"op\":\"validate\"", options, ",\"rules\":" + detail::quote(rules))));
+    }
+
+    /// The value of a formula on each element of `types` / `where` (or once, with id 0, for a model formula).
+    /// @param limit At most this many values (default 100).
+    std::vector<EvaluatedValue> evaluate(const std::string& formula, const std::vector<std::string>& types = {},
+                                         const std::vector<std::string>& where = {}, std::optional<int64_t> limit = std::nullopt) const {
+        std::string r = "{\"op\":\"evaluate\",\"formula\":" + detail::quote(formula) + ",\"types\":" + detail::string_array(types) +
+                        ",\"where\":" + detail::string_array(where);
+        if (limit) r += ",\"limit\":" + std::to_string(*limit);
+        JsonView reply(call(r + "}"));
+        std::vector<EvaluatedValue> out;
+        for (const Json& v : reply["values"].values()) out.emplace_back(v);
+        return out;
+    }
 private:
     friend class ModelLoader;
     struct Loading {};
@@ -2553,6 +2709,18 @@ inline ClashReport clash(const std::string& models, const std::string& tests) {
 /// @param options JSON object text, as for Model::convert().
 inline ConvertReport convert(const std::string& path, const std::string& output, const std::string& options = "{}") {
     return ConvertReport(call_static(detail::merge_last("{\"op\":\"convert\"", options, ",\"path\":" + detail::quote(path) + ",\"output\":" + detail::quote(output))));
+}
+
+/// Checks the IFC file `path` against rules without keeping it open (see Model::validate()).
+inline ValidationReport validate(const std::string& path, const std::string& rules, const std::string& options = "{}") {
+    return ValidationReport(call_static(detail::merge_last("{\"op\":\"validate\"", options, ",\"path\":" + detail::quote(path) + ",\"rules\":" + detail::quote(rules))));
+}
+
+/// Compiles a validation formula without a model: ok() and the fields() it reads, or the problem();
+/// with no formula, every function name (functions()).
+inline FormulaCheck check_formula(const std::optional<std::string>& formula = std::nullopt) {
+    if (!formula) return FormulaCheck(call_static(R"({"op":"validate_check"})"));
+    return FormulaCheck(call_static("{\"op\":\"validate_check\",\"formula\":" + detail::quote(*formula) + "}"));
 }
 
 /// The formats ifcnext::convert() writes.

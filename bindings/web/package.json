@@ -1,6 +1,6 @@
 {
   "name": "@chuongmep/ifcnext-web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "ifcnext in the browser: open .ifc files and render them with WebAssembly, no conversion and no server",
   "keywords": [
     "ifc",
@@ -10,7 +10,7 @@
     "three.js",
     "openbim"
   ],
-  "homepage": "https://ifc-next.pages.dev/docs/web-viewer.html",
+  "homepage": "https://ifcnext.org/docs/web-viewer",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chuongmep/ifc-next.git",

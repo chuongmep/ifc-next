@@ -17,13 +17,15 @@ const DEFAULT_LIMIT: u64 = 100;
 const MAX_LIMIT: u64 = 5000;
 /// Default number of clashes `ifc_clash` lists per test (all are counted).
 const CLASH_LIMIT: u64 = 50;
+/// Default number of failures `ifc_validate` lists per rule (all are counted).
+const VALIDATE_LIMIT: u64 = 20;
 
 const INSTRUCTIONS: &str = "ifcnext answers questions about IFC (BIM) models in a served folder. \
 Start with ifc_list_models, then ifc_info for the schema and the entity types. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals.";
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
 
 /// What ifc_convert does (the tool description).
 const CONVERT_HELP: &str = "Convert a model in the served folder to another format, written to `output` (relative to the served folder; the extension gives the format). Tables: .csv .tsv .json .ndjson .xlsx (Excel) .sqlite .parquet .duckdb hold the tables `elements` (one row per object: id, type, guid, name, storey, type_name, material, ...; with `wide` also one column per Pset.Property), `properties` (one row per property value: element_id, pset, name, value, number, unit), `tree` (spatial structure) and `model` (schema, units, project). Schedule: .xer (Primavera P6) from the model's IfcTasks, or with activities=\"elements\" one activity per element. 3D: .obj .stl .glb .gltf .usda. `types` and `where` choose the objects, as in ifc_elements. The reply lists the files, the rows of each table (or products and triangles) and any warnings. Existing files are kept unless overwrite=true.";
@@ -33,6 +35,9 @@ const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a 
 
 /// How to write `tests` for ifc_clash (the tool description).
 const CLASH_HELP: &str = "Clash detection in one model (`model`) or between several checked together (`models`: paths, or {path, name} to name them; a model's name is its file name without .ifc). Each test: {name?, kind: \"hard\" (solids overlap; tolerance = the overlap ignored, default 0.001 m) | \"clearance\" (closer than tolerance metres, overlaps included; default 0.05) | \"duplicate\" (same box and volume), a?: {models?, types?, where?} (default: every element), b?: {..} (default: same as a), ignore?: {same?: [fields, e.g. \"storey\", \"type\"], related?: bool (default true: a door and its wall...), same_model?: bool}, limit?}. Distances are metres: negative = overlap depth, positive = gap. Each clash has both elements (model, id, guid, type, name, storey), distance, point, box and a stable key. Every clash is counted (`count`), only the first `limit` per test are listed (`listed`). Example: tests=[{name:\"walls x beams\",kind:\"hard\",a:{types:[\"IfcWall*\"]},b:{types:[\"IfcBeam\"]}},{kind:\"clearance\",tolerance:0.05,a:{types:[\"IfcPipe*\",\"IfcDuct*\"]},b:{types:[\"IfcBeam\",\"IfcColumn\"]}}]";
+
+/// How to write rules for ifc_validate (the tool description).
+const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a list (or {name, rules}); a rule is a string \"IfcDoor, IfcWindow: FORMULA\" or {id?, name?, types?: [globs], where?: [filters], if?: FORMULA (rule applies only where true), check: FORMULA, severity?: error|warning|info, message?: \"text with {FORMULA} parts\"}; {scope: \"model\", check} runs once. Without a formula, check and if also take conditions, one object or a list that must all hold: {property: \"OverallWidth\" | \"Pset_DoorCommon.FireRating\" | \"@host.Name\" | \"@materials.Name\", op: exists|not exists|equals|not equals|greater than|at least|less than|at most|between|in list|not in list|contains|starts with|ends with|matches|like|equals property|unique|formula, value?, unit?: \"mm\", tolerance?}; the failure message then says what was asked and what the element has. Formula: fields [Name] [Tag] [GlobalId] [Class] [OverallWidth]; properties [Pset_WallCommon.FireRating], [Identity Data].[Mark], or just [Mark]; relations [Type] [Host] [Openings] [Fillings] [Storey] [Space] [System] [Ports] [ConnectedTo] [Materials] [Classification] [Parent] [Parts] and their fields ([Host].[Name], [Type].[Type Mark]); operators + - * / % ^ & (join text) == != < <= > >= =~ !~ (regex, case-sensitive; use (?i)) and or not xor implies, x in (a, b), x between a and b, x is null / is empty; functions exists(x), len, upper, lower, trim, contains, startswith, replace, split, join, num, round, abs, min, max, if(c, a, b), ifs, switch, coalesce, matches(x, pattern, 'i'), capture(x, pattern, group), regex_replace, count(list, test), any, all, none, first, filter, map, sum, avg (test on `it` or the fields of each element; `outer` is the element checked), rank(x, 'EI30,EI60,EI90'), convert(x, 'm'), is_a('IfcWall'), has_pset('Pset_*'), elements('IfcSpace', test) in model rules; over the rule's elements count_of(x), is_unique(x), distinct_of, sum_of, min_of, max_of, avg_of. A missing value is null: a check that is null counts as `missing`, not passed. Each rule reports scope, applicable, passed, failed, missing, errors, the first failures (id, guid, name, message, the values read) and fields_without_value (often a misspelt property). Example: rules=[\"IfcDoor: exists([Identity Data].[Mark]) and is_unique([Identity Data].[Mark])\", {types:[\"IfcDoor\"], if:\"exists([Host])\", check:\"[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])\", message:\"{[Name]} in {[Host].[Name]}\"}]";
 
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
@@ -99,6 +104,43 @@ fn tools(writable: bool) -> Json {
                 "tests": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["hard", "clearance", "duplicate"]}}}, "description": "Clash tests, run in order"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Clashes listed per test when a test sets no limit (default {CLASH_LIMIT}); all are counted")},
             }, "required": ["tests"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_validate",
+            "title": "Check data against rules",
+            "description": VALIDATE_HELP,
+            "inputSchema": {"type": "object", "properties": {
+                "model": model,
+                "rules": {"description": "Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {name, rules}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file", "anyOf": [
+                    {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"check": {"type": "string"}}}]}},
+                    {"type": "object", "properties": {"rules": {"type": "array"}}, "required": ["rules"]},
+                    {"type": "string"},
+                ]},
+                "rules_file": {"type": "string", "description": "A rule set file in the served folder, instead of `rules`: JSON, IDS, a check table (CSV or an Excel .xlsx workbook) or formulas"},
+                "max_failures": {"type": "integer", "minimum": 0, "maximum": MAX_LIMIT, "description": format!("Failures listed per rule (default {VALIDATE_LIMIT}); all are counted")},
+                "only": {"type": "array", "items": {"type": "string"}, "description": "Run only these rule ids"},
+                "severity": {"type": "string", "enum": ["error", "warning", "info"], "description": "Least severe rules to run"},
+                "values": {"type": "boolean", "description": "List the values each failing check read (default true)"},
+            }, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_evaluate",
+            "title": "Try a formula",
+            "description": "The value of one formula (the syntax of ifc_validate) on each element of `types` / `where`, or once for a model formula such as count(elements('IfcDoor')). Use it to see what a field or relation holds before writing a rule: [Host].[Name], [Identity Data].[Mark], map([Materials], [Name]). Errors are per element.",
+            "inputSchema": {"type": "object", "properties": {
+                "model": model, "types": types, "where": filters,
+                "formula": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Elements to evaluate (default {DEFAULT_LIMIT})")},
+            }, "required": ["model", "formula"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_validate_check",
+            "title": "Check a formula's syntax",
+            "description": "Compile a formula without a model: ok and the fields it reads, or the problem with its line, column and a caret under the mistake (unknown functions get a suggestion). Without `formula`, the list of function names.",
+            "inputSchema": {"type": "object", "properties": {"formula": {"type": "string"}}, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
@@ -195,6 +237,20 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
             }
             ws.call("clash", &r)
         }
+        "ifc_validate" => {
+            let mut r = req("validate");
+            let o = r.as_object_mut().expect("object");
+            let limit = o.get("max_failures").and_then(Json::as_u64).unwrap_or(VALIDATE_LIMIT).min(MAX_LIMIT);
+            o.insert("max_failures".into(), json!(limit));
+            ws.call("validate", &r)
+        }
+        "ifc_evaluate" => {
+            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+            let mut r = req("evaluate");
+            r["limit"] = json!(limit);
+            ws.call("evaluate", &r)
+        }
+        "ifc_validate_check" => ws.call("validate_check", &req("validate_check")),
         "ifc_create" if ws.is_writable() => {
             let r = ws.call("create", &req("create")).map_err(in_use)?;
             // the per-op replies are ids an agent does not need; keep the answer small

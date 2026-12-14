@@ -93,6 +93,26 @@ is the error `exists` unless `overwrite` is set. Each binding has a `convert_tes
 (Go: `convert_test.go`, .NET: `Tests/ConvertTests.cs`), run by `test_all.ps1`.
 Rust uses `ifcnext::convert` directly.
 
+## Validating (validate)
+
+Every binding checks a model against rules with the `validate` operation
+([`crates/ifcnext-validate`](../crates/ifcnext-validate/README.md)). Rules are a list of
+formulas (`"IfcDoor: exists([Identity Data].[Mark])"`) or rule objects (`check`, `types`,
+`where`, `if`, `severity`, `message`, ...), a rule set object, rule set text (JSON, one
+formula per line, or an IDS file).
+
+| Method (snake / camel / Pascal case per language) | Request |
+|---|---|
+| `model.validate(rules, options)` | `validate` → the report (`ok`, `summary`, `rules` with their `failures`), or `{text}` with `format: "csv"` / `"text"` |
+| `model.evaluate(formula, types, where, limit)` | `evaluate` → the formula's value on each element (`values`) |
+| `validate(path, rules, options)` | the static `validate`: opens the file, validates it, closes it |
+| `check_formula(formula)` | the static `validate_check`: compiles a formula (`ok`, `fields`, `problem`); with no formula, the function names |
+
+Options: `ids` (only these elements), `only`, `severity`, `max_failures`, `values`, `format`. A rule that does not
+compile is the error `bad_request` with the rule, line and column. Each binding has a
+`validate_test` (Go: `validate_test.go`, .NET: `Tests/ValidateTests.cs`, Python:
+`test_validate.py`), run by `test_all.ps1`. Rust uses `ifcnext::validate` directly.
+
 ## Test results
 
 Run with `powershell -ExecutionPolicy Bypass -File bindings\test_all.ps1`

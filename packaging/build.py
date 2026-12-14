@@ -45,7 +45,7 @@ B = ROOT / "bindings"
 REPO_URL = "https://github.com/chuongmep/ifc-next"
 SUMMARY = "Fast IFC (BIM) queries: open multi-GB models in milliseconds, filter, group and stream elements"
 LICENSE = "LGPL-3.0-or-later"
-DOCS_URL = "https://ifc-next.pages.dev"
+DOCS_URL = "https://ifcnext.org"
 # Python versions: the oldest one CI tests (Requires-Python), and every one listed on PyPI
 PY_MIN = "3.9"
 PY_VERSIONS = ("3.9", "3.10", "3.11", "3.12", "3.13", "3.14")
@@ -166,7 +166,7 @@ def wheel(natives: Path, out: Path, rid: str, ver: str) -> Path:
         "Author: ifcnext contributors",
         # PEP 753: well-known labels, shown in the sidebar on pypi.org
         f"Project-URL: Homepage, {REPO_URL}",
-        f"Project-URL: Documentation, {DOCS_URL}/docs/sdk-python.html",
+        f"Project-URL: Documentation, {DOCS_URL}/docs/sdk-python",
         f"Project-URL: Source, {REPO_URL}",
         f"Project-URL: Issues, {REPO_URL}/issues",
         f"Project-URL: Changelog, {REPO_URL}/blob/main/CHANGELOG.md",
@@ -472,7 +472,7 @@ curl -fsSL https://ifcnext.org/install.sh | sh  # Linux, macOS
 irm https://ifcnext.org/install.ps1 | iex       # Windows
 ```
 
-Documentation: {docs}/docs/cli.html
+Documentation: {docs}/docs/cli
 
 License: {license} (COPYING.LESSER and COPYING). The licenses of the third-party
 code in the executable are in THIRD-PARTY-LICENSES.txt.

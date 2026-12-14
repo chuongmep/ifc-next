@@ -18,6 +18,7 @@ ifcnext-write = { workspace = true, features = ["json"] }
 ifcnext-edit = { workspace = true }
 ifcnext-clash = { workspace = true }
 ifcnext-convert = { workspace = true }
+ifcnext-validate = { workspace = true }
 serde_json = "1"
 log = "0.4"
 rayon = "1"

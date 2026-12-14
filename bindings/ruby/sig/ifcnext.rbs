@@ -146,6 +146,64 @@ module Ifcnext
     "description" => String
   }
 
+  # An element that did not pass a validation rule.
+  type validation_failure = {
+    "id" => Integer,                      # STEP id (0 for a model rule)
+    ?"guid" => String,
+    ?"type" => String,                    # upper-case, e.g. "IFCWALL"
+    ?"name" => String,
+    "result" => String,                   # fail, missing or error
+    "message" => String,
+    ?"values" => Hash[String, untyped]    # the values the check read, by field
+  }
+
+  # The result of one validation rule.
+  type validation_rule = {
+    "id" => String,
+    "name" => String,
+    "severity" => String,                 # error, warning or info
+    "status" => String,                   # passed, failed, error, empty or not_applicable
+    "check" => String,
+    "scope" => Integer,                   # elements of the rule's types
+    "applicable" => Integer,              # elements where its "if" holds
+    "passed" => Integer,
+    "failed" => Integer,
+    "missing" => Integer,                 # checks that read a missing value
+    "errors" => Integer,                  # checks that could not be evaluated
+    ?"fields_without_value" => Array[String],
+    "failures" => Array[validation_failure], # at most max_failures; all are counted
+    "truncated" => bool
+  }
+
+  # Reply of Model#validate and Ifcnext.validate (with format "csv" or "text": only "ok" and "text").
+  type validation_report = {
+    ?"name" => String,
+    ?"schema" => String,
+    "ok" => bool,                         # no rule of severity "error" failed
+    ?"elements" => Integer,
+    ?"ms" => Float,
+    ?"summary" => Hash[String, untyped],
+    ?"rules" => Array[validation_rule],
+    ?"text" => String
+  }
+
+  # One value of Model#evaluate.
+  type formula_value = {
+    "id" => Integer,                      # 0 for a model formula
+    ?"type" => String,
+    ?"name" => String,
+    ?"value" => untyped,
+    ?"error" => String
+  }
+
+  # Reply of Ifcnext.check_formula.
+  type formula_check = {
+    ?"ok" => bool,
+    ?"fields" => Array[String],           # the fields the formula reads
+    ?"problem" => { "message" => String, "line" => Integer, "column" => Integer, "snippet" => String },
+    ?"functions" => Array[String]         # with no formula: every function name
+  }
+
   # An element that was written: its id and GlobalId.
   type element_ref = {
     "id" => Integer,                      # STEP id
@@ -262,7 +320,7 @@ module Ifcnext
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
-    "static_ops" => Array[String]         # version, create, edit, clash, convert, log, diagnostics
+    "static_ops" => Array[String]         # version, create, edit, clash, convert, validate, validate_check, log, diagnostics
   }
 
   # A log level: records of this level and above are kept ("off": none).
@@ -371,6 +429,10 @@ module Ifcnext
     def convert: (_ToS output, **untyped) -> convert_report
     # Converts this model to bytes in memory (every format but obj and duckdb).
     def convert_bytes: (_ToS format, **untyped) -> [String, convert_report]
+    # Checks this model's data against rules (a list, a rule set {"name", "rules"} or text).
+    def validate: (Array[String | Hash[untyped, untyped]] | Hash[untyped, untyped] | String rules, **untyped) -> validation_report
+    # The value of a formula on each element (or once, for a model formula).
+    def evaluate: (String formula, ?types: (Array[String] | String)?, ?where: (Array[String] | String)?, ?limit: Integer?) -> Array[formula_value]
   end
 
   # Request fields from a Hash: string keys, ifc_class sent as "class".
@@ -564,6 +626,10 @@ module Ifcnext
   def self.convert: (_ToS path, _ToS output, **untyped) -> convert_report
   # The formats Ifcnext.convert writes.
   def self.convert_formats: () -> Array[convert_format]
+  # Checks an IFC file against rules without keeping it open.
+  def self.validate: (_ToS path, Array[String | Hash[untyped, untyped]] | Hash[untyped, untyped] | String rules, **untyped) -> validation_report
+  # Compiles a validation formula without a model; with none, lists the function names.
+  def self.check_formula: (?String? formula) -> formula_check
   # Open a model; with a block, closes it afterwards and returns the block's value.
   def self.open: (_ToS path) -> Model
   # Opens a model held in memory (plain or gzip).
