@@ -88,6 +88,8 @@ pub struct Response<'a> {
 enum Payload<'a> {
     Bytes(Vec<u8>),
     Stream(Box<dyn Read + 'a>),
+    /// Read as it is sent, of a known length (sent with `Content-Length`).
+    Sized(Box<dyn Read + 'a>, u64),
 }
 
 impl<'a> Response<'a> {
@@ -102,6 +104,11 @@ impl<'a> Response<'a> {
     /// A reply whose body is read from `body` as it is sent (chunked).
     pub fn stream(status: u16, body: impl Read + 'a) -> Response<'a> {
         Response { status, headers: Vec::new(), body: Payload::Stream(Box::new(body)) }
+    }
+    /// A reply whose `len` bytes are read from `body` as they are sent, with
+    /// `Content-Length`; a body that ends early cuts the connection.
+    pub fn sized(status: u16, body: impl Read + 'a, len: u64) -> Response<'a> {
+        Response { status, headers: Vec::new(), body: Payload::Sized(Box::new(body), len) }
     }
     pub fn with_header(mut self, h: Header) -> Response<'a> {
         self.headers.push(h);
@@ -237,6 +244,15 @@ fn write_reply(w: &mut Writer, res: Response<'_>, http11: bool, close: bool, no_
             w.write_all(b"\r\n")?;
             if !no_body {
                 w.write_all(&b)?;
+            }
+        }
+        Payload::Sized(body, len) => {
+            write!(w, "Content-Length: {len}\r\n\r\n")?;
+            if !no_body {
+                let sent = io::copy(&mut body.take(len), w)?;
+                if sent < len {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("the body ended after {sent} of {len} bytes")));
+                }
             }
         }
         Payload::Stream(mut body) => {

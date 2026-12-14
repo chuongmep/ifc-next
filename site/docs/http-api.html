@@ -65,6 +65,7 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td><code>PUT /api/v1/files/{path}</code></td><td>Upload an <code>.ifc</code> file: a new version of the path (<a href="#files">Files</a>)</td><td>yes</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}</code></td><td>A file's record; for a path, every version</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}/content</code></td><td>Download the file (a path: its latest version)</td><td>yes</td><td>always</td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}/link</code>, <code>GET /api/v1/projects/{p}/models/{path}/link</code></td><td>A <a href="#links">download link</a> that needs no header, for 15 minutes</td><td>yes</td><td>always</td></tr>
 <tr><td><code>DELETE /api/v1/files/{path or id}</code></td><td>Delete one version (an id) or every version of a path</td><td>yes</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /api/v1/create</code></td><td>Write a new IFC file (<a href="create-ifc.html">Create IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /api/v1/edit</code></td><td>Edit a model: the result is a new version, of it or of another path (<a href="edit-ifc.html">Edit IFC</a>)</td><td>yes</td><td><code>--allow-write</code></td></tr>
@@ -80,6 +81,8 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>Raw entities</td></tr>
 <tr><td><code>tree</code></td><td><code>model</code></td><td>The spatial structure: <code>[{"id", "type", "name", "guid", "children"}]</code>, one root per project; site, buildings, storeys, spaces and the elements each contains</td></tr>
 <tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>Units of the project, and of each <code>fields</code> (<code>Pset.Property</code>)</td></tr>
+<tr><td><code>props</code></td><td><code>model</code>, <code>ids</code> (or <code>types</code>, <code>where</code>, <code>limit</code>)</td><td>Every property and quantity set of each object: <code>[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]</code>; 100 objects by default, at most 1000</td></tr>
+<tr><td><code>fields</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td>What <code>select</code> and <code>where</code> can name for those objects: the built-in fields, and each <code>Pset.Property</code> with the number of objects that have it</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>NDJSON stream of records</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>NDJSON stream of raw entities</td></tr>
 <tr><td><code>version</code></td><td>none</td><td>Library and ABI versions</td></tr>
@@ -405,6 +408,28 @@ browsers, <code>curl --compressed</code> and the HTTP libraries do.</li>
 # {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
 curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
 curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version</code></pre>
+
+<h3 id="links">For a viewer</h3>
+<p>A viewer in the browser (such as <a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">the web viewer</a>) downloads the model and reads it itself; a lighter one shows a GLB from <a href="#convert"><code>convert</code></a> and asks the server for the rest.</p>
+<ul>
+<li><b>Downloads.</b> <code>GET</code> and <code>HEAD</code> of <code>…/content</code> answer <code>Content-Length</code>, <code>ETag</code> and <code>Last-Modified</code>. A client that has the version sends <code>If-None-Match</code> and gets <code>304</code>. By id the version never changes (<code>Cache-Control: immutable</code>); by path the browser asks again (<code>no-cache</code>).</li>
+<li><b>Ranges.</b> <code>Range: bytes=…</code> (one range) gets <code>206</code> with part of the IFC file, uncompressed; a range past the end gets <code>416</code>.</li>
+<li><b>Links.</b> A browser cannot add <code>Authorization</code> to every request a viewer's worker or an <code>&lt;a href&gt;</code> makes. <code>GET …/link</code> answers a signed URL of one version (<code>?expires=…&amp;sig=…</code>) that is its own credential, for that file only, until it expires (900 s, <code>expires_in</code> up to a day). Whoever may read the model may get one. Revoking a key does not end the links it made: keep them short.</li>
+<li><b>Properties.</b> The GLB nodes are named by GlobalId and carry <code>extras: {id, type, name}</code>; <code>props</code> with those ids answers every property set, <code>tree</code> the spatial structure, <code>fields</code> what the filters can name.</li>
+<li><b>Converted models.</b> A download from <code>convert</code> has an <code>ETag</code> of the model's version and the arguments: the same request with <code>If-None-Match</code> gets <code>304</code> without converting again.</li>
+</ul>
+<pre data-lang="sh"><code># a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&amp;sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=&lt;url&gt;
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}</code></pre>
 
 <h3>Create and edit</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \

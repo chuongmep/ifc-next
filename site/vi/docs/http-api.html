@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f9334ffdb20">
+<meta name="ifcnext-source" content="fe462bb0712f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -66,6 +66,7 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <tr><td><code>PUT /api/v1/files/{path}</code></td><td>Tải lên một file <code>.ifc</code>: một phiên bản mới của đường dẫn (<a href="#files">File</a>)</td><td>có</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}</code></td><td>Bản ghi của một file; với đường dẫn thì có mọi phiên bản</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}/content</code></td><td>Tải file xuống (với đường dẫn: phiên bản mới nhất)</td><td>có</td><td>luôn bật</td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}/link</code>, <code>GET /api/v1/projects/{p}/models/{path}/link</code></td><td>Một <a href="#links">link tải</a> không cần header, dùng trong 15 phút</td><td>có</td><td>luôn luôn</td></tr>
 <tr><td><code>DELETE /api/v1/files/{path or id}</code></td><td>Xóa một phiên bản (theo id) hoặc mọi phiên bản của một đường dẫn</td><td>có</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /api/v1/create</code></td><td>Ghi một file IFC mới (<a href="create-ifc.html">Tạo IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /api/v1/edit</code></td><td>Sửa một mô hình: kết quả là một phiên bản mới, của chính nó hoặc của một đường dẫn khác (<a href="edit-ifc.html">Sửa IFC</a>)</td><td>có</td><td><code>--allow-write</code></td></tr>
@@ -81,6 +82,8 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity thô</td></tr>
 <tr><td><code>tree</code></td><td><code>model</code></td><td>Cấu trúc không gian: <code>[{"id", "type", "name", "guid", "children"}]</code>, mỗi project một gốc; site, building, tầng, space và các phần tử mỗi nơi chứa</td></tr>
 <tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>Đơn vị của project, và của từng <code>fields</code> (<code>Pset.Property</code>)</td></tr>
+<tr><td><code>props</code></td><td><code>model</code>, <code>ids</code> (hoặc <code>types</code>, <code>where</code>, <code>limit</code>)</td><td>Mọi property set và quantity set của từng đối tượng: <code>[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]</code>; mặc định 100 đối tượng, tối đa 1000</td></tr>
+<tr><td><code>fields</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td>Những gì <code>select</code> và <code>where</code> có thể gọi tên cho các đối tượng đó: các field có sẵn, và từng <code>Pset.Property</code> kèm số đối tượng có nó</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Stream NDJSON các bản ghi</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>Stream NDJSON các entity thô</td></tr>
 <tr><td><code>version</code></td><td>không có</td><td>Phiên bản thư viện và ABI</td></tr>
@@ -406,6 +409,28 @@ trình duyệt, <code>curl --compressed</code> và các thư viện HTTP đều 
 # {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
 curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
 curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version</code></pre>
+
+<h3 id="links">Cho viewer</h3>
+<p>Một viewer chạy trong trình duyệt (như <a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">web viewer</a>) tải model về và tự đọc; viewer nhẹ hơn thì hiển thị GLB từ <a href="#convert"><code>convert</code></a> và hỏi server phần còn lại.</p>
+<ul>
+<li><b>Tải file.</b> <code>GET</code> và <code>HEAD</code> của <code>…/content</code> trả về <code>Content-Length</code>, <code>ETag</code> và <code>Last-Modified</code>. Client đã có version đó gửi <code>If-None-Match</code> và nhận <code>304</code>. Theo id thì version không bao giờ đổi (<code>Cache-Control: immutable</code>); theo đường dẫn thì trình duyệt hỏi lại (<code>no-cache</code>).</li>
+<li><b>Range.</b> <code>Range: bytes=…</code> (một khoảng) nhận <code>206</code> với một phần của file IFC, không nén; khoảng vượt quá cuối file nhận <code>416</code>.</li>
+<li><b>Link.</b> Trình duyệt không thể thêm <code>Authorization</code> vào mọi request mà worker của viewer hay một <code>&lt;a href&gt;</code> gửi đi. <code>GET …/link</code> trả về một URL có chữ ký của một version (<code>?expires=…&amp;sig=…</code>), tự nó là thông tin xác thực, chỉ cho file đó, tới khi hết hạn (900 giây, <code>expires_in</code> tối đa một ngày). Ai đọc được model thì xin được link. Thu hồi key không làm các link nó đã tạo hết hiệu lực: hãy để thời hạn ngắn.</li>
+<li><b>Property.</b> Các node GLB mang tên là GlobalId và có <code>extras: {id, type, name}</code>; <code>props</code> với các id đó trả về mọi property set, <code>tree</code> trả về cấu trúc không gian, <code>fields</code> cho biết bộ lọc có thể gọi tên những gì.</li>
+<li><b>Model đã chuyển đổi.</b> File tải từ <code>convert</code> có <code>ETag</code> theo version của model và các tham số: cùng request đó kèm <code>If-None-Match</code> nhận <code>304</code> mà không chuyển đổi lại.</li>
+</ul>
+<pre data-lang="sh"><code># a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&amp;sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=&lt;url&gt;
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}</code></pre>
 
 <h3 id="create-and-edit">Tạo và chỉnh sửa</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \

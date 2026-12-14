@@ -1358,3 +1358,153 @@ fn admin_login() {
     assert!(!ok && err.to_lowercase().contains("admin"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The value of a response header (case-insensitive name).
+fn head_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim()))
+}
+
+/// What a browser viewer needs from the server: files with their length,
+/// tag and date, HEAD, byte ranges and 304; signed download links that need no
+/// header; every property of an element and the fields to choose from; a
+/// converted model that is not made again for the same version.
+#[test]
+fn viewer_downloads() {
+    let dir = tmp_root("viewer");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("local.ifc")).unwrap();
+    let bytes = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let len = bytes.len();
+    let token = "viewer-token-0123456789";
+    let s = common::launch(
+        Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--allow-upload", "--cors", "http://app.test", "--root"]).arg(&dir).env("IFCNEXT_TOKEN", token).env_remove("IFCNEXT_ADMIN_USER"),
+    );
+    let a = &s.addr;
+    let auth = format!("Bearer {token}");
+    let with = |method: &str, path: &str, extra: &[(&str, &str)]| {
+        let mut h = vec![("Authorization", auth.as_str())];
+        h.extend_from_slice(extra);
+        http(a, method, path, &h, b"")
+    };
+    let (st, _, b) = http(a, "POST", "/api/v1/projects", &[("Authorization", &auth), ("Content-Type", "application/json")], br#"{"project_id":"p"}"#);
+    assert_eq!(st, 201, "{b}");
+    let (st, _, b) = http(a, "PUT", "/api/v1/projects/p/models/a.ifc", &[("Authorization", &auth), ("Content-Type", "application/octet-stream")], &bytes);
+    assert_eq!(st, 201, "{b}");
+    let id = serde_json::from_str::<Value>(&b).unwrap()["id"].as_str().unwrap().to_string();
+    let content = "/api/v1/projects/p/models/a.ifc/content";
+
+    // the whole file: its length, a tag, a date; latest by path: ask again each time
+    let (st, head, body) = with("GET", content, &[]);
+    assert_eq!((st, body.len()), (200, len), "{head}");
+    assert_eq!(head_value(&head, "Content-Length"), Some(len.to_string().as_str()), "{head}");
+    assert_eq!(head_value(&head, "Accept-Ranges"), Some("bytes"));
+    assert_eq!(head_value(&head, "Cache-Control"), Some("private, no-cache"));
+    assert!(head_value(&head, "Last-Modified").is_some_and(|d| d.ends_with(" GMT")), "{head}");
+    let etag = head_value(&head, "ETag").unwrap().to_string();
+    assert!(etag.starts_with('"') && etag.len() > 10, "{etag}");
+    // by id: one version, which never changes
+    let (_, head, _) = with("GET", &format!("/api/v1/files/{id}/content"), &[]);
+    assert_eq!(head_value(&head, "Cache-Control"), Some("private, max-age=31536000, immutable"));
+    // HEAD: the same headers, no body
+    let (st, head, body) = with("HEAD", content, &[]);
+    assert_eq!((st, body.as_str(), head_value(&head, "ETag")), (200, "", Some(etag.as_str())), "{head}");
+    assert_eq!(head_value(&head, "Content-Length"), Some(len.to_string().as_str()));
+    // the client has it: 304, also when it has the gzip (the same version)
+    assert_eq!(with("GET", content, &[("If-None-Match", &etag)]).0, 304);
+    let (st, head, _) = with("GET", content, &[("Accept-Encoding", "gzip")]);
+    let gz_tag = head_value(&head, "ETag").unwrap().to_string();
+    assert_eq!((st, head_value(&head, "Content-Encoding")), (200, Some("gzip")), "{head}");
+    assert!(gz_tag != etag && head_value(&head, "Content-Length").is_some_and(|n| n.parse::<usize>().unwrap() < len), "{head}");
+    assert_eq!(with("GET", content, &[("If-None-Match", &gz_tag)]).0, 304);
+    assert_eq!(with("GET", content, &[("If-None-Match", "\"other\"")]).0, 200);
+    // byte ranges, of the IFC file (also when gzip is accepted)
+    let (st, head, body) = with("GET", content, &[("Range", "bytes=0-9"), ("Accept-Encoding", "gzip")]);
+    assert_eq!((st, body.as_str(), head_value(&head, "Content-Range")), (206, &text[..10], Some(format!("bytes 0-9/{len}").as_str())), "{head}");
+    assert!(head_value(&head, "Content-Encoding").is_none());
+    let (st, _, body) = with("GET", content, &[("Range", "bytes=-6")]);
+    assert_eq!((st, body.as_str()), (206, &text[len - 6..]));
+    let (st, _, body) = with("GET", content, &[("Range", &format!("bytes={}-", len - 3))]);
+    assert_eq!((st, body.as_str()), (206, &text[len - 3..]));
+    let (st, head, _) = with("GET", content, &[("Range", &format!("bytes={len}-"))]);
+    assert_eq!((st, head_value(&head, "Content-Range")), (416, Some(format!("bytes */{len}").as_str())));
+    assert_eq!(with("GET", content, &[("Range", "bytes=0-1,4-5")]).0, 200, "several ranges: the whole file");
+    assert_eq!(with("GET", content, &[("Range", "bytes=0-9"), ("If-Range", "\"old\"")]).0, 200, "another version: the whole file");
+    // a model of the folder (not uploaded): the same
+    let (st, head, body) = with("GET", "/api/v1/files/local.ifc/content", &[("Range", "bytes=0-3")]);
+    assert_eq!((st, body.as_str()), (206, &text[..4]), "{head}");
+    let local_tag = with("GET", "/api/v1/files/local.ifc/content", &[]).1;
+    let local_tag = head_value(&local_tag, "ETag").unwrap().to_string();
+    assert_eq!(with("HEAD", "/api/v1/files/local.ifc/content", &[("If-None-Match", &local_tag)]).0, 304);
+    // a browser may read these headers, and send Range
+    let (_, head, _) = http(a, "OPTIONS", content, &[("Origin", "http://app.test"), ("Access-Control-Request-Method", "GET"), ("Access-Control-Request-Headers", "range,authorization")], b"");
+    assert!(head_value(&head, "Access-Control-Allow-Headers").is_some_and(|v| v.contains("Range")), "{head}");
+    assert!(head_value(&head, "Access-Control-Allow-Methods").is_some_and(|v| v.contains("HEAD")), "{head}");
+    let (_, head, _) = with("GET", content, &[("Origin", "http://app.test")]);
+    assert!(head_value(&head, "Access-Control-Expose-Headers").is_some_and(|v| v.contains("ETag") && v.contains("Content-Range") && v.contains("Content-Encoding")), "{head}");
+
+    // a signed link: a URL that needs no header, for that version only
+    let (st, _, b) = with("GET", "/api/v1/projects/p/models/a.ifc/link", &[]);
+    let l: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((st, l["expires_in"].as_u64()), (200, Some(900)), "{l}");
+    let path = l["path"].as_str().unwrap().to_string();
+    assert!(path.starts_with(&format!("/api/v1/files/{id}/content?expires=")) && l["url"].as_str().unwrap().ends_with(&path), "{l}");
+    let (st, head, body) = http(a, "GET", &path, &[], b"");
+    assert_eq!((st, body.len(), head_value(&head, "Cache-Control")), (200, len, Some("private, max-age=31536000, immutable")), "{head}");
+    assert_eq!(http(a, "HEAD", &path, &[], b"").0, 200);
+    assert_eq!(http(a, "GET", &path, &[("Range", "bytes=0-9")], b"").0, 206);
+    let forged = format!("{}0", &path[..path.len() - 1]);
+    let forged = if forged == path { format!("{}1", &path[..path.len() - 1]) } else { forged };
+    assert_eq!(http(a, "GET", &forged, &[], b"").0, 401);
+    let elsewhere = path.replace(&format!("/files/{id}/content"), "/files/local.ifc/content");
+    assert_eq!(http(a, "GET", &elsewhere, &[], b"").0, 401, "a link is for its own path");
+    let not_content = path.replace("/content?", "?");
+    assert_eq!(http(a, "GET", &not_content, &[], b"").0, 401);
+    assert_eq!(http(a, "DELETE", &path, &[], b"").0, 401);
+    assert_eq!(http(a, "GET", &format!("/api/v1/files/{id}/content?expires=99999999999"), &[], b"").0, 401, "half a link");
+    // a link for a short time ends
+    let (_, _, b) = with("GET", "/api/v1/files/local.ifc/link?expires_in=1", &[]);
+    let short = serde_json::from_str::<Value>(&b).unwrap()["path"].as_str().unwrap().to_string();
+    assert!(short.starts_with("/api/v1/files/local.ifc/content?"), "{short}");
+    assert_eq!(http(a, "GET", &short, &[], b"").0, 200);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    assert_eq!(http(a, "GET", &short, &[], b"").0, 401, "expired");
+    assert_eq!(with("GET", "/api/v1/files/local.ifc/link?expires_in=0", &[]).0, 400);
+    assert_eq!(with("GET", "/api/v1/files/local.ifc/link?expires_in=86401", &[]).0, 400);
+    assert_eq!(http(a, "GET", "/api/v1/files/local.ifc/link", &[], b"").0, 401, "a link needs credentials");
+    // an API key may link only what it may read
+    let (_, _, b) = http(a, "POST", "/api/v1/auth/api-keys", &[("Authorization", &auth), ("Content-Type", "application/json")], br#"{"name":"m","scopes":["project:p"],"permissions":["read"]}"#);
+    let key = serde_json::from_str::<Value>(&b).unwrap()["api_key"].as_str().unwrap().to_string();
+    assert_eq!(http(a, "GET", "/api/v1/projects/p/models/a.ifc/link", &[("X-API-Key", &key)], b"").0, 200);
+    assert_eq!(http(a, "GET", "/api/v1/files/local.ifc/link", &[("X-API-Key", &key)], b"").0, 403);
+
+    // every property of an element; the fields there are to choose from
+    let (st, _, b) = with("GET", "/api/v1/projects/p/models/a.ifc/props?types=IfcWall", &[]);
+    let p: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((st, &p[0]["type"], p.as_array().map(Vec::len)), (200, &json!("IFCWALL"), Some(1)), "{p}");
+    let wall = p[0]["id"].as_u64().unwrap();
+    assert!(p[0]["properties"].as_object().is_some_and(|o| !o.is_empty()), "{p}");
+    let (_, _, b) = with("GET", &format!("/api/v1/props?model=p/a.ifc&ids={wall},999999"), &[]);
+    let by_id: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((&by_id[0], &by_id[1]), (&p[0], &Value::Null));
+    assert_eq!(with("GET", "/api/v1/props?model=p/a.ifc&limit=5000", &[]).0, 400);
+    let (st, _, b) = with("GET", "/api/v1/projects/p/models/a.ifc/fields?types=IfcWall", &[]);
+    let f: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((st, &f["elements"]), (200, &json!(1)), "{f}");
+    assert!(f["properties"].as_array().unwrap().iter().any(|x| x["field"] == "Qto_WallBaseQuantities.Length"), "{f}");
+    assert_eq!(http(a, "GET", "/api/v1/props?model=local.ifc&types=IfcWall", &[("X-API-Key", &key)], b"").0, 403, "scopes apply");
+
+    // a converted model is the same file for the same version and arguments
+    let glb = "/api/v1/projects/p/models/a.ifc/convert?format=glb";
+    let (st, head, _) = with("GET", glb, &[]);
+    let gt = head_value(&head, "ETag").unwrap().to_string();
+    assert_eq!(st, 200, "{head}");
+    assert_eq!(with("GET", glb, &[("If-None-Match", &gt)]).0, 304);
+    let (_, head, _) = with("GET", &format!("{glb}&types=IfcWall"), &[("If-None-Match", &gt)]);
+    assert!(head.starts_with("HTTP/1.1 200") && head_value(&head, "ETag") != Some(gt.as_str()), "other arguments, another file: {head}");
+    // a new version, another file
+    let (st, _, _) = http(a, "PUT", "/api/v1/projects/p/models/a.ifc", &[("Authorization", &auth), ("Content-Type", "application/octet-stream")], text.replace("'Slab'", "'Slab 2'").as_bytes());
+    assert_eq!(st, 201);
+    assert_eq!(with("GET", glb, &[("If-None-Match", &gt)]).0, 200);
+    assert_eq!(with("GET", content, &[("If-None-Match", &etag)]).0, 200, "the path names the new version");
+    let _ = std::fs::remove_dir_all(&dir);
+}

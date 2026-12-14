@@ -260,7 +260,9 @@ How it stays fast at any size:
   reads the manifest (a few ms) and then only the tiles in view: the IFC is not
   read again.
 - **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
-  (ETag or Last-Modified, and length), so a cached model is not downloaded. A
+  (ETag or Last-Modified, and length), so a cached model is not downloaded.
+  The `expires` and `sig` of a signed link of `ifcnext serve` are left out
+  of the key: a new link to the same version finds the cache. A
   URL is converted while it downloads (`openStream`), and its bytes are
   written to the cache as they arrive, for properties later.
 - **Gzip on the way.** A `.ifc.gz` (told by its first bytes, not by its name:

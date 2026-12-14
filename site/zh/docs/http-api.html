@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f9334ffdb20">
+<meta name="ifcnext-source" content="fe462bb0712f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -62,6 +62,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>PUT /api/v1/files/{path}</code></td><td>上传 <code>.ifc</code> 文件：成为该路径的新版本（<a href="#files">文件</a>）</td><td>是</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}</code></td><td>文件的记录；若为路径，则列出所有版本</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET /api/v1/files/{path or id}/content</code></td><td>下载文件（若为路径：其最新版本）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}/link</code>、<code>GET /api/v1/projects/{p}/models/{path}/link</code></td><td>无需请求头、15 分钟内有效的<a href="#links">下载链接</a></td><td>是</td><td>始终</td></tr>
 <tr><td><code>DELETE /api/v1/files/{path or id}</code></td><td>删除一个版本（id）或某路径的所有版本</td><td>是</td><td><code>--allow-upload</code></td></tr>
 <tr><td><code>POST /api/v1/create</code></td><td>写入新的 IFC 文件（<a href="create-ifc.html">创建 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /api/v1/edit</code></td><td>编辑模型：结果是一个新版本，属于该模型或另一个路径（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
@@ -77,6 +78,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>原始实体</td></tr>
 <tr><td><code>tree</code></td><td><code>model</code></td><td>空间结构：<code>[{"id", "type", "name", "guid", "children"}]</code>，每个项目一个根；场地、建筑、楼层、空间以及各自包含的构件</td></tr>
 <tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>项目的单位，以及每个 <code>fields</code>（<code>Pset.Property</code>）的单位</td></tr>
+<tr><td><code>props</code></td><td><code>model</code>、<code>ids</code>（或 <code>types</code>、<code>where</code>、<code>limit</code>）</td><td>每个对象的所有属性集和数量集：<code>[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]</code>；默认 100 个对象，最多 1000 个</td></tr>
+<tr><td><code>fields</code></td><td><code>model</code>、<code>types</code>、<code>where</code></td><td>对这些对象，<code>select</code> 和 <code>where</code> 可以引用的名称：内置字段，以及每个 <code>Pset.Property</code> 和拥有它的对象数</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>记录的 NDJSON 流</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>原始实体的 NDJSON 流</td></tr>
 <tr><td><code>version</code></td><td>无</td><td>库和 ABI 版本</td></tr>
@@ -366,6 +369,28 @@ gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
 # {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
 curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
 curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version</code></pre>
+
+<h3 id="links">供查看器使用</h3>
+<p>浏览器中的查看器（例如 <a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">Web 查看器</a>）会下载模型并自行读取；更轻量的查看器显示 <a href="#convert"><code>convert</code></a> 生成的 GLB，其余内容向服务器查询。</p>
+<ul>
+<li><b>下载。</b><code>…/content</code> 的 <code>GET</code> 和 <code>HEAD</code> 返回 <code>Content-Length</code>、<code>ETag</code> 和 <code>Last-Modified</code>。已有该版本的客户端发送 <code>If-None-Match</code>，得到 <code>304</code>。按 id 访问时版本永不改变（<code>Cache-Control: immutable</code>）；按路径访问时浏览器会重新确认（<code>no-cache</code>）。</li>
+<li><b>范围。</b><code>Range: bytes=…</code>（单个范围）得到 <code>206</code>，内容是未压缩的 IFC 文件的一部分；超出文件末尾的范围得到 <code>416</code>。</li>
+<li><b>链接。</b>浏览器无法为查看器的 worker 或 <code>&lt;a href&gt;</code> 发出的每个请求添加 <code>Authorization</code>。<code>GET …/link</code> 返回某个版本的签名 URL（<code>?expires=…&amp;sig=…</code>），它本身就是凭据，只对该文件有效，直到过期（900 秒，<code>expires_in</code> 最长一天）。能读取模型的人都可以获取。吊销密钥不会让它生成的链接失效：请把期限设短。</li>
+<li><b>属性。</b>GLB 节点以 GlobalId 命名，并带有 <code>extras: {id, type, name}</code>；用这些 id 调用 <code>props</code> 返回所有属性集，<code>tree</code> 返回空间结构，<code>fields</code> 返回过滤器可用的名称。</li>
+<li><b>转换后的模型。</b><code>convert</code> 的下载带有由模型版本和参数决定的 <code>ETag</code>：同一请求带上 <code>If-None-Match</code> 会得到 <code>304</code>，不会重新转换。</li>
+</ul>
+<pre data-lang="sh"><code># a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&amp;sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=&lt;url&gt;
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}</code></pre>
 
 <h3 id="create-and-edit">创建与编辑</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \

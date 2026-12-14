@@ -10,6 +10,14 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- For viewers: `GET .../link` (`/api/v1/files/{id|path}/link`, `/api/v1/projects/{p}/models/{path}/link`)
+  answers a signed URL of one version that needs no header, for 15 minutes (`expires_in`, up to a
+  day), so a browser viewer can open a model of a protected server. Downloads (`.../content`) answer
+  `HEAD`, `Content-Length`, `ETag`, `Last-Modified` and `Cache-Control`, `304` for `If-None-Match`, and
+  `206` for a `Range`; the web viewer's cache keeps a model between links. A `convert` download has an
+  `ETag` too: asked again for the same version it answers `304` without converting.
+- `props` (every property and quantity set of objects, by `ids` or `types`/`where`) and `fields`
+  (the fields and `Pset.Property` names there are to select and filter) over HTTP.
 - Admin login for `ifcnext serve`: set `IFCNEXT_ADMIN_USER` and `IFCNEXT_ADMIN_PASSWORD` (or
   `admin_user` and `admin_password` in `ifcnext.toml`), and `POST /api/v1/auth/login` with them gives
   an access token for 12 hours, with the rights of the server's token. The admin gives members API

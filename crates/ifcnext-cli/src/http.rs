@@ -71,6 +71,8 @@ pub struct Config {
     pub token: Option<String>,
     /// The admin's login (`POST /api/v1/auth/login`), when configured.
     pub admin: Option<Arc<crate::login::Admin>>,
+    /// Signs and checks download links (`GET .../link`).
+    pub links: crate::login::LazyLinks,
     /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
     pub cors: Vec<String>,
     pub workers: usize,
@@ -569,11 +571,12 @@ enum Reply {
     Preflight(Vec<Header>),
     /// Records streamed as NDJSON (200).
     Stream(Records),
-    /// A file to download (200): content type, file name, bytes.
-    Download(&'static str, String, Vec<u8>),
-    /// A file to send (200): its name, its bytes, and whether they are gzip
-    /// (sent with `Content-Encoding: gzip`).
-    File(String, Box<dyn Read + Send>, bool),
+    /// A file to download (200): content type, file name, bytes, entity tag.
+    Download(&'static str, String, Vec<u8>, Option<String>),
+    /// A stored file or a model of the folder (200, 206 for a range, 304).
+    File(crate::workspace::Content),
+    /// `304 Not Modified` for this entity tag.
+    NotModified(String),
 }
 
 fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, mut req: Request<'_>) {
@@ -586,29 +589,26 @@ fn handle(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, mu
     let (status, bytes) = match routed {
         Ok(Reply::Json(status, v)) => (status, send_json(req, cfg, status, &v)),
         Ok(Reply::Bytes(status, body)) => (status, send(req, cfg, status, body, "application/json")),
-        Ok(Reply::Download(ctype, name, body)) => {
+        Ok(Reply::Download(ctype, name, body, tag)) => {
             let n = body.len();
-            let r = Response::bytes(200, body).with_header(header("Content-Type", ctype)).with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
-                // a browser script may read the file name
-                .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"));
+            let mut r = Response::bytes(200, body).with_header(header("Content-Type", ctype)).with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
+                // a browser script may read the file name and the tag
+                .with_header(header("Access-Control-Expose-Headers", EXPOSED));
+            if let Some(t) = tag {
+                // the same model and arguments make the same file: a client asks with If-None-Match
+                r = r.with_header(header("ETag", &format!("\"{t}\""))).with_header(header("Cache-Control", "private, no-cache"));
+            }
             let r = with_cors(r, &req, cfg);
             let _ = req.respond(r);
             (200, n)
         }
-        Ok(Reply::File(name, body, packed)) => {
-            let sent = AtomicUsize::new(0);
-            let mut r = Response::stream(200, CountRead { inner: body, sent: &sent })
-                .with_header(header("Content-Type", "application/octet-stream"))
-                .with_header(header("Content-Disposition", &format!("attachment; filename=\"{}\"", header_file_name(&name))))
-                .with_header(header("Access-Control-Expose-Headers", "Content-Disposition"))
-                .with_header(header("Vary", "Accept-Encoding"));
-            if packed {
-                r = r.with_header(header("Content-Encoding", "gzip"));
-            }
+        Ok(Reply::NotModified(tag)) => {
+            let r = Response::empty(304).with_header(header("ETag", &format!("\"{tag}\""))).with_header(header("Access-Control-Expose-Headers", EXPOSED));
             let r = with_cors(r, &req, cfg);
             let _ = req.respond(r);
-            (200, sent.load(Ordering::Relaxed))
+            (304, 0)
         }
+        Ok(Reply::File(c)) => send_content(req, cfg, c),
         Ok(Reply::Preflight(headers)) => {
             let mut r = Response::empty(204);
             for h in headers {
@@ -649,13 +649,24 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req
     if path == "/v1/auth/login" {
         return route_login(cfg, limiter, req, &method);
     }
-    let (caller, bucket) = match caller_of(ws, cfg, req) {
-        Ok(c) => c,
-        Err(e) => {
-            // wrong tokens are counted per address: guessing keys is slow
-            count(limiter, &format!("ip:{}", client_ip(req)), cfg.rate_limit_anonymous)?;
-            return Err(e);
+    let (caller, bucket) = match link_params(query) {
+        // a download link is the credential of its own path (see `crate::login::Links`)
+        Some((expires, sig)) => {
+            let valid = matches!(method.as_str(), "GET" | "HEAD") && path.ends_with("/content") && cfg.links.get(ws.store(), false).is_some_and(|l| l.verify(&path, expires, sig));
+            if !valid {
+                count(limiter, &format!("ip:{}", client_ip(req)), cfg.rate_limit_anonymous)?;
+                return Err(OpError::new(ErrorCode::Unauthorized, "expired or invalid download link: ask for a new one (GET .../link)"));
+            }
+            (Caller::Token, None)
         }
+        None => match caller_of(ws, cfg, req) {
+            Ok(c) => c,
+            Err(e) => {
+                // wrong tokens are counted per address: guessing keys is slow
+                count(limiter, &format!("ip:{}", client_ip(req)), cfg.rate_limit_anonymous)?;
+                return Err(e);
+            }
+        },
     };
     if let Some((b, limit)) = &bucket {
         count(limiter, b, *limit)?;
@@ -669,7 +680,7 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req
         };
         let (first, tail) = rest.split_once('/').unwrap_or((rest, ""));
         match first {
-            "files" if !tail.is_empty() => route_files(ws, cfg, permits, req, &method, tail),
+            "files" if !tail.is_empty() => route_files(ws, cfg, permits, req, &method, tail, query),
             "auth" => match tail.split_once('/').unwrap_or((tail, "")) {
                 ("status", "") => match method.as_str() {
                     "GET" => Ok(Reply::Json(200, access::status(cfg.auth_enabled()))),
@@ -844,15 +855,22 @@ fn route_projects(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Req
             let _p = permits.acquire();
             Ok(Reply::Json(200, ws.versions(&model, &q)?))
         }
-        ("GET", "content") => {
+        ("GET" | "HEAD", "content") => {
             let _p = permits.acquire();
             let target = match version {
                 Some(n) => ws.version_id(&model, Some(n))?,
                 None => model.clone(),
             };
-            ws.file_content(&target, accepts_gzip(req)).map(|(name, body, packed)| Reply::File(name, body, packed))
+            ws.file_content(&target, wants_gzip(req)).map(Reply::File)
         }
-        (_, "" | "versions" | "content") => Err(OpError::new(ErrorCode::MethodNotAllowed, "a model: PUT|GET|DELETE .../models/{path}, GET .../versions, GET .../content")),
+        ("GET", "link") => {
+            let target = match version {
+                Some(n) => ws.version_id(&model, Some(n))?,
+                None => model.clone(),
+            };
+            link(ws, cfg, req, &target, &q)
+        }
+        (_, "" | "versions" | "content" | "link") => Err(OpError::new(ErrorCode::MethodNotAllowed, "a model: PUT|GET|DELETE .../models/{path}, GET .../versions, GET|HEAD .../content, GET .../link")),
         (_, op) if !op.contains('/') => {
             let id = match version {
                 Some(n) => ws.version_id(&model, Some(n))?,
@@ -878,9 +896,9 @@ fn uploads_allowed(cfg: &Config) -> Result<(), OpError> {
 fn route_options(req: &Request<'_>, cfg: &Config) -> Reply {
     let mut headers = cors_headers(req, cfg);
     if !headers.is_empty() {
-        headers.push(header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"));
-        headers.push(header("Access-Control-Expose-Headers", "Content-Disposition, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After"));
-        headers.push(header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type, If-None-Match, Mcp-Session-Id, Mcp-Protocol-Version"));
+        headers.push(header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"));
+        headers.push(header("Access-Control-Expose-Headers", &format!("{EXPOSED}, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After")));
+        headers.push(header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type, If-None-Match, If-Range, Range, Mcp-Session-Id, Mcp-Protocol-Version"));
     }
     Reply::Preflight(headers)
 }
@@ -897,7 +915,7 @@ fn route_health(ws: &Workspace) -> Reply {
             // the memory the open models take (about), and their limit: when it is
             // always full, give the server more (memory_mb)
             "memory_mb": {"models": mb(ws.memory_used()), "limit": ws.memory().map(mb)},
-            "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET /api/v1/projects/{p}/models/{path}/content", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET /api/v1/files/{id|path}/content", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
+            "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET|HEAD /api/v1/projects/{p}/models/{path}/content", "GET /api/v1/projects/{p}/models/{path}/link", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET|HEAD /api/v1/files/{id|path}/content", "GET /api/v1/files/{id|path}/link", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
         }),
     )
 }
@@ -926,7 +944,7 @@ fn route_mcp(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<
 /// {id|path}/content`) and delete (`DELETE {id|path}`) files. Writing and
 /// deleting need `--allow-upload`. An upload with `If-None-Match: *` is
 /// refused when the path names a model already.
-fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>, method: &str, file: &str) -> Result<Reply, OpError> {
+fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Request<'_>, method: &str, file: &str, query: &str) -> Result<Reply, OpError> {
     let writes = || uploads_allowed(cfg);
     match method {
         "PUT" => {
@@ -941,19 +959,157 @@ fn route_files(ws: &Workspace, cfg: &Config, permits: &Permits, req: &mut Reques
             let _p = permits.acquire();
             Ok(Reply::Json(200, ifcnext_ops::log::traced("delete", || ws.delete(file)).map_err(in_use)?))
         }
-        "GET" => {
+        "GET" | "HEAD" => {
             let _p = permits.acquire();
-            match file.strip_suffix("/content") {
-                Some(target) => ws.file_content(target, accepts_gzip(req)).map(|(name, body, packed)| Reply::File(name, body, packed)),
-                None => ws.file_info(file).map(|v| Reply::Json(200, v)),
+            if let Some(target) = file.strip_suffix("/content") {
+                return ws.file_content(target, wants_gzip(req)).map(Reply::File);
+            }
+            match file.strip_suffix("/link") {
+                Some(target) if method == "GET" => link(ws, cfg, req, target, &query_args(query)?),
+                _ if method == "HEAD" => Err(OpError::new(ErrorCode::MethodNotAllowed, "HEAD /api/v1/files/{id|path}/content")),
+                _ => ws.file_info(file).map(|v| Reply::Json(200, v)),
             }
         }
-        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /api/v1/files/{path}, GET /api/v1/files/{id|path}[/content], DELETE /api/v1/files/{id|path}")),
+        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /api/v1/files/{path}, GET /api/v1/files/{id|path}[/content|/link], DELETE /api/v1/files/{id|path}")),
     }
 }
 
 /// The last part of a path, as a `Content-Disposition` file name holds it (printable ASCII).
 /// Whether the client takes a gzip body (`Accept-Encoding: gzip`, not `gzip;q=0`).
+/// Send the stored gzip as it is: the client takes gzip and asks for no range
+/// (a range is of the IFC file itself).
+fn wants_gzip(req: &Request<'_>) -> bool {
+    accepts_gzip(req) && header_value(req, "Range").is_none()
+}
+
+/// Headers a browser script may read on a file or download.
+// Content-Encoding too: Content-Length is that of the gzip, and a script that reads
+// the length (the web viewer, for its progress) must know the body is unpacked
+const EXPOSED: &str = "Content-Disposition, Content-Encoding, ETag, Last-Modified, Content-Range, Accept-Ranges, Content-Length";
+
+/// `GET .../link`: a signed URL of the content of `target` (one stored
+/// version), for `expires_in` seconds (900 by default, at most a day).
+fn link(ws: &Workspace, cfg: &Config, req: &Request<'_>, target: &str, q: &Map<String, Json>) -> Result<Reply, OpError> {
+    use crate::login::{LINK_MAX_SECS, LINK_SECS};
+    let secs = match q.get("expires_in") {
+        None => LINK_SECS,
+        Some(v) => v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).filter(|s| (1..=LINK_MAX_SECS).contains(s)).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("\"expires_in\": seconds, 1 to {LINK_MAX_SECS}")))?,
+    };
+    let id = ws.link_target(target)?;
+    let expires = crate::login::unix_now() + secs;
+    let links = cfg.links.get(ws.store(), true).ok_or_else(|| OpError::new(ErrorCode::Internal, "no signing secret"))?;
+    let sig = links.sign(&format!("/v1/files/{id}/content"), expires);
+    let encoded: Vec<String> = id.split('/').map(percent_encode_segment).collect();
+    let path = format!("/api/v1/files/{}/content?expires={expires}&sig={sig}", encoded.join("/"));
+    // behind a reverse proxy the Host is the public name; the proxy says the scheme
+    let host = header_value(req, "Host").filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_graphic()));
+    let scheme = header_value(req, "X-Forwarded-Proto").and_then(|p| p.split(',').next()).map(str::trim).filter(|p| matches!(*p, "http" | "https")).unwrap_or("http");
+    let url = host.map_or_else(|| path.clone(), |h| format!("{scheme}://{h}{path}"));
+    Ok(Reply::Json(200, json!({"url": url, "path": path, "expires_in": secs, "expires_at": crate::remote::utc_after(secs)})))
+}
+
+/// `expires` and `sig` of a download link, from a query string.
+fn link_params(query: &str) -> Option<(&str, &str)> {
+    let get = |k: &str| query.split('&').find_map(|kv| kv.split_once('=').filter(|(n, _)| *n == k).map(|(_, v)| v));
+    match (get("expires"), get("sig")) {
+        (Some(e), Some(s)) => Some((e, s)),
+        // half a link is still a link: refused, not taken for something else
+        (Some(e), None) => Some((e, "")),
+        (None, Some(s)) => Some(("", s)),
+        (None, None) => None,
+    }
+}
+
+/// A path segment, percent-encoded (unreserved characters as they are).
+fn percent_encode_segment(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Whether `If-None-Match` names `tag` (the same version in either encoding, or `*`).
+fn tag_matches(inm: &str, tag: &str) -> bool {
+    let base = |t: &str| t.trim().trim_start_matches("W/").trim_matches('"').trim_end_matches(".gz").to_string();
+    inm.split(',').any(|t| t.trim() == "*" || base(t) == base(tag))
+}
+
+/// A single byte range of `len` bytes: `Some(Ok((first, last)))`, `Some(Err)`
+/// when it cannot be met (416), `None` for no range or one not served (the
+/// whole file: several ranges, other units, nonsense).
+fn byte_range(v: &str, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let spec = v.trim().strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    if a.is_empty() {
+        let n: u64 = b.parse().ok()?;
+        return Some(if n == 0 || len == 0 { Err(()) } else { Ok((len.saturating_sub(n), len - 1)) });
+    }
+    let first: u64 = a.parse().ok()?;
+    let last = if b.is_empty() { u64::MAX } else { b.parse().ok()? };
+    Some(if first >= len || last < first { Err(()) } else { Ok((first, last.min(len - 1))) })
+}
+
+/// Send a file: 304 when the client has this version, 206 for a byte range
+/// (of the IFC file), else 200; always with its length, tag and date.
+fn send_content(req: Request<'_>, cfg: &Config, c: crate::workspace::Content) -> (u16, usize) {
+    use std::io::{Seek, SeekFrom};
+    let tag = format!("\"{}\"", c.etag);
+    let cache = if c.immutable { "private, max-age=31536000, immutable" } else { "private, no-cache" };
+    let mut common = vec![header("ETag", &tag), header("Cache-Control", cache), header("Vary", "Accept-Encoding"), header("Access-Control-Expose-Headers", EXPOSED)];
+    if let Some(t) = c.modified {
+        common.push(header("Last-Modified", &crate::remote::http_date(t)));
+    }
+    let finish = |r: Response<'_>, req: Request<'_>, status: u16, sent: usize| {
+        let mut r = r;
+        for h in &common {
+            r = r.with_header(h.clone());
+        }
+        let r = with_cors(r, &req, cfg);
+        let _ = req.respond(r);
+        (status, sent)
+    };
+    if header_value(&req, "If-None-Match").is_some_and(|v| tag_matches(v, &c.etag)) {
+        return finish(Response::empty(304), req, 304, 0);
+    }
+    let range = match (&c.body, header_value(&req, "Range")) {
+        // If-Range: the range only of the version the client has
+        (crate::files::Sent::Plain(_), Some(v)) if header_value(&req, "If-Range").is_none_or(|ir| ir.trim() == tag) => byte_range(v, c.len),
+        _ => None,
+    };
+    let name = header_file_name(&c.name);
+    let mut body = c.body;
+    let (status, first, n) = match range {
+        Some(Err(())) => {
+            let r = Response::empty(416).with_header(header("Content-Range", &format!("bytes */{}", c.len)));
+            return finish(r, req, 416, 0);
+        }
+        Some(Ok((a, b))) => {
+            if let crate::files::Sent::Plain(f) = &mut body {
+                if f.seek(SeekFrom::Start(a)).is_err() {
+                    return (500, send_err(req, cfg, &OpError::new(ErrorCode::Io, "cannot read the file")));
+                }
+            }
+            (206, a, b - a + 1)
+        }
+        None => (200, 0, c.len),
+    };
+    let sent = AtomicUsize::new(0);
+    let mut r = Response::sized(status, CountRead { inner: Box::new(body), sent: &sent }, n)
+        .with_header(header("Content-Type", "application/octet-stream"))
+        .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")));
+    if c.gzip {
+        r = r.with_header(header("Content-Encoding", "gzip"));
+    } else {
+        r = r.with_header(header("Accept-Ranges", "bytes"));
+    }
+    if status == 206 {
+        r = r.with_header(header("Content-Range", &format!("bytes {first}-{}/{}", first + n - 1, c.len)));
+    }
+    let (st, _) = finish(r, req, status, 0);
+    (st, sent.load(Ordering::Relaxed))
+}
+
 fn accepts_gzip(req: &Request<'_>) -> bool {
     req.header("Accept-Encoding").is_some_and(|v| {
         v.split(',').any(|c| {
@@ -1017,7 +1173,7 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
 
     let _p = permits.acquire();
     if op == "convert" && args.get("output").is_none_or(Json::is_null) {
-        return download(ws, &args);
+        return download(ws, req, &args);
     }
     if op == "convert" && method == "GET" {
         return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
@@ -1033,7 +1189,25 @@ fn route_op(ws: &Workspace, permits: &Permits, req: &mut Request<'_>, method: &s
 
 /// `convert` without `output`: the converted model as a download, named
 /// after the model.
-fn download(ws: &Workspace, args: &Json) -> Result<Reply, OpError> {
+fn download(ws: &Workspace, req: &Request<'_>, args: &Json) -> Result<Reply, OpError> {
+    // the same version of the model and the same arguments make the same file
+    let tag = match args.get("model").and_then(Json::as_str) {
+        Some(m) if args.get("models").is_none() => ws.model_tag(m).ok().map(|t| {
+            use sha2::{Digest, Sha256};
+            let mut a = args.clone();
+            if let Some(o) = a.as_object_mut() {
+                o.remove("op");
+            }
+            let d = Sha256::digest(format!("{}\n{}\n{}", env!("CARGO_PKG_VERSION"), t.trim_end_matches(".gz"), a).as_bytes());
+            d.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>()
+        }),
+        _ => None,
+    };
+    if let Some(t) = &tag {
+        if header_value(req, "If-None-Match").is_some_and(|v| tag_matches(v, t)) {
+            return Ok(Reply::NotModified(t.clone()));
+        }
+    }
     let out = ifcnext_ops::log::traced("convert", || ws.convert(args))?;
     let report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
     // `formats=true`: the list, no file
@@ -1046,7 +1220,7 @@ fn download(ws: &Workspace, args: &Json) -> Result<Reply, OpError> {
     let stem: String = ifcnext_ops::ops::clash::model_name(model).chars().map(|c| if c == ' ' || (c.is_ascii_graphic() && !matches!(c, '"' | '\\' | ';')) { c } else { '_' }).collect();
     let stem = if stem.trim_matches(['.', ' ', '_']).is_empty() { "model".to_string() } else { stem };
     let name = format!("{stem}.{}", format.info().extensions[0]);
-    Ok(Reply::Download(content_type(format), name, out.bin))
+    Ok(Reply::Download(content_type(format), name, out.bin, tag))
 }
 
 /// The media type of a converted file.

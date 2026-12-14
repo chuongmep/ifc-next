@@ -66,6 +66,22 @@ const UNPACKED: &str = ".ifcnext/cache";
 /// Bytes kept from the end of an upload to check that it ends like an IFC file.
 const TAIL: usize = 256;
 
+/// The bytes of a file to send: gzip as stored, or the IFC file itself (a
+/// file on disk, so a byte range of it can be sent).
+pub enum Sent {
+    Packed(Box<dyn Read + Send>),
+    Plain(fs::File),
+}
+
+impl Read for Sent {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Sent::Packed(r) => r.read(buf),
+            Sent::Plain(f) => f.read(buf),
+        }
+    }
+}
+
 /// What a file is (its `.json`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meta {
@@ -449,16 +465,16 @@ impl Files {
 
     /// The stored bytes of `m`, to send: compressed when it is stored so and
     /// `gzip` (the client accepts it), else the IFC file. Says which.
-    pub fn content(&self, st: Store, m: &Meta, gzip: bool) -> OpResult<(Box<dyn Read + Send>, bool)> {
+    pub fn content(&self, st: Store, m: &Meta, gzip: bool) -> OpResult<(Sent, bool)> {
         if gzip && m.stored.is_some() {
             let r: Box<dyn Read + Send> = match st {
                 Store::Local(root) => Box::new(fs::File::open(root.join(m.blob())).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?),
                 Store::Remote(_, client) => client.open(&st.loc(&m.blob())?)?,
             };
-            return Ok((r, true));
+            return Ok((Sent::Packed(r), true));
         }
         let path = self.local(st, m)?;
-        Ok((Box::new(fs::File::open(&path).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?), false))
+        Ok((Sent::Plain(fs::File::open(&path).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?), false))
     }
 
     /// A local file with the IFC file `m`, to open (map): a plain file of a

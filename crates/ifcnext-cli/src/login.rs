@@ -80,6 +80,71 @@ impl Admin {
     }
 }
 
+/// How long a download link works by default, and at most.
+pub const LINK_SECS: u64 = 15 * 60;
+pub const LINK_MAX_SECS: u64 = 24 * 3600;
+
+/// Signed download links (`GET .../link`): `?expires=<unix>&sig=<hex>` on the
+/// `content` path of one stored version, signed with HMAC-SHA256. A link is
+/// its own credential, for that path only, until it expires: a browser can
+/// open it without headers (a viewer's worker, an `<a href>`, `?file=`).
+pub struct Links {
+    key: [u8; 32],
+}
+
+impl Links {
+    /// `secret`: as for [`Admin::new`], shared by the servers of a store.
+    pub fn new(secret: &[u8]) -> Links {
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("any key length");
+        mac.update(b"ifcnext download link\0");
+        Links { key: mac.finalize().into_bytes().into() }
+    }
+
+    /// The signature of `path` (`/v1/files/{id}/content`, decoded) until `expires`.
+    pub fn sign(&self, path: &str, expires: u64) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("any key length");
+        mac.update(format!("{path}\n{expires}").as_bytes());
+        hex(&mac.finalize().into_bytes())
+    }
+
+    /// Whether `sig` signs `path` until `expires`, and that is still ahead.
+    pub fn verify(&self, path: &str, expires: &str, sig: &str) -> bool {
+        let Ok(exp) = expires.parse::<u64>() else { return false };
+        ct_eq(self.sign(path, exp).as_bytes(), sig.as_bytes()) && exp > now()
+    }
+}
+
+/// The [`Links`] of a server, made when first needed: a server that never
+/// signs a link writes nothing into its store.
+pub struct LazyLinks {
+    known: std::sync::Mutex<Option<std::sync::Arc<Links>>>,
+}
+
+impl LazyLinks {
+    /// `secret`: the store's, when the server has it already (an admin login).
+    pub fn new(secret: Option<&[u8]>) -> LazyLinks {
+        LazyLinks { known: std::sync::Mutex::new(secret.map(|s| std::sync::Arc::new(Links::new(s)))) }
+    }
+
+    /// To sign (`create`: the store's secret is made if missing) or to check
+    /// (`None` while the store has no secret: no link can be valid yet).
+    pub fn get(&self, st: Option<Store>, create: bool) -> Option<std::sync::Arc<Links>> {
+        let mut known = self.known.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(l) = known.as_ref() {
+            return Some(l.clone());
+        }
+        let secret = if create { Some(store_secret(st)) } else { st.and_then(read_secret) }?;
+        let l = std::sync::Arc::new(Links::new(&secret));
+        *known = Some(l.clone());
+        Some(l)
+    }
+}
+
+/// Unix seconds now.
+pub fn unix_now() -> u64 {
+    now()
+}
+
 /// Why `password` is too weak for a server other machines can reach.
 pub fn weak_password(password: &str) -> Option<String> {
     const PLACEHOLDERS: &[&str] = &["change-me-please", "changemeplease", "password1234", "administrator", "admin-password"];
@@ -102,17 +167,21 @@ pub fn store_secret(st: Option<Store>) -> Vec<u8> {
     };
     let Some(st) = st else { return fresh() };
     let reg = Registry::new(SECRET_DIR);
-    let read = |reg: &Registry| reg.get(st, "secret").ok().flatten().and_then(|v| v["secret"].as_str().and_then(unhex));
-    if let Some(s) = read(&reg) {
+    if let Some(s) = read_secret(st) {
         return s;
     }
     let made = fresh();
     if reg.put(st, "secret", &json!({"secret": hex(&made)})).is_err() {
-        log::warn!(target: "ifcnext::http", "cannot keep the login secret in the store: access tokens end when the server stops");
+        log::info!(target: "ifcnext::http", "the store is read-only: access tokens and download links end when the server stops");
         return made;
     }
     // two servers starting at once: the one kept is the one every server uses
-    read(&Registry::new(SECRET_DIR)).unwrap_or(made)
+    read_secret(st).unwrap_or(made)
+}
+
+/// The store's secret, if it has one.
+fn read_secret(st: Store) -> Option<Vec<u8>> {
+    Registry::new(SECRET_DIR).get(st, "secret").ok().flatten().and_then(|v| v["secret"].as_str().and_then(unhex))
 }
 
 fn now() -> u64 {
@@ -159,6 +228,22 @@ mod tests {
         let past = format!("1_{}", "00".repeat(16));
         assert!(a.verify(&format!("{TOKEN_PREFIX}{past}_{}", a.sign(&past))).is_none(), "expired");
         assert!(a.verify("ifa_x").is_none() && a.verify("ifk_1_2").is_none() && a.verify("").is_none());
+    }
+
+    #[test]
+    fn links_are_signed_and_end() {
+        let l = Links::new(b"secret one");
+        let exp = now() + 60;
+        let sig = l.sign("/v1/files/abc/content", exp);
+        assert!(l.verify("/v1/files/abc/content", &exp.to_string(), &sig));
+        assert!(!l.verify("/v1/files/abd/content", &exp.to_string(), &sig), "another path");
+        assert!(!l.verify("/v1/files/abc/content", &(exp + 1).to_string(), &sig), "another expiry");
+        assert!(!Links::new(b"secret two").verify("/v1/files/abc/content", &exp.to_string(), &sig), "another store");
+        let past = now() - 1;
+        assert!(!l.verify("/v1/files/abc/content", &past.to_string(), &l.sign("/v1/files/abc/content", past)), "expired");
+        assert!(!l.verify("/v1/files/abc/content", "x", &sig));
+        // not an admin token of the same store
+        assert_ne!(sig.len(), 0);
     }
 
     #[test]

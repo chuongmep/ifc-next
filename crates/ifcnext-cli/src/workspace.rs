@@ -31,7 +31,7 @@ const OWN_DIR: &str = ".ifcnext";
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
-pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "tree", "units", "elements", "entities"];
+pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "elements", "entities"];
 /// A remote model in the cache is checked for a new version (one `HEAD`
 /// request) at most this often.
 const REMOTE_RECHECK: Duration = Duration::from_secs(30);
@@ -947,15 +947,28 @@ impl Workspace {
     /// The bytes of a file, to download: a version (an id), the latest version
     /// of a path, or a file in a local folder. Returns its name, its bytes,
     /// and whether they are gzip (only when `gzip`: the client accepts it).
-    pub fn file_content(&self, target: &str, gzip: bool) -> OpResult<(String, Box<dyn Read + Send>, bool)> {
+    pub fn file_content(&self, target: &str, gzip: bool) -> OpResult<Content> {
         if !files::is_id(target) {
             access::check(&client_path(target), Need::Read)?;
         }
         if let Some(st) = self.store() {
             if let Some(m) = self.files.find(st, target).map_err(|e| self.hide_root(e))? {
                 access::check(&m.path, Need::Read)?;
-                let (r, packed) = self.files.content(st, &m, gzip).map_err(|e| self.hide_root(e))?;
-                return Ok((m.path, r, packed));
+                let (body, packed) = self.files.content(st, &m, gzip).map_err(|e| self.hide_root(e))?;
+                let len = match &body {
+                    files::Sent::Plain(f) => f.metadata().map(|md| md.len()).unwrap_or(m.bytes),
+                    files::Sent::Packed(_) => m.stored.unwrap_or(m.bytes),
+                };
+                let tag = m.sha256.get(..32).unwrap_or(&m.sha256);
+                return Ok(Content {
+                    etag: if packed { format!("{tag}.gz") } else { tag.to_string() },
+                    modified: crate::remote::parse_utc(&m.created),
+                    immutable: files::is_id(target),
+                    name: m.path,
+                    body,
+                    gzip: packed,
+                    len,
+                });
             }
         }
         if self.remote.is_some() {
@@ -967,8 +980,76 @@ impl Workspace {
             return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc or .ifc.gz)")));
         }
         let f = fs::File::open(&path).map_err(|e| OpError::new(ErrorCode::NotFound, format!("{target}: {e}")))?;
-        Ok((client_path(target), Box::new(f), false))
+        let md = f.metadata().map_err(|e| OpError::new(ErrorCode::Io, format!("{target}: {e}")))?;
+        let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        Ok(Content {
+            name: client_path(target),
+            etag: format!("{:x}-{:x}", md.len(), mtime.map_or(0, |d| d.as_nanos())),
+            modified: mtime.map(|d| d.as_secs()),
+            immutable: false,
+            len: md.len(),
+            body: files::Sent::Plain(f),
+            gzip: false,
+        })
     }
+
+    /// What a download link names for `target` (an id or a path): one stored
+    /// version (its id, the latest for a path), or a model of the folder (its path).
+    pub fn link_target(&self, target: &str) -> OpResult<String> {
+        if !files::is_id(target) {
+            access::check(&client_path(target), Need::Read)?;
+        }
+        if let Some(st) = self.store() {
+            if let Some(m) = self.files.find(st, target).map_err(|e| self.hide_root(e))? {
+                access::check(&m.path, Need::Read)?;
+                return Ok(m.id);
+            }
+        }
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} written through the API in {}", self.root_display())));
+        }
+        if !is_model(&self.resolve(target)?) {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc or .ifc.gz)")));
+        }
+        Ok(client_path(target))
+    }
+
+    /// What a model's bytes are now, for an entity tag of what is made from
+    /// them: its version (stored) or its size and time (a file of the folder).
+    pub fn model_tag(&self, target: &str) -> OpResult<String> {
+        if !files::is_id(target) {
+            access::check(&client_path(target), Need::Read)?;
+        }
+        if let Some(st) = self.store() {
+            if let Some(m) = self.files.find(st, target).map_err(|e| self.hide_root(e))? {
+                access::check(&m.path, Need::Read)?;
+                return Ok(m.sha256);
+            }
+        }
+        if self.remote.is_some() {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} written through the API")));
+        }
+        let md = fs::metadata(self.resolve(target)?).map_err(|e| OpError::new(ErrorCode::NotFound, format!("{target}: {e}")))?;
+        let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        Ok(format!("{:x}-{:x}", md.len(), mtime.map_or(0, |d| d.as_nanos())))
+    }
+}
+
+/// A file to send (see [`Workspace::file_content`]).
+pub struct Content {
+    /// Its path, for the file name.
+    pub name: String,
+    pub body: files::Sent,
+    /// `body` is gzip (sent with `Content-Encoding: gzip`).
+    pub gzip: bool,
+    /// The bytes of `body`.
+    pub len: u64,
+    /// The entity tag, without quotes: this version, in this encoding.
+    pub etag: String,
+    /// When it was written (Unix seconds).
+    pub modified: Option<u64>,
+    /// It was named by id: one version, which never changes.
+    pub immutable: bool,
 }
 
 /// The memory an open model takes, about: its index, and its bytes when
