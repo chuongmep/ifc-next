@@ -99,7 +99,7 @@ The following parts of IfcOpenShell have no equivalent here:
   documents, systems or structural models, or purge unused geometry
 * predefined property sets (`IfcDoorPanelProperties`, `IfcWindowLiningProperties`, ...): listed by name, attributes not read
 * the EXPRESS rule and where-rule validator
-* BCF and IDS
+* BCF (IDS 1.0 files are checked by `ifcnext validate --rules FILE.ids`)
 * SVG, Collada, STEP, IGES and HDF5 output
 * B-spline and other non-planar surfaces except cylinders (these fall back to
   planar triangulation)

@@ -80,7 +80,7 @@ fn rule_file(p: &std::path::Path) -> Result<RuleSet, Fail> {
 }
 
 /// Where a mistaken rule file can see how rules are written.
-const RULES_HELP: &str = "see https://ifc-next.pages.dev/docs/validate.html and the samples in examples/validate";
+const RULES_HELP: &str = "see https://ifcnext.org/docs/validate and the samples in examples/validate";
 
 /// Compile rule files without a model: every mistake, or what each set holds.
 fn lint(cx: &Ctx, a: &ValidateArgs) -> R {

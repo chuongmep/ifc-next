@@ -63,5 +63,5 @@ the engine (`.wasm`) and three.js come from jsDelivr.
 - Script tag attributes: `data-three="URL"` (another three.js module),
   `data-auto="false"` (no auto-open), `data-console="false"` or `"bim"`.
 
-Guide: [web viewer](https://ifc-next.pages.dev/docs/web-viewer.html#quick-start),
-[console commands](https://ifc-next.pages.dev/docs/web-viewer.html#console).
+Guide: [web viewer](https://ifcnext.org/docs/web-viewer#quick-start),
+[console commands](https://ifcnext.org/docs/web-viewer#console).

@@ -941,7 +941,7 @@ The ${l.name} SDK is new and has had less use than the others. If something does
 <meta property="og:title" content="${l.name} SDK guide · ifcnext docs">
 <meta property="og:description" content="Use ifcnext from ${l.name}: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -1065,7 +1065,7 @@ ${l.runRepo || l.run}`;
 <meta property="og:title" content="${title} · ifcnext docs">
 <meta property="og:description" content="${desc}">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">

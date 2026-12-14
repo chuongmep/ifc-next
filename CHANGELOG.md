@@ -8,6 +8,12 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation lives at [ifcnext.org](https://ifcnext.org/). Links in the README, the
+  package metadata (PyPI, npm), the CLI's help text and the docs pages point there now;
+  `ifc-next.pages.dev` still serves the same site.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
@@ -253,7 +259,7 @@ when the minor version goes up, and each one is listed here.
 
 - **Docs install from the registries**: the README, Installation, Quickstart and every SDK page
   install the published packages; building from the repository moved to a page for contributors,
-  [Build from source](https://ifc-next.pages.dev/docs/build-from-source.html).
+  [Build from source](https://ifcnext.org/docs/build-from-source).
 
 ## [0.2.1] - 2026-12-12
 

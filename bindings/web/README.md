@@ -28,7 +28,7 @@ The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`,
 
 | File | What it is |
 |---|---|
-| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html) |
+| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifcnext.org/docs/web-viewer) |
 | `ifcnext-embed.js` | The viewer from one classic `<script>` tag: `window.IfcNext` (`create(element, { src })`, `load()`), and every element with `data-ifcnext="model.ifc"` opened on its own |
 | `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `elements()`, `units()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
@@ -93,7 +93,7 @@ const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "n
 ```
 
 The full guide (options, tokens, events, commands, console, several models, extension,
-toolbar, panel and menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
+toolbar, panel and menu APIs): [web viewer guide](https://ifcnext.org/docs/web-viewer).
 
 ## Build (from the repository)
 

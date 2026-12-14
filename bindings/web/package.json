@@ -10,7 +10,7 @@
     "three.js",
     "openbim"
   ],
-  "homepage": "https://ifc-next.pages.dev/docs/web-viewer.html",
+  "homepage": "https://ifcnext.org/docs/web-viewer",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chuongmep/ifc-next.git",

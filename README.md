@@ -6,12 +6,12 @@
 
 **Read, query, mesh, create and edit IFC models from any language, from the browser, or from an AI agent.**
 
-[![Documentation](https://img.shields.io/badge/Documentation-3ECF8E?style=for-the-badge&logo=readthedocs&logoColor=white)](https://ifc-next.pages.dev/)
+[![Documentation](https://img.shields.io/badge/Documentation-3ECF8E?style=for-the-badge&logo=readthedocs&logoColor=white)](https://ifcnext.org/)
 
-[![English](https://img.shields.io/badge/docs-English-0e7c66)](https://ifc-next.pages.dev/)
-[![Tiếng Việt](https://img.shields.io/badge/docs-Ti%E1%BA%BFng%20Vi%E1%BB%87t-0e7c66)](https://ifc-next.pages.dev/vi/)
-[![中文](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-0e7c66)](https://ifc-next.pages.dev/zh/)
-[![日本語](https://img.shields.io/badge/docs-%E6%97%A5%E6%9C%AC%E8%AA%9E-0e7c66)](https://ifc-next.pages.dev/ja/)
+[![English](https://img.shields.io/badge/docs-English-0e7c66)](https://ifcnext.org/)
+[![Tiếng Việt](https://img.shields.io/badge/docs-Ti%E1%BA%BFng%20Vi%E1%BB%87t-0e7c66)](https://ifcnext.org/vi/)
+[![中文](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87-0e7c66)](https://ifcnext.org/zh/)
+[![日本語](https://img.shields.io/badge/docs-%E6%97%A5%E6%9C%AC%E8%AA%9E-0e7c66)](https://ifcnext.org/ja/)
 
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
@@ -44,6 +44,8 @@ What that gets you in practice:
 - It reads and writes. You can query properties, quantities and the spatial tree, convert models
   to CSV, Excel, SQLite, Parquet, DuckDB, a Primavera P6 schedule, GLB, glTF, OBJ, STL or USD,
   create new IFC files, and edit very large files without loading them.
+- `ifcnext validate` checks a model against buildingSMART IDS 1.0 files or your own rules
+  (formulas, or a CSV / Excel table of checks) in one parallel pass.
 - `ifcnext mcp` lets Claude, VS Code or any other MCP client query models, and create and edit
   them with `--allow-write`.
 
@@ -61,10 +63,10 @@ Pick what you use. Each package already contains everything it needs: no compile
 | **Rust** | `cargo add ifcnext` |
 | **Ruby** | `gem install ifcnext` |
 | **Claude, VS Code and other AI agents** | install the command line, then see [AI agents](#ai-agents-mcp) |
-| Java, Kotlin, C, C++, Go, PHP, Swift | download from [Releases](https://github.com/chuongmep/ifc-next/releases): [step by step](https://ifc-next.pages.dev/docs/installation.html#packages) |
+| Java, Kotlin, C, C++, Go, PHP, Swift | download from [Releases](https://github.com/chuongmep/ifc-next/releases): [step by step](https://ifcnext.org/docs/installation#packages) |
 
 Check the command line with `ifcnext --version`. Other ways to get it (a plain download, Docker) are on the
-[Installation](https://ifc-next.pages.dev/docs/installation.html) page.
+[Installation](https://ifcnext.org/docs/installation) page.
 
 ## Quick start
 
@@ -103,6 +105,7 @@ ifcnext convert  house.ifc house.glb
 ifcnext convert  house.ifc house.xlsx -t IfcWall
 ifcnext create   spec.json -o out.ifc
 ifcnext edit     house.ifc changes.json -o house-v2.ifc
+ifcnext validate house.ifc --rules requirements.ids
 ```
 
 ### AI agents (MCP)
@@ -116,7 +119,7 @@ on every external wall"*.
 
 To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
 a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image,
-`ghcr.io/chuongmep/ifc-next`, that you start with `docker compose up -d` (see [self-hosting](site/docs/self-hosting.html#docker)).
+`ghcr.io/chuongmep/ifc-next`, that you start with `docker compose up -d` (see [self-hosting](https://ifcnext.org/docs/self-hosting#docker)).
 
 ## SDKs
 
@@ -163,22 +166,23 @@ fastest of several sessions. The full report is in
 | Edit existing IFC | ✅ out-of-core | ✅ | ✅ properties |
 | Languages | 12 + CLI + HTTP | Python, C++ | JS/TS, Rust |
 | MCP server | ✅ | — | ✅ |
-| 2D drawings, IDS, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |
+| IDS checks | ✅ IDS 1.0 + own rules | ✅ | ✅ |
+| 2D drawings, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |
 
 ifcnext is not trying to replace the IfcOpenShell ecosystem. It covers the part most programs need
-and does it quickly. If you need drawings, IDS checks or BCF, use IfcOpenShell.
+and does it quickly. If you need drawings, BCF or EXPRESS rule checks, use IfcOpenShell.
 [docs/DESIGN.md](docs/DESIGN.md) lists exactly what is covered and what is not.
 
 ## Documentation
 
-- **Guide:** [ifc-next.pages.dev](https://ifc-next.pages.dev/) ([Installation](https://ifc-next.pages.dev/docs/installation.html) · [Quick start](https://ifc-next.pages.dev/docs/quickstart.html))
-- **Other languages:** the whole guide is also in [Tiếng Việt](https://ifc-next.pages.dev/vi/), [中文](https://ifc-next.pages.dev/zh/) and [日本語](https://ifc-next.pages.dev/ja/)
+- **Guide:** [ifcnext.org](https://ifcnext.org/) ([Installation](https://ifcnext.org/docs/installation) · [Quick start](https://ifcnext.org/docs/quickstart))
+- **Other languages:** the whole guide is also in [Tiếng Việt](https://ifcnext.org/vi/), [中文](https://ifcnext.org/zh/) and [日本語](https://ifcnext.org/ja/)
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
-## Contributing and building from source
+## Building from source
 
-You only need this to work on ifcnext itself: [Build from source](https://ifc-next.pages.dev/docs/build-from-source.html)
-and [Contributing](https://ifc-next.pages.dev/docs/contributing.html).
+You only need this to work on ifcnext itself: [Build from source](https://ifcnext.org/docs/build-from-source)
+and [Contributing](https://ifcnext.org/docs/contributing).
 
 ```sh
 cargo build --release                    # CLI + native library
@@ -187,7 +191,7 @@ cargo test --workspace
 
 To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI
 publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io. The steps are in the
-[releasing guide](site/docs/releasing.html).
+[releasing guide](https://ifcnext.org/docs/releasing).
 
 ## Compatibility
 
@@ -200,7 +204,7 @@ clients must ignore fields they do not know. Details: [docs/ABI.md](docs/ABI.md#
 
 Issues and pull requests are welcome. The most useful thing you can send is a real IFC file that
 fails to parse or mesh. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[contributing guide](site/docs/contributing.html). To report a vulnerability, see
+[contributing guide](https://ifcnext.org/docs/contributing). To report a vulnerability, see
 [SECURITY.md](SECURITY.md).
 
 ## License
