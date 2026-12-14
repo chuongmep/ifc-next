@@ -240,7 +240,7 @@ writing it again adds a version. `model=` takes a path (latest version) or an id
 plain files in a local folder are still found by path. `GET /api/v1/files/X` is the record of an id,
 or every version of a path; `GET /api/v1/files/X/content` downloads; `DELETE /api/v1/files/X` (needs
 `--allow-upload`) deletes a version or every version of a path. `If-None-Match: *` on a `PUT`
-refuses a path that is taken (`409 exists`). An upload must be an IFC file, plain or gzip
+refuses a path that is taken (`412 precondition_failed`). An upload must be an IFC file, plain or gzip
 (`400` otherwise); its `Content-Type` is not checked. Files are stored compressed
 (`<id>.ifc.gz`, `"encoding": "gzip"` and `stored_bytes` in the record), unpacked to the cache
 folder to be opened, and downloaded compressed (`Content-Encoding: gzip`) by clients that accept it.

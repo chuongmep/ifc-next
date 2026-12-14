@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="40e3aeaa0420">
+<meta name="ifcnext-source" content="7369c4ed9108">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -328,7 +328,7 @@ gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
 <ul>
 <li><b>按路径或按 id。</b>每个 <code>model=</code> 都可以接收路径（其最新版本）或 id（该版本），因此指向 id
 的链接在之后有新上传时仍显示同一个模型。文件夹中的普通文件仍按路径提供。</li>
-<li><b>仅一次。</b>发送 <code>If-None-Match: *</code> 可拒绝已被占用的路径（<code>409 exists</code>）。</li>
+<li><b>仅一次。</b>发送 <code>If-None-Match: *</code> 可拒绝已被占用的路径（<code>412 precondition_failed</code>）。</li>
 <li><b>压缩存储。</b>每个文件都以 gzip 形式保存（<code>&lt;id&gt;.ifc.gz</code>）：IFC 文件可压缩到五分之一甚至更小，
 存储桶的费用也就相应降低。可以发送原始文件或 gzip（ifcnext 看的是字节，而不是请求头）；<code>bytes</code> 和
 <code>sha256</code> 是 IFC 文件本身的值，<code>stored_bytes</code> 是存储中实际占用的大小。打开文件时，会先解压一次到磁盘缓存并进行内存映射，并用其
@@ -370,6 +370,7 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>方法错误，例如 <code>GET /api/v1/edit</code></td><td>否</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>目标文件已存在且未给出 <code>"overwrite": true</code></td><td>否</td></tr>
 <tr><td>409</td><td><code>conflict</code></td><td>文件正在使用中，或在打开后已被修改；仍有模型的项目无法删除</td><td>是</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>请求的条件不成立：对已被占用的路径发送 <code>If-None-Match: *</code></td><td>否</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>上传或请求体超出限制，或模型超过 <code>--max-model-mb</code></td><td>否</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td><code>Content-Type</code> 错误</td><td>否</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>文件无法作为 IFC 读取</td><td>否</td></tr>

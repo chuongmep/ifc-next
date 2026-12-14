@@ -42,7 +42,7 @@ when the minor version goes up, and each one is listed here.
   with a record (path, version, size, sha256, time). A path written again adds a version; `model=`
   takes a path (its latest version) or an id (that version). New endpoints:
   `GET /api/v1/files/{path or id}` (records), `GET /api/v1/files/{path or id}/content` (download) and
-  `DELETE /api/v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken.
+  `DELETE /api/v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken (`412 precondition_failed`).
 - Uploads and writes to S3, Google Cloud Storage (`gs://`, new, with an HMAC key) and Azure Blob
   Storage, not only to folders. Files the server stored in a bucket are read from a disk cache (`--cache-dir`,
   `--cache-max-mb`, 10 GiB), memory-mapped like local files.

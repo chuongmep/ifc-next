@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="40e3aeaa0420">
+<meta name="ifcnext-source" content="7369c4ed9108">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -367,7 +367,7 @@ một đường dẫn sẽ thêm một phiên bản; không bao giờ có gì b�
 <li><b>Theo đường dẫn hoặc theo id.</b> Mọi <code>model=</code> đều nhận một đường dẫn (phiên bản mới nhất của nó) hoặc một id (đúng phiên bản đó), nên
 một link tới id vẫn hiển thị cùng mô hình sau các lần tải lên mới. Các file thường trong thư mục vẫn được phục vụ theo
 đường dẫn của chúng.</li>
-<li><b>Chỉ một lần.</b> Gửi <code>If-None-Match: *</code> để từ chối một đường dẫn đã có người dùng (<code>409 exists</code>).</li>
+<li><b>Chỉ một lần.</b> Gửi <code>If-None-Match: *</code> để từ chối một đường dẫn đã có người dùng (<code>412 precondition_failed</code>).</li>
 <li><b>Lưu dạng nén.</b> Mọi file đều được giữ dưới dạng gzip (<code>&lt;id&gt;.ifc.gz</code>): một file IFC nén còn
 một phần năm hoặc ít hơn, nên chi phí bucket cũng giảm tương ứng. Gửi file thường hay gzip đều được (ifcnext xem các byte, không xem
 header); <code>bytes</code> và <code>sha256</code> là của file IFC, <code>stored_bytes</code> là dung lượng mà
@@ -414,6 +414,7 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Sai method, ví dụ <code>GET /api/v1/edit</code></td><td>không</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>File đích đã tồn tại và không có <code>"overwrite": true</code></td><td>không</td></tr>
 <tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở; không thể xóa một dự án vẫn còn mô hình</td><td>có</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>Điều kiện của request không thỏa: <code>If-None-Match: *</code> trên một đường dẫn đã có</td><td>không</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>File tải lên hoặc body vượt giới hạn, hoặc mô hình vượt <code>--max-model-mb</code></td><td>không</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Sai <code>Content-Type</code></td><td>không</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>Không đọc được file dưới dạng IFC</td><td>không</td></tr>

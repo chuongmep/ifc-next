@@ -366,7 +366,7 @@ path again adds a version; nothing is ever overwritten.</p>
 <li><b>By path or by id.</b> Every <code>model=</code> takes a path (its latest version) or an id (that version), so a
 link to an id keeps showing the same model after new uploads. Plain files in the folder are still served by their
 path.</li>
-<li><b>Only once.</b> Send <code>If-None-Match: *</code> to refuse a path that is taken (<code>409 exists</code>).</li>
+<li><b>Only once.</b> Send <code>If-None-Match: *</code> to refuse a path that is taken (<code>412 precondition_failed</code>).</li>
 <li><b>Stored compressed.</b> Every file is kept as gzip (<code>&lt;id&gt;.ifc.gz</code>): an IFC file packs to a
 fifth or less, so the bucket costs that much less. Send it plain or gzip (ifcnext looks at the bytes, not the
 headers); <code>bytes</code> and <code>sha256</code> are those of the IFC file, <code>stored_bytes</code> what the
@@ -413,6 +413,7 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Wrong method, for example <code>GET /api/v1/edit</code></td><td>no</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>The target file exists and <code>"overwrite": true</code> was not given</td><td>no</td></tr>
 <tr><td>409</td><td><code>conflict</code></td><td>The file is in use, or changed since it was opened; a project that still has models cannot be deleted</td><td>yes</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>A condition of the request does not hold: <code>If-None-Match: *</code> on a path that is taken</td><td>no</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>Upload or body over the limit, or a model over <code>--max-model-mb</code></td><td>no</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Wrong <code>Content-Type</code></td><td>no</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>The file cannot be read as IFC</td><td>no</td></tr>

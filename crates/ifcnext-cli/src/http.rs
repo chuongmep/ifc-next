@@ -230,6 +230,7 @@ fn status_of(code: ErrorCode) -> u16 {
         NotFound | UnknownOp => 404,
         MethodNotAllowed => 405,
         Exists | Conflict => 409,
+        PreconditionFailed => 412,
         TooLarge => 413,
         UnsupportedMediaType => 415,
         Ifc => 422,

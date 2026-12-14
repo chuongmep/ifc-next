@@ -873,6 +873,14 @@ impl Workspace {
     /// Without one (chunked), the body must end like an IFC file
     /// (`END-ISO-10303-21;`). The reply is the new file (see [`crate::files`]).
     pub fn upload(&self, path: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>, only_new: bool) -> OpResult<Json> {
+        // `If-None-Match: *` on a path that is taken: 412, as HTTP has it (RFC 9110)
+        self.upload_inner(path, body, max_bytes, expected, only_new).map_err(|e| match e.code {
+            ErrorCode::Exists if only_new => OpError::new(ErrorCode::PreconditionFailed, e.message),
+            _ => e,
+        })
+    }
+
+    fn upload_inner(&self, path: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>, only_new: bool) -> OpResult<Json> {
         let st = self.store_for("uploading models")?;
         let path = model_path(path)?;
         access::check(&path, Need::Write)?;
