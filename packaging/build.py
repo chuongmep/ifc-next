@@ -468,8 +468,8 @@ ifcnext serve --root ./models      # HTTP API
 Put `{exe}` on your PATH. The install scripts do it for you:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh     # Linux, macOS
-irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex          # Windows
+curl -fsSL https://ifcnext.org/install.sh | sh  # Linux, macOS
+irm https://ifcnext.org/install.ps1 | iex       # Windows
 ```
 
 Documentation: {docs}/docs/cli.html
