@@ -343,6 +343,13 @@ fn mcp_over_stdio() {
     assert!(ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
     let r = ask(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["storey"]}}})).unwrap();
     assert_eq!(r["result"]["structuredContent"]["rows"], json!([{"count": 2, "keys": ["Level 1"], "sums": []}]));
+    assert!(r["result"]["structuredContent"].get("warnings").is_none(), "{r}");
+    // a storey filter: the count says how much of the data it could see
+    let r = ask(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "where": ["storey=Level 1"]}}})).unwrap();
+    assert_eq!(
+        r["result"]["structuredContent"],
+        json!({"count": 2, "spatial": {"fields": ["storey"], "candidates": 2, "unassigned": 0, "duplicate_storeys": [], "host_mismatch": 0, "host_mismatches": []}, "warnings": []})
+    );
     let r = ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_info", "arguments": {"model": "../../Cargo.toml"}}})).unwrap();
     assert_eq!(r["result"]["isError"], true);
     drop(stdin); // EOF ends the server

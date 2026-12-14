@@ -87,7 +87,7 @@ mới) và <code>ifc_convert</code> ghi các bản sao đã chuyển đổi. Cá
 <tr><th>Tool</th><th>Tham số</th><th>Trả về</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>không có</td><td>Đường dẫn mô hình, kích thước, và mỗi mô hình đã có chỉ mục lưu sẵn hay chưa</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, số entity, số lượng theo từng kiểu IFC</td></tr>
-<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>; có bộ lọc tầng hoặc container thì thêm <code>spatial</code> và <code>warnings</code>: bao nhiêu phần tử không có tầng nên không thể được đếm, cửa đi và cửa sổ nào nằm khác tầng với tường của nó, và file có vẻ bị cắt hay không (<a href="querying.html#storey-coverage">đếm theo tầng</a>)</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu)</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Tối đa <code>limit</code> bản ghi (mặc định 100, tối đa 5000) và cờ <code>truncated</code></td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> hoặc <code>models</code>, <code>tests</code>, <code>limit</code></td><td>Phát hiện va chạm (hard, clearance, trùng lặp) trong một mô hình hoặc giữa nhiều mô hình, như <a href="cli.html#clash">ifcnext clash</a>: mọi va chạm đều được đếm, <code>limit</code> va chạm đầu tiên của mỗi test (mặc định 50) được liệt kê kèm cả hai phần tử, khoảng cách và một khóa ổn định</td></tr>
@@ -114,7 +114,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 
 <h2 id="what-agents-can-answer">Agent có thể trả lời những gì</h2>
 <ul>
-<li>"Mỗi tầng có bao nhiêu cửa đi?" dùng <code>ifc_group</code> với <code>types=["IfcDoor"]</code> và <code>by=["storey"]</code>.</li>
+<li>"Mỗi tầng có bao nhiêu cửa đi?" dùng <code>ifc_group</code> với <code>types=["IfcDoor"]</code> và <code>by=["storey"]</code>. Cửa mà mô hình không đặt vào tầng nào nằm ở hàng có khoá rỗng, kèm một cảnh báo cho biết số lượng, để agent trả lời "42 ở Level 3, 17 không thuộc tầng nào" thay vì một con số trông như đầy đủ.</li>
 <li>"Tổng thể tích thực của tường ngoài" dùng <code>ifc_group</code> với
 <code>where=["Pset_WallCommon.IsExternal=true"]</code> và <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code>.</li>
 <li>"Cửa đi nào không có thuộc tính cấp chống cháy?" dùng <code>ifc_elements</code> với

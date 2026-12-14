@@ -85,7 +85,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><th>工具</th><th>参数</th><th>返回</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>无</td><td>模型路径、大小，以及是否已保存索引</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema、实体数量、各 IFC 类型的数量</td></tr>
-<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>；带楼层或 container 过滤器时还返回 <code>spatial</code> 和 <code>warnings</code>：有多少构件没有楼层因而无法计入、哪些门窗与其所在墙不在同一楼层，以及文件是否看起来被截断（<a href="querying.html#storey-coverage">按楼层计数</a>）</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>每组的数量与合计（例如按楼层、按类型）</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>最多 <code>limit</code> 条记录（默认 100，最多 5000）及 <code>truncated</code> 标志</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> 或 <code>models</code>, <code>tests</code>, <code>limit</code></td><td>在单个模型内或多个模型之间进行碰撞检测（硬碰撞、间隙、重复），与 <a href="cli.html#clash">ifcnext clash</a> 相同：统计所有碰撞，每项测试列出前 <code>limit</code> 条（默认 50），包含两个构件、距离和一个稳定的键</td></tr>
@@ -110,7 +110,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 
 <h2 id="what-agents-can-answer">智能体能回答什么</h2>
 <ul>
-<li>“每个楼层有多少扇门？”使用 <code>ifc_group</code>，参数为 <code>types=["IfcDoor"]</code> 和 <code>by=["storey"]</code>。</li>
+<li>“每个楼层有多少扇门？”使用 <code>ifc_group</code>，参数为 <code>types=["IfcDoor"]</code> 和 <code>by=["storey"]</code>。模型没有放到任何楼层的门位于键为空的那一行，并由警告给出数量，这样智能体可以回答“Level 3 有 42 扇，17 扇不在任何楼层”，而不是一个看似完整的数字。</li>
 <li>“外墙的净体积合计”使用 <code>ifc_group</code>，参数为
 <code>where=["Pset_WallCommon.IsExternal=true"]</code> 和 <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code>。</li>
 <li>“哪些门没有防火等级属性？”使用 <code>ifc_elements</code>，参数为
