@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e57199e7be0c">
+<meta name="ifcnext-source" content="9f9334ffdb20">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -96,6 +96,7 @@ Có ba cách chạy:</p>
 <tr><th>Chế độ</th><th>Khởi động bằng</th><th>Ai gọi được</th></tr>
 <tr><td><b>Cục bộ</b> (mặc định)</td><td><code>ifcnext serve</code></td><td>Các chương trình trên máy này. Không cần token. Trang web từ site khác bị chặn (xem bên dưới).</td></tr>
 <tr><td><b>Token</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>Client gửi kèm token. Chế độ này bắt buộc cho mọi <code>--bind</code> không phải cục bộ.</td></tr>
+<tr><td><b>Đăng nhập admin</b></td><td><code>IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>Admin, bằng tên đăng nhập và mật khẩu (<a href="#login">xem dưới</a>), và các thành viên được admin cấp <a href="#api-keys">API key</a>. Dùng cùng token hoặc thay cho token.</td></tr>
 <tr><td><b>Sau proxy của bạn</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>Bất cứ ai proxy của bạn cho qua (OAuth2 Proxy, Cloudflare Access, Tailscale, ...). Dùng cách này để phân quyền theo từng người dùng.</td></tr>
 </table></div>
 
@@ -124,6 +125,25 @@ WWW-Authenticate: Bearer realm="ifcnext"
 server, và cấp cho mọi người khác một <a href="#api-keys">API key</a>: mỗi key được thu hồi riêng, không cần khởi động lại.</li>
 <li><b>Dùng TLS:</b> server chỉ nói HTTP thuần, nên hãy đặt nó sau reverse proxy mỗi khi token đi qua mạng
 (<a href="self-hosting.html#https-with-a-reverse-proxy">Tự host</a>).</li>
+</ul>
+
+<h3 id="login">Đăng nhập admin</h3>
+<p>Tên đăng nhập và mật khẩu của admin đặt trong cấu hình, không bao giờ trong store: <code>IFCNEXT_ADMIN_USER</code> và <code>IFCNEXT_ADMIN_PASSWORD</code> (trong <code>.env</code> với Docker, hoặc <code>admin_user</code> và <code>admin_password</code> trong <code>ifcnext.toml</code>). Chỉ có một admin; mọi người khác nhận một <a href="#api-keys">API key</a> từ admin, giới hạn ở đúng phần họ cần.</p>
+<pre data-lang="sh"><code># log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'</code></pre>
+<ul>
+<li><code>POST /api/v1/auth/login</code> trả về <code>{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}</code>. Sai tên hoặc mật khẩu thì <code>401</code>.</li>
+<li>Access token làm được mọi việc token của server làm được, cho tới khi hết hạn; sau đó đăng nhập lại. Token vẫn dùng được sau khi khởi động lại và trên mọi server dùng chung store; đổi mật khẩu thì mọi access token hết hiệu lực ngay.</li>
+<li>Mọi request đăng nhập đều bị đếm, đúng hay sai: 10 lần mỗi phút cho mỗi địa chỉ client, quá thì <code>429</code>.</li>
+<li>Với <code>--bind</code> không phải cục bộ, server không chịu chạy khi mật khẩu ngắn hơn 12 ký tự, hoặc có tên đăng nhập mà không có mật khẩu.</li>
 </ul>
 
 <h3 id="permissions">Quyền</h3>

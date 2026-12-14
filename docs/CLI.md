@@ -185,7 +185,8 @@ has is refused (`duplicate GlobalId`).
 (read and written) or `https://host/folder` (read-only): files the server stored in a bucket are fetched once into a disk
 cache (`--cache-dir`, trimmed past `--cache-max-mb`, 10240), other models are read into memory, and the listing is read again at most every 30 s; paths under a remote root cannot reach other paths on
 the host, other buckets or other containers (see below). Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
-sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
+sent as `Authorization: Bearer ...`, scheme in any case), or an admin login (`--admin-user` / `IFCNEXT_ADMIN_USER` and
+`IFCNEXT_ADMIN_PASSWORD`, at least 12 characters: `POST /api/v1/auth/login` gives an access token for 12 hours), unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /api/v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,

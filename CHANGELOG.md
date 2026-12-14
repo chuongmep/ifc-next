@@ -10,6 +10,11 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Admin login for `ifcnext serve`: set `IFCNEXT_ADMIN_USER` and `IFCNEXT_ADMIN_PASSWORD` (or
+  `admin_user` and `admin_password` in `ifcnext.toml`), and `POST /api/v1/auth/login` with them gives
+  an access token for 12 hours, with the rights of the server's token. The admin gives members API
+  keys. Ten login attempts a minute per address; a password of at least 12 characters off the
+  loopback. In `compose.yaml` the token is no longer required when an admin login is set.
 - `GET /api/v1/tree?model=...` (and `/api/v1/projects/{p}/models/{path}/tree`): the spatial
   structure of a model over HTTP, as `ifcnext tree` prints it: one root per project, then site,
   buildings, storeys, spaces and the elements each contains.

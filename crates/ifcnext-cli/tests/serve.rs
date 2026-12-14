@@ -1269,3 +1269,92 @@ fn projects_keys_and_rate_limits() {
     assert!(!out.status.success(), "a scope on a project that does not exist");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The admin logs in with the username and password of the configuration and
+/// gets an access token: the server's rights for 12 hours, on every server of
+/// the store and after a restart, until the password changes.
+#[test]
+fn admin_login() {
+    let dir = tmp_root("login");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("wall_opening.ifc")).unwrap();
+    let serve = |password: &str| {
+        common::launch(
+            Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+                .args(["serve", "--bind", LOCAL, "--root"])
+                .arg(&dir)
+                .env_remove("IFCNEXT_TOKEN")
+                .env("IFCNEXT_ADMIN_USER", "admin")
+                .env("IFCNEXT_ADMIN_PASSWORD", password),
+        )
+    };
+    let s = serve("a long admin password");
+    let a = &s.addr;
+    let login = |user: &str, password: &str| {
+        let (st, head, b) = http(a, "POST", "/api/v1/auth/login", &[("Content-Type", "application/json")], json!({"username": user, "password": password}).to_string().as_bytes());
+        (st, head, serde_json::from_str::<Value>(&b).unwrap_or(Value::Null))
+    };
+    let with = |token: &str, method: &str, path: &str, body: &[u8]| {
+        let (st, _, b) = http(a, method, path, &[("X-API-Key", token), ("Content-Type", "application/json")], body);
+        (st, serde_json::from_str::<Value>(&b).unwrap_or(Value::Null))
+    };
+
+    // a login makes the server ask for credentials, without a token too
+    assert_eq!(get(a, "/api/v1/models").0, 401);
+    assert_eq!(login("admin", "wrong password!").0, 401);
+    assert_eq!(login("Admin", "a long admin password").0, 401, "the username is exact");
+    let (st, head, v) = login("admin", "a long admin password");
+    assert_eq!((st, v["token_type"].as_str(), v["expires_in"].as_u64(), v["username"].as_str()), (200, Some("bearer"), Some(43200), Some("admin")), "{v}");
+    assert!(head.contains("RateLimit-Limit: 10"), "login attempts are counted: {head}");
+    let token = v["access_token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("ifa_"));
+
+    // the token is the server's rights: status, projects, keys; X-API-Key or Bearer
+    let (st, me) = with(&token, "GET", "/api/v1/auth/status", b"");
+    assert_eq!((st, me["auth_type"].as_str(), me["username"].as_str(), me["auth_enabled"].as_bool()), (200, Some("admin_login"), Some("admin"), Some(true)), "{me}");
+    let (_, _, b) = http(a, "GET", "/api/v1/count?model=wall_opening.ifc&types=IfcWall", &[("Authorization", &format!("Bearer {token}"))], b"");
+    assert_eq!(serde_json::from_str::<Value>(&b).unwrap(), json!({"count": 1}));
+    assert_eq!(with(&token, "POST", "/api/v1/projects", br#"{"project_id":"hospital"}"#).0, 201);
+    let (st, k) = with(&token, "POST", "/api/v1/auth/api-keys", br#"{"name":"member","scopes":["project:hospital"]}"#);
+    assert_eq!(st, 201, "the admin gives members API keys: {k}");
+    let member = k["api_key"].as_str().unwrap().to_string();
+    assert_eq!(with(&member, "GET", "/api/v1/count?model=wall_opening.ifc&types=IfcWall", b"").0, 403, "a member's key keeps to its scopes");
+    // forged, cut or unknown tokens are refused
+    let mut forged = token.clone();
+    let last = forged.pop().unwrap();
+    forged.push(if last == '0' { '1' } else { '0' });
+    assert_eq!(with(&forged, "GET", "/api/v1/auth/status", b"").0, 401);
+    assert_eq!(with(&token[..token.len() - 8], "GET", "/api/v1/auth/status", b"").0, 401);
+    assert_eq!(with("ifa_99999999999_00_00", "GET", "/api/v1/auth/status", b"").0, 401);
+    assert_eq!(http(a, "GET", "/api/v1/auth/login", &[], b"").0, 405);
+    assert_eq!(http(a, "POST", "/api/v1/auth/login", &[("Content-Type", "text/plain")], b"admin").0, 415);
+    // ten attempts a minute per address, right or wrong (5 made above): guessing is slow
+    let codes: Vec<u16> = (0..6).map(|_| login("admin", "guess guess guess").0).collect();
+    assert_eq!(codes, [401, 401, 401, 401, 401, 429], "{codes:?}");
+    drop(s);
+
+    // after a restart the token still works (the signing secret is in the store) ...
+    let s = serve("a long admin password");
+    let (st, _, _) = http(&s.addr, "GET", "/api/v1/auth/status", &[("X-API-Key", &token)], b"");
+    assert_eq!(st, 200, "the same store, the same password");
+    drop(s);
+    // ... and a new password ends it
+    let s = serve("another long admin password");
+    assert_eq!(http(&s.addr, "GET", "/api/v1/auth/status", &[("X-API-Key", &token)], b"").0, 401);
+    drop(s);
+
+    // a reachable server refuses a short password, and a half-configured login
+    let run = |envs: &[(&str, &str)]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+        c.args(["serve", "--bind", "0.0.0.0:0", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_ADMIN_USER").env_remove("IFCNEXT_ADMIN_PASSWORD");
+        for (k, v) in envs {
+            c.env(k, v);
+        }
+        let o = c.output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    let (ok, err) = run(&[("IFCNEXT_ADMIN_USER", "admin"), ("IFCNEXT_ADMIN_PASSWORD", "short")]);
+    assert!(!ok && err.contains("shorter than 12"), "{err}");
+    let (ok, err) = run(&[("IFCNEXT_ADMIN_USER", "admin")]);
+    assert!(!ok && err.to_lowercase().contains("admin"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -48,6 +48,9 @@ cors = ["http://localhost:5173", "https://dev.app.example.com"]
 bind = "127.0.0.1:8080"
 store = "s3://example-bim/ifc"
 token = { env = "IFCNEXT_PROD_TOKEN" }
+# the admin logs in with these (POST /api/v1/auth/login) and gives members API keys
+admin_user = "admin"
+admin_password = { env = "IFCNEXT_PROD_ADMIN_PASSWORD" }
 cors = ["https://app.example.com"]
 
 # This environment's storage account. Without this table the standard

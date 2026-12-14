@@ -74,7 +74,9 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <code>compose.yaml</code>. Run <code>docker compose up -d</code> again after a change.</p>
 <div class="table-wrap"><table>
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
-<tr><td><code>IFCNEXT_TOKEN</code></td><td>required</td><td>The bearer token clients send (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>this, or an admin login</td><td>The bearer token clients send (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>none</td><td>The admin's username, to log in with <code>POST /api/v1/auth/login</code> (<a href="http-api.html#login">Admin login</a>)</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>none</td><td>The admin's password, at least 12 characters</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Image tag</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Port on the host</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Folder with the <code>.ifc</code> files, served as <code>/data</code></td></tr>

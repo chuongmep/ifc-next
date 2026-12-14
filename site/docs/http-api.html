@@ -95,6 +95,7 @@ There are three ways to run it:</p>
 <tr><th>Mode</th><th>Start with</th><th>Who can call it</th></tr>
 <tr><td><b>Local</b> (default)</td><td><code>ifcnext serve</code></td><td>Programs on this machine. No token. Browser pages from other sites are blocked (see below).</td></tr>
 <tr><td><b>Token</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>Clients that send the token. This mode is required for any non-local <code>--bind</code>.</td></tr>
+<tr><td><b>Admin login</b></td><td><code>IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>The admin, with a username and password (<a href="#login">below</a>), and the members the admin gives <a href="#api-keys">API keys</a>. Can be set with a token or instead of one.</td></tr>
 <tr><td><b>Behind your proxy</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>Whatever your proxy lets through (OAuth2 Proxy, Cloudflare Access, Tailscale, ...). Use this for per-user access.</td></tr>
 </table></div>
 
@@ -123,6 +124,25 @@ WWW-Authenticate: Bearer realm="ifcnext"
 server, and give everyone else an <a href="#api-keys">API key</a>: a key is revoked on its own, without a restart.</li>
 <li><b>Use TLS:</b> the server speaks plain HTTP, so put it behind a reverse proxy whenever the token crosses a network
 (<a href="self-hosting.html#https-with-a-reverse-proxy">Self-hosting</a>).</li>
+</ul>
+
+<h3 id="login">Admin login</h3>
+<p>The admin's username and password are set in the configuration, never in the store: <code>IFCNEXT_ADMIN_USER</code> and <code>IFCNEXT_ADMIN_PASSWORD</code> (in <code>.env</code> for Docker, or <code>admin_user</code> and <code>admin_password</code> in <code>ifcnext.toml</code>). There is one admin; everyone else gets an <a href="#api-keys">API key</a> from the admin, limited to what they need.</p>
+<pre data-lang="sh"><code># log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'</code></pre>
+<ul>
+<li><code>POST /api/v1/auth/login</code> answers <code>{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}</code>. A wrong username or password is <code>401</code>.</li>
+<li>The access token may do what the server's token may do, until it expires; then log in again. It still works after a restart and on every server of the same store, and changing the password ends every access token at once.</li>
+<li>Every login request counts, right or wrong: 10 a minute per client address, then <code>429</code>.</li>
+<li>On a non-local <code>--bind</code> the server refuses to start with a password shorter than 12 characters, or with a username without a password.</li>
 </ul>
 
 <h3>Permissions</h3>

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="afa5d0013346">
+<meta name="ifcnext-source" content="45bd0d328027">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -75,7 +75,9 @@ thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.htm
 <code>compose.yaml</code>. Chạy lại <code>docker compose up -d</code> sau mỗi thay đổi.</p>
 <div class="table-wrap"><table>
 <tr><th>Biến</th><th>Mặc định</th><th>Ý nghĩa</th></tr>
-<tr><td><code>IFCNEXT_TOKEN</code></td><td>bắt buộc</td><td>Bearer token mà client gửi lên (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>cái này, hoặc đăng nhập admin</td><td>Bearer token mà client gửi lên (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>không có</td><td>Tên đăng nhập của admin, dùng với <code>POST /api/v1/auth/login</code> (<a href="http-api.html#login">Đăng nhập admin</a>)</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>không có</td><td>Mật khẩu của admin, ít nhất 12 ký tự</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Tag image</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Cổng trên host</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Thư mục chứa các file <code>.ifc</code>, được phục vụ dưới dạng <code>/data</code></td></tr>

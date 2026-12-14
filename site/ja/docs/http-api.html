@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e57199e7be0c">
+<meta name="ifcnext-source" content="9f9334ffdb20">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -96,6 +96,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><th>モード</th><th>起動方法</th><th>呼び出せる相手</th></tr>
 <tr><td><b>ローカル</b>（既定）</td><td><code>ifcnext serve</code></td><td>このマシン上のプログラム。トークンなし。ほかのサイトのブラウザーページはブロックされます（後述）。</td></tr>
 <tr><td><b>トークン</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>トークンを送るクライアント。ローカル以外の <code>--bind</code> にはこのモードが必要です。</td></tr>
+<tr><td><b>管理者ログイン</b></td><td><code>IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>ユーザー名とパスワードでログインする管理者（<a href="#login">下記</a>）と、管理者から <a href="#api-keys">API キー</a>を受け取ったメンバー。トークンと併用することも、トークンの代わりにすることもできます。</td></tr>
 <tr><td><b>プロキシの背後</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>プロキシが通すもの（OAuth2 Proxy、Cloudflare Access、Tailscale、...）。ユーザーごとのアクセス制御にはこれを使います。</td></tr>
 </table></div>
 
@@ -124,6 +125,25 @@ WWW-Authenticate: Bearer realm="ifcnext"
 ほかの人には <a href="#api-keys">API キー</a>を渡してください。キーは再起動なしで個別に失効できます。</li>
 <li><b>TLS を使う:</b> サーバーは平文の HTTP で通信するため、トークンがネットワークを通る場合は必ずリバースプロキシの背後に置いてください
 （<a href="self-hosting.html#https-with-a-reverse-proxy">セルフホスト</a>）。</li>
+</ul>
+
+<h3 id="login">管理者ログイン</h3>
+<p>管理者のユーザー名とパスワードは設定に置き、ストアには置きません：<code>IFCNEXT_ADMIN_USER</code> と <code>IFCNEXT_ADMIN_PASSWORD</code>（Docker では <code>.env</code>、または <code>ifcnext.toml</code> の <code>admin_user</code> と <code>admin_password</code>）。管理者は 1 人で、ほかの人は必要な範囲に限った <a href="#api-keys">API キー</a>を管理者から受け取ります。</p>
+<pre data-lang="sh"><code># log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'</code></pre>
+<ul>
+<li><code>POST /api/v1/auth/login</code> は <code>{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}</code> を返します。ユーザー名かパスワードが違えば <code>401</code> です。</li>
+<li>アクセストークンは期限が切れるまで、サーバーのトークンと同じことができます。切れたらもう一度ログインします。再起動後も、同じストアのどのサーバーでも使え、パスワードを変えるとすべてのアクセストークンがすぐに無効になります。</li>
+<li>ログインのリクエストは成否にかかわらず数えられます：クライアントのアドレスごとに 1 分 10 回まで、超えると <code>429</code>。</li>
+<li>ローカル以外の <code>--bind</code> では、12 文字より短いパスワードや、パスワードのないユーザー名ではサーバーが起動しません。</li>
 </ul>
 
 <h3 id="permissions">権限</h3>

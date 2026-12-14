@@ -69,6 +69,8 @@ pub struct Config {
     pub name: String,
     pub bind: String,
     pub token: Option<String>,
+    /// The admin's login (`POST /api/v1/auth/login`), when configured.
+    pub admin: Option<Arc<crate::login::Admin>>,
     /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
     pub cors: Vec<String>,
     pub workers: usize,
@@ -86,6 +88,23 @@ pub struct Config {
     /// Requests per minute per client address without a key, and for wrong
     /// credentials (`--rate-limit-anonymous`; 0: none).
     pub rate_limit_anonymous: u32,
+}
+
+impl Config {
+    /// Whether requests must authenticate (a token, or an admin login, is configured).
+    pub fn auth_enabled(&self) -> bool {
+        self.token.is_some() || self.admin.is_some()
+    }
+}
+
+/// What a server accepts, for its start-up line: `token, admin login and API keys`.
+pub fn auth_label(cfg: &Config) -> String {
+    match (cfg.token.is_some(), cfg.admin.is_some()) {
+        (true, true) => "token, admin login and API keys".into(),
+        (true, false) => "token and API keys".into(),
+        (false, true) => "admin login and API keys".into(),
+        (false, false) => "none".into(),
+    }
 }
 
 /// Whether a `--bind` host is a loopback address.
@@ -110,7 +129,7 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
         if cfg.name == "default" { String::new() } else { format!("[env.{}] ", cfg.name) },
         ws.root_display(),
         local.map(|a| a.to_string()).unwrap_or_else(|| cfg.bind.clone()),
-        if cfg.token.is_some() { "token and API keys" } else { "none" },
+        auth_label(&cfg),
         if cfg.mcp { "/mcp" } else { "off" },
         if cfg.allow_upload { "on" } else { "off" },
         if ws.is_writable() { "on" } else { "off" },
@@ -419,12 +438,19 @@ fn caller_of(ws: &Workspace, cfg: &Config, req: &Request<'_>) -> Result<(Caller,
     };
     let given = req.headers().iter().find(|h| h.is("X-API-Key")).map(|h| h.value.trim()).filter(|v| !v.is_empty()).or_else(|| req.headers().iter().filter(|h| h.is("Authorization")).find_map(|h| bearer(&h.value)));
     let Some(given) = given else {
-        if cfg.token.is_none() {
+        if !cfg.auth_enabled() {
             // a server without a token (local, or behind an auth proxy): everyone is its admin
             return Ok(anonymous());
         }
-        return Err(OpError::new(ErrorCode::Unauthorized, "missing credentials: send X-API-Key: <API key> or Authorization: Bearer <token or API key>"));
+        return Err(OpError::new(ErrorCode::Unauthorized, "missing credentials: send X-API-Key: <API key> or Authorization: Bearer <token, access token or API key>"));
     };
+    if given.starts_with(crate::login::TOKEN_PREFIX) {
+        // the admin's access token (POST /api/v1/auth/login): not counted, as the server's token
+        return match cfg.admin.as_ref().and_then(|a| a.verify(given).map(|exp| (a, exp))) {
+            Some((a, expires)) => Ok((Caller::Login { user: a.user.clone(), expires }, None)),
+            None => Err(OpError::new(ErrorCode::Unauthorized, "expired or unknown access token: log in again (POST /api/v1/auth/login)")),
+        };
+    }
     if access::is_api_key(given) {
         return match access::authenticate(ws, given)? {
             Some(c) => {
@@ -440,8 +466,8 @@ fn caller_of(ws: &Workspace, cfg: &Config, req: &Request<'_>) -> Result<(Caller,
     }
     match &cfg.token {
         Some(token) if ct_eq(given.as_bytes(), token.as_bytes()) => Ok((Caller::Token, None)),
-        // a server without a token ignores other credentials, as it always did
-        None => Ok(anonymous()),
+        // a server without a token or login ignores other credentials, as it always did
+        _ if !cfg.auth_enabled() => Ok(anonymous()),
         _ => Err(OpError::new(ErrorCode::Unauthorized, "wrong token or API key")),
     }
 }
@@ -620,6 +646,9 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req
     if path == "/health" || path == "/" {
         return Ok(route_health(ws));
     }
+    if path == "/v1/auth/login" {
+        return route_login(cfg, limiter, req, &method);
+    }
     let (caller, bucket) = match caller_of(ws, cfg, req) {
         Ok(c) => c,
         Err(e) => {
@@ -643,7 +672,7 @@ fn route(ws: &Workspace, cfg: &Config, permits: &Permits, limiter: &Limiter, req
             "files" if !tail.is_empty() => route_files(ws, cfg, permits, req, &method, tail),
             "auth" => match tail.split_once('/').unwrap_or((tail, "")) {
                 ("status", "") => match method.as_str() {
-                    "GET" => Ok(Reply::Json(200, access::status(cfg.token.is_some()))),
+                    "GET" => Ok(Reply::Json(200, access::status(cfg.auth_enabled()))),
                     _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "GET /api/v1/auth/status")),
                 },
                 ("api-keys", id) => route_keys(ws, req, &method, id, query),
@@ -667,6 +696,29 @@ fn json_body(req: &mut Request<'_>, limit: usize) -> Result<(Map<String, Json>, 
         Ok(_) => Err(OpError::new(ErrorCode::BadRequest, "the body must be a JSON object")),
         Err(e) => Err(OpError::new(ErrorCode::BadRequest, format!("body is not JSON: {e}"))),
     }
+}
+
+/// `POST /api/v1/auth/login` `{"username", "password"}`: the admin's access
+/// token (see [`crate::login`]), for 12 hours. Every attempt, right or wrong,
+/// is counted per client address (10 a minute): guessing the password is slow.
+fn route_login(cfg: &Config, limiter: &Limiter, req: &mut Request<'_>, method: &str) -> Result<Reply, OpError> {
+    let ip = client_ip(req);
+    count(limiter, &format!("login:{ip}"), crate::login::ATTEMPTS_PER_MINUTE)?;
+    if method != "POST" {
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, "POST /api/v1/auth/login with {\"username\", \"password\"}"));
+    }
+    let Some(admin) = &cfg.admin else {
+        return Err(OpError::new(ErrorCode::NotFound, "this server has no admin login: set IFCNEXT_ADMIN_USER and IFCNEXT_ADMIN_PASSWORD (or use its token, or an API key)"));
+    };
+    let (body, _held) = json_body(req, SMALL_BODY_LIMIT)?;
+    let field = |k: &str| body.get(k).and_then(Json::as_str).unwrap_or("");
+    if !admin.check(field("username"), field("password")) {
+        log::warn!(target: "ifcnext::http", "wrong admin login from {ip}");
+        return Err(OpError::new(ErrorCode::Unauthorized, "wrong username or password"));
+    }
+    let (token, expires_at) = admin.issue();
+    log::info!(target: "ifcnext::http", "admin {:?} logged in from {ip}", admin.user);
+    Ok(Reply::Json(200, json!({"access_token": token, "token_type": "bearer", "expires_in": crate::login::SESSION_SECS, "expires_at": expires_at, "username": admin.user})))
 }
 
 /// Largest body of a request that changes a project or a key.
@@ -845,7 +897,7 @@ fn route_health(ws: &Workspace) -> Reply {
             // the memory the open models take (about), and their limit: when it is
             // always full, give the server more (memory_mb)
             "memory_mb": {"models": mb(ws.memory_used()), "limit": ws.memory().map(mb)},
-            "endpoints": ["GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET /api/v1/projects/{p}/models/{path}/content", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET /api/v1/files/{id|path}/content", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
+            "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET /api/v1/projects/{p}/models/{path}/content", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET /api/v1/files/{id|path}/content", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
         }),
     )
 }

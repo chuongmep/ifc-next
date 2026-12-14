@@ -25,6 +25,7 @@ mod error;
 mod files;
 mod http;
 mod httpd;
+mod login;
 mod mcp;
 mod output;
 mod registry;

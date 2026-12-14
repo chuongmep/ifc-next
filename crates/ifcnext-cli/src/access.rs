@@ -215,6 +215,8 @@ impl Key {
 pub enum Caller {
     /// The server's own token.
     Token,
+    /// The admin, logged in (`POST /api/v1/auth/login`) until `expires` (Unix seconds).
+    Login { user: String, expires: u64 },
     /// Anyone, on a server without a token.
     Anonymous,
     Key(Arc<Key>),
@@ -301,6 +303,10 @@ pub fn status(auth_enabled: bool) -> Json {
                 o.extend(k.clone());
             }
             v
+        }
+        Some(Caller::Login { user, expires }) => {
+            let left = expires.saturating_sub(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            json!({"auth_enabled": auth_enabled, "auth_type": "admin_login", "username": user, "expires_at": crate::remote::utc_after(left), "permissions": ["read", "write", "admin"], "scopes": ["full_access"]})
         }
         Some(Caller::Anonymous) => json!({"auth_enabled": auth_enabled, "auth_type": "anonymous", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),
         _ => json!({"auth_enabled": auth_enabled, "auth_type": "token", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),

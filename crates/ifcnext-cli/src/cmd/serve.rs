@@ -58,7 +58,7 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
                 cfg.name,
                 ws.root_display(),
                 cfg.bind,
-                if cfg.token.is_some() { "token and API keys" } else { "none" },
+                http::auth_label(cfg),
                 on_off(cfg.allow_upload),
                 on_off(ws.is_writable()),
                 mb(ws.memory()),
@@ -150,6 +150,8 @@ fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
         root: a.root,
         bind: d.bind,
         token: a.token,
+        admin_user: a.admin_user,
+        admin_password: a.admin_password,
         no_auth: a.no_auth,
         cors: http::parse_cors(a.cors.as_deref()),
         allow_upload: a.allow_upload,
@@ -182,15 +184,25 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
     // 127.0.0.1 behind a reverse proxy that puts it on the internet, so it
     // needs a token wherever it listens
     let public = !local || s.name != DEFAULT_SITE;
-    if public && token.is_none() && !s.no_auth {
-        let how = if s.name == DEFAULT_SITE { "set --token or IFCNEXT_TOKEN, or --no-auth behind your own auth proxy" } else { "set token = { env = \"IFCNEXT_TOKEN\" } (or a file), or no_auth = true behind your own auth proxy" };
+    let admin_user = s.admin_user.clone().map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+    let admin_password = s.admin_password.clone().filter(|p| !p.is_empty());
+    match (&admin_user, &admin_password) {
+        (Some(_), None) | (None, Some(_)) => return Err(Fail::input(named("the admin login needs both a username and a password (IFCNEXT_ADMIN_USER and IFCNEXT_ADMIN_PASSWORD)".into()))),
+        (Some(u), _) if u.chars().count() > 64 || u.chars().any(char::is_control) => return Err(Fail::input(named("the admin username: at most 64 characters, no control characters".into()))),
+        _ => {}
+    }
+    if let Some(why) = admin_password.as_deref().filter(|_| public).and_then(crate::login::weak_password) {
+        return Err(Fail::input(named(format!("refusing to serve {bind}: the admin password {why}; use a long one, e.g. IFCNEXT_ADMIN_PASSWORD=$(openssl rand -base64 18)"))));
+    }
+    if public && token.is_none() && admin_user.is_none() && !s.no_auth {
+        let how = if s.name == DEFAULT_SITE { "set --token or IFCNEXT_TOKEN (or an admin login: IFCNEXT_ADMIN_USER and IFCNEXT_ADMIN_PASSWORD), or --no-auth behind your own auth proxy" } else { "set token = { env = \"IFCNEXT_TOKEN\" } (or a file) or admin_user and admin_password, or no_auth = true behind your own auth proxy" };
         return Err(Fail::input(named(format!("refusing to serve {bind} without authentication: {how}"))));
     }
     if let Some(why) = token.as_deref().filter(|_| public).and_then(weak_token) {
         return Err(Fail::input(named(format!("refusing to serve {bind}: the token {why}; use a random one, e.g. IFCNEXT_TOKEN=$(openssl rand -hex 32)"))));
     }
     let cors = s.cors.iter().map(|o| o.trim().trim_end_matches('/').to_string()).filter(|o| !o.is_empty()).collect::<Vec<_>>();
-    if cors.iter().any(|c| c == "*") && token.is_none() {
+    if cors.iter().any(|c| c == "*") && token.is_none() && admin_user.is_none() {
         return Err(Fail::input(named("--cors '*' would let any web page use this server: name the origins (--cors https://app.example.com) or set --token".into())));
     }
     if let Some(bad) = cors.iter().find(|c| *c != "*" && !(c.starts_with("http://") || c.starts_with("https://"))) {
@@ -213,11 +225,15 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
         .with_cache(s.cache_dir.clone(), s.cache_max_mb.saturating_mul(MB));
     // a bucket that does not exist, or credentials that do not work, fail now
     ws.check().map_err(|e| Fail::input(named(format!("{shown}: {}", e.message))))?;
+    // the signing secret of access tokens is kept in the store: tokens work after a restart and on every server of it
+    let admin = admin_user.zip(admin_password).map(|(u, p)| std::sync::Arc::new(crate::login::Admin::new(&u, &p, &crate::login::store_secret(ws.store()))));
+    let host_checked = !public && token.is_none() && admin.is_none();
     let workers = threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(DEFAULT_WORKERS)).max(2);
     let cfg = http::Config {
         name: s.name,
         bind,
         token,
+        admin,
         cors,
         workers,
         allow_upload: s.allow_upload,
@@ -226,7 +242,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
         // the Host and Origin checks keep web pages from a local server without a
         // token; behind a reverse proxy the Host is the public name, and a token
         // keeps them out anyway
-        local: !public && s.token.as_deref().is_none_or(str::is_empty),
+        local: host_checked,
         port: 0,
         max_connections: usize::try_from(s.max_connections).unwrap_or(usize::MAX),
         rate_limit: s.rate_limit,

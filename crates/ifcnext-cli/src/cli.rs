@@ -564,6 +564,12 @@ pub struct ServeArgs {
     /// Require `Authorization: Bearer <token>` on /api/v1 and /mcp
     #[arg(long, env = "IFCNEXT_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
+    /// The admin's username: POST /api/v1/auth/login with it and --admin-password gives an access token (12 hours)
+    #[arg(long, env = "IFCNEXT_ADMIN_USER", requires = "admin_password")]
+    pub admin_user: Option<String>,
+    /// The admin's password (at least 12 characters on a non-local --bind); set it in the environment, not on the command line
+    #[arg(long, env = "IFCNEXT_ADMIN_PASSWORD", hide_env_values = true, requires = "admin_user")]
+    pub admin_password: Option<String>,
     /// Allow a non-local --bind without a token (only behind your own auth proxy)
     #[arg(long)]
     pub no_auth: bool,

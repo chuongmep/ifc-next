@@ -22,7 +22,10 @@ services:
       - ${IFCNEXT_MODELS:-./models}:/data
       - ifcnext-cache:/cache
     environment:
-      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env (openssl rand -hex 32)}
+      # one of them, or both: the server refuses to start without either
+      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:-}
+      IFCNEXT_ADMIN_USER: ${IFCNEXT_ADMIN_USER:-}
+      IFCNEXT_ADMIN_PASSWORD: ${IFCNEXT_ADMIN_PASSWORD:-}
       IFCNEXT_ALLOW_UPLOAD: ${IFCNEXT_ALLOW_UPLOAD:-false}
       IFCNEXT_ALLOW_WRITE: ${IFCNEXT_ALLOW_WRITE:-false}
       IFCNEXT_MAX_UPLOAD_MB: ${IFCNEXT_MAX_UPLOAD_MB:-1024}

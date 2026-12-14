@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e57199e7be0c">
+<meta name="ifcnext-source" content="9f9334ffdb20">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -90,6 +90,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><th>模式</th><th>启动命令</th><th>谁可以调用</th></tr>
 <tr><td><b>本地</b>（默认）</td><td><code>ifcnext serve</code></td><td>本机上的程序。无需 token。来自其他网站的浏览器页面会被拦截（见下文）。</td></tr>
 <tr><td><b>Token</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>发送了 token 的客户端。任何非本地的 <code>--bind</code> 都必须使用此模式。</td></tr>
+<tr><td><b>管理员登录</b></td><td><code>IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>用用户名和密码登录的管理员（<a href="#login">见下文</a>），以及管理员发给 <a href="#api-keys">API 密钥</a>的成员。可与 token 一起使用，也可代替 token。</td></tr>
 <tr><td><b>位于你的代理之后</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>你的代理放行的任何请求（OAuth2 Proxy、Cloudflare Access、Tailscale 等）。需要按用户控制访问时使用此模式。</td></tr>
 </table></div>
 
@@ -116,6 +117,25 @@ WWW-Authenticate: Bearer realm="ifcnext"
 <li><b>轮换</b>：设置新的 <code>IFCNEXT_TOKEN</code> 并重启。token 只留给运行服务器的人，其他人都发放
 <a href="#api-keys">API 密钥</a>：密钥可以单独吊销，无需重启。</li>
 <li><b>使用 TLS：</b>服务器使用明文 HTTP，因此只要 token 需要经过网络传输，就应把服务器放在反向代理之后（<a href="self-hosting.html#https-with-a-reverse-proxy">自托管</a>）。</li>
+</ul>
+
+<h3 id="login">管理员登录</h3>
+<p>管理员的用户名和密码放在配置中，从不放在存储里：<code>IFCNEXT_ADMIN_USER</code> 和 <code>IFCNEXT_ADMIN_PASSWORD</code>（Docker 下写在 <code>.env</code>，或 <code>ifcnext.toml</code> 中的 <code>admin_user</code> 和 <code>admin_password</code>）。只有一个管理员；其他人从管理员那里获得一个 <a href="#api-keys">API 密钥</a>，只限于他们需要的范围。</p>
+<pre data-lang="sh"><code># log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'</code></pre>
+<ul>
+<li><code>POST /api/v1/auth/login</code> 返回 <code>{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}</code>。用户名或密码错误返回 <code>401</code>。</li>
+<li>访问令牌在过期前能做服务器 token 能做的一切；过期后重新登录。重启后、在使用同一存储的每台服务器上它仍然有效；修改密码会让所有访问令牌立即失效。</li>
+<li>每个登录请求都会计数，无论对错：每个客户端地址每分钟 10 次，超过返回 <code>429</code>。</li>
+<li>在非本地的 <code>--bind</code> 上，密码短于 12 个字符，或只有用户名没有密码时，服务器拒绝启动。</li>
 </ul>
 
 <h3 id="permissions">权限</h3>
