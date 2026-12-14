@@ -10,7 +10,7 @@
 <meta property="og:title" content="Web viewer &amp; UI framework · ifcnext docs">
 <meta property="og:description" content="A ready-made IFC viewer for the browser built on ifcnext WebAssembly: toolbar, panels, context menu, navigation cube, properties, section, settings, a loading UI for streamed geometry, themes, languages and an extension system.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -43,7 +43,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -57,7 +57,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> takes the options of <code>Viewer.create</code>
 plus <code>src</code>, the model to open, and returns a promise of the viewer:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;

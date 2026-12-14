@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dade61940f60">
+<meta name="ifcnext-source" content="488b8808bbde">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn SDK C# / .NET · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Hướng dẫn SDK C# / .NET · Tài liệu ifcnext">
 <meta property="og:description" content="Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -194,6 +194,9 @@ Console.WriteLine(report.Json.GetRawText());</code></pre>
 <tr><td><code>m.Convert(output, options: null)</code></td><td>ConvertReport</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>m.ConvertBytes(format, options: null)</code></td><td>ConvertedBytes(Data, Report)</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>Ifc.Convert(path, output, options: null)</code></td><td>ConvertReport</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifc.ConvertFormats()</code> liệt kê các định dạng</td></tr>
+<tr><td><code>m.Validate(rules, options: null)</code></td><td>ValidationReport</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>m.Evaluate(formula, types, where, limit)</code></td><td>IReadOnlyList&lt;EvaluatedValue&gt;</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>Ifc.Validate(path, rules, options: null)</code></td><td>ValidationReport</td><td>Kiểm tra một file mà không giữ nó mở; <code>Ifc.CheckFormula(formula)</code> biên dịch một công thức</td></tr>
 <tr><td><code>m.Call(op, args), m.Stream(op, args)</code></td><td>JsonElement, IEnumerable</td><td><code>args</code> là một đối tượng bất kỳ, ví dụ anonymous type</td></tr>
 <tr><td><code>Ifc.Call(op, args), Ifc.Version()</code></td><td>JsonElement</td><td>Thao tác không trạng thái</td></tr>
 <tr><td><code>m.Units(fields)</code></td><td>UnitsResult</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

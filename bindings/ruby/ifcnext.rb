@@ -535,6 +535,36 @@ module Ifcnext
       js, bin = call_raw("convert", nil, **opts, format: format.to_s)
       [bin, js]
     end
+
+    # Checks this model's data against rules. A rule is a formula over an element's attributes, properties and
+    # relations, with regular expressions; a missing value is null, and a check that reads null counts as
+    # "missing", not as passed.
+    #   r = m.validate(["IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    #                   { "id" => "T", "types" => "IfcWall", "check" => "[Tag] is not null", "message" => "{[Name]} has no tag" }])
+    #   warn "invalid" unless r["ok"]
+    # @param rules [Array<String, Hash>, Hash, String] a list of rules (strings "TYPES: FORMULA" or Hashes with
+    #   types, where, if, check, message, severity, id, name), a rule set { "name", "rules" }, or text (JSON, an
+    #   IDS file, a CSV check table, or one formula per line).
+    # @param options [Hash] the fields of docs/ABI.md, "validate": max_failures, values, ids, only, severity,
+    #   format ("json", "csv" or "text": then the reply is {"ok", "text"}).
+    # @return [Hash{String=>Object}] the report: {"name", "schema", "ok" => bool, "elements" => Integer, "ms" =>
+    #   Float, "summary" => Hash, "rules" => [{"id", "name", "severity", "status", "scope", "applicable", "passed",
+    #   "failed", "missing", "errors" => Integer, "failures" => [{"id", "guid", "type", "name", "result",
+    #   "message", "values"}], "truncated" => bool, ...}]}.
+    # @raise [Error] "bad_request" for a rule that does not compile (the message shows where).
+    def validate(rules, **options) = call("validate", **options, rules: rules)
+
+    # The value of a formula on each element (or once, for a model formula); try a formula before writing a rule.
+    #   m.evaluate("[Host].[Name]", types: ["IfcDoor"], limit: 5)
+    # @param formula [String] the formula.
+    # @param types [Array<String>, String, nil] entity types; nil: every element.
+    # @param where [Array<String>, String, nil] filters (FIELD OP VALUE).
+    # @param limit [Integer, nil] at most this many elements.
+    # @return [Array<Hash{String=>Object}>] one Hash per element: "id", "type", "name", and "value" or "error".
+    # @raise [Error] "bad_request" for a formula that does not compile.
+    def evaluate(formula, types: nil, where: nil, limit: nil)
+      call("evaluate", formula: formula, types: types, where: where, limit: limit)["values"]
+    end
   end
 
   # Request fields from a Hash / keyword args: string keys, +ifc_class+ sent as "class".
@@ -1166,6 +1196,23 @@ module Ifcnext
   #   "geometry"), "multi_table", "bytes" (Model#convert_bytes can make it) => bool, "description"}.
   def self.convert_formats = call_raw(nil, "convert", nil, { "formats" => true })[0]["formats"]
 
+  # Checks the IFC file +path+ against rules without keeping it open (see Model#validate).
+  # @param path [String, #to_s] the IFC file.
+  # @param rules [Array<String, Hash>, Hash, String] the rules, as for Model#validate.
+  # @param options [Hash] as for Model#validate.
+  # @return [Hash{String=>Object}] the report, as Model#validate.
+  # @raise [Error] as Model#validate, and when the file cannot be read (io, ifc).
+  def self.validate(path, rules, **options)
+    call_raw(nil, "validate", nil, { **options, path: path.to_s, rules: rules })[0]
+  end
+
+  # Compiles a validation formula without a model.
+  # @param formula [String, nil] the formula; nil lists every function name.
+  # @return [Hash{String=>Object}] {"ok" => true, "fields" => Array<String>} with the fields it reads, or
+  #   {"ok" => false, "problem" => {"message", "line", "column", "snippet"}}; with no formula, {"functions" =>
+  #   Array<String>}.
+  def self.check_formula(formula = nil) = call_raw(nil, "validate_check", nil, { formula: formula })[0]
+
   # Open a model; with a block, closes it afterwards.
   # @param path [String, #to_s] path of the .ifc file.
   # @yieldparam m [Model] the model.
@@ -1230,7 +1277,7 @@ module Ifcnext
   private_class_method :with_model
 
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit, clash, convert, log, diagnostics.
+  # @param op [String] operation name: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.

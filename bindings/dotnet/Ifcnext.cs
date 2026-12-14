@@ -501,6 +501,29 @@ public sealed class Model : Handle
         return new ConvertedBytes(r.Bin, new ConvertReport(r.Json));
     }
 
+    /// <summary>Checks this model's data against rules: formulas over an element's attributes, properties and
+    /// relations, with regular expressions. A missing value is null, and a check that reads null counts as
+    /// "missing", not as passed.</summary>
+    /// <param name="rules">A list of rules (strings <c>"TYPES: FORMULA"</c> or objects with types, where, if, check,
+    /// message, severity, id, name), a rule set <c>new { name, rules }</c>, or text: JSON, an IDS file, a CSV check table, or one formula per line.</param>
+    /// <param name="options">A <see cref="ValidateOptions"/>, or an anonymous object with the JSON names.</param>
+    /// <exception cref="IfcException">Code "bad_request" for a rule that does not compile (the message shows where).</exception>
+    public ValidationReport Validate(object rules, object? options = null)
+    {
+        var o = Native.Merge(new { }, options);
+        o["rules"] = JsonSerializer.SerializeToNode(rules);
+        return new(Call("validate", o));
+    }
+
+    /// <summary>The value of a formula on each element of <paramref name="types"/> / <paramref name="where"/>
+    /// (or once, with id 0, for a model formula): try a formula before writing a rule.</summary>
+    public IReadOnlyList<EvaluatedValue> Evaluate(string formula, string[]? types = null, string[]? where = null, int? limit = null)
+    {
+        var list = new List<EvaluatedValue>();
+        foreach (var v in Call("evaluate", new { formula, types, where, limit }).GetProperty("values").EnumerateArray()) list.Add(new EvaluatedValue(v));
+        return list;
+    }
+
     static IEnumerable<T> Wrap<T>(IEnumerable<JsonElement> s, Func<JsonElement, T> f)
     {
         foreach (var j in s) yield return f(j);
@@ -815,6 +838,20 @@ public static class Ifc
         o["output"] = output;
         return new(Call("convert", o));
     }
+
+    /// <summary>Checks the IFC file <paramref name="path"/> against rules without keeping it open
+    /// (see <see cref="Model.Validate"/>).</summary>
+    public static ValidationReport Validate(string path, object rules, object? options = null)
+    {
+        var o = Native.Merge(new { }, options);
+        o["path"] = path;
+        o["rules"] = JsonSerializer.SerializeToNode(rules);
+        return new(Call("validate", o));
+    }
+
+    /// <summary>Compiles a validation formula without a model: <see cref="FormulaCheck.Ok"/> and the fields it reads,
+    /// or the <see cref="FormulaCheck.Problem"/>; with no formula, <see cref="FormulaCheck.Functions"/>.</summary>
+    public static FormulaCheck CheckFormula(string? formula = null) => new(Call("validate_check", new { formula }));
 
     /// <summary>The formats <see cref="Convert"/> writes.</summary>
     public static IReadOnlyList<ConvertFormat> ConvertFormats()
@@ -1190,6 +1227,140 @@ public sealed class ConvertFormat : JsonView
     public bool InMemory => Bool("bytes");
     /// <summary>For people.</summary>
     public string? Description => Str("description");
+}
+
+/// <summary>Reply of <see cref="Model.Validate"/> and <see cref="Ifc.Validate"/>.</summary>
+public sealed class ValidationReport : JsonView
+{
+    internal ValidationReport(JsonElement json) : base(json) { }
+    /// <summary>The rule set's name.</summary>
+    public string? Name => Str("name");
+    /// <summary>The model's schema.</summary>
+    public string? Schema => Str("schema");
+    /// <summary>No rule of severity "error" failed.</summary>
+    public bool Ok => Bool("ok");
+    /// <summary>Elements in the model.</summary>
+    public long Elements => Long("elements");
+    /// <summary>Time spent, in milliseconds.</summary>
+    public double Ms => ClashReport.Num(Json, "ms");
+    /// <summary>Counts over all rules.</summary>
+    public JsonElement Summary => TryGetProperty("summary", out var v) ? v : default;
+    /// <summary>One result per rule, in order.</summary>
+    public IReadOnlyList<RuleResult> Rules
+    {
+        get
+        {
+            var list = new List<RuleResult>();
+            foreach (var x in ArrayOf("rules")) list.Add(new RuleResult(x));
+            return list;
+        }
+    }
+    /// <summary>The report as text, with <see cref="ValidateOptions.Format"/> "csv" or "text" (null for "json").</summary>
+    public string? Text => Str("text");
+}
+
+/// <summary>The outcome of one rule of a <see cref="ValidationReport"/>.</summary>
+public sealed class RuleResult : JsonView
+{
+    internal RuleResult(JsonElement json) : base(json) { }
+    /// <summary>The rule's id (R1, R2, ... unless given).</summary>
+    public string? Id => Str("id");
+    /// <summary>The rule's name.</summary>
+    public string? Name => Str("name");
+    /// <summary>"error", "warning" or "info".</summary>
+    public string? Severity => Str("severity");
+    /// <summary>"passed", "failed", "error", "empty" (no element in scope) or "not_applicable".</summary>
+    public string? Status => Str("status");
+    /// <summary>Elements of the rule's types and where.</summary>
+    public long Scope => Long("scope");
+    /// <summary>Elements where its "if" holds.</summary>
+    public long Applicable => Long("applicable");
+    /// <summary>Elements that passed.</summary>
+    public long Passed => Long("passed");
+    /// <summary>Elements whose check is false.</summary>
+    public long Failed => Long("failed");
+    /// <summary>Elements whose check read no value.</summary>
+    public long Missing => Long("missing");
+    /// <summary>Elements whose check failed to evaluate.</summary>
+    public long Errors => Long("errors");
+    /// <summary>The first failures (all are counted).</summary>
+    public IReadOnlyList<ValidationFailure> Failures
+    {
+        get
+        {
+            var list = new List<ValidationFailure>();
+            foreach (var x in ArrayOf("failures")) list.Add(new ValidationFailure(x));
+            return list;
+        }
+    }
+    /// <summary>More failures than listed.</summary>
+    public bool Truncated => Bool("truncated");
+    /// <summary>Fields no element in scope has: often a misspelt property.</summary>
+    public IReadOnlyList<string> FieldsWithoutValue => Strings("fields_without_value");
+}
+
+/// <summary>An element that did not pass a rule.</summary>
+public sealed class ValidationFailure : JsonView
+{
+    internal ValidationFailure(JsonElement json) : base(json) { }
+    /// <summary>STEP id.</summary>
+    public long Id => Long("id");
+    /// <summary>GlobalId.</summary>
+    public string? Guid => Str("guid");
+    /// <summary>Entity type, upper case (IFCDOOR).</summary>
+    public string? Type => Str("type");
+    /// <summary>Name.</summary>
+    public string? Name => Str("name");
+    /// <summary>"fail" (the check is false), "missing" (it read no value) or "error".</summary>
+    public string? Result => Str("result");
+    /// <summary>The rule's message for this element.</summary>
+    public string? Message => Str("message");
+    /// <summary>The fields the check read, and their values on this element.</summary>
+    public JsonElement Values => TryGetProperty("values", out var v) ? v : default;
+}
+
+/// <summary>One value of <see cref="Model.Evaluate"/>.</summary>
+public sealed class EvaluatedValue : JsonView
+{
+    internal EvaluatedValue(JsonElement json) : base(json) { }
+    /// <summary>STEP id; 0 for a model formula.</summary>
+    public long Id => Long("id");
+    /// <summary>Entity type, upper case.</summary>
+    public string? Type => Str("type");
+    /// <summary>Name.</summary>
+    public string? Name => Str("name");
+    /// <summary>The value (null JSON for a missing value), or null when <see cref="Error"/> is set.</summary>
+    public JsonElement? Value => TryGetProperty("value", out var v) ? v : null;
+    /// <summary>Why the formula has no value on this element, or null.</summary>
+    public string? Error => Str("error");
+}
+
+/// <summary>Reply of <see cref="Ifc.CheckFormula"/>.</summary>
+public sealed class FormulaCheck : JsonView
+{
+    internal FormulaCheck(JsonElement json) : base(json) { }
+    /// <summary>The formula compiles.</summary>
+    public bool Ok => Bool("ok");
+    /// <summary>The fields it reads.</summary>
+    public IReadOnlyList<string> Fields => Strings("fields");
+    /// <summary>Why it does not compile, or null.</summary>
+    public FormulaProblem? Problem => TryGetProperty("problem", out var p) && p.ValueKind == JsonValueKind.Object ? new FormulaProblem(p) : null;
+    /// <summary>With no formula: every function name.</summary>
+    public IReadOnlyList<string> Functions => Strings("functions");
+}
+
+/// <summary>Why a formula does not compile.</summary>
+public sealed class FormulaProblem : JsonView
+{
+    internal FormulaProblem(JsonElement json) : base(json) { }
+    /// <summary>What is wrong.</summary>
+    public string? Message => Str("message");
+    /// <summary>Line, from 1.</summary>
+    public long Line => Long("line");
+    /// <summary>Column, from 1.</summary>
+    public long Column => Long("column");
+    /// <summary>The line with a caret under the mistake.</summary>
+    public string? Snippet => Str("snippet");
 }
 
 /// <summary>Reply of <see cref="Model.Clash"/> and <see cref="Ifc.Clash"/>.</summary>
@@ -1659,6 +1830,23 @@ public sealed class ConvertOptions : RequestFields
     public int? SplitMb { get; set; }
     /// <summary>glTF: the buffer inside the .gltf (base64) instead of a .bin next to it.</summary>
     public bool? Embed { get; set; }
+}
+
+/// <summary>Options of <see cref="Model.Validate"/> and <see cref="Ifc.Validate"/>; null properties are left out.</summary>
+public sealed class ValidateOptions : RequestFields
+{
+    /// <summary>Failures listed per rule (all are counted).</summary>
+    public int? MaxFailures { get; set; }
+    /// <summary>False: leave out the values each failing check read.</summary>
+    public bool? Values { get; set; }
+    /// <summary>Only these STEP ids.</summary>
+    public long[]? Ids { get; set; }
+    /// <summary>Only these rule ids.</summary>
+    public string[]? Only { get; set; }
+    /// <summary>The least severe rules to run: "error", "warning" or "info".</summary>
+    public string? Severity { get; set; }
+    /// <summary>"json" (default), or "csv" / "text": then the report has only <see cref="ValidationReport.Ok"/> and <see cref="ValidationReport.Text"/>.</summary>
+    public string? Format { get; set; }
 }
 
 /// <summary>Options of <see cref="Writer.Create(string, WriterOptions, string, string)"/>.</summary>

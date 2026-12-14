@@ -16,6 +16,7 @@
       ["querying", "Query: filter, group, units"],
       ["geometry", "Geometry: export meshes"],
       ["convert", "Convert: tables, schedules, 3D", "new"],
+      ["validate", "Validate: check data with rules", "new"],
       ["create-ifc", "Write: create IFC files"],
       ["edit-ifc", "Write: edit IFC files"],
       ["python-data", "Data analysis in Python", "new"],
@@ -79,7 +80,7 @@
       sections: { "Get started": "Bắt đầu", "Use ifcnext": "Dùng ifcnext", "Guides": "Hướng dẫn", "Reference": "Tham chiếu",
         "Integrations": "Tích hợp", "Servers": "Máy chủ", "SDK guides": "Hướng dẫn SDK", "Project": "Dự án" },
       pages: { introduction: "Giới thiệu", quickstart: "Bắt đầu nhanh", installation: "Cài đặt", concepts: "Khái niệm cốt lõi",
-        parse: "Đọc: mở và xem model", querying: "Truy vấn: lọc, nhóm, đơn vị", geometry: "Hình học: xuất mesh", convert: "Chuyển đổi: bảng, tiến độ, 3D",
+        parse: "Đọc: mở và xem model", querying: "Truy vấn: lọc, nhóm, đơn vị", geometry: "Hình học: xuất mesh", convert: "Chuyển đổi: bảng, tiến độ, 3D", validate: "Kiểm tra: dữ liệu theo quy tắc",
         "create-ifc": "Ghi: tạo file IFC", "edit-ifc": "Ghi: sửa file IFC", "python-data": "Phân tích dữ liệu bằng Python",
         "large-models": "Model lớn (100+ GB)", "cloud-storage": "Đọc từ S3, Azure, HTTP", "web-viewer": "Web viewer & UI framework",
         agents: "AI agent & tự động hoá", recipes: "Công thức mẫu", cli: "Tham chiếu CLI", "c-abi": "C ABI & các thao tác",
@@ -96,7 +97,7 @@
       sections: { "Get started": "入门", "Use ifcnext": "使用 ifcnext", "Guides": "指南", "Reference": "参考",
         "Integrations": "集成", "Servers": "服务器", "SDK guides": "SDK 指南", "Project": "项目" },
       pages: { introduction: "简介", quickstart: "快速开始", installation: "安装", concepts: "核心概念",
-        parse: "解析：打开并查看模型", querying: "查询：筛选、分组、单位", geometry: "几何：导出网格", convert: "转换：表格、进度计划、3D",
+        parse: "解析：打开并查看模型", querying: "查询：筛选、分组、单位", geometry: "几何：导出网格", convert: "转换：表格、进度计划、3D", validate: "校验：按规则检查数据",
         "create-ifc": "写入：创建 IFC 文件", "edit-ifc": "写入：编辑 IFC 文件", "python-data": "用 Python 做数据分析",
         "large-models": "大型模型（100+ GB）", "cloud-storage": "从 S3、Azure、HTTP 读取", "web-viewer": "Web 查看器与 UI 框架",
         agents: "AI 智能体与自动化", recipes: "实用示例", cli: "CLI 参考", "c-abi": "C ABI 与操作",
@@ -113,7 +114,7 @@
       sections: { "Get started": "はじめに", "Use ifcnext": "ifcnext を使う", "Guides": "ガイド", "Reference": "リファレンス",
         "Integrations": "連携", "Servers": "サーバー", "SDK guides": "SDK ガイド", "Project": "プロジェクト" },
       pages: { introduction: "概要", quickstart: "クイックスタート", installation: "インストール", concepts: "基本概念",
-        parse: "読み込み：モデルを開いて確認する", querying: "クエリ：フィルター、グループ化、単位", geometry: "ジオメトリ：メッシュの書き出し", convert: "変換：表、工程表、3D",
+        parse: "読み込み：モデルを開いて確認する", querying: "クエリ：フィルター、グループ化、単位", geometry: "ジオメトリ：メッシュの書き出し", convert: "変換：表、工程表、3D", validate: "検証：ルールでデータを確認",
         "create-ifc": "書き込み：IFC ファイルの作成", "edit-ifc": "書き込み：IFC ファイルの編集", "python-data": "Python でデータ分析",
         "large-models": "大規模モデル（100 GB 以上）", "cloud-storage": "S3・Azure・HTTP から読み込む", "web-viewer": "Web ビューアーと UI フレームワーク",
         agents: "AI エージェントと自動化", recipes: "レシピ集", cli: "CLI リファレンス", "c-abi": "C ABI と操作",
@@ -159,7 +160,7 @@
   top.className = "topbar";
   top.innerHTML =
     (isDocs ? '<button class="iconbtn menu-btn" aria-label="' + ui("menu", "Menu") + '">' + ICON.menu + "</button>" : "") +
-    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.4.0</small></a>" +
+    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.5.0</small></a>" +
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">" + ui("docs", "Docs") + "</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +

@@ -1,7 +1,7 @@
 // The ifcnext viewer from one classic <script> tag, like jQuery: no import map,
 // no type="module", no build step.
 //
-//   <script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"></script>
+//   <script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"></script>
 //
 //   <div data-ifcnext="model.ifc" style="height: 480px"></div>          (opened on its own)
 //   <div data-ifcnext='["arch.ifc", "mep.ifc"]' style="height: 480px"></div>   (several, in one view)
@@ -22,12 +22,12 @@
   if (typeof window === "undefined" || window.IfcNext) return;
 
   var script = document.currentScript;
-  // The package folder. The bare package URL (cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4,
+  // The package folder. The bare package URL (cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5,
   // served as this file through package.json "jsdelivr" / "unpkg") is a folder too.
-  var VERSION = "0.4.0";
+  var VERSION = "0.5.0";
   var here = new URL((script && script.src) || location.href);
   if (script && script.src && !/\.js$/.test(here.pathname)) here.pathname += "/";
-  // A range (@0.4) or no version at all is resolved by the CDN file by file, so the
+  // A range (@0.5) or no version at all is resolved by the CDN file by file, so the
   // other files could come from another release than this one: pin them to this one.
   here.pathname = here.pathname.replace(/(\/@chuongmep\/ifcnext-web)(@[^/]*)?\//, "$1@" + VERSION + "/");
   var base = new URL(".", here).href;

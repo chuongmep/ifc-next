@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="868e78a5baa5">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
+<meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext">
+<meta property="og:description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-13">
+<main>
+<h1>Kiểm tra: kiểm tra dữ liệu bằng quy tắc</h1>
+<p class="lead"><code>ifcnext validate</code> kiểm tra dữ liệu của một mô hình theo các <b>quy tắc</b>. Một quy tắc là một công thức
+trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một
+lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy
+trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
+
+<h2 id="quick-start">Bắt đầu nhanh</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --rule "IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'" --rule "IfcWall, IfcSlab: [Tag] is not null"
+PASS error   R01  IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'  (1/1 passed)
+FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
+       #100 IFCWALL "Wall 'A'": the check is false — [Tag] = null
+       #300 IFCSLAB "Slab": the check is false — [Tag] = null
+       note: no element in scope has a value for [Tag]
+2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms</code></pre>
+<p>Mã thoát là 1 khi một quy tắc có mức độ <code>error</code> không đạt, nên có thể kiểm tra mô hình trong CI. Các bộ quy tắc
+lớn hơn nằm trong một file, mỗi dòng một công thức hoặc JSON:</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
+ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="rules">Quy tắc</h2>
+<p>Một bộ quy tắc là một đối tượng JSON có <code>rules</code> (hoặc chỉ là danh sách). Một quy tắc là một chuỗi
+<code>"TYPES: FORMULA"</code> hoặc một đối tượng:</p>
+<pre data-lang="json"><code>{
+  "schema_version": 1,
+  "name": "Door data",
+  "rules": [
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {
+      "id": "DOOR-02",
+      "name": "A door is rated at least as high as its wall",
+      "severity": "error",
+      "types": ["IfcDoor"],
+      "where": ["storey=Level 1"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "rank([Pset_DoorCommon.FireRating], 'EI30,EI60,EI90') &gt;= rank([Host].[Pset_WallCommon.FireRating], 'EI30,EI60,EI90')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+    {"scope": "model", "check": "count(elements('IfcSpace')) &gt; 0", "message": "the model has no spaces"}
+  ]
+}</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Khóa</th><th>Ý nghĩa</th></tr>
+<tr><td><code>check</code></td><td>Công thức phải đúng. Bắt buộc.</td></tr>
+<tr><td><code>types</code></td><td>Các kiểu entity mà quy tắc áp dụng (hỗ trợ glob <code>*</code>, không phân biệt hoa thường). Mặc định: mọi phần tử.</td></tr>
+<tr><td><code>where</code></td><td><a href="querying.html">Bộ lọc</a> (<code>storey=Level 1</code>, <code>Pset_WallCommon.IsExternal=true</code>), tất cả phải khớp.</td></tr>
+<tr><td><code>if</code></td><td>Một công thức: quy tắc chỉ áp dụng ở nơi nó đúng (cửa trong tường có cấp chống cháy, ...).</td></tr>
+<tr><td><code>severity</code></td><td><code>error</code> (mặc định), <code>warning</code> hoặc <code>info</code>. Chỉ lỗi mới làm lượt chạy thất bại.</td></tr>
+<tr><td><code>message</code></td><td>Văn bản cho một lần không đạt, có các phần <code>{formula}</code>: <code>"{[Name]} has no mark"</code>. <code>{{</code> là một dấu ngoặc nhọn.</td></tr>
+<tr><td><code>scope</code></td><td><code>model</code>: quy tắc chạy một lần trên mô hình (không có types, where hay if).</td></tr>
+<tr><td><code>id</code>, <code>name</code>, <code>description</code>, <code>tags</code></td><td>Hiển thị trong báo cáo. Id mặc định là <code>R01</code>, <code>R02</code>, ...</td></tr>
+<tr><td><code>enabled</code></td><td><code>false</code> bỏ quy tắc ra ngoài.</td></tr>
+</table></div>
+<p>Một khóa, hàm, tên trường ở vị trí hàm hoặc biểu thức chính quy viết sai được báo kèm quy tắc, dòng và cột, và một
+dấu mũ dưới chỗ sai. Mọi lỗi của một bộ quy tắc được liệt kê cùng lúc, trước khi đọc mô hình:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate --check "lenn([Name]) &gt; 2"
+error: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) &gt; 2
+  ^^^^</code></pre>
+
+<h2 id="checks">Kiểm tra không cần công thức</h2>
+<p>Một quy tắc cũng có thể viết thành các điều kiện có tên, như cách làm trong bảng tính: dưới dạng một bảng, mỗi dòng một điều kiện
+(CSV, phân cách bằng tab, hoặc phân cách bằng <code>;</code> như Excel lưu ở các vùng dùng dấu phẩy thập phân), hoặc dưới dạng các đối tượng JSON.
+Mỗi điều kiện trở thành một công thức, nên báo cáo và tốc độ vẫn như nhau.</p>
+<pre data-lang="text"><code>Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,OverallWidth,at least,813,mm,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,</code></pre>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules checks.csv</code></pre>
+<p>Bảng này cũng có thể giữ nguyên trong một workbook Excel: <code>--rules checks.xlsx</code> đọc mọi sheet có dòng đầu là tên
+các cột (các sheet khác, như sheet hướng dẫn, được bỏ qua). File CSV có thể ở dạng UTF-8, UTF-16 hoặc Windows-1252, như Excel lưu.</p>
+<p>Các dòng <code>WHERE</code> và <code>AND</code> trước dòng <code>CHECK</code> đầu tiên chọn phần tử (một dòng <code>Class</code>
+cho các kiểu); các dòng <code>CHECK</code>, và các dòng <code>AND</code> sau một dòng như vậy, đều phải đúng. Một dòng có id quy tắc trống
+nối tiếp quy tắc phía trên nó. Các cột là Rule ID, Rule name, Description, Severity, Logic, Property, Predicate, Value,
+Unit, Tolerance, Message, Tags và Enabled; thứ tự của chúng không quan trọng.</p>
+<div class="table-wrap"><table>
+<tr><th>Predicate</th><th>Giá trị</th></tr>
+<tr><td><code>exists</code>, <code>not exists</code></td><td>không có</td></tr>
+<tr><td><code>equals</code>, <code>not equals</code></td><td>một số, văn bản hoặc true/false (văn bản so sánh không phân biệt hoa thường)</td></tr>
+<tr><td><code>greater than</code>, <code>at least</code>, <code>less than</code>, <code>at most</code></td><td>một số, kèm đơn vị</td></tr>
+<tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
+<tr><td><code>in list</code>, <code>not in list</code></td><td><code>A; B; C</code></td></tr>
+<tr><td><code>contains</code>, <code>not contains</code>, <code>starts with</code>, <code>ends with</code></td><td>văn bản, không phân biệt hoa thường</td></tr>
+<tr><td><code>matches</code></td><td>một biểu thức chính quy khớp toàn bộ giá trị, viết nguyên dạng (<code>D-\d{3}</code>)</td></tr>
+<tr><td><code>like</code></td><td>ký tự đại diện <code>*</code> và <code>?</code> (<code>D-*</code>)</td></tr>
+<tr><td><code>equals property</code></td><td>một property khác (<code>@host.Pset_WallCommon.FireRating</code>)</td></tr>
+<tr><td><code>unique</code></td><td>không có: không phần tử nào khác của quy tắc có cùng giá trị</td></tr>
+<tr><td><code>formula</code></td><td>một công thức, cho mọi trường hợp khác</td></tr>
+</table></div>
+<p>Một property là một thuộc tính (<code>OverallWidth</code>), <code>Set.Property</code> (<code>Identity Data.Mark</code>), của một phần tử
+liên quan (<code>@host.Name</code>, <code>@storey.Name</code>, <code>@type.Pset_DoorCommon.FireRating</code>; qua một danh sách như
+<code>@materials.Name</code>, chỉ cần một mục khớp), hoặc một công thức (<code>[OverallWidth] + [OverallHeight]</code>). Khi có đơn vị,
+giá trị của mô hình được đổi trước, nên <code>813 mm</code> vẫn dùng được trên mô hình tính bằng feet; một giá trị có thể mang đơn vị riêng
+(<code>813 mm</code>). Một lần không đạt cho biết điều được yêu cầu và giá trị phần tử đang có, như
+<code>OverallWidth must be at least 813 mm (is 723.9 mm)</code>, trừ khi có message.</p>
+<p>Trong JSON, <code>check</code> và <code>if</code> nhận cùng các điều kiện đó, một đối tượng hoặc một danh sách:</p>
+<pre data-lang="json"><code>{"id": "CK-01", "types": "IfcDoor",
+ "if": {"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": true},
+ "check": [{"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"},
+           {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}</code></pre>
+<h3 id="mistakes">Lỗi trong file quy tắc</h3>
+<p>File quy tắc được kiểm tra trước khi chạy; mọi lỗi được báo cùng lúc, kèm dòng và cột (trong workbook có thêm tên sheet,
+trong JSON là điều kiện) và cách sửa. Khi không có mô hình, <code>ifcnext validate --rules FILE</code> chỉ kiểm tra file: nó liệt kê
+các quy tắc đã đọc, hoặc các lỗi, với mã thoát 2.</p>
+<pre data-lang="text"><code>$ ifcnext validate --rules mistakes.csv
+rule M-01, row 4, Predicate: unknown predicate "at leest" (did you mean "at least"?): use exists, ...
+rule M-02, row 6, Value: at least needs a number, not "wide"
+rule M-03, row 8, Unit: unknown unit "milimeter" (did you mean "mm"?)
+rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) + 1
+  ^^^^</code></pre>
+<p>Khi file đúng nhưng một tên không khớp với gì trong mô hình, báo cáo thêm một ghi chú, chẳng hạn
+<code>note: the model has no IFCDOR (did you mean "IFCDOOR"?)</code>.</p>
+
+<h2 id="formulas">Công thức</h2>
+<h3 id="fields-and-properties">Trường và property</h3>
+<div class="table-wrap"><table>
+<tr><th>Viết</th><th>Đọc</th></tr>
+<tr><td><code>[Name]</code> <code>[Tag]</code> <code>[GlobalId]</code> <code>[Class]</code> <code>[Description]</code> <code>[ObjectType]</code></td><td>Thuộc tính (<code>[Class]</code> là kiểu entity, <code>IFCDOOR</code>)</td></tr>
+<tr><td><code>[OverallWidth]</code> <code>[Elevation]</code> <code>[LongName]</code> <code>[FlowDirection]</code></td><td>Thuộc tính có tên của cửa đi, cửa sổ, tầng, không gian, port, ...</td></tr>
+<tr><td><code>[#8]</code>, <code>attr(8)</code></td><td>Thuộc tính thứ 8 của bản ghi STEP</td></tr>
+<tr><td><code>ids_facet('{"facet":"property",...}')</code></td><td>Phần tử có đạt một facet IDS không, như <a href="#ids">bộ nhập IDS</a> viết</td></tr>
+<tr><td><code>[Pset_WallCommon.FireRating]</code>, <code>[Pset_WallCommon].[FireRating]</code></td><td>Một property của một bộ thuộc tính (cũng lấy từ type của phần tử)</td></tr>
+<tr><td><code>[Identity Data].[Mark]</code></td><td>Tên có khoảng trắng, như Revit ghi</td></tr>
+<tr><td><code>[Mark]</code></td><td>Một property có tên đó trong bất kỳ bộ nào</td></tr>
+<tr><td><code>prop('Dims.v2', 'Width')</code></td><td>Một bộ có tên chứa dấu chấm</td></tr>
+</table></div>
+<p>Tên được tra chính xác trước, sau đó không phân biệt hoa thường. Một trường mà không phần tử nào trong phạm vi của quy tắc
+có được liệt kê ở <code>fields_without_value</code> trong báo cáo, thường là một property bị viết sai.</p>
+
+<h3 id="relations">Quan hệ</h3>
+<p>Một quan hệ cho phần tử liên quan (hoặc một danh sách); một trường đặt sau nó đọc phần tử đó:
+<code>[Host].[Name]</code>, <code>[Type].[Identity Data].[Type Mark]</code>, <code>[Storey].[Elevation]</code>. Cách viết
+<code>[Type][Type Mark]</code> cũng dùng được.</p>
+<div class="table-wrap"><table>
+<tr><th>Quan hệ</th><th>Cho ra</th></tr>
+<tr><td><code>[Type]</code>, <code>[Occurrences]</code></td><td>Đối tượng type; các occurrence của một type</td></tr>
+<tr><td><code>[Host]</code>, <code>[Openings]</code>, <code>[Fillings]</code></td><td>Bức tường chứa cửa đi hoặc cửa sổ; các lỗ mở của tường; cửa đi và cửa sổ trong chúng</td></tr>
+<tr><td><code>[Storey]</code>, <code>[Building]</code>, <code>[Site]</code>, <code>[Project]</code>, <code>[Container]</code>, <code>[Contains]</code></td><td>Cấu trúc không gian</td></tr>
+<tr><td><code>[Space]</code>, <code>[Spaces]</code>, <code>[Boundaries]</code></td><td>Không gian và các phần tử biên của chúng</td></tr>
+<tr><td><code>[Parent]</code>, <code>[Parts]</code>, <code>[Nested]</code></td><td>Tập hợp (aggregation) và lồng nhau (nesting)</td></tr>
+<tr><td><code>[System]</code>, <code>[Systems]</code>, <code>[Zones]</code>, <code>[Groups]</code>, <code>[Members]</code></td><td>Các nhóm chứa phần tử; các thành viên của một nhóm</td></tr>
+<tr><td><code>[Ports]</code>, <code>[ConnectedTo]</code></td><td>Port phân phối; các phần tử nối qua chúng</td></tr>
+<tr><td><code>[Materials]</code>, <code>[Material]</code></td><td>Vật liệu (lớp, profile, thành phần), lấy từ type khi phần tử không có</td></tr>
+<tr><td><code>[Classifications]</code>, <code>[Classification]</code></td><td>Tham chiếu phân loại, có <code>[Identification]</code>, <code>[Name]</code>, <code>[Source]</code></td></tr>
+</table></div>
+<p>Một phần tử so sánh với văn bản được so theo tên của nó: <code>[Storey] == 'Level 1'</code>, <code>'Concrete' in [Materials]</code>.</p>
+
+<h3 id="operators">Toán tử</h3>
+<div class="table-wrap"><table>
+<tr><th>Toán tử</th><th></th></tr>
+<tr><td><code>+ - * / % ^</code>, <code>&amp;</code></td><td>Số học; <code>&amp;</code> nối văn bản</td></tr>
+<tr><td><code>== != &lt; &lt;= &gt; &gt;=</code> (cả <code>= &lt;&gt; ≤ ≥ ≠</code>)</td><td>Số so sánh như số (cả khi một vế là văn bản như <code>'10'</code>), văn bản so như văn bản</td></tr>
+<tr><td><code>=~ !~</code></td><td>Khớp biểu thức chính quy (phân biệt hoa thường; <code>(?i)</code> để không phân biệt)</td></tr>
+<tr><td><code>and or xor not implies</code></td><td>Logic (cả <code>&amp;&amp; || !</code>)</td></tr>
+<tr><td><code>x in ('a', 'b')</code>, <code>x between 1 and 5</code></td><td>Thuộc tập và khoảng</td></tr>
+<tr><td><code>x is null</code>, <code>x is empty</code>, <code>x is not null</code></td><td>Giá trị thiếu (empty: null hoặc văn bản trống)</td></tr>
+</table></div>
+<p><b>Giá trị thiếu.</b> Một property không có là <code>null</code>. So sánh với null cho null, <code>and</code> /
+<code>or</code> theo logic ba giá trị (<code>null or true</code> là đúng, <code>null and false</code> là sai), và một
+phần tử có kết quả check là null được báo là <b>thiếu</b>, không bao giờ là đạt. <code>exists(x)</code>,
+<code>coalesce(x, y)</code> và <code>if(...)</code> quyết định một giá trị thiếu có nghĩa là gì.</p>
+
+<h3 id="functions">Hàm</h3>
+<div class="table-wrap"><table>
+<tr><th>Loại</th><th>Hàm</th></tr>
+<tr><td>Logic</td><td><code>if(c, a, b)</code> <code>ifs(c1, a, c2, b, else)</code> <code>switch(x, k1, a, k2, b, else)</code> <code>coalesce</code> <code>iferror</code> <code>exists</code> <code>is_null</code> <code>is_empty</code> <code>and</code> <code>or</code> <code>not</code> <code>xor</code></td></tr>
+<tr><td>Văn bản</td><td><code>len</code> <code>upper</code> <code>lower</code> <code>trim</code> <code>contains</code> <code>starts_with</code> <code>ends_with</code> <code>substring</code> <code>left</code> <code>right</code> <code>mid</code> <code>replace</code> <code>split</code> <code>join</code> <code>concat</code> <code>index_of</code> <code>pad_left</code> <code>repeat</code> <code>same</code> (bỏ qua hoa thường và khoảng trắng) <code>format(x, decimals)</code></td></tr>
+<tr><td>Biểu thức chính quy</td><td><code>matches(x, pattern, 'imsx')</code> <code>capture(x, pattern, group)</code> <code>captures</code> <code>regex_replace(x, pattern, '$1')</code> <code>regex_split</code> <code>regex_count</code> <code>regex_findall</code> <code>regex_escape</code></td></tr>
+<tr><td>Số</td><td><code>round(x, n)</code> <code>round_up</code> <code>round_down</code> <code>floor</code> <code>ceiling</code> <code>abs</code> <code>min</code> <code>max</code> <code>clamp</code> <code>approx(a, b, tolerance)</code> <code>sqrt</code> <code>pow</code> <code>log</code> <code>sin</code> <code>cos</code> <code>atan2</code> <code>degrees</code> <code>radians</code></td></tr>
+<tr><td>Kiểu</td><td><code>num</code> <code>text</code> <code>bool</code> (Yes/No, True/False, 1/0) <code>type_of</code> <code>is_number</code> <code>is_text</code> <code>is_guid</code> <code>is_date</code> <code>today()</code></td></tr>
+<tr><td>Danh sách</td><td><code>count(list, test)</code> <code>any</code> <code>all</code> <code>none</code> <code>first</code> <code>last</code> <code>at</code> <code>filter</code> <code>map</code> <code>sum</code> <code>avg</code> <code>min_by</code> <code>max_by</code> <code>distinct</code> <code>sort</code> <code>list</code></td></tr>
+<tr><td>Mô hình</td><td><code>is_a('IfcWall*')</code> <code>has_pset('Pset_*')</code> <code>psets()</code> <code>schema()</code> <code>unit('length')</code> <code>convert(x, 'm')</code> <code>elements('IfcSpace', test)</code> <code>bbox_size('z')</code> <code>location('z')</code> <code>rank(x, 'EI30,EI60,EI90')</code></td></tr>
+<tr><td>Trên các phần tử của quy tắc</td><td><code>count_of(x)</code> <code>is_unique(x)</code> <code>distinct_of</code> <code>sum_of</code> <code>min_of</code> <code>max_of</code> <code>avg_of</code></td></tr>
+</table></div>
+<p>Phép test của một hàm danh sách đọc từng mục: <code>it</code> là mục đó, và các trường của nó được đọc trực tiếp, nên
+<code>count([Ports], count([ConnectedTo]) == 0)</code> đếm các port hở. <code>outer</code> là phần tử đang được
+kiểm tra: <code>all([Materials], [Name] != outer.[Name])</code>. Tên hàm không phân biệt hoa thường và <code>_</code>
+(<code>IsUnique</code>, <code>is_unique</code> và <code>isunique</code> là một hàm); <code>checkFormula()</code> trong các SDK
+(không truyền công thức) liệt kê tất cả.</p>
+<p><b>Trên các phần tử của quy tắc.</b> <code>count_of(x)</code> là số phần tử trong phạm vi của quy tắc (types và
+where của nó) có cùng giá trị <code>x</code>; <code>is_unique(x)</code> là <code>count_of(x) &lt;= 1</code>. Văn bản được
+so sánh không phân biệt hoa thường và khoảng trắng hai đầu, với giá trị thiếu, <code>is_unique</code> cho kết quả thiếu (không phải đạt, cũng không phải không đạt), còn <code>is_unique(x, true)</code>
+so sánh chính xác. GlobalId luôn được so sánh chính xác, đúng như IFC định nghĩa.</p>
+<p><b>Đơn vị.</b> Giá trị dùng đơn vị của mô hình. <code>convert([OverallWidth], 'm')</code> chuyển từ đơn vị chiều dài
+của project, <code>convert(x, 'ft', 'mm')</code> giữa hai đơn vị.</p>
+
+<h2 id="examples">Quy tắc thực tế</h2>
+<p>Bốn bộ quy tắc có sẵn trong <code>crates/ifcnext-validate/rules/</code>; trên project MEP mẫu của Revit (376 000 entity)
+chúng tìm ra 17 cửa đi không có Mark, 1 068 ống gió và ống nước không thuộc hệ thống nào và 50 phụ kiện có port hở.</p>
+<div class="table-wrap"><table>
+<tr><th>Kiểm tra</th><th>Công thức</th></tr>
+<tr><td>Cửa đi và cửa sổ có Mark duy nhất</td><td><code>exists([Identity Data].[Mark]) and count_of([Class] &amp; '|' &amp; [Identity Data].[Mark]) == 1</code></td></tr>
+<tr><td>Tên theo một mẫu</td><td><code>[Name] =~ '^(EXT|INT)-[A-Z]{2}-\d{3}$'</code></td></tr>
+<tr><td>Phần tử nằm trên một tầng</td><td><code>exists([Storey]) or exists([Parent])</code></td></tr>
+<tr><td>Cửa đi đạt cấp chống cháy của tường</td><td><code>rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') &gt;= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')</code></td></tr>
+<tr><td>Ống gió thuộc một hệ thống, không có port hở</td><td><code>exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0</code></td></tr>
+<tr><td>Tường có vật liệu và phân loại</td><td><code>count([Materials]) &gt; 0 and count([Classifications]) &gt; 0</code></td></tr>
+<tr><td>Cửa đi bên ngoài giữ nhiệt</td><td><code>[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] &lt;= 1.8</code></td></tr>
+<tr><td>Mỗi số hiệu không gian chỉ dùng một lần</td><td><code>exists([LongName]) and is_unique([Name])</code></td></tr>
+<tr><td>Cửa đi rộng ít nhất 0,9 m</td><td><code>convert([OverallWidth], 'm') &gt;= 0.9</code></td></tr>
+<tr><td>Mô hình dùng milimét (quy tắc mô hình)</td><td><code>unit('length') == 'mm'</code></td></tr>
+</table></div>
+
+<h2 id="cli">Dòng lệnh</h2>
+<pre data-lang="sh"><code>ifcnext validate FILE --rules RULES.json [--rules ..]   # rule sets: JSON, IDS, a CSV check table, or one formula per line (- is stdin)
+ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command line (repeatable)
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
+ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
+<p><code>--eval</code> là cách thử một công thức trước khi viết quy tắc:</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab
+#100 IFCWALL "Wall 'A'": Wall 'A' / Level 1
+#300 IFCSLAB "Slab": Slab / Level 1</code></pre>
+<p>Dòng của mỗi quy tắc bắt đầu bằng trạng thái: <code>PASS</code>, <code>FAIL</code>, <code>ERR</code> (công thức lỗi trên một
+phần tử, chẳng hạn cộng văn bản với số), <code>NONE</code> (không có phần tử nào trong phạm vi) hoặc <code>N/A</code> (không
+phần tử nào thỏa <code>if</code> của nó). <code>-f json</code> in báo cáo, <code>-f csv</code> mỗi lần không đạt một dòng
+(<code>rule,severity,id,guid,type,name,result,message</code>, mở an toàn trong bảng tính) và <code>-f ndjson</code> mỗi
+lần không đạt một dòng JSON. Mã thoát: 0 khi không quy tắc error nào không đạt, 1 khi có, 2 cho quy tắc không biên dịch được.</p>
+
+<h2 id="report">Báo cáo</h2>
+<pre data-lang="json"><code>{
+  "name": "Door data", "schema": "IFC4", "ok": false, "elements": 124, "ms": 12.4,
+  "summary": {"rules": 4, "rules_passed": 3, "rules_failed": 1, "issues": 17, "empty": 0, "not_applicable": 0, "error": {..}, "warning": {..}, "info": {..}},
+  "rules": [{
+    "id": "R01", "name": "IfcDoor, IfcWindow: exists([Identity Data].[Mark])", "severity": "error", "status": "failed",
+    "scope": 124, "applicable": 124, "passed": 107, "failed": 17, "missing": 0, "errors": 0, "truncated": false,
+    "failures": [{"id": 209843, "guid": "…", "type": "IFCDOOR", "name": "…", "result": "fail", "message": "the check is false",
+                  "values": {"[Identity Data].[Mark]": null}}],
+    "fields_without_value": []
+  }]
+}</code></pre>
+<p><code>result</code> là <code>fail</code> (check sai), <code>missing</code> (không đọc được giá trị) hoặc <code>error</code>.
+<code>max_failures</code> giới hạn số lần không đạt được liệt kê; mọi lần không đạt đều được đếm.</p>
+
+<h2 id="sdks">Trong các SDK</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+m = ifcnext.open("model.ifc")
+r = m.validate([
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {"types": "IfcDoor", "if": "exists([Host])", "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+     "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+], max_failures=20)
+for rule in r["rules"]:
+    print(rule["status"], rule["name"], rule["failed"])
+
+print(m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5))
+print(ifcnext.check_formula("lenn([Name])")["problem"]["message"])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const r = m.validate(["IfcDoor: exists([Identity Data].[Mark])", { types: "IfcDoor", check: "is_unique([Tag])", severity: "warning" }]);
+console.log(r.ok, r.rules.map((x) =&gt; `${x.status} ${x.name}`));
+console.log(m.evaluate("[Storey]", { types: ["IfcDoor"], limit: 3 }));</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rust"><code>use ifcnext::validate::{validate, Options, RuleSet};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let rules = RuleSet::parse(r#"["IfcDoor: exists([Identity Data].[Mark])", {"types": "IfcDoor", "check": "is_unique([Tag])"}]"#)?;
+let report = validate(&amp;m, &amp;rules, &amp;Options { max_failures: Some(20), ..Options::default() });
+println!("{}", report.to_text(5));
+std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
+</div>
+</div>
+<p>Mọi ngôn ngữ đều có <code>validate</code>, <code>evaluate</code> và <code>checkFormula</code> (xem
+<a href="bindings.html">hướng dẫn SDK</a>); báo cáo là cùng một JSON ở mọi nơi.</p>
+
+<h3 id="over-http-and-mcp">Qua HTTP và MCP</h3>
+<p><code>ifcnext serve</code> trả lời <code>POST /api/v1/validate</code> với <code>{"model", "rules"}</code> (hoặc <code>"rules_file"</code>, một
+bộ quy tắc trong thư mục được phục vụ), <code>POST /api/v1/evaluate</code> và <code>POST /api/v1/validate_check</code>
+(xem <a href="http-api.html">HTTP API</a>). AI agent có các công cụ <code>ifc_validate</code>, <code>ifc_evaluate</code> và
+<code>ifc_validate_check</code> (xem <a href="mcp.html">MCP server</a>), nên một trợ lý có thể viết quy tắc, thử trên vài
+phần tử rồi chạy trên cả mô hình.</p>
+
+<h3 id="in-the-browser">Trong trình duyệt</h3>
+<p><a href="web-viewer.html">Gói web</a> kiểm tra bằng WebAssembly, không cần server:</p>
+<pre data-lang="js"><code>const report = model.validate(["IfcDoor: exists([Tag])"]);
+const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   // e.g. to colour them in the viewer</code></pre>
+
+<h2 id="speed">Tốc độ</h2>
+<p>Quy tắc được biên dịch một lần: tên được phân giải thành trường, property và quan hệ, và một biểu thức chính quy hằng
+được dựng một lần cho cả lượt chạy. Engine chỉ đọc những gì quy tắc cần (property chỉ khi một quy tắc đọc property, đồ thị
+quan hệ chỉ cho các quan hệ được dùng) và kiểm tra các phần tử song song. Trên mẫu MEP của Revit (376 000 entity,
+13 700 phần tử) tám quy tắc xuất Revit chạy trong khoảng 0,2 s sau khi mở mô hình.</p>
+
+<h2 id="ids">File IDS</h2>
+<p>Một <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information
+Delivery Specification</a> của buildingSMART (IDS 1.0, <code>.ids</code>) cũng là một bộ quy tắc: truyền nó cho <code>--rules</code>, hoặc làm văn bản
+quy tắc trong các SDK. Mỗi specification trở thành một quy tắc: phần applicability cho các kiểu và <code>if</code>, phần
+requirements cho <code>check</code>. Mỗi facet được kiểm bằng <code>ids_facet()</code>, một hàm công thức
+theo đúng quy tắc IDS 1.0: trên 333 trường hợp của bộ test IDS của buildingSMART, cả 333 cho kết quả đúng.
+<code>minOccurs</code> là 1 khi file không ghi: một specification phải có phần tử khớp (<code>minOccurs="1"</code>)
+hoặc không được có phần tử nào khớp (<code>maxOccurs="0"</code>) còn có thêm một quy tắc mô hình, <code>ID-applies</code>.</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Facet</th><th>Đọc</th></tr>
+<tr><td>entity</td><td>Đúng lớp (không tính lớp con; tên viết hoa như IDS), và predefined type: của phần tử, <code>ObjectType</code> khi là <code>USERDEFINED</code>, nếu không thì của đối tượng type. Các lớp IFC2X3 như <code>IFCAIRTERMINAL</code> được ánh xạ sang occurrence và type tương ứng.</td></tr>
+<tr><td>attribute</td><td>Một thuộc tính theo tên (hoặc theo mẫu tên), không bao giờ là property. Chuỗi và danh sách rỗng thì trượt; thuộc tính derived và inverse không kiểm được.</td></tr>
+<tr><td>property</td><td>Bộ thuộc tính của phần tử, của type (của phần tử được ưu tiên), của vật liệu, predefined property set và quantity. Mọi property khớp tên đều phải đạt; <code>dataType</code> phải khớp kiểu của giá trị.</td></tr>
+<tr><td>classification</td><td>Hệ thống (<code>IfcClassification</code> gốc) và mã của từng tham chiếu; tham chiếu của phần tử thay cho của type trong cùng hệ thống. Tham chiếu của vật liệu cũng được tính.</td></tr>
+<tr><td>material</td><td>Tên và danh mục của vật liệu, lớp, profile và thành phần, cùng tên của các bộ</td></tr>
+<tr><td>partOf</td><td>Tập hợp, chứa trong (cả qua tổng thể mà phần tử thuộc về), nhóm và hệ thống, lỗ mở và phần lấp, lồng nhau; cha gián tiếp cũng tính</td></tr>
+</table></div>
+<p>Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa),
+cận và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality <code>required</code>,
+<code>optional</code> và <code>prohibited</code> dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả,
+mẫu không phải biểu thức chính quy, cận không phải số) được báo kèm specification và gợi ý, trước khi đọc mô hình.</p>
+
+<h2 id="spreadsheet-names">Tên theo kiểu bảng tính</h2>
+<p>Công thức theo kiểu các bộ kiểm tra của bảng tính và công cụ BIM chạy được nguyên như đã viết: <code>[Param]</code>, chuỗi <code>[A].[B]</code>,
+<code>IF</code>, <code>AND</code>, <code>OR</code>, <code>NOT</code>, <code>Regex(text, pattern)</code> và <code>IsMatch</code> (không phân biệt
+hoa thường), <code>IsNullOrEmpty</code>, <code>CountOf</code>, <code>IsUnique</code>. Quy tắc còn có kiểu, bộ lọc, <code>if</code>,
+mức độ nghiêm trọng và thông báo, và mỗi lần không đạt đều liệt kê các giá trị nó đã đọc.</p>
+</main>
+<script src="../../assets/search-index.vi.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

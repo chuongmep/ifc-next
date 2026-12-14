@@ -1,5 +1,5 @@
 # Rust needs no binding: the examples use the `ifcnext` crate directly (the same engine the
-# C ABI wraps; `ifcnext::write`, `ifcnext::edit`, `ifcnext::clash` and `ifcnext::convert` are on by default). Not a workspace member;
+# C ABI wraps; `ifcnext::write`, `ifcnext::edit`, `ifcnext::clash`, `ifcnext::convert` and `ifcnext::validate` are on by default). Not a workspace member;
 # bindings/test_all.ps1 runs them with the workspace target dir:
 #   cargo run --manifest-path bindings/rust/Cargo.toml --bin smoke -- model.ifc
 [package]
@@ -29,3 +29,7 @@ path = "clash_test.rs"
 [[bin]]
 name = "convert_test"
 path = "convert_test.rs"
+
+[[bin]]
+name = "validate_test"
+path = "validate_test.rs"

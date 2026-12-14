@@ -10,7 +10,7 @@
 <meta property="og:title" content="Go SDK guide · ifcnext docs">
 <meta property="og:description" content="Use ifcnext from Go: install, load the library, query elements, stream, handle errors. Complete example with expected output.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -27,10 +27,10 @@ The Go SDK is new and has had less use than the others. If something does not wo
 </div>
 
 <h2>1. Install</h2>
-<p>Each release tags the module (<code>bindings/go/v0.4.0</code>):</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.4.0</code></pre>
+<p>Each release tags the module (<code>bindings/go/v0.5.0</code>):</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.5.0</code></pre>
 <p>The module carries the C header (<code>ifcnext.h</code>) but not the native library: unzip
-<code>ifcnext-c-0.4.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
+<code>ifcnext-c-0.5.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
 (<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>), as in the example below.</p>
 <h3>Where the library goes</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
@@ -119,14 +119,14 @@ func main() {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.4.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.5.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 go run . C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.4.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.5.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc</code></pre>
@@ -293,6 +293,9 @@ fmt.Println(string(out)) // attach this to bug reports</code></pre>
 <tr><td><code>m.Convert(output, options)</code></td><td>(ConvertReport, error)</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
 <tr><td><code>m.ConvertBytes(format, options)</code></td><td>([]byte, ConvertReport, error)</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
 <tr><td><code>ifcnext.Convert(path, output, options)</code></td><td>(ConvertReport, error)</td><td>Convert a file without keeping it open; <code>ifcnext.ConvertFormats()</code> lists the formats</td></tr>
+<tr><td><code>m.Validate(rules, options)</code></td><td>(ValidationReport, error)</td><td>Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in <a href="validate.html">Validate</a></td></tr>
+<tr><td><code>m.Evaluate(formula, q)</code></td><td>([]FormulaValue, error)</td><td>A formula's value on each element (<code>q</code>: Types, Where, Limit)</td></tr>
+<tr><td><code>ifcnext.Validate(path, rules, options)</code></td><td>(ValidationReport, error)</td><td>Validate a file without keeping it open; <code>ifcnext.CheckFormula(formula)</code> compiles a formula</td></tr>
 <tr><td><code>m.Call(op, args, &amp;out), m.Stream(op, args, nil)</code></td><td>error, (*Records, error)</td><td>Any operation; <code>out</code> is decoded with encoding/json</td></tr>
 <tr><td><code>ifcnext.Call(op, args, &amp;out)</code></td><td>error</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>*ifcnext.Error</code></td><td>error</td><td><code>.Code</code>, <code>.Message</code></td></tr>

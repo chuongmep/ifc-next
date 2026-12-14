@@ -75,6 +75,21 @@ test("elements: flat records with the chosen fields", () => {
   m.close();
 });
 
+test("validate: rules, formulas and their check", () => {
+  const m = ifc.open(bytes("wall_opening.ifc"));
+  const r = m.validate(["IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\\d+$'", { id: "T", types: "IfcWall", check: "[Tag] is not null", message: "{[Name]} has no tag" }]);
+  assert.equal(r.ok, false);
+  assert.equal(r.rules[0].status, "passed");
+  assert.equal(r.rules[1].failures[0].message, "Wall 'A' has no tag");
+  assert.equal(m.validate("IfcWall: true", { format: "csv" }).text.split("\n")[0], "rule,severity,id,guid,type,name,result,message");
+  assert.equal(m.evaluate("upper([Name])", { types: ["IfcWall"] }).values[0].value, "WALL 'A'");
+  assert.throws(() => m.validate(["IfcWall: [Name] =="]), (e) => e instanceof IfcError && e.code === "bad_request");
+  assert.deepEqual(ifc.checkFormula("[A] > 1"), { ok: true, fields: ["A"] });
+  assert.match(ifc.checkFormula("lenn(1)").problem.message, /did you mean "len"/);
+  assert.ok(ifc.checkFormula().functions.includes("regex_replace"));
+  m.close();
+});
+
 test("errors are IfcError with a code", () => {
   assert.throws(() => ifc.open(new TextEncoder().encode("not an ifc")), (e) => e instanceof IfcError && e.code === "ifc");
   const m = ifc.open(bytes("geometry.ifc"));
@@ -454,7 +469,7 @@ test("setLog and followLog: levels, and records handed over after each call", as
   assert.throws(() => lib.setLog({ level: "loud" }), (e) => e instanceof IfcError && e.code === "bad_request");
   // in memory only: no file, no stderr
   assert.throws(() => lib.setLog({ file: "x.log" }), (e) => e.code === "bad_request");
-  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics,convert");
+  assert.equal(lib.version().static_ops.join(), "version,log,diagnostics,convert,validate_check");
   const got = [];
   lib.followLog("debug", (r) => got.push(r));
   const m = lib.open(bytes("wall_opening.ifc"));

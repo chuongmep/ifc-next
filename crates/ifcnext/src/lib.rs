@@ -127,6 +127,23 @@
 //! # #[cfg(not(feature = "convert"))]
 //! # fn main() {}
 //! ```
+//!
+//! # Validate
+//!
+//! ```no_run
+//! # #[cfg(feature = "validate")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use ifcnext::validate::{validate, Options, RuleSet};
+//!
+//! let m = ifcnext::Model::open("house.ifc")?;
+//! let rules = RuleSet::parse(r"IfcDoor: [Tag] =~ '^D-d{3}$' and is_unique([Tag])")?;
+//! let report = validate(&m, &rules, &Options::default());
+//! println!("{}", report.to_text(10));
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "validate"))]
+//! # fn main() {}
+//! ```
 #![warn(missing_docs)]
 
 #[doc(inline)]
@@ -152,3 +169,9 @@ pub use ifcnext_clash as clash;
 /// [`ifcnext-convert`](https://docs.rs/ifcnext-convert) crate).
 #[cfg(feature = "convert")]
 pub use ifcnext_convert as convert;
+
+/// Rule-based data checks: formulas over attributes, properties and
+/// relations, with regular expressions (the
+/// [`ifcnext-validate`](https://docs.rs/ifcnext-validate) crate).
+#[cfg(feature = "validate")]
+pub use ifcnext_validate as validate;

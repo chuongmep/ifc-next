@@ -1,0 +1,13 @@
+# name: Common mistakes (run: ifcnext validate --rules mistakes.csv)
+Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance,Mesage
+M-01,Misspelt predicate,high,WHERE,Class,equals,Door,,,
+,,,CHECK,OverallWidth,at leest,813,mm,,
+M-02,Text where a number goes,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,OverallWidth,at least,wide,mm,,
+M-03,Unknown unit and relation,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,OverallHeight,at most,2400,milimeter,,
+,,,AND,@hots.Name,exists,,,,
+M-04,A formula that does not compile,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,lenn([Name]) + 1,greater than,3,,,
+M-05,Value on exists and a bad regex,error,CHEK,Name,exists,yes,,,
+,,,CHECK,Tag,matches,D-(\d+,,,

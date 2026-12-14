@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="45bd0d328027">
+<meta name="ifcnext-source" content="1f68da4c99b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Tự triển khai (self-hosting) · Tài liệu ifcnext">
 <meta property="og:description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -41,7 +41,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>Mỗi release phát hành một image cho <code>linux/amd64</code> và <code>linux/arm64</code> lên GitHub Container Registry,
-gắn tag theo phiên bản (ví dụ <code>0.4.0</code>), minor version của nó và <code>latest</code>:</p>
+gắn tag theo phiên bản (ví dụ <code>0.5.0</code>), minor version của nó và <code>latest</code>:</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>Hoặc tự build từ bản clone: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>Sau đó bạn chỉ cần file

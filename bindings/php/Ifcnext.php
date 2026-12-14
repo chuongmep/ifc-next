@@ -217,6 +217,49 @@ final class IfcException extends \RuntimeException
  *     errors: list<ClashError>,
  *     tests: list<ClashTestResult>
  * }
+ * @psalm-type ValidationFailure = array{
+ *     id: int,
+ *     guid?: string,
+ *     type?: string,
+ *     name?: string,
+ *     result: string,
+ *     message: string,
+ *     values?: array<string, mixed>
+ * }
+ * @psalm-type ValidationRule = array{
+ *     id: string,
+ *     name: string,
+ *     severity: string,
+ *     status: string,
+ *     check: string,
+ *     scope: int,
+ *     applicable: int,
+ *     passed: int,
+ *     failed: int,
+ *     missing: int,
+ *     errors: int,
+ *     fields_without_value?: list<string>,
+ *     failures: list<ValidationFailure>,
+ *     truncated: bool,
+ *     ...
+ * }
+ * @psalm-type ValidationReport = array{
+ *     name?: string,
+ *     schema?: string,
+ *     ok: bool,
+ *     elements?: int,
+ *     ms?: float|int,
+ *     summary?: array<string, mixed>,
+ *     rules?: list<ValidationRule>,
+ *     text?: string
+ * }
+ * @psalm-type FormulaValue = array{id: int, type?: string, name?: string, value?: mixed, error?: string}
+ * @psalm-type FormulaCheck = array{
+ *     ok?: bool,
+ *     fields?: list<string>,
+ *     problem?: array{message: string, line: int, column: int, snippet: string},
+ *     functions?: list<string>
+ * }
  * @psalm-type ElementRef = array{id: int, guid: string}
  * @psalm-type OpeningRef = array{id: int, fill?: ElementRef}
  * @psalm-type ElementResult = array{id: int, guid: string, openings?: list<OpeningRef>}
@@ -877,6 +920,8 @@ final class Records implements \IteratorAggregate
  * @psalm-import-type TreeNode from Types
  * @psalm-import-type ClashReport from Types
  * @psalm-import-type ConvertReport from Types
+ * @psalm-import-type ValidationReport from Types
+ * @psalm-import-type FormulaValue from Types
  */
 final class Model extends Handle
 {
@@ -1127,6 +1172,47 @@ final class Model extends Handle
         unset($options['output']);
         [$report, $bytes] = $this->callRaw('convert', ['format' => $format] + $options);
         return [$bytes, $report];
+    }
+
+    /**
+     * Checks this model's data against rules. A rule is a formula over an element's attributes,
+     * properties and relations, with regular expressions; a missing value is null, and a check
+     * that reads null counts as "missing", not as passed.
+     *
+     *   $r = $m->validate([
+     *       'IfcDoor, IfcWindow: exists([Identity Data].[Mark])',
+     *       ['id' => 'T', 'types' => 'IfcWall', 'check' => '[Tag] is not null', 'message' => '{[Name]} has no tag'],
+     *   ]);
+     *
+     * @param array<mixed>|string $rules A list of rules (strings "TYPES: FORMULA" or arrays with types,
+     *     where, if, check, message, severity, id, name), a rule set ['name' => ..., 'rules' => [...]],
+     *     or text (JSON, an IDS file, a CSV check table, or one formula per line).
+     * @param array<string, mixed> $options The fields of docs/ABI.md, "validate": max_failures, values,
+     *     ids, only, severity, format ('json', 'csv' or 'text': then the reply is ['ok', 'text']).
+     * @return ValidationReport
+     * @throws IfcException "bad_request" for a rule that does not compile (the message shows where).
+     */
+    public function validate(array|string $rules, array $options = []): array
+    {
+        return $this->call('validate', ['rules' => $rules] + $options);
+    }
+
+    /**
+     * The value of a formula on each element (or once, for a model formula); try a formula
+     * before writing a rule.
+     *
+     *   $m->evaluate('[Host].[Name]', ['IfcDoor'], null, 5);
+     *
+     * @param string $formula The formula.
+     * @param list<string>|string|null $types Entity types; null: every element.
+     * @param list<string>|string|null $where Filters (FIELD OP VALUE).
+     * @param int|null $limit At most this many elements.
+     * @return list<FormulaValue> One per element: id, type, name, and value or error.
+     * @throws IfcException "bad_request" for a formula that does not compile.
+     */
+    public function evaluate(string $formula, array|string|null $types = null, array|string|null $where = null, ?int $limit = null): array
+    {
+        return $this->call('evaluate', ['formula' => $formula, 'types' => $types, 'where' => $where, 'limit' => $limit])['values'];
     }
 }
 
@@ -1792,11 +1878,38 @@ function convertFormats(): array
 }
 
 /**
+ * Checks the IFC file $path against rules without keeping it open (see Model::validate).
+ *
+ * @param string $path The IFC file.
+ * @param array<mixed>|string $rules The rules, as for Model::validate.
+ * @param array<string, mixed> $options As for Model::validate.
+ * @return array<string, mixed> The report (see Types: ValidationReport).
+ * @throws IfcException As Model::validate, and when the file cannot be read (io, ifc).
+ */
+function validate(string $path, array|string $rules, array $options = []): array
+{
+    return call('validate', ['path' => $path, 'rules' => $rules] + $options);
+}
+
+/**
+ * Compiles a validation formula without a model.
+ *
+ * @param string|null $formula The formula; null lists every function name.
+ * @return array<string, mixed> ['ok' => true, 'fields' => [...]] with the fields it reads, or
+ *     ['ok' => false, 'problem' => ['message', 'line', 'column', 'snippet']]; with no formula,
+ *     ['functions' => [...]] (see Types: FormulaCheck).
+ */
+function checkFormula(?string $formula = null): array
+{
+    return call('validate_check', ['formula' => $formula]);
+}
+
+/**
  * A stateless operation by name, e.g. call('version') (ABI and library version, and every
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit, clash, convert, log, diagnostics.
+ * @param string $op Operation name: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.

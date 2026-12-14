@@ -415,6 +415,30 @@ public final class Model: Handle {
         let (js, bin) = try callRaw("convert", args)
         return (bin, ConvertReport(raw: js as? [String: Any] ?? [:]))
     }
+
+    /// Checks this model's data against rules. A rule is a formula over an element's attributes,
+    /// properties and relations, with regular expressions; a missing value is null, and a check
+    /// that reads null counts as "missing", not as passed.
+    /// - Parameters:
+    ///   - rules: A list of rules (strings `"TYPES: FORMULA"` or dictionaries with types, where, if,
+    ///     check, message, severity, id, name), a rule set `["name": ..., "rules": [...]]`, or text
+    ///     (JSON, an IDS file, a CSV check table, or one formula per line).
+    ///   - options: The JSON fields of docs/ABI.md, "validate" (max_failures, values, ids, only,
+    ///     severity, format "json", "csv" or "text": then the report has only `ok` and `text`).
+    /// - Throws: `IfcError` "bad_request" for a rule that does not compile.
+    public func validate(_ rules: Any, options: [String: Any] = [:]) throws -> ValidationReport {
+        var args = convertArgs(options)
+        args["rules"] = rules
+        return try ValidationReport(raw: call("validate", args) as? [String: Any] ?? [:])
+    }
+
+    /// The value of a formula on each element (or once, for a model formula); try a formula
+    /// before writing a rule. One value per element: id, type, name, and value or error.
+    /// - Throws: `IfcError` "bad_request" for a formula that does not compile.
+    public func evaluate(_ formula: String, types: [String]? = nil, where filters: [String]? = nil, limit: Int? = nil) throws -> [FormulaValue] {
+        let r = try call("evaluate", ["formula": formula, "types": types, "where": filters, "limit": limit]) as? [String: Any] ?? [:]
+        return jArray(r["values"]).map { FormulaValue(raw: $0 as? [String: Any] ?? [:]) }
+    }
 }
 
 /// A stateless operation by name, e.g. `try call("version")`; returns the decoded JSON reply.
@@ -939,6 +963,20 @@ public func convertFormats() throws -> [ConvertFormat] {
     return jArray(r["formats"]).map { ConvertFormat(raw: $0 as? [String: Any] ?? [:]) }
 }
 
+/// Checks the IFC file `path` against rules without keeping it open (see `Model.validate(_:options:)`).
+public func validate(path: String, rules: Any, options: [String: Any] = [:]) throws -> ValidationReport {
+    var args = convertArgs(options)
+    args["path"] = path
+    args["rules"] = rules
+    return try ValidationReport(raw: call("validate", args) as? [String: Any] ?? [:])
+}
+
+/// Compiles a validation formula without a model: `ok` with the `fields` it reads, or not `ok`
+/// with the `problem`; with no formula, `functions` lists every function name.
+public func checkFormula(_ formula: String? = nil) throws -> FormulaCheck {
+    try FormulaCheck(raw: call("validate_check", ["formula": formula]) as? [String: Any] ?? [:])
+}
+
 // ------------------------------------------------------------------ JSON helpers
 
 func jsonText(_ o: [String: Any]) -> String {
@@ -1313,6 +1351,136 @@ public struct ClashError: JSONReply {
     public var id: Int64 { jInt64(raw["id"]) ?? 0 }
     /// What went wrong.
     public var error: String { jString(raw["error"]) ?? "" }
+}
+
+/// Reply of `Model.validate(_:options:)` and `validate(path:rules:options:)`.
+public struct ValidationReport: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `validate` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The rule set's name.
+    public var name: String { jString(raw["name"]) ?? "" }
+    /// The model's schema (IFC2X3, IFC4, ...).
+    public var schema: String { jString(raw["schema"]) ?? "" }
+    /// No rule of severity "error" failed (missing values and errors count as failures).
+    public var ok: Bool { jBool(raw["ok"]) }
+    /// Elements looked at.
+    public var elements: Int { jInt(raw["elements"]) }
+    /// Wall time in milliseconds.
+    public var ms: Double { jDouble(raw["ms"]) ?? 0 }
+    /// Counts per severity and in all (rules, rules_passed, rules_failed, issues, ...).
+    public var summary: [String: Any] { raw["summary"] as? [String: Any] ?? [:] }
+    /// One result per rule, in rule set order.
+    public var rules: [ValidationRule] { jArray(raw["rules"]).map { ValidationRule(raw: $0 as? [String: Any] ?? [:]) } }
+    /// With format "csv" or "text": the report as text, else nil.
+    public var text: String? { jString(raw["text"]) }
+}
+
+/// The result of one rule of a `ValidationReport`.
+public struct ValidationRule: JSONReply {
+    /// The result as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded rule result.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// The rule's id.
+    public var id: String { jString(raw["id"]) ?? "" }
+    /// The rule's name.
+    public var name: String { jString(raw["name"]) ?? "" }
+    /// "error", "warning" or "info".
+    public var severity: String { jString(raw["severity"]) ?? "" }
+    /// "passed", "failed", "error", "empty" or "not_applicable".
+    public var status: String { jString(raw["status"]) ?? "" }
+    /// Elements of the rule's types.
+    public var scope: Int { jInt(raw["scope"]) }
+    /// Elements where its "if" holds.
+    public var applicable: Int { jInt(raw["applicable"]) }
+    /// Elements that passed.
+    public var passed: Int { jInt(raw["passed"]) }
+    /// Elements that failed.
+    public var failed: Int { jInt(raw["failed"]) }
+    /// Elements whose check read a missing value.
+    public var missing: Int { jInt(raw["missing"]) }
+    /// Elements whose check could not be evaluated.
+    public var errors: Int { jInt(raw["errors"]) }
+    /// The failures listed (at most max_failures; all are counted).
+    public var failures: [ValidationFailure] { jArray(raw["failures"]).map { ValidationFailure(raw: $0 as? [String: Any] ?? [:]) } }
+    /// Whether more failures were found than listed.
+    public var truncated: Bool { jBool(raw["truncated"]) }
+    /// Fields the check read that no element in scope has.
+    public var fieldsWithoutValue: [String] { jStrings(raw["fields_without_value"]) }
+}
+
+/// An element that did not pass a `ValidationRule`.
+public struct ValidationFailure: JSONReply {
+    /// The failure as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded failure.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// STEP id (0 for a model rule).
+    public var id: Int64 { jInt64(raw["id"]) ?? 0 }
+    /// IFC GlobalId, or nil.
+    public var guid: String? { jString(raw["guid"]) }
+    /// IFC type, upper-case (e.g. "IFCWALL"), or nil.
+    public var type: String? { jString(raw["type"]) }
+    /// The element's Name, or nil.
+    public var name: String? { jString(raw["name"]) }
+    /// "fail", "missing" or "error".
+    public var result: String { jString(raw["result"]) ?? "" }
+    /// The rule's message for this element.
+    public var message: String { jString(raw["message"]) ?? "" }
+    /// The values the check read, by field (empty when none, or when values are off).
+    public var values: [String: Any] { raw["values"] as? [String: Any] ?? [:] }
+}
+
+/// One value of `Model.evaluate(_:types:where:limit:)`.
+public struct FormulaValue: JSONReply {
+    /// The value as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded value.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// STEP id (0 for a model formula).
+    public var id: Int64 { jInt64(raw["id"]) ?? 0 }
+    /// IFC type, upper-case, or nil.
+    public var type: String? { jString(raw["type"]) }
+    /// The element's Name, or nil.
+    public var name: String? { jString(raw["name"]) }
+    /// The value as decoded JSON (String, NSNumber, NSNull, [Any], [String: Any]), or nil when it failed.
+    public var value: Any? { raw["value"] }
+    /// Why the formula could not be evaluated on this element, or nil.
+    public var error: String? { jString(raw["error"]) }
+}
+
+/// Reply of `checkFormula(_:)`.
+public struct FormulaCheck: JSONReply {
+    /// The reply as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded `validate_check` reply.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// Whether the formula compiles.
+    public var ok: Bool { jBool(raw["ok"]) }
+    /// The fields the formula reads.
+    public var fields: [String] { jStrings(raw["fields"]) }
+    /// Where the formula does not compile, or nil.
+    public var problem: FormulaProblem? { (raw["problem"] as? [String: Any]).map { FormulaProblem(raw: $0) } }
+    /// With no formula: every function name.
+    public var functions: [String] { jStrings(raw["functions"]) }
+}
+
+/// Why a formula of `checkFormula(_:)` does not compile.
+public struct FormulaProblem: JSONReply {
+    /// The problem as decoded JSON.
+    public let raw: [String: Any]
+    /// Wraps a decoded problem.
+    public init(raw: [String: Any]) { self.raw = raw }
+    /// What is wrong.
+    public var message: String { jString(raw["message"]) ?? "" }
+    /// Line, from 1.
+    public var line: Int { jInt(raw["line"]) }
+    /// Column, from 1.
+    public var column: Int { jInt(raw["column"]) }
+    /// The line with a caret under the mistake.
+    public var snippet: String { jString(raw["snippet"]) ?? "" }
 }
 
 /// An element (or door, window) that was written: its id and GlobalId.

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="ifcnext-source" content="868e78a5baa5">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
+<meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="検証：ルールでデータをチェック · ifcnext ドキュメント">
+<meta property="og:description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-13">
+<main>
+<h1>検証：ルールでデータをチェック</h1>
+<p class="lead"><code>ifcnext validate</code> はモデルのデータを<b>ルール</b>でチェックします。ルールは要素の属性、プロパティ、
+リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに
+不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、
+ブラウザーでも動きます。</p>
+
+<h2 id="quick-start">クイックスタート</h2>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --rule "IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'" --rule "IfcWall, IfcSlab: [Tag] is not null"
+PASS error   R01  IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'  (1/1 passed)
+FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
+       #100 IFCWALL "Wall 'A'": the check is false — [Tag] = null
+       #300 IFCSLAB "Slab": the check is false — [Tag] = null
+       note: no element in scope has a value for [Tag]
+2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms</code></pre>
+<p>重大度 <code>error</code> のルールが不合格になると終了コードは 1 になるので、CI でモデルをチェックできます。大きな
+ルールセットはファイルに置きます。1 行に 1 つの式か、JSON です：</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
+ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="rules">ルール</h2>
+<p>ルールセットは <code>rules</code> を持つ JSON オブジェクト（またはリストだけ）です。ルールは文字列
+<code>"TYPES: FORMULA"</code> かオブジェクトです：</p>
+<pre data-lang="json"><code>{
+  "schema_version": 1,
+  "name": "Door data",
+  "rules": [
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {
+      "id": "DOOR-02",
+      "name": "A door is rated at least as high as its wall",
+      "severity": "error",
+      "types": ["IfcDoor"],
+      "where": ["storey=Level 1"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "rank([Pset_DoorCommon.FireRating], 'EI30,EI60,EI90') &gt;= rank([Host].[Pset_WallCommon.FireRating], 'EI30,EI60,EI90')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+    {"scope": "model", "check": "count(elements('IfcSpace')) &gt; 0", "message": "the model has no spaces"}
+  ]
+}</code></pre>
+<div class="table-wrap"><table>
+<tr><th>キー</th><th>意味</th></tr>
+<tr><td><code>check</code></td><td>真でなければならない式。必須。</td></tr>
+<tr><td><code>types</code></td><td>ルールを適用するエンティティ型（<code>*</code> のグロブ可、大文字小文字は区別しない）。既定：すべての要素。</td></tr>
+<tr><td><code>where</code></td><td><a href="querying.html">フィルター</a>（<code>storey=Level 1</code>、<code>Pset_WallCommon.IsExternal=true</code>）。すべてに一致する必要があります。</td></tr>
+<tr><td><code>if</code></td><td>式：これが真になる場所だけにルールを適用します（防火壁の中のドアなど）。</td></tr>
+<tr><td><code>severity</code></td><td><code>error</code>（既定）、<code>warning</code>、<code>info</code>。実行を失敗させるのは error だけです。</td></tr>
+<tr><td><code>message</code></td><td>不合格時のテキスト。<code>{formula}</code> 部分を含められます：<code>"{[Name]} has no mark"</code>。<code>{{</code> は波かっこ 1 つです。</td></tr>
+<tr><td><code>scope</code></td><td><code>model</code>：ルールをモデルに対して 1 回だけ実行します（types、where、if はなし）。</td></tr>
+<tr><td><code>id</code>、<code>name</code>、<code>description</code>、<code>tags</code></td><td>レポートに表示されます。id の既定は <code>R01</code>、<code>R02</code>、...</td></tr>
+<tr><td><code>enabled</code></td><td><code>false</code> でルールを除外します。</td></tr>
+</table></div>
+<p>キー、関数、関数の位置にあるフィールド名、正規表現の綴りの誤りは、ルール、行と列、誤りの下のキャレットとともに
+報告されます。ルールセットの問題は、モデルを読む前にすべて一度に一覧表示されます：</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate --check "lenn([Name]) &gt; 2"
+error: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) &gt; 2
+  ^^^^</code></pre>
+
+<h2 id="checks">式を使わないチェック</h2>
+<p>ルールは、スプレッドシートのように名前付きの条件として書くこともできます。1 行に 1 つの条件を並べた表
+（CSV、タブ区切り、または小数点にカンマを使うロケールで Excel が保存する <code>;</code> 区切り）か、JSON オブジェクトとして書きます。
+各条件は式に変換されるので、レポートも速度も同じです。</p>
+<pre data-lang="text"><code>Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,OverallWidth,at least,813,mm,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,</code></pre>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules checks.csv</code></pre>
+<p>同じ表は Excel ブックのままでも使えます。<code>--rules checks.xlsx</code> は、1 行目が列名になっているすべてのシートを読みます
+（説明用などのほかのシートは無視されます）。CSV ファイルは、Excel が保存する UTF-8、UTF-16、Windows-1252 のどれでもかまいません。</p>
+<p>最初の <code>CHECK</code> より前の <code>WHERE</code> 行と <code>AND</code> 行で要素を選びます（<code>Class</code> 行で
+型を指定します）。<code>CHECK</code> 行と、その後の <code>AND</code> 行は、すべて満たされる必要があります。ルール id が空の行は
+上のルールの続きです。列は Rule ID、Rule name、Description、Severity、Logic、Property、Predicate、Value、
+Unit、Tolerance、Message、Tags、Enabled で、順序は問いません。</p>
+<div class="table-wrap"><table>
+<tr><th>Predicate</th><th>値</th></tr>
+<tr><td><code>exists</code>、<code>not exists</code></td><td>なし</td></tr>
+<tr><td><code>equals</code>、<code>not equals</code></td><td>数値、テキスト、または true/false（テキストは大文字小文字を区別せずに比較）</td></tr>
+<tr><td><code>greater than</code>、<code>at least</code>、<code>less than</code>、<code>at most</code></td><td>数値（単位付き可）</td></tr>
+<tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
+<tr><td><code>in list</code>、<code>not in list</code></td><td><code>A; B; C</code></td></tr>
+<tr><td><code>contains</code>、<code>not contains</code>、<code>starts with</code>、<code>ends with</code></td><td>テキスト（大文字小文字は区別しない）</td></tr>
+<tr><td><code>matches</code></td><td>値全体に一致する正規表現。そのまま書きます（<code>D-\d{3}</code>）</td></tr>
+<tr><td><code>like</code></td><td>ワイルドカード <code>*</code> と <code>?</code>（<code>D-*</code>）</td></tr>
+<tr><td><code>equals property</code></td><td>別のプロパティ（<code>@host.Pset_WallCommon.FireRating</code>）</td></tr>
+<tr><td><code>unique</code></td><td>なし：ルールの他の要素に同じ値を持つものがない</td></tr>
+<tr><td><code>formula</code></td><td>式。それ以外のすべてに</td></tr>
+</table></div>
+<p>プロパティは、属性（<code>OverallWidth</code>）、<code>Set.Property</code>（<code>Identity Data.Mark</code>）、関連する要素のもの
+（<code>@host.Name</code>、<code>@storey.Name</code>、<code>@type.Pset_DoorCommon.FireRating</code>。
+<code>@materials.Name</code> のようなリストを通す場合は、1 項目が一致すれば十分です）、または式（<code>[OverallWidth] + [OverallHeight]</code>）です。
+単位を付けると、モデルの値が先に変換されるので、<code>813 mm</code> はフィート単位のモデルでも使えます。値に単位を付けることもできます
+（<code>813 mm</code>）。不合格時は、メッセージを指定しない限り、求められた内容と要素の実際の値が示されます。例：
+<code>OverallWidth must be at least 813 mm (is 723.9 mm)</code>。</p>
+<p>JSON では、<code>check</code> と <code>if</code> が同じ条件を、1 つのオブジェクトまたはリストで受け取ります：</p>
+<pre data-lang="json"><code>{"id": "CK-01", "types": "IfcDoor",
+ "if": {"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": true},
+ "check": [{"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"},
+           {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}</code></pre>
+<h3 id="mistakes">ルールファイルの誤り</h3>
+<p>ルールファイルは実行前に検査され、すべての誤りが一度に、行と列（ブックではシート、JSON では条件も）と直し方つきで報告されます。
+モデルなしの <code>ifcnext validate --rules FILE</code> はファイルの検査だけを行い、読み込んだルールか誤りを一覧にします（誤りがあれば終了コード 2）。</p>
+<pre data-lang="text"><code>$ ifcnext validate --rules mistakes.csv
+rule M-01, row 4, Predicate: unknown predicate "at leest" (did you mean "at least"?): use exists, ...
+rule M-02, row 6, Value: at least needs a number, not "wide"
+rule M-03, row 8, Unit: unknown unit "milimeter" (did you mean "mm"?)
+rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) + 1
+  ^^^^</code></pre>
+<p>ファイルは正しくても、名前がモデルの何とも一致しないときは、レポートに注記が付きます。例：
+<code>note: the model has no IFCDOR (did you mean "IFCDOOR"?)</code>。</p>
+
+<h2 id="formulas">式</h2>
+<h3 id="fields-and-properties">フィールドとプロパティ</h3>
+<div class="table-wrap"><table>
+<tr><th>書き方</th><th>読み取るもの</th></tr>
+<tr><td><code>[Name]</code> <code>[Tag]</code> <code>[GlobalId]</code> <code>[Class]</code> <code>[Description]</code> <code>[ObjectType]</code></td><td>属性（<code>[Class]</code> はエンティティ型、<code>IFCDOOR</code>）</td></tr>
+<tr><td><code>[OverallWidth]</code> <code>[Elevation]</code> <code>[LongName]</code> <code>[FlowDirection]</code></td><td>ドア、窓、階、スペース、ポートなどの名前付き属性</td></tr>
+<tr><td><code>[#8]</code>、<code>attr(8)</code></td><td>STEP レコードの 8 番目の属性</td></tr>
+<tr><td><code>ids_facet('{"facet":"property",...}')</code></td><td>要素が IDS のファセット 1 つに合格するか（<a href="#ids">IDS インポーター</a>が書く形）</td></tr>
+<tr><td><code>[Pset_WallCommon.FireRating]</code>、<code>[Pset_WallCommon].[FireRating]</code></td><td>プロパティセットのプロパティ（要素のタイプからも読みます）</td></tr>
+<tr><td><code>[Identity Data].[Mark]</code></td><td>Revit が書き出すような、空白を含む名前</td></tr>
+<tr><td><code>[Mark]</code></td><td>どのセットにあっても、その名前のプロパティ</td></tr>
+<tr><td><code>prop('Dims.v2', 'Width')</code></td><td>名前にドットを含むセット</td></tr>
+</table></div>
+<p>名前はまず完全一致で探し、次に大文字小文字を区別せずに探します。ルールの範囲内のどの要素にもないフィールドは、
+レポートの <code>fields_without_value</code> に一覧され、たいていはプロパティ名の綴り誤りです。</p>
+
+<h3 id="relations">リレーション</h3>
+<p>リレーションは関連する要素（またはそのリスト）を返し、後に続くフィールドはその要素を読みます：
+<code>[Host].[Name]</code>、<code>[Type].[Identity Data].[Type Mark]</code>、<code>[Storey].[Elevation]</code>。
+<code>[Type][Type Mark]</code> という書き方も使えます。</p>
+<div class="table-wrap"><table>
+<tr><th>リレーション</th><th>返すもの</th></tr>
+<tr><td><code>[Type]</code>、<code>[Occurrences]</code></td><td>タイプオブジェクト；タイプのオカレンス</td></tr>
+<tr><td><code>[Host]</code>、<code>[Openings]</code>、<code>[Fillings]</code></td><td>ドアや窓が入っている壁；壁の開口；開口の中のドアと窓</td></tr>
+<tr><td><code>[Storey]</code>、<code>[Building]</code>、<code>[Site]</code>、<code>[Project]</code>、<code>[Container]</code>、<code>[Contains]</code></td><td>空間構造</td></tr>
+<tr><td><code>[Space]</code>、<code>[Spaces]</code>、<code>[Boundaries]</code></td><td>スペースとその境界要素</td></tr>
+<tr><td><code>[Parent]</code>、<code>[Parts]</code>、<code>[Nested]</code></td><td>集約と入れ子</td></tr>
+<tr><td><code>[System]</code>、<code>[Systems]</code>、<code>[Zones]</code>、<code>[Groups]</code>、<code>[Members]</code></td><td>要素が属するグループ；グループのメンバー</td></tr>
+<tr><td><code>[Ports]</code>、<code>[ConnectedTo]</code></td><td>分配ポート；それを通じて接続された要素</td></tr>
+<tr><td><code>[Materials]</code>、<code>[Material]</code></td><td>材料（レイヤー、プロファイル、構成要素）。要素にない場合はタイプから</td></tr>
+<tr><td><code>[Classifications]</code>、<code>[Classification]</code></td><td>分類参照。<code>[Identification]</code>、<code>[Name]</code>、<code>[Source]</code> を持ちます</td></tr>
+</table></div>
+<p>要素をテキストと比較すると、名前で比較されます：<code>[Storey] == 'Level 1'</code>、<code>'Concrete' in [Materials]</code>。</p>
+
+<h3 id="operators">演算子</h3>
+<div class="table-wrap"><table>
+<tr><th>演算子</th><th></th></tr>
+<tr><td><code>+ - * / % ^</code>、<code>&amp;</code></td><td>算術；<code>&amp;</code> はテキストを連結</td></tr>
+<tr><td><code>== != &lt; &lt;= &gt; &gt;=</code>（<code>= &lt;&gt; ≤ ≥ ≠</code> も可）</td><td>数値は数値として比較（片方が <code>'10'</code> のようなテキストでも）、テキストはテキストとして比較</td></tr>
+<tr><td><code>=~ !~</code></td><td>正規表現の一致（大文字小文字を区別。<code>(?i)</code> で区別しない）</td></tr>
+<tr><td><code>and or xor not implies</code></td><td>論理（<code>&amp;&amp; || !</code> も可）</td></tr>
+<tr><td><code>x in ('a', 'b')</code>、<code>x between 1 and 5</code></td><td>所属と範囲</td></tr>
+<tr><td><code>x is null</code>、<code>x is empty</code>、<code>x is not null</code></td><td>欠けている値（empty：null または空のテキスト）</td></tr>
+</table></div>
+<p><b>欠けている値。</b>存在しないプロパティは <code>null</code> です。null との比較は null になり、<code>and</code> /
+<code>or</code> は三値論理に従います（<code>null or true</code> は真、<code>null and false</code> は偽）。check が null
+になった要素は<b>欠落</b>として報告され、合格とはみなされません。<code>exists(x)</code>、
+<code>coalesce(x, y)</code>、<code>if(...)</code> で、欠けている値の意味を決められます。</p>
+
+<h3 id="functions">関数</h3>
+<div class="table-wrap"><table>
+<tr><th>種類</th><th>関数</th></tr>
+<tr><td>論理</td><td><code>if(c, a, b)</code> <code>ifs(c1, a, c2, b, else)</code> <code>switch(x, k1, a, k2, b, else)</code> <code>coalesce</code> <code>iferror</code> <code>exists</code> <code>is_null</code> <code>is_empty</code> <code>and</code> <code>or</code> <code>not</code> <code>xor</code></td></tr>
+<tr><td>テキスト</td><td><code>len</code> <code>upper</code> <code>lower</code> <code>trim</code> <code>contains</code> <code>starts_with</code> <code>ends_with</code> <code>substring</code> <code>left</code> <code>right</code> <code>mid</code> <code>replace</code> <code>split</code> <code>join</code> <code>concat</code> <code>index_of</code> <code>pad_left</code> <code>repeat</code> <code>same</code>（大文字小文字と空白を無視） <code>format(x, decimals)</code></td></tr>
+<tr><td>正規表現</td><td><code>matches(x, pattern, 'imsx')</code> <code>capture(x, pattern, group)</code> <code>captures</code> <code>regex_replace(x, pattern, '$1')</code> <code>regex_split</code> <code>regex_count</code> <code>regex_findall</code> <code>regex_escape</code></td></tr>
+<tr><td>数値</td><td><code>round(x, n)</code> <code>round_up</code> <code>round_down</code> <code>floor</code> <code>ceiling</code> <code>abs</code> <code>min</code> <code>max</code> <code>clamp</code> <code>approx(a, b, tolerance)</code> <code>sqrt</code> <code>pow</code> <code>log</code> <code>sin</code> <code>cos</code> <code>atan2</code> <code>degrees</code> <code>radians</code></td></tr>
+<tr><td>型</td><td><code>num</code> <code>text</code> <code>bool</code>（Yes/No、True/False、1/0） <code>type_of</code> <code>is_number</code> <code>is_text</code> <code>is_guid</code> <code>is_date</code> <code>today()</code></td></tr>
+<tr><td>リスト</td><td><code>count(list, test)</code> <code>any</code> <code>all</code> <code>none</code> <code>first</code> <code>last</code> <code>at</code> <code>filter</code> <code>map</code> <code>sum</code> <code>avg</code> <code>min_by</code> <code>max_by</code> <code>distinct</code> <code>sort</code> <code>list</code></td></tr>
+<tr><td>モデル</td><td><code>is_a('IfcWall*')</code> <code>has_pset('Pset_*')</code> <code>psets()</code> <code>schema()</code> <code>unit('length')</code> <code>convert(x, 'm')</code> <code>elements('IfcSpace', test)</code> <code>bbox_size('z')</code> <code>location('z')</code> <code>rank(x, 'EI30,EI60,EI90')</code></td></tr>
+<tr><td>ルールの要素全体</td><td><code>count_of(x)</code> <code>is_unique(x)</code> <code>distinct_of</code> <code>sum_of</code> <code>min_of</code> <code>max_of</code> <code>avg_of</code></td></tr>
+</table></div>
+<p>リスト関数のテストは各項目を読みます：<code>it</code> がその項目で、そのフィールドは直接読めるので、
+<code>count([Ports], count([ConnectedTo]) == 0)</code> は接続されていないポートを数えます。<code>outer</code> はチェック中の
+要素です：<code>all([Materials], [Name] != outer.[Name])</code>。関数名は大文字小文字と <code>_</code> を無視します
+（<code>IsUnique</code>、<code>is_unique</code>、<code>isunique</code> は同じ関数）。SDK の <code>checkFormula()</code>
+（式なし）ですべて一覧できます。</p>
+<p><b>ルールの要素全体。</b><code>count_of(x)</code> は、ルールの範囲（types と
+where）にある要素のうち <code>x</code> が同じ値のものの数です。<code>is_unique(x)</code> は <code>count_of(x) &lt;= 1</code> です。テキストは
+大文字小文字と前後の空白を無視して比較し、値がない場合 <code>is_unique</code> も「値なし」になります（合格でも不合格でもありません）。<code>is_unique(x, true)</code>
+は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。</p>
+<p><b>単位。</b>値はモデルの単位です。<code>convert([OverallWidth], 'm')</code> はプロジェクトの長さ単位から変換し、
+<code>convert(x, 'ft', 'mm')</code> は 2 つの単位の間で変換します。</p>
+
+<h2 id="examples">実用的なルール</h2>
+<p><code>crates/ifcnext-validate/rules/</code> には 4 つのルールセットが付属しています。Revit の MEP サンプルプロジェクト（376 000 エンティティ）では、
+Mark のないドア 17 個、どのシステムにも属さないダクトと配管 1 068 本、接続されていないポートを持つ継手 50 個が見つかります。</p>
+<div class="table-wrap"><table>
+<tr><th>チェック</th><th>式</th></tr>
+<tr><td>ドアと窓に一意の Mark がある</td><td><code>exists([Identity Data].[Mark]) and count_of([Class] &amp; '|' &amp; [Identity Data].[Mark]) == 1</code></td></tr>
+<tr><td>名前がパターンに従う</td><td><code>[Name] =~ '^(EXT|INT)-[A-Z]{2}-\d{3}$'</code></td></tr>
+<tr><td>要素が階に属する</td><td><code>exists([Storey]) or exists([Parent])</code></td></tr>
+<tr><td>ドアが壁の耐火等級を満たす</td><td><code>rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') &gt;= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')</code></td></tr>
+<tr><td>ダクトがシステムに属し、接続されていないポートがない</td><td><code>exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0</code></td></tr>
+<tr><td>壁に材料と分類がある</td><td><code>count([Materials]) &gt; 0 and count([Classifications]) &gt; 0</code></td></tr>
+<tr><td>外部ドアが断熱性を持つ</td><td><code>[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] &lt;= 1.8</code></td></tr>
+<tr><td>スペース番号が重複しない</td><td><code>exists([LongName]) and is_unique([Name])</code></td></tr>
+<tr><td>ドアの幅が 0.9 m 以上</td><td><code>convert([OverallWidth], 'm') &gt;= 0.9</code></td></tr>
+<tr><td>モデルがミリメートル単位（モデルルール）</td><td><code>unit('length') == 'mm'</code></td></tr>
+</table></div>
+
+<h2 id="cli">コマンドライン</h2>
+<pre data-lang="sh"><code>ifcnext validate FILE --rules RULES.json [--rules ..]   # rule sets: JSON, IDS, a CSV check table, or one formula per line (- is stdin)
+ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command line (repeatable)
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
+ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
+<p><code>--eval</code> を使うと、ルールを書く前に式を試せます：</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab
+#100 IFCWALL "Wall 'A'": Wall 'A' / Level 1
+#300 IFCSLAB "Slab": Slab / Level 1</code></pre>
+<p>各ルールの行はステータスで始まります：<code>PASS</code>、<code>FAIL</code>、<code>ERR</code>（テキストを数値に足すなど、
+式がある要素で失敗した）、<code>NONE</code>（範囲内に要素がない）、<code>N/A</code>（<code>if</code> が成り立つ要素が
+ない）。<code>-f json</code> はレポートを、<code>-f csv</code> は不合格 1 件につき 1 行
+（<code>rule,severity,id,guid,type,name,result,message</code>、スプレッドシートで安全に開けます）を、<code>-f ndjson</code> は 1 行に
+1 件の不合格を出力します。終了コード：error ルールが 1 つも不合格でなければ 0、不合格があれば 1、コンパイルできないルールがあれば 2。</p>
+
+<h2 id="report">レポート</h2>
+<pre data-lang="json"><code>{
+  "name": "Door data", "schema": "IFC4", "ok": false, "elements": 124, "ms": 12.4,
+  "summary": {"rules": 4, "rules_passed": 3, "rules_failed": 1, "issues": 17, "empty": 0, "not_applicable": 0, "error": {..}, "warning": {..}, "info": {..}},
+  "rules": [{
+    "id": "R01", "name": "IfcDoor, IfcWindow: exists([Identity Data].[Mark])", "severity": "error", "status": "failed",
+    "scope": 124, "applicable": 124, "passed": 107, "failed": 17, "missing": 0, "errors": 0, "truncated": false,
+    "failures": [{"id": 209843, "guid": "…", "type": "IFCDOOR", "name": "…", "result": "fail", "message": "the check is false",
+                  "values": {"[Identity Data].[Mark]": null}}],
+    "fields_without_value": []
+  }]
+}</code></pre>
+<p><code>result</code> は <code>fail</code>（check が偽）、<code>missing</code>（値を読めなかった）、<code>error</code> のいずれかです。
+<code>max_failures</code> は一覧する不合格の数を制限しますが、不合格はすべて数えられます。</p>
+
+<h2 id="sdks">SDK で</h2>
+<div class="tabs">
+<div class="panel" data-tab="Python">
+<pre data-lang="py"><code>import ifcnext
+
+m = ifcnext.open("model.ifc")
+r = m.validate([
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {"types": "IfcDoor", "if": "exists([Host])", "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+     "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+], max_failures=20)
+for rule in r["rules"]:
+    print(rule["status"], rule["name"], rule["failed"])
+
+print(m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5))
+print(ifcnext.check_formula("lenn([Name])")["problem"]["message"])</code></pre>
+</div>
+<div class="panel" data-tab="JavaScript">
+<pre data-lang="js"><code>const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const r = m.validate(["IfcDoor: exists([Identity Data].[Mark])", { types: "IfcDoor", check: "is_unique([Tag])", severity: "warning" }]);
+console.log(r.ok, r.rules.map((x) =&gt; `${x.status} ${x.name}`));
+console.log(m.evaluate("[Storey]", { types: ["IfcDoor"], limit: 3 }));</code></pre>
+</div>
+<div class="panel" data-tab="Rust">
+<pre data-lang="rust"><code>use ifcnext::validate::{validate, Options, RuleSet};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let rules = RuleSet::parse(r#"["IfcDoor: exists([Identity Data].[Mark])", {"types": "IfcDoor", "check": "is_unique([Tag])"}]"#)?;
+let report = validate(&amp;m, &amp;rules, &amp;Options { max_failures: Some(20), ..Options::default() });
+println!("{}", report.to_text(5));
+std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
+</div>
+</div>
+<p>どの言語にも <code>validate</code>、<code>evaluate</code>、<code>checkFormula</code> があります（
+<a href="bindings.html">SDK ガイド</a>を参照）。レポートはどこでも同じ JSON です。</p>
+
+<h3 id="over-http-and-mcp">HTTP と MCP で</h3>
+<p><code>ifcnext serve</code> は <code>{"model", "rules"}</code>（または提供フォルダー内のルールセットを指す <code>"rules_file"</code>）で
+<code>POST /api/v1/validate</code> に応答し、<code>POST /api/v1/evaluate</code> と <code>POST /api/v1/validate_check</code> にも応答します
+（<a href="http-api.html">HTTP API</a> を参照）。AI エージェントはツール <code>ifc_validate</code>、<code>ifc_evaluate</code>、
+<code>ifc_validate_check</code> を使えるので（<a href="mcp.html">MCP サーバー</a>を参照）、アシスタントがルールを書き、いくつかの
+要素で試し、モデル全体で実行できます。</p>
+
+<h3 id="in-the-browser">ブラウザーで</h3>
+<p><a href="web-viewer.html">Web パッケージ</a>はサーバーなしで WebAssembly で検証します：</p>
+<pre data-lang="js"><code>const report = model.validate(["IfcDoor: exists([Tag])"]);
+const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   // e.g. to colour them in the viewer</code></pre>
+
+<h2 id="speed">速度</h2>
+<p>ルールは一度だけコンパイルされます：名前はフィールド、プロパティ、リレーションに解決され、定数の正規表現は実行全体で
+一度だけ構築されます。エンジンはルールに必要なものだけを読み（プロパティはルールが読むときだけ、リレーショングラフは
+使われるリレーションだけ）、要素を並列にチェックします。Revit の MEP サンプル（376 000 エンティティ、
+13 700 要素）では、モデルを開いた後、8 つの Revit エクスポートルールが約 0.2 秒で実行されます。</p>
+
+<h2 id="ids">IDS ファイル</h2>
+<p>buildingSMART の <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information
+Delivery Specification</a>（IDS 1.0、<code>.ids</code>）もルールセットです：<code>--rules</code> に渡すか、SDK でルールの
+テキストとして渡します。各 specification は 1 つのルールになります：applicability が型と <code>if</code> を、
+requirements が <code>check</code> を与えます。各ファセットは IDS 1.0 の規則どおりに動く式関数
+<code>ids_facet()</code> で検査されます：buildingSMART の IDS テストスイート 333 件すべてで期待どおりの結果になります。
+ファイルが省略した <code>minOccurs</code> は 1 です：何かが一致しなければならない（<code>minOccurs="1"</code>）または
+何も一致してはならない（<code>maxOccurs="0"</code>）specification には、モデルルール <code>ID-applies</code> も追加されます。</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids</code></pre>
+<div class="table-wrap"><table>
+<tr><th>ファセット</th><th>読み取るもの</th></tr>
+<tr><td>entity</td><td>クラスそのもの（サブタイプは含まず、名前は IDS のとおり大文字）と predefined type：要素のもの、<code>USERDEFINED</code> なら <code>ObjectType</code>、それ以外はタイプオブジェクトのもの。<code>IFCAIRTERMINAL</code> などの IFC2X3 クラスは対応するオカレンスとタイプに対応付けられます。</td></tr>
+<tr><td>attribute</td><td>名前（または名前のパターン）で指定した属性。プロパティは読みません。空の文字列やリストは不合格、derived と inverse の属性は検査できません。</td></tr>
+<tr><td>property</td><td>要素、そのタイプ（要素のものが優先）、材料のプロパティセット、predefined property set と数量。名前に一致するすべてのプロパティが合格する必要があり、<code>dataType</code> は値の型と一致する必要があります。</td></tr>
+<tr><td>classification</td><td>体系（ルートの <code>IfcClassification</code>）と各参照のコード。同じ体系では要素の参照がタイプの参照に代わります。材料の参照も数えます。</td></tr>
+<tr><td>material</td><td>材料、レイヤー、プロファイル、構成要素の名前とカテゴリ、およびそれらのセットの名前</td></tr>
+<tr><td>partOf</td><td>集約、包含（要素が属する全体の包含も）、グループとシステム、開口と充填、ネスト。間接的な親も数えます</td></tr>
+</table></div>
+<p>値は単一の値か制約です：列挙、パターン（XSD の定義どおり値全体に一致）、境界、長さ。IDS の値は SI 単位（メートル、平方メートル、ラジアンなど）です：
+モデルの値を先に換算し、数値は相対 10<sup>-6</sup> + 10<sup>-6</sup> の範囲で比較します。カーディナリティ <code>required</code>、
+<code>optional</code>、<code>prohibited</code> はすべてのファセットで使えます。ファイルの誤り（小文字や綴り違いのクラス名、
+正規表現でないパターン、数値でない境界）は、モデルを読む前に specification とヒント付きで報告されます。</p>
+
+<h2 id="spreadsheet-names">表計算スタイルの名前</h2>
+<p>表計算や BIM ツールのバリデーター風の式はそのまま動きます：<code>[Param]</code>、<code>[A].[B]</code> の連鎖、
+<code>IF</code>、<code>AND</code>、<code>OR</code>、<code>NOT</code>、<code>Regex(text, pattern)</code> と <code>IsMatch</code>（大文字小文字を無視）、
+<code>IsNullOrEmpty</code>、<code>CountOf</code>、<code>IsUnique</code>。さらにルールには型、フィルター、<code>if</code>、重大度、メッセージがあり、
+各不合格には読み取った値が一覧されます。</p>
+</main>
+<script src="../../assets/search-index.ja.js"></script>
+<script src="../../assets/app.js"></script>
+</body>
+</html>

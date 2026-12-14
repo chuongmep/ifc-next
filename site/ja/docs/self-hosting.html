@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="45bd0d328027">
+<meta name="ifcnext-source" content="1f68da4c99b7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="セルフホスティング · ifcnext ドキュメント">
 <meta property="og:description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -41,7 +41,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>各リリースでは <code>linux/amd64</code> と <code>linux/arm64</code> 向けのイメージを GitHub Container Registry に公開します。
-タグはバージョン（<code>0.4.0</code> など）、そのマイナーバージョン、<code>latest</code> です。</p>
+タグはバージョン（<code>0.5.0</code> など）、そのマイナーバージョン、<code>latest</code> です。</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>代わりにクローンから自分でビルドする場合：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>あとは

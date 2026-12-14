@@ -187,7 +187,7 @@ pub fn properties(m: &Model, psets: &FxMap<u64, Vec<u64>>, id: u64) -> String {
 /// The operations `ifc_static` runs (they need no model). `convert` there
 /// only lists the formats (`{"formats": true}`); a model converts with
 /// `ifc_convert`.
-pub const STATIC_OPS: &[&str] = &["version", "log", "diagnostics", "convert"];
+pub const STATIC_OPS: &[&str] = &["version", "log", "diagnostics", "convert", "validate_check"];
 
 /// Run `{"op": "version" | "log" | "diagnostics", ..}`, which need no model.
 pub fn call_static(req: &Json) -> Result<String, OpError> {
@@ -199,6 +199,7 @@ pub fn call_static(req: &Json) -> Result<String, OpError> {
     let out = match op {
         "log" => ifcnext_ops::ops::diag::log(req)?,
         "diagnostics" => ifcnext_ops::ops::diag::diagnostics(req)?,
+        "validate_check" => ifcnext_ops::ops::validate::check(req)?,
         "convert" => {
             if req.get("formats").and_then(Json::as_bool) != Some(true) {
                 return Err(OpError::new(ErrorCode::BadRequest, "convert needs a model here: ifc_convert (Model.convert); without one only {\"formats\": true}"));
@@ -325,12 +326,20 @@ impl Doc {
             let tests = ifcnext_ops::ops::clash::tests(req)?;
             return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
         }
+        if op == "validate" || op == "evaluate" {
+            if req.get("rules_file").is_some() {
+                return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
+            }
+            let m = &self.obj.model;
+            let v = if op == "validate" { ifcnext_ops::ops::validate::run(m, req)? } else { ifcnext_ops::ops::validate::evaluate(m, req)? };
+            return Ok(v.to_string());
+        }
         if op == "clash_prepare" {
             let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
             return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
         }
         if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units or clash; convert has its own call, ifc_convert)")));
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
         }
         let out = self.obj.call(op, req, &[])?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
@@ -738,6 +747,18 @@ mod tests {
         // units: the project's, and of the fields asked for
         let u: Json = serde_json::from_str(&d.call(&json!({"op": "units", "fields": ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "name"]})).unwrap()).unwrap();
         assert!(u["project"].is_object() && u["fields"].is_object(), "{u}");
+    }
+
+    #[test]
+    fn validate_in_the_browser() {
+        let mut d = Doc::new(sample());
+        let r: Json = serde_json::from_str(&d.call(&json!({"op": "validate", "rules": ["IfcWall: [Name] =~ '^Wall'", "IfcWall: [Tag] is not null"]})).unwrap()).unwrap();
+        assert_eq!((r["ok"].as_bool(), r["rules"][0]["status"].as_str(), r["rules"][1]["status"].as_str()), (Some(false), Some("passed"), Some("failed")), "{r}");
+        let v: Json = serde_json::from_str(&d.call(&json!({"op": "evaluate", "formula": "len([Name])", "types": "IfcWall"})).unwrap()).unwrap();
+        assert_eq!(v["values"][0]["value"], 8);
+        assert!(d.call(&json!({"op": "validate", "rules_file": "x.json"})).is_err());
+        let c: Json = serde_json::from_str(&call_static(&json!({"op": "validate_check", "formula": "[A] > 1"})).unwrap()).unwrap();
+        assert_eq!(c["ok"], true);
     }
 
     #[test]

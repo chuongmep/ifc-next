@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "name": "MEP systems",
+  "description": "Every duct, pipe and fitting belongs to a system, and segments and fittings are connected at both ends.",
+  "rules": [
+    {
+      "id": "MEP-01",
+      "name": "Distribution elements are in a system",
+      "types": ["IfcDuctSegment", "IfcDuctFitting", "IfcPipeSegment", "IfcPipeFitting", "IfcCableCarrierSegment", "IfcCableCarrierFitting"],
+      "check": "exists([System])",
+      "message": "in no system"
+    },
+    {
+      "id": "MEP-02",
+      "name": "Segments and fittings have no open ports",
+      "severity": "warning",
+      "types": ["IfcDuctSegment", "IfcDuctFitting", "IfcPipeSegment", "IfcPipeFitting"],
+      "if": "count([Ports]) > 0",
+      "check": "count([Ports], count([ConnectedTo]) == 0) == 0",
+      "message": "{count([Ports], count([ConnectedTo]) == 0)} of {count([Ports])} ports are not connected"
+    },
+    {
+      "id": "MEP-03",
+      "name": "Systems have a descriptive name",
+      "severity": "warning",
+      "types": ["IfcDistributionSystem", "IfcSystem"],
+      "check": "len(trim([Name])) >= 3 and [Name] !~ '^[\\d\\s.-]*$'",
+      "message": "system name {[Name]} says nothing about the system"
+    },
+    {
+      "id": "MEP-04",
+      "name": "Ducts carry a size",
+      "severity": "warning",
+      "types": ["IfcDuctSegment"],
+      "if": "has_pset('Dimensions')",
+      "check": "exists([Dimensions].[Size])",
+      "message": "no size"
+    }
+  ]
+}

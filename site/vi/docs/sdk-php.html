@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c3ce8c290c78">
+<meta name="ifcnext-source" content="0bf71bb978f9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn PHP SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Hướng dẫn PHP SDK · Tài liệu ifcnext">
 <meta property="og:description" content="Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -28,11 +28,11 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 </div>
 
 <h2 id="1-install">1. Cài đặt</h2>
-<p><code>ifcnext-php-0.4.0.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> là một package Composer chứa thư viện native cho
+<p><code>ifcnext-php-0.5.0.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> là một package Composer chứa thư viện native cho
 Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Đặt nó vào một thư mục rồi trỏ Composer tới đó:</p>
 <pre data-lang="json"><code>{
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.4.0" }
+  "require": { "ifcnext/ifcnext": "0.5.0" }
 }</code></pre>
 <pre data-lang="php"><code>require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";</code></pre>
 <p>Cần PHP 8.1+ đã bật FFI (<code>ffi.enable=1</code> trong <code>php.ini</code>, hoặc <code>php -d ffi.enable=1</code> khi chạy từ dòng
@@ -209,6 +209,9 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";</code></pre>
 <tr><td><code>$m-&gt;convert($output, $options = [])</code></td><td>array (ConvertReport)</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>$m-&gt;convertBytes($format, $options = [])</code></td><td>[string, array]</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>Ifcnext\convert($path, $output, $options = [])</code></td><td>array (ConvertReport)</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifcnext\convertFormats()</code> liệt kê các định dạng</td></tr>
+<tr><td><code>$m-&gt;validate($rules, $options = [])</code></td><td>array (ValidationReport)</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>$m-&gt;evaluate($formula, $types, $where, $limit)</code></td><td>array</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>Ifcnext\validate($path, $rules, $options = [])</code></td><td>array (ValidationReport)</td><td>Kiểm tra một file mà không giữ nó mở; <code>Ifcnext\checkFormula($formula)</code> biên dịch một công thức</td></tr>
 <tr><td><code>$m-&gt;call($op, $args), $m-&gt;stream($op, $args)</code></td><td>mixed, Records</td><td>Mọi operation</td></tr>
 <tr><td><code>Ifcnext\call($op, $args)</code></td><td>mixed</td><td>Operation không cần trạng thái, như <code>version</code></td></tr>
 <tr><td><code>$m-&gt;units($fields)</code></td><td>array</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

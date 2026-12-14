@@ -146,7 +146,7 @@ do {
     print("PASS swift editor: edit round trip ok")
 
     // logging and the diagnostics report
-    check(try Ifcnext.version().staticOps == ["version", "create", "edit", "clash", "convert", "log", "diagnostics"], "static ops")
+    check(try Ifcnext.version().staticOps == ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"], "static ops")
     let d = try Ifcnext.diagnostics()
     check(d.abi == 1 && !(d.version ?? "").isEmpty && d["recent"] is [Any] && d.host == "c-abi" && d.target.pointerWidth >= 32,
           "diagnostics \(d)")

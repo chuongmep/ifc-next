@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "name": "Revit export hygiene",
+  "description": "What a model exported from Revit should carry before it is shared: marks, types, storeys, valid GlobalIds.",
+  "rules": [
+    {
+      "id": "RVT-01",
+      "name": "Doors and windows have a Mark",
+      "types": ["IfcDoor", "IfcWindow"],
+      "check": "exists([Identity Data].[Mark])",
+      "message": "no Mark"
+    },
+    {
+      "id": "RVT-02",
+      "name": "Door and window Marks are unique",
+      "types": ["IfcDoor", "IfcWindow"],
+      "if": "exists([Identity Data].[Mark])",
+      "check": "count_of([Class] & '|' & [Identity Data].[Mark]) == 1",
+      "message": "Mark {[Identity Data].[Mark]} is used by {count_of([Class] & '|' & [Identity Data].[Mark])} elements"
+    },
+    {
+      "id": "RVT-03",
+      "name": "Building elements are on a storey",
+      "types": ["IfcWall", "IfcWallStandardCase", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam", "IfcStair", "IfcStairFlight", "IfcRailing", "IfcCovering", "IfcCurtainWall", "IfcRoof", "IfcMember", "IfcPlate"],
+      "if": "not exists([Parent])",
+      "check": "exists([Storey])",
+      "message": "on no storey"
+    },
+    {
+      "id": "RVT-04",
+      "name": "Elements have a type",
+      "severity": "warning",
+      "types": ["IfcWall", "IfcWallStandardCase", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam", "IfcDuctSegment", "IfcPipeSegment"],
+      "check": "exists([Type])",
+      "message": "no type object"
+    },
+    {
+      "id": "RVT-05",
+      "name": "GlobalIds are valid and unique",
+      "check": "is_guid([GlobalId]) and is_unique([GlobalId])",
+      "message": "GlobalId {[GlobalId]} is invalid or used {count_of([GlobalId])} times"
+    },
+    {
+      "id": "RVT-06",
+      "name": "OmniClass numbers are well formed",
+      "severity": "warning",
+      "if": "exists([OmniClass Number])",
+      "check": "[OmniClass Number] =~ '^\\d{2}(\\.\\d{2}){1,4}$'",
+      "message": "OmniClass number {[OmniClass Number]} does not read NN.NN.NN"
+    },
+    {
+      "id": "RVT-07",
+      "name": "Model has a project, a site, a building and storeys",
+      "scope": "model",
+      "check": "count(elements('IfcProject')) == 1 and count(elements('IfcSite')) >= 1 and count(elements('IfcBuilding')) >= 1 and count(elements('IfcBuildingStorey')) >= 1"
+    },
+    {
+      "id": "RVT-08",
+      "name": "Storeys have distinct elevations",
+      "types": ["IfcBuildingStorey"],
+      "check": "count_of(round([Elevation], 0)) == 1",
+      "message": "storey {[Name]} shares elevation {[Elevation]} with another storey"
+    }
+  ]
+}

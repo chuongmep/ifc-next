@@ -6,7 +6,7 @@ body:
     id: page
     attributes:
       label: Page
-      description: The link to the page or file (e.g. https://ifc-next.pages.dev/docs/installation.html).
+      description: The link to the page or file (e.g. https://ifcnext.org/docs/installation).
     validations:
       required: true
   - type: textarea

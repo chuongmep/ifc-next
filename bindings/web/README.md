@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -21,14 +21,14 @@ viewer and three.js, then opens every element with `data-ifcnext`):
 ```
 
 With ES modules, use an import map instead:
-`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js"`
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5.0/ifcnext-viewer.js"`
 and `"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"`.
 The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
 `/worker`, `/three` and `/embed`.
 
 | File | What it is |
 |---|---|
-| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html) |
+| `ifcnext-viewer.js`, `ifcnext-viewer.css` | A complete viewer in one call (`Viewer.create(element)`): toolbar, panels, context menu, navigation cube, model structure tree, element types, properties, section plane, section box, settings, a loading UI, themes, languages and extensions. The parts are in `viewer/` (below). Guide: [web viewer guide](https://ifcnext.org/docs/web-viewer) |
 | `ifcnext-embed.js` | The viewer from one classic `<script>` tag: `window.IfcNext` (`create(element, { src })`, `load()`), and every element with `data-ifcnext="model.ifc"` opened on its own |
 | `ifcnext.js` | Loader and API: `load()`, `open(bytes, opts)`, `openBlob(file, opts)`, `openStream(stream, size, onChunk, opts)`, `meshes()`, `streamBegin()` / `streamNext()`, `properties(id)`, `tree()`, `info()`, `count()`, `group()`, `get()`, `elements()`, `units()`, `diagnostics()`, `followLog()` |
 | `ifcnext-worker.js` | `IfcEngine`: the engine in Web Workers, a model converted once into tiles kept in the browser (OPFS), read back without the IFC |
@@ -93,7 +93,7 @@ const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "n
 ```
 
 The full guide (options, tokens, events, commands, console, several models, extension,
-toolbar, panel and menu APIs): [web viewer guide](https://ifc-next.pages.dev/docs/web-viewer.html).
+toolbar, panel and menu APIs): [web viewer guide](https://ifcnext.org/docs/web-viewer).
 
 ## Build (from the repository)
 

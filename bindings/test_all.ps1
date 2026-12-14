@@ -10,6 +10,8 @@
   (bindings/<lang>/clash_test.* or the language's test folder; Go's are part of go test),
   and its conversion tests on wall_opening.ifc (bindings/<lang>/convert_test.* or the
   language's test folder: CSV, SQLite, GLB and XER files, bytes in memory, errors).
+  Then its validation tests on wall_opening.ifc (bindings/<lang>/validate_test.* or the
+  language's test folder: rules, evaluate, checkFormula, errors).
   Prints PASS / FAIL / SKIPPED (no toolchain) per language and a summary table.
   Build outputs go to target/bindings (inside the workspace target dir).
 
@@ -272,6 +274,25 @@ $convertTests = @{
     'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\convert_test.php')) $FX" } }
 }
 
+# Validation tests (not with -Examples), run after the convert tests pass; same plan shape.
+$validateTests = @{
+    'rust'   = { @{ Line = "cargo run -q --manifest-path $(Q (Join-Path $B 'rust\Cargo.toml')) --target-dir $(Q (Join-Path $Root 'target')) --bin validate_test -- $FX" } }
+    'c'      = { @{ Line = (Get-CCommand 'c' 'validate_test'); Cwd = (Join-Path $Out 'c') } }
+    'cpp'    = { @{ Line = (Get-CCommand 'cpp' 'validate_test'); Cwd = (Join-Path $Out 'cpp') } }
+    'python' = { @{ Line = "$(Get-Python) -m unittest -v $(Q (Join-Path $B 'python\test_validate.py'))" } }
+    'node'   = { @{ Line = 'node --test test/validate.test.js'; Cwd = (Join-Path $B 'node') } }
+    'node (bun)' = { @{ Line = 'bun test ./test/validate.test.js'; Cwd = (Join-Path $B 'node') } }
+    'dotnet' = { @{ Line = "dotnet test $(Q (Join-Path $B 'dotnet\Tests')) --filter FullyQualifiedName~Validate -v q -nologo" } }
+    'java'   = { @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) $(Q (Join-Path $B 'java\src\ValidateTest.java')) && java --enable-native-access=ALL-UNNAMED -cp $(Q $JOut) ValidateTest $FX" } }
+    'kotlin' = {
+        $jar = Join-Path $Out 'kotlin\validate_test.jar'
+        @{ Line = "javac -d $(Q $JOut) $(Q (Join-Path $B 'java\src\dev\ifcnext\Ifcnext.java')) && kotlinc -cp $(Q $JOut) $(Q (Join-Path $B 'kotlin\src\Ifcnext.kt')) $(Q (Join-Path $B 'kotlin\src\ValidateTest.kt')) -include-runtime -d $(Q $jar) && java --enable-native-access=ALL-UNNAMED -cp $(Q ($jar + $sep + $JOut)) ValidateTestKt $FX" }
+    }
+    'swift'  = { @{ Line = "swift run --scratch-path $(Q (Join-Path $Out 'swift')) -Xlinker -L$(Q $LibDir) ValidateTest $FX"; Cwd = (Join-Path $B 'swift') } }
+    'ruby'   = { @{ Line = "ruby -I $(Q (Join-Path $B 'ruby')) $(Q (Join-Path $B 'ruby\test\validate_test.rb'))" } }
+    'php'    = { @{ Line = "php -d ffi.enable=1 $(Q (Join-Path $B 'php\validate_test.php')) $FX" } }
+}
+
 # Snippets of the SDK pages (-Snippets): each set's code wrapped in a program that opens the model
 # as `m` (`$m` in PHP); same plan shape. $code is the snippet, $dir a fresh folder for the program.
 $Snip = Join-Path $Root 'site\tools\snippets'
@@ -415,6 +436,13 @@ foreach ($name in $tests.Keys) {
                     $v = Invoke-Line $vp.Line $(if ($vp.Cwd) { $vp.Cwd } else { $Root })
                     if ($v.Text) { Write-Host $v.Text }
                     $results[$name] = if ($v.Code -eq 0) { 'PASS (smoke + clash + convert tests)' } else { "FAIL (convert tests, exit $($v.Code))" }
+                    if ($v.Code -eq 0 -and $validateTests.Contains($name)) {
+                        Write-Host "== $name validate tests"
+                        $tp = & $validateTests[$name]
+                        $t = Invoke-Line $tp.Line $(if ($tp.Cwd) { $tp.Cwd } else { $Root })
+                        if ($t.Text) { Write-Host $t.Text }
+                        $results[$name] = if ($t.Code -eq 0) { 'PASS (smoke + clash + convert + validate tests)' } else { "FAIL (validate tests, exit $($t.Code))" }
+                    }
                 }
             }
         }

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="cdd8cf50dfdc">
+<meta name="ifcnext-source" content="7ab85f53718e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swift SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Swift SDK 指南 · ifcnext 文档">
 <meta property="og:description" content="在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -29,7 +29,7 @@ Swift SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请
 
 <h2 id="1-install">1. 安装</h2>
 <p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码
-（<code>git clone --depth 1 --branch v0.4.0 https://github.com/chuongmep/ifc-next</code>，或
+（<code>git clone --depth 1 --branch v0.5.0 https://github.com/chuongmep/ifc-next</code>，或
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -80,12 +80,12 @@ do {
 <h3 id="run-it">运行</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.4.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.5.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.4.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.5.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>
@@ -213,6 +213,9 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 <tr><td><code>try m.convert(output, options:)</code></td><td>ConvertReport</td><td>转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 <a href="convert.html">转换</a> 相同</td></tr>
 <tr><td><code>try m.convertBytes(format, options:)</code></td><td>(data: Data, report: ConvertReport)</td><td>在内存中转换（除 obj 和 duckdb 外的所有格式）</td></tr>
 <tr><td><code>try convert(path:output:options:)</code></td><td>ConvertReport</td><td>转换文件而不保持其打开；<code>convertFormats()</code> 列出支持的格式</td></tr>
+<tr><td><code>try m.validate(_:options:)</code></td><td>ValidationReport</td><td>按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 <a href="validate.html">校验</a> 相同</td></tr>
+<tr><td><code>try m.evaluate(_:types:where:limit:)</code></td><td>[FormulaValue]</td><td>公式在每个构件上的值</td></tr>
+<tr><td><code>try validate(path:rules:options:)</code></td><td>ValidationReport</td><td>校验文件而不保持其打开；<code>checkFormula(_:)</code> 编译公式</td></tr>
 <tr><td><code>try m.call(op, args), try m.stream(op, args)</code></td><td>Any?, Records</td><td>任意操作</td></tr>
 <tr><td><code>try call(op, args)</code></td><td>Any?</td><td>无状态操作，例如 <code>version</code></td></tr>
 <tr><td><code>try m.units(fields)</code></td><td>UnitsResult</td><td><a href="#units">属性值与单位</a></td></tr>

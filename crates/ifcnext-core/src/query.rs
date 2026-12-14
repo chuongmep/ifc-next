@@ -521,7 +521,18 @@ impl<'m> Index<'m> {
         }
         let mut props = Vec::new();
         if self.need.props {
-            let sets = crate::pset::merged(self.m, self.psets.get(&id).map(|v| v.as_slice()).unwrap_or(&[]), prop_val);
+            // a type object's own sets are its HasPropertySets (they are not
+            // attached by IfcRelDefinesByProperties)
+            let own;
+            let ids = match self.psets.get(&id) {
+                Some(v) => v.as_slice(),
+                None if is_type_object(e.type_name()) => {
+                    own = a.get(attr::TYPE_PSETS).map(|v| v.as_refs()).or_else(|| e.args().ok().and_then(|x| x.get(attr::TYPE_PSETS).map(|v| v.as_refs()))).unwrap_or_default();
+                    own.as_slice()
+                }
+                None => &[],
+            };
+            let sets = crate::pset::merged(self.m, ids, prop_val);
             for (set, ps) in sets {
                 props.extend(ps.into_iter().map(|(k, v)| (set.clone(), k, v)));
             }
@@ -920,6 +931,22 @@ mod tests {
         assert!(f.matches(&r));
         f.op = Op::Lt;
         assert!(!f.matches(&r));
+    }
+
+    #[test]
+    fn type_objects_carry_their_own_property_sets() {
+        let data = "#1=IFCPROPERTYSINGLEVALUE('Type Mark',$,IFCLABEL('W-200'),$);\n#2=IFCPROPERTYSET('0aS3BCk291UvhgP2a6eflL',$,'Identity Data',$,(#1));\n\
+#3=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'Basic 200',$,$,(#2),$,$,$,.STANDARD.);\n#4=IFCWALLTYPE('2aS3BCk291UvhgP2a6eflL',$,'Bare',$,$,$,$,$,$,.STANDARD.);\n\
+#5=IFCWALL('3aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);\n#6=IFCRELDEFINESBYTYPE('4aS3BCk291UvhgP2a6eflL',$,$,$,(#5),#3);\n";
+        let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
+        let m = Model::from_bytes(f.into_bytes()).unwrap();
+        // with attributes decoded and without (props only)
+        for need in [Need::all(), Need { props: true, ..Need::default() }] {
+            let ix = Index::new(&m, need);
+            assert_eq!(ix.record(&m.get(3).unwrap()).get("Identity Data.Type Mark"), Some(&Val::Str("W-200".into())));
+            assert_eq!(ix.record(&m.get(5).unwrap()).get("Identity Data.Type Mark"), Some(&Val::Str("W-200".into())), "inherited by the occurrence");
+            assert!(ix.record(&m.get(4).unwrap()).props.is_empty());
+        }
     }
 
     #[test]

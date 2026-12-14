@@ -228,6 +228,10 @@ export class Ifcnext {
   convertFormats() {
     return this._static("convert", { formats: true }).formats;
   }
+  /** Compile a validation formula: `{ok, fields}` or `{ok: false, problem}`; with none, `{functions}`. */
+  checkFormula(formula) {
+    return this._static("validate_check", formula === undefined ? {} : { formula });
+  }
   /** `{abi, version, objects, static_ops, model_ops, ...}` of the module. */
   version() {
     return this._static("version");
@@ -468,6 +472,15 @@ export class IfcModel {
   units(fields = []) { return this._call("units", { fields }); }
   /** Objects as flat records, one array: `{types?, where?, select?, limit?}`. */
   elements(q = {}) { return this._call("elements", q); }
+  /**
+   * Check the data against rules (see the `validate` operation): `rules` is a
+   * list of rules (`"IfcDoor: exists([Tag])"` or `{types, if, check, message,
+   * severity}`), `{name, rules}` or text (JSON, an IDS file, a CSV check table, or one formula per line). `options`:
+   * `{max_failures, only, severity, values}`. The report: `{ok, summary, rules}`.
+   */
+  validate(rules, options = {}) { return this._call("validate", { ...options, rules }); }
+  /** The value of a formula on each element of `{types?, where?, limit?}`: `{formula, values}`. */
+  evaluate(formula, q = {}) { return this._call("evaluate", { ...q, formula }); }
   /** The spatial structure: `[{id, type, name, guid, children}]`, one root per IfcProject. */
   tree() { return this._call("tree"); }
   /**

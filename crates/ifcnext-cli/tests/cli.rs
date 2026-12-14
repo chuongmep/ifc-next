@@ -43,6 +43,79 @@ fn validate() {
 }
 
 #[test]
+fn validate_rules() {
+    let f = data("wall_opening.ifc");
+    // a passing and a failing rule: exit 1 only for the error-severity failure
+    let o = run(&["validate", &f, "--rule", "IfcWall: [Name] =~ '^Wall'"]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    assert!(stdout(&o).contains("PASS error   R01  IfcWall: [Name] =~ '^Wall'"), "{}", stdout(&o));
+    let o = run(&["validate", &f, "--rule", "IfcWall: [Tag] is not null"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).contains("#100 IFCWALL"), "{}", stdout(&o));
+    // a warning does not fail the run
+    let rules = tmp("rules.json");
+    std::fs::write(&rules, r#"[{"id": "W", "types": "IfcWall", "check": "false", "severity": "warning", "message": "{[Name]}!"}]"#).unwrap();
+    let o = run(&["-f", "json", "validate", &f, "--rules", rules.to_str().unwrap()]);
+    assert!(o.status.success());
+    let v = json(&o);
+    assert_eq!(v["rules"][0]["failures"][0]["message"], "Wall 'A'!");
+    let o = run(&["-f", "csv", "validate", &f, "--rules", rules.to_str().unwrap(), "--rule", "IfcWall: false"]);
+    let s = stdout(&o);
+    assert_eq!(s.lines().filter(|l| l.starts_with("rule,")).count(), 1, "{s}");
+    assert_eq!(s.lines().count(), 3, "{s}");
+    let o = run(&["-f", "ndjson", "validate", &f, "--rule", "IfcWall: false"]);
+    let line: serde_json::Value = serde_json::from_str(stdout(&o).lines().next().unwrap()).unwrap();
+    assert_eq!((line["rule"].as_str(), line["id"].as_u64()), (Some("R01"), Some(100)));
+    // --only and --severity choose rules
+    let o = run(&["-f", "json", "validate", &f, "--rules", rules.to_str().unwrap(), "--severity", "error"]);
+    assert_eq!(json(&o)["rules"].as_array().unwrap().len(), 0);
+    // a mistake is reported with its place, before the model is read
+    let o = run(&["validate", "missing.ifc", "--rule", "IfcWall: lenn([Name])"]);
+    assert_eq!(o.status.code(), Some(2));
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(e.contains("did you mean \"len\"") && e.contains("^^^^"), "{e}");
+    // an IDS file is a rule set
+    let ids = tmp("rules.ids");
+    std::fs::write(
+        &ids,
+        r#"<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><info><title>T</title></info><specifications>
+<specification name="Walls are rated" ifcVersion="IFC4" identifier="FR"><applicability><entity><name><simpleValue>IFCWALL</simpleValue></name></entity></applicability>
+<requirements><property><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName><value><xs:restriction><xs:pattern value="REI\d+"/></xs:restriction></value></property></requirements></specification>
+<specification name="Slabs have a tag" ifcVersion="IFC4" identifier="TAG"><applicability><entity><name><simpleValue>IFCSLAB</simpleValue></name></entity></applicability>
+<requirements><attribute><name><simpleValue>Tag</simpleValue></name></attribute></requirements></specification>
+</specifications></ids>"#,
+    )
+    .unwrap();
+    let o = run(&["-f", "json", "validate", &f, "--rules", ids.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    let v = json(&o);
+    assert_eq!(v["name"], "T");
+    let by_id = |id: &str| v["rules"].as_array().unwrap().iter().find(|r| r["id"] == id).cloned().unwrap_or_else(|| panic!("no rule {id}"));
+    assert_eq!(by_id("FR")["status"], "passed");
+    // minOccurs is 1 when the IDS leaves it out: some wall must be there
+    assert_eq!(by_id("FR-applies")["status"], "passed");
+    assert_eq!(by_id("TAG")["failed"].as_u64(), Some(1));
+}
+
+#[test]
+fn validate_eval_and_check() {
+    let f = data("wall_opening.ifc");
+    let o = run(&["validate", &f, "--eval", "len([Name]) * 2", "-t", "IfcWall"]);
+    assert_eq!(stdout(&o).trim(), "#100 IFCWALL \"Wall 'A'\": 16");
+    let o = run(&["-f", "json", "validate", &f, "--eval", "count(elements('IfcWall'))"]);
+    assert_eq!(json(&o)["values"][0]["value"], 1);
+    let o = run(&["-f", "csv", "validate", &f, "--eval", "'-1' & [Name]", "-t", "IfcWall"]);
+    assert!(stdout(&o).contains(",\"'-1Wall ''A''\"
+") || stdout(&o).contains(",'-1Wall 'A',"), "{}", stdout(&o));
+    let o = run(&["validate", "--check", "[Pset_WallCommon.FireRating] != ''"]);
+    assert!(o.status.success());
+    assert_eq!(stdout(&o).trim(), "ok; reads [Pset_WallCommon.FireRating]");
+    let o = run(&["-f", "json", "validate", "--check", "1 +"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(json(&o)["ok"], false);
+}
+
+#[test]
 fn query() {
     let o = run(&["query", &data("wall_opening.ifc"), "#114", "IfcSlab"]);
     assert!(o.status.success());

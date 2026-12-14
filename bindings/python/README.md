@@ -100,7 +100,7 @@ Edit an existing file with `ifcnext.Editor`, find clashes with `ifcnext.clash`.
 
 ## Links
 
-- Documentation: https://ifc-next.pages.dev/docs/sdk-python.html
+- Documentation: https://ifcnext.org/docs/sdk-python
 - Source and issues: https://github.com/chuongmep/ifc-next
 
 License: LGPL-3.0-or-later (COPYING.LESSER and COPYING). The licenses of the third-party

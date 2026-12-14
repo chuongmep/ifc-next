@@ -1,0 +1,238 @@
+//! IDS import: specifications as rules, on the model of `common`.
+
+mod common;
+
+use ifcnext_validate::{ids, validate, Options, Report, RuleReport, RuleSet};
+
+fn doc(specs: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <info><title>Test IDS</title></info>
+  <specifications>{specs}</specifications>
+</ids>"#
+    )
+}
+
+fn spec(app: &str, req: &str) -> String {
+    format!(r#"<specification name="S" ifcVersion="IFC4" identifier="S1"><applicability minOccurs="0" maxOccurs="unbounded">{app}</applicability><requirements>{req}</requirements></specification>"#)
+}
+
+fn run(xml: &str) -> Report {
+    let set = RuleSet::parse(xml).unwrap_or_else(|e| panic!("{e}\n{}", ids::to_json(xml).map(|j| j.to_string()).unwrap_or_default()));
+    validate(&common::model(), &set, &Options::default())
+}
+
+fn rule(app: &str, req: &str) -> RuleReport {
+    run(&doc(&spec(app, req))).rules.remove(0)
+}
+
+/// `(applicable, passed, failed + missing)`.
+fn counts(r: &RuleReport) -> (usize, usize, usize) {
+    (r.applicable, r.passed, r.failed + r.missing)
+}
+
+fn names(r: &RuleReport) -> Vec<String> {
+    let mut v: Vec<String> = r.failures.iter().map(|f| f.name.clone().unwrap_or_default()).collect();
+    v.sort();
+    v
+}
+
+const DOOR: &str = "<entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>";
+const WALL: &str = "<entity><name><simpleValue>IFCWALL</simpleValue></name></entity>";
+
+#[test]
+fn recognised_and_named() {
+    let xml = doc(&spec(DOOR, ""));
+    assert!(ids::is_ids(&xml));
+    assert!(!ids::is_ids("[Name] < 'x'"));
+    let set = RuleSet::parse(&xml).unwrap();
+    assert_eq!(set.name, "Test IDS");
+    assert_eq!(set.rules[0].id, "S1");
+    // no requirements: every door passes
+    assert_eq!(counts(&run(&xml).rules[0]), (4, 4, 0));
+}
+
+#[test]
+fn attribute_facet() {
+    let tag = |card: &str, value: &str| rule(DOOR, &format!(r#"<attribute cardinality="{card}"><name><simpleValue>Tag</simpleValue></name>{value}</attribute>"#));
+    let r = tag("required", "");
+    assert_eq!(counts(&r), (4, 3, 1));
+    assert_eq!(names(&r), ["D4"]);
+    let r = tag("required", "<value><simpleValue>D-001</simpleValue></value>");
+    assert_eq!(names(&r), ["D2", "D4"]);
+    let r = tag("optional", "<value><simpleValue>D-001</simpleValue></value>");
+    assert_eq!(names(&r), ["D2"], "an optional value may be missing");
+    let r = tag("prohibited", "");
+    assert_eq!(names(&r), ["D1", "D2", "D3"]);
+    // a pattern, as XSD reads it: the whole value
+    let r = tag("required", r#"<value><xs:restriction base="xs:string"><xs:pattern value="D-00[12]"/></xs:restriction></value>"#);
+    assert_eq!(names(&r), ["D4"]);
+    let r = tag("required", r#"<value><xs:restriction base="xs:string"><xs:pattern value="D-0"/></xs:restriction></value>"#);
+    assert_eq!(names(&r), ["D1", "D2", "D3", "D4"], "patterns are anchored");
+    // numbers with bounds; an attribute name is never a property
+    let w = |lo: &str| rule(DOOR, &format!(r#"<attribute><name><simpleValue>OverallWidth</simpleValue></name><value><xs:restriction base="xs:double"><xs:minInclusive value="{lo}"/></xs:restriction></value></attribute>"#));
+    assert_eq!(names(&w("0.9")), ["D2"]);
+    assert_eq!(names(&w("1")), ["D1", "D2", "D4"]);
+    // failures say what was required and what the element has, in SI units
+    let r = w("0.95");
+    let msg: Vec<&str> = r.failures.iter().map(|f| f.message.as_str()).collect();
+    assert!(msg.contains(&"attribute OverallWidth must be >= 0.95 m (is 0.9 m)"), "{msg:?}");
+    assert_eq!(tag("required", "").failures[0].message, "attribute Tag is required (missing)");
+    let r = rule(DOOR, "<attribute><name><simpleValue>OverallWidth</simpleValue></name><value><simpleValue>0.9</simpleValue></value></attribute>");
+    assert_eq!(names(&r), ["D2", "D3"]);
+    let r = rule(DOOR, r#"<attribute><name><simpleValue>Name</simpleValue></name><value><xs:restriction><xs:enumeration value="D1"/><xs:enumeration value="D3"/></xs:restriction></value></attribute>"#);
+    assert_eq!(names(&r), ["D2", "D4"]);
+    let r = rule(DOOR, r#"<attribute><name><simpleValue>Name</simpleValue></name><value><xs:restriction><xs:minLength value="3"/></xs:restriction></value></attribute>"#);
+    assert_eq!(counts(&r), (4, 0, 4));
+}
+
+#[test]
+fn property_facet() {
+    let p = |set: &str, name: &str, card: &str, value: &str| {
+        rule(WALL, &format!(r#"<property cardinality="{card}" dataType="IFCLABEL"><propertySet><simpleValue>{set}</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName>{value}</property>"#))
+    };
+    assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "")), ["W2", "W3"], "W2's rating is blank");
+    assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI60</simpleValue></value>")), ["W2", "W3"]);
+    assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI90</simpleValue></value>")), ["W1", "W2", "W3"]);
+    assert_eq!(names(&p("Pset_WallCommon", "FireRating", "optional", "<value><simpleValue>EI90</simpleValue></value>")), ["W1"]);
+    // IsExternal is an IfcBoolean: as a label it is not there; IDS booleans are lower case
+    let b = |card: &str, ty: &str, value: &str| {
+        rule(WALL, &format!(r#"<property cardinality="{card}" dataType="{ty}"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName>{value}</property>"#))
+    };
+    assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>true</simpleValue></value>")), ["W2", "W3"]);
+    assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>TRUE</simpleValue></value>")), ["W1", "W2", "W3"]);
+    assert_eq!(names(&b("required", "IFCLABEL", "")), ["W1", "W2", "W3"]);
+    assert_eq!(names(&b("prohibited", "IFCBOOLEAN", "")), ["W1"]);
+    assert_eq!(names(&p("Pset_WallCommon", "IsExternal", "prohibited", "")), Vec::<String>::new(), "no IsExternal label");
+    // names as patterns: every property they match must pass
+    let r = rule(WALL, r#"<property><propertySet><xs:restriction><xs:pattern value="Pset_.*"/></xs:restriction></propertySet><baseName><xs:restriction><xs:enumeration value="FireRating"/><xs:enumeration value="Mark"/></xs:restriction></baseName><value><xs:restriction><xs:pattern value="EI.*"/></xs:restriction></value></property>"#);
+    assert_eq!(names(&r), ["W2", "W3"]);
+    // a property of the type object counts for its occurrences
+    let r = rule(DOOR, "<property><propertySet><simpleValue>Identity Data</simpleValue></propertySet><baseName><simpleValue>Type Mark</simpleValue></baseName></property>");
+    assert_eq!(names(&r), ["D4"]);
+    // numbers within a tolerance; a set whose name has a dot
+    let r = rule(DOOR, r#"<property dataType="IFCLENGTHMEASURE"><propertySet><simpleValue>Dims.v2</simpleValue></propertySet><baseName><simpleValue>Width</simpleValue></baseName><value><simpleValue>0.9000001</simpleValue></value></property>"#);
+    assert_eq!(names(&r), ["D2", "D3", "D4"]);
+    let r = rule(DOOR, r#"<property dataType="IFCTHERMALTRANSMITTANCEMEASURE"><propertySet><simpleValue>Pset_DoorCommon</simpleValue></propertySet><baseName><simpleValue>ThermalTransmittance</simpleValue></baseName><value><xs:restriction base="xs:double"><xs:maxExclusive value="2"/></xs:restriction></value></property>"#);
+    assert_eq!(names(&r), ["D1", "D2", "D3", "D4"]);
+}
+
+#[test]
+fn applicability_filters() {
+    // only doors with a Pset_DoorCommon: D1
+    let app = format!("{DOOR}<property><propertySet><simpleValue>Pset_DoorCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName><value><simpleValue>true</simpleValue></value></property>");
+    let r = rule(&app, "<attribute><name><simpleValue>Tag</simpleValue></name></attribute>");
+    assert_eq!(counts(&r), (1, 1, 0));
+    // several entity names, and a predefined type
+    let r = rule(r#"<entity><name><xs:restriction><xs:enumeration value="IFCDOOR"/><xs:enumeration value="IFCWALL"/></xs:restriction></name></entity>"#, "");
+    assert_eq!(r.applicable, 7);
+    let r = rule("<entity><name><simpleValue>IFCDISTRIBUTIONSYSTEM</simpleValue></name><predefinedType><simpleValue>SUPPLYAIR</simpleValue></predefinedType></entity>", "");
+    assert_eq!(r.applicable, 1);
+    // an occurrence without its own predefined type takes its type's
+    let r = rule("<entity><name><simpleValue>IFCDOOR</simpleValue></name><predefinedType><simpleValue>DOOR</simpleValue></predefinedType></entity>", "");
+    assert_eq!(r.applicable, 3, "D1-D3 have the type, D4 none");
+}
+
+#[test]
+fn classification_material_part_of() {
+    let r = rule(DOOR, "<classification><value><simpleValue>Pr_20_93</simpleValue></value><system><simpleValue>Uniclass</simpleValue></system></classification>");
+    assert_eq!(names(&r), ["D4"], "from the type");
+    let r = rule(DOOR, "<classification><system><simpleValue>OmniClass</simpleValue></system></classification>");
+    assert_eq!(counts(&r), (4, 0, 4));
+    let r = rule(WALL, "<material><value><simpleValue>Insulation</simpleValue></value></material>");
+    assert_eq!(names(&r), ["W2", "W3"]);
+    let r = rule(WALL, "<material/>");
+    assert_eq!(names(&r), ["W2", "W3"]);
+    let r = rule(WALL, r#"<material cardinality="prohibited"/>"#);
+    assert_eq!(names(&r), ["W1"]);
+    // optional with a value: no material passes, a material must match
+    let r = rule(WALL, r#"<material cardinality="optional"><value><simpleValue>Insulation</simpleValue></value></material>"#);
+    assert_eq!(counts(&r), (3, 3, 0));
+    let r = rule(WALL, r#"<material cardinality="optional"><value><simpleValue>Steel</simpleValue></value></material>"#);
+    assert_eq!(names(&r), ["W1"]);
+    let r = rule(DOOR, r#"<classification cardinality="optional"><system><simpleValue>Uniclass</simpleValue></system></classification>"#);
+    assert_eq!(counts(&r), (4, 4, 0));
+    let r = rule(DOOR, r#"<partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>"#);
+    assert_eq!(counts(&r), (4, 4, 0));
+    let r = rule(DOOR, r#"<partOf relation="IFCRELFILLSELEMENT"><entity><name><simpleValue>IFCWALL</simpleValue></name></entity></partOf>"#);
+    assert_eq!(names(&r), ["D3", "D4"]);
+    let r = rule("<entity><name><simpleValue>IFCDUCTSEGMENT</simpleValue></name></entity>", r#"<partOf relation="IFCRELASSIGNSTOGROUP"><entity><name><simpleValue>IFCDISTRIBUTIONSYSTEM</simpleValue></name></entity></partOf>"#);
+    assert_eq!(names(&r), ["Duct2"]);
+    let r = rule("<entity><name><simpleValue>IFCSPACE</simpleValue></name></entity>", r#"<partOf relation="IFCRELAGGREGATES"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>"#);
+    assert_eq!(counts(&r), (1, 1, 0));
+}
+
+#[test]
+fn specification_cardinality() {
+    let s = |min: &str, max: &str, ent: &str| {
+        let xml = doc(&format!(r#"<specification name="S" ifcVersion="IFC4" identifier="S1"><applicability minOccurs="{min}" maxOccurs="{max}"><entity><name><simpleValue>{ent}</simpleValue></name></entity></applicability><requirements/></specification>"#));
+        let r = run(&xml);
+        (r.rules.len(), r.rules.last().unwrap().failed)
+    };
+    assert_eq!(s("0", "unbounded", "IFCDOOR"), (1, 0));
+    assert_eq!(s("1", "unbounded", "IFCDOOR"), (2, 0));
+    assert_eq!(s("1", "unbounded", "IFCBEAM"), (2, 1), "a required specification nothing matches fails");
+    assert_eq!(s("0", "0", "IFCDOOR"), (2, 1), "a prohibited specification something matches fails");
+    assert_eq!(s("0", "0", "IFCBEAM"), (2, 0));
+}
+
+#[test]
+fn errors_name_the_specification() {
+    for (xml, part) in [
+        ("<notids/>", "not <ids>"),
+        ("<ids", "not an IDS file"),
+        (&doc("") as &str, "no <specification>"),
+        (&doc(&spec(DOOR, "<attribute><name><xs:restriction><xs:pattern value='T[.*'/></xs:restriction></name></attribute>")), "not a valid regular expression"),
+        (&doc(&spec("<entity><name><simpleValue>IfcDoor</simpleValue></name></entity>", "")), "upper case, IFCDOOR"),
+        (&doc(&spec("<entity><name><simpleValue>IFCDOR</simpleValue></name></entity>", "")), "did you mean IFCDOOR"),
+        (&doc(&spec(DOOR, "<attribute><name><simpleValue>Tag</simpleValue></name><value><xs:restriction><xs:minInclusive value='4,2'/></xs:restriction></value></attribute>")), "not a number"),
+        (&doc(&spec(DOOR, r#"<attribute cardinality="sometimes"><name><simpleValue>Tag</simpleValue></name></attribute>"#)), "cardinality"),
+        (&doc(&spec(DOOR, "<frobnicate/>")), "unknown facet"),
+        (&doc(&spec(DOOR, r#"<partOf relation="IFCRELSEQUENCE"/>"#)), "is not one of"),
+    ] {
+        let e = RuleSet::parse(xml).err().unwrap_or_else(|| panic!("{xml} should fail")).to_string();
+        assert!(e.contains(part), "{e:?} lacks {part:?}");
+    }
+}
+
+#[test]
+fn quotes_in_values_are_safe() {
+    let r = rule(DOOR, "<attribute><name><simpleValue>Name</simpleValue></name><value><simpleValue>it's</simpleValue></value></attribute>");
+    assert_eq!(counts(&r), (4, 0, 4));
+    let r = rule(DOOR, r#"<attribute><name><simpleValue>Name</simpleValue></name><value><xs:restriction><xs:pattern value="D[0-9]'?"/></xs:restriction></value></attribute>"#);
+    assert_eq!(counts(&r), (4, 4, 0));
+}
+
+#[test]
+fn backslashes_in_values() {
+    // a value ending in a backslash, and one with a backslash before a quote
+    for v in [r"EI\", r"a\'b", r"C:\dir"] {
+        let xml = doc(&spec(DOOR, &format!("<attribute><name><simpleValue>Name</simpleValue></name><value><simpleValue>{v}</simpleValue></value></attribute>")));
+        let r = run(&xml).rules.remove(0);
+        assert_eq!(counts(&r), (4, 0, 4), "{v}");
+    }
+    let r = rule(DOOR, r#"<attribute><name><simpleValue>Tag</simpleValue></name><value><xs:restriction><xs:pattern value="D-\d{3}"/></xs:restriction></value></attribute>"#);
+    assert_eq!(names(&r), ["D4"]);
+}
+
+#[test]
+fn cardinality_of_several_entities() {
+    let s = |min: &str, max: &str| {
+        let xml = doc(&format!(r#"<specification name="S" ifcVersion="IFC4" identifier="S1"><applicability minOccurs="{min}" maxOccurs="{max}"><entity><name><xs:restriction><xs:enumeration value="IFCDOOR"/><xs:enumeration value="IFCWALL"/></xs:restriction></name></entity></applicability><requirements/></specification>"#));
+        run(&xml).rules.last().unwrap().failed
+    };
+    assert_eq!(s("1", "unbounded"), 0, "7 doors and walls match");
+    assert_eq!(s("0", "0"), 1);
+}
+
+#[test]
+fn values_are_in_si_units() {
+    // the model is in millimetres; IDS lengths are metres, with IDS's tolerance
+    let r = rule(DOOR, r#"<attribute><name><simpleValue>OverallWidth</simpleValue></name><value><xs:restriction base="xs:double"><xs:minInclusive value="0.85"/><xs:maxInclusive value="0.95"/></xs:restriction></value></attribute>"#);
+    assert_eq!(names(&r), ["D2", "D3"]);
+    let r = rule(DOOR, r#"<property dataType="IFCLENGTHMEASURE"><propertySet><simpleValue>Dims.v2</simpleValue></propertySet><baseName><simpleValue>Width</simpleValue></baseName><value><simpleValue>0.900001</simpleValue></value></property>"#);
+    assert_eq!(names(&r), ["D2", "D3", "D4"], "within 1e-6 relative + 1e-6");
+    let r = rule(DOOR, r#"<property dataType="IFCLENGTHMEASURE"><propertySet><simpleValue>Dims.v2</simpleValue></propertySet><baseName><simpleValue>Width</simpleValue></baseName><value><simpleValue>900</simpleValue></value></property>"#);
+    assert_eq!(names(&r), ["D1", "D2", "D3", "D4"], "900 m is not 900 mm");
+}

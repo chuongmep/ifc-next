@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b952acaa895f">
+<meta name="ifcnext-source" content="176601f20b7f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>安装 · ifcnext 文档</title>
 <meta name="description" content="在 Windows、Linux 和 macOS 上安装 ifcnext 命令行工具和你所用语言的包：无需编译器，无需构建。">
@@ -11,7 +11,7 @@
 <meta property="og:title" content="安装 · ifcnext 文档">
 <meta property="og:description" content="在 Windows、Linux 和 macOS 上安装 ifcnext 命令行工具和你所用语言的包：无需编译器，无需构建。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://ifc-next.pages.dev/assets/overview-social.png">
+<meta property="og:image" content="https://ifcnext.org/assets/overview-social.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
@@ -39,16 +39,16 @@
 <div class="tabs">
 <div class="panel" data-tab="Windows">
 <p>在 <b>PowerShell</b> 中：</p>
-<pre data-lang="ps"><code>$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1 | iex</code></pre>
+<pre data-lang="ps"><code>$ irm https://ifcnext.org/install.ps1 | iex</code></pre>
 <p>然后打开一个新终端，以便找到它。</p>
 </div>
 <div class="panel" data-tab="macOS / Linux">
-<pre data-lang="sh"><code>$ curl -fsSL https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh | sh</code></pre>
+<pre data-lang="sh"><code>$ curl -fsSL https://ifcnext.org/install.sh | sh</code></pre>
 </div>
 </div>
 <p id="verify">检查是否可用：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext --version
-ifcnext 0.4.0</code></pre>
+ifcnext 0.5.0</code></pre>
 <p>以后要更新，再次运行同一条安装命令即可。下一步：阅读<a href="quickstart.html">快速入门</a>，或通过 <a href="mcp.html#connect-a-client">MCP</a> 连接 AI 智能体。</p>
 
 <h2 id="packages">各语言的库</h2>
@@ -71,7 +71,7 @@ ifcnext 0.4.0</code></pre>
 <h2 id="more-options">更多选项</h2>
 <details>
 <summary>安装指定版本，或安装到其他文件夹</summary>
-<p>在运行安装命令之前设置：<code>IFCNEXT_VERSION=0.4.0</code> 指定版本，
+<p>在运行安装命令之前设置：<code>IFCNEXT_VERSION=0.5.0</code> 指定版本，
 <code>IFCNEXT_INSTALL=&lt;folder&gt;</code> 指定其他文件夹。脚本会用该发布版本的
 <code>SHA256SUMS.txt</code> 校验下载内容。它安装到 <code>~/.local/bin</code>（macOS、Linux）或
 <code>%LOCALAPPDATA%\Programs\ifcnext</code>（Windows，并加入用户的 <code>PATH</code>）。</p>

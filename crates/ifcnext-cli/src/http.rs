@@ -17,6 +17,9 @@
 //!   GET  /api/v1/files/{id|path}/content  a file's bytes (a path: its latest version)
 //!   DELETE /api/v1/files/{id|path}        delete a version, or every version of a path (--allow-upload)
 //!   POST /api/v1/clash                    clash detection: {"model"|"models", "tests"}
+//!   POST /api/v1/validate                 rule-based data checks: {"model", "rules"|"rules_file", ..}
+//!   POST /api/v1/evaluate                 a formula's value per element: {"model", "formula", "types"?, "where"?}
+//!   POST /api/v1/validate_check           compile a formula, no model: {"formula"}
 //!   GET  /api/v1/convert?model=..&format=.. the model in another format, as a download
 //!   POST /api/v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
 //!   POST /mcp                         Model Context Protocol (JSON-RPC), unless --no-mcp
@@ -915,7 +918,7 @@ fn route_health(ws: &Workspace) -> Reply {
             // the memory the open models take (about), and their limit: when it is
             // always full, give the server more (memory_mb)
             "memory_mb": {"models": mb(ws.memory_used()), "limit": ws.memory().map(mb)},
-            "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET|HEAD /api/v1/projects/{p}/models/{path}/content", "GET /api/v1/projects/{p}/models/{path}/link", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET|HEAD /api/v1/files/{id|path}/content", "GET /api/v1/files/{id|path}/link", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "GET|POST /api/v1/convert", "POST /mcp"],
+            "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET|HEAD /api/v1/projects/{p}/models/{path}/content", "GET /api/v1/projects/{p}/models/{path}/link", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET|HEAD /api/v1/files/{id|path}/content", "GET /api/v1/files/{id|path}/link", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "POST /api/v1/validate", "POST /api/v1/evaluate", "POST /api/v1/validate_check", "GET|POST /api/v1/convert", "POST /mcp"],
         }),
     )
 }

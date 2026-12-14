@@ -8,7 +8,7 @@ use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
-pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "clash", "convert", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;
@@ -634,6 +634,8 @@ impl Object for ModelObj {
                 crate::ops::clash::run(&[(name.as_str(), m)], req).map(Out::json)
             }
             "convert" => crate::ops::convert::run(m, &self.path, req),
+            "validate" => crate::ops::validate::run(m, req).map(Out::json),
+            "evaluate" => crate::ops::validate::evaluate(m, req).map(Out::json),
             _ => Err(unknown(op)),
         }
     }

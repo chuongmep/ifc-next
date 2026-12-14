@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "name": "ISO 19650 information basics",
+  "description": "Names, classification and materials an information exchange usually requires. Adjust the patterns to your project's naming standard.",
+  "rules": [
+    {
+      "id": "ISO-01",
+      "name": "Project, site and building are named",
+      "types": ["IfcProject", "IfcSite", "IfcBuilding"],
+      "check": "len(trim([Name])) > 0 and [Name] !~ '(?i)^(default|unnamed|untitled)$'",
+      "message": "{[Class]} has no meaningful name"
+    },
+    {
+      "id": "ISO-02",
+      "name": "Storeys are named like a level",
+      "severity": "warning",
+      "types": ["IfcBuildingStorey"],
+      "check": "[Name] =~ '(?i)^(level\\s*-?\\d+|l\\d{1,3}|b\\d{1,2}|gf|rf|roof|ground|basement.*|\\d{2})$'",
+      "message": "storey name {[Name]} is not a level name"
+    },
+    {
+      "id": "ISO-03",
+      "name": "Building elements are classified",
+      "severity": "warning",
+      "types": ["IfcWall", "IfcWallStandardCase", "IfcDoor", "IfcWindow", "IfcSlab", "IfcColumn", "IfcBeam", "IfcRoof", "IfcStair"],
+      "check": "count([Classifications]) > 0 or exists([OmniClass Number]) or exists([Assembly Code])",
+      "message": "no classification"
+    },
+    {
+      "id": "ISO-04",
+      "name": "Building elements have a material",
+      "severity": "warning",
+      "types": ["IfcWall", "IfcWallStandardCase", "IfcSlab", "IfcColumn", "IfcBeam", "IfcCovering", "IfcRoof"],
+      "check": "count([Materials]) > 0",
+      "message": "no material"
+    },
+    {
+      "id": "ISO-05",
+      "name": "Spaces are named and numbered",
+      "types": ["IfcSpace"],
+      "check": "exists([Name]) and exists([LongName]) and is_unique([Name])",
+      "message": "space {[Name]} / {[LongName]} lacks a number or name, or the number is used twice"
+    },
+    {
+      "id": "ISO-06",
+      "name": "The model is in a known schema",
+      "scope": "model",
+      "check": "schema() in ('IFC2X3', 'IFC4', 'IFC4X3', 'IFC4X3_ADD2')"
+    },
+    {
+      "id": "ISO-07",
+      "name": "Lengths are in millimetres or metres",
+      "severity": "warning",
+      "scope": "model",
+      "check": "unit('length') in ('mm', 'm')",
+      "message": "the length unit is {unit('length')}"
+    }
+  ]
+}
