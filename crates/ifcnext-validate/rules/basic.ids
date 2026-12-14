@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+     xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <info>
+    <title>Basic delivery checks</title>
+    <description>A sample IDS: names, storeys, door data and wall fire ratings.</description>
+  </info>
+  <specifications>
+    <specification name="Walls and doors have a name" ifcVersion="IFC2X3 IFC4" identifier="IDS-01">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCWALLSTANDARDCASE"/><xs:enumeration value="IFCDOOR"/></xs:restriction></name></entity>
+      </applicability>
+      <requirements>
+        <attribute cardinality="required"><name><simpleValue>Name</simpleValue></name></attribute>
+      </requirements>
+    </specification>
+    <specification name="Doors are on a storey" ifcVersion="IFC2X3 IFC4" identifier="IDS-02">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
+      </requirements>
+    </specification>
+    <specification name="Doors have a Mark" ifcVersion="IFC2X3 IFC4" identifier="IDS-03">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>
+        <!-- Revit writes Mark as an IfcText: the dataType must say so, or every door fails -->
+        <property cardinality="required" dataType="IFCTEXT"><propertySet><simpleValue>Identity Data</simpleValue></propertySet><baseName><simpleValue>Mark</simpleValue></baseName></property>
+      </requirements>
+    </specification>
+    <specification name="Wall fire ratings use the EI / REI classes" ifcVersion="IFC2X3 IFC4" identifier="IDS-04">
+      <applicability minOccurs="0" maxOccurs="unbounded">
+        <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCWALLSTANDARDCASE"/></xs:restriction></name></entity>
+      </applicability>
+      <requirements>
+        <property cardinality="optional" dataType="IFCLABEL"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>FireRating</simpleValue></baseName>
+          <value><xs:restriction base="xs:string"><xs:pattern value="R?EI\d{2,3}"/></xs:restriction></value></property>
+      </requirements>
+    </specification>
+    <specification name="No proxies" ifcVersion="IFC2X3 IFC4" identifier="IDS-05">
+      <applicability minOccurs="0" maxOccurs="0">
+        <entity><name><simpleValue>IFCBUILDINGELEMENTPROXY</simpleValue></name></entity>
+      </applicability>
+      <requirements/>
+    </specification>
+  </specifications>
+</ids>

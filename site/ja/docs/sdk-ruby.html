@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73dfbf80eeb4">
+<meta name="ifcnext-source" content="16d993d0ccca">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ruby SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Ruby から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -186,6 +186,9 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>Hash</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは <a href="convert.html">変換</a> を参照</td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>[String, Hash]</td><td>メモリ上で変換（obj と duckdb 以外のすべての形式）</td></tr>
 <tr><td><code>Ifcnext.convert(path, output, **options)</code></td><td>Hash</td><td>ファイルを開いたままにせずに変換。<code>Ifcnext.convert_formats</code> で形式の一覧を取得</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>Hash</td><td>ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは <a href="validate.html">検証</a> を参照</td></tr>
+<tr><td><code>m.evaluate(formula, types:, where:, limit:)</code></td><td>Array</td><td>各要素での式の値</td></tr>
+<tr><td><code>Ifcnext.validate(path, rules, **options)</code></td><td>Hash</td><td>ファイルを開いたままにせずに検証。<code>Ifcnext.check_formula(formula)</code> で式をコンパイル</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>任意の操作</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td><code>version</code> などの状態を持たない操作</td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Hash</td><td><a href="#units">プロパティ値と単位</a></td></tr>

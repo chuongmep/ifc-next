@@ -199,6 +199,9 @@ print(json.dumps(report, indent=2))</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>ConvertReport (dict)</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>(bytes, ConvertReport)</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
 <tr><td><code>ifcnext.convert(path, output, **options)</code></td><td>ConvertReport (dict)</td><td>Convert a file without keeping it open; <code>ifcnext.convert_formats()</code> lists the formats</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>ValidationReport (dict)</td><td>Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in <a href="validate.html">Validate</a></td></tr>
+<tr><td><code>m.evaluate(formula, types=None, where=None, limit=None)</code></td><td>list[dict]</td><td>A formula's value on each element</td></tr>
+<tr><td><code>ifcnext.validate(path, rules, **options)</code></td><td>ValidationReport (dict)</td><td>Validate a file without keeping it open; <code>ifcnext.check_formula(formula)</code> compiles a formula (with none: the function names)</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Any, iterator</td><td>Any operation, e.g. <code>m.call("group", by=["storey"])</code></td></tr>
 <tr><td><code>ifcnext.version(), ifcnext.call(op, **args)</code></td><td>dict, Any</td><td>Stateless operations</td></tr>
 <tr><td><code>ifcnext.Error</code></td><td>exception</td><td><code>.code</code>, <code>.message</code></td></tr>

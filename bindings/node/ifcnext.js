@@ -251,6 +251,14 @@ class Model extends Handle {
     const r = this.callRaw("convert", { ...options, format, output: undefined });
     return { data: r.bin, report: r.json };
   }
+  /** Check this model's data against `rules`: a list (strings "TYPES: FORMULA" or { types, where, if,
+   *  check, message, severity, id, name }), a rule set { name, rules }, or text (JSON, or one formula
+   *  per line). Options: max_failures, values, ids, only, severity, format ("json" | "csv" | "text").
+   *  A rule that does not compile throws IfcError("bad_request"). */
+  validate(rules, options = {}) { return this.call("validate", { ...options, rules }); }
+  /** The value of `formula` on each element of `types` / `where` (or once, for a model formula):
+   *  [{ id, type, name, value | error }]. */
+  evaluate(formula, { types, where, limit } = {}) { return this.call("evaluate", { formula, types, where, limit }).values; }
 }
 
 /** Building operations shared by Writer and Editor (storey, wall, slab, ...). */
@@ -383,6 +391,17 @@ function outputPath(output) {
   return String(output);
 }
 
+/** Check the IFC file `file` against `rules` without keeping it open (options as in Model.validate). */
+function validate(file, rules, options = {}) {
+  return call("validate", { ...options, path: String(file), rules });
+}
+
+/** Compile a validation formula without a model: { ok: true, fields } or { ok: false, problem:
+ *  { message, line, column, snippet } }; with no formula, { functions }: every function name. */
+function checkFormula(formula) {
+  return call("validate_check", { formula });
+}
+
 /** The formats convert writes: [{ name, extensions, kind, multi_table, bytes, description }]. */
 function convertFormats() {
   return call("convert", { formats: true }).formats;
@@ -461,7 +480,7 @@ async function openStream(source, { size, name } = {}) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, convert, convertFormats, openBytes, openStream,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, convert, convertFormats, validate, checkFormula, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
   setLog, logRecords, diagnostics,

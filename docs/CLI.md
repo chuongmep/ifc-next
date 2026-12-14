@@ -45,7 +45,7 @@ session tokens or presigned signatures.
 | Command | What it does |
 |---|---|
 | `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
-| `validate FILE` | syntax errors, duplicate ids, dangling references |
+| `validate FILE` | syntax errors, duplicate ids, dangling references; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
 | `index FILE` | build and save the index (`FILE.ifcx`) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
@@ -88,6 +88,30 @@ Text output (stderr) is one line per table (`elements: 7 rows, 11 columns`), or 
 then `BYTES bytes in FILES | parse S, convert S`. With `-f json` the report goes to stdout:
 `{"format","files","bytes","tables","geometry"?,"warnings","seconds","parse_seconds"}`.
 `-vv` also logs the per-product geometry warnings.
+
+## validate
+
+```
+ifcnext validate FILE                                  # syntax, duplicate ids, dangling references
+ifcnext validate FILE --rules RULES.json [--rules ..]  # rule sets (JSON, an IDS file, a check table in CSV or .xlsx, or one formula per line; - is stdin)
+ifcnext validate --rules RULES [--rules ..]            # no model: check rule files, list their rules (exit 2 on a mistake, with its row and column)
+ifcnext validate FILE --rule "IfcDoor: exists([Identity Data].[Mark])" [--rule ..]
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER] [--max N]
+ifcnext validate --check FORMULA
+```
+
+- Each rule runs on the elements it names; the text output shows one line per rule (`PASS`, `FAIL`,
+  `ERR`, `NONE` for no element in scope, `N/A` when its `if` never holds) and its first failures
+  with the values the check read. `-f json` is the report of the `validate` operation (several
+  rule sets: `{"ok","reports":[..]}`), `-f csv` one row per failure
+  (`rule,severity,id,guid,type,name,result,message`), `-f ndjson` one failure per line.
+- Exit code 1 when a rule of severity `error` did not pass (warnings and info do not count), 2 for
+  a rule that does not compile: the message shows the line and column with a caret, before the
+  model is read.
+- `--eval` prints a formula's value on each element, to try a formula before writing a rule;
+  `--check` compiles a formula without a model and lists the fields it reads.
+- Sample rule sets: `crates/ifcnext-validate/rules/`.
 
 ## Logging
 

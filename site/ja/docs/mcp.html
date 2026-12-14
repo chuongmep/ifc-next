@@ -97,8 +97,8 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <h2 id="try-it-by-hand">手で試す</h2>
 <p>MCP のセッションはただの JSON-RPC なので、<code>printf</code> で stdio サーバーを操作できます。</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.4.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.4.0"}}}
+ifcnext 0.5.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.5.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>1 行目は stderr に出る起動ログで、stdout には JSON-RPC だけが流れます。同じメッセージは HTTP でも使えます。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'

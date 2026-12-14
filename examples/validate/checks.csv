@@ -1,0 +1,21 @@
+# name: Door, window and wall checks
+# description: One condition per row: open in Excel, edit, save as CSV
+Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance,Message
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,OverallWidth,at least,813,mm,,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1,
+CK-03,Windows are at most 900 mm high,warning,WHERE,Class,equals,IfcWindow,,,
+,,,CHECK,OverallHeight,at most,900,mm,,
+CK-04,Doors have a fire rating,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,Pset_DoorCommon.FireRating,exists,,,,
+CK-05,Room numbers are unique,error,WHERE,Class,equals,IfcSpace,,,
+,,,CHECK,Name,unique,,,,
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,,
+CK-07,Walls have a material,error,WHERE,Class,like,IfcWall*,,,
+,,,CHECK,@materials,exists,,,,
+CK-08,Doors are on a storey,error,WHERE,Class,equals,IfcDoor,,,
+,,,CHECK,@storey.Name,exists,,,,
+,,,AND,Name,not contains,Default,,,

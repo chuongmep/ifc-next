@@ -21,6 +21,7 @@ ifcnext = { workspace = true }
 ifcnext-write = { workspace = true, features = ["json"] }
 clap = { version = "4", features = ["derive", "env"] }
 ifcnext-ops = { workspace = true }
+ifcnext-validate = { workspace = true }
 ifcnext-clash = { workspace = true }
 ifcnext-convert = { workspace = true }
 # reading models from https://, s3:// and az:// (rustls: no OpenSSL to install)

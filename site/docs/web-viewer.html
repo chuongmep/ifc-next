@@ -43,7 +43,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -57,7 +57,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has
 <code>data-ifcnext</code>; <code>IfcNext.create(container, options)</code> takes the options of <code>Viewer.create</code>
 plus <code>src</code>, the model to open, and returns a promise of the viewer:</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.4"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;

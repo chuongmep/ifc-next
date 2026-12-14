@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d8f39289b373">
+<meta name="ifcnext-source" content="e0fb86d3d353">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rust SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -224,6 +224,8 @@ rail near wall: 2 clashes
 <tr><td><code>ifcnext::clash::run(&amp;[(name, &amp;m), ..], &amp;tests)</code></td><td>Report</td><td>1 つまたは複数のモデルでの干渉チェック（feature <code>clash</code>、デフォルトで有効）。<code>ifcnext::clash::tests_from_json</code> がテストを読み込み、<code>.to_json()</code> がレポートを返す</td></tr>
 <tr><td><code>ifcnext::convert::convert_file(&amp;m, path, &amp;opts)</code></td><td>Result&lt;Report&gt;</td><td>ファイルに変換：テーブル、P6 スケジュール、または 3D（feature <code>convert</code>、デフォルトで有効）。<code>Options::from_json</code> が <a href="convert.html">変換</a> の JSON オプションを読み込む</td></tr>
 <tr><td><code>ifcnext::convert::convert_bytes(&amp;m, &amp;opts)</code></td><td>Result&lt;(Vec&lt;u8&gt;, Report)&gt;</td><td>メモリ上で変換（OBJ と DuckDB 以外のすべての形式）</td></tr>
+<tr><td><code>ifcnext::validate::validate(&amp;m, &amp;rules, &amp;opts)</code></td><td>Report</td><td><code>RuleSet</code> でデータをチェック（<code>RuleSet::parse</code> が JSON、ルールテキストまたは IDS ファイルを読み込む。feature <code>validate</code>、デフォルトで有効）。オプションは <a href="validate.html">検証</a> を参照</td></tr>
+<tr><td><code>ifcnext::validate::evaluate(&amp;m, &amp;formula, types, filters, limit)</code></td><td>Vec&lt;Evaluation&gt;</td><td>各要素での <code>Formula</code> の値</td></tr>
 <tr><td><code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code></td><td>Vec&lt;(String, String)&gt;</td><td><a href="#units">プロパティ値と単位</a></td></tr>
 <tr><td><code>Filter::parse(text)</code></td><td>Result&lt;Filter&gt;</td><td>CLI の <code>--where</code> と同じフィルター構文</td></tr>
 <tr><td><code>m.tree()</code></td><td>Vec&lt;meta::Node&gt;</td><td><a href="#tree">空間ツリー</a></td></tr>

@@ -186,6 +186,16 @@ export class IfcEngine {
     return this._ask(() => this._props(), "group", { query });
   }
 
+  /** Check the open model against rules (as `IfcModel.validate`): the report. */
+  validate(rules, options = {}) {
+    return this._ask(() => this._props(), "validate", { rules, options });
+  }
+
+  /** The value of a formula on each element of `{types?, where?, limit?}` (as `IfcModel.evaluate`). */
+  evaluate(formula, query = {}) {
+    return this._ask(() => this._props(), "evaluate", { formula, query });
+  }
+
   /**
    * The open model in another format, made in the worker: `format` and
    * `options` as in `IfcModel.convert` (csv, xlsx, sqlite, parquet, xer, glb,
@@ -414,6 +424,12 @@ if (inWorker) {
     },
     async units({ fields }) {
       return withModel((m) => m.units(fields));
+    },
+    async validate({ rules, options }) {
+      return withModel((m) => m.validate(rules, options));
+    },
+    async evaluate({ formula, query }) {
+      return withModel((m) => m.evaluate(formula, query));
     },
     async exportModel({ format, options }, _emit, transfer) {
       const r = await withModel((m) => m.convert(format, options));

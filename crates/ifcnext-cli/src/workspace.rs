@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 /// Operations that return a stream of records (NDJSON over HTTP).
 pub const STREAM_OPS: &[&str] = &["elements", "entities"];
 /// Operations that take a model (`"model": "<path>"`).
-pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "units", "elements", "entities"];
+pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "units", "elements", "entities", "evaluate"];
 /// Bytes read from an upload at a time.
 const UPLOAD_BUFFER: usize = 1 << 20;
 /// Bytes kept from the end of a chunked upload to check that it ends like an IFC file.
@@ -416,11 +416,34 @@ impl Workspace {
             "create" => return self.create(req),
             "edit" => return self.edit(req),
             "clash" => return self.clash(req),
+            "validate" => self.validate(req)?,
+            "validate_check" => ops::call_static(op, req, &[])?,
             "convert" => self.convert(req)?,
             _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };
         serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
+    }
+
+    /// `validate`: a rule set on the model `model`; `rules_file` is a path
+    /// under the root, read here and sent on as `rules`.
+    fn validate(&self, req: &Json) -> OpResult<ifcnext_ops::Out> {
+        let mut req = req.clone();
+        if let Some(rel) = req.get("rules_file").and_then(Json::as_str).map(str::to_string) {
+            if req.get("rules").is_some_and(|r| !r.is_null()) {
+                return Err(OpError::new(ErrorCode::BadRequest, "give \"rules\" or \"rules_file\", not both"));
+            }
+            if self.remote.is_some() {
+                return Err(OpError::new(ErrorCode::BadRequest, "send the rules inline (\"rules\") to a remote server"));
+            }
+            let path = self.resolve(&rel)?;
+            let text = fs::read_to_string(&path).map_err(|e| OpError::io(format!("{rel}: {e}"), &e))?;
+            let o = req.as_object_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "the request is a JSON object"))?;
+            o.remove("rules_file");
+            o.insert("rules".into(), Json::String(text));
+        }
+        ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
+        self.model(model_arg(&req)?)?.call("validate", &req, &[])
     }
 
     /// `clash`: one model (`"model"`, as the model operation, `"name"?` for the

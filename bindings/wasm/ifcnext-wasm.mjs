@@ -168,6 +168,10 @@ class Runtime {
   clash(models, tests) { return this.callRaw(0, "clash", { models: Array.from(models), tests }).json; }
   /** Convert the IFC file `path` to `output` (WASI paths); `options` as in Model.convert. The report. */
   convert(path, output, options = {}) { return this.callRaw(0, "convert", { ...options, path, output }).json; }
+  /** Run rules on the IFC file `path` (a WASI path); `rules` and `options` as in Model.validate. The report. */
+  validate(path, rules, options = {}) { return this.callRaw(0, "validate", { ...options, path, rules }).json; }
+  /** Compile a validation formula: {ok, fields} or {ok: false, problem}; with none, {functions}. */
+  checkFormula(formula) { return this.callRaw(0, "validate_check", formula === undefined ? {} : { formula }).json; }
   /** The formats convert writes: [{name, extensions, kind, multi_table, bytes, description}]. */
   convertFormats() { return this.callRaw(0, "convert", { formats: true }).json.formats; }
 }
@@ -186,6 +190,10 @@ class Model {
   tree() { return this.call("tree"); }
   /** Clash detection in this model; `name` is its name in the report (default: the file name without .ifc). */
   clash(tests, name = null) { return this.call("clash", name === null || name === undefined ? { tests } : { tests, name }); }
+  /** Check the data against rules: a list (strings "IfcDoor: FORMULA" or {types, if, check, message, severity}), {name, rules} or text; options {max_failures, only, severity, values}. */
+  validate(rules, options = {}) { return this.call("validate", { ...options, rules }); }
+  /** The value of a formula on each element of {types?, where?, limit?}. */
+  evaluate(formula, q = {}) { return this.call("evaluate", { ...q, formula }); }
   /** Convert to `output` (a WASI path; its extension gives the format); the report. */
   convert(output, options = {}) { return this.call("convert", { ...options, output }); }
   /** Convert in memory (every format but obj and duckdb): `{data, report}`. */

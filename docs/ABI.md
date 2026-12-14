@@ -51,7 +51,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Threads: read operations on one handle may run concurrently, and threads may share a
   stream; closing is safe while other threads are in calls. See [Threads and closing](#threads-and-closing).
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
-  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","clash","convert","log","diagnostics"]`),
+  (`static_ops`: the ones called with a NULL handle, `["version","create","edit","clash","convert","validate","validate_check","log","diagnostics"]`),
   so bindings and agents can feature-detect.
 
 ## Operations (v1)
@@ -73,6 +73,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}` |
 | model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
+| model | `validate` | call | `{"rules","max_failures"?,"values"?,"ids"?,"only"?,"severity"?,"format"?}`: check the data against rules, see [Validation](#validation) |
+| model | `evaluate` | call | `{"formula","types"?,"where"?,"limit"?}` → `{"formula","values":[{"id","type","name","value"\|"error"}]}`: a formula's value per element (once, `id` 0, for a model formula) |
+| — | `validate` | call | `{"path","rules"\|"rules_file", ..}` as the model's `validate`, opening the file |
+| — | `validate_check` | call | `{"formula"?}` → `{"ok":true,"fields":[..]}` or `{"ok":false,"problem":{"message","line","column","snippet"}}`; no formula: `{"functions":[..]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
@@ -199,6 +203,39 @@ The report: `{"format","files":[..],"bytes","tables":[{"name","rows","columns"}]
 Errors: `bad_request` for an unknown format, a bad option or a model the format cannot hold (an
 `xer` of a model without tasks: pass `"activities":"elements"`); `exists`; `io`; `too_large` for a
 format limit (a workbook over 4 GiB); `internal` when the `duckdb` program is missing or fails.
+
+## Validation
+
+`validate` checks a model's data against rules. The engine is the `ifcnext-validate` crate: its
+README and the site's Validate page describe the formula language (fields, `[Pset.Property]`,
+relations such as `[Host]`, `[Type]`, `[Storey]`, `[Materials]`, operators, regular expressions,
+functions and the aggregates `count_of`, `is_unique`, ...).
+
+```json
+{"op":"validate","rules":["IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+  {"id":"F1","types":"IfcDoor","if":"exists([Host])","check":"[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])","message":"{[Name]} in {[Host].[Name]}"}]}
+```
+
+- `rules`: a list of rules, a rule set `{"schema_version"?:1,"name"?,"description"?,"severity"?,"rules":[..]}`,
+  or text (JSON, an IDS file, a check table in CSV, or one formula per line, `#` comments). A rule is `"TYPES: FORMULA"` or
+  `{"id"?,"name"?,"description"?,"severity"?:"error"|"warning"|"info","scope"?:"elements"|"model","types"?,"where"?,"if"?,"check","message"?,"tags"?,"enabled"?}`.
+  An unknown key, a misspelt function or a bad regular expression is a `bad_request` that names the
+  rule, the line and column, with a caret under the mistake; every problem is reported at once.
+- `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
+  workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under
+  the served folder. A mistake in a table names its row and column (and sheet), with "did you mean".
+- A rule report may carry `hints`: a class the model has none of, or a field close to one it has.
+- Options: `max_failures` (failures listed per rule; all are counted), `values` (`false`: leave out
+  the values each failing check read), `ids` (only these STEP ids), `only` (rule ids), `severity`
+  (the least severe level to run), `format` (`csv` or `text`: the reply is `{"ok","text"}`).
+
+The report: `{"name","schema","ok","elements","ms","summary","rules":[{"id","name","severity",
+"status","scope","applicable","passed","failed","missing","errors","failures":[{"id","guid","type",
+"name","result","message","values"}],"truncated","fields_without_value",..}]}`. `status` is
+`passed`, `failed`, `error`, `empty` (no element in scope) or `not_applicable` (no element where `if`
+holds). A check that reads a missing value is `missing`, not passed. `ok` is false when a rule of
+severity `error` did not pass. `fields_without_value` lists the fields no element in scope has
+(often a misspelt property).
 
 ## Ownership of the source tree
 

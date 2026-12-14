@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73dfbf80eeb4">
+<meta name="ifcnext-source" content="16d993d0ccca">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ruby SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Ruby 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -194,6 +194,9 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>Hash</td><td>转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 <a href="convert.html">转换</a> 相同</td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>[String, Hash]</td><td>在内存中转换（除 obj 和 duckdb 外的所有格式）</td></tr>
 <tr><td><code>Ifcnext.convert(path, output, **options)</code></td><td>Hash</td><td>转换文件而不保持其打开；<code>Ifcnext.convert_formats</code> 列出支持的格式</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>Hash</td><td>按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 <a href="validate.html">校验</a> 相同</td></tr>
+<tr><td><code>m.evaluate(formula, types:, where:, limit:)</code></td><td>Array</td><td>公式在每个构件上的值</td></tr>
+<tr><td><code>Ifcnext.validate(path, rules, **options)</code></td><td>Hash</td><td>校验文件而不保持其打开；<code>Ifcnext.check_formula(formula)</code> 编译公式</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>任意操作</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td>无状态操作，例如 <code>version</code></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Hash</td><td><a href="#units">属性值与单位</a></td></tr>

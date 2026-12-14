@@ -198,6 +198,9 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>Hash</td><td>Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in <a href="convert.html">Convert</a></td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>[String, Hash]</td><td>Convert in memory (every format but obj and duckdb)</td></tr>
 <tr><td><code>Ifcnext.convert(path, output, **options)</code></td><td>Hash</td><td>Convert a file without keeping it open; <code>Ifcnext.convert_formats</code> lists the formats</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>Hash</td><td>Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in <a href="validate.html">Validate</a></td></tr>
+<tr><td><code>m.evaluate(formula, types:, where:, limit:)</code></td><td>Array</td><td>A formula's value on each element</td></tr>
+<tr><td><code>Ifcnext.validate(path, rules, **options)</code></td><td>Hash</td><td>Validate a file without keeping it open; <code>Ifcnext.check_formula(formula)</code> compiles a formula</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>Any operation</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td>Stateless operations such as <code>version</code></td></tr>
 <tr><td><code>Ifcnext::Error</code></td><td>StandardError</td><td><code>#code</code>, <code>#detail</code></td></tr>

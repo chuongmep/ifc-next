@@ -74,7 +74,7 @@ public class Smoke {
 
     /** setLog / logRecords / diagnostics: the static log and diagnostics operations. */
     static void logging() {
-        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "clash", "convert", "log", "diagnostics")), "static ops");
+        check(Ifcnext.version().staticOps().equals(List.of("version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics")), "static ops");
         Ifcnext.DiagnosticsReport d = Ifcnext.diagnostics();
         check(d.abi() == 1 && d.version() != null && !d.version().isEmpty() && d.recent() != null && d.get("recent") instanceof List<?>
                 && "c-abi".equals(d.host()) && d.target().pointerWidth() >= 32, "diagnostics " + d);

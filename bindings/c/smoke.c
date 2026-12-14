@@ -267,7 +267,7 @@ int main(int argc, char **argv) {
 
     /* the static log (IFCNEXT_OP_LOG) and diagnostics (IFCNEXT_OP_DIAGNOSTICS) operations */
     s = call(NULL, "{\"op\":\"version\"}", &st);
-    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"clash\",\"convert\",\"log\",\"diagnostics\"]"), "static ops", s);
+    CHECK(st == 0 && strstr(s, "\"static_ops\":[\"version\",\"create\",\"edit\",\"clash\",\"convert\",\"validate\",\"validate_check\",\"log\",\"diagnostics\"]"), "static ops", s);
     free(s);
     /* static clash: the fixture twice under two names; its duplicate elements clash */
     snprintf(req, sizeof req, "{\"op\":\"clash\",\"models\":[{\"path\":\"%s\",\"name\":\"a\"},{\"path\":\"%s\",\"name\":\"b\"}],"

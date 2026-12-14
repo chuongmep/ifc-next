@@ -86,6 +86,24 @@ typealias ConvertFormat = Ifcnext.ConvertFormat
 /** The bytes of [IfcModel.convertBytes] and their report. */
 typealias ConvertedBytes = Ifcnext.ConvertedBytes
 
+/** Reply of [IfcModel.validate] and the static `IfcModel.validate`. */
+typealias ValidationReport = Ifcnext.ValidationReport
+
+/** The result of one rule of a [ValidationReport]. */
+typealias ValidationRule = Ifcnext.ValidationRule
+
+/** An element that did not pass a [ValidationRule]. */
+typealias ValidationFailure = Ifcnext.ValidationFailure
+
+/** One value of [IfcModel.evaluate]. */
+typealias FormulaValue = Ifcnext.FormulaValue
+
+/** Reply of `IfcModel.checkFormula`. */
+typealias FormulaCheck = Ifcnext.FormulaCheck
+
+/** Why a formula of `IfcModel.checkFormula` does not compile. */
+typealias FormulaProblem = Ifcnext.FormulaProblem
+
 /** An element (door, window, ...) that was written: its id and GlobalId. */
 typealias ElementRef = Ifcnext.ElementRef
 
@@ -299,6 +317,94 @@ val ClashError.model: String? get() = model()
 val ClashError.id: Long get() = id()
 /** What went wrong, or null. */
 val ClashError.error: String? get() = error()
+
+/** The rule set's name. */
+val ValidationReport.name: String? get() = name()
+/** The model's schema (IFC2X3, IFC4, ...). */
+val ValidationReport.schema: String? get() = schema()
+/** No rule of severity "error" failed (missing values and errors count as failures). */
+val ValidationReport.ok: Boolean get() = ok()
+/** Elements looked at. */
+val ValidationReport.elements: Long get() = elements()
+/** Wall time in milliseconds. */
+val ValidationReport.ms: Double get() = ms()
+/** Counts per severity and in all (rules, rules_passed, rules_failed, issues, ...), as plain values. */
+val ValidationReport.summary: Map<String, Any?> get() = summary()
+/** One result per rule, in rule set order. */
+val ValidationReport.rules: List<ValidationRule> get() = rules()
+/** With format "csv" or "text": the report as text, else null. */
+val ValidationReport.text: String? get() = text()
+
+/** The rule's id. */
+val ValidationRule.id: String? get() = id()
+/** The rule's name. */
+val ValidationRule.name: String? get() = name()
+/** "error", "warning" or "info". */
+val ValidationRule.severity: String? get() = severity()
+/** "passed", "failed", "error", "empty" or "not_applicable". */
+val ValidationRule.status: String? get() = status()
+/** Elements of the rule's types. */
+val ValidationRule.scope: Long get() = scope()
+/** Elements where its "if" holds. */
+val ValidationRule.applicable: Long get() = applicable()
+/** Elements that passed. */
+val ValidationRule.passed: Long get() = passed()
+/** Elements that failed. */
+val ValidationRule.failed: Long get() = failed()
+/** Elements whose check read a missing value. */
+val ValidationRule.missing: Long get() = missing()
+/** Elements whose check could not be evaluated. */
+val ValidationRule.errors: Long get() = errors()
+/** The failures listed (at most max_failures; all are counted). */
+val ValidationRule.failures: List<ValidationFailure> get() = failures()
+/** Whether more failures were found than listed. */
+val ValidationRule.truncated: Boolean get() = truncated()
+/** Fields the check read that no element in scope has. */
+val ValidationRule.fieldsWithoutValue: List<String> get() = fieldsWithoutValue()
+
+/** STEP id (0 for a model rule). */
+val ValidationFailure.id: Long get() = id()
+/** IFC GlobalId, or null. */
+val ValidationFailure.guid: String? get() = guid()
+/** IFC type, upper-case (e.g. "IFCWALL"), or null. */
+val ValidationFailure.type: String? get() = type()
+/** The element's Name, or null. */
+val ValidationFailure.name: String? get() = name()
+/** "fail", "missing" or "error". */
+val ValidationFailure.result: String? get() = result()
+/** The rule's message for this element. */
+val ValidationFailure.message: String? get() = message()
+/** The values the check read, by field (empty when none, or when values are off). */
+val ValidationFailure.values: Map<String, Any?> get() = values()
+
+/** STEP id (0 for a model formula). */
+val FormulaValue.id: Long get() = id()
+/** IFC type, upper-case, or null. */
+val FormulaValue.type: String? get() = type()
+/** The element's Name, or null. */
+val FormulaValue.name: String? get() = name()
+/** The value as a plain value (null, Boolean, Long, Double, String, List, Map). */
+val FormulaValue.value: Any? get() = value()
+/** Why the formula could not be evaluated on this element, or null. */
+val FormulaValue.error: String? get() = error()
+
+/** Whether the formula compiles. */
+val FormulaCheck.ok: Boolean get() = ok()
+/** The fields the formula reads. */
+val FormulaCheck.fields: List<String> get() = fields()
+/** Where the formula does not compile, or null. */
+val FormulaCheck.problem: FormulaProblem? get() = problem()
+/** With no formula: every function name. */
+val FormulaCheck.functions: List<String> get() = functions()
+
+/** What is wrong. */
+val FormulaProblem.message: String? get() = message()
+/** Line, from 1. */
+val FormulaProblem.line: Long get() = line()
+/** Column, from 1. */
+val FormulaProblem.column: Long get() = column()
+/** The line with a caret under the mistake. */
+val FormulaProblem.snippet: String? get() = snippet()
 
 /** STEP id. */
 val ElementRef.id: Long get() = id()
@@ -615,6 +721,25 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
     /** Converts this model to bytes in memory (every format but obj and duckdb). */
     fun convertBytes(format: String, options: Map<String, Any?> = emptyMap()): ConvertedBytes = m.convertBytes(format, options)
 
+    /**
+     * Checks this model's data against rules. A rule is a formula over an element's attributes,
+     * properties and relations, with regular expressions; a missing value is null, and a check that
+     * reads null counts as "missing", not as passed.
+     * @param rules a list of rules (strings "TYPES: FORMULA" or maps with types, where, if, check, message,
+     *   severity, id, name), a rule set map ("name", "rules"), or text (JSON, an IDS file, a CSV check table, or one formula per line).
+     * @param options the JSON fields of docs/ABI.md, "validate" (max_failures, values, ids, only, severity,
+     *   format "json", "csv" or "text": then the report has only [ValidationReport.ok] and [ValidationReport.text]).
+     * @throws IfcException code "bad_request" for a rule that does not compile.
+     */
+    fun validate(rules: Any, options: Map<String, Any?> = emptyMap()): ValidationReport = m.validate(rules, options)
+
+    /**
+     * The value of a formula on each element (or once, for a model formula); try a formula before
+     * writing a rule. One value per element: id, type, name, and value or error.
+     */
+    fun evaluate(formula: String, types: List<String>? = null, where: List<String>? = null, limit: Int? = null): List<FormulaValue> =
+        m.evaluate(formula, types, where, limit)
+
     /** Generic escape hatch: any operation by JSON request; returns the JSON reply text. */
     fun call(request: String): String = m.call(request)
 
@@ -654,6 +779,15 @@ class IfcModel private constructor(private val m: Ifcnext.Model) : AutoCloseable
 
         /** The formats [convert] writes. */
         fun convertFormats(): List<ConvertFormat> = Ifcnext.convertFormats()
+
+        /** Checks the IFC file [path] against [rules] without keeping it open (see the instance [validate]). */
+        fun validate(path: String, rules: Any, options: Map<String, Any?> = emptyMap()): ValidationReport = Ifcnext.validate(path, rules, options)
+
+        /**
+         * Compiles a validation formula without a model: ok with the fields it reads, or not ok with
+         * the problem; with no formula, [FormulaCheck.functions] lists every function name.
+         */
+        fun checkFormula(formula: String? = null): FormulaCheck = Ifcnext.checkFormula(formula)
 
         /**
          * Changes where the library's log records go, for the whole process; with no argument it

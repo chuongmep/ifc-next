@@ -6,6 +6,9 @@
 //!   POST /v1/{op}                     any operation; arguments as a JSON body
 //!   PUT  /v1/files/{path}             upload an .ifc file (only with --allow-upload)
 //!   POST /v1/clash                    clash detection: {"model"|"models", "tests"}
+//!   POST /v1/validate                 rule-based data checks: {"model", "rules"|"rules_file", ..}
+//!   POST /v1/evaluate                 a formula's value per element: {"model", "formula", "types"?, "where"?}
+//!   POST /v1/validate_check           compile a formula, no model: {"formula"}
 //!   GET  /v1/convert?model=..&format=.. the model in another format, as a download
 //!   POST /v1/convert                  {"model", "output", ..}: written in the folder (--allow-write)
 //!   POST /mcp                         Model Context Protocol (JSON-RPC), unless --no-mcp
@@ -447,7 +450,7 @@ fn route_health() -> Reply {
             "name": "ifcnext",
             "version": env!("CARGO_PKG_VERSION"),
             "status": "ok",
-            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "GET|POST /v1/convert", "POST /mcp"],
+            "endpoints": ["GET /v1/models", "GET|POST /v1/{op}", "PUT /v1/files/{path}", "POST /v1/create", "POST /v1/edit", "POST /v1/clash", "POST /v1/validate", "POST /v1/evaluate", "POST /v1/validate_check", "GET|POST /v1/convert", "POST /mcp"],
         }),
     )
 }

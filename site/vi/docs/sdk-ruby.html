@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73dfbf80eeb4">
+<meta name="ifcnext-source" content="16d993d0ccca">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn SDK Ruby · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Ruby: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -194,6 +194,9 @@ puts JSON.pretty_generate(report)</code></pre>
 <tr><td><code>m.convert(output, **options)</code></td><td>Hash</td><td>Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong <a href="convert.html">Chuyển đổi</a></td></tr>
 <tr><td><code>m.convert_bytes(format, **options)</code></td><td>[String, Hash]</td><td>Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb)</td></tr>
 <tr><td><code>Ifcnext.convert(path, output, **options)</code></td><td>Hash</td><td>Chuyển đổi một file mà không giữ nó mở; <code>Ifcnext.convert_formats</code> liệt kê các định dạng</td></tr>
+<tr><td><code>m.validate(rules, **options)</code></td><td>Hash</td><td>Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong <a href="validate.html">Kiểm tra</a></td></tr>
+<tr><td><code>m.evaluate(formula, types:, where:, limit:)</code></td><td>Array</td><td>Giá trị của một công thức trên từng phần tử</td></tr>
+<tr><td><code>Ifcnext.validate(path, rules, **options)</code></td><td>Hash</td><td>Kiểm tra một file mà không giữ nó mở; <code>Ifcnext.check_formula(formula)</code> biên dịch một công thức</td></tr>
 <tr><td><code>m.call(op, **args), m.stream(op, **args)</code></td><td>Object, Enumerable</td><td>Mọi thao tác</td></tr>
 <tr><td><code>Ifcnext.call(op, **args)</code></td><td>Object</td><td>Thao tác không trạng thái như <code>version</code></td></tr>
 <tr><td><code>m.units(fields)</code></td><td>Hash</td><td><a href="#units">Giá trị thuộc tính và đơn vị</a></td></tr>

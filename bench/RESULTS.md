@@ -96,3 +96,23 @@ cache, so the scan reads from disk.
 * The largest file measured on this machine is 35.8 GB. Only 52 GB of disk was
   free, and the saved index needs another ~6.6 GB. Larger sizes are projected
   from the linear scaling above, not measured.
+
+## Validation rules
+
+`ifcnext validate FILE --rules SET` with the sample rule sets of
+`crates/ifcnext-validate/rules/` (release build, best of three runs). *Run* is
+the engine's own time for the rule set, as the report gives it; *total* is the
+whole command, opening the file included.
+
+| Model | Rule set | Elements checked | Issues | Run | Total |
+|---|---|---|---|---|---|
+| Revit MEP sample (35 MB, 376 k entities) | Revit export hygiene (8 rules) | 13 707 | 26 | 193 ms | 0.22 s |
+| | MEP systems (4 rules) | 2 445 | 1 320 | 61 ms | 0.10 s |
+| | ISO 19650 basics (7 rules) | 490 | 439 | 34 ms | 0.08 s |
+| | `basic.ids` (5 specifications) | 905 | 18 | 34 ms | 0.07 s |
+| Generated, 20 000 cells (57 MB) | Revit export hygiene | 120 001 | 120 001 | 212 ms | 0.30 s |
+| | ISO 19650 basics | 60 001 | 120 000 | 73 ms | 0.13 s |
+
+Most of a run is building the indexes the rules need (properties, the
+relation graph), once per run; each rule then checks its elements in
+parallel.

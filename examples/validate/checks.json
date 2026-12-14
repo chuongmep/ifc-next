@@ -1,0 +1,24 @@
+{
+  "name": "Door, window and wall checks (JSON)",
+  "description": "The checks of checks.csv as JSON: conditions with names, no formulas",
+  "rules": [
+    {"id": "CK-01", "name": "Doors are wide enough", "severity": "error", "types": "IfcDoor",
+     "check": {"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"}},
+    {"id": "CK-02", "name": "Door width + height is 2000 mm", "severity": "warning", "types": "IfcDoor",
+     "check": {"property": "[OverallWidth] + [OverallHeight]", "op": "equals", "value": 2000, "unit": "mm", "tolerance": 1}},
+    {"id": "CK-03", "name": "Windows are at most 900 mm high", "severity": "warning", "types": "IfcWindow",
+     "check": {"property": "OverallHeight", "op": "at most", "value": 900, "unit": "mm"}},
+    {"id": "CK-04", "name": "Doors have a fire rating", "severity": "error", "types": "IfcDoor",
+     "check": {"property": "Pset_DoorCommon.FireRating", "op": "exists"}},
+    {"id": "CK-05", "name": "Room numbers are unique", "severity": "error", "types": "IfcSpace",
+     "check": {"property": "Name", "op": "unique"}},
+    {"id": "CK-06", "name": "External walls have a U-value", "severity": "warning", "types": "IfcWall*",
+     "if": {"property": "Pset_WallCommon.IsExternal", "op": "equals", "value": true},
+     "check": {"property": "Pset_WallCommon.ThermalTransmittance", "op": "exists"}},
+    {"id": "CK-07", "name": "Walls have a material", "severity": "error", "types": "IfcWall*",
+     "check": {"property": "@materials", "op": "exists"}},
+    {"id": "CK-08", "name": "Doors are on a storey", "severity": "error", "types": "IfcDoor",
+     "check": [{"property": "@storey.Name", "op": "exists"},
+               {"property": "Name", "op": "not contains", "value": "Default"}]}
+  ]
+}
