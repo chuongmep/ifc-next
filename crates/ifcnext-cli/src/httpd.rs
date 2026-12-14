@@ -88,6 +88,8 @@ pub struct Response<'a> {
 enum Payload<'a> {
     Bytes(Vec<u8>),
     Stream(Box<dyn Read + 'a>),
+    /// Read as it is sent, of a known length (sent with `Content-Length`).
+    Sized(Box<dyn Read + 'a>, u64),
 }
 
 impl<'a> Response<'a> {
@@ -102,6 +104,11 @@ impl<'a> Response<'a> {
     /// A reply whose body is read from `body` as it is sent (chunked).
     pub fn stream(status: u16, body: impl Read + 'a) -> Response<'a> {
         Response { status, headers: Vec::new(), body: Payload::Stream(Box::new(body)) }
+    }
+    /// A reply whose `len` bytes are read from `body` as they are sent, with
+    /// `Content-Length`; a body that ends early cuts the connection.
+    pub fn sized(status: u16, body: impl Read + 'a, len: u64) -> Response<'a> {
+        Response { status, headers: Vec::new(), body: Payload::Sized(Box::new(body), len) }
     }
     pub fn with_header(mut self, h: Header) -> Response<'a> {
         self.headers.push(h);
@@ -157,12 +164,18 @@ pub struct Request<'c> {
     http11: bool,
     headers: Vec<Header>,
     body_length: Option<u64>,
+    /// The address of the client (of the proxy, behind one).
+    peer: Option<std::net::IpAddr>,
     r: &'c mut Reader,
     w: &'c mut Writer,
     st: &'c mut State,
 }
 
 impl Request<'_> {
+    /// The address the connection comes from (behind a proxy: the proxy's).
+    pub fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        self.peer
+    }
     pub fn method(&self) -> &str {
         &self.method
     }
@@ -231,6 +244,15 @@ fn write_reply(w: &mut Writer, res: Response<'_>, http11: bool, close: bool, no_
             w.write_all(b"\r\n")?;
             if !no_body {
                 w.write_all(&b)?;
+            }
+        }
+        Payload::Sized(body, len) => {
+            write!(w, "Content-Length: {len}\r\n\r\n")?;
+            if !no_body {
+                let sent = io::copy(&mut body.take(len), w)?;
+                if sent < len {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("the body ended after {sent} of {len} bytes")));
+                }
             }
         }
         Payload::Stream(mut body) => {
@@ -559,6 +581,7 @@ fn connection(stream: TcpStream, handler: &(dyn Fn(Request<'_>) + Sync)) {
     let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let Ok(out) = stream.try_clone() else { return };
+    let peer = stream.peer_addr().ok().map(|a| a.ip());
     let mut r = BufReader::with_capacity(IO_BUFFER, stream);
     let mut w = BufWriter::with_capacity(IO_BUFFER, out);
     loop {
@@ -579,7 +602,7 @@ fn connection(stream: TcpStream, handler: &(dyn Fn(Request<'_>) + Sync)) {
             Err(HeadError(None)) => break,
         };
         let mut st = State { framing, expect_continue, close, responded: false };
-        let req = Request { method: head.method, url: head.url, http11: head.http11, headers: head.headers, body_length, r: &mut r, w: &mut w, st: &mut st };
+        let req = Request { method: head.method, url: head.url, http11: head.http11, headers: head.headers, body_length, peer, r: &mut r, w: &mut w, st: &mut st };
         // a panic in one request must not take the server down
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(req))).is_err();
         if !st.responded {

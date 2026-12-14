@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="868e78a5baa5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -297,7 +297,7 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 
 <h3 id="over-http-and-mcp">HTTP と MCP で</h3>
 <p><code>ifcnext serve</code> は <code>{"model", "rules"}</code>（または提供フォルダー内のルールセットを指す <code>"rules_file"</code>）で
-<code>POST /v1/validate</code> に応答し、<code>POST /v1/evaluate</code> と <code>POST /v1/validate_check</code> にも応答します
+<code>POST /api/v1/validate</code> に応答し、<code>POST /api/v1/evaluate</code> と <code>POST /api/v1/validate_check</code> にも応答します
 （<a href="http-api.html">HTTP API</a> を参照）。AI エージェントはツール <code>ifc_validate</code>、<code>ifc_evaluate</code>、
 <code>ifc_validate_check</code> を使えるので（<a href="mcp.html">MCP サーバー</a>を参照）、アシスタントがルールを書き、いくつかの
 要素で試し、モデル全体で実行できます。</p>

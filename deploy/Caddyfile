@@ -1,0 +1,26 @@
+# HTTPS for ifcnext on your own domain. Caddy gets and renews the certificate
+# (Let's Encrypt) by itself; it needs ports 80 and 443 open and a DNS record of
+# the domain pointing at this machine.
+#
+#   IFCNEXT_DOMAIN=bim.example.com docker compose --profile https up -d
+#
+# or on a machine without Docker (https://caddyserver.com/docs/install):
+#
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # set the domain and the upstream below
+#   sudo systemctl reload caddy
+#
+# With ifcnext.toml, give each environment a site of its own, e.g.
+#
+#   bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+#   dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }
+
+{$IFCNEXT_DOMAIN:localhost} {
+	# Caddy limits neither body sizes nor upstream times: ifcnext checks uploads
+	# itself (max_upload_mb), and long uploads and downloads go through
+	reverse_proxy {$IFCNEXT_UPSTREAM:ifcnext:8080}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	encode zstd gzip
+}

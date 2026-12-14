@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="868e78a5baa5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>校验：用规则检查数据 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -295,8 +295,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">SDK 指南</a>）；报告在各处都是相同的 JSON。</p>
 
 <h3 id="over-http-and-mcp">通过 HTTP 和 MCP</h3>
-<p><code>ifcnext serve</code> 响应 <code>POST /v1/validate</code>，参数为 <code>{"model", "rules"}</code>（或 <code>"rules_file"</code>，即
-所服务文件夹中的规则集），以及 <code>POST /v1/evaluate</code> 和 <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> 响应 <code>POST /api/v1/validate</code>，参数为 <code>{"model", "rules"}</code>（或 <code>"rules_file"</code>，即
+所服务文件夹中的规则集），以及 <code>POST /api/v1/evaluate</code> 和 <code>POST /api/v1/validate_check</code>
 （见 <a href="http-api.html">HTTP API</a>）。AI 智能体可以使用工具 <code>ifc_validate</code>、<code>ifc_evaluate</code> 和
 <code>ifc_validate_check</code>（见 <a href="mcp.html">MCP 服务器</a>），因此助手可以编写规则，先在几个构件上试用，
 再在整个模型上运行。</p>

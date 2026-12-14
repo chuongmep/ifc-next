@@ -21,7 +21,7 @@ ifcnext elements model.ifc -t IfcWall -w "storey=Level 1" -f csv
 ifcnext props model.ifc --id 51
 ifcnext convert model.ifc model.glb
 ifcnext edit model.ifc changes.json -o edited.ifc
-ifcnext serve --root ./models          # HTTP API under /v1 and MCP at /mcp
+ifcnext serve --root ./models          # HTTP API under /api/v1 and MCP at /mcp
 ifcnext mcp --root ./models            # MCP over stdio, for AI assistants
 ifcnext describe                       # the whole interface as JSON
 ```

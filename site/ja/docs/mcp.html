@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ffb593bcfbe3">
+<meta name="ifcnext-source" content="fd619732c79f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI エージェント向け MCP サーバー · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。">
@@ -124,7 +124,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 <code>resources/list</code> と <code>prompts/list</code>。JSON-RPC のバッチも受け付けます。</li>
 <li>JSON-RPC のリクエストオブジェクトではないメッセージ（数値、文字列、空のバッチ <code>[]</code>、文字列でない
 <code>method</code>、オブジェクトや配列の <code>id</code>）には、エラー <code>-32600</code> Invalid Request が返ります。そのようなメッセージのバッチにはエラーの配列が返ります。クライアントから送られたレスポンスは無視されます。</li>
-<li>HTTP：サーバーはプッシュしないため、<code>GET /mcp</code> は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、<code>/mcp</code> は <code>/v1</code> と同様にそれを要求します。</li>
+<li>HTTP：サーバーはプッシュしないため、<code>GET /mcp</code> は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、<code>/mcp</code> は <code>/api/v1</code> と同様にそれを要求します。</li>
 </ul>
 </main>
 <script src="../../assets/search-index.ja.js"></script>

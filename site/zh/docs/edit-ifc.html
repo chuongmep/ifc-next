@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="4dda75bc9d46">
+<meta name="ifcnext-source" content="2f11a117c5ee">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>编辑 IFC 文件 · ifcnext 文档</title>
 <meta name="description" content="在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。">
@@ -27,7 +27,7 @@
     <code>edit(input, output, ops)</code>。</li>
   <li><strong>CLI</strong>：<code>ifcnext edit model.ifc ops.json [-o out.ifc]</code>。</li>
   <li><strong>AI 智能体</strong>：MCP 工具 <code>ifc_edit</code>（参见 <a href="mcp.html">MCP 服务器</a>）。</li>
-  <li><strong>HTTP</strong>：在 <code>ifcnext serve --allow-write</code> 上调用 <code>POST /v1/edit</code>。</li>
+  <li><strong>HTTP</strong>：在 <code>ifcnext serve --allow-write</code> 上调用 <code>POST /api/v1/edit</code>。</li>
   <li><strong>C ABI</strong>：<code>ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")</code>，然后调用
     <code>ifcnext_call</code>（参见 <a href="c-abi.html">C ABI</a>）。</li>
 </ul>
@@ -102,7 +102,7 @@ with ifcnext.Editor("flat.ifc") as ed:
 
 <h2 id="for-ai-agents">面向 AI 智能体</h2>
 <p><code>ifcnext mcp --root DIR --allow-write</code> 提供 <code>ifc_edit</code>；
-<code>ifcnext serve</code> 只有在指定 <code>--allow-write</code> 时才提供它以及 <code>POST /v1/edit</code>。它接受
+<code>ifcnext serve</code> 只有在指定 <code>--allow-write</code> 时才提供它以及 <code>POST /api/v1/edit</code>。它接受
 <code>model</code>、<code>ops</code>，以及可选的 <code>output</code> 和 <code>overwrite</code>，并返回每个操作的结果。像<em>“把 tower.ifc 中所有外墙的防火等级设为 REI90”</em>这样的提示，可以让智能体用 <code>ifc_elements</code> 找到这些墙，再用一次 <code>ifc_edit</code> 调用完成修改。路径始终限制在 <code>--root</code> 之内。</p>
 
 <h2 id="big-files">大文件</h2>

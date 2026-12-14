@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="75f7ed590f07">
+<meta name="ifcnext-source" content="85ce46f1fb8f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -243,8 +243,8 @@ let (data, _) = convert_bytes(&amp;m, &amp;Options { format: Some(Format::Parque
 つまり OBJ（2 ファイル）と DuckDB 以外のすべてです。メモリ上では GLB は分割されず、glTF はバッファーを埋め込みます。</p>
 
 <h3 id="over-http-and-mcp">HTTP と MCP から</h3>
-<p><code>ifcnext serve</code> は <code>GET /v1/convert?model=…&amp;format=…</code> に変換したファイルをダウンロードとして返し、
-<code>--allow-write</code> を指定すると、<code>output</code> パス付きの <code>POST /v1/convert</code> で提供フォルダーに書き込みます
+<p><code>ifcnext serve</code> は <code>GET /api/v1/convert?model=…&amp;format=…</code> に変換したファイルをダウンロードとして返し、
+<code>--allow-write</code> を指定すると、<code>output</code> パス付きの <code>POST /api/v1/convert</code> で提供フォルダーに書き込みます
 （<a href="http-api.html#convert">HTTP API</a>を参照）。書き込みが許可されていれば、AI エージェントは <code>ifc_convert</code> ツールを使えます
 （<a href="mcp.html">MCP サーバー</a>を参照）。</p>
 

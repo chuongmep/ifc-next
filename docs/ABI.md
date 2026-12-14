@@ -150,7 +150,7 @@ use either the CLI or a binding with identical data shapes.
 
 Two static operations (`ifcnext_call` with a NULL handle; the header names them
 `IFCNEXT_OP_LOG` and `IFCNEXT_OP_DIAGNOSTICS`). They were added without changing
-the ABI version (still 1). Neither is offered over HTTP `/v1` or MCP.
+the ABI version (still 1). Neither is offered over HTTP `/api/v1` or MCP.
 
 | Operation | Request | Result |
 |---|---|---|
@@ -409,7 +409,7 @@ ifcnext_call(NULL, {"op":"create","path":"flat.ifc","units":"mm","ops":[
 
 The same list is the input of `ifcnext create spec.json -o out.ifc` (the spec
 is `{"units":..,"ops":[..]}`), of the MCP tool `ifc_create` and of
-`POST /v1/create` (`ifcnext serve --allow-write`).
+`POST /api/v1/create` (`ifcnext serve --allow-write`).
 
 ## Editor
 
@@ -545,7 +545,7 @@ The static `edit` operation opens `path`, runs `ops` in order and saves to `outp
 place when absent). An error names the operation, e.g.
 `ops[1] (delete_element): #999 does not exist`, and nothing is written. The same list is
 the input of `ifcnext edit FILE SPEC [-o OUT]` (docs/CLI.md), of the MCP tool `ifc_edit`
-and of `POST /v1/edit` (`ifcnext serve --allow-write`; there `model` and `output` are
+and of `POST /api/v1/edit` (`ifcnext serve --allow-write`; there `model` and `output` are
 paths in the served folder).
 
 ```

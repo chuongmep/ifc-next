@@ -7,6 +7,7 @@ pub mod describe;
 pub mod doctor;
 pub mod elements;
 pub mod index;
+pub mod keys;
 pub mod info;
 pub mod props;
 pub mod query;

@@ -1,9 +1,16 @@
-# ifcnext server: HTTP API (/v1) and MCP (/mcp) on one port.
+# ifcnext server: HTTP API (/api/v1) and MCP (/mcp) on one port.
 #
 #   1. put your .ifc files in ./models
 #   2. echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" > .env
 #   3. docker compose up -d
-#   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/v1/models
+#   4. curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/models
+#
+# HTTPS on your domain (Caddy gets the certificate; ports 80 and 443 open, the
+# domain's DNS record pointing at this machine):
+#
+#   echo "IFCNEXT_DOMAIN=bim.example.com" >> .env
+#   docker compose --profile https up -d
+#   curl -H "Authorization: Bearer <token>" https://bim.example.com/api/v1/models
 #
 # Every setting lives in .env (see .env.example); this file never needs editing.
 services:
@@ -13,14 +20,40 @@ services:
       - "${IFCNEXT_PORT:-8080}:8080"
     volumes:
       - ${IFCNEXT_MODELS:-./models}:/data
+      - ifcnext-cache:/cache
     environment:
-      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:?set IFCNEXT_TOKEN in .env (openssl rand -hex 32)}
+      # one of them, or both: the server refuses to start without either
+      IFCNEXT_TOKEN: ${IFCNEXT_TOKEN:-}
+      IFCNEXT_ADMIN_USER: ${IFCNEXT_ADMIN_USER:-}
+      IFCNEXT_ADMIN_PASSWORD: ${IFCNEXT_ADMIN_PASSWORD:-}
       IFCNEXT_ALLOW_UPLOAD: ${IFCNEXT_ALLOW_UPLOAD:-false}
       IFCNEXT_ALLOW_WRITE: ${IFCNEXT_ALLOW_WRITE:-false}
       IFCNEXT_MAX_UPLOAD_MB: ${IFCNEXT_MAX_UPLOAD_MB:-1024}
       IFCNEXT_MAX_MODEL_MB: ${IFCNEXT_MAX_MODEL_MB:-4096}
+      # empty: 40% of the container's memory
+      IFCNEXT_MEMORY_MB: ${IFCNEXT_MEMORY_MB:-}
       IFCNEXT_LOG: ${IFCNEXT_LOG:-info}
       IFCNEXT_CORS: ${IFCNEXT_CORS:-}
+      # requests a minute per API key, and per address without one; 0: no limit
+      IFCNEXT_RATE_LIMIT: ${IFCNEXT_RATE_LIMIT:-1000}
+      IFCNEXT_RATE_LIMIT_ANONYMOUS: ${IFCNEXT_RATE_LIMIT_ANONYMOUS:-100}
+      # a bucket instead of the models folder: s3://bucket/prefix, gs://..., az://...
+      # (with its AWS_*, GCS_HMAC_* or AZURE_STORAGE_* variables in .env: one block per provider there)
+      IFCNEXT_ROOT: ${IFCNEXT_STORE:-/data}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
+      AWS_S3_ADDRESSING_STYLE: ${AWS_S3_ADDRESSING_STYLE:-}
+      GCS_HMAC_ACCESS_ID: ${GCS_HMAC_ACCESS_ID:-}
+      GCS_HMAC_SECRET: ${GCS_HMAC_SECRET:-}
+      AZURE_STORAGE_KEY: ${AZURE_STORAGE_KEY:-}
+      AZURE_STORAGE_SAS_TOKEN: ${AZURE_STORAGE_SAS_TOKEN:-}
+      AZURE_STORAGE_BLOB_ENDPOINT: ${AZURE_STORAGE_BLOB_ENDPOINT:-}
+      # models in a bucket are kept on disk here (IFCNEXT_CACHE_MAX_MB, default 10 GiB)
+      IFCNEXT_CACHE_DIR: /cache
+      IFCNEXT_CACHE_MAX_MB: ${IFCNEXT_CACHE_MAX_MB:-10240}
     # The models folder must be writable by this user when uploads or writes are on.
     # On Linux set IFCNEXT_USER to the folder owner: IFCNEXT_USER=$(id -u):$(id -g)
     user: ${IFCNEXT_USER:-10001:10001}
@@ -28,3 +61,25 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # docker compose --profile https up -d: HTTPS on IFCNEXT_DOMAIN (deploy/Caddyfile)
+  caddy:
+    profiles: [https]
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      IFCNEXT_DOMAIN: ${IFCNEXT_DOMAIN:-localhost}
+    depends_on: [ifcnext]
+    restart: unless-stopped
+
+volumes:
+  ifcnext-cache:
+  caddy-data:
+  caddy-config:

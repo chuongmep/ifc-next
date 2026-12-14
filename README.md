@@ -118,7 +118,7 @@ Now you can ask things like *"How many fire-rated doors are on level 2?"* or *"S
 on every external wall"*.
 
 To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
-a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image,
+a REST API under `/api/v1/*` and MCP at `/mcp`. There is also a Docker image,
 `ghcr.io/chuongmep/ifc-next`, that you start with `docker compose up -d` (see [self-hosting](https://ifcnext.org/docs/self-hosting#docker)).
 
 ## SDKs

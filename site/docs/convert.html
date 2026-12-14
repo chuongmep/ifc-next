@@ -246,8 +246,8 @@ format that is a single file, which is all of them except OBJ (two files) and Du
 and a glTF embeds its buffer.</p>
 
 <h3>Over HTTP and MCP</h3>
-<p><code>ifcnext serve</code> answers <code>GET /v1/convert?model=…&amp;format=…</code> with the converted file as a download,
-and with <code>--allow-write</code>, <code>POST /v1/convert</code> with an <code>output</code> path writes it into the served folder
+<p><code>ifcnext serve</code> answers <code>GET /api/v1/convert?model=…&amp;format=…</code> with the converted file as a download,
+and with <code>--allow-write</code>, <code>POST /api/v1/convert</code> with an <code>output</code> path writes it into the served folder
 (see <a href="http-api.html#convert">HTTP API</a>). AI agents get the <code>ifc_convert</code> tool when writes are allowed
 (see <a href="mcp.html">MCP server</a>).</p>
 
