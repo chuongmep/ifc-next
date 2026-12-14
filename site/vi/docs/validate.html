@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="868e78a5baa5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
 <meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -297,8 +297,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">hướng dẫn SDK</a>); báo cáo là cùng một JSON ở mọi nơi.</p>
 
 <h3 id="over-http-and-mcp">Qua HTTP và MCP</h3>
-<p><code>ifcnext serve</code> trả lời <code>POST /v1/validate</code> với <code>{"model", "rules"}</code> (hoặc <code>"rules_file"</code>, một
-bộ quy tắc trong thư mục được phục vụ), <code>POST /v1/evaluate</code> và <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> trả lời <code>POST /api/v1/validate</code> với <code>{"model", "rules"}</code> (hoặc <code>"rules_file"</code>, một
+bộ quy tắc trong thư mục được phục vụ), <code>POST /api/v1/evaluate</code> và <code>POST /api/v1/validate_check</code>
 (xem <a href="http-api.html">HTTP API</a>). AI agent có các công cụ <code>ifc_validate</code>, <code>ifc_evaluate</code> và
 <code>ifc_validate_check</code> (xem <a href="mcp.html">MCP server</a>), nên một trợ lý có thể viết quy tắc, thử trên vài
 phần tử rồi chạy trên cả mô hình.</p>

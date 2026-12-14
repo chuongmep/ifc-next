@@ -296,8 +296,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">SDK guides</a>); the report is the same JSON everywhere.</p>
 
 <h3>Over HTTP and MCP</h3>
-<p><code>ifcnext serve</code> answers <code>POST /v1/validate</code> with <code>{"model", "rules"}</code> (or <code>"rules_file"</code>, a
-rule set in the served folder), <code>POST /v1/evaluate</code> and <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> answers <code>POST /api/v1/validate</code> with <code>{"model", "rules"}</code> (or <code>"rules_file"</code>, a
+rule set in the served folder), <code>POST /api/v1/evaluate</code> and <code>POST /api/v1/validate_check</code>
 (see <a href="http-api.html">HTTP API</a>). AI agents get the tools <code>ifc_validate</code>, <code>ifc_evaluate</code> and
 <code>ifc_validate_check</code> (see <a href="mcp.html">MCP server</a>), so an assistant can write a rule, try it on a few
 elements and run it on the model.</p>

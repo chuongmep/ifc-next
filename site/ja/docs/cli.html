@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="30c872806807">
+<meta name="ifcnext-source" content="3569f894c705">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -80,6 +80,7 @@ Docker（<code>ghcr.io/chuongmep/ifc-next</code>）または <code>cargo install
 <tr><td><a href="#edit"><code>edit</code></a></td><td>既存の IFC ファイルを編集: 属性、プロパティ、数量、削除、新しい要素</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>モデルのフォルダーに対する HTTP API と MCP</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>AI エージェント向けの stdin/stdout 上の MCP サーバー</td></tr>
+<tr><td><a href="#keys"><code>keys</code></a>, <a href="#keys"><code>projects</code></a></td><td><code>serve</code> で使う、ストアの API キーとプロジェクト</td></tr>
 <tr><td><a href="#doctor"><code>doctor</code></a></td><td>バグ報告に添付するレポート: バージョン、プラットフォーム、設定、最近のエラー、必要ならモデル</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>インターフェース全体を JSON で出力</td></tr>
 </table></div>
@@ -278,10 +279,11 @@ duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
-              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16]</code></pre>
-<p><code>--root</code> 以下の IFC ファイルを、JSON API（<code>GET|POST /v1/{op}</code>、NDJSON ストリーム）と
-MCP エンドポイント（<code>POST /mcp</code>）として配信します。<code>--root</code> にはバケットやコンテナーのプレフィックス
-（<code>s3://bucket/prefix</code>、<code>az://account/container/prefix</code>）や Web 上のフォルダーも指定でき、読み取り専用で配信されます。
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]</code></pre>
+<p><code>--root</code> 以下の IFC ファイルを、JSON API（<code>GET|POST /api/v1/{op}</code>、NDJSON ストリーム、プロジェクトと
+API キー）と MCP エンドポイント（<code>POST /mcp</code>）として配信します。<code>--root</code> にはバケット
+（<code>s3://bucket/prefix</code>、<code>gs://bucket/prefix</code>、<code>az://account/container/prefix</code>）も指定でき、フォルダーと同じようにアップロードを受け付けます。
+Web 上のフォルダーも指定でき、こちらは読み取り専用で配信されます。
 ローカル以外の <code>--bind</code> にはトークンが必要で、前段にリバースプロキシを置くよう警告が表示されます。
 <code>-v</code> を付けるとリクエストごとに 1 行のログを出力します（<a href="logging.html#server-request-logs">リクエストログ</a>）。すべてのオプションは
 <a href="http-api.html">HTTP API</a> のページに、デプロイについては<a href="self-hosting.html">セルフホスト</a>にあります。</p>
@@ -292,6 +294,19 @@ MCP エンドポイント（<code>POST /mcp</code>）として配信します。
 <a href="mcp.html">MCP サーバー</a>を参照してください。<code>--allow-write</code>（<code>IFCNEXT_ALLOW_WRITE</code>）を渡さない限り読み取りだけを行い、
 渡すと <code>ifc_create</code> と <code>ifc_edit</code> が加わります。<code>--max-model-mb</code>（<code>IFCNEXT_MAX_MODEL_MB</code>）は
 <a href="http-api.html#server-options">serve</a> と同じように働きます。</p>
+
+<h2 id="keys">keys, projects</h2>
+<pre data-lang="sh"><code>ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID</code></pre>
+<p>ストア（フォルダー、または認証情報を環境変数に置いたバケット）の<a href="http-api.html#projects">プロジェクトと API キー</a>を、
+サーバーを動かさずに管理します。そのストアで動いているサーバーは、変更を数秒以内に反映します。<code>keys create</code> は
+キー（<code>ifk_...</code>）を一度だけ表示し、ストアにはそのハッシュだけが保存されます。<code>--root</code> の既定値は
+<code>IFCNEXT_ROOT</code> なので、Docker では次のようにします: <code>docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital</code>。
+<code>projects delete --cascade</code> は、先にプロジェクトのモデルの全バージョンを削除します。</p>
 
 <h2 id="doctor">doctor</h2>
 <pre data-lang="sh"><code>ifcnext doctor [FILE] [--geometry] [--json]</code></pre>

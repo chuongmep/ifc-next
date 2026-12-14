@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="75f7ed590f07">
+<meta name="ifcnext-source" content="85ce46f1fb8f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -247,8 +247,8 @@ let (data, _) = convert_bytes(&amp;m, &amp;Options { format: Some(Format::Parque
 và glTF luôn nhúng buffer của nó.</p>
 
 <h3 id="over-http-and-mcp">Qua HTTP và MCP</h3>
-<p><code>ifcnext serve</code> trả lời <code>GET /v1/convert?model=…&amp;format=…</code> bằng file đã chuyển đổi dưới dạng tải xuống,
-và với <code>--allow-write</code>, <code>POST /v1/convert</code> kèm đường dẫn <code>output</code> sẽ ghi file vào thư mục được phục vụ
+<p><code>ifcnext serve</code> trả lời <code>GET /api/v1/convert?model=…&amp;format=…</code> bằng file đã chuyển đổi dưới dạng tải xuống,
+và với <code>--allow-write</code>, <code>POST /api/v1/convert</code> kèm đường dẫn <code>output</code> sẽ ghi file vào thư mục được phục vụ
 (xem <a href="http-api.html#convert">HTTP API</a>). AI agent có tool <code>ifc_convert</code> khi cho phép ghi
 (xem <a href="mcp.html">MCP server</a>).</p>
 

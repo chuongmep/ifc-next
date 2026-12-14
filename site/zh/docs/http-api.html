@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e7e96c27ce08">
+<meta name="ifcnext-source" content="e07ee26594fb">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -23,18 +23,21 @@
 
 <h2 id="quick-start">快速开始</h2>
 <pre data-lang="sh"><code>ifcnext serve --root ./models                                   # http://127.0.0.1:8080
-curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
+curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 # {"count":128}</code></pre>
 <p>在本机上不需要 token：服务器只监听 <code>127.0.0.1</code>。要对网络开放，请添加 token（见 <a href="#authorization">授权</a>）。团队服务器可使用 <a href="self-hosting.html#docker">Docker 镜像</a>，用 <code>docker compose up -d</code> 运行。</p>
 
 <h2 id="overview">概览</h2>
 <div class="table-wrap"><table>
-<tr><td>基础 URL</td><td><code>http://&lt;host&gt;:8080/v1</code></td></tr>
-<tr><td>操作</td><td><code>GET /v1/{op}?arg=…</code>，或 <code>POST /v1/{op}</code> 并以 JSON 对象传递参数</td></tr>
+<tr><td>基础 URL</td><td><code>http://&lt;host&gt;:8080/api/v1</code>（0.4 中的 <code>/v1</code> 仍可使用）</td></tr>
+<tr><td>操作</td><td><code>GET /api/v1/{op}?arg=…</code>，或 <code>POST /api/v1/{op}</code> 并以 JSON 对象传递参数</td></tr>
 <tr><td>模型</td><td><code>model</code> 参数是相对于 <code>--root</code> 的路径，例如 <code>projects/house.ifc</code></td></tr>
 <tr><td>响应</td><td><code>application/json</code>，流式响应为 <code>application/x-ndjson</code>（每行一条记录）</td></tr>
 <tr><td>请求</td><td>POST 请求体为 <code>application/json</code>；上传为 <code>application/octet-stream</code></td></tr>
-<tr><td>授权</td><td>服务器设置了 token 时使用 <code>Authorization: Bearer &lt;token&gt;</code></td></tr>
+<tr><td>授权</td><td>服务器设置了 token 时使用 <code>X-API-Key: &lt;API key or token&gt;</code> 或 <code>Authorization: Bearer &lt;…&gt;</code>（<a href="#api-keys">API 密钥</a>）</td></tr>
+<tr><td>项目</td><td><code>/api/v1/projects/{p}/models/{path}</code>：项目的模型就是以其 id 开头的路径（<a href="#projects">项目</a>）</td></tr>
+<tr><td>列表</td><td><code>limit</code>、<code>offset</code>、<code>search</code>、<code>sort_by</code>、<code>order</code>、<code>fields</code>；响应为 <code>{"data", "pagination", "filters_applied"}</code>（<a href="#lists">列表</a>）</td></tr>
+<tr><td>速率限制</td><td>每个密钥每分钟 1000 个请求，没有密钥时每个地址 100 个；每个响应都带有 <code>RateLimit-*</code> 响应头（<a href="#rate-limits">速率限制</a>）</td></tr>
 <tr><td>错误</td><td><code>{"error":{"code","message"}}</code>，HTTP 状态码由 <code>code</code> 映射而来</td></tr>
 </table></div>
 
@@ -42,14 +45,27 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>端点</th><th>用途</th><th>需要 token（若已设置）</th><th>启用方式</th></tr>
 <tr><td><code>GET /health</code></td><td>存活状态和版本，供负载均衡器使用</td><td>从不</td><td>始终启用</td></tr>
-<tr><td><code>GET /v1/models</code></td><td>根目录下的 IFC 文件，包括大小和索引状态</td><td>是</td><td>始终启用</td></tr>
-<tr><td><code>GET|POST /v1/{op}</code></td><td>运行读取操作（见下表）</td><td>是</td><td>始终启用</td></tr>
-<tr><td><code>POST /v1/clash</code></td><td>单个模型内或多个模型之间的碰撞检测（见<a href="#clash-detection">下文</a>）</td><td>是</td><td>始终启用</td></tr>
-<tr><td><code>GET|POST /v1/convert</code></td><td>以 CSV、Excel、SQLite、Parquet、GLB 等格式返回模型（下载；见<a href="#convert">下文</a>）</td><td>是</td><td>始终启用</td></tr>
-<tr><td><code>POST /v1/convert</code> 带 <code>output</code></td><td>转换为服务目录中的文件</td><td>是</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>PUT /v1/files/{path}</code></td><td>上传或替换 <code>.ifc</code> 文件</td><td>是</td><td><code>--allow-upload</code></td></tr>
-<tr><td><code>POST /v1/create</code></td><td>写入新的 IFC 文件（<a href="create-ifc.html">创建 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
-<tr><td><code>POST /v1/edit</code></td><td>原地编辑模型或写入新文件（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>GET /api/v1/auth/status</code></td><td>调用者是谁：服务器的 token、某个密钥（及其权限和范围），或匿名</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /api/v1/projects</code></td><td>调用者可见的项目；创建项目（管理员）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>项目及其 <code>model_count</code>；重命名或修改描述；删除项目（<code>?cascade=true</code>：连同其模型）（管理员）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models[/{folder}]</code></td><td>项目的模型，<a href="#lists">可筛选、排序并分页</a></td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>PUT /api/v1/projects/{p}/models/{path}</code></td><td>上传项目中某个模型的新版本</td><td>是</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET|DELETE /api/v1/projects/{p}/models/{path}</code></td><td>其最新记录（<code>?version=N</code>：该版本）；删除所有版本，或 <code>?version=N</code></td><td>是</td><td>始终启用 / <code>--allow-upload</code></td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models/{path}/versions</code>, <code>/content</code></td><td>其版本列表；其字节内容（<code>?version=N</code>）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /api/v1/projects/{p}/models/{path}/{op}</code></td><td>对该模型执行任意操作：<code>…/ARC.ifc/count?types=IfcWall</code></td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /api/v1/auth/api-keys</code>, <code>GET|DELETE /api/v1/auth/api-keys/{key_id}</code></td><td>列出、创建、读取和吊销 <a href="#api-keys">API 密钥</a>（管理员）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/models</code></td><td>根目录下调用者可读取的 IFC 模型：路径、大小、索引状态，以及<a href="#files">文件</a>的 id 和版本；筛选条件与项目的相同</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /api/v1/{op}</code></td><td>运行读取操作（见下表）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>POST /api/v1/clash</code></td><td>单个模型内或多个模型之间的碰撞检测（见<a href="#clash-detection">下文</a>）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET|POST /api/v1/convert</code></td><td>以 CSV、Excel、SQLite、Parquet、GLB 等格式返回模型（下载；见<a href="#convert">下文</a>）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>POST /api/v1/convert</code> 带 <code>output</code></td><td>转换为服务目录中的文件</td><td>是</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>PUT /api/v1/files/{path}</code></td><td>上传 <code>.ifc</code> 文件：成为该路径的新版本（<a href="#files">文件</a>）</td><td>是</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}</code></td><td>文件的记录；若为路径，则列出所有版本</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}/content</code></td><td>下载文件（若为路径：其最新版本）</td><td>是</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/files/{path or id}/link</code>、<code>GET /api/v1/projects/{p}/models/{path}/link</code></td><td>无需请求头、15 分钟内有效的<a href="#links">下载链接</a></td><td>是</td><td>始终</td></tr>
+<tr><td><code>DELETE /api/v1/files/{path or id}</code></td><td>删除一个版本（id）或某路径的所有版本</td><td>是</td><td><code>--allow-upload</code></td></tr>
+<tr><td><code>POST /api/v1/create</code></td><td>写入新的 IFC 文件（<a href="create-ifc.html">创建 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
+<tr><td><code>POST /api/v1/edit</code></td><td>编辑模型：结果是一个新版本，属于该模型或另一个路径（<a href="edit-ifc.html">编辑 IFC</a>）</td><td>是</td><td><code>--allow-write</code></td></tr>
 <tr><td><code>POST /mcp</code></td><td>面向 AI 智能体的 <a href="mcp.html">Model Context Protocol</a></td><td>是</td><td>默认开启（<code>--no-mcp</code> 关闭）</td></tr>
 </table></div>
 
@@ -60,6 +76,10 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <tr><td><code>count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count":n}</code></td></tr>
 <tr><td><code>group</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>by</code>, <code>sum</code></td><td>由分组键、数量和求和组成的行</td></tr>
 <tr><td><code>get</code></td><td><code>model</code>, <code>ids</code></td><td>原始实体</td></tr>
+<tr><td><code>tree</code></td><td><code>model</code></td><td>空间结构：<code>[{"id", "type", "name", "guid", "children"}]</code>，每个项目一个根；场地、建筑、楼层、空间以及各自包含的构件</td></tr>
+<tr><td><code>units</code></td><td><code>model</code>, <code>fields</code></td><td>项目的单位，以及每个 <code>fields</code>（<code>Pset.Property</code>）的单位</td></tr>
+<tr><td><code>props</code></td><td><code>model</code>、<code>ids</code>（或 <code>types</code>、<code>where</code>、<code>limit</code>）</td><td>每个对象的所有属性集和数量集：<code>[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]</code>；默认 100 个对象，最多 1000 个</td></tr>
+<tr><td><code>fields</code></td><td><code>model</code>、<code>types</code>、<code>where</code></td><td>对这些对象，<code>select</code> 和 <code>where</code> 可以引用的名称：内置字段，以及每个 <code>Pset.Property</code> 和拥有它的对象数</td></tr>
 <tr><td><code>elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>记录的 NDJSON 流</td></tr>
 <tr><td><code>entities</code></td><td><code>model</code>, <code>type</code></td><td>原始实体的 NDJSON 流</td></tr>
 <tr><td><code>version</code></td><td>无</td><td>库和 ABI 版本</td></tr>
@@ -67,11 +87,13 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <p>参数与<a href="c-abi.html">操作参考</a>中的相同。筛选条件（<code>where</code>）使用<a href="querying.html">查询语法</a>。</p>
 
 <h2 id="authorization">授权</h2>
-<p>服务器使用一个共享的 bearer token。有三种运行方式：</p>
+<p>除 <code>/health</code> 外，每个请求都要经过认证：使用服务器的 token（可以做任何事），使用
+<a href="#api-keys">API 密钥</a>（其权限和范围决定它可以读取或写入什么），或在本地服务器上无需任何凭据。有三种运行方式：</p>
 <div class="table-wrap"><table>
 <tr><th>模式</th><th>启动命令</th><th>谁可以调用</th></tr>
 <tr><td><b>本地</b>（默认）</td><td><code>ifcnext serve</code></td><td>本机上的程序。无需 token。来自其他网站的浏览器页面会被拦截（见下文）。</td></tr>
 <tr><td><b>Token</b></td><td><code>IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>发送了 token 的客户端。任何非本地的 <code>--bind</code> 都必须使用此模式。</td></tr>
+<tr><td><b>管理员登录</b></td><td><code>IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080</code></td><td>用用户名和密码登录的管理员（<a href="#login">见下文</a>），以及管理员发给 <a href="#api-keys">API 密钥</a>的成员。可与 token 一起使用，也可代替 token。</td></tr>
 <tr><td><b>位于你的代理之后</b></td><td><code>ifcnext serve --bind 0.0.0.0:8080 --no-auth</code></td><td>你的代理放行的任何请求（OAuth2 Proxy、Cloudflare Access、Tailscale 等）。需要按用户控制访问时使用此模式。</td></tr>
 </table></div>
 
@@ -79,33 +101,53 @@ curl 'http://localhost:8080/v1/count?model=house.ifc&amp;types=IfcWall'
 <pre data-lang="sh"><code>export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
 ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
 
-curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/v1/models</code></pre>
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/api/v1/models</code></pre>
 <ul>
-<li>token 保护 <code>/v1/*</code> 和 <code>/mcp</code>。<code>/health</code> 始终开放。</li>
+<li>token 保护 <code>/api/v1/*</code> 和 <code>/mcp</code>。<code>/health</code> 始终开放。</li>
 <li>通过 <code>IFCNEXT_TOKEN</code> 而不是 <code>--token</code> 传递，这样它不会出现在进程列表中。</li>
 <li>在非本地 <code>--bind</code> 上，如果 token 短于 16 个字符，或是 <code>change-me</code>、<code>secret</code>、
 <code>password</code> 之类的占位值，服务器会拒绝启动。</li>
 <li>认证方案不区分大小写（<code>Bearer</code>、<code>bearer</code>），并且无论 token 是什么，比较耗时都相同，因此无法通过计时推测其值。</li>
 <li>缺少 token 或 token 错误时返回 <code>401</code> 及 <code>WWW-Authenticate: Bearer realm="ifcnext"</code>：</li>
 </ul>
-<pre data-lang="sh"><code>$ curl -si https://ifc.example.com/v1/models
+<pre data-lang="sh"><code>$ curl -si https://ifc.example.com/api/v1/models
 HTTP/1.1 401 Unauthorized
 Content-Type: application/json
 WWW-Authenticate: Bearer realm="ifcnext"
 
-{"error":{"code":"unauthorized","message":"missing or wrong bearer token (Authorization: Bearer &lt;token&gt;)"}}</code></pre>
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: &lt;API key&gt; or Authorization: Bearer &lt;token or API key&gt;"}}</code></pre>
 <ul>
-<li><b>轮换</b>：设置新的 <code>IFCNEXT_TOKEN</code> 并重启即可；没有其他状态。</li>
+<li><b>轮换</b>：设置新的 <code>IFCNEXT_TOKEN</code> 并重启。token 只留给运行服务器的人，其他人都发放
+<a href="#api-keys">API 密钥</a>：密钥可以单独吊销，无需重启。</li>
 <li><b>使用 TLS：</b>服务器使用明文 HTTP，因此只要 token 需要经过网络传输，就应把服务器放在反向代理之后（<a href="self-hosting.html#https-with-a-reverse-proxy">自托管</a>）。</li>
 </ul>
 
+<h3 id="login">管理员登录</h3>
+<p>管理员的用户名和密码放在配置中，从不放在存储里：<code>IFCNEXT_ADMIN_USER</code> 和 <code>IFCNEXT_ADMIN_PASSWORD</code>（Docker 下写在 <code>.env</code>，或 <code>ifcnext.toml</code> 中的 <code>admin_user</code> 和 <code>admin_password</code>）。只有一个管理员；其他人从管理员那里获得一个 <a href="#api-keys">API 密钥</a>，只限于他们需要的范围。</p>
+<pre data-lang="sh"><code># log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'</code></pre>
+<ul>
+<li><code>POST /api/v1/auth/login</code> 返回 <code>{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}</code>。用户名或密码错误返回 <code>401</code>。</li>
+<li>访问令牌在过期前能做服务器 token 能做的一切；过期后重新登录。重启后、在使用同一存储的每台服务器上它仍然有效；修改密码会让所有访问令牌立即失效。</li>
+<li>每个登录请求都会计数，无论对错：每个客户端地址每分钟 10 次，超过返回 <code>429</code>。</li>
+<li>在非本地的 <code>--bind</code> 上，密码短于 12 个字符，或只有用户名没有密码时，服务器拒绝启动。</li>
+</ul>
+
 <h3 id="permissions">权限</h3>
-<p>token 授予读取权限。写入按服务器单独开启，因此只读部署无论谁持有 token 都无法修改文件：</p>
+<p>请求能做什么由两方面决定。服务器决定哪些类型的写入存在，因此只读部署无论谁调用都无法修改文件。调用者的 token 或密钥决定它可以读取和写入哪些模型（<a href="#scopes">权限和范围</a>）。</p>
 <div class="table-wrap"><table>
 <tr><th>标志</th><th>允许</th><th>未设置时</th></tr>
-<tr><td>（无）</td><td>所有读取操作、<code>/v1/models</code>、MCP 读取工具</td><td></td></tr>
-<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td><code>PUT /v1/files/{path}</code></td><td><code>403 forbidden</code></td></tr>
-<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td><code>POST /v1/create</code>、<code>POST /v1/edit</code>、MCP <code>ifc_create</code> / <code>ifc_edit</code></td><td><code>403 forbidden</code></td></tr>
+<tr><td>（无）</td><td>所有读取操作、<code>/api/v1/models</code>、MCP 读取工具</td><td></td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td><code>PUT /api/v1/files/{path}</code></td><td><code>403 forbidden</code></td></tr>
+<tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td><code>POST /api/v1/create</code>、<code>POST /api/v1/edit</code>、MCP <code>ifc_create</code> / <code>ifc_edit</code></td><td><code>403 forbidden</code></td></tr>
 </table></div>
 <p>所有读取或写入的路径都必须位于 <code>--root</code> 之内。<code>..</code>、绝对路径、盘符以及指向其外部的链接都会得到 <code>403 forbidden</code>。</p>
 
@@ -117,6 +159,125 @@ WWW-Authenticate: Bearer realm="ifcnext"
 <li><b>内容类型。</b>POST 请求体必须是 <code>application/json</code>，上传必须是 <code>application/octet-stream</code>。其他类型都会得到 <code>415</code>，因此普通 HTML 表单无法访问 API。</li>
 </ul>
 <p>要允许你的 Web 应用调用 API，请列出其来源：<code>--cors https://app.example.com</code>（多个来源用逗号分隔）。<code>--cors '*'</code> 只有在同时设置 token 时才被接受。</p>
+
+<h2 id="projects">项目和 API 密钥</h2>
+<p><b>项目</b>把同一工程的模型归为一组：项目的模型就是以其 id 开头的路径，因此
+<code>hospital/Block A/ARC.ifc</code> 属于项目 <code>hospital</code>。<b>API 密钥</b>属于某个人或程序，在若干<b>范围</b>上拥有若干<b>权限</b>：能做什么，以及在哪里做。两者都保存在存储中
+（<code>.ifcnext/projects</code>、<code>.ifcnext/keys</code>），不需要数据库，因此同一文件夹或 bucket 上的所有服务器共享它们。</p>
+<pre data-lang="sh"><code>ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/api/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/api/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"</code></pre>
+<p>也可以不运行服务器，直接在存储上完成同样的操作：</p>
+<pre data-lang="sh"><code>ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
+
+<h3 id="project-routes">项目</h3>
+<div class="table-wrap"><table>
+<tr><th>请求</th><th>作用</th></tr>
+<tr><td><code>POST /api/v1/projects</code></td><td><code>{"project_id", "project_name"?, "description"?}</code>：返回 <code>201</code> 和该项目。id 由 1 到 64 个小写字母、数字、<code>-</code> 和 <code>_</code> 组成（管理员）</td></tr>
+<tr><td><code>GET /api/v1/projects</code></td><td>调用者可见的项目，以<a href="#lists">列表</a>返回：<code>search</code>（id 和名称），<code>sort_by</code> 可为 <code>created_at</code>（默认，最新的在前）、<code>updated_at</code>、<code>project_id</code>、<code>project_name</code>、<code>model_count</code></td></tr>
+<tr><td><code>GET /api/v1/projects/{p}</code></td><td><code>{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}</code></td></tr>
+<tr><td><code>PATCH /api/v1/projects/{p}</code></td><td><code>{"project_name"?, "description"?}</code>（管理员）</td></tr>
+<tr><td><code>DELETE /api/v1/projects/{p}</code></td><td>只能删除没有模型的项目（否则返回 <code>409</code>）；<code>?cascade=true</code> 会先删除其所有模型的每个版本（管理员，<code>--allow-upload</code>）</td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models[/{folder}]</code></td><td>项目的模型，以<a href="#lists">列表</a>返回（见下文）</td></tr>
+<tr><td><code>PUT /api/v1/projects/{p}/models/{path}</code></td><td>上传新版本（<code>201</code>）；<code>If-None-Match: *</code> 会拒绝已被占用的路径</td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models/{path}</code></td><td>其最新版本（<code>?version=N</code>：该版本），带有 <code>version_count</code></td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models/{path}/versions</code></td><td>其版本，以<a href="#lists">列表</a>返回：最新的在前，可用 <code>version_from</code>、<code>version_to</code>；响应中另有 <code>version_count</code> 和 <code>latest_version</code></td></tr>
+<tr><td><code>GET /api/v1/projects/{p}/models/{path}/content</code></td><td>其字节内容（<code>?version=N</code>），对接受 gzip 的客户端以压缩形式返回</td></tr>
+<tr><td><code>DELETE /api/v1/projects/{p}/models/{path}</code></td><td>删除所有版本，或 <code>?version=N</code>（<code>--allow-upload</code>）</td></tr>
+<tr><td><code>GET|POST /api/v1/projects/{p}/models/{path}/{op}</code></td><td>对其执行任意操作（<code>info</code>、<code>count</code>、<code>elements</code>、<code>convert</code>、<code>clash</code>、<code>edit</code> 等）：模型取自 URL</td></tr>
+</table></div>
+
+<h3 id="api-keys">API 密钥</h3>
+<p>密钥的形式为 <code>ifk_&lt;key_id&gt;_&lt;secret&gt;</code>，以 <code>X-API-Key: ifk_...</code> 或
+<code>Authorization: Bearer ifk_...</code> 发送。存储中只保存 secret 的 SHA-256，从不保存 secret 本身，因此密钥只在创建时显示一次：请把它存入密钥管理工具。<code>POST /api/v1/auth/api-keys</code>（管理员）接受：</p>
+<div class="table-wrap"><table>
+<tr><th>字段</th><th>含义</th></tr>
+<tr><td><code>name</code></td><td>必填：谁或什么在使用它（<code>"ci"</code>、<code>"Anna, structural"</code>）</td></tr>
+<tr><td><code>permissions</code></td><td><code>["read"]</code>（默认）、<code>"write"</code>、<code>"admin"</code>（<a href="#scopes">权限和范围</a>）</td></tr>
+<tr><td><code>scopes</code></td><td><code>["full_access"]</code>（默认），或 <code>"project:&lt;id&gt;"</code>、<code>"project:&lt;id&gt;/&lt;folder&gt;"</code></td></tr>
+<tr><td><code>expires_in_days</code>，或 <code>expires_at</code></td><td>距其失效的天数，或日期或 UTC 时间（<code>2027-06-30</code>）；两者都不填：永不过期</td></tr>
+<tr><td><code>rate_limit</code></td><td>它自己的每分钟请求数，取代服务器的 <code>--rate-limit</code></td></tr>
+</table></div>
+<pre data-lang="sh"><code>HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}</code></pre>
+<ul>
+<li><code>GET /api/v1/auth/api-keys</code> 以<a href="#lists">列表</a>列出密钥（<code>search</code> 在名称中搜索），字段相同但不含 <code>api_key</code>；<code>status</code> 为 <code>active</code> 或 <code>expired</code>。
+<code>GET /api/v1/auth/api-keys/{key_id}</code> 返回单个密钥。</li>
+<li><code>DELETE /api/v1/auth/api-keys/{key_id}</code> 吊销一个密钥：本服务器立即拒绝它，同一存储上的其他服务器在 2 秒（文件夹）或 30 秒（bucket）内拒绝。</li>
+<li><code>GET /api/v1/auth/status</code> 告诉客户端它是谁：<code>auth_enabled</code>、<code>auth_type</code>
+（<code>api_key</code>、<code>token</code> 或 <code>anonymous</code>），如果是密钥，还有密钥的字段。</li>
+<li>只有服务器的 token 和 <code>admin</code> 密钥可以管理密钥和项目；其他密钥会得到 <code>403</code>。</li>
+</ul>
+
+<h3 id="scopes">权限和范围</h3>
+<p>密钥可以在其范围覆盖的模型上，做其权限允许的事：</p>
+<div class="table-wrap"><table>
+<tr><th>权限</th><th>允许</th></tr>
+<tr><td><code>read</code></td><td>列出、下载、查询（<code>info</code>、<code>count</code>、<code>elements</code> 等）、转换并下载、碰撞检测</td></tr>
+<tr><td><code>write</code></td><td>读取，以及上传、<code>create</code>、<code>edit</code> 和删除（前提是服务器允许：<code>--allow-upload</code>、<code>--allow-write</code>）</td></tr>
+<tr><td><code>admin</code></td><td>在所有模型上做任何事，不论其范围：也包括项目和密钥</td></tr>
+</table></div>
+<div class="table-wrap"><table>
+<tr><th>范围</th><th>覆盖</th></tr>
+<tr><td><code>full_access</code></td><td>所有模型，无论是否属于某个项目</td></tr>
+<tr><td><code>project:hospital</code></td><td><code>hospital</code> 的模型</td></tr>
+<tr><td><code>project:hospital/Block A</code></td><td>仅限 <code>hospital/Block A/</code> 下的模型（不包括 <code>hospital/Block AB/</code>）</td></tr>
+</table></div>
+<p>请求读取或写入的每个模型都会检查它们，无论它如何指定该模型（路径、文件 id、碰撞检测的
+<code>models</code>、编辑或转换的 <code>output</code>），通过 MCP 也一样。密钥无法访问的模型返回 <code>403 forbidden</code>；它没有任何范围的项目对它而言不存在（<code>404</code>），
+<code>GET /api/v1/models</code> 和 <code>GET /api/v1/projects</code> 只列出它可以读取的内容。路径比较不区分大小写，与存储的比较方式相同。如果不同项目需要不同的权限，请为每个项目各建一个密钥。</p>
+
+<h3 id="lists">列表：分页、搜索、排序、字段</h3>
+<p>每个列表（项目、项目的模型、版本、API 密钥）都接受相同的参数，并以相同的方式响应：</p>
+<div class="table-wrap"><table>
+<tr><th>参数</th><th>含义</th></tr>
+<tr><td><code>limit</code></td><td>每页条目数：默认 100，范围 1 到 1000</td></tr>
+<tr><td><code>offset</code></td><td>跳过的条目数：上一页的 <code>next_offset</code></td></tr>
+<tr><td><code>search</code></td><td>名称中包含该值的条目，不区分大小写（对模型而言是文件名）</td></tr>
+<tr><td><code>sort_by</code>, <code>order</code></td><td>条目的某个字段，以及 <code>asc</code> 或 <code>desc</code>；<code>*_at</code> 字段默认最新的在前</td></tr>
+<tr><td><code>fields</code></td><td>每个条目要返回的字段：<code>fields=path,bytes</code></td></tr>
+</table></div>
+<p>模型还接受 <code>under</code>（项目中的某个文件夹）、<code>created_after</code> 和 <code>created_before</code>
+（日期或 UTC 时间；适用于通过 API 写入的文件），<code>sort_by</code> 可为 <code>path</code>（默认）、
+<code>name</code>、<code>created_at</code>、<code>bytes</code> 或 <code>version</code>。<code>GET /api/v1/models</code> 同样接受这些参数，另加 <code>project_id</code>。</p>
+<pre data-lang="sh"><code>$ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?under=Block%20A&amp;sort_by=created_at&amp;limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
+<p><code>has_more</code> 为 <code>false</code> 时表示没有更多页。<code>GET /api/v1/models</code>（以及 MCP 工具
+<code>ifc_list_models</code>）的条目仍沿用原来的名称 <code>models</code>，默认最多列出 1000 个。</p>
+
+<h3 id="rate-limits">速率限制</h3>
+<p>每个 API 密钥每分钟可发送 <code>--rate-limit</code> 个请求（<code>IFCNEXT_RATE_LIMIT</code>，
+<code>ifcnext.toml</code> 中的 <code>rate_limit</code>；默认 1000），或该密钥自己的 <code>rate_limit</code>。
+在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为
+<code>--rate-limit-anonymous</code>（<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>、<code>rate_limit_anonymous</code>；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（<code>localhost</code> 上的查看器或脚本）不计数。<code>0</code> 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 <code>X-Forwarded-For</code> 中的那个。</p>
+<p>每个计数的响应都会告知调用者当前的状态（<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit 响应头</a>），超出限制后服务器返回 <code>429</code>：</p>
+<pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}</code></pre>
+<p>密钥可以一次用完整分钟的额度（突发），之后每 <code>60 / limit</code> 秒获得一个请求。
+<code>RateLimit-Reset</code> 是距额度完全恢复的秒数；在 <code>429</code> 时，是距下一个请求被允许的秒数。</p>
 
 <h2 id="arguments">参数</h2>
 <p>简短的读取用 GET 加查询字符串，较长的内容用 POST 加 JSON 请求体。也可以在一个请求中同时发送两者，它们会被合并。</p>
@@ -130,89 +291,137 @@ WWW-Authenticate: Bearer realm="ifcnext"
 <p>每次检查文档时，这些示例都会在真实服务器上运行，输出必须一致。</p>
 
 <h3 id="list-models">列出模型</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/models
-{"models":[{"bytes":…,"indexed":false,"path":"broken.ifc"},…,{"bytes":…,"indexed":false,"path":"wall_opening.ifc"}]}</code></pre>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/models
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}</code></pre>
 
 <h3 id="count">计数</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&amp;types=IfcWall'
 {"count":1}</code></pre>
 
 <h3 id="group-post-with-a-json-body">分组（使用 JSON 请求体的 POST）</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
 {"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}</code></pre>
 
 <h3 id="stream-records">流式获取记录</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;types=IfcWall,IfcSlab&amp;select=id,name,storey'
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&amp;types=IfcWall,IfcSlab&amp;select=id,name,storey'
 {"id":100,"name":"Wall 'A'","storey":"Level 1"}
 {"id":300,"name":"Slab","storey":"Level 1"}</code></pre>
 <p>记录一产生就发送，因此客户端可以在其余记录到达之前就开始处理，服务器内存也保持平稳。在一个 1.09 GB 的模型上，2,220,001 条记录（139 MB NDJSON）在 3.1 s 内流式传输完毕，服务器内存峰值为 84 MB。</p>
 
 <h3 id="filter-and-select-properties">筛选并选择属性</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=storey%3DLevel+1&amp;where=name~wall&amp;select=id,name,Pset_WallCommon.FireRating'
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&amp;where=storey%3DLevel+1&amp;where=name~wall&amp;select=id,name,Pset_WallCommon.FireRating'
 {"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}</code></pre>
 
 <h3 id="raw-entities">原始实体</h3>
-<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/get?model=wall_opening.ifc&amp;ids=100'
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/get?model=wall_opening.ifc&amp;ids=100'
 [{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
 
 <h3 id="clash-detection">碰撞检测</h3>
-<p><code>POST /v1/clash</code> 在 JSON 请求体中接收测试，与 <a href="cli.html#clash">ifcnext clash</a> 相同，并返回碰撞报告。用 <code>"model"</code> 指定单个模型（<code>"name"</code> 为其在报告中命名），或用 <code>"models"</code> 同时检查多个模型：根目录下的路径，或 <code>{"path","name"}</code>；每个测试的 <code>a</code> 和 <code>b</code> 按名称选择模型。</p>
-<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+<p><code>POST /api/v1/clash</code> 在 JSON 请求体中接收测试，与 <a href="cli.html#clash">ifcnext clash</a> 相同，并返回碰撞报告。用 <code>"model"</code> 指定单个模型（<code>"name"</code> 为其在报告中命名），或用 <code>"models"</code> 同时检查多个模型：根目录下的路径，或 <code>{"path","name"}</code>；每个测试的 <code>a</code> 和 <code>b</code> 按名称选择模型。</p>
+<pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
 {"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
-          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/v1/clash</code></pre>
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/api/v1/clash</code></pre>
 <p>打开的模型保留在服务器缓存中，因此修改某个文件后再次运行测试，只会重新打开该文件。根目录之外的路径会被拒绝（<code>403 forbidden</code>），与其他操作相同；<code>GET
-/v1/clash</code> 返回 <code>405</code>，因为测试需要请求体。</p>
+/api/v1/clash</code> 返回 <code>405</code>，因为测试需要请求体。</p>
 
 <h3 id="convert">转换</h3>
-<p><code>/v1/convert</code> 以下载方式（<code>Content-Disposition: attachment</code>，以模型命名）返回另一种格式的模型。
+<p><code>/api/v1/convert</code> 以下载方式（<code>Content-Disposition: attachment</code>，以模型命名）返回另一种格式的模型。
 <code>format</code> 和 <a href="convert.html#options">转换</a> 的选项可作为查询参数或 JSON 请求体传入。所有单文件格式都可用：除 <code>obj</code> 和 <code>duckdb</code> 外的全部格式。
 <code>?formats=true</code> 会列出这些格式。</p>
-<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/v1/convert?model=wall_opening.ifc&amp;format=xlsx&amp;types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+<pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/convert?model=wall_opening.ifc&amp;format=xlsx&amp;types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</code></pre>
-<p>启用 <code>--allow-write</code> 后，带 <code>output</code> 路径（位于根目录内，带有某种格式的扩展名）的 <code>POST /v1/convert</code> 会把文件写到该处并返回报告。已存在的文件会被保留，除非给出
+<p>启用 <code>--allow-write</code> 后，带 <code>output</code> 路径（位于根目录内，带有某种格式的扩展名）的 <code>POST /api/v1/convert</code> 会把文件写到该处并返回报告。已存在的文件会被保留，除非给出
 <code>"overwrite": true</code>（<code>409 exists</code>）。带 <code>output</code> 的 GET 请求返回 <code>405</code>。</p>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
-     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/v1/convert
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/api/v1/convert
 # {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}</code></pre>
 
-<h2 id="writing-files">写入文件</h2>
+<h2 id="files">写入文件</h2>
 <h3 id="upload">上传</h3>
-<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/octet-stream" \
-     -T model.ifc https://ifc.example.com/v1/files/projects/model.ifc
-# 201 {"bytes":…,"path":"projects/model.ifc"}</code></pre>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"</code></pre>
+<p>通过服务器上传、创建或编辑的文件，以其自身的 id（UUIDv7，因此 id 按时间排序）存放在存储（文件夹或存储桶）的
+<code>.ifcnext/files</code> 中。它的路径只是一个名称，比较时不区分大小写：<code>Project/Building/Model.ifc</code>
+可以按你喜欢的任何方式组织模型，并且不会为此创建文件夹。再次写入同一路径会新增一个版本；任何内容都不会被覆盖。</p>
 <ul>
-<li>文件先流式写入临时文件，完整后才重命名到目标位置，因此客户端永远不会看到写了一半的模型。连接中断时返回 <code>400</code>，并保留旧文件。</li>
-<li>只接受根目录内的 <code>.ifc</code> 路径。文件夹会按需创建。</li>
-<li>上传默认限制为 1024 MB；用 <code>--max-upload-mb N</code> 修改（<code>0</code>：不限制）。更大的 <code>Content-Length</code> 会在读取任何字节之前以 <code>413</code> 拒绝。</li>
+<li><b>按路径或按 id。</b>每个 <code>model=</code> 都可以接收路径（其最新版本）或 id（该版本），因此指向 id
+的链接在之后有新上传时仍显示同一个模型。文件夹中的普通文件仍按路径提供。</li>
+<li><b>仅一次。</b>发送 <code>If-None-Match: *</code> 可拒绝已被占用的路径（<code>412 precondition_failed</code>）。</li>
+<li><b>压缩存储。</b>每个文件都以 gzip 形式保存（<code>&lt;id&gt;.ifc.gz</code>）：IFC 文件可压缩到五分之一甚至更小，
+存储桶的费用也就相应降低。可以发送原始文件或 gzip（ifcnext 看的是字节，而不是请求头）；<code>bytes</code> 和
+<code>sha256</code> 是 IFC 文件本身的值，<code>stored_bytes</code> 是存储中实际占用的大小。打开文件时，会先解压一次到磁盘缓存并进行内存映射，并用其
+<code>sha256</code> 校验。对接受压缩的客户端，下载以压缩形式发送（<code>Content-Encoding: gzip</code>）：
+浏览器、<code>curl --compressed</code> 和各类 HTTP 库都支持。</li>
+<li><b>仅限 IFC。</b>请求体必须是 IFC 文件（以 <code>ISO-10303-21;</code> 开头），原始或 gzip 均可；接受任意
+<code>Content-Type</code>。连接中断时返回 <code>400</code>，且不会存储任何内容。</li>
+<li><b>大小。</b>上传默认限制为 1024 MB，发送时和解压后都适用；用
+<code>--max-upload-mb N</code> 修改（<code>0</code>：不限制）。更大的 <code>Content-Length</code> 会在读取任何字节之前以
+<code>413</code> 拒绝。每个版本都保留自己的 <code>sha256</code>。</li>
 </ul>
+<pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version</code></pre>
+
+<h3 id="links">供查看器使用</h3>
+<p>浏览器中的查看器（例如 <a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">Web 查看器</a>）会下载模型并自行读取；更轻量的查看器显示 <a href="#convert"><code>convert</code></a> 生成的 GLB，其余内容向服务器查询。</p>
+<ul>
+<li><b>下载。</b><code>…/content</code> 的 <code>GET</code> 和 <code>HEAD</code> 返回 <code>Content-Length</code>、<code>ETag</code> 和 <code>Last-Modified</code>。已有该版本的客户端发送 <code>If-None-Match</code>，得到 <code>304</code>。按 id 访问时版本永不改变（<code>Cache-Control: immutable</code>）；按路径访问时浏览器会重新确认（<code>no-cache</code>）。</li>
+<li><b>范围。</b><code>Range: bytes=…</code>（单个范围）得到 <code>206</code>，内容是未压缩的 IFC 文件的一部分；超出文件末尾的范围得到 <code>416</code>。</li>
+<li><b>链接。</b>浏览器无法为查看器的 worker 或 <code>&lt;a href&gt;</code> 发出的每个请求添加 <code>Authorization</code>。<code>GET …/link</code> 返回某个版本的签名 URL（<code>?expires=…&amp;sig=…</code>），它本身就是凭据，只对该文件有效，直到过期（900 秒，<code>expires_in</code> 最长一天）。能读取模型的人都可以获取。吊销密钥不会让它生成的链接失效：请把期限设短。</li>
+<li><b>属性。</b>GLB 节点以 GlobalId 命名，并带有 <code>extras: {id, type, name}</code>；用这些 id 调用 <code>props</code> 返回所有属性集，<code>tree</code> 返回空间结构，<code>fields</code> 返回过滤器可用的名称。</li>
+<li><b>转换后的模型。</b><code>convert</code> 的下载带有由模型版本和参数决定的 <code>ETag</code>：同一请求带上 <code>If-None-Match</code> 会得到 <code>304</code>，不会重新转换。</li>
+</ul>
+<pre data-lang="sh"><code># a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&amp;sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=&lt;url&gt;
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}</code></pre>
 
 <h3 id="create-and-edit">创建与编辑</h3>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
      -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
-     https://ifc.example.com/v1/edit</code></pre>
-<p><code>POST /v1/create</code> 接收 <code>{"path","ops",…}</code> 并返回 <code>201</code>。<code>POST /v1/edit</code> 接收 <code>{"model","ops","output"?,"overwrite"?}</code>。除非给出 <code>"overwrite":
-true</code>，两者都拒绝替换已有文件（<code>409 exists</code>）。对同一文件的并发编辑会依次执行。操作说明见 <a href="create-ifc.html">创建 IFC</a> 和 <a href="edit-ifc.html">编辑 IFC</a>。</p>
+     https://ifc.example.com/api/v1/edit</code></pre>
+<p><code>POST /api/v1/create</code> 接收 <code>{"path","ops",…}</code> 并返回 <code>201</code>。<code>POST /api/v1/edit</code> 接收 <code>{"model","ops","output"?,"overwrite"?}</code>，并把结果保存为该模型或
+<code>output</code> 的新版本；被编辑的那个版本保持不变。两者都会返回新版本的 <code>id</code> 和
+<code>version</code>；若路径已对应某个模型，除非给出 <code>"overwrite": true</code>，否则拒绝
+（<code>409 exists</code>）；给出后则新增一个版本。操作说明见 <a href="create-ifc.html">创建 IFC</a> 和 <a href="edit-ifc.html">编辑 IFC</a>。</p>
 
 <h2 id="errors">错误</h2>
 <p>所有错误的结构都相同。请根据稳定的 <code>code</code> 进行分支处理；<code>message</code> 是给人看的。</p>
-<pre data-lang="sh" data-verify><code>$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/elements?model=wall_opening.ifc&amp;where=bad+filter'
+<pre data-lang="sh" data-verify><code>$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&amp;where=bad+filter'
 {"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
-$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.ifc'
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secret.ifc'
 {"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403</code></pre>
 <p>模型路径相对于 <code>--root</code>，以 <code>/</code> 分隔（也接受 <code>\</code>，并按 <code>/</code> 处理）。空的、<code>.</code> 和 <code>..</code> 路径段会被拒绝，因此请写 <code>sub/x.ifc</code>，而不是 <code>./sub/x.ifc</code>。</p>
 <div class="table-wrap"><table>
 <tr><th>状态码</th><th>代码</th><th>含义</th><th>是否重试？</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>缺少参数、筛选条件错误、请求体格式错误、上传不完整、文件名无效</td><td>否，请修正请求</td></tr>
-<tr><td>401</td><td><code>unauthorized</code></td><td>缺少 token 或 token 错误</td><td>否</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>路径在根目录之外或含有空的、<code>.</code> 或 <code>..</code> 路径段，上传或写入未开启，<code>Host</code> / <code>Origin</code> 不受信任</td><td>否</td></tr>
+<tr><td>401</td><td><code>unauthorized</code></td><td>token 或 API 密钥缺失、错误、已吊销或已过期</td><td>否</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>路径在根目录之外或含有空的、<code>.</code> 或 <code>..</code> 路径段，上传或写入未开启，<code>Host</code> / <code>Origin</code> 不受信任，模型在密钥的范围或权限之外，没有管理员密钥却管理项目或密钥</td><td>否</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>模型不存在，或操作不存在</td><td>否</td></tr>
-<tr><td>405</td><td><code>method_not_allowed</code></td><td>方法错误，例如 <code>GET /v1/edit</code></td><td>否</td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td><td>方法错误，例如 <code>GET /api/v1/edit</code></td><td>否</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>目标文件已存在且未给出 <code>"overwrite": true</code></td><td>否</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>文件正在使用中，或在打开后已被修改</td><td>是</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>文件正在使用中，或在打开后已被修改；仍有模型的项目无法删除</td><td>是</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>请求的条件不成立：对已被占用的路径发送 <code>If-None-Match: *</code></td><td>否</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>上传或请求体超出限制，或模型超过 <code>--max-model-mb</code></td><td>否</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td><code>Content-Type</code> 错误</td><td>否</td></tr>
 <tr><td>422</td><td><code>ifc</code></td><td>文件无法作为 IFC 读取</td><td>否</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>超出密钥或地址的<a href="#rate-limits">速率限制</a></td><td>是，等待 <code>Retry-After</code> 秒后</td></tr>
 <tr><td>500</td><td><code>io</code>, <code>internal</code></td><td>服务器端故障</td><td>视情况</td></tr>
 <tr><td>503</td><td><code>busy</code></td><td>进行中的请求过多（超过 512 个）</td><td>是，需退避</td></tr>
 </table></div>
@@ -223,7 +432,7 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/v1/info?model=../secret.if
 <div class="panel" data-tab="Python">
 <pre data-lang="py"><code>import json, os, urllib.request
 
-BASE = "http://localhost:8080/v1"
+BASE = "http://localhost:8080/api/v1"
 HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
 
 def call(op, **args):
@@ -239,7 +448,7 @@ for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
     print(rec)</code></pre>
 </div>
 <div class="panel" data-tab="JavaScript">
-<pre data-lang="js"><code>const BASE = "http://localhost:8080/v1";
+<pre data-lang="js"><code>const BASE = "http://localhost:8080/api/v1";
 const headers = { "Content-Type": "application/json" };
 if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
 
@@ -259,7 +468,7 @@ console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] 
 using System.Net.Http.Json;
 using System.Text.Json;
 
-using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/v1/") };
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/api/v1/") };
 if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
     http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -279,11 +488,13 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--token T</code> / <code>IFCNEXT_TOKEN</code></td><td>无</td><td>要求 <code>Authorization: Bearer T</code></td></tr>
 <tr><td><code>--no-auth</code></td><td>关闭</td><td>允许在没有 token 的情况下绑定非本地地址，位于你自己的认证代理之后</td></tr>
 <tr><td><code>--cors ORIGINS</code> / <code>IFCNEXT_CORS</code></td><td>无</td><td>允许调用 API 的浏览器来源</td></tr>
-<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td>关闭</td><td>启用 <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>--allow-upload</code> / <code>IFCNEXT_ALLOW_UPLOAD=true</code></td><td>关闭</td><td>启用 <code>PUT /api/v1/files/{path}</code></td></tr>
 <tr><td><code>--allow-write</code> / <code>IFCNEXT_ALLOW_WRITE=true</code></td><td>关闭</td><td>启用 <code>create</code> 和 <code>edit</code></td></tr>
 <tr><td><code>--max-upload-mb N</code> / <code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>最大上传大小（MB）；<code>0</code>：不限制</td></tr>
 <tr><td><code>--max-model-mb N</code> / <code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>内存中保存的最大模型（MB）：解压后的 <code>.ifc.gz</code>，或来自 <code>s3://</code>、<code>az://</code>、<code>https://</code> 的模型。普通本地文件使用内存映射，不受限制。超出时：<code>413 too_large</code>；<code>0</code>：不限制</td></tr>
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>同时服务的连接数；超出后，新连接会收到 <code>503</code> 并被关闭</td></tr>
+<tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>每个 API 密钥每分钟的请求数（<a href="#rate-limits">速率限制</a>）；<code>0</code>：不限制。服务器的 token 不受限制</td></tr>
+<tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>没有密钥时每个地址每分钟的请求数，也用于错误的凭据；<code>0</code>：不限制</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>保持打开的模型数；最久未使用的最先关闭</td></tr>
 <tr><td><code>--no-mcp</code></td><td>关闭</td><td>不提供 <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>全部核心</td><td>同时处理模型的请求数。慢速客户端不会阻塞其他客户端</td></tr>

@@ -8,7 +8,7 @@ use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
-pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "units", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;
@@ -510,6 +510,80 @@ pub fn tree(m: &Model) -> Json {
     Json::Array(ifcnext::meta::spatial_tree(m).iter().map(node).collect())
 }
 
+/// Objects `props` answers when no `limit` is given, and at most.
+pub const PROPS_DEFAULT_LIMIT: usize = 100;
+pub const PROPS_MAX: usize = 1000;
+
+/// `props`: every property and quantity set of objects (type values first,
+/// the object's own over them), as `ifcnext props` prints them. The objects:
+/// `{"ids":[..]}`, or `{"types"?,"where"?,"limit"?}` (100 by default, at
+/// most 1000) → `[{"id","type","guid","name","properties":{"Pset":{"Prop":
+/// value}}} or null, ...]` (pre-serialised; null: no such entity).
+pub fn props(m: &Model, req: &Json) -> OpResult<String> {
+    let too_many = |n: usize| OpError::new(ErrorCode::BadRequest, format!("props answers at most {PROPS_MAX} objects a call ({n} asked): page with ids, or narrow types and where"));
+    let wanted: Vec<u64> = if req.get("ids").is_some() {
+        ids(req)?
+    } else {
+        let mut q = element_query(req)?;
+        let limit = q.limit.unwrap_or(PROPS_DEFAULT_LIMIT);
+        if limit > PROPS_MAX {
+            return Err(too_many(limit));
+        }
+        q.limit = Some(limit);
+        q.select = Some(vec!["id".into()]);
+        let mut v = Vec::new();
+        q.run(m, |r| {
+            v.push(r.id);
+            true
+        })?;
+        v
+    };
+    if wanted.len() > PROPS_MAX {
+        return Err(too_many(wanted.len()));
+    }
+    let idx = ifcnext::meta::pset_index(m);
+    let rows: Vec<String> = wanted
+        .iter()
+        .map(|&id| {
+            let Some(e) = m.get(id) else { return "null".to_string() };
+            let a = e.args().unwrap_or_default();
+            let s = |k: usize| a.get(k).and_then(|v| v.as_str()).map(|s| s.into_owned());
+            let text = |v: Option<String>| v.map_or_else(|| "null".to_string(), |v| ifcnext::meta::json_str(&v));
+            format!(r#"{{"id":{id},"type":{},"guid":{},"name":{},"properties":{}}}"#, ifcnext::meta::json_str(e.type_name()), text(s(0)), text(s(2)), ifcnext::meta::properties_json(m, &idx, id))
+        })
+        .collect();
+    Ok(format!("[{}]", rows.join(",")))
+}
+
+/// `fields`: what `select` and `where` may name for the matching objects:
+/// `{"types"?,"where"?}` → `{"elements": n, "fields": [built-in fields],
+/// "properties": [{"field": "Pset.Prop", "count": objects with it}]}`, the
+/// properties by name.
+pub fn fields(m: &Model, req: &Json) -> OpResult<Json> {
+    let mut q = element_query(req)?;
+    q.select = None;
+    q.limit = None;
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut n = 0usize;
+    q.run(m, |r| {
+        n += 1;
+        let mut mine: Vec<String> = r.props.iter().map(|(s, p, _)| format!("{s}.{p}")).collect();
+        mine.sort_unstable();
+        mine.dedup();
+        for f in mine {
+            *seen.entry(f).or_default() += 1;
+        }
+        true
+    })?;
+    let mut props: Vec<(String, usize)> = seen.into_iter().collect();
+    props.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()).then_with(|| a.0.cmp(&b.0)));
+    Ok(json!({
+        "elements": n,
+        "fields": query::FIELDS,
+        "properties": props.into_iter().map(|(f, c)| json!({"field": f, "count": c})).collect::<Vec<_>>(),
+    }))
+}
+
 /// `get`: `{"ids":[..]}` → `[record or null, ...]` (pre-serialised).
 pub fn get(m: &Model, req: &Json) -> OpResult<String> {
     let recs: Vec<String> = ids(req)?.into_iter().map(|id| m.get(id).map(|e| entity_json(&e)).unwrap_or_else(|| "null".into())).collect();
@@ -708,6 +782,8 @@ impl Object for ModelObj {
             "count" => Ok(Out::json(count(m, req)?)),
             "group" => Ok(Out::json(group(m, req)?)),
             "tree" => Ok(Out::json(tree(m))),
+            "props" => Ok(Out::raw(props(m, req)?)),
+            "fields" => Ok(Out::json(fields(m, req)?)),
             "units" => Ok(Out::json(units(m, req)?)),
             "clash" => {
                 let name = req.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| crate::ops::clash::model_name(&self.path));
@@ -811,6 +887,24 @@ mod tests {
         assert_eq!(u["fields"], json!({"Qto_WallBaseQuantities.Length": "mm", "qto_wallbasequantities.length": "mm"}), "{u}");
         assert_eq!(units(&m, &json!({})).unwrap()["fields"], json!({}));
         assert!(units(&m, &json!({"fields": 5})).is_err());
+    }
+
+    #[test]
+    fn props_and_fields() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
+        let m = Model::from_bytes(std::fs::read(path).unwrap()).unwrap();
+        let by_id: Json = serde_json::from_str(&props(&m, &json!({"ids": [100, 999_999]})).unwrap()).unwrap();
+        assert_eq!((&by_id[0]["id"], &by_id[0]["type"], &by_id[1]), (&json!(100), &json!("IFCWALL"), &Json::Null), "{by_id}");
+        assert!(by_id[0]["properties"].as_object().is_some_and(|o| !o.is_empty()), "{by_id}");
+        let by_type: Json = serde_json::from_str(&props(&m, &json!({"types": "IfcWall"})).unwrap()).unwrap();
+        assert_eq!(by_type, Json::Array(vec![by_id[0].clone()]));
+        assert!(props(&m, &json!({"limit": 5000})).is_err() && props(&m, &json!({"ids": (0..1001).collect::<Vec<u64>>()})).is_err());
+        let f = fields(&m, &json!({"types": "IfcWall"})).unwrap();
+        assert_eq!(f["elements"], json!(1));
+        assert!(f["fields"].as_array().unwrap().contains(&json!("storey")));
+        let names: Vec<&str> = f["properties"].as_array().unwrap().iter().map(|p| p["field"].as_str().unwrap()).collect();
+        assert!(names.contains(&"Qto_WallBaseQuantities.Length"), "{names:?}");
+        assert!(f["properties"].as_array().unwrap().iter().all(|p| p["count"] == json!(1)));
     }
 
     #[test]

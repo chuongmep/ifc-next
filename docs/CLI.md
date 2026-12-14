@@ -55,6 +55,8 @@ session tokens or presigned signatures.
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
+| `keys create\|list\|revoke --root STORE` | API keys of a store, for `serve`: `create --name N [--permissions read,write,admin] [--scope full_access\|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]` prints the key once; see [Projects and API keys](#projects-and-api-keys) |
+| `projects create\|list\|delete --root STORE` | projects of a store: `create ID [--name] [--description]`; `delete` refuses a project with models |
 | `describe` | machine-readable description of everything above |
 
 ## convert
@@ -121,7 +123,7 @@ Nothing is logged by default, and standard output never changes. `-v`, `-vv`,
 `--log-file PATH` (`IFCNEXT_LOG_FILE`) appends the records to a file instead, at
 `info` unless a level is given (a file that cannot be opened: exit 2). These are
 global options, so `convert -v` is the same `-v`. `serve -v` logs one line per
-request (`GET /v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
+request (`GET /api/v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
 The log never contains model contents, environment values, tokens or URL queries;
 see `site/docs/logging.html`.
 
@@ -202,22 +204,77 @@ has is refused (`duplicate GlobalId`).
 ## HTTP API (`ifcnext serve`)
 
 `ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at
-`/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
-`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `az://account/container/prefix`
-or `https://host/folder`, served read-only: models are read into memory and checked
-for a new version at most every 30 s; paths under a remote root cannot reach other paths on
+`/api/v1/<op>` (GET with query parameters, or POST with a JSON body) and MCP at
+`POST /mcp`. `DIR` may also be `s3://bucket/prefix`, `gs://bucket/prefix`, `az://account/container/prefix`
+(read and written) or `https://host/folder` (read-only): files the server stored in a bucket are fetched once into a disk
+cache (`--cache-dir`, trimmed past `--cache-max-mb`, 10240), other models are read into memory, and the listing is read again at most every 30 s; paths under a remote root cannot reach other paths on
 the host, other buckets or other containers (see below). Off the loopback a token is required (`--token` / `IFCNEXT_TOKEN`,
-sent as `Authorization: Bearer ...`, scheme in any case) unless `--no-auth`. Writes need
-`--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /v1/files/PATH`).
+sent as `Authorization: Bearer ...`, scheme in any case), or an admin login (`--admin-user` / `IFCNEXT_ADMIN_USER` and
+`IFCNEXT_ADMIN_PASSWORD`, at least 12 characters: `POST /api/v1/auth/login` gives an access token for 12 hours), unless `--no-auth`. Writes need
+`--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /api/v1/files/PATH`).
 `--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
 `IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
-`IFCNEXT_MAX_MODELS` and `IFCNEXT_CORS`. `create` answers 201.
+`IFCNEXT_MAX_MODELS`, `IFCNEXT_CORS`, `IFCNEXT_ROOT`, `IFCNEXT_BIND`, `IFCNEXT_CACHE_DIR`,
+`IFCNEXT_CACHE_MAX_MB` and `IFCNEXT_RATE_LIMIT`; without `--bind`, `PORT` (set by PaaS hosts) means `0.0.0.0:$PORT`. `create` answers 201.
+
+`--config ifcnext.toml` (`IFCNEXT_CONFIG`) serves the environments of a file instead, each with its
+own bind, store, token and storage credentials (see `ifcnext.example.toml`); `--env a,b`
+(`IFCNEXT_ENV`) serves some of them. In a file every environment needs a token or
+`no_auth = true`. `--check` opens every store, checks the settings, prints them and exits.
+
+### Projects and API keys
+
+A project (`POST /api/v1/projects` `{"project_id","project_name"?,"description"?}`, or
+`ifcnext projects create`) groups the models whose path starts with its id: `hospital/Block A/ARC.ifc`
+is in `hospital`. Its routes are `GET|PATCH|DELETE /api/v1/projects/P` (delete: only without models,
+else `409`; `?cascade=true` deletes its models first),
+`GET /api/v1/projects/P/models[/FOLDER]`, `PUT|GET|DELETE /api/v1/projects/P/models/PATH` (`?version=N`),
+`GET .../PATH/versions`, `GET .../PATH/content` and `GET|POST .../PATH/OP` (any operation on the
+model). Every list (projects, models, versions, keys) takes `limit` (100, at most 1000),
+`offset`, `search`, `sort_by`, `order` (`asc`, `desc`) and `fields`, and answers
+`{"data","pagination":{"total","limit","offset","returned","has_more","next_offset"},"filters_applied"}`.
+Models also take `under`, `created_after` and `created_before`; `GET /api/v1/models` keeps `models`
+for the items (up to 1000 by default).
+
+An API key (`POST /api/v1/auth/api-keys`
+`{"name","permissions"?:["read"],"scopes"?:["full_access"],"expires_in_days"?,"rate_limit"?}`, or
+`ifcnext keys create`) is `ifk_ID_SECRET`, sent as `X-API-Key: ...` or `Authorization: Bearer ...`;
+the store keeps its SHA-256 in `.ifcnext/keys/ID.json`, so it is shown once. Permissions are `read`
+(list, download, query, convert to a download, clash), `write` (and upload, create, edit, delete)
+and `admin` (everything, projects and keys too); scopes are `full_access`, `project:ID` or
+`project:ID/FOLDER`, checked on every model a request names, by path or id, over REST and MCP:
+`403` outside them, `404` for a project the key has none on. `GET /api/v1/auth/status` shows the
+caller. `DELETE /api/v1/auth/api-keys/ID` revokes a key (other servers on the store see it within 2 s,
+or 30 s for a bucket).
+
+`--rate-limit N` (1000; `IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; `0` = off): requests
+a minute per key (or its own `rate_limit`). `--rate-limit-anonymous N` (100;
+`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`): per client address without a key, and for
+wrong credentials (not for clients on the machine itself of a server without a token). The
+server's token is not counted. Replies carry `RateLimit-Limit`,
+`RateLimit-Remaining` and `RateLimit-Reset`; over it, `429 rate_limited` with `Retry-After`.
+Behind a proxy on the same machine the address is the last one in `X-Forwarded-For`.
+
+### Files
+
+Uploads (`PUT /api/v1/files/PATH`), `create` and `edit` store each file under a UUIDv7 id in
+`.ifcnext/files` of the store (`ID.ifc` and its record `ID.json`, written last):
+`{"id","path","version","bytes","sha256","created"}`. `PATH` is a name, compared without case;
+writing it again adds a version. `model=` takes a path (latest version) or an id (that version);
+plain files in a local folder are still found by path. `GET /api/v1/files/X` is the record of an id,
+or every version of a path; `GET /api/v1/files/X/content` downloads; `DELETE /api/v1/files/X` (needs
+`--allow-upload`) deletes a version or every version of a path. `If-None-Match: *` on a `PUT`
+refuses a path that is taken (`412 precondition_failed`). An upload must be an IFC file, plain or gzip
+(`400` otherwise); its `Content-Type` is not checked. Files are stored compressed
+(`<id>.ifc.gz`, `"encoding": "gzip"` and `stored_bytes` in the record), unpacked to the cache
+folder to be opened, and downloaded compressed (`Content-Encoding: gzip`) by clients that accept it.
 
 | Limit | Default | |
 |---|---|---|
 | `--max-upload-mb N` (`serve`) | 1024 | Largest upload in MB; `0` = no limit |
-| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model held in memory in MB: a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`, `https://`; `0` = no limit. Plain local files are memory-mapped and not limited. Over it: `too_large` |
+| `--memory-mb N` (`serve`, `mcp`) | 40% of the machine's or container's memory | Memory the open models may take in MB, shared by the environments (an environment's own `memory_mb` is its own); the least recently used close to make room; `0` = no limit. `GET /health` shows what they take |
+| `--max-model-mb N` (`serve`, `mcp`) | 4096 | Largest model unpacked in MB: a `.ifc.gz`, a stored file, or a model from `s3://`, `az://`, `https://` (written to the cache folder and memory-mapped); `0` = no limit. Plain local files are mapped as they are and not limited. Over it: `too_large` |
 | `--max-models N` (`serve`, `mcp`) | 16 | Models kept open; the least recently used closes first |
 
 Model paths are relative to `--root` and `/`-separated (`\` is accepted and read as `/`).
@@ -235,24 +292,22 @@ a warning when `--bind` is not a loopback address: the built-in server limits
 neither the size of request headers nor the time a client takes to send them.
 See `site/docs/self-hosting.html`.
 
-Uploads are atomic: the file is replaced only by a complete body. A body
+Uploads are atomic: a version is recorded only for a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length
-the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and the old
-file is kept; a `Content-Length` over `--max-upload-mb` gets `413` before any
+the body must end with `END-ISO-10303-21;`) gets `400 bad_request` and stores
+nothing; a `Content-Length` over `--max-upload-mb` gets `413` before any
 byte is read. Paths are percent-decoded (`+` stays a plus) and must not
 contain `:` `<` `>` `"` `|` `?` `*`, Windows device names (`CON`, `PRN`, `AUX`,
 `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with any extension, in any folder) or names
-ending in `.` or a space (`400`); no folder is created unless its existing
-parent is inside the root (`403`). A write that the system refuses because
-another request still has the file open answers `409 conflict`: retry.
+ending in `.` or a space (`400`), so the same names work in every store.
 
 A local server needs no token, so it refuses what a web page could send it:
 
 | Check | Refused with |
 |---|---|
-| on a loopback bind, the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
+| on a loopback bind without a token (not an environment of `--config`), the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port (defeats DNS rebinding) | `403 forbidden` |
 | an `Origin` header must be the server's own origin (`http://localhost:PORT`, ...) or one given with `--cors` | `403 forbidden` |
-| POST bodies (`/v1/*`, `/mcp`) must be `Content-Type: application/json` (`; charset=...` allowed); uploads `application/octet-stream` or `application/json` — types no HTML form can send | `415 unsupported_media_type` |
+| POST bodies (`/api/v1/*`, `/mcp`) must be `Content-Type: application/json` (`; charset=...` allowed); uploads `application/octet-stream` or `application/json` — types no HTML form can send | `415 unsupported_media_type` |
 | `create` and `edit` only by POST | `405 method_not_allowed` |
 
 `--cors ORIGINS` (comma separated, e.g. `--cors https://app.example.com`) lets those

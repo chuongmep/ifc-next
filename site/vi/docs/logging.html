@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7ab5abfe1d65">
+<meta name="ifcnext-source" content="ced882f9c841">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghi log &amp; báo lỗi · Tài liệu ifcnext</title>
 <meta name="description" content="ifcnext ghi log những gì và không bao giờ ghi gì, cách bật log trong CLI, các SDK và trình duyệt, log trong bộ nhớ, ifcnext doctor và operation diagnostics để báo lỗi.">
@@ -135,7 +135,7 @@ theo các target <code>ifcnext::</code> ở trên), và log trong bộ nhớ v�
 <h2 id="server-request-logs">Log request của server</h2>
 <p><code>ifcnext serve -v</code> ghi một dòng cho mỗi request ở mức <code>info</code>, gồm method, đường dẫn không kèm
 query, status, thời gian và số byte đã gửi. Header và token không bao giờ được ghi log.</p>
-<pre data-lang="sh"><code>GET /v1/count 200 1.2 ms 345 bytes</code></pre>
+<pre data-lang="sh"><code>GET /api/v1/count 200 1.2 ms 345 bytes</code></pre>
 <p>Không có <code>-v</code> thì request không được ghi log; access log của reverse proxy cũng dùng được (xem
 <a href="self-hosting.html#https-with-a-reverse-proxy">Tự host</a>).</p>
 </main>
