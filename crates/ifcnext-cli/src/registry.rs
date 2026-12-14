@@ -18,7 +18,7 @@ use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -147,7 +147,7 @@ impl Registry {
                 fs::create_dir_all(root.join(self.dir)).map_err(io)?;
                 fs::create_dir_all(root.join(TMP)).map_err(io)?;
                 let tmp = root.join(TMP).join(format!("{}.json", crate::files::new_id()));
-                fs::write(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(&rel))).map_err(|e| {
+                write_private(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(&rel))).map_err(|e| {
                     let _ = fs::remove_file(&tmp);
                     io(e)
                 })?;
@@ -180,6 +180,16 @@ impl Registry {
 /// digits, `-` and `_`, starting with a letter or digit, at most 64).
 pub fn is_record_id(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().enumerate().all(|(i, b)| b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && matches!(b, b'-' | b'_')))
+}
+
+/// Write a new file only its owner can read (0600 on Unix): the records hold
+/// the store's secret, which signs access tokens and download links.
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(path)?.write_all(bytes)
 }
 
 #[cfg(test)]
