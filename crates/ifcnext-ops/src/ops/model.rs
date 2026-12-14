@@ -3,7 +3,7 @@
 use super::{arg_str, unknown};
 use crate::args::str_list;
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
-use ifcnext::query::{self, Filter, Query};
+use ifcnext::query::{self, Filter, HostStorey, Query};
 use ifcnext::{Indexer, Model};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
@@ -467,13 +467,25 @@ pub fn info(m: &Model, req: &Json) -> Json {
     let counts = m.type_counts();
     let top = req.get("top").and_then(Json::as_u64).map(|t| t as usize).filter(|&t| t > 0).unwrap_or(counts.len());
     let types: serde_json::Map<String, Json> = counts.iter().take(top).map(|(t, n)| (t.to_string(), json!(n))).collect();
-    json!({
+    let mut out = json!({
         "schema": m.schema(),
         "entities": m.len(),
         "bytes": m.file_size(),
         "duplicates": m.duplicates.len(),
         "type_count": counts.len(),
         "types": types,
+    });
+    if let Some(w) = incomplete_warning(m) {
+        out["warnings"] = json!([w]);
+    }
+    out
+}
+
+/// The warning for a file without its `END-ISO-10303-21;` trailer (see
+/// [`Model::is_complete`]): `info`, `count` and `group` carry it.
+fn incomplete_warning(m: &Model) -> Option<String> {
+    (!m.is_complete()).then(|| {
+        "the file does not end with END-ISO-10303-21;: it may be cut off (still being copied, written or downloaded), so it may hold only part of the model and counts may be short".to_string()
     })
 }
 
@@ -504,18 +516,162 @@ pub fn get(m: &Model, req: &Json) -> OpResult<String> {
     Ok(format!("[{}]", recs.join(",")))
 }
 
-/// `count`: `{"types"?,"where"?,"limit"?}` → `{"count": n}`.
+/// `count`: `{"types"?,"where"?,"limit"?}` → `{"count": n}`. When a filter reads
+/// `storey` or `container`, also `"spatial"` and `"warnings"` (see [`spatial_report`]);
+/// `"warnings"` also when the file is incomplete (see [`incomplete_warning`]).
 pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
-    Ok(json!({"count": element_query(req)?.count(m)?}))
+    let q = element_query(req)?;
+    let mut out = json!({"count": q.count(m)?});
+    let mut warnings: Option<Vec<String>> = None;
+    if let Some((spatial, w)) = spatial_report(m, &q)? {
+        out["spatial"] = spatial;
+        warnings = Some(w);
+    }
+    if let Some(w) = incomplete_warning(m) {
+        warnings.get_or_insert_with(Vec::new).insert(0, w);
+    }
+    if let Some(w) = warnings {
+        out["warnings"] = json!(w);
+    }
+    Ok(out)
+}
+
+/// For a query whose filters read `storey` or `container`: `{"fields",
+/// "candidates", "unassigned", "duplicate_storeys": [{"name","count"}]}` (the
+/// objects that pass the other filters, how many of them have no storey /
+/// container, so that no filter on those fields can match them, and storey
+/// names several storeys share or none has), with a storey filter also
+/// `"host_mismatch": n, "host_mismatches": [{"id","name","storey","host",
+/// "host_name","host_storey"}]` (the doors, windows, ... not on the storey of
+/// the element whose opening they fill; the first [`HOST_LISTED`]), and
+/// plain-language warnings.
+fn spatial_report(m: &Model, q: &Query) -> OpResult<Option<(Json, Vec<String>)>> {
+    let Some(c) = q.spatial_coverage(m)? else { return Ok(None) };
+    let mut w = Vec::new();
+    if c.unassigned > 0 {
+        let f = c.fields.join(" / ");
+        w.push(format!(
+            "{} of the {} spaces and elements that pass the other filters have no {f} ({NO_PATH}), so no {f} filter can match them and they are not in this answer; list them with where=[\"!{}?\"]",
+            c.unassigned, c.candidates, c.fields[0],
+        ));
+    }
+    w.extend(storey_name_warnings(&c.duplicate_storeys));
+    w.extend(host_warnings(&c.host_storeys, true));
+    let mut spatial = json!({
+        "fields": c.fields,
+        "candidates": c.candidates,
+        "unassigned": c.unassigned,
+        "duplicate_storeys": c.duplicate_storeys.iter().map(|(n, k)| json!({"name": n, "count": k})).collect::<Vec<_>>(),
+    });
+    if c.fields.iter().any(|f| f == "storey") {
+        spatial["host_mismatch"] = json!(c.host_storeys.len());
+        spatial["host_mismatches"] = c.host_storeys.iter().take(HOST_LISTED).map(|h| json!({"id": h.id, "name": h.name, "storey": h.storey, "host": h.host, "host_name": h.host_name, "host_storey": h.host_storey})).collect();
+    }
+    Ok(Some((spatial, w)))
+}
+
+/// Host mismatches listed in a reply (all are counted).
+const HOST_LISTED: usize = 20;
+
+/// Notes on elements filling an opening of a host on another storey; `listed`:
+/// the reply carries them in `spatial.host_mismatches`.
+fn host_warnings(hs: &[HostStorey], listed: bool) -> Vec<String> {
+    let n = |k: usize| if k == 1 { "1 element".to_string() } else { format!("{k} elements") };
+    let see = if listed { "; see spatial.host_mismatches" } else { "; a count with where=[\"storey=...\"] lists them" };
+    let name = |id: u64, n: &Option<String>| match n {
+        Some(n) => format!("#{id} {n:?}"),
+        None => format!("#{id}"),
+    };
+    let on = |s: &str| if s.is_empty() { "an unnamed storey".to_string() } else { format!("{s:?}") };
+    let mut w = Vec::new();
+    let other: Vec<&HostStorey> = hs.iter().filter(|h| h.storey.is_some()).collect();
+    if let Some(h) = other.first() {
+        w.push(format!(
+            "{} that {} an opening {} on another storey than the element the opening is in (e.g. {} is on {}, its host {} on {}): the storey in the model may be wrong, so a storey count may be off{see}",
+            n(other.len()),
+            if other.len() == 1 { "fills" } else { "fill" },
+            if other.len() == 1 { "is" } else { "are" }, name(h.id, &h.name), on(h.storey.as_deref().unwrap_or_default()), name(h.host, &h.host_name), on(&h.host_storey),
+        ));
+    }
+    let none: Vec<&HostStorey> = hs.iter().filter(|h| h.storey.is_none()).collect();
+    if let Some(h) = none.first() {
+        w.push(format!(
+            "{} on no storey {} an opening in an element that is on one (e.g. {} in {} on {}): {} probably {} on the host's storey{see}",
+            n(none.len()),
+            if none.len() == 1 { "fills" } else { "fill" }, name(h.id, &h.name), name(h.host, &h.host_name), on(&h.host_storey),
+            if none.len() == 1 { "it" } else { "they" },
+            if none.len() == 1 { "belongs" } else { "belong" },
+        ));
+    }
+    w
+}
+
+/// Why an object has no storey / container.
+const NO_PATH: &str = "no IfcRelContainedInSpatialStructure / IfcRelAggregates / IfcRelNests path to a named one";
+
+/// Notes on storey names several storeys share (or none has).
+fn storey_name_warnings(dups: &[(String, usize)]) -> Vec<String> {
+    let mut w = Vec::new();
+    for (name, n) in dups {
+        if name.is_empty() {
+            let (s, v) = if *n == 1 { ("storey has", "it") } else { ("storeys have", "them") };
+            w.push(format!("{n} {s} no name: elements on {v} have no storey value"));
+        } else {
+            w.push(format!("{n} storeys are named {name:?}: a storey filter matches them together"));
+        }
+    }
+    w
 }
 
 /// `group`: `{"types"?,"where"?,"by":[..],"sum"?:[..]}` →
-/// `{"by":[..],"sum":[..],"rows":[{"keys":[..],"count":n,"sums":[..]}]}`.
+/// `{"by":[..],"sum":[..],"rows":[{"keys":[..],"count":n,"sums":[..]}]}`. With a
+/// `storey` / `container` filter also `"spatial"` (see [`spatial_report`]); with a
+/// filter `"warnings"` too, and with a key on those fields `"warnings"` when there
+/// is something to say (objects without a storey / container are the rows whose
+/// key for it is empty).
 pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
     let q = element_query(req)?;
     let (keys, sums) = (str_list(req, "by")?.unwrap_or_default(), str_list(req, "sum")?.unwrap_or_default());
-    let rows: Vec<Json> = query::group(m, &q, &keys, &sums)?.into_iter().map(|(k, n, s)| json!({"keys": k, "count": n, "sums": s})).collect();
-    Ok(json!({"by": keys, "sum": sums, "rows": rows}))
+    let groups = query::group(m, &q, &keys, &sums)?;
+    let mut out = json!({"by": keys, "sum": sums});
+    let mut warnings: Option<Vec<String>> = None;
+    if let Some((spatial, w)) = spatial_report(m, &q)? {
+        out["spatial"] = spatial;
+        warnings = Some(w);
+    }
+    // grouping by a spatial field: the "" group holds the objects without one
+    let mut fields: Vec<String> = Vec::new();
+    for k in &keys {
+        let k = k.to_ascii_lowercase();
+        if (k == "storey" || k == "container") && !fields.contains(&k) {
+            fields.push(k);
+        }
+    }
+    if !fields.is_empty() {
+        let w = warnings.get_or_insert_with(Vec::new);
+        let c = q.coverage(m, fields)?;
+        if c.unassigned > 0 {
+            let f = c.fields.join(" / ");
+            w.push(format!("{} of the {} spaces and elements matched have no {f} ({NO_PATH}): they are in the rows whose {f} key is empty", c.unassigned, c.candidates));
+        }
+        // a storey filter has already reported the host mismatches, with the list
+        let hosts = if out["spatial"].get("host_mismatch").is_some() { Vec::new() } else { host_warnings(&c.host_storeys, false) };
+        for n in storey_name_warnings(&c.duplicate_storeys).into_iter().chain(hosts) {
+            if !w.contains(&n) {
+                w.push(n);
+            }
+        }
+    }
+    if let Some(w) = incomplete_warning(m) {
+        warnings.get_or_insert_with(Vec::new).insert(0, w);
+    }
+    out["rows"] = Json::Array(groups.into_iter().map(|(k, n, s)| json!({"keys": k, "count": n, "sums": s})).collect());
+    // a spatial filter always reports (an empty list says the data was checked);
+    // a spatial key only when there is something to say
+    if let Some(w) = warnings.filter(|w| out.get("spatial").is_some() || !w.is_empty()) {
+        out["warnings"] = json!(w);
+    }
+    Ok(out)
 }
 
 /// `elements` as one JSON array (for hosts that cannot stream records, such as
@@ -761,5 +917,122 @@ mod tests {
         assert_eq!(recs.len(), 1);
         assert_eq!(recs[0].as_ref().err().unwrap().code, ErrorCode::Ifc);
         assert_eq!(worker_records("test", |_| Ok(())).unwrap().count(), 0);
+    }
+
+    /// Doors on "Level 3": two contained there (in two storeys sharing the
+    /// name), one only filling an opening of a wall on it, one on an unnamed
+    /// storey. D2 and D4 also fill openings in that wall, which is on the
+    /// first "Level 3".
+    fn doors() -> Model {
+        let data = "\
+#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);
+#2=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'Level 3',$,$,$,$,$,.ELEMENT.,6000.);
+#3=IFCBUILDINGSTOREY('2aS3BCk291UvhgP2a6eflL',$,'level 3',$,$,$,$,$,.ELEMENT.,6000.);
+#4=IFCBUILDINGSTOREY('3aS3BCk291UvhgP2a6eflL',$,$,$,$,$,$,$,.ELEMENT.,9000.);
+#5=IFCRELAGGREGATES('4aS3BCk291UvhgP2a6eflL',$,$,$,#1,(#2,#3,#4));
+#10=IFCDOOR('5aS3BCk291UvhgP2a6eflL',$,'D1',$,$,$,$,$,2100.,900.,$,$,$);
+#11=IFCDOOR('6aS3BCk291UvhgP2a6eflL',$,'D2',$,$,$,$,$,2100.,900.,$,$,$);
+#12=IFCDOOR('7aS3BCk291UvhgP2a6eflL',$,'D3',$,$,$,$,$,2100.,900.,$,$,$);
+#13=IFCDOOR('8aS3BCk291UvhgP2a6eflL',$,'D4',$,$,$,$,$,2100.,900.,$,$,$);
+#20=IFCWALL('9aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
+#21=IFCOPENINGELEMENT('AaS3BCk291UvhgP2a6eflL',$,'O1',$,$,$,$,$,$);
+#22=IFCRELVOIDSELEMENT('BaS3BCk291UvhgP2a6eflL',$,$,$,#20,#21);
+#23=IFCRELFILLSELEMENT('CaS3BCk291UvhgP2a6eflL',$,$,$,#21,#12);
+#24=IFCOPENINGELEMENT('GaS3BCk291UvhgP2a6eflL',$,'O2',$,$,$,$,$,$);
+#25=IFCRELVOIDSELEMENT('HaS3BCk291UvhgP2a6eflL',$,$,$,#20,#24);
+#26=IFCRELFILLSELEMENT('IaS3BCk291UvhgP2a6eflL',$,$,$,#24,#13);
+#27=IFCOPENINGELEMENT('JaS3BCk291UvhgP2a6eflL',$,'O3',$,$,$,$,$,$);
+#28=IFCRELVOIDSELEMENT('KaS3BCk291UvhgP2a6eflL',$,$,$,#20,#27);
+#29=IFCRELFILLSELEMENT('LaS3BCk291UvhgP2a6eflL',$,$,$,#27,#11);
+#30=IFCRELCONTAINEDINSPATIALSTRUCTURE('DaS3BCk291UvhgP2a6eflL',$,$,$,(#10,#20),#2);
+#31=IFCRELCONTAINEDINSPATIALSTRUCTURE('EaS3BCk291UvhgP2a6eflL',$,$,$,(#11),#3);
+#32=IFCRELCONTAINEDINSPATIALSTRUCTURE('FaS3BCk291UvhgP2a6eflL',$,$,$,(#13),#4);
+";
+        let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
+        Model::from_bytes(f.into_bytes()).unwrap()
+    }
+
+    #[test]
+    fn storey_counts_report_what_they_cannot_see() {
+        let m = doors();
+        let r = count(&m, &json!({"types": ["IfcDoor"], "where": ["storey=Level 3"]})).unwrap();
+        assert_eq!(r["count"], 2, "{r}");
+        assert_eq!(
+            r["spatial"],
+            json!({
+                "fields": ["storey"], "candidates": 4, "unassigned": 2,
+                "duplicate_storeys": [{"name": "", "count": 1}, {"name": "Level 3", "count": 2}],
+                // storeys compare as objects: "level 3" is not the wall's "Level 3"
+                "host_mismatch": 3,
+                "host_mismatches": [
+                    {"id": 11, "name": "D2", "storey": "level 3", "host": 20, "host_name": "W1", "host_storey": "Level 3"},
+                    {"id": 12, "name": "D3", "storey": null, "host": 20, "host_name": "W1", "host_storey": "Level 3"},
+                    {"id": 13, "name": "D4", "storey": "", "host": 20, "host_name": "W1", "host_storey": "Level 3"},
+                ],
+            })
+        );
+        let w: Vec<&str> = r["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
+        assert_eq!(w.len(), 5, "{w:?}");
+        assert!(w[0].starts_with("2 of the 4 spaces and elements that pass the other filters have no storey"), "{w:?}");
+        assert!(w[1].contains("1 storey has no name"), "{w:?}");
+        assert!(w[2].contains("2 storeys are named \"Level 3\""), "{w:?}");
+        assert!(w[3].starts_with("2 elements that fill an opening are on another storey than the element the opening is in (e.g. #11 \"D2\" is on \"level 3\", its host #20 \"W1\" on \"Level 3\")"), "{w:?}");
+        assert!(w[3].ends_with("see spatial.host_mismatches"), "{w:?}");
+        assert!(w[4].starts_with("1 element on no storey fills an opening in an element that is on one (e.g. #12 \"D3\" in #20 \"W1\" on \"Level 3\"): it probably belongs"), "{w:?}");
+        // the wall is on the storey: no warning about it, but the storey names still
+        let r = count(&m, &json!({"types": ["IfcWall"], "where": ["storey=Level 3"]})).unwrap();
+        assert_eq!((&r["count"], &r["spatial"]["unassigned"], r["warnings"].as_array().unwrap().len()), (&json!(1), &json!(0), 2));
+        // no spatial filter: the reply is unchanged
+        assert_eq!(count(&m, &json!({"types": ["IfcDoor"]})).unwrap(), json!({"count": 4}));
+        assert_eq!(count(&m, &json!({"types": ["IfcDoor"], "where": ["name=D1"]})).unwrap(), json!({"count": 1}));
+        // no types: the project, storeys and the opening are not "unassigned"
+        assert_eq!(count(&m, &json!({"where": ["storey=Level 3"]})).unwrap()["spatial"]["candidates"], 5);
+        // container filters do not mention storey names (D4's container is the unnamed storey)
+        let r = count(&m, &json!({"types": ["IfcDoor"], "where": ["container~level"]})).unwrap();
+        assert_eq!((&r["spatial"]["unassigned"], r["warnings"].as_array().unwrap().len()), (&json!(2), 1), "{r}");
+    }
+
+    #[test]
+    fn storey_groups_report_what_they_cannot_see() {
+        let m = doors();
+        let r = group(&m, &json!({"types": ["IfcDoor"], "by": ["storey"]})).unwrap();
+        let empty = r["rows"].as_array().unwrap().iter().find(|g| g["keys"] == json!([""])).unwrap();
+        assert_eq!(empty["count"], 2);
+        assert!(r.get("spatial").is_none(), "{r}");
+        let w = r["warnings"].as_array().unwrap();
+        assert_eq!(w.len(), 5, "{w:?}");
+        assert!(w[0].as_str().unwrap().starts_with("2 of the 4 spaces and elements matched have no storey"), "{w:?}");
+        // no spatial.host_mismatches here: the warning says how to get them
+        assert!(w[3].as_str().unwrap().ends_with("a count with where=[\"storey=...\"] lists them"), "{w:?}");
+        // with a storey filter too: one report, no repeated storey names or hosts
+        // (and no empty-key row: the filter leaves only storeys named "Level 3")
+        let r = group(&m, &json!({"types": ["IfcDoor"], "where": ["storey=Level 3"], "by": ["storey"]})).unwrap();
+        assert_eq!((&r["spatial"]["unassigned"], &r["spatial"]["host_mismatch"]), (&json!(2), &json!(3)));
+        assert_eq!(r["warnings"].as_array().unwrap().len(), 5, "{r}");
+        // nothing to say: no warnings key
+        let r = group(&m, &json!({"types": ["IfcWall"], "by": ["type"]})).unwrap();
+        assert!(r.get("warnings").is_none(), "{r}");
+    }
+
+    #[test]
+    fn cut_off_files_are_reported() {
+        let full = String::from_utf8(doors().bytes().to_vec()).unwrap();
+        // cut after a whole statement: it still opens, with fewer doors
+        let cut = &full[..full.find("#12=").unwrap()];
+        let m = Model::from_bytes(cut.as_bytes().to_vec()).unwrap();
+        assert!(!m.is_complete());
+        let r = count(&m, &json!({"types": ["IfcDoor"]})).unwrap();
+        assert_eq!(r["count"], 2);
+        assert!(r["warnings"][0].as_str().unwrap().contains("may be cut off"), "{r}");
+        assert!(info(&m, &json!({}))["warnings"][0].as_str().unwrap().contains("may be cut off"));
+        let g = group(&m, &json!({"types": ["IfcDoor"], "by": ["type"]})).unwrap();
+        assert_eq!(g["warnings"].as_array().unwrap().len(), 1, "{g}");
+        // the whole file, also with whitespace, a comment or padding after the trailer
+        for tail in ["", "\n\n", "\n/* end */\n", "\0\0"] {
+            let m = Model::from_bytes(format!("{full}{tail}").into_bytes()).unwrap();
+            assert!(m.is_complete(), "{tail:?}");
+            assert!(info(&m, &json!({})).get("warnings").is_none());
+        }
+        assert_eq!(count(&doors(), &json!({"types": ["IfcDoor"]})).unwrap(), json!({"count": 4}));
     }
 }

@@ -828,6 +828,18 @@ impl Model {
     pub fn file_size(&self) -> usize {
         self.buf.len()
     }
+    /// Whether the file ends with the `END-ISO-10303-21;` trailer (only
+    /// whitespace or comments after it). A file cut off at the end of a
+    /// statement (still being copied, written or downloaded) opens without an
+    /// error but holds only part of the model, so counts over it are short:
+    /// callers should say so. Looks at the last few KB only.
+    pub fn is_complete(&self) -> bool {
+        const TRAILER: &[u8] = b"END-ISO-10303-21;";
+        let tail = &self.buf[self.buf.len().saturating_sub(4096)..];
+        let Some(at) = tail.windows(TRAILER.len()).rposition(|w| w.eq_ignore_ascii_case(TRAILER)) else { return false };
+        let rest = tail[at + TRAILER.len()..].trim_ascii_start();
+        rest.is_empty() || rest.starts_with(b"/*") || rest.iter().all(|&b| b == 0)
+    }
     /// The file contents (memory-mapped: the OS pages it in on demand).
     pub fn bytes(&self) -> &[u8] {
         &self.buf

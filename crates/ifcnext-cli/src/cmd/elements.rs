@@ -18,6 +18,7 @@ pub fn run(cx: &Ctx, a: ElementsArgs) -> R {
     let mut out = Out::new(cx.fmt);
     if count {
         let v = model_ops::count(&m, &req).map_err(op_fail)?;
+        warn(&v);
         let n = v["count"].as_u64().unwrap_or(0) as usize;
         if out.machine() {
             out.doc(&v)?;
@@ -29,6 +30,7 @@ pub fn run(cx: &Ctx, a: ElementsArgs) -> R {
     }
     if !group_by.is_empty() {
         let v = model_ops::group(&m, &req).map_err(op_fail)?;
+        warn(&v);
         let rows = v["rows"].as_array().cloned().unwrap_or_default();
         let mut cols = group_by.clone();
         cols.push("count".into());
@@ -89,4 +91,11 @@ pub fn run(cx: &Ctx, a: ElementsArgs) -> R {
         }
     }
     Ok(found(sink.finish()?))
+}
+
+/// Print the reply's warnings (incomplete storey / container data) to stderr.
+fn warn(v: &Json) {
+    for w in v["warnings"].as_array().into_iter().flatten().filter_map(Json::as_str) {
+        eprintln!("warning: {w}");
+    }
 }

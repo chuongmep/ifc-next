@@ -77,11 +77,11 @@ typedef struct ifcnext_bytes {
 /* Model (ifcnext_call / ifcnext_stream on an "open" handle) */
 /** {} -> {"schema","entities","bytes","duplicates","types":{"IFCWALL":n,...}}. */
 #define IFCNEXT_OP_INFO "info"
-/** {"types"?,"where"?} -> {"count"}. */
+/** {"types"?,"where"?} -> {"count"}; with a storey / container filter also {"spatial":{"fields","candidates","unassigned","duplicate_storeys","host_mismatch","host_mismatches"},"warnings"}; "warnings" also when the file lacks its END-ISO-10303-21; trailer. */
 #define IFCNEXT_OP_COUNT "count"
 /** {"ids":[..]} -> [{"id","type","args":[..]} | null, ...]. */
 #define IFCNEXT_OP_GET "get"
-/** {"by":[..],"types"?,"where"?,"sum"?} -> {"by","sum","rows":[{"keys","count","sums"}]}. */
+/** {"by":[..],"types"?,"where"?,"sum"?} -> {"by","sum","rows":[{"keys","count","sums"}]}, plus "spatial" / "warnings" as for count (and "warnings" when grouping by storey finds elements without one). */
 #define IFCNEXT_OP_GROUP "group"
 /** Stream. {"types"?,"where"?,"select"?,"limit"?} -> per record {"id","guid","type","name","storey","container","props",...}. */
 #define IFCNEXT_OP_ELEMENTS "elements"

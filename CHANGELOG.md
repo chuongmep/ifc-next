@@ -8,6 +8,25 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- Counts and groups by storey say what they cannot see. A `count` or `group` with a `storey` or
+  `container` filter (CLI `elements --count` / `-g`, HTTP `/v1/count`, MCP `ifc_count` /
+  `ifc_group`, the C ABI and the SDKs) also returns `spatial`: `candidates` (the spaces and
+  elements that pass the other filters), `unassigned` (those the model puts on no storey, for
+  example a door that only fills an opening, which no storey filter can match) and
+  `duplicate_storeys` (names several storeys share, and unnamed storeys). A storey filter also
+  returns `host_mismatch` / `host_mismatches`: doors, windows and other elements that fill an
+  opening but are on another storey than the element the opening is in, or on none while it is on
+  one (a door exported on Level 2 in a Level 3 wall). It also returns
+  `warnings` that say the same in words. Grouping by `storey` adds the warnings when there is
+  something to say. The CLI prints them on stderr. The MCP server tells agents to report a count
+  together with its unassigned remainder. See
+  [Counts by storey](https://ifcnext.org/docs/querying.html#storey-coverage).
+- `info`, `count` and `group` warn when a file does not end with `END-ISO-10303-21;`. A file
+  cut off after a whole statement (still being copied, written or downloaded) opens without an
+  error but holds only part of the model, so its counts are short.
+
 ### Changed
 
 - The documentation lives at [ifcnext.org](https://ifcnext.org/). Links in the README, the

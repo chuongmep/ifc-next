@@ -83,7 +83,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><th>ツール</th><th>引数</th><th>戻り値</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>なし</td><td>モデルのパス、サイズ、保存済みインデックスの有無</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>スキーマ、エンティティ数、IFC タイプごとの件数</td></tr>
-<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>。階または container のフィルターがあると <code>spatial</code> と <code>warnings</code> も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（<a href="querying.html#storey-coverage">階ごとの件数</a>）</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>グループごとの件数と合計（例：階ごと、タイプごと）</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>最大 <code>limit</code> 件のレコード（既定 100、最大 5000）と <code>truncated</code> フラグ</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> または <code>models</code>, <code>tests</code>, <code>limit</code></td><td>1 つのモデル内、または複数モデル間の干渉チェック（ハード、クリアランス、重複）。<a href="cli.html#clash">ifcnext clash</a> と同じで、すべての干渉を数え、テストごとに先頭の <code>limit</code> 件（既定 50）を両方の要素、距離、安定したキーとともに一覧します</td></tr>
@@ -106,7 +106,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 
 <h2 id="what-agents-can-answer">エージェントが答えられること</h2>
 <ul>
-<li>「各階にドアはいくつありますか？」には、<code>types=["IfcDoor"]</code> と <code>by=["storey"]</code> を指定した <code>ifc_group</code> を使います。</li>
+<li>「各階にドアはいくつありますか？」には、<code>types=["IfcDoor"]</code> と <code>by=["storey"]</code> を指定した <code>ifc_group</code> を使います。モデルがどの階にも置いていないドアはキーが空の行になり、その数を警告が伝えるので、エージェントは完全に見える数字ではなく「Level 3 に 42、どの階にもないものが 17」と答えられます。</li>
 <li>「外壁の正味体積の合計」には、
 <code>where=["Pset_WallCommon.IsExternal=true"]</code> と <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code> を指定した <code>ifc_group</code> を使います。</li>
 <li>「耐火等級のプロパティがないドアはどれですか？」には、
