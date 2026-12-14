@@ -84,7 +84,9 @@ try {
 
     // errors and formula checks
     eq('bad_request', code(fn () => $m->validate(['IfcWall: [Name] =='])), 'rule that does not compile');
-    eq(['ok' => true, 'fields' => ['A']], Ifcnext\checkFormula('[A] > 1'), 'formula ok');
+    $c = Ifcnext\checkFormula('[A] > 1');
+    eq(true, $c['ok'], 'formula ok');
+    eq(['A'], $c['fields'], 'formula fields');
     $c = Ifcnext\checkFormula('lenn(1)');
     eq(false, $c['ok'], 'formula not ok');
     ok(str_contains($c['problem']['message'], 'did you mean "len"'), 'did you mean', $c);
