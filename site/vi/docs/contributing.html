@@ -42,7 +42,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   và bằng chứng output không đổi (ví dụ: hash SHA-256 của các file đã chuyển đổi trùng nhau).</li>
   <li><b>Tùy chọn CLI mới</b> tự động xuất hiện trong <code>ifcnext describe</code>. Hãy thêm một CLI test vào
   <code>crates/ifcnext-cli/tests/cli.rs</code> và viết tài liệu cho tùy chọn đó trên site này.</li>
-  <li><b>Thao tác ABI mới</b> được thêm vào <code>crates/ifcnext-ffi/src/ops/</code>, liệt kê trong <code>docs/ABI.md</code>, và
+  <li><b>Thao tác ABI mới</b> được thêm vào <code>crates/ifcnext-ops/src/ops/</code>, liệt kê trong <code>docs/ABI.md</code>, và
   được bao phủ bởi test round-trip của ABI. 8 hàm C giữ ổn định (xem <a href="c-abi.html#compatibility">tương thích</a>).</li>
   <li><b>Binding</b> phải báo PASS từ <code>bindings/test_all.ps1</code> trên một toolchain thật trước khi được gọi là "đã test".</li>
   <li>Clippy sạch với <code>-D warnings</code>.</li>
@@ -51,13 +51,13 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2 id="where-things-live">Mọi thứ nằm ở đâu</h2>
 <div class="table-wrap"><table>
 <tr><th>Để thay đổi…</th><th>Sửa</th></tr>
-<tr><td>Phân tích file, chỉ mục, định dạng chỉ mục lưu sẵn</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
-<tr><td>Bản ghi phần tử, bộ lọc, nhóm</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>Phân tích file, chỉ mục, định dạng chỉ mục lưu sẵn</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model/</code></td></tr>
+<tr><td>Bản ghi phần tử, bộ lọc, nhóm</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>Hình học cho một kiểu representation</td><td><code>crates/ifcnext-core/src/geom/</code> (<code>solid.rs</code>, <code>profile.rs</code>, <code>curve.rs</code>, <code>csg.rs</code>)</td></tr>
 <tr><td>Tam giác hóa và sửa lưới</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
 <tr><td>Định dạng output</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
 <tr><td>Lệnh CLI và quy ước lỗi</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>Thao tác ABI</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>Thao tác ABI</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>Một binding ngôn ngữ</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>Một exporter cho ứng dụng</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>Website này</td><td><code>site/</code> (xem bên dưới)</td></tr>
