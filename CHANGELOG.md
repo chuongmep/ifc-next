@@ -131,6 +131,8 @@ when the minor version goes up, and each one is listed here.
   temporary folder, where another user could put files.
 - Request bodies held at once are limited to 64 MB (more get `503 busy`), and conversions run one
   at a time.
+- Models read over the network honour `NO_PROXY`, and a proxy from `HTTPS_PROXY` / `HTTP_PROXY` is asked
+  to `CONNECT` for `http://` addresses too, not only for `https://` ones.
 
 ### Fixed
 

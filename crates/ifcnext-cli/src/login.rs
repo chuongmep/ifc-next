@@ -60,7 +60,7 @@ impl Admin {
     pub fn issue(&self) -> (String, String) {
         let exp = now() + SESSION_SECS;
         let mut nonce = [0u8; 16];
-        getrandom::getrandom(&mut nonce).expect("the system's random source");
+        getrandom::fill(&mut nonce).expect("the system's random source");
         let body = format!("{exp}_{}", hex(&nonce));
         (format!("{TOKEN_PREFIX}{body}_{}", self.sign(&body)), crate::remote::utc_after(SESSION_SECS))
     }
@@ -162,7 +162,7 @@ pub fn weak_password(password: &str) -> Option<String> {
 pub fn store_secret(st: Option<Store>) -> Vec<u8> {
     let fresh = || {
         let mut b = vec![0u8; 32];
-        getrandom::getrandom(&mut b).expect("the system's random source");
+        getrandom::fill(&mut b).expect("the system's random source");
         b
     };
     let Some(st) = st else { return fresh() };
