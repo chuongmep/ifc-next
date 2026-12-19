@@ -23,7 +23,7 @@ IfcOpenShell or buildingSMART.
 ifcnext = "0.2"
 ```
 
-Rust 1.87 or newer.
+Rust 1.88 or newer.
 
 ```rust
 use ifcnext::query::{group, Query, Val};

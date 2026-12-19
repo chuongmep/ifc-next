@@ -30,9 +30,8 @@ ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # ureq 3 takes only URLs that are encoded already
 url = "2"
-# sha2 0.11.1 and later need Rust 1.88 (rust-version is 1.87); hmac 0.13 goes with sha2 0.11
-hmac = "0.12"
-sha2 = "0.10"
+hmac = "0.13"
+sha2 = "0.11"
 # file ids (UUIDv7)
 getrandom = "0.4"
 # ifcnext.toml

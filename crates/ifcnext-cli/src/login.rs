@@ -14,7 +14,7 @@
 
 use crate::files::Store;
 use crate::registry::Registry;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};

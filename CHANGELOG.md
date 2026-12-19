@@ -133,6 +133,7 @@ when the minor version goes up, and each one is listed here.
   at a time.
 - Models read over the network honour `NO_PROXY`, and a proxy from `HTTPS_PROXY` / `HTTP_PROXY` is asked
   to `CONNECT` for `http://` addresses too, not only for `https://` ones.
+- Building from source needs Rust 1.88 or newer (it was 1.87).
 
 ### Fixed
 
