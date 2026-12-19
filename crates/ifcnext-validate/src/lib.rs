@@ -59,6 +59,7 @@
 
 pub mod compile;
 pub mod eval;
+mod function;
 pub mod graph;
 pub mod ids;
 pub mod report;

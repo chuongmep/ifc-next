@@ -22,7 +22,8 @@ mod fields;
 pub use context::{type_glob, Cache, Ctx};
 pub(crate) use fields::known_attrs;
 
-use crate::compile::{Agg, AggKind, Expr, Pattern, F, L};
+use crate::compile::{Agg, AggKind, Expr, Function, Pattern};
+use crate::function::Kind;
 use crate::syntax::{BinOp, UnOp};
 use crate::value::{num_cmp, num_eq, parse_bool, parse_num, Key, Value};
 use ifcnext::FxMap;
@@ -263,8 +264,10 @@ impl<'a, 'm> Env<'a, 'm> {
                 Ok(Value::Bool(r != *neg))
             }
             Expr::Re(f, text, pattern, extra) => self.regex_call(*f, text, pattern, extra),
-            Expr::Call(f, args) => self.call(*f, args),
-            Expr::Lazy(l, args) => self.lazy(*l, args),
+            Expr::Call(f, args) | Expr::Lazy(f, args) => match f.kind() {
+                Kind::Plain(run) | Kind::OfElement(run) | Kind::PerItem(run) => run(self, args),
+                Kind::Regex { .. } | Kind::Aggregate(_) | Kind::Field => unreachable!("{f:?} compiles to another expression"),
+            },
             Expr::Agg(slot) => self.agg(*slot),
             Expr::Once(x) => {
                 // keyed by the node's address: the formula lives as long as the run
@@ -342,143 +345,14 @@ impl<'a, 'm> Env<'a, 'm> {
         }
     }
 
-    fn regex_call(&self, f: F, text: &Expr, pattern: &Pattern, extra: &[Expr]) -> EvalResult {
-        let run = match f {
-            F::RegexCi => regex::matches as fn(&Env, &::regex::Regex, &str, &[Expr]) -> EvalResult,
-            F::Matches => regex::matches,
-            F::Capture => regex::capture,
-            F::Captures => regex::captures,
-            F::RegexReplace => regex::replace,
-            F::RegexSplit => regex::split,
-            F::RegexCount => regex::count,
-            F::RegexFindAll => regex::find_all,
-            _ => unreachable!("not a regex function"),
-        };
+    fn regex_call(&self, f: Function, text: &Expr, pattern: &Pattern, extra: &[Expr]) -> EvalResult {
+        let Kind::Regex { run, .. } = f.kind() else { unreachable!("{f:?} is not a regex function") };
         let Some(re) = self.regex(pattern)? else { return Ok(Value::Null) };
         let v = self.eval(text)?;
         if v.is_null() {
             return Ok(Value::Null);
         }
         run(self, &re, &self.text(&v), extra)
-    }
-
-    fn lazy(&self, l: L, args: &[Expr]) -> EvalResult {
-        let run = match l {
-            L::If => logic::if_ as fn(&Env, &[Expr]) -> EvalResult,
-            L::Ifs => logic::ifs,
-            L::Switch => logic::switch,
-            L::And => logic::and,
-            L::Or => logic::or,
-            L::Coalesce => logic::coalesce,
-            L::IfError => logic::if_error,
-            L::Any => list::any,
-            L::All => list::all,
-            L::NoneOf => list::none,
-            L::Count => list::count,
-            L::First => list::first,
-            L::Filter => list::filter,
-            L::Map => list::map,
-            L::Sum => list::sum,
-            L::Avg => list::avg,
-            L::MinBy => list::min_by,
-            L::MaxBy => list::max_by,
-            L::Elements => list::elements,
-        };
-        run(self, args)
-    }
-
-    fn call(&self, f: F, args: &[Expr]) -> EvalResult {
-        let run = match f {
-            F::Not => logic::not as fn(&Env, &[Expr]) -> EvalResult,
-            F::Xor => logic::xor,
-            F::IsNull => logic::is_null,
-            F::IsEmpty => logic::is_empty,
-            F::Exists => logic::exists,
-            F::TypeOf => logic::type_of,
-            F::IsNumber => logic::is_number,
-            F::IsInteger => logic::is_integer,
-            F::IsText => logic::is_text,
-            F::IsBool => logic::is_bool,
-            F::Text => text::to_text,
-            F::Num => math::to_number,
-            F::Bool => logic::to_bool,
-            F::List => list::list,
-            F::At => list::at,
-            F::Last => list::last,
-            F::Distinct => list::distinct,
-            F::Sort => list::sort,
-            F::Len => text::len,
-            F::Upper => text::upper,
-            F::Lower => text::lower,
-            F::Trim => text::trim,
-            F::LTrim => text::trim_start,
-            F::RTrim => text::trim_end,
-            F::Contains => text::contains,
-            F::StartsWith => text::starts_with,
-            F::EndsWith => text::ends_with,
-            F::Substring => text::substring,
-            F::Mid => text::mid,
-            F::Left => text::left,
-            F::Right => text::right,
-            F::Replace => text::replace,
-            F::Concat => text::concat,
-            F::IndexOf => text::index_of,
-            F::Split => text::split,
-            F::Join => text::join,
-            F::Repeat => text::repeat,
-            F::PadLeft => text::pad_left,
-            F::PadRight => text::pad_right,
-            F::Same => text::same,
-            F::Format => text::format,
-            F::Rank => text::rank,
-            F::IsGuid => text::is_guid,
-            F::IsDate => date::is_date,
-            F::Today => date::today,
-            F::RegexEscape => regex::escape,
-            F::Abs => math::abs,
-            F::Round => math::round,
-            F::RoundUp => math::round_up,
-            F::RoundDown => math::round_down,
-            F::Floor => math::floor,
-            F::Ceil => math::ceil,
-            F::Trunc => math::trunc,
-            F::Sqrt => math::sqrt,
-            F::Pow => math::pow,
-            F::Exp => math::exp,
-            F::Ln => math::ln,
-            F::Log => math::log,
-            F::Log10 => math::log10,
-            F::Sin => math::sin,
-            F::Cos => math::cos,
-            F::Tan => math::tan,
-            F::Asin => math::asin,
-            F::Acos => math::acos,
-            F::Atan => math::atan,
-            F::Atan2 => math::atan2,
-            F::Pi => math::pi,
-            F::Min => math::min,
-            F::Max => math::max,
-            F::Sign => math::sign,
-            F::Mod => math::modulo,
-            F::Clamp => math::clamp,
-            F::Approx => math::approx,
-            F::Degrees => math::degrees,
-            F::Radians => math::radians,
-            F::Convert => model::convert,
-            F::Unit => model::unit,
-            F::Schema => model::schema,
-            F::IsA => model::is_a,
-            F::HasPset => model::has_pset,
-            F::Psets => model::psets,
-            F::Attr => model::attr,
-            F::IdsFacet => model::ids_facet,
-            F::Location => geometry::location,
-            F::BboxMin => geometry::bbox_min,
-            F::BboxMax => geometry::bbox_max,
-            F::BboxSize => geometry::bbox_size,
-            F::RegexCi | F::Matches | F::Capture | F::Captures | F::RegexReplace | F::RegexSplit | F::RegexCount | F::RegexFindAll => unreachable!("regex functions compile to Expr::Re"),
-        };
-        run(self, args)
     }
 
     fn agg(&self, slot: usize) -> EvalResult {
