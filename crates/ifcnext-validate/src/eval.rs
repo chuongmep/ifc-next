@@ -4,11 +4,11 @@
 //! list item and the record cache are passed in), so elements are checked
 //! in parallel.
 
-use crate::compile::{Access, Agg, AggKind, Fld, Pat, Reads, C, F, L};
+use crate::compile::{Access, Agg, AggKind, BuiltinField, Pattern, Reads, Expr, F, L};
 use crate::graph::{Graph, Rel};
 use crate::syntax::{BinOp, UnOp};
 use crate::units;
-use crate::value::{num_cmp, num_eq, num_text, parse_bool, parse_num, Key, V};
+use crate::value::{num_cmp, num_eq, num_text, parse_bool, parse_num, Key, Value};
 use ifcnext::geom::{Kernel, Settings};
 use ifcnext::query::{wildcard, Index, Record, Val};
 use ifcnext::units::Units;
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering as AtOrd};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// An evaluation error: shown on the element's row, the run goes on.
-pub type EvalResult = Result<V, String>;
+pub type EvalResult = Result<Value, String>;
 
 /// Longest text a formula may build (`repeat`, `padleft`, `&`).
 const MAX_TEXT: usize = 1 << 20;
@@ -36,8 +36,8 @@ pub struct Ctx<'m> {
     kernel: OnceLock<Kernel<'m>>,
     elements: Mutex<FxMap<String, Arc<Vec<u64>>>>,
     object_types: OnceLock<Vec<String>>,
-    /// Values of the element-independent parts ([`C::Once`]).
-    once: Mutex<FxMap<usize, V>>,
+    /// Values of the element-independent parts ([`Expr::Once`]).
+    once: Mutex<FxMap<usize, Value>>,
     /// The relationships of IDS facets.
     ids: OnceLock<crate::ids::check::Index>,
 }
@@ -139,7 +139,7 @@ pub enum AggData {
     /// Key → number of elements, and the scope size.
     Tally(FxMap<Key, usize>, usize),
     /// A single value (sum, min, max, mean).
-    Scalar(V),
+    Scalar(Value),
 }
 
 /// The state of one evaluation.
@@ -150,7 +150,7 @@ pub struct Env<'a, 'm> {
     /// The element being checked (`None` in model-level rules).
     pub cur: Option<u64>,
     /// The item of a list function.
-    pub it: Option<V>,
+    pub it: Option<Value>,
     /// The element a list function was called on.
     pub outer: Option<u64>,
     pub aggs: &'a [Agg],
@@ -284,40 +284,40 @@ fn rooted(r: &Record) -> bool {
 
 /// A record value as a formula value. Lists become lists; a bounded value
 /// becomes the list `(lower, upper)`.
-fn from_val(v: &Val) -> V {
+fn from_val(v: &Val) -> Value {
     match v {
-        Val::Null => V::Null,
-        Val::Bool(b) => V::Bool(*b),
-        Val::Num(n) => V::Num(*n),
-        Val::Str(s) => V::str(s.as_str()),
+        Val::Null => Value::Null,
+        Val::Bool(b) => Value::Bool(*b),
+        Val::Num(n) => Value::Num(*n),
+        Val::Str(s) => Value::str(s.as_str()),
         Val::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
-                V::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
+                Value::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
             }
             Ok(x) => from_json(&x),
-            Err(_) => V::str(j.as_str()),
+            Err(_) => Value::str(j.as_str()),
         },
     }
 }
 
-fn from_json(j: &serde_json::Value) -> V {
+fn from_json(j: &serde_json::Value) -> Value {
     use serde_json::Value as J;
     match j {
-        J::Null => V::Null,
-        J::Bool(b) => V::Bool(*b),
-        J::Number(n) => n.as_f64().map(V::Num).unwrap_or(V::Null),
+        J::Null => Value::Null,
+        J::Bool(b) => Value::Bool(*b),
+        J::Number(n) => n.as_f64().map(Value::Num).unwrap_or(Value::Null),
         J::String(s) => match s.strip_prefix('#').and_then(|d| d.parse::<u64>().ok()) {
-            Some(id) => V::Elem(id),
-            None => V::str(s.as_str()),
+            Some(id) => Value::Elem(id),
+            None => Value::str(s.as_str()),
         },
-        J::Array(a) => V::list(a.iter().map(from_json).collect()),
-        J::Object(_) => V::str(j.to_string()),
+        J::Array(a) => Value::list(a.iter().map(from_json).collect()),
+        J::Object(_) => Value::str(j.to_string()),
     }
 }
 
 fn num_v(n: f64) -> EvalResult {
     if n.is_finite() {
-        Ok(V::Num(n))
+        Ok(Value::Num(n))
     } else {
         Err("the result is not a finite number".into())
     }
@@ -338,8 +338,8 @@ fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
         _ => None,
     }
 }
-fn opt(b: Option<bool>) -> V {
-    b.map_or(V::Null, V::Bool)
+fn opt(b: Option<bool>) -> Value {
+    b.map_or(Value::Null, Value::Bool)
 }
 
 thread_local! {
@@ -425,7 +425,7 @@ fn today() -> EvalResult {
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
-        Ok(V::str(ifcnext_write::calendar::UtcTime::from_unix(secs).date()))
+        Ok(Value::str(ifcnext_write::calendar::UtcTime::from_unix(secs).date()))
     }
 }
 
@@ -437,10 +437,10 @@ fn is_guid(s: &str) -> bool {
 
 impl<'a, 'm> Env<'a, 'm> {
     /// The same environment with another current element and item.
-    fn with(&self, item: &V) -> Env<'a, 'm> {
+    fn with(&self, item: &Value) -> Env<'a, 'm> {
         let mut e = self.clone();
         e.it = Some(item.clone());
-        if let V::Elem(id) = item {
+        if let Value::Elem(id) = item {
             // `outer` is the element checked, however deep the list functions nest
             e.outer = self.outer.or(self.cur);
             e.cur = Some(*id);
@@ -466,13 +466,13 @@ impl<'a, 'm> Env<'a, 'm> {
     fn raw(&self, id: u64, i: usize) -> EvalResult {
         let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
         Ok(match a.get(i) {
-            None => V::Null,
+            None => Value::Null,
             Some(v) => match v {
-                ifcnext::Value::Ref(r) => V::Elem(*r),
+                ifcnext::Value::Ref(r) => Value::Elem(*r),
                 v if v.as_list().is_some() => {
                     let refs = v.as_refs();
                     if !refs.is_empty() && refs.len() == v.as_list().map_or(0, |l| l.len()) {
-                        V::list(refs.into_iter().map(V::Elem).collect())
+                        Value::list(refs.into_iter().map(Value::Elem).collect())
                     } else {
                         from_val(&Val::from_value(v))
                     }
@@ -505,10 +505,10 @@ impl<'a, 'm> Env<'a, 'm> {
         }
         let r = self.record(id)?;
         if let Some(f) = a.builtin {
-            if !matches!(f, Fld::Id | Fld::Class) && !rooted(&r) {
-                return Ok(V::Null);
+            if !matches!(f, BuiltinField::Id | BuiltinField::Class) && !rooted(&r) {
+                return Ok(Value::Null);
             }
-            return Ok(r.get(f.record_key()).map(from_val).unwrap_or(V::Null));
+            return Ok(r.get(f.record_key()).map(from_val).unwrap_or(Value::Null));
         }
         let props = &r.props;
         if let Some((set, p)) = &a.pset {
@@ -518,11 +518,11 @@ impl<'a, 'm> Env<'a, 'm> {
             }
             // no such set: `[Source].[Name]` where Source is an attribute that
             // points at another entity (a classification reference's source)
-            if let V::Elem(e) = self.attr_by_name(id, &set.to_ascii_lowercase())? {
-                let sub = Access { name: p.clone(), lower: p.to_lowercase(), pset: None, builtin: Fld::named(p), slot: a.slot };
+            if let Value::Elem(e) = self.attr_by_name(id, &set.to_ascii_lowercase())? {
+                let sub = Access { name: p.clone(), lower: p.to_lowercase(), pset: None, builtin: BuiltinField::named(p), slot: a.slot };
                 return self.lookup(e, &sub);
             }
-            return Ok(V::Null);
+            return Ok(Value::Null);
         }
         // `Set.Property` with the dot anywhere (set names may hold dots), then the property in any set
         let n = &a.name;
@@ -544,7 +544,7 @@ impl<'a, 'm> Env<'a, 'm> {
             // occurrence sets come after type sets: the last match wins
             .or_else(|| props.iter().rev().find(|x| x.1 == *n))
             .or_else(|| props.iter().rev().find(|x| x.1.eq_ignore_ascii_case(n)));
-        Ok(hit.map(|x| from_val(&x.2)).unwrap_or(V::Null))
+        Ok(hit.map(|x| from_val(&x.2)).unwrap_or(Value::Null))
     }
 
     /// An attribute by its (lower-case) name: the named attributes of
@@ -563,7 +563,7 @@ impl<'a, 'm> Env<'a, 'm> {
         let rooted = matches!(a.first().and_then(|v| v.as_str()), Some(g) if g.len() == 22);
         match schema_attr(ty, lower, rooted, &self.cx.schema) {
             Some(i) => self.raw(id, i),
-            None => Ok(V::Null),
+            None => Ok(Value::Null),
         }
     }
 
@@ -584,20 +584,20 @@ impl<'a, 'm> Env<'a, 'm> {
                 // IfcObject.ObjectType is attribute 4; IfcElementType.ElementType is 8
                 let i = if ty.ends_with("TYPE") || ty.ends_with("STYLE") { 8 } else { 4 };
                 let v = self.raw(id, i)?;
-                Ok(if v.is_empty() { V::str("USERDEFINED") } else { v })
+                Ok(if v.is_empty() { Value::str("USERDEFINED") } else { v })
             }
             Some("NOTDEFINED") | None if from_type => {
                 let t = self.cx.g.follow(self.cx.m, id, Rel::Type);
                 match t.first() {
                     Some(&t) => match self.predefined_type(t, false)? {
-                        V::Null => Ok(own.map_or(V::Null, V::str)),
+                        Value::Null => Ok(own.map_or(Value::Null, Value::str)),
                         v => Ok(v),
                     },
-                    None => Ok(own.map_or(V::Null, V::str)),
+                    None => Ok(own.map_or(Value::Null, Value::str)),
                 }
             }
-            Some(s) => Ok(V::str(s)),
-            None => Ok(V::Null),
+            Some(s) => Ok(Value::str(s)),
+            None => Ok(Value::Null),
         }
     }
 
@@ -606,12 +606,12 @@ impl<'a, 'm> Env<'a, 'm> {
     pub fn elem_name(&self, id: u64) -> String {
         let ty = self.cx.m.type_of(id).unwrap_or("");
         if let Some(i) = named_attr(ty, "name") {
-            let v = self.raw(id, i).unwrap_or(V::Null);
+            let v = self.raw(id, i).unwrap_or(Value::Null);
             if !v.is_empty() {
                 return v.to_string();
             }
             if let Some(j) = named_attr(ty, "identification") {
-                return self.raw(id, j).unwrap_or(V::Null).to_string();
+                return self.raw(id, j).unwrap_or(Value::Null).to_string();
             }
             return String::new();
         }
@@ -619,59 +619,59 @@ impl<'a, 'm> Env<'a, 'm> {
     }
 
     /// Elements as their names (inside lists too), for comparison and text.
-    pub(crate) fn named(&self, v: V) -> V {
+    pub(crate) fn named(&self, v: Value) -> Value {
         match v {
-            V::Elem(id) => V::str(self.elem_name(id)),
-            V::List(l) if l.iter().any(|x| matches!(x, V::Elem(_) | V::List(_))) => V::list(l.iter().map(|x| self.named(x.clone())).collect()),
+            Value::Elem(id) => Value::str(self.elem_name(id)),
+            Value::List(l) if l.iter().any(|x| matches!(x, Value::Elem(_) | Value::List(_))) => Value::list(l.iter().map(|x| self.named(x.clone())).collect()),
             v => v,
         }
     }
 
     /// A value as text (elements by name).
-    pub fn text(&self, v: &V) -> String {
+    pub fn text(&self, v: &Value) -> String {
         match v {
-            V::Elem(_) | V::List(_) => self.named(v.clone()).to_string(),
+            Value::Elem(_) | Value::List(_) => self.named(v.clone()).to_string(),
             v => v.to_string(),
         }
     }
 
-    fn eval_text(&self, c: &C) -> Result<Option<String>, String> {
+    fn eval_text(&self, c: &Expr) -> Result<Option<String>, String> {
         let v = self.eval(c)?;
         Ok(if v.is_null() { None } else { Some(self.text(&v)) })
     }
 
-    fn eval_num(&self, c: &C, what: &str) -> Result<Option<f64>, String> {
+    fn eval_num(&self, c: &Expr, what: &str) -> Result<Option<f64>, String> {
         let v = self.eval(c)?;
         self.num(&v, what)
     }
 
-    fn num(&self, v: &V, what: &str) -> Result<Option<f64>, String> {
+    fn num(&self, v: &Value, what: &str) -> Result<Option<f64>, String> {
         match v {
-            V::Null => Ok(None),
-            V::Str(s) if s.trim().is_empty() => Ok(None),
+            Value::Null => Ok(None),
+            Value::Str(s) if s.trim().is_empty() => Ok(None),
             v => v.as_num().map(Some).ok_or_else(|| format!("{what}: {} is {}, not a number", self.show(v), v.kind())),
         }
     }
 
     /// A value for a message: text in quotes.
-    fn show(&self, v: &V) -> String {
+    fn show(&self, v: &Value) -> String {
         match v {
-            V::Str(s) => format!("{:?}", &**s),
+            Value::Str(s) => format!("{:?}", &**s),
             v => self.text(v),
         }
     }
 
-    fn truth(&self, c: &C) -> Result<Option<bool>, String> {
+    fn truth(&self, c: &Expr) -> Result<Option<bool>, String> {
         let v = self.eval(c)?;
         v.truth()
     }
 
     /// `a == b`: `None` when either side is null.
-    pub fn eq(&self, a: &V, b: &V) -> Result<Option<bool>, String> {
+    pub fn eq(&self, a: &Value, b: &Value) -> Result<Option<bool>, String> {
         let (a, b) = (self.named(a.clone()), self.named(b.clone()));
         Ok(Some(match (&a, &b) {
-            (V::Null, _) | (_, V::Null) => return Ok(None),
-            (V::List(x), V::List(y)) => {
+            (Value::Null, _) | (_, Value::Null) => return Ok(None),
+            (Value::List(x), Value::List(y)) => {
                 if x.len() != y.len() {
                     return Ok(Some(false));
                 }
@@ -685,116 +685,116 @@ impl<'a, 'm> Env<'a, 'm> {
                 }
                 true
             }
-            (V::List(_), _) | (_, V::List(_)) => return Err("a list cannot be compared with a single value: use \"x in list\", any(list, ...) or count(list)".into()),
-            (V::Bool(x), o) | (o, V::Bool(x)) => match o {
-                V::Bool(y) => x == y,
-                V::Num(n) => (*n != 0.0) == *x,
-                V::Str(s) => parse_bool(s) == Some(*x),
+            (Value::List(_), _) | (_, Value::List(_)) => return Err("a list cannot be compared with a single value: use \"x in list\", any(list, ...) or count(list)".into()),
+            (Value::Bool(x), o) | (o, Value::Bool(x)) => match o {
+                Value::Bool(y) => x == y,
+                Value::Num(n) => (*n != 0.0) == *x,
+                Value::Str(s) => parse_bool(s) == Some(*x),
                 _ => false,
             },
-            (V::Num(x), V::Num(y)) => num_eq(*x, *y),
-            (V::Num(x), V::Str(s)) | (V::Str(s), V::Num(x)) => parse_num(s).is_some_and(|y| num_eq(*x, y)),
-            (V::Str(x), V::Str(y)) => x == y,
+            (Value::Num(x), Value::Num(y)) => num_eq(*x, *y),
+            (Value::Num(x), Value::Str(s)) | (Value::Str(s), Value::Num(x)) => parse_num(s).is_some_and(|y| num_eq(*x, y)),
+            (Value::Str(x), Value::Str(y)) => x == y,
             _ => false,
         }))
     }
 
     /// Order of `a` and `b`: numbers as numbers (text that reads as a
     /// number too), text as text. `None` when either side is null.
-    fn ord(&self, a: &V, b: &V) -> Result<Option<Ordering>, String> {
+    fn ord(&self, a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
         let (a, b) = (self.named(a.clone()), self.named(b.clone()));
         if a.is_null() || b.is_null() {
             return Ok(None);
         }
         if let (Some(x), Some(y)) = (a.as_num(), b.as_num()) {
-            if !matches!((&a, &b), (V::Str(_), V::Str(_))) || (parse_num(&a.to_string()).is_some() && parse_num(&b.to_string()).is_some()) {
+            if !matches!((&a, &b), (Value::Str(_), Value::Str(_))) || (parse_num(&a.to_string()).is_some() && parse_num(&b.to_string()).is_some()) {
                 return num_cmp(x, y).map(Some).ok_or_else(|| "cannot order NaN".into());
             }
         }
         match (&a, &b) {
-            (V::Str(x), V::Str(y)) => Ok(Some(x.cmp(y))),
-            (V::List(_), _) | (_, V::List(_)) => Err("a list cannot be ordered against a value: use min(), max() or any()".into()),
+            (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+            (Value::List(_), _) | (_, Value::List(_)) => Err("a list cannot be ordered against a value: use min(), max() or any()".into()),
             _ => Err(format!("cannot compare {} ({}) with {} ({})", self.show(&a), a.kind(), self.show(&b), b.kind())),
         }
     }
 
-    fn list_of(&self, v: V) -> Vec<V> {
+    fn list_of(&self, v: Value) -> Vec<Value> {
         match v {
-            V::Null => Vec::new(),
-            V::List(l) => l.as_ref().clone(),
+            Value::Null => Vec::new(),
+            Value::List(l) => l.as_ref().clone(),
             v => vec![v],
         }
     }
 
     /// Evaluate.
-    pub fn eval(&self, c: &C) -> EvalResult {
+    pub fn eval(&self, c: &Expr) -> EvalResult {
         match c {
-            C::Const(v) => Ok(v.clone()),
-            C::Get(a) => {
+            Expr::Const(v) => Ok(v.clone()),
+            Expr::Get(a) => {
                 let id = self.cur()?;
                 self.get(id, a)
             }
-            C::Raw(i) => {
+            Expr::Raw(i) => {
                 let id = self.cur()?;
                 self.raw(id, *i)
             }
-            C::Rel(r) => {
+            Expr::Rel(r) => {
                 let id = self.cur()?;
                 let v = self.cx.g.follow(self.cx.m, id, *r);
                 Ok(if r.single() {
-                    v.first().map_or(V::Null, |x| V::Elem(*x))
+                    v.first().map_or(Value::Null, |x| Value::Elem(*x))
                 } else {
-                    V::list(v.into_iter().map(V::Elem).collect())
+                    Value::list(v.into_iter().map(Value::Elem).collect())
                 })
             }
-            C::On(base, inner) => {
+            Expr::On(base, inner) => {
                 let b = self.eval(base)?;
                 match b {
-                    V::Null => Ok(V::Null),
-                    V::Elem(id) => {
+                    Value::Null => Ok(Value::Null),
+                    Value::Elem(id) => {
                         let mut e = self.clone();
                         e.cur = Some(id);
                         e.eval(inner)
                     }
-                    V::List(l) => {
+                    Value::List(l) => {
                         let mut out = Vec::with_capacity(l.len());
                         for x in l.iter() {
                             match x {
-                                V::Elem(id) => {
+                                Value::Elem(id) => {
                                     let mut e = self.clone();
                                     e.cur = Some(*id);
                                     out.push(e.eval(inner)?);
                                 }
-                                V::Null => out.push(V::Null),
+                                Value::Null => out.push(Value::Null),
                                 v => return Err(format!("{} is {}, not an element: \".[...]\" reads fields of elements", self.show(v), v.kind())),
                             }
                         }
-                        Ok(V::list(out))
+                        Ok(Value::list(out))
                     }
                     v => Err(format!("{} is {}, not an element: \".[...]\" reads fields of elements", self.show(&v), v.kind())),
                 }
             }
-            C::It => self.it.clone().ok_or_else(|| "\"it\" is the item inside any(), all(), count(), filter(), map(), ...".into()),
-            C::Outer => self.outer.map(V::Elem).ok_or_else(|| "\"outer\" is the element a list function is called on, inside any(), all(), ...".into()),
-            C::Un(op, x) => {
+            Expr::It => self.it.clone().ok_or_else(|| "\"it\" is the item inside any(), all(), count(), filter(), map(), ...".into()),
+            Expr::Outer => self.outer.map(Value::Elem).ok_or_else(|| "\"outer\" is the element a list function is called on, inside any(), all(), ...".into()),
+            Expr::Un(op, x) => {
                 let v = self.eval(x)?;
                 match op {
                     UnOp::Not => Ok(opt(v.truth()?.map(|b| !b))),
-                    UnOp::Neg => Ok(self.num(&v, "-x")?.map_or(V::Null, |n| V::Num(-n))),
-                    UnOp::Plus => Ok(self.num(&v, "+x")?.map_or(V::Null, V::Num)),
+                    UnOp::Neg => Ok(self.num(&v, "-x")?.map_or(Value::Null, |n| Value::Num(-n))),
+                    UnOp::Plus => Ok(self.num(&v, "+x")?.map_or(Value::Null, Value::Num)),
                 }
             }
-            C::Bin(op, a, b) => self.bin(*op, a, b),
-            C::In(x, list, neg) => {
+            Expr::Bin(op, a, b) => self.bin(*op, a, b),
+            Expr::In(x, list, neg) => {
                 let x = self.eval(x)?;
                 if x.is_null() {
-                    return Ok(V::Null);
+                    return Ok(Value::Null);
                 }
                 let l = self.eval(list)?;
                 // `x in ('a')` is one item in parentheses: a list of one
                 let items = match l {
-                    V::List(l) => l,
-                    V::Null => return Ok(V::Null),
+                    Value::List(l) => l,
+                    Value::Null => return Ok(Value::Null),
                     v => Arc::new(vec![v]),
                 };
                 let mut hit = false;
@@ -804,26 +804,26 @@ impl<'a, 'm> Env<'a, 'm> {
                         break;
                     }
                 }
-                Ok(V::Bool(hit != *neg))
+                Ok(Value::Bool(hit != *neg))
             }
-            C::Between(x, lo, hi, neg) => {
+            Expr::Between(x, lo, hi, neg) => {
                 let (x, lo, hi) = (self.eval(x)?, self.eval(lo)?, self.eval(hi)?);
-                let (Some(a), Some(b)) = (self.ord(&x, &lo)?, self.ord(&x, &hi)?) else { return Ok(V::Null) };
+                let (Some(a), Some(b)) = (self.ord(&x, &lo)?, self.ord(&x, &hi)?) else { return Ok(Value::Null) };
                 let inside = a != Ordering::Less && b != Ordering::Greater;
-                Ok(V::Bool(inside != *neg))
+                Ok(Value::Bool(inside != *neg))
             }
-            C::Is(x, empty, neg) => {
+            Expr::Is(x, empty, neg) => {
                 let v = self.eval(x)?;
                 let r = if *empty { v.is_empty() } else { v.is_null() };
-                Ok(V::Bool(r != *neg))
+                Ok(Value::Bool(r != *neg))
             }
-            C::Re(f, text, pat, extra) => self.regex(*f, text, pat, extra),
-            C::Call(f, args) => self.call(*f, args),
-            C::Lazy(l, args) => self.lazy(*l, args),
-            C::Agg(slot) => self.agg(*slot),
-            C::Once(x) => {
+            Expr::Re(f, text, pat, extra) => self.regex(*f, text, pat, extra),
+            Expr::Call(f, args) => self.call(*f, args),
+            Expr::Lazy(l, args) => self.lazy(*l, args),
+            Expr::Agg(slot) => self.agg(*slot),
+            Expr::Once(x) => {
                 // keyed by the node's address: the formula lives as long as the run
-                let key = &**x as *const C as usize;
+                let key = &**x as *const Expr as usize;
                 if let Some(v) = self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
                     return Ok(v.clone());
                 }
@@ -835,34 +835,34 @@ impl<'a, 'm> Env<'a, 'm> {
         }
     }
 
-    fn bin(&self, op: BinOp, a: &C, b: &C) -> EvalResult {
+    fn bin(&self, op: BinOp, a: &Expr, b: &Expr) -> EvalResult {
         match op {
             BinOp::And => {
                 let x = self.truth(a)?;
                 if x == Some(false) {
-                    return Ok(V::Bool(false));
+                    return Ok(Value::Bool(false));
                 }
                 Ok(opt(and3(x, self.truth(b)?)))
             }
             BinOp::Or => {
                 let x = self.truth(a)?;
                 if x == Some(true) {
-                    return Ok(V::Bool(true));
+                    return Ok(Value::Bool(true));
                 }
                 Ok(opt(or3(x, self.truth(b)?)))
             }
             BinOp::Implies => {
                 let x = self.truth(a)?;
                 if x == Some(false) {
-                    return Ok(V::Bool(true));
+                    return Ok(Value::Bool(true));
                 }
                 Ok(opt(or3(x.map(|v| !v), self.truth(b)?)))
             }
             BinOp::Xor => {
                 let (x, y) = (self.truth(a)?, self.truth(b)?);
                 Ok(match (x, y) {
-                    (Some(x), Some(y)) => V::Bool(x != y),
-                    _ => V::Null,
+                    (Some(x), Some(y)) => Value::Bool(x != y),
+                    _ => Value::Null,
                 })
             }
             BinOp::Concat => {
@@ -871,7 +871,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 if s.len() > MAX_TEXT {
                     return Err("text longer than 1 MiB".into());
                 }
-                Ok(V::str(s))
+                Ok(Value::str(s))
             }
             BinOp::Eq | BinOp::Ne => {
                 let (x, y) = (self.eval(a)?, self.eval(b)?);
@@ -880,21 +880,21 @@ impl<'a, 'm> Env<'a, 'm> {
             }
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 let (x, y) = (self.eval(a)?, self.eval(b)?);
-                let Some(o) = self.ord(&x, &y)? else { return Ok(V::Null) };
-                Ok(V::Bool(match op {
+                let Some(o) = self.ord(&x, &y)? else { return Ok(Value::Null) };
+                Ok(Value::Bool(match op {
                     BinOp::Lt => o == Ordering::Less,
                     BinOp::Le => o != Ordering::Greater,
                     BinOp::Gt => o == Ordering::Greater,
                     _ => o != Ordering::Less,
                 }))
             }
-            BinOp::Match | BinOp::NotMatch => unreachable!("compiled into C::Re"),
+            BinOp::Match | BinOp::NotMatch => unreachable!("compiled into Expr::Re"),
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
                 let (xv, yv) = (self.eval(a)?, self.eval(b)?);
                 let hint = if op == BinOp::Add { " (join text with &)" } else { "" };
                 let x = self.num(&xv, &format!("arithmetic{hint}"))?;
                 let y = self.num(&yv, &format!("arithmetic{hint}"))?;
-                let (Some(x), Some(y)) = (x, y) else { return Ok(V::Null) };
+                let (Some(x), Some(y)) = (x, y) else { return Ok(Value::Null) };
                 match op {
                     BinOp::Add => num_v(x + y),
                     BinOp::Sub => num_v(x - y),
@@ -909,11 +909,11 @@ impl<'a, 'm> Env<'a, 'm> {
         }
     }
 
-    fn regex(&self, f: F, text: &C, pat: &Pat, extra: &[C]) -> EvalResult {
+    fn regex(&self, f: F, text: &Expr, pat: &Pattern, extra: &[Expr]) -> EvalResult {
         let re = match pat {
-            Pat::Fixed(r) => r.clone(),
-            Pat::Dynamic(p, flags) => {
-                let Some(p) = self.eval_text(p)? else { return Ok(V::Null) };
+            Pattern::Fixed(r) => r.clone(),
+            Pattern::Dynamic(p, flags) => {
+                let Some(p) = self.eval_text(p)? else { return Ok(Value::Null) };
                 let fl = match flags {
                     Some(f) => self.eval_text(f)?.unwrap_or_default(),
                     None => String::new(),
@@ -923,29 +923,29 @@ impl<'a, 'm> Env<'a, 'm> {
         };
         let tv = self.eval(text)?;
         if tv.is_null() {
-            return Ok(V::Null);
+            return Ok(Value::Null);
         }
         let t = self.text(&tv);
         Ok(match f {
-            F::Matches | F::RegexCi => V::Bool(re.is_match(&t)),
+            F::Matches | F::RegexCi => Value::Bool(re.is_match(&t)),
             F::Capture => {
-                let Some(caps) = re.captures(&t) else { return Ok(V::Null) };
+                let Some(caps) = re.captures(&t) else { return Ok(Value::Null) };
                 let m = match extra.first() {
                     None => caps.get(if caps.len() > 1 { 1 } else { 0 }),
                     Some(g) => match self.eval(g)? {
-                        V::Num(n) if n >= 0.0 && n.fract() == 0.0 => caps.get(n as usize),
-                        V::Str(name) => match parse_num(&name) {
+                        Value::Num(n) if n >= 0.0 && n.fract() == 0.0 => caps.get(n as usize),
+                        Value::Str(name) => match parse_num(&name) {
                             Some(n) if n >= 0.0 && n.fract() == 0.0 => caps.get(n as usize),
                             _ => caps.name(&name),
                         },
                         v => return Err(format!("capture(): the group is a number or a name, not {}", self.show(&v))),
                     },
                 };
-                m.map_or(V::Null, |m| V::str(m.as_str()))
+                m.map_or(Value::Null, |m| Value::str(m.as_str()))
             }
             F::Captures => match re.captures(&t) {
-                None => V::list(vec![]),
-                Some(caps) => V::list(caps.iter().skip(1).map(|m| m.map_or(V::Null, |m| V::str(m.as_str()))).collect()),
+                None => Value::list(vec![]),
+                Some(caps) => Value::list(caps.iter().skip(1).map(|m| m.map_or(Value::Null, |m| Value::str(m.as_str()))).collect()),
             },
             F::RegexReplace => {
                 let rep = match extra.first() {
@@ -956,11 +956,11 @@ impl<'a, 'm> Env<'a, 'm> {
                 if s.len() > MAX_TEXT {
                     return Err("text longer than 1 MiB".into());
                 }
-                V::str(s)
+                Value::str(s)
             }
-            F::RegexSplit => V::list(re.split(&t).map(V::str).collect()),
-            F::RegexCount => V::Num(re.find_iter(&t).count() as f64),
-            F::RegexFindAll => V::list(re.find_iter(&t).map(|m| V::str(m.as_str())).collect()),
+            F::RegexSplit => Value::list(re.split(&t).map(Value::str).collect()),
+            F::RegexCount => Value::Num(re.find_iter(&t).count() as f64),
+            F::RegexFindAll => Value::list(re.find_iter(&t).map(|m| Value::str(m.as_str())).collect()),
             _ => unreachable!("not a regex function"),
         })
     }
@@ -970,7 +970,7 @@ impl<'a, 'm> Env<'a, 'm> {
             return Err("aggregates (count_of, is_unique, sum_of, ...) are computed over a rule's scope and cannot be used here".into());
         };
         match (data, agg.kind) {
-            (AggData::Tally(_, n), AggKind::CountOf) if agg.key.is_none() => Ok(V::Num(*n as f64)),
+            (AggData::Tally(_, n), AggKind::CountOf) if agg.key.is_none() => Ok(Value::Num(*n as f64)),
             (AggData::Tally(t, _), AggKind::CountOf | AggKind::IsUnique) => {
                 let key = agg.key.as_ref().expect("count_of with a key");
                 let v = self.key_value(key)?;
@@ -978,34 +978,34 @@ impl<'a, 'm> Env<'a, 'm> {
                 let c = t.get(&k).copied().unwrap_or(0);
                 if agg.kind == AggKind::IsUnique && k == Key::Empty {
                     // a missing value is neither unique nor shared: the check is missing
-                    return Ok(V::Null);
+                    return Ok(Value::Null);
                 }
-                Ok(if agg.kind == AggKind::CountOf { V::Num(c as f64) } else { V::Bool(c <= 1) })
+                Ok(if agg.kind == AggKind::CountOf { Value::Num(c as f64) } else { Value::Bool(c <= 1) })
             }
-            (AggData::Tally(t, _), AggKind::DistinctOf) => Ok(V::Num(t.keys().filter(|k| **k != Key::Empty).count() as f64)),
+            (AggData::Tally(t, _), AggKind::DistinctOf) => Ok(Value::Num(t.keys().filter(|k| **k != Key::Empty).count() as f64)),
             (AggData::Scalar(v), _) => Ok(v.clone()),
             (AggData::Tally(..), _) => Err("internal: aggregate data of the wrong kind".into()),
         }
     }
 
     /// The tally key value of an element: elements and lists of elements by name.
-    pub fn key_value(&self, c: &C) -> EvalResult {
+    pub fn key_value(&self, c: &Expr) -> EvalResult {
         let v = self.eval(c)?;
         Ok(self.named(v))
     }
 
-    fn lambda_list(&self, args: &[C]) -> Result<Vec<V>, String> {
+    fn lambda_list(&self, args: &[Expr]) -> Result<Vec<Value>, String> {
         let v = self.eval(&args[0])?;
         Ok(self.list_of(v))
     }
 
-    fn lazy(&self, l: L, args: &[C]) -> EvalResult {
+    fn lazy(&self, l: L, args: &[Expr]) -> EvalResult {
         match l {
             L::If => {
                 if self.truth(&args[0])? == Some(true) {
                     self.eval(&args[1])
                 } else {
-                    args.get(2).map_or(Ok(V::Null), |e| self.eval(e))
+                    args.get(2).map_or(Ok(Value::Null), |e| self.eval(e))
                 }
             }
             L::Ifs => {
@@ -1016,7 +1016,7 @@ impl<'a, 'm> Env<'a, 'm> {
                     }
                     i += 2;
                 }
-                args.get(i).map_or(Ok(V::Null), |e| self.eval(e))
+                args.get(i).map_or(Ok(Value::Null), |e| self.eval(e))
             }
             L::Switch => {
                 let x = self.eval(&args[0])?;
@@ -1028,7 +1028,7 @@ impl<'a, 'm> Env<'a, 'm> {
                     }
                     i += 2;
                 }
-                args.get(i).map_or(Ok(V::Null), |e| self.eval(e))
+                args.get(i).map_or(Ok(Value::Null), |e| self.eval(e))
             }
             L::And => {
                 let mut acc = Some(true);
@@ -1057,7 +1057,7 @@ impl<'a, 'm> Env<'a, 'm> {
                         return Ok(v);
                     }
                 }
-                Ok(V::Null)
+                Ok(Value::Null)
             }
             L::IfError => match self.eval(&args[0]) {
                 Ok(v) => Ok(v),
@@ -1068,7 +1068,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 let ids = self.cx.elements_of(&pat);
                 let mut out = Vec::new();
                 for &id in ids.iter() {
-                    let item = V::Elem(id);
+                    let item = Value::Elem(id);
                     if let Some(cond) = args.get(1) {
                         if self.with(&item).truth(cond)? != Some(true) {
                             continue;
@@ -1076,11 +1076,11 @@ impl<'a, 'm> Env<'a, 'm> {
                     }
                     out.push(item);
                 }
-                Ok(V::list(out))
+                Ok(Value::list(out))
             }
             L::Any | L::All | L::NoneOf | L::Count | L::First | L::Filter => {
                 let items = self.lambda_list(args)?;
-                let test = |e: &Self, x: &V| -> Result<bool, String> {
+                let test = |e: &Self, x: &Value| -> Result<bool, String> {
                     Ok(match args.get(1) {
                         Some(c) => e.with(x).truth(c)? == Some(true),
                         // count() and first() without a test: the values that are there
@@ -1092,26 +1092,26 @@ impl<'a, 'm> Env<'a, 'm> {
                     L::Any => {
                         for x in &items {
                             if test(self, x)? {
-                                return Ok(V::Bool(true));
+                                return Ok(Value::Bool(true));
                             }
                         }
-                        Ok(V::Bool(false))
+                        Ok(Value::Bool(false))
                     }
                     L::NoneOf => {
                         for x in &items {
                             if test(self, x)? {
-                                return Ok(V::Bool(false));
+                                return Ok(Value::Bool(false));
                             }
                         }
-                        Ok(V::Bool(true))
+                        Ok(Value::Bool(true))
                     }
                     L::All => {
                         for x in &items {
                             if !test(self, x)? {
-                                return Ok(V::Bool(false));
+                                return Ok(Value::Bool(false));
                             }
                         }
-                        Ok(V::Bool(true))
+                        Ok(Value::Bool(true))
                     }
                     L::Count => {
                         let mut n = 0usize;
@@ -1120,7 +1120,7 @@ impl<'a, 'm> Env<'a, 'm> {
                                 n += 1;
                             }
                         }
-                        Ok(V::Num(n as f64))
+                        Ok(Value::Num(n as f64))
                     }
                     L::First => {
                         for x in &items {
@@ -1128,7 +1128,7 @@ impl<'a, 'm> Env<'a, 'm> {
                                 return Ok(x.clone());
                             }
                         }
-                        Ok(V::Null)
+                        Ok(Value::Null)
                     }
                     _ => {
                         let mut out = Vec::new();
@@ -1137,7 +1137,7 @@ impl<'a, 'm> Env<'a, 'm> {
                                 out.push(x);
                             }
                         }
-                        Ok(V::list(out))
+                        Ok(Value::list(out))
                     }
                 }
             }
@@ -1147,7 +1147,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 for x in &items {
                     out.push(self.with(x).eval(&args[1])?);
                 }
-                Ok(V::list(out))
+                Ok(Value::list(out))
             }
             L::Sum | L::Avg => {
                 let items = self.lambda_list(args)?;
@@ -1166,14 +1166,14 @@ impl<'a, 'm> Env<'a, 'm> {
                 if l == L::Sum {
                     num_v(s)
                 } else if n == 0 {
-                    Ok(V::Null)
+                    Ok(Value::Null)
                 } else {
                     num_v(s / n as f64)
                 }
             }
             L::MinBy | L::MaxBy => {
                 let items = self.lambda_list(args)?;
-                let mut best: Option<(f64, V)> = None;
+                let mut best: Option<(f64, Value)> = None;
                 for x in items {
                     let Some(k) = self.num(&self.with(&x).eval(&args[1])?, "minby()/maxby()")? else { continue };
                     let better = match &best {
@@ -1184,19 +1184,19 @@ impl<'a, 'm> Env<'a, 'm> {
                         best = Some((k, x));
                     }
                 }
-                Ok(best.map_or(V::Null, |b| b.1))
+                Ok(best.map_or(Value::Null, |b| b.1))
             }
         }
     }
 
-    fn arg_text(&self, args: &[C], i: usize) -> Result<Option<String>, String> {
+    fn arg_text(&self, args: &[Expr], i: usize) -> Result<Option<String>, String> {
         match args.get(i) {
             Some(c) => self.eval_text(c),
             None => Ok(None),
         }
     }
 
-    fn arg_int(&self, args: &[C], i: usize, what: &str) -> Result<Option<i64>, String> {
+    fn arg_int(&self, args: &[Expr], i: usize, what: &str) -> Result<Option<i64>, String> {
         let Some(c) = args.get(i) else { return Ok(None) };
         let Some(n) = self.eval_num(c, what)? else { return Ok(None) };
         if n.fract() != 0.0 || n.abs() > 1e12 {
@@ -1206,12 +1206,12 @@ impl<'a, 'm> Env<'a, 'm> {
     }
 
     /// Element argument `i`, or the current element.
-    fn arg_elem(&self, args: &[C], i: usize) -> Result<Option<u64>, String> {
+    fn arg_elem(&self, args: &[Expr], i: usize) -> Result<Option<u64>, String> {
         match args.get(i) {
             None => self.cur().map(Some),
             Some(c) => match self.eval(c)? {
-                V::Elem(id) => Ok(Some(id)),
-                V::Null => Ok(None),
+                Value::Elem(id) => Ok(Some(id)),
+                Value::Null => Ok(None),
                 v => Err(format!("{} is {}, not an element", self.show(&v), v.kind())),
             },
         }
@@ -1227,20 +1227,20 @@ impl<'a, 'm> Env<'a, 'm> {
         Ok(b)
     }
 
-    fn call(&self, f: F, args: &[C]) -> EvalResult {
+    fn call(&self, f: F, args: &[Expr]) -> EvalResult {
         let v = |i: usize| self.eval(&args[i]);
         let t = |i: usize| self.arg_text(args, i);
         let n = |i: usize, w: &str| self.eval_num(&args[i], w);
         macro_rules! math1 {
             ($name:expr, $op:expr) => {{
-                let Some(x) = n(0, $name)? else { return Ok(V::Null) };
+                let Some(x) = n(0, $name)? else { return Ok(Value::Null) };
                 num_v($op(x))
             }};
         }
         macro_rules! text1 {
             ($op:expr) => {{
-                let Some(s) = t(0)? else { return Ok(V::Null) };
-                Ok(V::str($op(&s)))
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
+                Ok(Value::str($op(&s)))
             }};
         }
         match f {
@@ -1248,26 +1248,26 @@ impl<'a, 'm> Env<'a, 'm> {
             F::Xor => {
                 let (a, b) = (v(0)?.truth()?, v(1)?.truth()?);
                 Ok(match (a, b) {
-                    (Some(a), Some(b)) => V::Bool(a != b),
-                    _ => V::Null,
+                    (Some(a), Some(b)) => Value::Bool(a != b),
+                    _ => Value::Null,
                 })
             }
-            F::IsNull => Ok(V::Bool(v(0)?.is_null())),
-            F::IsEmpty => Ok(V::Bool(v(0)?.is_empty())),
-            F::Exists => Ok(V::Bool(!v(0)?.is_empty())),
-            F::TypeOf => Ok(V::str(v(0)?.kind())),
-            F::IsNumber => Ok(V::Bool(matches!(v(0)?, V::Num(_)) || matches!(v(0)?, V::Str(s) if parse_num(&s).is_some()))),
-            F::IsInteger => Ok(V::Bool(v(0)?.as_num().is_some_and(|x| x.fract() == 0.0) && !matches!(v(0)?, V::Bool(_)))),
-            F::IsText => Ok(V::Bool(matches!(v(0)?, V::Str(_)))),
-            F::IsBool => Ok(V::Bool(match v(0)? {
-                V::Bool(_) => true,
-                V::Str(s) => !s.trim().is_empty() && parse_bool(&s).is_some(),
+            F::IsNull => Ok(Value::Bool(v(0)?.is_null())),
+            F::IsEmpty => Ok(Value::Bool(v(0)?.is_empty())),
+            F::Exists => Ok(Value::Bool(!v(0)?.is_empty())),
+            F::TypeOf => Ok(Value::str(v(0)?.kind())),
+            F::IsNumber => Ok(Value::Bool(matches!(v(0)?, Value::Num(_)) || matches!(v(0)?, Value::Str(s) if parse_num(&s).is_some()))),
+            F::IsInteger => Ok(Value::Bool(v(0)?.as_num().is_some_and(|x| x.fract() == 0.0) && !matches!(v(0)?, Value::Bool(_)))),
+            F::IsText => Ok(Value::Bool(matches!(v(0)?, Value::Str(_)))),
+            F::IsBool => Ok(Value::Bool(match v(0)? {
+                Value::Bool(_) => true,
+                Value::Str(s) => !s.trim().is_empty() && parse_bool(&s).is_some(),
                 _ => false,
             })),
             F::Len => match v(0)? {
-                V::Null => Ok(V::Null),
-                V::List(l) => Ok(V::Num(l.len() as f64)),
-                x => Ok(V::Num(self.text(&x).chars().count() as f64)),
+                Value::Null => Ok(Value::Null),
+                Value::List(l) => Ok(Value::Num(l.len() as f64)),
+                x => Ok(Value::Num(self.text(&x).chars().count() as f64)),
             },
             F::Upper => text1!(|s: &str| s.to_uppercase()),
             F::Lower => text1!(|s: &str| s.to_lowercase()),
@@ -1280,29 +1280,29 @@ impl<'a, 'm> Env<'a, 'm> {
                     Some(c) => self.eval(c)?.truth()?.unwrap_or(false),
                     None => false,
                 };
-                if let (V::List(l), F::Contains) = (&a, f) {
+                if let (Value::List(l), F::Contains) = (&a, f) {
                     let b = v(1)?;
                     for x in l.iter() {
                         let hit = if ci { Key::of(&self.named(x.clone())) == Key::of(&self.named(b.clone())) } else { self.eq(x, &b)? == Some(true) };
                         if hit {
-                            return Ok(V::Bool(true));
+                            return Ok(Value::Bool(true));
                         }
                     }
-                    return Ok(V::Bool(false));
+                    return Ok(Value::Bool(false));
                 }
                 if a.is_null() {
-                    return Ok(V::Null);
+                    return Ok(Value::Null);
                 }
-                let Some(sub) = t(1)? else { return Ok(V::Null) };
+                let Some(sub) = t(1)? else { return Ok(Value::Null) };
                 let (s, sub) = if ci { (self.text(&a).to_lowercase(), sub.to_lowercase()) } else { (self.text(&a), sub) };
-                Ok(V::Bool(match f {
+                Ok(Value::Bool(match f {
                     F::Contains => s.contains(&sub),
                     F::StartsWith => s.starts_with(&sub),
                     _ => s.ends_with(&sub),
                 }))
             }
             F::Substring | F::Mid | F::Left | F::Right => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let chars: Vec<char> = s.chars().collect();
                 let len = chars.len() as i64;
                 let (start, count) = match f {
@@ -1320,20 +1320,20 @@ impl<'a, 'm> Env<'a, 'm> {
                 };
                 let start = start.clamp(0, len) as usize;
                 let end = (start as i64 + count.max(0)).min(len) as usize;
-                Ok(V::str(chars[start..end.max(start)].iter().collect::<String>()))
+                Ok(Value::str(chars[start..end.max(start)].iter().collect::<String>()))
             }
             F::Replace => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let from = t(1)?.unwrap_or_default();
                 let to = t(2)?.unwrap_or_default();
                 if from.is_empty() {
-                    return Ok(V::str(s));
+                    return Ok(Value::str(s));
                 }
                 let r = s.replace(&from, &to);
                 if r.len() > MAX_TEXT {
                     return Err("text longer than 1 MiB".into());
                 }
-                Ok(V::str(r))
+                Ok(Value::str(r))
             }
             F::Concat => {
                 let mut s = String::new();
@@ -1344,34 +1344,34 @@ impl<'a, 'm> Env<'a, 'm> {
                         return Err("text longer than 1 MiB".into());
                     }
                 }
-                Ok(V::str(s))
+                Ok(Value::str(s))
             }
             F::Text => {
                 let x = v(0)?;
-                Ok(if x.is_null() { V::Null } else { V::str(self.text(&x)) })
+                Ok(if x.is_null() { Value::Null } else { Value::str(self.text(&x)) })
             }
             F::Num => {
                 let x = v(0)?;
                 Ok(match x {
-                    V::Num(_) => x,
-                    V::Bool(b) => V::Num(b as u8 as f64),
-                    V::Str(s) => parse_num(&s).map_or(V::Null, V::Num),
-                    _ => V::Null,
+                    Value::Num(_) => x,
+                    Value::Bool(b) => Value::Num(b as u8 as f64),
+                    Value::Str(s) => parse_num(&s).map_or(Value::Null, Value::Num),
+                    _ => Value::Null,
                 })
             }
             F::Bool => Ok(match v(0)? {
-                V::Str(s) => parse_bool(&s).map_or(V::Null, V::Bool),
+                Value::Str(s) => parse_bool(&s).map_or(Value::Null, Value::Bool),
                 x => opt(x.truth().unwrap_or(None)),
             }),
             F::IndexOf => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let sub = t(1)?.unwrap_or_default();
-                Ok(V::Num(s.find(&sub).map_or(-1.0, |b| s[..b].chars().count() as f64)))
+                Ok(Value::Num(s.find(&sub).map_or(-1.0, |b| s[..b].chars().count() as f64)))
             }
             F::Split => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let sep = t(1)?.unwrap_or_default();
-                Ok(V::list(if sep.is_empty() { s.chars().map(|c| V::str(c.to_string())).collect() } else { s.split(sep.as_str()).map(V::str).collect() }))
+                Ok(Value::list(if sep.is_empty() { s.chars().map(|c| Value::str(c.to_string())).collect() } else { s.split(sep.as_str()).map(Value::str).collect() }))
             }
             F::Join => {
                 let l = self.list_of(v(0)?);
@@ -1380,64 +1380,64 @@ impl<'a, 'm> Env<'a, 'm> {
                 if s.len() > MAX_TEXT {
                     return Err("text longer than 1 MiB".into());
                 }
-                Ok(V::str(s))
+                Ok(Value::str(s))
             }
             F::Repeat => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let k = self.arg_int(args, 1, "repeat() count")?.unwrap_or(0).max(0) as usize;
                 if s.len().saturating_mul(k) > MAX_TEXT {
                     return Err("text longer than 1 MiB".into());
                 }
-                Ok(V::str(s.repeat(k)))
+                Ok(Value::str(s.repeat(k)))
             }
             F::PadLeft | F::PadRight => {
-                let Some(s) = t(0)? else { return Ok(V::Null) };
+                let Some(s) = t(0)? else { return Ok(Value::Null) };
                 let w = self.arg_int(args, 1, "pad width")?.unwrap_or(0).clamp(0, 100_000) as usize;
                 let pad = t(2)?.and_then(|p| p.chars().next()).unwrap_or(' ');
                 let have = s.chars().count();
                 if have >= w {
-                    return Ok(V::str(s));
+                    return Ok(Value::str(s));
                 }
                 let fill: String = std::iter::repeat_n(pad, w - have).collect();
-                Ok(V::str(if f == F::PadLeft { fill + &s } else { s + &fill }))
+                Ok(Value::str(if f == F::PadLeft { fill + &s } else { s + &fill }))
             }
             F::Same => {
                 let (a, b) = (v(0)?, v(1)?);
                 if a.is_null() || b.is_null() {
-                    return Ok(V::Null);
+                    return Ok(Value::Null);
                 }
-                Ok(V::Bool(Key::of(&self.named(a)) == Key::of(&self.named(b))))
+                Ok(Value::Bool(Key::of(&self.named(a)) == Key::of(&self.named(b))))
             }
             F::Format => {
-                let Some(x) = n(0, "format()")? else { return Ok(V::Null) };
+                let Some(x) = n(0, "format()")? else { return Ok(Value::Null) };
                 let d = self.arg_int(args, 1, "format() decimals")?.unwrap_or(0).clamp(0, 15) as usize;
-                Ok(V::str(format!("{:.*}", d, round_to(x, d as i32, 0))))
+                Ok(Value::str(format!("{:.*}", d, round_to(x, d as i32, 0))))
             }
             F::IsGuid => Ok(match t(0)? {
-                None => V::Null,
-                Some(s) => V::Bool(is_guid(&s)),
+                None => Value::Null,
+                Some(s) => Value::Bool(is_guid(&s)),
             }),
             F::IsDate => Ok(match t(0)? {
-                None => V::Null,
-                Some(s) => V::Bool(is_date(&s)),
+                None => Value::Null,
+                Some(s) => Value::Bool(is_date(&s)),
             }),
             F::Today => today(),
             F::Rank => {
                 let x = v(0)?;
                 if x.is_null() {
-                    return Ok(V::Null);
+                    return Ok(Value::Null);
                 }
                 let scale = match v(1)? {
-                    V::Str(s) => s.split(',').map(|p| V::str(p.trim())).collect::<Vec<_>>(),
+                    Value::Str(s) => s.split(',').map(|p| Value::str(p.trim())).collect::<Vec<_>>(),
                     other => self.list_of(other),
                 };
                 let k = Key::of(&self.named(x));
-                Ok(scale.iter().position(|s| Key::of(&self.named(s.clone())) == k).map_or(V::Null, |p| V::Num(p as f64 + 1.0)))
+                Ok(scale.iter().position(|s| Key::of(&self.named(s.clone())) == k).map_or(Value::Null, |p| Value::Num(p as f64 + 1.0)))
             }
             F::RegexEscape => text1!(|s: &str| regex::escape(s)),
             F::Abs => math1!("abs()", f64::abs),
             F::Round | F::RoundUp | F::RoundDown => {
-                let Some(x) = n(0, "round()")? else { return Ok(V::Null) };
+                let Some(x) = n(0, "round()")? else { return Ok(Value::Null) };
                 let d = self.arg_int(args, 1, "round() decimals")?.unwrap_or(0).clamp(-15, 15) as i32;
                 num_v(round_to(x, d, match f {
                     F::Round => 0,
@@ -1449,19 +1449,19 @@ impl<'a, 'm> Env<'a, 'm> {
             F::Ceil => math1!("ceil()", f64::ceil),
             F::Trunc => math1!("trunc()", f64::trunc),
             F::Sqrt => {
-                let Some(x) = n(0, "sqrt()")? else { return Ok(V::Null) };
+                let Some(x) = n(0, "sqrt()")? else { return Ok(Value::Null) };
                 if x < 0.0 {
                     return Err(format!("sqrt() of a negative number ({})", num_text(x)));
                 }
                 num_v(x.sqrt())
             }
             F::Pow => {
-                let (Some(a), Some(b)) = (n(0, "pow()")?, n(1, "pow()")?) else { return Ok(V::Null) };
+                let (Some(a), Some(b)) = (n(0, "pow()")?, n(1, "pow()")?) else { return Ok(Value::Null) };
                 num_v(a.powf(b))
             }
             F::Exp => math1!("exp()", f64::exp),
             F::Ln | F::Log | F::Log10 => {
-                let Some(x) = n(0, "log()")? else { return Ok(V::Null) };
+                let Some(x) = n(0, "log()")? else { return Ok(Value::Null) };
                 if x <= 0.0 {
                     return Err(format!("logarithm of {} (must be > 0)", num_text(x)));
                 }
@@ -1471,7 +1471,7 @@ impl<'a, 'm> Env<'a, 'm> {
                     _ => match args.get(1) {
                         None => num_v(x.log10()),
                         Some(_) => {
-                            let Some(b) = n(1, "log() base")? else { return Ok(V::Null) };
+                            let Some(b) = n(1, "log() base")? else { return Ok(Value::Null) };
                             if b <= 0.0 || b == 1.0 {
                                 return Err(format!("log() base {} (must be > 0 and not 1)", num_text(b)));
                             }
@@ -1487,10 +1487,10 @@ impl<'a, 'm> Env<'a, 'm> {
             F::Acos => math1!("acos()", f64::acos),
             F::Atan => math1!("atan()", f64::atan),
             F::Atan2 => {
-                let (Some(y), Some(x)) = (n(0, "atan2()")?, n(1, "atan2()")?) else { return Ok(V::Null) };
+                let (Some(y), Some(x)) = (n(0, "atan2()")?, n(1, "atan2()")?) else { return Ok(Value::Null) };
                 num_v(y.atan2(x))
             }
-            F::Pi => Ok(V::Num(std::f64::consts::PI)),
+            F::Pi => Ok(Value::Num(std::f64::consts::PI)),
             F::Min | F::Max => {
                 let mut best: Option<f64> = None;
                 for a in args {
@@ -1503,43 +1503,43 @@ impl<'a, 'm> Env<'a, 'm> {
                         });
                     }
                 }
-                Ok(best.map_or(V::Null, V::Num))
+                Ok(best.map_or(Value::Null, Value::Num))
             }
             F::Sign => math1!("sign()", |x: f64| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }),
             F::Mod => {
-                let (Some(a), Some(b)) = (n(0, "mod()")?, n(1, "mod()")?) else { return Ok(V::Null) };
+                let (Some(a), Some(b)) = (n(0, "mod()")?, n(1, "mod()")?) else { return Ok(Value::Null) };
                 if b == 0.0 {
                     return Err("mod() by zero".into());
                 }
                 num_v(a - b * (a / b).floor())
             }
             F::Clamp => {
-                let (Some(x), Some(lo), Some(hi)) = (n(0, "clamp()")?, n(1, "clamp()")?, n(2, "clamp()")?) else { return Ok(V::Null) };
+                let (Some(x), Some(lo), Some(hi)) = (n(0, "clamp()")?, n(1, "clamp()")?, n(2, "clamp()")?) else { return Ok(Value::Null) };
                 if lo > hi {
                     return Err("clamp(): the low bound is above the high bound".into());
                 }
                 num_v(x.clamp(lo, hi))
             }
             F::Approx => {
-                let (Some(a), Some(b), Some(tol)) = (n(0, "approx()")?, n(1, "approx()")?, n(2, "approx()")?) else { return Ok(V::Null) };
+                let (Some(a), Some(b), Some(tol)) = (n(0, "approx()")?, n(1, "approx()")?, n(2, "approx()")?) else { return Ok(Value::Null) };
                 // the bounds b - tol and b + tol, widened by a few ULPs: |a - b|
                 // and the bounds themselves round, so a value written on the
                 // bound (1.000002 for 1 within 2e-6) would fall just outside it
                 let tol = tol.abs();
                 let (lo, hi) = (b - tol, b + tol);
                 let ulps = |x: f64| x.abs() * 8.0 * f64::EPSILON;
-                Ok(V::Bool(a >= lo - ulps(lo) && a <= hi + ulps(hi)))
+                Ok(Value::Bool(a >= lo - ulps(lo) && a <= hi + ulps(hi)))
             }
             F::Degrees => math1!("degrees()", f64::to_degrees),
             F::Radians => math1!("radians()", f64::to_radians),
-            F::List => Ok(V::list(args.iter().map(|a| self.eval(a)).collect::<Result<_, _>>()?)),
+            F::List => Ok(Value::list(args.iter().map(|a| self.eval(a)).collect::<Result<_, _>>()?)),
             F::At => {
                 let l = self.list_of(v(0)?);
-                let Some(i) = self.arg_int(args, 1, "at() index")? else { return Ok(V::Null) };
+                let Some(i) = self.arg_int(args, 1, "at() index")? else { return Ok(Value::Null) };
                 let i = if i < 0 { l.len() as i64 + i } else { i };
-                Ok(if i < 0 { V::Null } else { l.get(i as usize).cloned().unwrap_or(V::Null) })
+                Ok(if i < 0 { Value::Null } else { l.get(i as usize).cloned().unwrap_or(Value::Null) })
             }
-            F::Last => Ok(self.list_of(v(0)?).pop().unwrap_or(V::Null)),
+            F::Last => Ok(self.list_of(v(0)?).pop().unwrap_or(Value::Null)),
             F::Distinct => {
                 let mut seen = std::collections::HashSet::new();
                 let mut out = Vec::new();
@@ -1548,10 +1548,10 @@ impl<'a, 'm> Env<'a, 'm> {
                         out.push(x);
                     }
                 }
-                Ok(V::list(out))
+                Ok(Value::list(out))
             }
             F::Sort => {
-                let mut l: Vec<V> = self.list_of(v(0)?).into_iter().map(|x| self.named(x)).collect();
+                let mut l: Vec<Value> = self.list_of(v(0)?).into_iter().map(|x| self.named(x)).collect();
                 let all_num = l.iter().all(|x| x.is_null() || x.as_num().is_some());
                 l.sort_by(|a, b| {
                     if all_num {
@@ -1560,10 +1560,10 @@ impl<'a, 'm> Env<'a, 'm> {
                         a.to_string().cmp(&b.to_string())
                     }
                 });
-                Ok(V::list(l))
+                Ok(Value::list(l))
             }
             F::Convert => {
-                let Some(x) = n(0, "convert()")? else { return Ok(V::Null) };
+                let Some(x) = n(0, "convert()")? else { return Ok(Value::Null) };
                 let (from, to) = if args.len() == 3 {
                     (t(1)?.unwrap_or_default(), t(2)?.unwrap_or_default())
                 } else {
@@ -1575,51 +1575,51 @@ impl<'a, 'm> Env<'a, 'm> {
                 num_v(units::convert(x, &from, &to)?)
             }
             F::Unit => {
-                let Some(k) = t(0)? else { return Ok(V::Null) };
+                let Some(k) = t(0)? else { return Ok(Value::Null) };
                 let ty = k.trim().to_ascii_uppercase();
                 let ty = if ty.ends_with("UNIT") { ty } else { format!("{ty}UNIT") };
-                Ok(self.cx.units.symbol(&ty).map_or(V::Null, V::str))
+                Ok(self.cx.units.symbol(&ty).map_or(Value::Null, Value::str))
             }
-            F::Schema => Ok(V::str(self.cx.schema.as_str())),
+            F::Schema => Ok(Value::str(self.cx.schema.as_str())),
             F::IdsFacet => {
                 let id = self.cur()?;
-                let Some(src) = t(0)? else { return Ok(V::Null) };
+                let Some(src) = t(0)? else { return Ok(Value::Null) };
                 let c = crate::ids::check::parsed(&src)?;
-                Ok(V::Bool(crate::ids::check::eval(self.cx, id, &c)))
+                Ok(Value::Bool(crate::ids::check::eval(self.cx, id, &c)))
             }
             F::IsA => {
                 let (id, pat) = if args.len() == 2 { (self.arg_elem(args, 0)?, t(1)?) } else { (Some(self.cur()?), t(0)?) };
-                let (Some(id), Some(pat)) = (id, pat) else { return Ok(V::Null) };
+                let (Some(id), Some(pat)) = (id, pat) else { return Ok(Value::Null) };
                 let ty = self.cx.m.type_of(id).unwrap_or("");
-                Ok(V::Bool(pat.split(',').any(|p| wildcard(ty, &p.trim().to_ascii_uppercase()))))
+                Ok(Value::Bool(pat.split(',').any(|p| wildcard(ty, &p.trim().to_ascii_uppercase()))))
             }
             F::HasPset | F::Psets => {
                 let id = if (f == F::HasPset && args.len() == 2) || (f == F::Psets && args.len() == 1) { self.arg_elem(args, args.len() - 1)? } else { Some(self.cur()?) };
-                let Some(id) = id else { return Ok(V::Null) };
+                let Some(id) = id else { return Ok(Value::Null) };
                 let r = self.record(id)?;
                 if f == F::HasPset {
-                    let Some(name) = t(0)? else { return Ok(V::Null) };
-                    Ok(V::Bool(r.props.iter().any(|p| p.0.eq_ignore_ascii_case(&name) || wildcard(&p.0.to_lowercase(), &name.to_lowercase()))))
+                    let Some(name) = t(0)? else { return Ok(Value::Null) };
+                    Ok(Value::Bool(r.props.iter().any(|p| p.0.eq_ignore_ascii_case(&name) || wildcard(&p.0.to_lowercase(), &name.to_lowercase()))))
                 } else {
-                    let mut names: Vec<V> = Vec::new();
+                    let mut names: Vec<Value> = Vec::new();
                     for p in &r.props {
-                        if !names.iter().any(|n| matches!(n, V::Str(s) if **s == *p.0)) {
-                            names.push(V::str(p.0.as_str()));
+                        if !names.iter().any(|n| matches!(n, Value::Str(s) if **s == *p.0)) {
+                            names.push(Value::str(p.0.as_str()));
                         }
                     }
-                    Ok(V::list(names))
+                    Ok(Value::list(names))
                 }
             }
             F::Attr => {
                 // attr('OverallHeight'): an attribute by name, never a property
-                if let V::Str(s) = self.eval(&args[0])? {
+                if let Value::Str(s) = self.eval(&args[0])? {
                     if parse_num(&s).is_none() {
-                        let Some(id) = self.arg_elem(args, 1)? else { return Ok(V::Null) };
+                        let Some(id) = self.arg_elem(args, 1)? else { return Ok(Value::Null) };
                         return self.attr_by_name(id, &s.to_ascii_lowercase());
                     }
                 }
-                let Some(i) = self.arg_int(args, 0, "attr() position")? else { return Ok(V::Null) };
-                let Some(id) = self.arg_elem(args, 1)? else { return Ok(V::Null) };
+                let Some(i) = self.arg_int(args, 0, "attr() position")? else { return Ok(Value::Null) };
+                let Some(id) = self.arg_elem(args, 1)? else { return Ok(Value::Null) };
                 if i < 0 {
                     return Err("attr(): positions start at 0".into());
                 }
@@ -1636,18 +1636,18 @@ impl<'a, 'm> Env<'a, 'm> {
                 };
                 if f == F::Location {
                     let pl = self.cx.m.args(id).ok().and_then(|a| a.get(5).and_then(|v| v.as_ref()));
-                    let Some(pl) = pl else { return Ok(V::Null) };
+                    let Some(pl) = pl else { return Ok(Value::Null) };
                     let tf = self.cx.kernel().object_transform(pl);
                     return num_v([tf.t.x, tf.t.y, tf.t.z][ax]);
                 }
-                let Some(b) = self.bbox(id)? else { return Ok(V::Null) };
+                let Some(b) = self.bbox(id)? else { return Ok(Value::Null) };
                 num_v(match f {
                     F::BboxMin => b[ax],
                     F::BboxMax => b[ax + 3],
                     _ => b[ax + 3] - b[ax],
                 })
             }
-            F::RegexCi | F::Matches | F::Capture | F::Captures | F::RegexReplace | F::RegexSplit | F::RegexCount | F::RegexFindAll => unreachable!("regex functions compile to C::Re"),
+            F::RegexCi | F::Matches | F::Capture | F::Captures | F::RegexReplace | F::RegexSplit | F::RegexCount | F::RegexFindAll => unreachable!("regex functions compile to Expr::Re"),
         }
     }
 }
@@ -1667,6 +1667,7 @@ fn si_symbol(d: units::Dim) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::V;
 
     #[test]
     fn dates() {

@@ -1,7 +1,7 @@
 //! The result of a run: per rule, counts and the failing elements.
 
 use crate::rule::{Rule, Severity};
-use crate::value::V;
+use crate::value::Value;
 use serde_json::{json, Value as J};
 
 /// The result of one check on one element.
@@ -73,7 +73,7 @@ pub struct Failure {
     /// The rule's message for this element, or the error.
     pub message: String,
     /// The fields the check reads, with this element's values.
-    pub values: Vec<(String, V)>,
+    pub values: Vec<(String, Value)>,
 }
 
 impl Failure {

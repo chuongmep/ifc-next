@@ -75,7 +75,7 @@ pub use report::{csv_cell, Failure, Outcome, Report, RuleReport, Status};
 pub use rule::{Problem, Rule, RuleError, RuleSet, Scope, Severity};
 pub use run::{evaluate, validate, Evaluation, Options};
 pub use syntax::SyntaxError;
-pub use value::V;
+pub use value::{Value, V};
 
 use serde_json::Value as J;
 

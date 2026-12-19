@@ -32,7 +32,7 @@ use serde_json::{Map, Value as J};
 
 /// The predicates, by their names (case, spaces, `_` and `-` ignored).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Op {
+enum Predicate {
     Exists,
     NotExists,
     Eq,
@@ -147,41 +147,41 @@ fn compiles(src: &str) -> Result<(), String> {
 /// The predicate names, as listed in error messages.
 const OPS: &str = "exists, not exists, equals, not equals, greater than, at least, less than, at most, between, in list, not in list, contains, not contains, starts with, ends with, matches (regex), like (wildcards * and ?), equals property, unique, formula";
 
-impl Op {
-    fn named(s: &str) -> Option<Op> {
+impl Predicate {
+    fn named(s: &str) -> Option<Predicate> {
         let mut n = s.to_lowercase();
         n.retain(|c| !matches!(c, ' ' | '_' | '-'));
         Some(match n.as_str() {
-            "exists" | "hasvalue" | "isset" | "notempty" | "isnotempty" | "required" => Op::Exists,
-            "notexists" | "doesnotexist" | "missing" | "isempty" | "empty" | "notset" | "prohibited" => Op::NotExists,
-            "equals" | "equal" | "is" | "=" | "==" | "eq" => Op::Eq,
-            "notequals" | "notequal" | "isnot" | "!=" | "<>" | "ne" => Op::Ne,
-            "greaterthan" | "morethan" | ">" | "gt" => Op::Gt,
-            "atleast" | "min" | "minimum" | ">=" | "ge" | "notlessthan" => Op::Ge,
-            "lessthan" | "<" | "lt" => Op::Lt,
-            "atmost" | "max" | "maximum" | "<=" | "le" | "notmorethan" | "notgreaterthan" => Op::Le,
-            "between" | "range" | "within" => Op::Between,
-            "inlist" | "in" | "oneof" | "isoneof" => Op::In,
-            "notinlist" | "notin" | "noneof" => Op::NotIn,
-            "contains" | "includes" => Op::Contains,
-            "notcontains" | "doesnotcontain" | "excludes" => Op::NotContains,
-            "startswith" | "beginswith" => Op::StartsWith,
-            "endswith" => Op::EndsWith,
-            "matches" | "regex" | "matchesregex" | "pattern" => Op::Matches,
-            "like" | "wildcard" | "matcheswildcard" => Op::Like,
-            "equalsproperty" | "sameas" | "equalsfield" => Op::EqProp,
-            "unique" | "isunique" | "noduplicates" => Op::Unique,
-            "formula" | "expression" | "computed" => Op::Formula,
+            "exists" | "hasvalue" | "isset" | "notempty" | "isnotempty" | "required" => Predicate::Exists,
+            "notexists" | "doesnotexist" | "missing" | "isempty" | "empty" | "notset" | "prohibited" => Predicate::NotExists,
+            "equals" | "equal" | "is" | "=" | "==" | "eq" => Predicate::Eq,
+            "notequals" | "notequal" | "isnot" | "!=" | "<>" | "ne" => Predicate::Ne,
+            "greaterthan" | "morethan" | ">" | "gt" => Predicate::Gt,
+            "atleast" | "min" | "minimum" | ">=" | "ge" | "notlessthan" => Predicate::Ge,
+            "lessthan" | "<" | "lt" => Predicate::Lt,
+            "atmost" | "max" | "maximum" | "<=" | "le" | "notmorethan" | "notgreaterthan" => Predicate::Le,
+            "between" | "range" | "within" => Predicate::Between,
+            "inlist" | "in" | "oneof" | "isoneof" => Predicate::In,
+            "notinlist" | "notin" | "noneof" => Predicate::NotIn,
+            "contains" | "includes" => Predicate::Contains,
+            "notcontains" | "doesnotcontain" | "excludes" => Predicate::NotContains,
+            "startswith" | "beginswith" => Predicate::StartsWith,
+            "endswith" => Predicate::EndsWith,
+            "matches" | "regex" | "matchesregex" | "pattern" => Predicate::Matches,
+            "like" | "wildcard" | "matcheswildcard" => Predicate::Like,
+            "equalsproperty" | "sameas" | "equalsfield" => Predicate::EqProp,
+            "unique" | "isunique" | "noduplicates" => Predicate::Unique,
+            "formula" | "expression" | "computed" => Predicate::Formula,
             _ => return None,
         })
     }
 
     /// Passes when the positive predicate does not (on a list: no item has it).
-    fn positive(self) -> Option<Op> {
+    fn positive(self) -> Option<Predicate> {
         match self {
-            Op::Ne => Some(Op::Eq),
-            Op::NotIn => Some(Op::In),
-            Op::NotContains => Some(Op::Contains),
+            Predicate::Ne => Some(Predicate::Eq),
+            Predicate::NotIn => Some(Predicate::In),
+            Predicate::NotContains => Some(Predicate::Contains),
             _ => None,
         }
     }
@@ -417,16 +417,16 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
     }
     let get = |keys: &[&str]| keys.iter().find_map(|k| o.get(*k)).filter(|v| !v.is_null());
     let op_s = get(&["op", "predicate", "operator", "condition"]).and_then(text_of).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Op, format!("empty: the predicate is one of {OPS}")))?;
-    let op = Op::named(&op_s).ok_or_else(|| (Col::Op, format!("unknown predicate {op_s:?}{}: use {OPS}", did_you_mean(nearest(&op_s, OP_NAMES)))))?;
+    let op = Predicate::named(&op_s).ok_or_else(|| (Col::Op, format!("unknown predicate {op_s:?}{}: use {OPS}", did_you_mean(nearest(&op_s, OP_NAMES)))))?;
     let value = get(&["value", "values"]).cloned().unwrap_or(J::Null);
     let has_value = !matches!(&value, J::Null) && !matches!(&value, J::String(s) if s.trim().is_empty());
     let prop = get(&["property", "field", "parameter"]).and_then(text_of).unwrap_or_default();
-    if op == Op::Formula {
+    if op == Predicate::Formula {
         let f = text_of(&value).filter(|s| !s.is_empty()).or_else(|| Some(prop.clone()).filter(|s| !s.is_empty())).ok_or((Col::Value, "the formula predicate takes the formula as its value: [OverallWidth] + [OverallHeight] == 2000".to_string()))?;
         compiles(&f).map_err(|e| (Col::Value, e))?;
         return Ok(Cond { check: format!("({f})"), said: f, shown: None });
     }
-    if matches!(op, Op::Exists | Op::NotExists | Op::Unique) && has_value {
+    if matches!(op, Predicate::Exists | Predicate::NotExists | Predicate::Unique) && has_value {
         let v = text_of(&value).unwrap_or_else(|| value.to_string());
         return Err((Col::Value, format!("{op_s} takes no value; to compare with {v:?} use \"equals\" (or \"in list\", \"at least\", ...)")));
     }
@@ -454,20 +454,20 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
         None => format!("num({x})"),
     };
     let (test, said): (Test, String) = match positive {
-        Op::Exists | Op::NotExists => (Box::new(|x: &str| format!("exists({x})")), String::new()),
-        Op::Gt | Op::Ge | Op::Lt | Op::Le => {
+        Predicate::Exists | Predicate::NotExists => (Box::new(|x: &str| format!("exists({x})")), String::new()),
+        Predicate::Gt | Predicate::Ge | Predicate::Lt | Predicate::Le => {
             let b = num(&value, "the value", &mut unit)?;
             let t = tol.unwrap_or(0.0);
             let (sym, words, bound) = match positive {
-                Op::Gt => (">", "more than", b - t),
-                Op::Ge => (">=", "at least", b - t),
-                Op::Lt => ("<", "less than", b + t),
+                Predicate::Gt => (">", "more than", b - t),
+                Predicate::Ge => (">=", "at least", b - t),
+                Predicate::Lt => ("<", "less than", b + t),
                 _ => ("<=", "at most", b + t),
             };
             let u = unit.clone();
             (Box::new(move |x: &str| format!("{} {sym} {}", numeric(x, &u), num_lit(bound))), format!("{words} {}", num_lit(b)))
         }
-        Op::Between => {
+        Predicate::Between => {
             let items = match &value {
                 J::String(s) if s.contains("..") => s.splitn(2, "..").map(|x| J::from(x.trim())).collect(),
                 v => list(v).into_iter().map(J::from).collect::<Vec<_>>(),
@@ -487,15 +487,15 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                 format!("between {} and {}", num_lit(lo), num_lit(hi)),
             )
         }
-        Op::Eq | Op::In => {
-            let items: Vec<String> = if positive == Op::In { list(&value) } else { text_of(&value).into_iter().collect() };
+        Predicate::Eq | Predicate::In => {
+            let items: Vec<String> = if positive == Predicate::In { list(&value) } else { text_of(&value).into_iter().collect() };
             if items.is_empty() {
                 return Err((Col::Value, format!("empty: {op_s} needs a value")));
             }
             let all_num = items.iter().all(|s| num_unit(s).is_some());
             let all_bool = !all_num && items.iter().all(|s| bool_of(s).is_some());
             let shown_list = items.join(", ");
-            let said = if positive == Op::In { format!("one of {shown_list}") } else { shown_list.clone() };
+            let said = if positive == Predicate::In { format!("one of {shown_list}") } else { shown_list.clone() };
             if all_num {
                 let mut xs = Vec::new();
                 for s in &items {
@@ -519,34 +519,34 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                 }
                 let lows: Vec<String> = items.iter().map(|s| lit(&s.to_lowercase())).collect();
                 let quoted = items.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ");
-                let said = if positive == Op::In { format!("one of {quoted}") } else { quoted };
+                let said = if positive == Predicate::In { format!("one of {quoted}") } else { quoted };
                 (Box::new(move |x: &str| format!("lower(text({x})) in ({})", lows.join(", "))), said)
             }
         }
-        Op::Contains | Op::StartsWith | Op::EndsWith => {
+        Predicate::Contains | Predicate::StartsWith | Predicate::EndsWith => {
             let s = text_of(&value).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Value, format!("empty: {op_s} needs a value")))?;
             let f = match positive {
-                Op::Contains => "contains",
-                Op::StartsWith => "starts_with",
+                Predicate::Contains => "contains",
+                Predicate::StartsWith => "starts_with",
                 _ => "ends_with",
             };
             let l = lit(&s.to_lowercase());
             let words = match positive {
-                Op::Contains => "contain",
-                Op::StartsWith => "start with",
+                Predicate::Contains => "contain",
+                Predicate::StartsWith => "start with",
                 _ => "end with",
             };
             (Box::new(move |x: &str| format!("{f}(lower(text({x})), {l})")), format!("{words} '{s}'"))
         }
-        Op::Matches | Op::Like => {
+        Predicate::Matches | Predicate::Like => {
             let p = text_of(&value).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Value, format!("empty: {op_s} needs a pattern")))?;
-            let re = if positive == Op::Like { wildcard(&p) } else { format!("^(?:{p})$") };
+            let re = if positive == Predicate::Like { wildcard(&p) } else { format!("^(?:{p})$") };
             regex::Regex::new(&re).map_err(|e| (Col::Value, format!("pattern '{p}' is not a valid regular expression: {}", e.to_string().lines().last().unwrap_or("").trim_start_matches("error: "))))?;
             let l = lit(&re);
-            let words = if positive == Op::Like { format!("look like {p}") } else { format!("match {p}") };
+            let words = if positive == Predicate::Like { format!("look like {p}") } else { format!("match {p}") };
             (Box::new(move |x: &str| format!("matches(text({x}), {l})")), words)
         }
-        Op::EqProp => {
+        Predicate::EqProp => {
             let other = text_of(&value).filter(|s| !s.is_empty()).ok_or((Col::Value, "empty: equals property takes the other property as its value (@host.Pset_WallCommon.FireRating)".to_string()))?;
             let o = parse_path(&other).map_err(|e| (Col::Value, e))?;
             let Some(ox) = o.single() else { return Err((Col::Value, format!("{other}: equals property compares with one value, not a list"))) };
@@ -561,31 +561,31 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                 words,
             )
         }
-        Op::Unique => {
+        Predicate::Unique => {
             if path.many() {
                 return Err((Col::Property, "unique compares one value per element, not a list".into()));
             }
             (Box::new(|x: &str| format!("is_unique({x})")), "unique".into())
         }
-        Op::Ne | Op::NotIn | Op::NotContains | Op::Formula => unreachable!("handled above"),
+        Predicate::Ne | Predicate::NotIn | Predicate::NotContains | Predicate::Formula => unreachable!("handled above"),
     };
-    let is_exists = matches!(op, Op::Exists | Op::NotExists);
+    let is_exists = matches!(op, Predicate::Exists | Predicate::NotExists);
     let mut check = path.build(&*test, is_exists);
-    if op == Op::NotExists || op.positive().is_some() {
+    if op == Predicate::NotExists || op.positive().is_some() {
         check = format!("not({check})");
     }
     let u = unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
     let tol_s = tol.filter(|t| *t > 0.0).map(|t| format!(" (± {}{u})", num_lit(t))).unwrap_or_default();
     let said = match op {
-        Op::Exists => format!("{pname} is required"),
-        Op::NotExists => format!("{pname} must be empty"),
-        Op::Unique => format!("{pname} must be unique"),
-        Op::Eq | Op::In | Op::Gt | Op::Ge | Op::Lt | Op::Le | Op::Between => format!("{pname} must be {said}{u}{tol_s}"),
-        Op::Ne | Op::NotIn => format!("{pname} must not be {said}{u}"),
-        Op::NotContains => format!("{pname} must not {said}"),
+        Predicate::Exists => format!("{pname} is required"),
+        Predicate::NotExists => format!("{pname} must be empty"),
+        Predicate::Unique => format!("{pname} must be unique"),
+        Predicate::Eq | Predicate::In | Predicate::Gt | Predicate::Ge | Predicate::Lt | Predicate::Le | Predicate::Between => format!("{pname} must be {said}{u}{tol_s}"),
+        Predicate::Ne | Predicate::NotIn => format!("{pname} must not be {said}{u}"),
+        Predicate::NotContains => format!("{pname} must not {said}"),
         _ => format!("{pname} must {said}{tol_s}"),
     };
-    let shown = if op == Op::NotExists {
+    let shown = if op == Predicate::NotExists {
         None
     } else {
         path.single().map(|x| {
@@ -964,14 +964,14 @@ fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &
         }
         last_logic = logic;
         let value = cell("value").map(|v| unquote(decimal(&v)));
-        let op_kind = op.as_deref().and_then(Op::named);
-        if class == Some(true) && matches!(op_kind, Some(Op::Eq | Op::In | Op::Like)) {
+        let op_kind = op.as_deref().and_then(Predicate::named);
+        if class == Some(true) && matches!(op_kind, Some(Predicate::Eq | Predicate::In | Predicate::Like)) {
             if logic != "where" {
                 problems.push(Problem::plain(rid, Some(&place(line, Some("Logic"))), "the class chooses the elements: make this row a WHERE row (CHECK Class ... is not a check)"));
                 continue;
             }
             let v = value.clone().unwrap_or_default();
-            let ts = if op_kind == Some(Op::Eq) { vec![v] } else { list(&J::from(v)) };
+            let ts = if op_kind == Some(Predicate::Eq) { vec![v] } else { list(&J::from(v)) };
             if ts.is_empty() || ts.iter().any(|t| t.is_empty()) {
                 problems.push(Problem::plain(rid, Some(&place(line, Some("Value"))), "empty: the class, such as IfcDoor (or IfcWall; IfcSlab with in list)"));
                 continue;

@@ -26,7 +26,7 @@
 //! expressions are written as they are (`'^D-\d{3}$'`); only `\'` / `\"`
 //! (the quote of the string) and a doubled quote (`''`) stand for the quote.
 
-use crate::value::{parse_num, V};
+use crate::value::{parse_num, Value};
 use std::fmt;
 
 /// A position in the source: byte offsets `start..end`.
@@ -346,16 +346,16 @@ pub enum UnOp {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     /// The expression.
-    pub ex: Ex,
+    pub ex: NodeKind,
     /// Where it is written.
     pub span: Span,
 }
 
 /// Expressions.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Ex {
+pub enum NodeKind {
     /// A number, text, `true`, `false` or `null`.
-    Lit(V),
+    Lit(Value),
     /// `[name]`.
     Field(String),
     /// `base.[name]` / `base[name]`.
@@ -379,6 +379,9 @@ pub enum Ex {
     /// `x is [not] null` (`empty` = `true` for `is empty`).
     Is { x: Box<Node>, empty: bool, negated: bool },
 }
+
+/// Short name of [`NodeKind`].
+pub type Ex = NodeKind;
 
 // ------------------------------------------------------------------- parser
 
@@ -525,7 +528,7 @@ impl Parser<'_> {
             let x = self.not()?;
             self.depth -= 1;
             let span = s.to(x.span);
-            return Ok(Node { ex: Ex::Un(UnOp::Not, Box::new(x)), span });
+            return Ok(Node { ex: NodeKind::Un(UnOp::Not, Box::new(x)), span });
         }
         self.cmp()
     }
@@ -558,7 +561,7 @@ impl Parser<'_> {
             self.next();
             let b = self.concat()?;
             let span = a.span.to(b.span);
-            return Ok(Node { ex: Ex::In(Box::new(a), Box::new(b), negated), span });
+            return Ok(Node { ex: NodeKind::In(Box::new(a), Box::new(b), negated), span });
         }
         if self.is_kw("between") {
             self.next();
@@ -570,7 +573,7 @@ impl Parser<'_> {
             self.next();
             let hi = self.concat()?;
             let span = a.span.to(hi.span);
-            return Ok(Node { ex: Ex::Between(Box::new(a), Box::new(lo), Box::new(hi), negated), span });
+            return Ok(Node { ex: NodeKind::Between(Box::new(a), Box::new(lo), Box::new(hi), negated), span });
         }
         if self.is_kw("is") {
             let s = self.next().1;
@@ -590,7 +593,7 @@ impl Parser<'_> {
             };
             let e = self.next().1;
             let span = a.span.to(e);
-            return Ok(Node { ex: Ex::Is { x: Box::new(a), empty, negated }, span });
+            return Ok(Node { ex: NodeKind::Is { x: Box::new(a), empty, negated }, span });
         }
         Ok(a)
     }
@@ -664,7 +667,7 @@ impl Parser<'_> {
             let x = self.unary()?;
             self.depth -= 1;
             let span = s.to(x.span);
-            return Ok(Node { ex: Ex::Un(op, Box::new(x)), span });
+            return Ok(Node { ex: NodeKind::Un(op, Box::new(x)), span });
         }
         self.pow()
     }
@@ -694,14 +697,14 @@ impl Parser<'_> {
                         return Err(SyntaxError::new(format!("expected a [field] after \".\", found {}", t.describe()), s));
                     };
                     let span = a.span.to(s);
-                    a = Node { ex: Ex::Path(Box::new(a), name), span };
+                    a = Node { ex: NodeKind::Path(Box::new(a), name), span };
                 }
                 // `[Type][Mark]`, the spreadsheet-style chain
-                Tok::Field(name) if matches!(a.ex, Ex::Field(_) | Ex::Path(..) | Ex::It | Ex::Outer) => {
+                Tok::Field(name) if matches!(a.ex, NodeKind::Field(_) | NodeKind::Path(..) | NodeKind::It | NodeKind::Outer) => {
                     let s = self.next().1;
                     self.chain(&mut n)?;
                     let span = a.span.to(s);
-                    a = Node { ex: Ex::Path(Box::new(a), name), span };
+                    a = Node { ex: NodeKind::Path(Box::new(a), name), span };
                 }
                 _ => {
                     self.depth -= n;
@@ -713,15 +716,15 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Result<Node, SyntaxError> {
         let (t, s) = self.next();
-        let lit = |v: V| Ok(Node { ex: Ex::Lit(v), span: s });
+        let lit = |v: Value| Ok(Node { ex: NodeKind::Lit(v), span: s });
         match t {
-            Tok::Num(n) => lit(V::Num(n)),
-            Tok::Str(x) => lit(V::str(x)),
-            Tok::Field(f) => Ok(Node { ex: Ex::Field(f), span: s }),
+            Tok::Num(n) => lit(Value::Num(n)),
+            Tok::Str(x) => lit(Value::str(x)),
+            Tok::Field(f) => Ok(Node { ex: NodeKind::Field(f), span: s }),
             Tok::LParen => {
                 if matches!(self.peek(), Tok::RParen) {
                     let e = self.next().1;
-                    return Ok(Node { ex: Ex::List(Vec::new()), span: s.to(e) });
+                    return Ok(Node { ex: NodeKind::List(Vec::new()), span: s.to(e) });
                 }
                 let first = self.expr()?;
                 if matches!(self.peek(), Tok::Comma) {
@@ -734,7 +737,7 @@ impl Parser<'_> {
                         items.push(self.expr()?);
                     }
                     let e = self.expect(Tok::RParen, "\")\" to close the list")?;
-                    return Ok(Node { ex: Ex::List(items), span: s.to(e) });
+                    return Ok(Node { ex: NodeKind::List(items), span: s.to(e) });
                 }
                 let e = self.expect(Tok::RParen, "\")\"")?;
                 Ok(Node { ex: first.ex, span: s.to(e) })
@@ -754,15 +757,15 @@ impl Parser<'_> {
                         }
                     }
                     let e = self.expect(Tok::RParen, &format!("\",\" or \")\" in the call of {name}"))?;
-                    return Ok(Node { ex: Ex::Call(name, args), span: s.to(e) });
+                    return Ok(Node { ex: NodeKind::Call(name, args), span: s.to(e) });
                 }
                 match name.to_ascii_lowercase().as_str() {
-                    "true" => lit(V::Bool(true)),
-                    "false" => lit(V::Bool(false)),
-                    "null" | "nothing" => lit(V::Null),
-                    "it" => Ok(Node { ex: Ex::It, span: s }),
-                    "outer" => Ok(Node { ex: Ex::Outer, span: s }),
-                    "pi" => lit(V::Num(std::f64::consts::PI)),
+                    "true" => lit(Value::Bool(true)),
+                    "false" => lit(Value::Bool(false)),
+                    "null" | "nothing" => lit(Value::Null),
+                    "it" => Ok(Node { ex: NodeKind::It, span: s }),
+                    "outer" => Ok(Node { ex: NodeKind::Outer, span: s }),
+                    "pi" => lit(Value::Num(std::f64::consts::PI)),
                     _ => Err(SyntaxError::new(
                         format!("unknown name {name:?}: write fields in brackets ([{name}]), text in quotes ('{name}'), functions with parentheses ({name}(...))"),
                         s,
@@ -776,7 +779,7 @@ impl Parser<'_> {
 
 fn bin(op: BinOp, a: Node, b: Node) -> Node {
     let span = a.span.to(b.span);
-    Node { ex: Ex::Bin(op, Box::new(a), Box::new(b)), span }
+    Node { ex: NodeKind::Bin(op, Box::new(a), Box::new(b)), span }
 }
 
 /// A chain of an associative operator (`and`, `or`, `xor`, `&`) as a balanced
@@ -798,12 +801,12 @@ fn tree_depth(root: &Node) -> usize {
     while let Some((n, d)) = stack.pop() {
         max = max.max(d);
         let kids: Vec<&Node> = match &n.ex {
-            Ex::Lit(_) | Ex::Field(_) | Ex::It | Ex::Outer => Vec::new(),
-            Ex::Path(b, _) | Ex::Un(_, b) => vec![b],
-            Ex::Call(_, args) | Ex::List(args) => args.iter().collect(),
-            Ex::Bin(_, a, b) | Ex::In(a, b, _) => vec![a, b],
-            Ex::Between(a, b, c, _) => vec![a, b, c],
-            Ex::Is { x, .. } => vec![x],
+            NodeKind::Lit(_) | NodeKind::Field(_) | NodeKind::It | NodeKind::Outer => Vec::new(),
+            NodeKind::Path(b, _) | NodeKind::Un(_, b) => vec![b],
+            NodeKind::Call(_, args) | NodeKind::List(args) => args.iter().collect(),
+            NodeKind::Bin(_, a, b) | NodeKind::In(a, b, _) => vec![a, b],
+            NodeKind::Between(a, b, c, _) => vec![a, b, c],
+            NodeKind::Is { x, .. } => vec![x],
         };
         stack.extend(kids.into_iter().map(|k| (k, d + 1)));
     }
@@ -813,6 +816,7 @@ fn tree_depth(root: &Node) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::V;
 
     /// The tree as compact text, to check the shape of a parse.
     fn show(n: &Node) -> String {

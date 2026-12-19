@@ -35,12 +35,15 @@ pub struct Restriction {
 
 /// A value of the model, to match against an IDS value.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Mv {
+pub enum ModelValue {
     Text(String),
     Int(i64),
     Real(f64),
     Bool(bool),
 }
+
+/// Short name of [`ModelValue`].
+pub type Mv = ModelValue;
 
 /// Whether `s` is a number as XSD writes one: `42`, `-4.2`, `1.`, `.5`, `1e3`.
 pub fn is_number(s: &str) -> bool {
@@ -79,30 +82,30 @@ pub fn real_eq(x: f64, v: f64) -> bool {
 }
 
 /// Whether model value `x` equals the IDS text `s`.
-fn simple_eq(s: &str, x: &Mv) -> bool {
+fn simple_eq(s: &str, x: &ModelValue) -> bool {
     match x {
-        Mv::Text(t) => t == s,
-        Mv::Bool(b) => match s {
+        ModelValue::Text(t) => t == s,
+        ModelValue::Bool(b) => match s {
             "true" | "1" => *b,
             "false" | "0" => !*b,
             _ => false,
         },
-        Mv::Int(i) => is_integer(s) && s.trim().parse::<i64>().is_ok_and(|n| n == *i),
-        Mv::Real(r) => is_number(s) && s.trim().parse::<f64>().is_ok_and(|v| real_eq(*r, v)),
+        ModelValue::Int(i) => is_integer(s) && s.trim().parse::<i64>().is_ok_and(|n| n == *i),
+        ModelValue::Real(r) => is_number(s) && s.trim().parse::<f64>().is_ok_and(|v| real_eq(*r, v)),
     }
 }
 
-fn num(x: &Mv) -> Option<f64> {
+fn num(x: &ModelValue) -> Option<f64> {
     match x {
-        Mv::Int(i) => Some(*i as f64),
-        Mv::Real(r) => Some(*r),
+        ModelValue::Int(i) => Some(*i as f64),
+        ModelValue::Real(r) => Some(*r),
         _ => None,
     }
 }
 
 impl Val {
     /// Whether model value `x` matches.
-    pub fn matches(&self, x: &Mv) -> bool {
+    pub fn matches(&self, x: &ModelValue) -> bool {
         match self {
             Val::Simple(s) => simple_eq(s, x),
             Val::Restriction(r) => {
@@ -110,7 +113,7 @@ impl Val {
                     return false;
                 }
                 if !r.regexes.is_empty() {
-                    let Mv::Text(t) = x else { return false };
+                    let ModelValue::Text(t) = x else { return false };
                     if !r.regexes.iter().any(|re| re.is_match(t)) {
                         return false;
                     }
@@ -128,7 +131,7 @@ impl Val {
                     }
                 }
                 for (op, n) in &r.lengths {
-                    let Mv::Text(t) = x else { return false };
+                    let ModelValue::Text(t) = x else { return false };
                     let (l, Ok(n)) = (t.chars().count(), n.trim().parse::<usize>()) else { return false };
                     let ok = match *op {
                         "==" => l == n,
@@ -153,7 +156,7 @@ impl Val {
     /// Whether `s` matches as a name (the IDS name of an attribute, a
     /// property, a set, a class): text, exactly.
     pub fn matches_name(&self, s: &str) -> bool {
-        self.matches(&Mv::Text(s.to_string()))
+        self.matches(&ModelValue::Text(s.to_string()))
     }
 
     /// The one name this value gives, if it is a simple value.
