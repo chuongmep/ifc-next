@@ -5,7 +5,8 @@ use crate::http::reply::Reply;
 use crate::http::request::{json_body, query_args};
 use crate::http::Context;
 use crate::httpd::Request;
-use crate::workspace::{in_use, Workspace, STREAM_OPS};
+use crate::workspace::{in_use, Workspace};
+use ifcnext_ops::ops::model::model_op;
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Value as Json};
 
@@ -50,7 +51,7 @@ pub(in crate::http) fn op(ctx: Context<'_>, req: &mut Request<'_>, method: &str,
     if op == "convert" && method == "GET" {
         return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
     }
-    if STREAM_OPS.contains(&op.as_str()) {
+    if model_op(&op).is_some_and(|o| o.is_stream()) {
         // the permit is released before streaming: each batch takes its own
         return ctx.ws.stream(&op, &args).map(Reply::Stream);
     }

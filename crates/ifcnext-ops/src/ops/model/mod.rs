@@ -28,6 +28,13 @@ pub struct ModelOp {
     pub in_browser: bool,
 }
 
+impl ModelOp {
+    /// Whether it returns a stream of records (NDJSON over HTTP), not one reply.
+    pub fn is_stream(&self) -> bool {
+        matches!(self.kind, Stream(_))
+    }
+}
+
 /// What an operation returns, and the function that runs it.
 #[derive(Clone, Copy)]
 pub enum OpKind {

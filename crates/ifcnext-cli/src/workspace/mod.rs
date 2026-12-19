@@ -28,7 +28,8 @@ use crate::files::{self, Files, Meta, Store};
 use crate::registry::Registry;
 use crate::remote::{Location, Remote};
 use cache::ModelCache;
-use ifcnext_ops::{ops, ErrorCode, Object, OpError, OpResult, Records};
+use ifcnext_ops::ops::{self, model::model_op};
+use ifcnext_ops::{ErrorCode, Object, OpError, OpResult, Records};
 use load::{Loader, Source};
 use paths::{check_rel, client_path};
 use root::Root;
@@ -40,10 +41,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-/// Operations that return a stream of records (NDJSON over HTTP).
-pub const STREAM_OPS: &[&str] = &["elements", "entities"];
-/// Operations that take a model (`"model": "<path>"`).
-pub const MODEL_OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "elements", "entities", "evaluate"];
 /// A remote model in the cache is checked for a new version (one `HEAD`
 /// request) at most this often.
 const REMOTE_RECHECK: Duration = Duration::from_secs(30);
@@ -228,7 +225,7 @@ impl Workspace {
             "validate" => self.validate(req)?,
             "validate_check" => ops::call_static(op, req, &[])?,
             "convert" => self.convert(req)?,
-            _ if MODEL_OPS.contains(&op) => self.model(model_arg(req)?)?.call(op, req, &[])?,
+            _ if model_op(op).is_some_and(|o| !o.server_handles) => self.model(model_arg(req)?)?.call(op, req, &[])?,
             _ => return Err(ops::unknown(op)),
         };
         serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
@@ -292,7 +289,7 @@ impl Workspace {
     /// Start a streaming operation (`elements`, `entities`). Logged, as are its records.
     pub fn stream(&self, op: &str, req: &Json) -> OpResult<Records> {
         let recs = ifcnext_ops::log::traced(op, || {
-            if !STREAM_OPS.contains(&op) {
+            if !model_op(op).is_some_and(|o| o.is_stream()) {
                 return Err(ops::unknown(op));
             }
             self.model(model_arg(req)?)?.stream(op, req, &[])
