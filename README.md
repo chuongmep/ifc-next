@@ -15,7 +15,7 @@
 
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
-[![Rust](https://img.shields.io/badge/rust-1.87%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
+[![Rust](https://img.shields.io/badge/rust-1.88%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
 [![IFC](https://img.shields.io/badge/IFC-2x3%20%C2%B7%204%20%C2%B7%204x3-0e7c66)](docs/DESIGN.md)
 <br>
 [![SDKs](https://img.shields.io/badge/SDKs-12%20languages-0e7c66)](#sdks)

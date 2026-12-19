@@ -6,7 +6,7 @@ documentation are all welcome. The full guide, with the quality bar and a map of
 
 ## Build and test
 
-You need Rust 1.87 or newer (`rust-toolchain.toml` pins the version CI uses).
+You need Rust 1.88 or newer (`rust-toolchain.toml` pins the version CI uses).
 
 ```sh
 cargo build --workspace

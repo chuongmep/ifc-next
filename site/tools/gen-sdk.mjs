@@ -35,7 +35,7 @@ const c = (s) => `<code>${esc(s)}</code>`;
 // Shared steps --------------------------------------------------------------------------
 
 const BUILD_LIB = `<p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
+toolchain (1.88+):</p>
 ${code("sh", "cargo build --release -p ifcnext-ffi")}
 ${table(["OS", "Library", "Import library / link name"], [
   ["Windows", c("target\\release\\ifcnext.dll"), c("target\\release\\ifcnext.dll.lib")],
@@ -258,7 +258,7 @@ const L = [
     slug: "rust", name: "Rust", hl: "rs", tested: true,
     file: "bindings/rust/example.rs", out: "bindings/rust/example.out",
     mechanism: "The <code>ifcnext</code> crate itself: no FFI, no binding",
-    needs: "Rust 1.87+",
+    needs: "Rust 1.88+",
     binding: "crates/ifcnext (re-exports ifcnext-core, -write, -edit and -clash)",
     lead: "Open IFC models from Rust, count and filter elements, read properties and write new files. Install with <code>cargo add ifcnext</code>.",
     install: `<p>Add the crate from a checkout of the repository:</p>
@@ -1085,7 +1085,7 @@ You do not need any of this. Install the command line or the package for your la
 
 <h2 id="requirements">Requirements</h2>
 ${table(["Component", "Version", "Notes"], [
-  ["Rust toolchain", "1.87 or newer", `Install with <a href="https://rustup.rs">rustup</a>. Stable channel.`],
+  ["Rust toolchain", "1.88 or newer", `Install with <a href="https://rustup.rs">rustup</a>. Stable channel.`],
   ["C compiler / linker", "Platform default", "MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway."],
   ["Disk", "~1.5 GB", "For the <code>target/</code> build directory"],
   ["Everything else", "—", "No OpenCASCADE, CGAL, Boost or Python. No code generation step."],

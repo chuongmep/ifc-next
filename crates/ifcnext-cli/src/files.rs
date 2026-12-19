@@ -651,7 +651,7 @@ pub fn is_id(s: &str) -> bool {
 /// A new UUIDv7: 48 bits of milliseconds since 1970, then random bits.
 pub fn new_id() -> String {
     let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b[6..]).expect("the system's random source");
+    getrandom::fill(&mut b[6..]).expect("the system's random source");
     let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
     b[6] = 0x70 | (b[6] & 0x0f);

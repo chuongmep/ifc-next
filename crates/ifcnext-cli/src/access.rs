@@ -319,7 +319,7 @@ fn sha256_hex(s: &str) -> String {
 
 fn random_hex(n: usize) -> String {
     let mut b = vec![0u8; n];
-    getrandom::getrandom(&mut b).expect("the system's random source");
+    getrandom::fill(&mut b).expect("the system's random source");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
