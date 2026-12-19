@@ -1,0 +1,131 @@
+//! What the evaluator reads: the model with its indices, and the per-thread
+//! caches.
+
+use crate::compile::Reads;
+use crate::graph::Graph;
+use crate::value::Value;
+use ifcnext::geom::{Kernel, Settings};
+use ifcnext::query::{wildcard, Index, Record};
+use ifcnext::units::Units;
+use ifcnext::{FxMap, Model};
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Everything about one model that the evaluator reads, built once per run.
+pub struct Ctx<'m> {
+    pub m: &'m Model,
+    pub ix: Index<'m>,
+    pub g: Graph,
+    pub units: Units,
+    pub schema: String,
+    kernel: OnceLock<Kernel<'m>>,
+    elements: Mutex<FxMap<String, Arc<Vec<u64>>>>,
+    object_types: OnceLock<Vec<String>>,
+    /// Values of the element-independent parts ([`Expr::Once`]).
+    pub(super) once: Mutex<FxMap<usize, Value>>,
+    /// The relationships of IDS facets.
+    ids: OnceLock<crate::ids::check::Index>,
+}
+
+impl<'m> Ctx<'m> {
+    pub fn new(m: &'m Model, ix: Index<'m>, g: Graph) -> Ctx<'m> {
+        Ctx { m, ix, g, units: Units::of(m), schema: m.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
+    }
+
+    pub(super) fn kernel(&self) -> &Kernel<'m> {
+        self.kernel.get_or_init(|| Kernel::new(self.m, Settings::default()))
+    }
+
+    /// Build what is shared and built lazily before the parallel passes. Their
+    /// builders run rayon themselves: built from inside a rayon task, the task
+    /// building can steal another that waits on the same `OnceLock`, and every
+    /// worker ends up waiting (a deadlock seen with `location()` on ports).
+    pub fn warm(&self, reads: Reads) {
+        self.object_types();
+        if reads.ids {
+            self.ids_index();
+        }
+        if reads.geometry {
+            self.kernel();
+        }
+    }
+
+    /// The relationships IDS facets follow.
+    pub fn ids_index(&self) -> &crate::ids::check::Index {
+        self.ids.get_or_init(|| crate::ids::check::Index::build(self.m))
+    }
+
+    /// The entity types type globs can select: the object types, and the
+    /// types named without a wildcard (`IfcMaterial`, `IfcPerson`: entities
+    /// without a GlobalId, which an IDS may name).
+    pub fn types_for<'a>(&self, globs: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let mut out: Vec<String> = self.object_types().to_vec();
+        for g in globs {
+            let g = g.trim().to_ascii_uppercase();
+            if !g.is_empty() && !g.contains(['*', '?']) && !out.contains(&g) && self.m.count_of(&g) > 0 {
+                out.push(g);
+            }
+        }
+        out
+    }
+
+    /// Object entity types (rooted, not relationships or property sets).
+    pub fn object_types(&self) -> &[String] {
+        self.object_types.get_or_init(|| ifcnext::query::object_types(self.m))
+    }
+
+    /// Ids of the objects whose type matches `pattern`: globs separated by
+    /// commas, as in `is_a` (cached).
+    pub fn elements_of(&self, pattern: &str) -> Arc<Vec<u64>> {
+        let key = pattern.trim().to_ascii_uppercase();
+        if let Some(v) = self.elements.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return v.clone();
+        }
+        let globs: Vec<&str> = key.split(',').map(str::trim).filter(|g| !g.is_empty()).collect();
+        let types = self.types_for(globs.iter().copied());
+        let mut ids: Vec<u64> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).flat_map(|t| self.m.by_type(t).map(|e| e.id())).collect();
+        ids.sort_unstable();
+        let v = Arc::new(ids);
+        self.elements.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
+        v
+    }
+}
+
+/// Per-thread caches: records of the elements a formula looks at (the
+/// current one, its type, its host) and their bounding boxes.
+#[derive(Default)]
+pub struct Cache {
+    pub(super) recs: RefCell<FxMap<u64, Arc<Record>>>,
+    pub(super) boxes: RefCell<FxMap<u64, Option<[f64; 6]>>>,
+}
+
+/// Records kept per thread before the cache is cleared.
+const CACHE_RECORDS: usize = 4096;
+
+impl Cache {
+    /// Drop the records (between elements of a batch, keeping types and
+    /// hosts that the next elements share would need a smarter policy: the
+    /// size cap keeps memory bounded either way).
+    pub fn trim(&self) {
+        let mut r = self.recs.borrow_mut();
+        if r.len() > CACHE_RECORDS {
+            r.clear();
+        }
+        let mut b = self.boxes.borrow_mut();
+        if b.len() > CACHE_RECORDS {
+            b.clear();
+        }
+    }
+}
+
+/// Whether the entity type `ty` matches the type glob `pat` (both upper
+/// case). A glob with `*` or `?` leaves type objects out unless it names
+/// them: `IfcDoor*` is the doors, not `IFCDOORTYPE`; `IfcDoorType` and
+/// `Ifc*Type` are types.
+pub fn type_glob(ty: &str, pat: &str) -> bool {
+    if !wildcard(ty, pat) {
+        return false;
+    }
+    let glob = pat.contains('*') || pat.contains('?');
+    !glob || !ifcnext_write::schema::is_type_name(ty) || pat.contains("TYPE") || pat.contains("STYLE")
+}
