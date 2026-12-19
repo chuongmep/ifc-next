@@ -3,7 +3,8 @@
 use super::{found, Ctx};
 use crate::cli::{ClashArgs, Format};
 use crate::error::{Fail, R};
-use crate::output::{csv_cell, Out};
+use crate::output::Out;
+use ifcnext::common::csv_cell;
 use ifcnext::Model;
 use ifcnext_clash::{run as run_tests, tests_from_json, Report, Test};
 use serde_json::{json, Value as Json};
@@ -98,7 +99,7 @@ fn csv(out: &mut Out, r: &Report) -> std::io::Result<()> {
         for c in &t.clashes {
             let item = |i: usize| {
                 let it = &r.items[i];
-                [csv_cell(&r.models[it.model]), it.id.to_string(), csv_cell(&it.guid), it.ty.clone(), csv_cell(&it.name)].join(",")
+                format!("{},{},{},{},{}", csv_cell(&r.models[it.model]), it.id, csv_cell(&it.guid), it.ty, csv_cell(&it.name))
             };
             out.line(&format!("{},{},{:.6},{},{},{:.3},{:.3},{:.3}", csv_cell(&t.test.name), t.test.kind.name(), c.distance, item(c.a), item(c.b), c.point.x, c.point.y, c.point.z))?;
         }

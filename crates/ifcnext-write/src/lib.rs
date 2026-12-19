@@ -30,6 +30,7 @@ macro_rules! bail {
 #[cfg(feature = "json")]
 pub mod args;
 pub mod atomic;
+pub mod calendar;
 mod error;
 pub mod guid;
 #[cfg(feature = "json")]

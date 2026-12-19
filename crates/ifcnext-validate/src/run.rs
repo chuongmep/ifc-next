@@ -13,7 +13,7 @@ use crate::eval::{type_glob, AggData, Cache, Ctx, Env};
 use crate::graph::Graph;
 use crate::report::{Failure, Outcome, Report, RuleReport, Status};
 use crate::rule::{Part, Rule, RuleSet, Scope, Severity};
-use crate::value::{Key, V};
+use crate::value::{Key, Value};
 use ifcnext::query::{Index, Need};
 use ifcnext::{FxMap, Model};
 use rayon::prelude::*;
@@ -139,7 +139,7 @@ fn aggregate(cx: &Ctx, f: &Formula, scope: &[u64]) -> Vec<AggData> {
                             *acc.tally.entry(k).or_insert(0) += 1;
                         }
                         _ => {
-                            if let Some(x) = v.as_num().filter(|_| !matches!(v, V::Bool(_))) {
+                            if let Some(x) = v.as_num().filter(|_| !matches!(v, Value::Bool(_))) {
                                 acc.sum += x;
                                 acc.n += 1;
                                 acc.min = Some(acc.min.map_or(x, |m| m.min(x)));
@@ -159,10 +159,10 @@ fn aggregate(cx: &Ctx, f: &Formula, scope: &[u64]) -> Vec<AggData> {
         .zip(accs)
         .map(|(a, acc)| match a.kind {
             AggKind::CountOf | AggKind::IsUnique | AggKind::DistinctOf => AggData::Tally(acc.tally, scope.len()),
-            AggKind::SumOf => AggData::Scalar(V::Num(acc.sum)),
-            AggKind::MinOf => AggData::Scalar(acc.min.map_or(V::Null, V::Num)),
-            AggKind::MaxOf => AggData::Scalar(acc.max.map_or(V::Null, V::Num)),
-            AggKind::AvgOf => AggData::Scalar(if acc.n == 0 { V::Null } else { V::Num(acc.sum / acc.n as f64) }),
+            AggKind::SumOf => AggData::Scalar(Value::Num(acc.sum)),
+            AggKind::MinOf => AggData::Scalar(acc.min.map_or(Value::Null, Value::Num)),
+            AggKind::MaxOf => AggData::Scalar(acc.max.map_or(Value::Null, Value::Num)),
+            AggKind::AvgOf => AggData::Scalar(if acc.n == 0 { Value::Null } else { Value::Num(acc.sum / acc.n as f64) }),
         })
         .collect()
 }
@@ -195,16 +195,16 @@ impl Tally {
 }
 
 /// The verdict of a check value.
-fn verdict(v: Result<V, String>) -> (Outcome, Option<String>) {
+fn verdict(v: Result<Value, String>) -> (Outcome, Option<String>) {
     match v {
-        Ok(V::Bool(true)) => (Outcome::Pass, None),
-        Ok(V::Bool(false)) => (Outcome::Fail, None),
-        Ok(V::Null) => (Outcome::Missing, None),
+        Ok(Value::Bool(true)) => (Outcome::Pass, None),
+        Ok(Value::Bool(false)) => (Outcome::Fail, None),
+        Ok(Value::Null) => (Outcome::Missing, None),
         Ok(v) => match v.truth() {
             Ok(Some(true)) => (Outcome::Pass, None),
             // a number or a list reads as a test: 0 and an empty list fail
             Ok(Some(false)) => (Outcome::Fail, None),
-            _ => (Outcome::Error, Some(format!("the check gave {} ({}), not true or false", if let V::Str(s) = &v { format!("{:?}", &**s) } else { v.to_string() }, v.kind()))),
+            _ => (Outcome::Error, Some(format!("the check gave {} ({}), not true or false", if let Value::Str(s) = &v { format!("{:?}", &**s) } else { v.to_string() }, v.kind()))),
         },
         Err(e) => (Outcome::Error, Some(e)),
     }
@@ -279,7 +279,7 @@ fn check(env: &Env, p: &Prepared, id: u64, ty: &str, t: &mut Tally, cap: Option<
     let field = |k: &str| rec.as_ref().and_then(|r| r.get(k)).map(|v| v.to_text()).filter(|s| !s.is_empty());
     let shown = if values {
         let e = Env { found: None, ..e.clone() };
-        r.check.shown.iter().map(|(label, c)| (label.clone(), e.eval(c).map(|v| e.named(v)).unwrap_or(V::Null))).collect()
+        r.check.shown.iter().map(|(label, c)| (label.clone(), e.eval(c).map(|v| e.named(v)).unwrap_or(Value::Null))).collect()
     } else {
         Vec::new()
     };
@@ -513,7 +513,7 @@ pub struct Evaluation {
     /// Name, when it has one.
     pub name: Option<String>,
     /// The value, or the error.
-    pub value: Result<V, String>,
+    pub value: Result<Value, String>,
 }
 
 /// What a rule may have misspelt: a class the model has none of (and one it

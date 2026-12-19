@@ -153,7 +153,7 @@ These upstream bugs are in areas the kernel does not cover yet:
   holes, and the other pieces become separate profiles.
 - **`geom/csg.rs`**: `trim` removes the part of a mesh inside a cutter
   without adding the cutter's faces.
-- **`geom/mod.rs`**: openings in open surfaces use `trim`.
+- **`geom/opening.rs`**: openings in open surfaces use `trim`.
 - **`tess.rs`**: the ear clipper keeps "straight" vertices (collinear points
   lying between their neighbours) instead of dropping them. Dropping them
   left T-junctions against the side faces of extrusions.

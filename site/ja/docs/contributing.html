@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dc3ef6b8495e">
+<meta name="ifcnext-source" content="5f4c2ba716e6">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>コントリビューション · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext のビルド、テスト、コントリビューションの方法：開発環境、品質基準、コードの場所、このドキュメントの更新方法。">
@@ -40,7 +40,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   <li><b>性能の変更</b>には、<code>bench/measure.ps1</code> または <code>bench/scale.ps1</code> による変更前後の数値と、出力が変わらないことの証明（たとえば変換後のファイルの SHA-256 ハッシュが一致すること）を含めます。</li>
   <li><b>新しい CLI オプション</b>は自動的に <code>ifcnext describe</code> に現れます。
   <code>crates/ifcnext-cli/tests/cli.rs</code> に CLI テストを追加し、このサイトでオプションを説明してください。</li>
-  <li><b>新しい ABI 操作</b>は <code>crates/ifcnext-ffi/src/ops/</code> に追加し、<code>docs/ABI.md</code> に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（<a href="c-abi.html#compatibility">互換性</a>を参照）。</li>
+  <li><b>新しい ABI 操作</b>は <code>crates/ifcnext-ops/src/ops/</code> に追加し、<code>docs/ABI.md</code> に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（<a href="c-abi.html#compatibility">互換性</a>を参照）。</li>
   <li><b>バインディング</b>は、「テスト済み」と呼ぶ前に、実際のツールチェーンで <code>bindings/test_all.ps1</code> が PASS を報告する必要があります。</li>
   <li><code>-D warnings</code> 付きで Clippy の警告がないこと。</li>
 </ul>
@@ -48,13 +48,13 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2 id="where-things-live">コードの場所</h2>
 <div class="table-wrap"><table>
 <tr><th>変更したいもの</th><th>編集するファイル</th></tr>
-<tr><td>解析、インデックス、保存済みインデックスの形式</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
-<tr><td>要素レコード、フィルター、グループ化</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>解析、インデックス、保存済みインデックスの形式</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model/</code></td></tr>
+<tr><td>要素レコード、フィルター、グループ化</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>表現タイプのジオメトリ</td><td><code>crates/ifcnext-core/src/geom/</code>（<code>solid.rs</code>、<code>profile.rs</code>、<code>curve.rs</code>、<code>csg.rs</code>）</td></tr>
 <tr><td>三角形分割とメッシュの修復</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
 <tr><td>出力形式</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
 <tr><td>CLI コマンドとエラーの約束事</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>ABI 操作</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>ABI 操作</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>言語バインディング</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>アプリケーション向けエクスポーター</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>このウェブサイト</td><td><code>site/</code>（下記を参照）</td></tr>

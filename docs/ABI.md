@@ -241,9 +241,9 @@ severity `error` did not pass. `fields_without_value` lists the fields no elemen
 
 | Area | Path |
 |---|---|
-| ABI + registry | `crates/ifcnext-ffi/src/lib.rs`, `ops/mod.rs` |
-| Model ops | `crates/ifcnext-ffi/src/ops/model.rs` |
-| Writer ops | `crates/ifcnext-ffi/src/ops/write.rs` |
+| ABI + registry | `crates/ifcnext-ffi/src/lib.rs`, `crates/ifcnext-ops/src/ops/mod.rs` |
+| Model ops | `crates/ifcnext-ops/src/ops/model/` |
+| Writer ops | `crates/ifcnext-ops/src/ops/write.rs` |
 | Editor | `crates/ifcnext-edit`, ops in `crates/ifcnext-ops/src/ops/edit.rs` |
 | Bindings | `bindings/<language>/` |
 | Host exporters | `exporters/<host>/` |
@@ -254,7 +254,7 @@ A writer object streams an IFC4 (default) or IFC2X3 file to disk: every
 operation writes its entities immediately, so memory stays bounded no matter
 how large the export is (the writer keeps 8 bytes per element for the
 relationships written by `finish`). Implementation: `crates/ifcnext-write`
-(also usable directly from Rust); ops: `crates/ifcnext-ffi/src/ops/write.rs`.
+(also usable directly from Rust); ops: `crates/ifcnext-ops/src/ops/write.rs`.
 Host exporters in any language use it through these operations
 (`exporters/<host>/`); `ifcnext write` (docs/CLI.md) drives the same
 operations from glTF / OBJ files. This section supersedes the "planned"
