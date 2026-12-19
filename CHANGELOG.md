@@ -105,6 +105,9 @@ when the minor version goes up, and each one is listed here.
   `ifcnext_core::common::csv_cell` (the quoting of a CSV field), which the other crates now share.
 - Rust: `ifcnext_ops::ops::model::{MODEL_OPS, model_op}`, the table of the operations on an open model,
   which the C ABI, the HTTP API and the browser module read.
+- Rust: `ifcnext_validate` has full names for its types: `Value`, `syntax::NodeKind`, `compile::{Expr, BuiltinField,
+  Function}`. The short ones (`V`, `C`, `Ex`, `Fld`, `F`, `L`) still work, as aliases; `F` and `L` are now
+  one type, `Function`.
 
 ### Changed
 
