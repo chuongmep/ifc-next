@@ -9,12 +9,57 @@ pub use open::{is_gzip_file, max_bytes, open, open_model, read_model, read_model
 pub use query::{count, element_query, elements_array, entity_json, fields, get, group, info, props, tree, units, ObjectProps, PROPS_DEFAULT_LIMIT, PROPS_MAX};
 pub use stream_open::{open_stream, StreamModelObj};
 
-use super::unknown;
+use super::{clash, convert, unknown, validate};
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::Model;
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
+use OpKind::{Reply, Stream};
 
+/// An operation on an open model: a new one is a row of [`MODEL_OPS`].
+#[derive(Clone, Copy)]
+pub struct ModelOp {
+    pub name: &'static str,
+    pub kind: OpKind,
+    /// The server has its own handling of it (several models, files under its
+    /// root) instead of passing the request on to the model.
+    pub server_handles: bool,
+    /// The browser module answers it (in one reply, also when `kind` is a stream).
+    pub in_browser: bool,
+}
+
+/// What an operation returns, and the function that runs it.
+#[derive(Clone, Copy)]
+pub enum OpKind {
+    Reply(fn(&ModelObj, &Json) -> OpResult<Out>),
+    Stream(fn(Arc<ModelObj>, &Json) -> OpResult<Records>),
+}
+
+/// Every model operation. A `const`, so that the browser module can pick its
+/// rows at compile time and link nothing of the others.
+pub const MODEL_OPS: &[ModelOp] = &[
+    ModelOp { name: "info", kind: Reply(|o, req| Ok(Out::json(info(&o.model, req)))), server_handles: false, in_browser: true },
+    ModelOp { name: "get", kind: Reply(|o, req| get(&o.model, req).map(Out::raw)), server_handles: false, in_browser: true },
+    ModelOp { name: "count", kind: Reply(|o, req| count(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
+    ModelOp { name: "group", kind: Reply(|o, req| group(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
+    ModelOp { name: "tree", kind: Reply(|o, _| Ok(Out::json(tree(&o.model)))), server_handles: false, in_browser: true },
+    ModelOp { name: "props", kind: Reply(|o, req| props(&o.model, req).map(Out::raw)), server_handles: false, in_browser: false },
+    ModelOp { name: "fields", kind: Reply(|o, req| fields(&o.model, req).map(Out::json)), server_handles: false, in_browser: false },
+    ModelOp { name: "units", kind: Reply(|o, req| units(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
+    ModelOp { name: "clash", kind: Reply(run_clash), server_handles: true, in_browser: true },
+    ModelOp { name: "convert", kind: Reply(|o, req| convert::run(&o.model, &o.path, req)), server_handles: true, in_browser: false },
+    ModelOp { name: "validate", kind: Reply(|o, req| validate::run(&o.model, req).map(Out::json)), server_handles: true, in_browser: true },
+    ModelOp { name: "evaluate", kind: Reply(|o, req| validate::evaluate(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
+    ModelOp { name: "entities", kind: Stream(stream_entities), server_handles: false, in_browser: false },
+    ModelOp { name: "elements", kind: Stream(stream_elements), server_handles: false, in_browser: true },
+];
+
+/// The row of [`MODEL_OPS`] called `name`.
+pub fn model_op(name: &str) -> Option<&'static ModelOp> {
+    MODEL_OPS.iter().find(|o| o.name == name)
+}
+
+/// [`MODEL_OPS`] as `version` lists them (a test keeps the two the same).
 pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
@@ -35,50 +80,40 @@ impl Object for ModelObj {
     }
 
     fn call(&self, op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
-        let m = &self.model;
-        match op {
-            "info" => Ok(Out::json(info(m, req))),
-            "get" => Ok(Out::raw(get(m, req)?)),
-            "count" => Ok(Out::json(count(m, req)?)),
-            "group" => Ok(Out::json(group(m, req)?)),
-            "tree" => Ok(Out::json(tree(m))),
-            "props" => Ok(Out::raw(props(m, req)?)),
-            "fields" => Ok(Out::json(fields(m, req)?)),
-            "units" => Ok(Out::json(units(m, req)?)),
-            "clash" => {
-                let name = req.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| crate::ops::clash::model_name(&self.path));
-                crate::ops::clash::run(&[(name.as_str(), m)], req).map(Out::json)
-            }
-            "convert" => crate::ops::convert::run(m, &self.path, req),
-            "validate" => crate::ops::validate::run(m, req).map(Out::json),
-            "evaluate" => crate::ops::validate::evaluate(m, req).map(Out::json),
+        match model_op(op).map(|o| o.kind) {
+            Some(OpKind::Reply(run)) => run(self, req),
             _ => Err(unknown(op)),
         }
     }
 
     fn stream(self: Arc<Self>, op: &str, req: &Json, _input: &[u8]) -> OpResult<Records> {
-        match op {
-            "entities" => {
-                let ty = req.get("type").and_then(Json::as_str).map(str::to_string);
-                let ids: Vec<u64> = match &ty {
-                    Some(t) => self.model.by_type(t).map(|e| e.id()).collect(),
-                    None => self.model.iter().map(|e| e.id()).collect(),
-                };
-                let me = self.clone();
-                Ok(Box::new(ids.into_iter().filter_map(move |id| me.model.get(id).map(|e| Ok(Out::raw(entity_json(&e)))))))
-            }
-            "elements" => {
-                let q = element_query(req)?;
-                let me = self.clone();
-                worker_records("elements", move |emit| {
-                    let sel = q.select.clone();
-                    q.run(&me.model, |r| emit(Out::raw(r.to_json(sel.as_deref()))))?;
-                    Ok(())
-                })
-            }
+        match model_op(op).map(|o| o.kind) {
+            Some(OpKind::Stream(run)) => run(self, req),
             _ => Err(unknown(op)),
         }
     }
+}
+
+fn run_clash(o: &ModelObj, req: &Json) -> OpResult<Out> {
+    let name = req.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| clash::model_name(&o.path));
+    clash::run(&[(name.as_str(), &o.model)], req).map(Out::json)
+}
+
+fn stream_entities(o: Arc<ModelObj>, req: &Json) -> OpResult<Records> {
+    let ids: Vec<u64> = match req.get("type").and_then(Json::as_str) {
+        Some(t) => o.model.by_type(t).map(|e| e.id()).collect(),
+        None => o.model.iter().map(|e| e.id()).collect(),
+    };
+    Ok(Box::new(ids.into_iter().filter_map(move |id| o.model.get(id).map(|e| Ok(Out::raw(entity_json(&e)))))))
+}
+
+fn stream_elements(o: Arc<ModelObj>, req: &Json) -> OpResult<Records> {
+    let q = element_query(req)?;
+    worker_records("elements", move |emit| {
+        let sel = q.select.clone();
+        q.run(&o.model, |r| emit(Out::raw(r.to_json(sel.as_deref()))))?;
+        Ok(())
+    })
 }
 
 /// Records produced by `produce` on a worker thread, in bounded batches:
@@ -109,6 +144,12 @@ fn worker_records(op: &'static str, produce: impl FnOnce(&mut dyn FnMut(Out) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_listed_names_are_those_of_the_table() {
+        let table: Vec<String> = MODEL_OPS.iter().map(|o| if matches!(o.kind, Stream(_)) { format!("{} (stream)", o.name) } else { o.name.to_string() }).collect();
+        assert_eq!(table, OPS);
+    }
 
     #[test]
     fn a_panic_in_a_stream_worker_is_an_error_record() {

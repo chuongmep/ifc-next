@@ -44,8 +44,8 @@ use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
-use ifcnext_ops::ops::model::ModelObj;
-use ifcnext_ops::{ErrorCode, Object, OpError};
+use ifcnext_ops::ops::model::{elements_array, ModelObj, OpKind, MODEL_OPS};
+use ifcnext_ops::{ErrorCode, OpError, Out};
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
@@ -224,6 +224,30 @@ pub fn init_logging() {
     });
 }
 
+/// Runs a model operation in one reply.
+type Run = fn(&ModelObj, &Json) -> Result<Out, OpError>;
+
+/// The rows of the shared table the module answers, picked at compile time:
+/// what only the others need (`convert` with its files, the worker threads of
+/// the streams) is not linked.
+static MODULE_OPS: [Option<(&str, Run)>; MODEL_OPS.len()] = {
+    let mut ops: [Option<(&str, Run)>; MODEL_OPS.len()] = [None; MODEL_OPS.len()];
+    let mut i = 0;
+    while i < ops.len() {
+        let op = MODEL_OPS[i];
+        if op.in_browser {
+            let run: Run = match op.kind {
+                OpKind::Reply(run) => run,
+                // `elements`, the only stream here: one array instead
+                OpKind::Stream(_) => |o, req| elements_array(&o.model, req).map(Out::raw),
+            };
+            ops[i] = Some((op.name, run));
+        }
+        i += 1;
+    }
+    ops
+};
+
 /// An open model and what the browser asks of it.
 pub struct Doc {
     // `stream` borrows the model in `obj`: it is declared (so dropped) first,
@@ -315,9 +339,13 @@ impl Doc {
     /// `units` (see [`Doc::units`]).
     pub fn call(&mut self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
-        if op == "elements" {
-            return ifcnext_ops::ops::model::elements_array(&self.obj.model, req);
+        if op == "clash_prepare" {
+            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
+            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
         }
+        let Some((_, run)) = MODULE_OPS.iter().flatten().find(|(name, _)| *name == op) else {
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
+        };
         if op == "units" {
             return self.units(req);
         }
@@ -326,22 +354,10 @@ impl Doc {
             let tests = ifcnext_ops::ops::clash::tests(req)?;
             return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
         }
-        if op == "validate" || op == "evaluate" {
-            if req.get("rules_file").is_some() {
-                return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
-            }
-            let m = &self.obj.model;
-            let v = if op == "validate" { ifcnext_ops::ops::validate::run(m, req)? } else { ifcnext_ops::ops::validate::evaluate(m, req)? };
-            return Ok(v.to_string());
+        if (op == "validate" || op == "evaluate") && req.get("rules_file").is_some() {
+            return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
         }
-        if op == "clash_prepare" {
-            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
-            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
-        }
-        if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
-        }
-        let out = self.obj.call(op, req, &[])?;
+        let out = run(&self.obj, req)?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
 }
@@ -685,6 +701,7 @@ mod exports {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ifcnext_ops::Object;
 
     fn sample() -> Model {
         let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
