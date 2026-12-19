@@ -1202,7 +1202,7 @@ fn download(ws: &Workspace, req: &Request<'_>, args: &Json) -> Result<Reply, OpE
                 o.remove("op");
             }
             let d = Sha256::digest(format!("{}\n{}\n{}", env!("CARGO_PKG_VERSION"), t.trim_end_matches(".gz"), a).as_bytes());
-            d.iter().take(16).map(|b| format!("{b:02x}")).collect::<String>()
+            crate::hex::encode(&d[..16])
         }),
         _ => None,
     };

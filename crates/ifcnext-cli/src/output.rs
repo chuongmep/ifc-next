@@ -1,6 +1,7 @@
 //! Standard output in the formats of `--format`.
 
 use crate::cli::Format;
+use ifcnext::common::csv_cell;
 use serde_json::Value as Json;
 use std::io::{BufWriter, Write};
 
@@ -30,14 +31,6 @@ impl Out {
     }
 }
 
-pub fn csv_cell(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 /// Streams records as a JSON array, NDJSON lines, CSV rows or text lines.
 pub struct RecordSink<'a> {
     out: &'a mut Out,
@@ -49,7 +42,7 @@ impl<'a> RecordSink<'a> {
         match out.fmt {
             Format::Json => out.w.write_all(b"[")?,
             Format::Csv => {
-                let h: Vec<String> = cols.iter().map(|c| csv_cell(c)).collect();
+                let h: Vec<_> = cols.iter().map(|c| csv_cell(c)).collect();
                 out.line(&h.join(","))?;
             }
             _ => {}

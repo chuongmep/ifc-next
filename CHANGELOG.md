@@ -101,6 +101,8 @@ when the minor version goes up, and each one is listed here.
   provider, and what to set. `.env.example` has a block for each, with the same steps.
 - `serve` reads `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (Render, Railway, Cloud Run, Heroku), and
   checks the store at start-up: a missing bucket or wrong credentials stop it before a port opens.
+- Rust: `ifcnext_write::calendar` (calendar dates in UTC from Unix time) and
+  `ifcnext_core::common::csv_cell` (the quoting of a CSV field), which the other crates now share.
 
 ### Changed
 

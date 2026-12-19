@@ -3,8 +3,9 @@
 use super::{found, Ctx};
 use crate::cli::Format;
 use crate::error::R;
-use crate::output::csv_cell;
-use ifcnext::meta::{self, json_str};
+use ifcnext::common::csv_cell;
+use ifcnext::meta;
+use ifcnext_ops::ops::model::ObjectProps;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -37,15 +38,16 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> R {
             eprintln!("warning: no entity #{id}");
             continue;
         };
-        let a = e.args()?;
-        let s = |k: usize| a.get(k).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-        let props = meta::properties_json(&m, &idx, *id);
+        let mut object = ObjectProps::new(&m, &idx, &e, &e.args()?);
         if cx.fmt == Format::Csv {
-            let cells = [id.to_string(), e.type_name().to_string(), s(0), s(2), props];
+            let cells = [object.id.to_string(), object.type_name, object.guid.unwrap_or_default(), object.name.unwrap_or_default(), object.properties];
             writeln!(w, "{}", cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","))?;
         } else {
             let sep = if !array { "" } else if n > 0 { ",\n" } else { "\n" };
-            write!(w, r#"{sep}{{"id":{},"type":{},"guid":{},"name":{},"properties":{}}}"#, id, json_str(e.type_name()), json_str(&s(0)), json_str(&s(2)), props)?;
+            // this command writes "" for a missing GlobalId or name (the operation: null)
+            object.guid.get_or_insert_default();
+            object.name.get_or_insert_default();
+            write!(w, "{sep}{}", object.to_json())?;
             if !array {
                 writeln!(w)?;
             }

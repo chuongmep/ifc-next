@@ -25,6 +25,7 @@ use crate::output::Output;
 use crate::{Activities, Error, Options, Report, Result, TableReport};
 use ifcnext::query::{Query, Record};
 use ifcnext::{FxMap, Model, Value};
+use ifcnext_write::calendar::{civil_from_days, days_from_civil};
 use std::io::Write;
 
 const DAY_HOURS: f64 = 8.0;
@@ -46,30 +47,6 @@ pub(crate) struct DateTime {
     days: i64,
     /// Minutes since midnight.
     minutes: i64,
-}
-
-/// Days since 1970-01-01 of a civil date (proleptic Gregorian).
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// Days in a month of the proleptic Gregorian calendar.
@@ -1009,10 +986,6 @@ mod tests {
         assert!(DateTime::checked(0, 1, 1, 0, 0).is_none());
         assert_eq!(DateTime::parse("2024-03-04T08").unwrap().xer(), "2024-03-04 08:00");
         assert_eq!(DateTime::parse("2024-03-04T24:00").unwrap().xer(), "2024-03-05 00:00");
-        for z in [-800_000, -1, 0, 1, 19_000, 2_000_000] {
-            let (y, m, dd) = civil_from_days(z);
-            assert_eq!(days_from_civil(y, m, dd), z);
-        }
     }
 
     #[test]

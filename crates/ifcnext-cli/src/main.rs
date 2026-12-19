@@ -23,6 +23,7 @@ mod cmd;
 mod config;
 mod error;
 mod files;
+mod hex;
 mod http;
 mod httpd;
 mod login;

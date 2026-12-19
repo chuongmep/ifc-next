@@ -4,7 +4,8 @@ use super::{arg_str, unknown};
 use crate::args::str_list;
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::query::{self, Filter, HostStorey, Query};
-use ifcnext::{Indexer, Model};
+use ifcnext::meta::json_str;
+use ifcnext::{Entity, FxMap, Indexer, Model, Value};
 use serde_json::{json, Value as Json};
 use std::sync::Arc;
 
@@ -510,6 +511,37 @@ pub fn tree(m: &Model) -> Json {
     Json::Array(ifcnext::meta::spatial_tree(m).iter().map(node).collect())
 }
 
+/// One object and its property and quantity sets: a record of `props`.
+pub struct ObjectProps {
+    pub id: u64,
+    pub type_name: String,
+    pub guid: Option<String>,
+    pub name: Option<String>,
+    /// `{"Pset": {"Prop": value}}`, as JSON text.
+    pub properties: String,
+}
+
+impl ObjectProps {
+    /// `args`: the arguments of `e`; `psets`: the `pset_index` of the model.
+    pub fn new(m: &Model, psets: &FxMap<u64, Vec<u64>>, e: &Entity, args: &[Value]) -> ObjectProps {
+        let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned());
+        ObjectProps {
+            id: e.id(),
+            type_name: e.type_name().to_string(),
+            // IfcRoot.GlobalId and IfcRoot.Name
+            guid: text(0),
+            name: text(2),
+            properties: ifcnext::meta::properties_json(m, psets, e.id()),
+        }
+    }
+
+    /// `{"id","type","guid","name","properties"}`; a missing GlobalId or name is `null`.
+    pub fn to_json(&self) -> String {
+        let text = |v: &Option<String>| v.as_deref().map_or_else(|| "null".to_string(), json_str);
+        format!(r#"{{"id":{},"type":{},"guid":{},"name":{},"properties":{}}}"#, self.id, json_str(&self.type_name), text(&self.guid), text(&self.name), self.properties)
+    }
+}
+
 /// Objects `props` answers when no `limit` is given, and at most.
 pub const PROPS_DEFAULT_LIMIT: usize = 100;
 pub const PROPS_MAX: usize = 1000;
@@ -546,10 +578,7 @@ pub fn props(m: &Model, req: &Json) -> OpResult<String> {
         .iter()
         .map(|&id| {
             let Some(e) = m.get(id) else { return "null".to_string() };
-            let a = e.args().unwrap_or_default();
-            let s = |k: usize| a.get(k).and_then(|v| v.as_str()).map(|s| s.into_owned());
-            let text = |v: Option<String>| v.map_or_else(|| "null".to_string(), |v| ifcnext::meta::json_str(&v));
-            format!(r#"{{"id":{id},"type":{},"guid":{},"name":{},"properties":{}}}"#, ifcnext::meta::json_str(e.type_name()), text(s(0)), text(s(2)), ifcnext::meta::properties_json(m, &idx, id))
+            ObjectProps::new(m, &idx, &e, &e.args().unwrap_or_default()).to_json()
         })
         .collect();
     Ok(format!("[{}]", rows.join(",")))
@@ -905,6 +934,15 @@ mod tests {
         let names: Vec<&str> = f["properties"].as_array().unwrap().iter().map(|p| p["field"].as_str().unwrap()).collect();
         assert!(names.contains(&"Qto_WallBaseQuantities.Length"), "{names:?}");
         assert!(f["properties"].as_array().unwrap().iter().all(|p| p["count"] == json!(1)));
+    }
+
+    /// `Node::to_json` (the library, which has no JSON dependency) and `tree` write the same.
+    #[test]
+    fn tree_agrees_with_the_library() {
+        let m = Model::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc")).unwrap();
+        let library: Vec<Json> = m.tree().iter().map(|n| serde_json::from_str(&n.to_json()).unwrap()).collect();
+        assert!(!library.is_empty());
+        assert_eq!(tree(&m), Json::Array(library));
     }
 
     #[test]

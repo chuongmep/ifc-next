@@ -827,4 +827,46 @@ mod tests {
         assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");
         assert_eq!(d.call(&json!({"op": "count", "types": {"x": 1}})).unwrap_err().code, "bad_request");
     }
+
+    /// Model operations [`Doc::call`] refuses. Remove an entry when the module gets it.
+    /// (`convert` has its own call, [`Doc::convert`].)
+    const NOT_IN_MODULE: &[&str] = &["props", "fields", "entities", "convert"];
+
+    /// The answers are those of the shared operations, as HTTP, MCP and the CLI give them
+    /// (`ifcnext-cli/tests/contract.rs`); an operation that is in neither list fails here.
+    #[test]
+    fn answers_as_the_operations() {
+        let mut d = Doc::new(sample());
+        let m = ModelObj { path: String::new(), model: sample() };
+        for listed in ifcnext_ops::ops::model::OPS {
+            let op = listed.trim_end_matches(" (stream)");
+            let mut req = json!({
+                "op": op, "ids": [100, 99999], "types": ["IfcWall", "IfcSlab"], "by": ["storey"], "formula": "[Name]",
+                "fields": ["Qto_WallBaseQuantities.Length"], "rules": [{"id": "R", "types": "IfcWall", "check": "[Tag] is not null"}],
+            });
+            if op == "clash" {
+                req = json!({"op": op, "name": "model", "tests": [{"kind": "hard"}]});
+            }
+            let got = d.call(&req);
+            if NOT_IN_MODULE.contains(&op) {
+                assert_eq!(got.unwrap_err().code, "bad_request", "{op}");
+                continue;
+            }
+            let mut got: Json = serde_json::from_str(&got.unwrap_or_else(|e| panic!("{op}: {}", e.message))).unwrap();
+            let mut want: Json = match op {
+                "elements" => serde_json::from_str(&ifcnext_ops::ops::model::elements_array(&m.model, &req).unwrap()).unwrap(),
+                _ => serde_json::from_slice(&m.call(op, &req, &[]).unwrap().json).unwrap(),
+            };
+            // run times differ from run to run
+            for v in [&mut got, &mut want] {
+                if let Some(o) = v.as_object_mut() {
+                    o.retain(|k, _| k != "ms" && k != "mesh_ms");
+                }
+                for t in v.get_mut("tests").and_then(Json::as_array_mut).into_iter().flatten() {
+                    t.as_object_mut().unwrap().remove("ms");
+                }
+            }
+            assert_eq!(got, want, "{op}");
+        }
+    }
 }
