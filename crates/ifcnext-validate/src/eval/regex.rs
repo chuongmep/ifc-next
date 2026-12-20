@@ -1,32 +1,44 @@
 //! Regular expressions: the pattern of a regex operation, and what each
 //! function does with it and the text.
 
-use super::text::built;
+use super::text::{built, MAX_TEXT, TOO_LONG};
 use super::{Env, EvalResult};
 use crate::compile::{Expr, Pattern};
 use crate::value::{parse_num, Value};
 use ifcnext::FxMap;
-use regex::Regex;
+use regex::{Captures, Regex};
 use std::cell::RefCell;
 use std::sync::Arc;
 
+/// Compiled expressions by pattern and flags, and the memory they can take.
+#[derive(Default)]
+struct RegexCache {
+    compiled: FxMap<(String, String), Arc<Regex>>,
+    size: usize,
+}
+
+/// Most memory of the expressions a thread keeps.
+const CACHE_SIZE: usize = 16 << 20;
+
 thread_local! {
-    static REGEX_CACHE: RefCell<FxMap<(String, String), Arc<Regex>>> = RefCell::new(FxMap::default());
+    static REGEX_CACHE: RefCell<RegexCache> = RefCell::new(RegexCache::default());
 }
 
 /// A pattern computed per element, compiled at most once per thread.
 fn dynamic_regex(pattern: &str, flags: &str) -> Result<Arc<Regex>, String> {
     REGEX_CACHE.with(|c| {
         let key = (pattern.to_string(), flags.to_string());
-        if let Some(r) = c.borrow().get(&key) {
+        if let Some(r) = c.borrow().compiled.get(&key) {
             return Ok(r.clone());
         }
-        let r = Arc::new(crate::compile::regex_with_flags(pattern, flags, false)?);
+        let (r, size) = crate::compile::sized_regex(pattern, flags, false)?;
+        let r = Arc::new(r);
         let mut c = c.borrow_mut();
-        if c.len() > 512 {
-            c.clear();
+        if c.size + size > CACHE_SIZE {
+            *c = RegexCache::default();
         }
-        c.insert(key, r.clone());
+        c.size += size;
+        c.compiled.insert(key, r.clone());
         Ok(r)
     })
 }
@@ -78,7 +90,25 @@ pub(crate) fn captures(_env: &Env, re: &Regex, text: &str, _extra: &[Expr]) -> E
 
 pub(crate) fn replace(env: &Env, re: &Regex, text: &str, extra: &[Expr]) -> EvalResult {
     let replacement = env.arg_text(extra, 0)?.unwrap_or_default();
-    built(re.replace_all(text, replacement.as_str()).into_owned())
+    let references = replacement.matches('$').count();
+    let mut added = 0usize;
+    let mut too_long = false;
+    let replaced = re.replace_all(text, |found: &Captures| {
+        // each `$1` adds at most what was found; far beyond the limit it is not even built
+        let most = replacement.len() + references.saturating_mul(found[0].len());
+        too_long |= added > MAX_TEXT || most > 16 * MAX_TEXT;
+        let mut part = String::new();
+        if !too_long {
+            found.expand(&replacement, &mut part);
+            added += part.len();
+        }
+        part
+    });
+    let replaced = replaced.into_owned();
+    if too_long {
+        return Err(TOO_LONG.into());
+    }
+    built(replaced)
 }
 
 pub(crate) fn split(_env: &Env, re: &Regex, text: &str, _extra: &[Expr]) -> EvalResult {
@@ -94,5 +124,5 @@ pub(crate) fn find_all(_env: &Env, re: &Regex, text: &str, _extra: &[Expr]) -> E
 }
 
 pub(crate) fn escape(env: &Env, args: &[Expr]) -> EvalResult {
-    Ok(env.arg_text(args, 0)?.map_or(Value::Null, |s| Value::str(regex::escape(&s))))
+    env.arg_text(args, 0)?.map_or(Ok(Value::Null), |s| built(regex::escape(&s)))
 }

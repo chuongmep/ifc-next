@@ -86,7 +86,11 @@ impl<'m> Ctx<'m> {
         let mut ids: Vec<u64> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).flat_map(|t| self.m.by_type(t).map(|e| e.id())).collect();
         ids.sort_unstable();
         let v = Arc::new(ids);
-        self.elements.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
+        let mut elements = self.elements.lock().unwrap_or_else(|e| e.into_inner());
+        if elements.len() >= CACHE_PATTERNS {
+            elements.clear();
+        }
+        elements.insert(key, v.clone());
         v
     }
 }
@@ -98,6 +102,9 @@ pub struct Cache {
     pub(super) recs: RefCell<FxMap<u64, Arc<Record>>>,
     pub(super) boxes: RefCell<FxMap<u64, Option<[f64; 6]>>>,
 }
+
+/// Type patterns whose elements are kept: one computed per element (`elements([Name])`) has no end.
+const CACHE_PATTERNS: usize = 64;
 
 /// Records kept per thread before the cache is cleared.
 const CACHE_RECORDS: usize = 4096;

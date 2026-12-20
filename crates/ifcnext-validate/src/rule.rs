@@ -22,9 +22,10 @@
 //! A rule set may also be a list of rules, and a rule a single string,
 //! `"IfcDoor, IfcWindow: <formula>"` or `"<formula>"`.
 
-use crate::compile::Formula;
+use crate::compile::{Formula, MAX_PATTERNS};
 use crate::syntax::SyntaxError;
 use ifcnext::query::Filter;
+use ifcnext::FxSet;
 use serde_json::Value as J;
 use std::fmt;
 
@@ -287,6 +288,28 @@ const RULE_KEYS: &[&str] = &[
     "formula", "expression", "message", "tags",
 ];
 
+type Object = serde_json::Map<String, J>;
+
+/// The value of a key that has several names, with the name used; `null` is
+/// the same as no key. Two of the names at once are a problem.
+fn one_of<'a>(obj: &'a Object, names: &[&'static str], rule: Option<&str>, problems: &mut Vec<Problem>) -> Option<(&'static str, &'a J)> {
+    let mut given = names.iter().filter_map(|name| obj.get(*name).filter(|v| !v.is_null()).map(|v| (*name, v)));
+    let first = given.next()?;
+    if let Some((second, _)) = given.next() {
+        problems.push(Problem::plain(rule, Some(second), format!("{:?} and {second:?} are the same key: give one", first.0)));
+    }
+    Some(first)
+}
+
+/// As [`one_of`], for a key that is text.
+fn text_of(obj: &Object, names: &[&'static str], rule: Option<&str>, problems: &mut Vec<Problem>) -> Option<String> {
+    let (name, value) = one_of(obj, names, rule, problems)?;
+    if value.as_str().is_none() {
+        problems.push(Problem::plain(rule, Some(name), format!("{name} is text, not {value}")));
+    }
+    value.as_str().map(str::to_string)
+}
+
 fn str_list(v: &J) -> Option<Vec<String>> {
     match v {
         J::String(s) => Some(s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()),
@@ -310,7 +333,7 @@ fn shorthand(s: &str) -> (Vec<String>, &str) {
 }
 
 impl Rule {
-    fn from_json(v: &J, index: usize, defaults: Severity, problems: &mut Vec<Problem>, ids: &mut Vec<String>) -> Option<Rule> {
+    fn from_json(v: &J, index: usize, defaults: Severity, problems: &mut Vec<Problem>, ids: &mut FxSet<String>) -> Option<Rule> {
         let auto_id = format!("R{:02}", index + 1);
         let obj = match v {
             J::String(s) => {
@@ -336,23 +359,22 @@ impl Rule {
             }
         };
         let rid = id.as_str();
-        if ids.iter().any(|x| x == rid) {
+        if !ids.insert(id.clone()) {
             problems.push(Problem::plain(Some(rid), Some("id"), "two rules have this id"));
         }
-        ids.push(id.clone());
         let before = problems.len();
         for k in obj.keys() {
             if !RULE_KEYS.contains(&k.as_str()) {
-                let near = RULE_KEYS.iter().find(|x| x.len() > 2 && (x.starts_with(&k[..k.len().min(3)]) || k.starts_with(&x[..3])));
+                let start = k.get(..3).unwrap_or(k);
+                let near = RULE_KEYS.iter().find(|x| x.len() > 2 && (x.starts_with(start) || k.starts_with(&x[..3])));
                 problems.push(Problem::plain(Some(rid), Some(k), format!("unknown key {k:?}{}", near.map(|n| format!(" (did you mean {n:?}?)")).unwrap_or_default())));
             }
         }
-        let text = |keys: &[&str]| keys.iter().find_map(|k| obj.get(*k).and_then(|v| v.as_str()).map(str::to_string));
-        let name = text(&["name", "title"]);
-        let description = text(&["description"]).unwrap_or_default();
-        let severity = match obj.get("severity").or(obj.get("level")) {
-            None | Some(J::Null) => defaults,
-            Some(J::String(s)) => Severity::parse(s).unwrap_or_else(|| {
+        let name = text_of(&obj, &["name", "title"], Some(rid), problems);
+        let description = text_of(&obj, &["description"], Some(rid), problems).unwrap_or_default();
+        let severity = match one_of(&obj, &["severity", "level"], Some(rid), problems) {
+            None => defaults,
+            Some((_, J::String(s))) => Severity::parse(s).unwrap_or_else(|| {
                 problems.push(Problem::plain(Some(rid), Some("severity"), format!("severity {s:?}: use \"error\", \"warning\" or \"info\"")));
                 defaults
             }),
@@ -361,7 +383,7 @@ impl Rule {
                 defaults
             }
         };
-        let scope = match obj.get("scope").and_then(|v| v.as_str()).map(|s| s.to_ascii_lowercase()) {
+        let scope = match text_of(&obj, &["scope"], Some(rid), problems).map(|s| s.to_ascii_lowercase()) {
             None => Scope::Elements,
             Some(s) if s == "model" || s == "file" || s == "project" => Scope::Model,
             Some(s) if s == "elements" || s == "element" || s == "objects" => Scope::Elements,
@@ -370,16 +392,16 @@ impl Rule {
                 Scope::Elements
             }
         };
-        let types_v = ["types", "type", "entity", "entities"].iter().find_map(|k| obj.get(*k)).cloned().unwrap_or(J::Null);
-        let types = str_list(&types_v).unwrap_or_else(|| {
+        let types_v = one_of(&obj, &["types", "type", "entity", "entities"], Some(rid), problems).map_or(&J::Null, |(_, v)| v);
+        let types = str_list(types_v).unwrap_or_else(|| {
             problems.push(Problem::plain(Some(rid), Some("types"), "types is a type name or a list of them (\"IfcDoor\", [\"IfcWall*\"])"));
             Vec::new()
         });
         let types_shown = types.join(", ");
         let types: Vec<String> = types.iter().map(|t| t.to_ascii_uppercase()).collect();
-        let where_v = ["where", "filter", "filters"].iter().find_map(|k| obj.get(*k)).cloned().unwrap_or(J::Null);
+        let where_v = one_of(&obj, &["where", "filter", "filters"], Some(rid), problems).map_or(&J::Null, |(_, v)| v);
         // one string is one filter: a value may contain commas
-        let where_src: Vec<String> = match &where_v {
+        let where_src: Vec<String> = match where_v {
             J::String(s) => vec![s.clone()],
             v => str_list(v).unwrap_or_else(|| {
                 problems.push(Problem::plain(Some(rid), Some("where"), "where is a filter or a list of filters (\"storey=Level 1\")"));
@@ -417,14 +439,14 @@ impl Rule {
             }
         };
         let structured = |v: &J| matches!(v, J::Object(_)) || matches!(v, J::Array(a) if a.iter().all(J::is_object) && !a.is_empty());
-        let when_src = ["if", "when", "applies_if"].iter().find_map(|k| obj.get(*k).map(|v| (*k, v)));
+        let when_src = one_of(&obj, &["if", "when", "applies_if"], Some(rid), problems);
         let when_built = match when_src {
             Some((k, v)) if structured(v) => Some((k, built(k, v, problems).unwrap_or(J::Bool(true)))),
             _ => None,
         };
         let when_src = when_built.as_ref().map(|(k, v)| (*k, v)).or(when_src);
         let when = match when_src {
-            None | Some((_, J::Null)) => None,
+            None => None,
             Some((k, J::String(s))) if !s.trim().is_empty() => formula(k, s, problems),
             Some((k, J::Bool(b))) => formula(k, if *b { "true" } else { "false" }, problems),
             Some((k, _)) => {
@@ -432,7 +454,7 @@ impl Rule {
                 None
             }
         };
-        let check_src = ["check", "formula", "expression"].iter().find_map(|k| obj.get(*k).map(|v| (*k, v)));
+        let check_src = one_of(&obj, &["check", "formula", "expression"], Some(rid), problems);
         let check_built = match check_src {
             Some((k, v)) if structured(v) => Some((k, built(k, v, problems).unwrap_or(J::Bool(true)))),
             _ => None,
@@ -450,7 +472,7 @@ impl Rule {
                 None
             }
         };
-        let message_src = text(&["message"]).or(auto_message);
+        let message_src = text_of(&obj, &["message"], Some(rid), problems).or(auto_message);
         let message = match &message_src {
             None => None,
             Some(m) => match template(m) {
@@ -466,8 +488,11 @@ impl Rule {
                 }
             },
         };
-        let tags = obj.get("tags").and_then(str_list).unwrap_or_default();
-        let enabled = obj.get("enabled").or(obj.get("active")).map(|v| v.as_bool());
+        let tags = str_list(obj.get("tags").unwrap_or(&J::Null)).unwrap_or_else(|| {
+            problems.push(Problem::plain(Some(rid), Some("tags"), "tags is text or a list of texts (\"fire\", [\"fire\", \"doors\"])"));
+            Vec::new()
+        });
+        let enabled = one_of(&obj, &["enabled", "active"], Some(rid), problems).map(|(_, v)| v.as_bool());
         if let Some(None) = enabled {
             problems.push(Problem::plain(Some(rid), Some("enabled"), "enabled is true or false"));
         }
@@ -490,6 +515,17 @@ impl Rule {
             if s.chars().count() > 80 { format!("{}...", s.chars().take(77).collect::<String>()) } else { s }
         });
         Some(Rule { id, name, description, severity, scope, types, filters, where_src, when, check, message, message_src, tags })
+    }
+}
+
+impl Rule {
+    /// Most memory of the fixed patterns of its formulas.
+    fn pattern_size(&self) -> usize {
+        let message = self.message.iter().flatten().filter_map(|part| match part {
+            Part::Expr(f) => Some(f),
+            Part::Text(_) => None,
+        });
+        self.when.iter().chain([&self.check]).chain(message).map(|f| f.pattern_size).sum()
     }
 }
 
@@ -543,15 +579,22 @@ impl RuleSet {
                         return Err(RuleError::one(Problem::plain(None, Some(k), format!("unknown key {k:?} in the rule set"))));
                     }
                 }
-                let sev = match o.get("severity").and_then(|s| s.as_str()) {
+                let mut problems = Vec::new();
+                let name = text_of(o, &["name"], None, &mut problems).unwrap_or_default();
+                let description = text_of(o, &["description"], None, &mut problems).unwrap_or_default();
+                let severity = text_of(o, &["severity"], None, &mut problems);
+                if !problems.is_empty() {
+                    return Err(RuleError { problems });
+                }
+                let sev = match severity {
                     None => Severity::Error,
-                    Some(s) => Severity::parse(s).ok_or_else(|| RuleError::one(Problem::plain(None, Some("severity"), format!("severity {s:?}: use \"error\", \"warning\" or \"info\""))))?,
+                    Some(s) => Severity::parse(&s).ok_or_else(|| RuleError::one(Problem::plain(None, Some("severity"), format!("severity {s:?}: use \"error\", \"warning\" or \"info\""))))?,
                 };
                 let rules = match o.get("rules") {
                     Some(J::Array(a)) => a.clone(),
                     _ => return Err(RuleError::one(Problem::plain(None, Some("rules"), "\"rules\" is a list"))),
                 };
-                (o.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(), o.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string(), sev, rules)
+                (name, description, sev, rules)
             }
             J::Array(a) => (String::new(), String::new(), Severity::Error, a.clone()),
             J::Object(_) | J::String(_) => (String::new(), String::new(), Severity::Error, vec![v.clone()]),
@@ -562,9 +605,15 @@ impl RuleSet {
         }
         let mut problems = Vec::new();
         let mut out = Vec::new();
-        let mut ids = Vec::new();
+        let mut ids = FxSet::default();
+        let mut pattern_size = 0;
         for (i, r) in rules.iter().enumerate() {
             if let Some(r) = Rule::from_json(r, i, defaults, &mut problems, &mut ids) {
+                pattern_size += r.pattern_size();
+                if pattern_size > MAX_PATTERNS {
+                    problems.push(Problem::plain(Some(&r.id), None, "the regular expressions of the rules are too large together: split the rule set"));
+                    break;
+                }
                 out.push(r);
             }
         }

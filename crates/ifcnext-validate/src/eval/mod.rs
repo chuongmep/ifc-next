@@ -373,6 +373,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 Ok(if agg.kind == AggKind::CountOf { Value::Num(c as f64) } else { Value::Bool(c <= 1) })
             }
             (AggData::Tally(t, _), AggKind::DistinctOf) => Ok(Value::Num(t.keys().filter(|k| **k != Key::Empty).count() as f64)),
+            (AggData::Scalar(Value::Num(n)), _) => num_v(*n),
             (AggData::Scalar(v), _) => Ok(v.clone()),
             (AggData::Tally(..), _) => Err("internal: aggregate data of the wrong kind".into()),
         }

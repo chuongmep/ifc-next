@@ -185,7 +185,8 @@ pub fn parsed(src: &str) -> Result<Arc<Check>, String> {
     let c = Arc::new(Check::from_json(&j)?);
     PARSED.with(|p| {
         let mut p = p.borrow_mut();
-        if p.len() > 4096 {
+        // the patterns of one facet can be several MiB
+        if p.len() >= 256 {
             p.clear();
         }
         p.insert(src.to_string(), c.clone());
@@ -311,6 +312,8 @@ enum ValueState {
     Is(ModelValue),
     /// A reference, a list, a select: there, but not a value to compare.
     Other,
+    /// A measure in a project unit that cannot be converted to SI: why.
+    UnknownUnit(String),
 }
 
 /// A typed value of a property: its type (`IFCLABEL`) and value.
@@ -341,10 +344,16 @@ fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// A value of measure `ty` in the project's unit, in SI units.
-fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> f64 {
-    let Some((si, unit_type)) = ty.and_then(measure_unit) else { return x };
-    let Some(from) = cx.units.symbol(unit_type) else { return x };
-    crate::units::convert(x, from, si).unwrap_or(x)
+fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> ValueState {
+    let real = |x: f64| ValueState::Is(ModelValue::Real(x));
+    let Some((si, unit_type)) = ty.and_then(measure_unit) else { return real(x) };
+    let Some(from) = cx.units.symbol(unit_type) else { return real(x) };
+    // the symbol of IfcSIUnit days is `d`
+    let from = if from == "d" { "day" } else { from };
+    match crate::units::convert(x, from, si) {
+        Ok(x) => real(x),
+        Err(e) => ValueState::UnknownUnit(format!("the project's {unit_type} cannot be converted to {si}: {e}")),
+    }
 }
 
 /// A raw value of the model under kind `kind` (`None`: from its own type).
@@ -378,20 +387,25 @@ fn state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> ValueStat
         }
         Value::Int(i) => {
             if matches!(kind, Some(Kind::Real)) || ty.is_some_and(|t| measure_unit(t).is_some()) {
-                ValueState::Is(ModelValue::Real(to_si(cx, ty, *i as f64)))
+                to_si(cx, ty, *i as f64)
             } else {
                 ValueState::Is(ModelValue::Int(*i))
             }
         }
-        Value::Real(r) => ValueState::Is(ModelValue::Real(to_si(cx, ty, *r))),
+        Value::Real(r) => to_si(cx, ty, *r),
     }
 }
 
 // ------------------------------------------------------------------ check
 
-/// Evaluate `c` on element `id`.
+/// Evaluate `c` on element `id`: false also when it cannot be checked (see [`evaluate`]).
 pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
-    let e = Eval { cx, m: cx.m, sch: schema::of(&cx.schema), ix: cx.ids_index() };
+    evaluate(cx, id, c).unwrap_or(false)
+}
+
+/// Evaluate `c` on element `id`; an error when a value to compare is in an unknown unit.
+pub fn evaluate(cx: &Ctx, id: u64, c: &Check) -> Result<bool, String> {
+    let e = Eval { cx, m: cx.m, sch: schema::of(&cx.schema), ix: cx.ids_index(), unknown_unit: RefCell::new(None) };
     let (present, ok) = match &c.facet {
         Facet::Entity(s) => {
             let ok = e.entity(id, s);
@@ -400,7 +414,7 @@ pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
         Facet::Attribute { name, value } => match e.attribute(id, name, value.as_ref()) {
             Some(x) => x,
             // an attribute the schema does not have, or cannot check: always fails
-            None => return false,
+            None => return Ok(false),
         },
         Facet::Property { set, name, data_type, value } => e.property(id, set, name, data_type.as_deref(), value.as_ref()),
         Facet::Classification { system, value } => e.classification(id, system.as_ref(), value.as_ref()),
@@ -413,12 +427,15 @@ pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
         Facet::Property { value, data_type, .. } => value.is_some() || data_type.is_some(),
         Facet::Classification { system, value } => system.is_some() || value.is_some(),
     };
-    match c.card {
+    if let (false, Some(why)) = (ok, e.unknown_unit.take()) {
+        return Err(why);
+    }
+    Ok(match c.card {
         Card::Required => ok,
         Card::Optional => !present || ok,
         Card::Prohibited if has_value => !ok,
         Card::Prohibited => !present,
-    }
+    })
 }
 
 struct Eval<'a, 'm> {
@@ -426,6 +443,8 @@ struct Eval<'a, 'm> {
     m: &'m Model,
     sch: &'static Schema,
     ix: &'a Index,
+    /// Why a value could not be compared.
+    unknown_unit: RefCell<Option<String>>,
 }
 
 /// IFC2X3 occurrence and type of the IFC4 classes the IDS names (the IDS
@@ -499,6 +518,18 @@ pub fn occurrence_2x3(name: &str) -> Option<&'static str> {
 const MAX_DEPTH: usize = 64;
 
 impl Eval<'_, '_> {
+    /// Whether the value `state` is one that `wanted` allows.
+    fn matches(&self, state: &ValueState, wanted: &Val) -> bool {
+        match state {
+            ValueState::Is(x) => wanted.matches(x),
+            ValueState::UnknownUnit(why) => {
+                *self.unknown_unit.borrow_mut() = Some(why.clone());
+                false
+            }
+            _ => false,
+        }
+    }
+
     fn ty(&self, id: u64) -> &str {
         self.m.type_of(id).unwrap_or("")
     }
@@ -583,8 +614,7 @@ impl Eval<'_, '_> {
             ok |= match (&st, value) {
                 (ValueState::Empty, _) => false,
                 (_, None) => true,
-                (ValueState::Is(x), Some(val)) => val.matches(x),
-                _ => false,
+                (st, Some(val)) => self.matches(st, val),
             };
         }
         Some((present, ok))
@@ -716,7 +746,7 @@ impl Eval<'_, '_> {
             }
             let pv = pv.clone();
             let of_type = |t: &TypedValue| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
-            let has = |t: &TypedValue| matches!(t.st, ValueState::Is(_) | ValueState::Other);
+            let has = |t: &TypedValue| matches!(t.st, ValueState::Is(_) | ValueState::Other | ValueState::UnknownUnit(_));
             match pv {
                 PropertyValue::List(vals) => {
                     if !vals.iter().any(|t| !matches!(t.st, ValueState::Absent | ValueState::Empty)) {
@@ -728,8 +758,8 @@ impl Eval<'_, '_> {
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
-                            Some(v) if v.is_range() => typed.iter().all(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => typed.iter().all(|t| self.matches(&t.st, v)),
+                            Some(v) => typed.iter().any(|t| self.matches(&t.st, v)),
                         };
                     all &= pass;
                 }
@@ -745,8 +775,8 @@ impl Eval<'_, '_> {
                         && match value {
                             None => true,
                             // a range: both bounds given, and within it
-                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| self.matches(&t.st, v)),
+                            Some(v) => typed.iter().any(|t| self.matches(&t.st, v)),
                         };
                     all &= pass;
                 }

@@ -6,9 +6,9 @@ use crate::compile::Expr;
 use crate::value::{Key, Value};
 
 /// Longest text a formula may build (`repeat`, `padleft`, `&`).
-const MAX_TEXT: usize = 1 << 20;
+pub(super) const MAX_TEXT: usize = 1 << 20;
 
-const TOO_LONG: &str = "text longer than 1 MiB";
+pub(super) const TOO_LONG: &str = "text longer than 1 MiB";
 
 /// A text the formula built, unless it is too long.
 pub(super) fn built(s: String) -> EvalResult {
@@ -142,6 +142,10 @@ pub(crate) fn replace(env: &Env, args: &[Expr]) -> EvalResult {
     if from.is_empty() {
         return Ok(Value::str(s));
     }
+    let found = s.matches(&from).count();
+    if found.saturating_mul(to.len()) > MAX_TEXT {
+        return Err(TOO_LONG.into());
+    }
     built(s.replace(&from, &to))
 }
 
@@ -176,7 +180,17 @@ pub(crate) fn split(env: &Env, args: &[Expr]) -> EvalResult {
 pub(crate) fn join(env: &Env, args: &[Expr]) -> EvalResult {
     let l = env.arg_list(args)?;
     let sep = if args.len() > 1 { env.arg_text(args, 1)?.unwrap_or_default() } else { ", ".into() };
-    built(l.iter().map(|x| env.text(x)).collect::<Vec<_>>().join(&sep))
+    let mut s = String::new();
+    for (i, x) in l.iter().enumerate() {
+        if i > 0 {
+            s.push_str(&sep);
+        }
+        s.push_str(&env.text(x));
+        if s.len() > MAX_TEXT {
+            return Err(TOO_LONG.into());
+        }
+    }
+    Ok(Value::str(s))
 }
 
 pub(crate) fn repeat(env: &Env, args: &[Expr]) -> EvalResult {

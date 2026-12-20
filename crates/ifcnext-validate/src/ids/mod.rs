@@ -79,7 +79,7 @@ fn elements<'a, 'i: 'a>(n: Node<'a, 'i>, name: &'a str) -> impl Iterator<Item = 
     n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
 }
 
-use crate::table::lit;
+use crate::table::{lit, message_template, shortened};
 
 /// The formula of one facet.
 fn formula(c: &Check) -> String {
@@ -110,18 +110,21 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     let mut checks = Vec::new();
     // per requirement: what failed, in words, with the element's value
     let mut says = Vec::new();
+    let mut texts = Vec::new();
     if let Some(req) = child(spec, "requirements") {
         for f in req.children().filter(Node::is_element) {
             let card = card(f)?;
             let c = Check { facet: facet(f)?, card };
             let check = formula(&c);
             let (text, shown) = describe(&c);
+            let text = shortened(&text);
             let said = match shown {
                 Some(v) => format!("{} & {v}", lit(&text)),
                 None => lit(&text),
             };
             says.push(format!("if(coalesce({check}, false), '', {said} & '; ')"));
             checks.push(check);
+            texts.push(text);
         }
     }
     let mut rule = Map::new();
@@ -139,8 +142,7 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     }
     rule.insert("check".into(), J::from(if checks.is_empty() { "true".to_string() } else { checks.join(" and ") }));
     if !says.is_empty() {
-        let all = says.join(" & ");
-        rule.insert("message".into(), J::from(format!("{{regex_replace({all}, '; $', '')}}")));
+        rule.insert("message".into(), J::from(message_template(&says, &texts)));
     }
     rule.insert("tags".into(), json!(["ids"]));
     let mut out = vec![J::Object(rule)];
