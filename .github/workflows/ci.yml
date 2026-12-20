@@ -116,10 +116,10 @@ jobs:
     # The oldest Rust the crates claim to build with (rust-version in Cargo.toml). Installed
     # with rustup, not a `toolchain:` input: the `checks` job requires every `toolchain:` line
     # to equal rust-toolchain.toml, and `+VERSION` overrides that file here.
-    name: msrv (Rust 1.87)
+    name: msrv (Rust 1.88)
     runs-on: ubuntu-latest
     env:
-      MSRV: "1.87.0"
+      MSRV: "1.88.0"
     steps:
       - uses: actions/checkout@v7
       - name: MSRV equals rust-version in Cargo.toml

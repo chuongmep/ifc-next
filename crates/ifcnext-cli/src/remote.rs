@@ -23,12 +23,15 @@
 //! (they would carry signature headers to another host); a plain `https://`
 //! location follows them (it sends no secret header).
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+type Response = ureq::http::Response<ureq::Body>;
 
 /// A model's location outside the local file system.
 #[derive(Clone, PartialEq, Eq)]
@@ -150,12 +153,11 @@ struct AzCfg {
 
 /// An HTTP client for remote models, set up from the environment.
 pub struct Remote {
-    /// For `https://` locations: follows redirects (presigned and download
-    /// URLs often redirect; no secret header is sent).
-    agent: ureq::Agent,
-    /// For S3 and Azure: follows no redirect, which would forward the
+    /// Follows no redirect by itself: [`request`](Self::request) does for
+    /// `https://` locations (presigned and download URLs often redirect; no
+    /// secret header is sent), never for S3 and Azure, which would forward the
     /// signature headers (`x-amz-security-token`, `x-ms-*`) to another host.
-    store: ureq::Agent,
+    agent: ureq::Agent,
     s3: Option<S3Cfg>,
     s3_region: String,
     s3_endpoint: Option<String>,
@@ -182,12 +184,58 @@ pub const MAX_PUT: u64 = 5000 << 20;
 /// Seconds to connect, and between two reads of a response.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// Redirects of an `https://` location followed at most.
+const MAX_REDIRECTS: usize = 4;
+/// The longest listing page or error body read.
+const MAX_TEXT: u64 = 10 << 20;
 
-/// The two clients of a [`Remote`]: for web servers, and for S3 and Azure.
-fn agents(proxy_from_env: bool) -> (ureq::Agent, ureq::Agent) {
+/// The HTTP client of a [`Remote`].
+fn agent(proxy_from_env: bool) -> ureq::Agent {
     // a store that stops reading an upload fails it, instead of holding the request for ever
-    let base = || ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).timeout_read(READ_TIMEOUT).timeout_write(READ_TIMEOUT).try_proxy_from_env(proxy_from_env);
-    (base().build(), base().redirects(0).build())
+    // deprecated for having no post-quantum key exchange: only aws-lc-rs does, a slow C build
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(provider)).build();
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(READ_TIMEOUT))
+        .timeout_per_write(Some(READ_TIMEOUT))
+        .proxy(if proxy_from_env { ureq::Proxy::try_from_env() } else { None })
+        .tls_config(tls)
+        // error statuses and redirects are responses here: their body and headers are read
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .build()
+        .new_agent()
+}
+
+/// The value of a response header.
+fn header<'a>(r: &'a Response, name: &str) -> Option<&'a str> {
+    r.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+/// A response's body as text: a listing or an error, never a model.
+fn body_text(r: Response) -> std::io::Result<String> {
+    let bytes = r.into_body().into_with_config().limit(MAX_TEXT).read_to_vec().map_err(ureq::Error::into_io)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// What went wrong with a request that got no answer. The variants that quote
+/// a URL or a header are not shown whole.
+fn failure(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Io(e) => format!("Network Error: {e}"),
+        ureq::Error::BadUri(_) | ureq::Error::Http(_) => "Bad URL or header".into(),
+        ureq::Error::Protocol(_) => "Bad response: not valid HTTP".into(),
+        e => e.to_string(),
+    }
+}
+
+/// Whether the server closed the connection instead of answering.
+fn closed(e: &ureq::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(e, ureq::Error::Io(e) if matches!(e.kind(), BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof))
 }
 
 impl Remote {
@@ -216,13 +264,12 @@ impl Remote {
             None => None,
         };
         let az = AzCfg { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
-        let (agent, store) = agents(true);
         let s3_virtual = match env("AWS_S3_ADDRESSING_STYLE").as_deref().map(str::to_ascii_lowercase).as_deref() {
             None | Some("path") | Some("auto") => false,
             Some("virtual") => true,
             Some(other) => return Err(OpError::new(ErrorCode::BadRequest, format!("AWS_S3_ADDRESSING_STYLE={other}: use path (the default) or virtual"))),
         };
-        Ok(Remote { agent, store, s3, s3_region: region, s3_endpoint: endpoint, s3_virtual, gcs, az })
+        Ok(Remote { agent: agent(true), s3, s3_region: region, s3_endpoint: endpoint, s3_virtual, gcs, az })
     }
 
     /// Write `body` at `loc` (an S3, GCS or Azure location), replacing any
@@ -255,15 +302,15 @@ impl Remote {
         let r = self.send("GET", loc, &[])?;
         // a body the server compressed on the way is unpacked by the client:
         // its length is no longer the one announced
-        let expect = if r.header("content-encoding").is_some_and(|e| !e.eq_ignore_ascii_case("identity")) { None } else { r.header("content-length").and_then(|n| n.parse().ok()) };
-        Ok(Box::new(Exact { inner: r.into_reader(), got: 0, expect, secrets: self.secrets(loc) }))
+        let expect = if header(&r, "content-encoding").is_some_and(|e| !e.eq_ignore_ascii_case("identity")) { None } else { header(&r, "content-length").and_then(|n| n.parse().ok()) };
+        Ok(Box::new(Exact { inner: Box::new(r.into_body().into_reader()), got: 0, expect, secrets: self.secrets(loc) }))
     }
 
     /// Size and version of the object, without its bytes.
     pub fn head(&self, loc: &Location) -> OpResult<Meta> {
         let r = self.send("HEAD", loc, &[])?;
-        let version = r.header("etag").or_else(|| r.header("last-modified")).unwrap_or("").to_string();
-        Ok(Meta { bytes: r.header("content-length").and_then(|n| n.parse().ok()), version })
+        let version = header(&r, "etag").or_else(|| header(&r, "last-modified")).unwrap_or("").to_string();
+        Ok(Meta { bytes: header(&r, "content-length").and_then(|n| n.parse().ok()), version })
     }
 
     /// The objects under `dir` (a folder: `s3://bucket/prefix`,
@@ -295,7 +342,7 @@ impl Remote {
                     if let Some(t) = &next {
                         q.push(("continuation-token", t.clone()));
                     }
-                    let xml = self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new(), gcs: *gcs }, &q)?.into_string().map_err(|e| self.io(dir, e))?;
+                    let xml = body_text(self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new(), gcs: *gcs }, &q)?).map_err(|e| self.io(dir, e))?;
                     for c in tags(&xml, "Contents") {
                         let key = text(tags(c, "Key").next().unwrap_or(""));
                         let bytes = tags(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
@@ -311,7 +358,7 @@ impl Remote {
                         q.push(("marker", m.clone()));
                     }
                     let base = Location::Azure { account: account.clone(), container: container.clone(), blob: String::new() };
-                    let xml = self.send("GET", &base, &q)?.into_string().map_err(|e| self.io(dir, e))?;
+                    let xml = body_text(self.send("GET", &base, &q)?).map_err(|e| self.io(dir, e))?;
                     for b in tags(&xml, "Blob") {
                         let name = text(tags(b, "Name").next().unwrap_or(""));
                         let bytes = tags(b, "Content-Length").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
@@ -332,42 +379,72 @@ impl Remote {
 
     /// Send a request for `loc`, signed for its store; an error status is an
     /// error, and so is a redirect from S3 or Azure (not followed).
-    fn send(&self, method: &str, loc: &Location, query: &[(&str, String)]) -> OpResult<ureq::Response> {
+    fn send(&self, method: &str, loc: &Location, query: &[(&str, String)]) -> OpResult<Response> {
         self.request(method, loc, query, None)
     }
 
     /// [`send`](Self::send) with a body.
-    fn request(&self, method: &str, loc: &Location, query: &[(&str, String)], body: Option<&Body>) -> OpResult<ureq::Response> {
+    fn request(&self, method: &str, loc: &Location, query: &[(&str, String)], body: Option<&Body>) -> OpResult<Response> {
         let mut region = None;
+        let mut retried = false;
+        let mut redirects: Vec<url::Url> = Vec::new();
         let store = !matches!(loc, Location::Http(_));
         loop {
             let (url, headers) = self.prepare(method, loc, query, region.as_deref(), body)?;
-            let mut req = if store { &self.store } else { &self.agent }.request(method, &url);
-            for (k, v) in &headers {
-                req = req.set(k, v);
-            }
-            let sent = match body {
-                None => req.call(),
-                Some(Body::Bytes(b)) => req.send_bytes(b),
-                // a length, not chunks: S3 and Azure want to know the size up front
-                Some(Body::File { path, bytes, .. }) => req.set("Content-Length", &bytes.to_string()).send(std::fs::File::open(path).map_err(|e| self.io(loc, e))?),
+            let url = match redirects.last() {
+                Some(to) => to.clone(),
+                None => url::Url::parse(&url).map_err(|e| OpError::new(ErrorCode::Io, format!("{loc}: Bad URL: {e}")))?,
             };
-            let (code, r) = match sent {
-                Ok(r) if store && (300..400).contains(&r.status()) => (r.status(), r),
-                Ok(r) => return Ok(r),
-                Err(ureq::Error::Status(code, r)) => (code, r),
-                // ureq's own message starts with the URL, query (signature, SAS token) included
+            let mut req = ureq::http::Request::builder().method(method).uri(url.as_str());
+            for (k, v) in &headers {
+                req = req.header(k, v);
+            }
+            let agent = &self.agent;
+            let sent = match body {
+                None => req.body(()).map_err(ureq::Error::from).and_then(|r| agent.run(r)),
+                Some(Body::Bytes(b)) => req.body(*b).map_err(ureq::Error::from).and_then(|r| agent.run(r)),
+                Some(Body::File { path, bytes, .. }) => {
+                    let mut file = std::fs::File::open(path).map_err(|e| self.io(loc, e))?;
+                    // the client would wait for ever for the rest of a shorter file
+                    let len = file.metadata().map_err(|e| self.io(loc, e))?.len();
+                    if len != *bytes {
+                        return Err(OpError::new(ErrorCode::Io, format!("{loc}: the file to upload has {len} bytes, not {bytes}")));
+                    }
+                    // a length, not chunks: S3 and Azure want to know the size up front
+                    let req = req.header("content-length", *bytes).body(ureq::SendBody::from_reader(&mut file));
+                    req.map_err(ureq::Error::from).and_then(|r| agent.run(r))
+                }
+            };
+            let r = match sent {
+                Ok(r) => r,
+                // a kept connection the server was just closing: once more, on a new one
+                Err(e) if body.is_none() && !retried && closed(&e) => {
+                    retried = true;
+                    continue;
+                }
                 Err(e) => return Err(self.transport_error(loc, &e)),
             };
+            let code = r.status().as_u16();
+            if let (false, 301 | 302 | 303 | 307 | 308, Some(to)) = (store, code, r.headers().get("location")) {
+                let to = url.join(&String::from_utf8_lossy(to.as_bytes())).map_err(|e| OpError::new(ErrorCode::Io, format!("{loc}: redirected to a bad URL: {e}")))?;
+                if redirects.len() == MAX_REDIRECTS {
+                    return Err(OpError::new(ErrorCode::Io, format!("{loc}: more than {MAX_REDIRECTS} redirects")));
+                }
+                redirects.push(to);
+                continue;
+            }
+            if code < if store { 300 } else { 400 } {
+                return Ok(r);
+            }
             // S3 tells the bucket's region when it was asked in another one
-            let moved = r.header("x-amz-bucket-region").map(str::to_string);
+            let moved = header(&r, "x-amz-bucket-region").map(str::to_string);
             if let (Location::S3 { gcs: false, .. }, Some(m), None) = (loc, moved, &region) {
                 if self.s3_endpoint.is_none() && m != self.s3_region {
                     region = Some(m);
                     continue;
                 }
             }
-            let body = if method == "HEAD" { String::new() } else { r.into_string().unwrap_or_default() };
+            let body = if method == "HEAD" { String::new() } else { body_text(r).unwrap_or_default() };
             let mut e = status_error(loc, code, &body);
             e.message = self.scrub(loc, &e.message);
             return Err(e);
@@ -377,8 +454,7 @@ impl Remote {
     /// A request that got no answer, as an error naming the location (its
     /// redacted form), the kind of failure and its cause: never the URL.
     fn transport_error(&self, loc: &Location, e: &ureq::Error) -> OpError {
-        let cause = std::error::Error::source(e).map(|s| format!(": {s}")).unwrap_or_default();
-        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {}{cause}", e.kind())))
+        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {}", failure(e))))
     }
 
     fn io(&self, loc: &Location, e: std::io::Error) -> OpError {
@@ -987,7 +1063,7 @@ mod tests {
 #[cfg(test)]
 mod served {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     const MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
 
@@ -1016,10 +1092,8 @@ mod served {
     }
 
     fn client(s3_endpoint: Option<String>, az: AzCfg) -> Remote {
-        let (agent, store) = agents(false);
         Remote {
-            agent,
-            store,
+            agent: agent(false),
             s3: Some(S3Cfg { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
             s3_region: "eu-west-1".into(),
             s3_endpoint,
@@ -1102,7 +1176,7 @@ mod served {
     }
 
     /// A request that gets no answer names its location, never the URL with
-    /// its query: ureq's own message would show a presigned signature or the
+    /// its query: ureq's own message may show a presigned signature or the
     /// SAS token.
     #[test]
     fn transport_errors_do_not_show_tokens() {
@@ -1145,5 +1219,145 @@ mod served {
         let web = s3.open(&Location::parse(&format!("{addr}/web/a.ifc")).unwrap()).unwrap();
         assert!(ifcnext_ops::ops::model::read_model(web).unwrap().len() > 10);
         assert!(seen.lock().unwrap().iter().any(|s| s.starts_with("GET /web/b.ifc")));
+    }
+
+    /// What a raw server saw of one request: its head (lower case) and body.
+    type Seen = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+    /// A server that answers with bytes as given: `answer(n, head)` for the
+    /// n-th request; `None` closes the connection without an answer.
+    fn raw(answer: impl Fn(usize, &str) -> Option<Vec<u8>> + Send + Sync + 'static) -> (String, Seen) {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}", l.local_addr().unwrap());
+        let seen: Seen = Arc::default();
+        let (log, answer) = (seen.clone(), Arc::new(answer));
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let (c, log, answer) = (c.unwrap(), log.clone(), answer.clone());
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    loop {
+                        let mut head = String::new();
+                        while !head.ends_with("\r\n\r\n") {
+                            if r.read_line(&mut head).unwrap_or(0) == 0 {
+                                return;
+                            }
+                        }
+                        let lower = head.to_ascii_lowercase();
+                        let len = lower.split_once("content-length: ").map_or(0, |x| x.1.lines().next().unwrap().parse().unwrap());
+                        let mut body = vec![0; len];
+                        r.read_exact(&mut body).unwrap();
+                        let n = {
+                            let mut log = log.lock().unwrap();
+                            log.push((lower, body));
+                            log.len() - 1
+                        };
+                        match answer(n, &head) {
+                            Some(b) => (&c).write_all(&b).unwrap(),
+                            None => return,
+                        }
+                    }
+                });
+            }
+        });
+        (addr, seen)
+    }
+
+    fn ok(body: &str) -> Option<Vec<u8>> {
+        Some(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes())
+    }
+
+    fn read(r: &Remote, url: &str) -> OpResult<String> {
+        let mut s = String::new();
+        r.open(&Location::parse(url).unwrap())?.read_to_string(&mut s).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
+        Ok(s)
+    }
+
+    /// S3 and Azure take an upload with its length, not in chunks; a refused
+    /// one says why, and a redirected one is not sent on.
+    #[test]
+    fn uploads_have_a_length() {
+        let (addr, seen) = raw(|_, head| {
+            let status = if head.contains("denied") { "403 Forbidden" } else if head.contains("moved") { "307 Temporary Redirect\r\nLocation: /elsewhere" } else { return ok("") };
+            let body = "<Error><Code>AccessDenied</Code><Message>No PUT</Message></Error>";
+            Some(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes())
+        });
+        let r = client(Some(addr), AzCfg { sas: None, key: None, endpoint: None });
+        let at = |k: &str| Location::parse(&format!("s3://bkt/{k}")).unwrap();
+        let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let path = std::env::temp_dir().join(format!("ifcnext-upload-{}", std::process::id()));
+        std::fs::write(&path, &big).unwrap();
+        let sha256 = hex(&Sha256::digest(&big));
+        r.put(&at("file"), &Body::File { path: &path, bytes: big.len() as u64, sha256: &sha256 }).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        r.put(&at("bytes"), &Body::Bytes(b"abc")).unwrap();
+        r.put(&at("empty"), &Body::Bytes(b"")).unwrap();
+        let e = r.put(&at("denied"), &Body::Bytes(b"abc")).unwrap_err();
+        assert!(e.code == "forbidden" && e.message.contains("HTTP 403: AccessDenied: No PUT"), "{}", e.message);
+        let e = r.put(&at("moved"), &Body::Bytes(b"abc")).unwrap_err();
+        assert!(e.message.contains("HTTP 307"), "{}", e.message);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 5);
+        for ((head, body), want) in seen.iter().zip([&big[..], b"abc", b"", b"abc", b"abc"]) {
+            assert!(body == want && head.contains(&format!("\r\ncontent-length: {}\r\n", want.len())) && !head.contains("transfer-encoding"), "{head}");
+            assert!(head.contains(&format!("\r\nx-amz-content-sha256: {}\r\n", hex(&Sha256::digest(want)))) && head.contains("\r\nauthorization: aws4-hmac-sha256 "), "{head}");
+        }
+    }
+
+    /// A URL as a person writes it (spaces, accents) is encoded; redirects are
+    /// followed a few times, and the password of a URL is not sent to another
+    /// host; a redirect to a bad place does not show where.
+    #[test]
+    fn web_urls_and_redirects() {
+        let (other, other_seen) = raw(|_, head| ok(head.split(' ').nth(1).unwrap()));
+        let target = other.clone();
+        let (addr, seen) = raw(move |_, head| {
+            let path = head.split(' ').nth(1).unwrap();
+            let to = match path.strip_prefix("/hop") {
+                Some("0") => "/end".to_string(),
+                Some(n) => format!("/hop{}", n.parse::<u32>().unwrap() - 1),
+                None if path == "/other" => format!("{target}/x y?sig=1"),
+                None if path == "/bad" => "http://[?sig=TARGETSECRET".into(),
+                None => return ok(path),
+            };
+            Some(format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n").into_bytes())
+        });
+        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        assert_eq!(read(&r, &format!("{addr}/a b/é.ifc?x=1 2#part")).unwrap(), "/a%20b/%C3%A9.ifc?x=1%202");
+        assert_eq!(read(&r, &format!("{}/hop3", addr.replace("://", "://user:pass@"))).unwrap(), "/end");
+        assert!(read(&r, &format!("{addr}/hop4")).is_err(), "five redirects");
+        let e = read(&r, &format!("{addr}/bad")).unwrap_err();
+        assert!(!e.message.contains("TARGETSECRET"), "{}", e.message);
+        assert_eq!(read(&r, &format!("{}/other", addr.replace("://", "://user:pass@"))).unwrap(), "/x%20y?sig=1");
+        assert!(seen.lock().unwrap().last().unwrap().0.contains("\r\nauthorization: basic "));
+        assert!(!other_seen.lock().unwrap()[0].0.contains("authorization"));
+    }
+
+    /// A kept connection that the server closes on the next request is not an
+    /// error: the request goes out again on a new one.
+    #[test]
+    fn a_stale_connection_is_retried() {
+        let (addr, seen) = raw(|n, _| if n == 1 { None } else { ok("model") });
+        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        assert_eq!(read(&r, &format!("{addr}/1")).unwrap(), "model");
+        assert_eq!(read(&r, &format!("{addr}/2")).unwrap(), "model");
+        assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    /// A body compressed on the way is unpacked.
+    #[test]
+    fn compressed_bodies_are_unpacked() {
+        use std::io::Write;
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&b"ISO-10303-21;".repeat(100)).unwrap();
+        let z = z.finish().unwrap();
+        let (addr, _) = raw(move |_, _| {
+            let mut b = format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n", z.len()).into_bytes();
+            b.extend(&z);
+            Some(b)
+        });
+        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        assert_eq!(read(&r, &format!("{addr}/z")).unwrap().len(), 1300);
     }
 }

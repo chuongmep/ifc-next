@@ -31,7 +31,7 @@ You do not need any of this. Install the command line or the package for your la
 <h2 id="requirements">Requirements</h2>
 <div class="table-wrap"><table>
 <tr><th>Component</th><th>Version</th><th>Notes</th></tr>
-<tr><td>Rust toolchain</td><td>1.87 or newer</td><td>Install with <a href="https://rustup.rs">rustup</a>. Stable channel.</td></tr>
+<tr><td>Rust toolchain</td><td>1.88 or newer</td><td>Install with <a href="https://rustup.rs">rustup</a>. Stable channel.</td></tr>
 <tr><td>C compiler / linker</td><td>Platform default</td><td>MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway.</td></tr>
 <tr><td>Disk</td><td>~1.5 GB</td><td>For the <code>target/</code> build directory</td></tr>
 <tr><td>Everything else</td><td>—</td><td>No OpenCASCADE, CGAL, Boost or Python. No code generation step.</td></tr>
@@ -67,7 +67,7 @@ $ cargo build --release
 
 <h2 id="native-library">The native library</h2>
 <p>Every binding loads the same native library, built from this repository with a stable Rust
-toolchain (1.87+):</p>
+toolchain (1.88+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>Library</th><th>Import library / link name</th></tr>
