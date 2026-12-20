@@ -3,6 +3,7 @@
 use super::request::header;
 use super::Config;
 use crate::access::{self, Caller};
+use crate::secrets::is_same_secret;
 use crate::workspace::Workspace;
 use axum::http::{header as names, HeaderMap, HeaderValue};
 use ifcnext_ops::{ErrorCode, OpError};
@@ -112,7 +113,7 @@ pub(super) fn caller_of(ws: &Workspace, cfg: &Config, given: Option<&str>, ip: &
         };
     }
     match &cfg.token {
-        Some(token) if ct_eq(given.as_bytes(), token.as_bytes()) => Ok((Caller::Token, None)),
+        Some(token) if is_same_secret(given.as_bytes(), token.as_bytes()) => Ok((Caller::Token, None)),
         // a server without a token or login ignores other credentials, as it always did
         _ if !cfg.auth_enabled() => Ok(anonymous()),
         _ => Err(OpError::new(ErrorCode::Unauthorized, "wrong token or API key")),
@@ -130,19 +131,6 @@ fn bearer(value: &str) -> Option<&str> {
 pub(super) fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
     let forwarded = || headers.get_all("X-Forwarded-For").iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok();
     peer.is_loopback().then(forwarded).flatten().unwrap_or(peer).to_string()
-}
-
-/// Constant-time comparison: the time depends only on the length of `given`
-/// (sent by the client), never on the secret's bytes or length.
-fn ct_eq(given: &[u8], secret: &[u8]) -> bool {
-    if secret.is_empty() {
-        return false;
-    }
-    let mut diff = u8::from(given.len() != secret.len());
-    for (i, g) in given.iter().enumerate() {
-        diff |= g ^ secret[i % secret.len()];
-    }
-    std::hint::black_box(diff) == 0
 }
 
 pub(super) fn uploads_allowed(cfg: &Config) -> Result<(), OpError> {
@@ -176,12 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn token_compare() {
-        assert!(ct_eq(b"Bearer abc", b"Bearer abc"));
-        assert!(!ct_eq(b"Bearer abd", b"Bearer abc"));
-        assert!(!ct_eq(b"Bearer ab", b"Bearer abc"));
-        assert!(!ct_eq(b"Bearer abcabc", b"Bearer abc"));
-        assert!(!ct_eq(b"", b"abc") && !ct_eq(b"x", b""));
+    fn bearer_tokens() {
         assert!(bearer("Bearer abc") == Some("abc") && bearer("bearer abc") == Some("abc") && bearer("BEARER  abc ") == Some("abc"));
         assert!(bearer("Basic abc").is_none() && bearer("Bearerabc").is_none());
     }

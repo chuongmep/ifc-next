@@ -27,6 +27,7 @@
 //! (`asc`, `desc`) and `fields` (the fields of each item to return).
 
 use crate::files::Store;
+use crate::secrets::{is_same_secret, random_hex};
 use crate::workspace::{Session, Workspace};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Map, Value as Json};
@@ -294,21 +295,6 @@ fn sha256_hex(s: &str) -> String {
     crate::hex::encode(&Sha256::digest(s.as_bytes()))
 }
 
-fn random_hex(n: usize) -> String {
-    let mut b = vec![0u8; n];
-    getrandom::fill(&mut b).expect("the system's random source");
-    crate::hex::encode(&b)
-}
-
-/// Constant-time comparison (the time depends on the length of `a` only).
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    let mut d = a.len() ^ b.len();
-    for (i, x) in a.iter().enumerate() {
-        d |= (x ^ b.get(i).copied().unwrap_or(0)) as usize;
-    }
-    d == 0
-}
-
 /// Whether `token` looks like an API key (`ifk_...`), not the server's token.
 pub fn is_api_key(token: &str) -> bool {
     token.starts_with(KEY_PREFIX)
@@ -327,7 +313,7 @@ pub fn authenticate(ws: &Workspace, token: &str) -> OpResult<Option<Caller>> {
         OpError::new(ErrorCode::Io, "the server cannot read its API keys now: retry")
     })?;
     let Some(key) = record.as_ref().and_then(Key::from_json) else { return Ok(None) };
-    if !ct_eq(sha256_hex(secret).as_bytes(), key.hash.as_bytes()) || key.expired() {
+    if !is_same_secret(sha256_hex(secret).as_bytes(), key.hash.as_bytes()) || key.expired() {
         return Ok(None);
     }
     Ok(Some(Caller::Key(Arc::new(key))))
@@ -406,8 +392,8 @@ pub fn create_key(ws: &Session, req: &Json) -> OpResult<Json> {
         None | Some(Json::Null) => None,
         Some(v) => Some(v.as_u64().filter(|&n| (1..=1_000_000).contains(&n)).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "\"rate_limit\": requests per minute, 1 to 1000000"))? as u32),
     };
-    let id = random_hex(8);
-    let secret = random_hex(32);
+    let id = random_hex::<8>();
+    let secret = random_hex::<32>();
     let tail = secret[secret.len() - 4..].to_string();
     let key = Key { id: id.clone(), name, hash: sha256_hex(&secret), tail, permissions, scopes, created_at: crate::remote::utc_now(), expires_at, rate_limit };
     ws.keys.put(st, &id, &key.stored())?;

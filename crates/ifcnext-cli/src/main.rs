@@ -30,6 +30,7 @@ mod mcp;
 mod output;
 mod registry;
 mod remote;
+mod secrets;
 mod workspace;
 mod write;
 

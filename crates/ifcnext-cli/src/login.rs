@@ -15,6 +15,7 @@
 use crate::files::Store;
 use crate::hex;
 use crate::registry::Registry;
+use crate::secrets::{is_same_secret, random_bytes, random_hex};
 use hmac::{Hmac, KeyInit, Mac};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::json;
@@ -53,17 +54,15 @@ impl Admin {
 
     /// Whether `user` and `password` are the admin's (the time does not tell which was wrong).
     pub fn is_login(&self, user: &str, password: &str) -> bool {
-        let user_ok = ct_eq(Sha256::digest(user.as_bytes()).as_slice(), Sha256::digest(self.user.as_bytes()).as_slice());
-        let password_ok = ct_eq(Sha256::digest(password.as_bytes()).as_slice(), &self.password);
+        let user_ok = is_same_secret(Sha256::digest(user.as_bytes()).as_slice(), Sha256::digest(self.user.as_bytes()).as_slice());
+        let password_ok = is_same_secret(Sha256::digest(password.as_bytes()).as_slice(), &self.password);
         user_ok & password_ok
     }
 
     /// A new access token: `(token, expires_at)`.
     pub fn issue(&self) -> (String, String) {
         let exp = now() + SESSION_SECS;
-        let mut nonce = [0u8; 16];
-        getrandom::fill(&mut nonce).expect("the system's random source");
-        let body = format!("{exp}_{}", hex::encode(&nonce));
+        let body = format!("{exp}_{}", random_hex::<16>());
         (format!("{TOKEN_PREFIX}{body}_{}", self.sign(&body)), crate::remote::utc_after(SESSION_SECS))
     }
 
@@ -72,7 +71,7 @@ impl Admin {
         let rest = token.strip_prefix(TOKEN_PREFIX)?;
         let (body, sig) = rest.rsplit_once('_')?;
         let exp: u64 = body.split_once('_')?.0.parse().ok()?;
-        (ct_eq(self.sign(body).as_bytes(), sig.as_bytes()) && exp > now()).then_some(exp)
+        (is_same_secret(sig.as_bytes(), self.sign(body).as_bytes()) && exp > now()).then_some(exp)
     }
 
     fn sign(&self, body: &str) -> String {
@@ -112,7 +111,7 @@ impl Links {
     /// Whether `sig` signs `path` until `expires`, and that is still ahead.
     pub fn verify(&self, path: &str, expires: &str, sig: &str) -> bool {
         let Ok(exp) = expires.parse::<u64>() else { return false };
-        ct_eq(self.sign(path, exp).as_bytes(), sig.as_bytes()) && exp > now()
+        is_same_secret(sig.as_bytes(), self.sign(path, exp).as_bytes()) && exp > now()
     }
 }
 
@@ -171,17 +170,12 @@ pub fn weak_password(password: &str) -> Option<String> {
 /// read-only store): a secret of this process, so tokens end with it. A store
 /// that cannot be read is an error: a new secret would replace the one it has.
 pub fn store_secret(st: Option<Store>) -> OpResult<Vec<u8>> {
-    let fresh = || {
-        let mut b = vec![0u8; 32];
-        getrandom::fill(&mut b).expect("the system's random source");
-        b
-    };
-    let Some(st) = st else { return Ok(fresh()) };
+    let Some(st) = st else { return Ok(random_bytes::<32>().to_vec()) };
     let reg = Registry::new(SECRET_DIR);
     if let Some(s) = read_secret(&reg, st)? {
         return Ok(s);
     }
-    let made = fresh();
+    let made = random_bytes::<32>().to_vec();
     match reg.put_new(st, "secret", &json!({"secret": hex::encode(&made)})) {
         // another server starting at once made it first, or it is damaged
         Err(e) if e.code == ErrorCode::Exists => {}
@@ -207,15 +201,6 @@ fn now() -> u64 {
 fn unhex(s: &str) -> Option<Vec<u8>> {
     (s.len() == 64).then_some(())?;
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
-}
-
-/// Constant-time comparison (the time depends on the length of `a` only).
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    let mut d = a.len() ^ b.len();
-    for (i, x) in a.iter().enumerate() {
-        d |= (x ^ b.get(i).copied().unwrap_or(0)) as usize;
-    }
-    d == 0
 }
 
 #[cfg(test)]
