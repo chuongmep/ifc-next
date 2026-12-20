@@ -39,43 +39,43 @@ impl<W: Write> Writer<W> {
     }
 
     /// A relationship `ent` between `a` and `b` (STEP text), with a new GlobalId.
-    pub(super) fn rel(&mut self, ent: &str, a: String, b: String) -> Result<()> {
+    pub(super) fn write_relationship(&mut self, ent: &str, a: String, b: String) -> Result<()> {
         let g = self.new_guid();
-        self.e(&format!("{ent}{}", layout::rel(&g, &format!("#{}", self.oh), &a, &b)))?;
+        self.write_entity(&format!("{ent}{}", layout::rel(&g, &format!("#{}", self.owner_history), &a, &b)))?;
         Ok(())
     }
 
-    pub(super) fn finish_rels(&mut self) -> Result<()> {
+    pub(super) fn write_relationships(&mut self) -> Result<()> {
         let (project, site, building) = (self.project, self.site, self.building);
-        self.rel("IFCRELAGGREGATES", format!("#{project}"), format!("(#{site})"))?;
-        self.rel("IFCRELAGGREGATES", format!("#{site}"), format!("(#{building})"))?;
+        self.write_relationship("IFCRELAGGREGATES", format!("#{project}"), format!("(#{site})"))?;
+        self.write_relationship("IFCRELAGGREGATES", format!("#{site}"), format!("(#{building})"))?;
         let mut sub: Vec<Id> = self.storeys.iter().map(|s| s.id).collect();
         sub.extend(self.building_spaces.iter().copied());
         if !sub.is_empty() {
-            self.rel("IFCRELAGGREGATES", format!("#{building}"), step::refs(&sub))?;
+            self.write_relationship("IFCRELAGGREGATES", format!("#{building}"), step::refs(&sub))?;
         }
         if !self.building_elements.is_empty() {
             let els = std::mem::take(&mut self.building_elements);
-            self.rel("IFCRELCONTAINEDINSPATIALSTRUCTURE", step::refs(&els), format!("#{building}"))?;
+            self.write_relationship("IFCRELCONTAINEDINSPATIALSTRUCTURE", step::refs(&els), format!("#{building}"))?;
         }
         let storeys = std::mem::take(&mut self.storeys);
         for s in &storeys {
             if !s.spaces.is_empty() {
-                self.rel("IFCRELAGGREGATES", format!("#{}", s.id), step::refs(&s.spaces))?;
+                self.write_relationship("IFCRELAGGREGATES", format!("#{}", s.id), step::refs(&s.spaces))?;
             }
             if !s.elements.is_empty() {
-                self.rel("IFCRELCONTAINEDINSPATIALSTRUCTURE", step::refs(&s.elements), format!("#{}", s.id))?;
+                self.write_relationship("IFCRELCONTAINEDINSPATIALSTRUCTURE", step::refs(&s.elements), format!("#{}", s.id))?;
             }
         }
         let mut types: Vec<(Id, Vec<Id>)> = self.types.drain().map(|(k, v)| (k, v.1)).filter(|t| !t.1.is_empty()).collect();
         types.sort();
         for (t, occ) in types {
-            self.rel("IFCRELDEFINESBYTYPE", step::refs(&occ), format!("#{t}"))?;
+            self.write_relationship("IFCRELDEFINESBYTYPE", step::refs(&occ), format!("#{t}"))?;
         }
         let mut mats: Vec<(Id, Vec<Id>)> = self.materials.drain().map(|(k, v)| (k, v.1)).filter(|m| !m.1.is_empty()).collect();
         mats.sort();
         for (m, objs) in mats {
-            self.rel("IFCRELASSOCIATESMATERIAL", step::refs(&objs), format!("#{m}"))?;
+            self.write_relationship("IFCRELASSOCIATESMATERIAL", step::refs(&objs), format!("#{m}"))?;
         }
         Ok(())
     }

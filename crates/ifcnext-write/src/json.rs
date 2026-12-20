@@ -631,7 +631,7 @@ impl<W: Write> Session<W> {
         }
         self.check_failed()?;
         let before = self.w.as_ref().map(|w| w.next_id());
-        let res = self.run(op, req, bin);
+        let res = self.run_op(op, req, bin);
         if let Err(e) = &res {
             if self.w.as_ref().map(|w| w.next_id()) != before || e.is_io() {
                 self.failed = Some(format!("{op}: {}", e.0));
@@ -649,7 +649,7 @@ impl<W: Write> Session<W> {
         format!("Level {number}")
     }
 
-    fn run(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+    fn run_op(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
             "storey" => {
                 let name = string(req, "name").unwrap_or_else(|| self.unused_storey_name());

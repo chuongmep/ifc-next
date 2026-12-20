@@ -17,9 +17,17 @@ const MEMBER_LISTS: &[(&str, usize)] = &[
     ("IFCPHYSICALCOMPLEXQUANTITY", 2),
 ];
 
+/// How an entity's part of the indexes changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    Add,
+    Remove,
+}
+
 impl Editor {
-    /// Index contributions of the current version of `#id` (`sign` +1 / -1).
-    pub(crate) fn index(&mut self, id: u64, sign: i32) {
+    /// Add what the current version of `#id` contributes to the indexes, or
+    /// take it out.
+    pub(crate) fn update_indexes(&mut self, id: u64, change: Change) {
         if self.defined_by.is_none() && self.members.is_none() && self.set_users.is_none() {
             return;
         }
@@ -33,20 +41,20 @@ impl Editor {
             let map = self.set_users.as_mut().expect("checked");
             for d in sets {
                 let c = map.entry(d).or_insert(0);
-                *c = if sign > 0 { *c + 1 } else { c.saturating_sub(1) };
+                *c = if change == Change::Add { *c + 1 } else { c.saturating_sub(1) };
             }
         } else if ty == "IFCRELDEFINESBYPROPERTIES" {
             let (objs, defs) = rel_objects_and_defs(raw);
             if let Some(map) = self.set_users.as_mut() {
                 for &d in &defs {
                     let c = map.entry(d).or_insert(0);
-                    *c = if sign > 0 { *c + objs.len() as u32 } else { c.saturating_sub(objs.len() as u32) };
+                    *c = if change == Change::Add { *c + objs.len() as u32 } else { c.saturating_sub(objs.len() as u32) };
                 }
             }
             let Some(map) = self.defined_by.as_mut() else { return };
             for o in objs {
                 let e = map.entry(o).or_default();
-                if sign > 0 {
+                if change == Change::Add {
                     if !e.contains(&id) {
                         e.push(id);
                     }
@@ -65,7 +73,7 @@ impl Editor {
             let map = self.members.as_mut().expect("checked");
             for r in v {
                 let c = map.entry(r).or_insert(0);
-                *c = if sign > 0 { *c + 1 } else { c.saturating_sub(1) };
+                *c = if change == Change::Add { *c + 1 } else { c.saturating_sub(1) };
             }
         }
     }
@@ -140,7 +148,7 @@ impl Editor {
         let quoted = format!("'{guid}'");
         let current = |me: &Editor, id: u64| me.raw(id).and_then(|(_, r)| raw::split(r).ok()?.first().map(|g| *g == quoted.as_bytes())).unwrap_or(false);
         // new or edited entities first: the index only knows the original file
-        if let Some(id) = self.over.keys().copied().filter(|&id| current(self, id)).min() {
+        if let Some(id) = self.overlay.keys().copied().filter(|&id| current(self, id)).min() {
             return Some(id);
         }
         let id = *self.guid_index().get(guid)?;

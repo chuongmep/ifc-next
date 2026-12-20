@@ -65,14 +65,14 @@ fn perimeter(p: &[[f64; 2]]) -> f64 {
     let n = p.len();
     (0..n).map(|i| ((p[(i + 1) % n][0] - p[i][0]).powi(2) + (p[(i + 1) % n][1] - p[i][1]).powi(2)).sqrt()).sum()
 }
-fn r6(x: f64) -> f64 {
+fn round6(x: f64) -> f64 {
     (x * 1e6).round() / 1e6
 }
-fn qa(x: f64) -> Json {
-    json!({"type": "area", "value": r6(x)})
+fn area_quantity(x: f64) -> Json {
+    json!({"type": "area", "value": round6(x)})
 }
-fn qv(x: f64) -> Json {
-    json!({"type": "volume", "value": r6(x)})
+fn volume_quantity(x: f64) -> Json {
+    json!({"type": "volume", "value": round6(x)})
 }
 
 /// `ours` with `user` on top, two levels deep (set name → property → value).
@@ -108,7 +108,7 @@ fn base_request(req: &Json, class: &str) -> Map<String, Json> {
     m
 }
 
-fn finish(mut m: Map<String, Json>, req: &Json, extrusions: Vec<Json>, psets: Json, quantities: Json) -> Json {
+fn element_request(mut m: Map<String, Json>, req: &Json, extrusions: Vec<Json>, psets: Json, quantities: Json) -> Json {
     let mut ex = extrusions;
     if let Some(Json::Array(more)) = req.get("extrusions") {
         ex.extend(more.iter().cloned());
@@ -166,21 +166,22 @@ pub fn expand(op: &str, req: &Json, elev: f64, m: f64) -> Result<Json> {
     }
 }
 
-/// A straight wall: from `a` in direction `d`, `len` long, `t` thick, `h`
-/// high from `z0`.
+/// A straight wall.
 struct WallAxis {
-    a: [f64; 2],
-    d: [f64; 3],
-    len: f64,
-    t: f64,
-    h: f64,
-    z0: f64,
+    start: [f64; 2],
+    /// Unit vector from start to end.
+    direction: [f64; 3],
+    length: f64,
+    thickness: f64,
+    height: f64,
+    /// Height of its foot.
+    base_z: f64,
 }
 
 impl WallAxis {
     /// The point `u` along the axis at height `z`.
     fn at(&self, u: f64, z: f64) -> [f64; 3] {
-        [self.a[0] + self.d[0] * u, self.a[1] + self.d[1] * u, z]
+        [self.start[0] + self.direction[0] * u, self.start[1] + self.direction[1] * u, z]
     }
 }
 
@@ -199,12 +200,12 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     if len <= 0.0 {
         return err("wall: start and end are the same point");
     }
-    let w = WallAxis { a, d: [dx / len, dy / len, 0.0], len, t, h, z0: elev + base };
+    let w = WallAxis { start: a, direction: [dx / len, dy / len, 0.0], length: len, thickness: t, height: h, base_z: elev + base };
     let body_len = len + es + ee;
     if body_len <= 0.0 {
         return err("wall: extend_start/extend_end leave no wall");
     }
-    let body = rect_extrusion(body_len, t, w.at((len + ee - es) / 2.0, w.z0), w.d, h);
+    let body = rect_extrusion(body_len, t, w.at((len + ee - es) / 2.0, w.base_z), w.direction, h);
     let mut base_req = base_request(req, "IfcWall");
     if !base_req.contains_key("predefined_type") && base_req.get("class").and_then(Json::as_str).is_some_and(|c| c.eq_ignore_ascii_case("IfcWall")) {
         base_req.insert("predefined_type".into(), json!(if req.get("external").and_then(Json::as_bool) == Some(true) { "SOLIDWALL" } else { "STANDARD" }));
@@ -231,11 +232,11 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let net = gross - cut;
     let (m2, m3) = (s.m2, s.m3);
     let q = json!({"Qto_WallBaseQuantities": {
-        "Length": r6(len), "Width": t, "Height": h,
-        "GrossSideArea": qa(gross * m2), "NetSideArea": qa(net * m2),
-        "GrossVolume": qv(gross * t * m3), "NetVolume": qv(net * t * m3),
+        "Length": round6(len), "Width": t, "Height": h,
+        "GrossSideArea": area_quantity(gross * m2), "NetSideArea": area_quantity(net * m2),
+        "GrossVolume": volume_quantity(gross * t * m3), "NetVolume": volume_quantity(net * t * m3),
     }});
-    Ok(finish(base_req, req, vec![body], psets, q))
+    Ok(element_request(base_req, req, vec![body], psets, q))
 }
 
 /// Opening `i` of a wall (`o`: offset, width, height, sill, kind, fill, ...):
@@ -246,15 +247,15 @@ fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scal
     let width = num(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error(format!("{what} needs a positive \"width\"")))?;
     let height = num(o, "height")?.filter(|x| *x > 0.0).ok_or_else(|| Error(format!("{what} needs a positive \"height\"")))?;
     let sill = num(o, "sill")?.unwrap_or(0.0);
-    if off < 0.0 || off + width > w.len + EPS {
-        return err(format!("{what}: offset {off} + width {width} is outside the wall (length {})", r6(w.len)));
+    if off < 0.0 || off + width > w.length + EPS {
+        return err(format!("{what}: offset {off} + width {width} is outside the wall (length {})", round6(w.length)));
     }
-    if sill < 0.0 || sill + height > w.h + EPS {
-        return err(format!("{what}: sill {sill} + height {height} is outside the wall (height {})", w.h));
+    if sill < 0.0 || sill + height > w.height + EPS {
+        return err(format!("{what}: sill {sill} + height {height} is outside the wall (height {})", w.height));
     }
     let kind = o.get("kind").and_then(Json::as_str).unwrap_or(if sill == 0.0 { "door" } else { "window" });
-    let c = w.at(off + width / 2.0, w.z0 + sill);
-    let mut req = json!({"extrusions": [rect_extrusion(width, w.t * OPENING_DEPTH, c, w.d, height)]});
+    let c = w.at(off + width / 2.0, w.base_z + sill);
+    let mut req = json!({"extrusions": [rect_extrusion(width, w.thickness * OPENING_DEPTH, c, w.direction, height)]});
     if let Some(n) = o.get("name").and_then(Json::as_str) {
         req["name"] = json!(format!("{n} opening"));
     }
@@ -274,15 +275,15 @@ fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scal
 /// at `c`; `o["fill"]`, when an object, overrides its fields.
 fn opening_fill(w: &WallAxis, door: bool, o: &Json, size: [f64; 2], c: [f64; 3], storey: Option<&Json>, s: Scale) -> Result<Json> {
     let [width, height] = size;
-    let panel = num(o, "panel")?.unwrap_or(w.t * if door { DOOR_PANEL } else { WINDOW_PANEL });
+    let panel = num(o, "panel")?.unwrap_or(w.thickness * if door { DOOR_PANEL } else { WINDOW_PANEL });
     let class = if door { "IfcDoor" } else { "IfcWindow" };
     let mut f = json!({
         "class": class,
         "name": o.get("name").cloned().unwrap_or(json!(if door { "Door" } else { "Window" })),
         "predefined_type": if door { "DOOR" } else { "WINDOW" },
         "overall_width": width, "overall_height": height,
-        "extrusions": [rect_extrusion(width, panel, c, w.d, height)],
-        "quantities": {format!("Qto_{}BaseQuantities", &class[3..]): {"Width": width, "Height": height, "Area": qa(width * height * s.m2)}},
+        "extrusions": [rect_extrusion(width, panel, c, w.direction, height)],
+        "quantities": {format!("Qto_{}BaseQuantities", &class[3..]): {"Width": width, "Height": height, "Area": area_quantity(width * height * s.m2)}},
     });
     if let Some(st) = storey {
         f["storey"] = st.clone();
@@ -324,11 +325,11 @@ fn slab(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let qname = format!("Qto_{}BaseQuantities", class.strip_prefix("Ifc").or_else(|| class.strip_prefix("IFC")).unwrap_or(&class));
     let (m2, m3) = (s.m2, s.m3);
     let q = json!({qname: {
-        "Width": t, "Perimeter": r6(perimeter(&outer)),
-        "GrossArea": qa(gross * m2), "NetArea": qa(net * m2),
-        "GrossVolume": qv(gross * t * m3), "NetVolume": qv(net * t * m3),
+        "Width": t, "Perimeter": round6(perimeter(&outer)),
+        "GrossArea": area_quantity(gross * m2), "NetArea": area_quantity(net * m2),
+        "GrossVolume": volume_quantity(gross * t * m3), "NetVolume": volume_quantity(net * t * m3),
     }});
-    Ok(finish(base_req, req, vec![ex], json!({}), q))
+    Ok(element_request(base_req, req, vec![ex], json!({}), q))
 }
 
 fn space(req: &Json, elev: f64, s: Scale) -> Result<Json> {
@@ -344,11 +345,11 @@ fn space(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let ex = json!({"profile": {"type": "polygon", "points": outer}, "depth": h, "position": {"origin": [0.0, 0.0, z0]}});
     let (m2, m3) = (s.m2, s.m3);
     let q = json!({"Qto_SpaceBaseQuantities": {
-        "Height": h, "GrossPerimeter": r6(perimeter(&outer)),
-        "GrossFloorArea": qa(a * m2), "NetFloorArea": qa(a * m2),
-        "GrossVolume": qv(a * h * m3), "NetVolume": qv(a * h * m3),
+        "Height": h, "GrossPerimeter": round6(perimeter(&outer)),
+        "GrossFloorArea": area_quantity(a * m2), "NetFloorArea": area_quantity(a * m2),
+        "GrossVolume": volume_quantity(a * h * m3), "NetVolume": volume_quantity(a * h * m3),
     }});
-    Ok(finish(base_req, req, vec![ex], json!({}), q))
+    Ok(element_request(base_req, req, vec![ex], json!({}), q))
 }
 
 fn column(req: &Json, elev: f64, s: Scale) -> Result<Json> {
@@ -373,9 +374,9 @@ fn column(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let ex = json!({"profile": profile, "depth": h, "position": {"origin": [p[0], p[1], z0], "x_axis": x_axis, "z_axis": [0.0, 0.0, 1.0]}});
     let (m2, m3) = (s.m2, s.m3);
     let q = json!({"Qto_ColumnBaseQuantities": {
-        "Length": h, "CrossSectionArea": qa(section * m2), "GrossVolume": qv(section * h * m3), "NetVolume": qv(section * h * m3),
+        "Length": h, "CrossSectionArea": area_quantity(section * m2), "GrossVolume": volume_quantity(section * h * m3), "NetVolume": volume_quantity(section * h * m3),
     }});
-    Ok(finish(base_request(req, "IfcColumn"), req, vec![ex], json!({}), q))
+    Ok(element_request(base_request(req, "IfcColumn"), req, vec![ex], json!({}), q))
 }
 
 fn beam(req: &Json, elev: f64, s: Scale) -> Result<Json> {
@@ -401,9 +402,9 @@ fn beam(req: &Json, elev: f64, s: Scale) -> Result<Json> {
                     "position": {"origin": o, "x_axis": x, "z_axis": z}});
     let (m2, m3) = (s.m2, s.m3);
     let q = json!({"Qto_BeamBaseQuantities": {
-        "Length": r6(len), "CrossSectionArea": qa(w * h * m2), "GrossVolume": qv(w * h * len * m3), "NetVolume": qv(w * h * len * m3),
+        "Length": round6(len), "CrossSectionArea": area_quantity(w * h * m2), "GrossVolume": volume_quantity(w * h * len * m3), "NetVolume": volume_quantity(w * h * len * m3),
     }});
-    Ok(finish(base_request(req, "IfcBeam"), req, vec![ex], json!({}), q))
+    Ok(element_request(base_request(req, "IfcBeam"), req, vec![ex], json!({}), q))
 }
 
 /// The `box` op (an axis-aligned box between `min` and `max`).
@@ -417,7 +418,7 @@ fn cuboid(req: &Json, elev: f64) -> Result<Json> {
         return err("box: min and max must differ in x, y and z");
     }
     let ex = rect_extrusion(x1 - x0, y1 - y0, [(x0 + x1) / 2.0, (y0 + y1) / 2.0, elev + z0], [1.0, 0.0, 0.0], z1 - z0);
-    Ok(finish(base_request(req, "IfcBuildingElementProxy"), req, vec![ex], json!({}), json!({})))
+    Ok(element_request(base_request(req, "IfcBuildingElementProxy"), req, vec![ex], json!({}), json!({})))
 }
 
 #[cfg(test)]

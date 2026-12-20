@@ -128,10 +128,10 @@ impl Editor {
     /// `{"type":"IfcLabel","value":..}` for a typed value or `{"step":"#12"}`
     /// for raw STEP. Returns the index written.
     pub fn set_attribute(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
-        self.atomic(false, |ed| ed.set_attribute_(id, attribute, value))
+        self.atomic(false, |ed| ed.set_attribute_unguarded(id, attribute, value))
     }
 
-    fn set_attribute_(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
+    fn set_attribute_unguarded(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
         self.flush()?;
         let ty = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
         let (index, kind) = match attribute {
@@ -207,9 +207,9 @@ impl Editor {
         self.put_args(type_object, args)
     }
 
-    /// [`Editor::own_set`] for a type object, which lists its sets itself:
+    /// [`Editor::set_owned_by`] for a type object, which lists its sets itself:
     /// IfcRelDefinesByProperties must not name a type.
-    fn own_type_set(&mut self, type_object: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
+    fn type_set_owned_by(&mut self, type_object: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
         let oh = self.owner_history();
         let (_, args) = self.raw(type_object).expect("exists");
         let mut sets = type_psets(args);
@@ -237,7 +237,7 @@ impl Editor {
     /// A new set with the name and members of `set`.
     fn copy_set(&mut self, set: u64, kind: SetKind, owner_history: &str) -> Result<u64> {
         let (_, args) = self.raw(set).expect("exists");
-        let mut items = split_n(set, args, kind.list_at() + 1)?;
+        let mut items = split_args(set, args, kind.list_at() + 1)?;
         items[ROOT_GUID] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
         items[ROOT_OWNER_HISTORY] = owner_history.as_bytes().to_vec();
         Ok(self.add(kind.entity(), raw::join_bytes(&items)))
@@ -246,7 +246,7 @@ impl Editor {
     /// The set `name` of `obj`, owned by `obj` alone: shared sets are copied
     /// first (with the same members), missing ones created empty.
     /// Returns (set, created).
-    fn own_set(&mut self, obj: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
+    fn set_owned_by(&mut self, obj: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
         let ty = self.type_of(obj).ok_or_else(|| Error(format!("#{obj} does not exist")))?;
         if !can_have_sets(ty, self.rooted(obj)) {
             bail!("#{obj} is an {ty}: only objects (elements, spaces, storeys, the project, ...) and type objects have property sets");
@@ -254,7 +254,7 @@ impl Editor {
         let found = self.find_set(obj, kind, name);
         // (a file may name a type object in a relationship all the same: that set is changed where it is)
         if self.is_type_object(obj) && (found.is_none() || self.find_type_set(obj, kind, name).is_some()) {
-            return self.own_type_set(obj, kind, name);
+            return self.type_set_owned_by(obj, kind, name);
         }
         let oh = self.owner_history();
         let (set, created, defs) = match found {
@@ -268,7 +268,7 @@ impl Editor {
                 let copy = self.copy_set(set, kind, &oh)?;
                 let objs = self.args(rel)?.get(REL_OBJECTS).map(Value::as_refs).unwrap_or_default();
                 let (_, rargs) = self.raw(rel).expect("exists");
-                let mut items = split_n(rel, rargs, 6)?;
+                let mut items = split_args(rel, rargs, 6)?;
                 // the other sets the relationship gives (IFC4 lists) stay with `obj` too
                 let defs_text = String::from_utf8_lossy(&items[REL_DEFS]).into_owned();
                 if objs.len() <= 1 {
@@ -307,7 +307,7 @@ impl Editor {
     /// or append `new` when `old` is None). Members no set uses any more are deleted.
     fn swap_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, new: Option<u64>) -> Result<()> {
         let (_, sargs) = self.raw(set).ok_or_else(|| Error(format!("#{set} does not exist")))?;
-        let mut items = split_n(set, sargs, kind.list_at() + 1)?;
+        let mut items = split_args(set, sargs, kind.list_at() + 1)?;
         let list_at = kind.list_at();
         let mut list: Vec<Vec<u8>> = raw::split(&items[list_at])?.iter().map(|x| x.to_vec()).collect();
         match old {
@@ -339,10 +339,10 @@ impl Editor {
     /// old one (e.g. `IfcLengthMeasure`) when it is of the same kind.
     /// Returns (property set id, whether it was created).
     pub fn set_properties(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
-        self.atomic(false, |ed| ed.set_properties_(obj, pset, props))
+        self.atomic(false, |ed| ed.set_properties_unguarded(obj, pset, props))
     }
 
-    fn set_properties_(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
+    fn set_properties_unguarded(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
         self.flush()?;
         if pset.is_empty() {
             bail!("the property set needs a name");
@@ -365,7 +365,7 @@ impl Editor {
             // only removals from a set that is not there: nothing to do
             return Ok((0, false));
         }
-        let (set, created) = self.own_set(obj, SetKind::Properties, pset)?;
+        let (set, created) = self.set_owned_by(obj, SetKind::Properties, pset)?;
         for (name, pv) in values {
             let members = self.set_members(set, SetKind::Properties)?;
             let old = members.iter().find(|(_, n)| n == name).map(|m| m.0);
@@ -402,10 +402,10 @@ impl Editor {
     /// `weight`, `time`) is taken from the existing quantity or guessed from
     /// the name when absent; `None` values remove the quantity.
     pub fn set_quantities(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
-        self.atomic(false, |ed| ed.set_quantities_(obj, qto, quantities))
+        self.atomic(false, |ed| ed.set_quantities_unguarded(obj, qto, quantities))
     }
 
-    fn set_quantities_(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
+    fn set_quantities_unguarded(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
         self.flush()?;
         if qto.is_empty() {
             bail!("the quantity set needs a name");
@@ -417,7 +417,7 @@ impl Editor {
             // only removals from a set that is not there: nothing to do
             return Ok((0, false));
         }
-        let (set, created) = self.own_set(obj, SetKind::Quantities, qto)?;
+        let (set, created) = self.set_owned_by(obj, SetKind::Quantities, qto)?;
         let schema = self.layouts();
         for (name, value, kind) in quantities {
             let members = self.set_members(set, SetKind::Quantities)?;
@@ -473,7 +473,7 @@ impl Editor {
             } else {
                 // an IFC4 list of sets: drop this one from it
                 let (_, rargs) = self.raw(r).expect("exists");
-                let mut items = split_n(r, rargs, 6)?;
+                let mut items = split_args(r, rargs, 6)?;
                 items[REL_DEFS] = remove_ref(&items[REL_DEFS], set)?;
                 let rargs = raw::join_bytes(&items);
                 self.put_args(r, rargs)?;
@@ -503,10 +503,10 @@ impl Editor {
     /// relationship uses any more. Geometry entities stay in the file,
     /// unreferenced.
     pub fn delete(&mut self, ids: &[u64]) -> Result<Deleted> {
-        self.atomic(false, |ed| ed.delete_(ids))
+        self.atomic(false, |ed| ed.delete_unguarded(ids))
     }
 
-    fn delete_(&mut self, ids: &[u64]) -> Result<Deleted> {
+    fn delete_unguarded(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.flush()?;
         let mut gone = self.deletable(ids)?;
         self.add_dependents(&mut gone);
@@ -566,7 +566,7 @@ impl Editor {
     /// Only relationships may point at what goes (they are cleaned after):
     /// anything else would be left with a dangling reference.
     fn check_unreferenced(&self, gone: &HashSet<u64>) -> Result<()> {
-        let still = self.referenced(gone, gone, false);
+        let still = self.still_referenced(gone, gone, false);
         if !still.is_empty() {
             let mut still: Vec<u64> = still.into_iter().collect();
             still.sort_unstable();
@@ -630,13 +630,13 @@ impl Editor {
     fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Vec<u64> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
         let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
-        let shapes_kept = self.referenced(&shapes, gone, false);
+        let shapes_kept = self.still_referenced(&shapes, gone, false);
         // object placements (IFC2X3: each places exactly one product), unless
         // a surviving placement is relative to them
         let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, "IFCLOCALPLACEMENT");
         let mut skip: HashSet<u64> = gone.clone();
         skip.extend(places.iter().copied());
-        let mut places_kept = self.referenced(&places, &skip, true);
+        let mut places_kept = self.still_referenced(&places, &skip, true);
         let mut todo: Vec<u64> = places_kept.iter().copied().collect();
         while let Some(p) = todo.pop() {
             if let Some(parent) = self.args(p).ok().and_then(|a| a.get(PLACEMENT_RELATIVE_TO).and_then(Value::as_ref)) {
@@ -711,7 +711,7 @@ impl Editor {
     /// never point at objects or shapes (points, faces, placements,
     /// properties, relationships, ...) are skipped, which is most of a file.
     /// With `placements`, placements are scanned too (they point at their parent).
-    fn referenced(&self, targets: &HashSet<u64>, ignore: &HashSet<u64>, placements: bool) -> HashSet<u64> {
+    fn still_referenced(&self, targets: &HashSet<u64>, ignore: &HashSet<u64>, placements: bool) -> HashSet<u64> {
         use rayon::prelude::*;
         if targets.is_empty() {
             return HashSet::new();
@@ -755,7 +755,7 @@ impl Editor {
 
 /// The raw arguments `args` of `#id`, to edit: at least `min_len` of them
 /// (an entity of the file with fewer is an error, not a panic).
-fn split_n(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
+fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     raw::split_owned_n(args, min_len).map_err(|e| Error(format!("#{id} is malformed: {}", e.0)))
 }
 

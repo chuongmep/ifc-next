@@ -1,6 +1,7 @@
 //! The overlay of edits on the mapped file: reading entities as they are
 //! after the edits, changing them, and running an operation atomically.
 
+use crate::indexes::Change;
 use crate::{bail, Editor, Error, Result, Stmt, Txn};
 use ifcnext::Value;
 use serde_json::{json, Number, Value as Json};
@@ -79,10 +80,10 @@ impl Editor {
         for (id, prev, was_deleted) in t.undo.into_iter().rev() {
             match prev {
                 Some(s) => {
-                    self.over.insert(id, s);
+                    self.overlay.insert(id, s);
                 }
                 None => {
-                    self.over.remove(&id);
+                    self.overlay.remove(&id);
                 }
             }
             if was_deleted {
@@ -102,18 +103,18 @@ impl Editor {
     /// Remember the state of `#id` before the running operation changes it.
     pub(crate) fn record(&mut self, id: u64) {
         if let Some(t) = self.txn.as_mut() {
-            t.undo.push((id, self.over.get(&id).cloned(), self.deleted.contains(&id)));
+            t.undo.push((id, self.overlay.get(&id).cloned(), self.deleted.contains(&id)));
         }
     }
 
     /// Whether `#id` exists after the edits.
     pub fn contains(&self, id: u64) -> bool {
-        self.over.contains_key(&id) || (!self.deleted.contains(&id) && self.model.contains(id))
+        self.overlay.contains_key(&id) || (!self.deleted.contains(&id) && self.model.contains(id))
     }
 
     /// Upper-case type of `#id` after the edits.
     pub fn type_of(&self, id: u64) -> Option<&str> {
-        match self.over.get(&id) {
+        match self.overlay.get(&id) {
             Some(s) => Some(&s.ty),
             None if self.deleted.contains(&id) => None,
             None => self.model.type_of(id),
@@ -122,7 +123,7 @@ impl Editor {
 
     /// Type and raw arguments (with parentheses) of `#id`.
     pub fn raw(&self, id: u64) -> Option<(&str, &[u8])> {
-        match self.over.get(&id) {
+        match self.overlay.get(&id) {
             Some(s) => Some((&s.ty, &s.args)),
             None if self.deleted.contains(&id) => None,
             None => self.model.get(id).map(|e| (e.type_name(), e.raw_args())),
@@ -139,7 +140,7 @@ impl Editor {
     pub fn ids_of(&self, ty: &str) -> Vec<u64> {
         let u = ty.to_ascii_uppercase();
         let mut v: Vec<u64> = self.model.by_type(&u).map(|e| e.id()).filter(|id| !self.deleted.contains(id)).collect();
-        let mut added: Vec<u64> = self.over.iter().filter(|(k, s)| **k >= self.first_new && s.ty == u).map(|(k, _)| *k).collect();
+        let mut added: Vec<u64> = self.overlay.iter().filter(|(k, s)| **k >= self.first_new && s.ty == u).map(|(k, _)| *k).collect();
         added.sort_unstable();
         v.extend(added);
         v
@@ -148,7 +149,7 @@ impl Editor {
     /// Type names present after the edits.
     pub(crate) fn type_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.model.type_names().to_vec();
-        for s in self.over.values() {
+        for s in self.overlay.values() {
             if !names.contains(&s.ty) {
                 names.push(s.ty.clone());
             }
@@ -183,10 +184,10 @@ impl Editor {
     /// Replace (or add) `#id`.
     pub(crate) fn put(&mut self, id: u64, ty: &str, args: impl Into<Vec<u8>>) {
         self.record(id);
-        self.index(id, -1);
-        self.over.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
+        self.update_indexes(id, Change::Remove);
+        self.overlay.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
         self.deleted.remove(&id);
-        self.index(id, 1);
+        self.update_indexes(id, Change::Add);
     }
 
     /// Replace the arguments of `#id`, keeping its type.
@@ -207,8 +208,8 @@ impl Editor {
     /// Delete `#id` (no clean-up).
     pub(crate) fn remove(&mut self, id: u64) {
         self.record(id);
-        self.index(id, -1);
-        self.over.remove(&id);
+        self.update_indexes(id, Change::Remove);
+        self.overlay.remove(&id);
         if id < self.first_new && self.model.contains(id) {
             self.deleted.insert(id);
         }

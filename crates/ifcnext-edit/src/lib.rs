@@ -97,7 +97,8 @@ pub struct Editor {
     /// Ids from here on are new.
     first_new: u64,
     next: u64,
-    over: FxMap<u64, Stmt>,
+    /// Entities added or changed, by id.
+    overlay: FxMap<u64, Stmt>,
     deleted: HashSet<u64>,
     /// object → `IfcRelDefinesByProperties` naming it (built on first use).
     defined_by: Option<FxMap<u64, Vec<u64>>>,
@@ -176,7 +177,7 @@ impl Editor {
             model,
             first_new,
             next: first_new,
-            over: FxMap::default(),
+            overlay: FxMap::default(),
             deleted: HashSet::new(),
             defined_by: None,
             members: None,
@@ -225,7 +226,7 @@ impl Editor {
     }
     /// Number of entities after the edits.
     pub fn len(&self) -> u64 {
-        let added = self.over.keys().filter(|&&k| k >= self.first_new).count() as u64;
+        let added = self.overlay.keys().filter(|&&k| k >= self.first_new).count() as u64;
         self.model.len() as u64 - self.deleted.len() as u64 + added
     }
     /// Whether no entities remain after the edits.
@@ -234,8 +235,8 @@ impl Editor {
     }
     /// (changed, added, deleted) entity counts.
     pub fn counts(&self) -> (u64, u64, u64) {
-        let added = self.over.keys().filter(|&&k| k >= self.first_new).count() as u64;
-        (self.over.len() as u64 - added, added, self.deleted.len() as u64)
+        let added = self.overlay.keys().filter(|&&k| k >= self.first_new).count() as u64;
+        (self.overlay.len() as u64 - added, added, self.deleted.len() as u64)
     }
     /// Next id a new entity gets.
     pub fn next_id(&self) -> u64 {

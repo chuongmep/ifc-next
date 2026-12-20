@@ -93,7 +93,7 @@ impl Editor {
             Ok(ed) => *self = ed,
             Err(e) => {
                 // the file is written and complete; the edits are in it, but this editor cannot go on
-                self.over.clear();
+                self.overlay.clear();
                 self.deleted.clear();
                 self.defined_by = None;
                 self.members = None;
@@ -130,7 +130,7 @@ impl Editor {
         let end = data_end(buf)?;
         // edited statements of the original file, in file order
         let mut spans: Vec<(usize, usize, u64)> = self
-            .over
+            .overlay
             .keys()
             .filter(|&&id| id < self.first_new)
             .chain(self.deleted.iter())
@@ -149,7 +149,7 @@ impl Editor {
                 continue;
             }
             put(out, &buf[cur..s])?;
-            match self.over.get(&id) {
+            match self.overlay.get(&id) {
                 Some(st) => {
                     put(out, format!("#{id}={}", st.ty).as_bytes())?;
                     put(out, &st.args)?;
@@ -170,13 +170,13 @@ impl Editor {
         if cur > end {
             bail!("edited statements extend past the DATA section");
         }
-        let mut added: Vec<u64> = self.over.keys().copied().filter(|&id| id >= self.first_new).collect();
+        let mut added: Vec<u64> = self.overlay.keys().copied().filter(|&id| id >= self.first_new).collect();
         added.sort_unstable();
         if !added.is_empty() && end > 0 && !matches!(buf[end - 1], b'\n' | b'\r') {
             put(out, b"\n")?;
         }
         for id in added {
-            let st = &self.over[&id];
+            let st = &self.overlay[&id];
             put(out, format!("#{id}={}", st.ty).as_bytes())?;
             put(out, &st.args)?;
             put(out, b";\n")?;

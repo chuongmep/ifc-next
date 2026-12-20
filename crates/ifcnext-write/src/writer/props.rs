@@ -32,21 +32,21 @@ impl<W: Write> Writer<W> {
     }
 
     /// Properties without the relationship; `None` for an empty set.
-    pub(super) fn pset_entity(&mut self, p: &PropertySet) -> Result<Option<Id>> {
+    pub(super) fn write_property_set(&mut self, p: &PropertySet) -> Result<Option<Id>> {
         let mut props = Vec::with_capacity(p.properties.len());
         for (name, v) in &p.properties {
             let v = v.to_step()?;
-            props.push(self.e(&format!("IFCPROPERTYSINGLEVALUE{}", layout::property_single_value(name, &v)))?);
+            props.push(self.write_entity(&format!("IFCPROPERTYSINGLEVALUE{}", layout::property_single_value(name, &v)))?);
         }
         if props.is_empty() {
             return Ok(None);
         }
         let g = self.new_guid();
-        Ok(Some(self.e(&format!("IFCPROPERTYSET{}", layout::property_set(&g, &format!("#{}", self.oh), &p.name, &step::refs(&props))))?))
+        Ok(Some(self.write_entity(&format!("IFCPROPERTYSET{}", layout::property_set(&g, &format!("#{}", self.owner_history), &p.name, &step::refs(&props))))?))
     }
 
-    pub(super) fn defines(&mut self, target: Id, def: Id) -> Result<()> {
-        self.rel("IFCRELDEFINESBYPROPERTIES", format!("(#{target})"), format!("#{def}"))
+    pub(super) fn attach_set(&mut self, target: Id, def: Id) -> Result<()> {
+        self.write_relationship("IFCRELDEFINESBYPROPERTIES", format!("(#{target})"), format!("#{def}"))
     }
 
     /// Attach a property set to an element (or storey / building / site /
@@ -54,8 +54,8 @@ impl<W: Write> Writer<W> {
     pub fn add_pset(&mut self, target: Id, p: &PropertySet) -> Result<Option<Id>> {
         self.check_target(target)?;
         Self::check_sets(std::slice::from_ref(p), &[])?;
-        let Some(id) = self.pset_entity(p)? else { return Ok(None) };
-        self.defines(target, id)?;
+        let Some(id) = self.write_property_set(p)? else { return Ok(None) };
+        self.attach_set(target, id)?;
         self.summary.psets += 1;
         Ok(Some(id))
     }
@@ -69,14 +69,14 @@ impl<W: Write> Writer<W> {
             if !v.is_finite() {
                 bail!("quantity {name:?} is not finite");
             }
-            qs.push(self.e(&format!("{}{}", kind.entity(), layout::quantity(name, *v, self.opts.schema)))?);
+            qs.push(self.write_entity(&format!("{}{}", kind.entity(), layout::quantity(name, *v, self.opts.schema)))?);
         }
         if qs.is_empty() {
             return Ok(None);
         }
         let g = self.new_guid();
-        let id = self.e(&format!("IFCELEMENTQUANTITY{}", layout::element_quantity(&g, &format!("#{}", self.oh), &q.name, &step::refs(&qs))))?;
-        self.defines(target, id)?;
+        let id = self.write_entity(&format!("IFCELEMENTQUANTITY{}", layout::element_quantity(&g, &format!("#{}", self.owner_history), &q.name, &step::refs(&qs))))?;
+        self.attach_set(target, id)?;
         self.summary.psets += 1;
         Ok(Some(id))
     }

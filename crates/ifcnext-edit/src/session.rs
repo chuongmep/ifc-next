@@ -17,8 +17,8 @@ impl Editor {
     pub(crate) fn guid_check(&mut self) -> ifcnext_write::GuidCheck {
         let index = self.guid_index();
         // original entities that were replaced or deleted: their GlobalIds are checked below
-        let dead: HashSet<u64> = self.deleted.iter().chain(self.over.keys()).copied().collect();
-        let live: HashSet<String> = self.over.values().filter_map(|s| raw::guid_of(&s.args).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
+        let dead: HashSet<u64> = self.deleted.iter().chain(self.overlay.keys()).copied().collect();
+        let live: HashSet<String> = self.overlay.values().filter_map(|s| raw::guid_of(&s.args).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
         Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
     }
 
@@ -42,8 +42,8 @@ impl Editor {
             }
         }
         let index = self.guid_index();
-        let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.over.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
-        for (&id, s) in &self.over {
+        let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.overlay.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
+        for (&id, s) in &self.overlay {
             if raw::guid_of(&s.args).is_some() && target_ty(&s.ty) {
                 targets.insert(id);
             }
@@ -218,23 +218,23 @@ impl Editor {
             list.into_iter().filter(|(r, _)| keep(*r)).map(|(r, items)| (r, items.into_iter().filter(|&i| keep(i)).collect())).collect()
         };
         for (relating, items) in kept(rels.contained) {
-            self.relate("IFCRELCONTAINEDINSPATIALSTRUCTURE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
+            self.add_to_relationship("IFCRELCONTAINEDINSPATIALSTRUCTURE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.aggregates) {
-            self.relate("IFCRELAGGREGATES", REL_RELATING, REL_RELATED, relating, &items, &oh);
+            self.add_to_relationship("IFCRELAGGREGATES", REL_RELATING, REL_RELATED, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.types) {
-            self.relate("IFCRELDEFINESBYTYPE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
+            self.add_to_relationship("IFCRELDEFINESBYTYPE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         for (relating, items) in kept(rels.materials) {
-            self.relate("IFCRELASSOCIATESMATERIAL", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
+            self.add_to_relationship("IFCRELASSOCIATESMATERIAL", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
         }
         Ok(())
     }
 
     /// Add `items` to the relationship of type `ty` whose argument `one`
     /// is `relating` (its list is argument `many`), or create one.
-    pub(crate) fn relate(&mut self, ty: &str, one: usize, many: usize, relating: u64, items: &[u64], oh: &str) {
+    pub(crate) fn add_to_relationship(&mut self, ty: &str, one: usize, many: usize, relating: u64, items: &[u64], oh: &str) {
         if relating == 0 || items.is_empty() {
             return;
         }
