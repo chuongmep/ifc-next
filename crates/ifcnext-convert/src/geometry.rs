@@ -189,8 +189,17 @@ fn part_path(out: &Output, n: usize) -> PathBuf {
 /// Write what the GLB builder holds to `p` (the builder starts over empty).
 fn write_glb(glb: &mut GlbWriter, out: &mut Output, p: PathBuf) -> Result<()> {
     let mut f = out.create(&p)?;
-    glb.finish(&mut f).map_err(|e| if e.to_string().contains("4 GiB") { Error::limit(e.to_string()) } else { e.into() })?;
+    glb.finish(&mut f).map_err(glb_error)?;
     out.finish(f)
+}
+
+/// The GLB writer's own error is the 4 GiB limit, of kind `Other`; those of the output have other kinds.
+fn glb_error(e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::Other {
+        Error::limit(e.to_string())
+    } else {
+        e.into()
+    }
 }
 
 /// What the writer saw.
@@ -316,6 +325,14 @@ fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stat
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn glb_errors_keep_their_kind() {
+        use crate::ErrorKind;
+        use std::io;
+        assert_eq!(super::glb_error(io::Error::other("too large")).kind, ErrorKind::Limit);
+        assert_eq!(super::glb_error(io::ErrorKind::StorageFull.into()).kind, ErrorKind::Io);
+    }
+
     #[test]
     fn base64_matches_rfc_4648() {
         assert_eq!(super::base64(b""), "");
