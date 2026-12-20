@@ -408,7 +408,7 @@ impl Model {
             return false;
         }
         // CSR per-type lists: monotonic offsets covering every entity once, each
-        // position pointing at an occupied slot of that type
+        // position pointing at an occupied slot of that type, after the one before it
         if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
             return false;
         }
@@ -420,8 +420,12 @@ impl Model {
             return false;
         }
         for t in 0..ntypes {
-            for i in type_off[t] as usize..type_off[t + 1] as usize {
+            let first = type_off[t] as usize;
+            for i in first..type_off[t + 1] as usize {
                 let p = pos.get(i);
+                if i > first && p <= pos.get(i - 1) {
+                    return false;
+                }
                 match (p < tlen).then(|| table.at(p)).flatten() {
                     Some((_, packed)) if unpack(packed).1 as usize == t => {}
                     _ => return false,
@@ -587,6 +591,26 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(left.is_empty(), "{left:?}");
         drop(mapped);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_index_listing_one_entity_twice_is_damaged() {
+        let dir = temp_dir("repeated_position");
+        let p = dir.join("m.ifc");
+        std::fs::write(&p, file("#1=A('x');#2=A(2);")).unwrap();
+        let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+        drop(Model::open_with(&p, &o).unwrap());
+        // the file ends with the positions of A, as u32: slots 1 and 2
+        let idx = index_path_for(&p);
+        let mut b = std::fs::read(&idx).unwrap();
+        let at = b.len() - 4;
+        assert_eq!(b[at - 4..], [1, 0, 0, 0, 2, 0, 0, 0]);
+        b[at] = 1;
+        std::fs::write(&idx, &b).unwrap();
+        let m = Model::open(&p).unwrap();
+        assert_eq!(m.by_type("A").map(|e| e.id()).collect::<Vec<_>>(), [1, 2]);
+        drop(m);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
