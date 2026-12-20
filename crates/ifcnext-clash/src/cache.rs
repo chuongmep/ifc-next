@@ -27,7 +27,7 @@ pub(crate) type Meshed = Result<Option<Arc<ElementGeometry>>, String>;
 /// tests again (another tolerance, another selection) does not mesh again.
 /// Keep one per model, for as long as the model is open.
 pub struct Cache {
-    pub(crate) geos: HashMap<u64, Meshed>,
+    geometries: HashMap<u64, Meshed>,
     triangles: usize,
     budget: usize,
 }
@@ -44,19 +44,23 @@ impl Default for Cache {
 
 impl Cache {
     pub fn with_budget(triangles: usize) -> Cache {
-        Cache { geos: HashMap::new(), triangles: 0, budget: triangles }
+        Cache { geometries: HashMap::new(), triangles: 0, budget: triangles }
     }
     /// Elements whose geometry is kept.
     pub fn len(&self) -> usize {
-        self.geos.len()
+        self.geometries.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.geos.is_empty()
+        self.geometries.is_empty()
     }
     /// Whether the budget has no room left.
     pub fn is_full(&self) -> bool {
         self.triangles >= self.budget
     }
+    pub(crate) fn get(&self, id: u64) -> Option<&Meshed> {
+        self.geometries.get(&id)
+    }
+    /// Keep an element's geometry, unless it passes the budget.
     pub(crate) fn keep_if_room(&mut self, id: u64, g: &Meshed) {
         let n = match g {
             Ok(Some(g)) => g.bvh.tris.len(),
@@ -64,7 +68,7 @@ impl Cache {
         };
         if self.triangles + n <= self.budget {
             self.triangles += n;
-            self.geos.insert(id, g.clone());
+            self.geometries.insert(id, g.clone());
         }
     }
 }
@@ -87,7 +91,7 @@ pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
     let todo: Vec<u64> = kernel
         .products()
         .into_iter()
-        .filter(|id| !cache.geos.contains_key(id) && model.type_of(*id).is_some_and(|t| !NOT_ELEMENTS.contains(&t)))
+        .filter(|id| !cache.geometries.contains_key(id) && model.type_of(*id).is_some_and(|t| !NOT_ELEMENTS.contains(&t)))
         .collect();
     let mut n = 0;
     for batch in todo.chunks(PREPARE_BATCH) {

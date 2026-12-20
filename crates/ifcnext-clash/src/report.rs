@@ -67,39 +67,44 @@ impl Report {
         json!({"model": self.models[it.model], "id": it.id, "guid": it.guid, "type": it.ty, "name": it.name, "storey": it.storey})
     }
 
-    /// `{"units":"m","models","mesh_ms","elements","triangles","errors","tests":[..]}`.
-    pub fn to_json(&self) -> Json {
-        let round_micro = |x: f64| (x * 1e6).round() / 1e6;
-        let p = |v: V3| json!([round_micro(v.x), round_micro(v.y), round_micro(v.z)]);
-        let tests: Vec<Json> = self
-            .tests
-            .iter()
-            .map(|t| {
-                let clashes: Vec<Json> = t
-                    .clashes
-                    .iter()
-                    .map(|c| {
-                        let (x, y) = (&self.items[c.a], &self.items[c.b]);
-                        json!({
-                            "key": clash_key(x, y),
-                            "a": self.item_json(c.a), "b": self.item_json(c.b),
-                            "distance": round_micro(c.distance), "point": p(c.point), "box": [p(c.region.lo), p(c.region.hi)],
-                        })
-                    })
-                    .collect();
-                json!({
-                    "test": t.test.to_json(), "count": t.clashes.len() + t.dropped, "listed": t.clashes.len(),
-                    "candidates": t.candidates, "checked": t.checked, "ms": (t.ms * 10.0).round() / 10.0, "clashes": clashes,
-                })
-            })
-            .collect();
+    fn clash_json(&self, clash: &Clash) -> Json {
         json!({
-            "units": "m", "models": self.models, "elements": self.items.len(), "triangles": self.triangles,
-            "mesh_ms": (self.mesh_ms * 10.0).round() / 10.0,
-            "errors": self.errors.iter().map(|(m, id, e)| json!({"model": self.models[*m], "id": id, "error": e})).collect::<Vec<_>>(),
-            "tests": tests,
+            "key": clash_key(&self.items[clash.a], &self.items[clash.b]),
+            "a": self.item_json(clash.a), "b": self.item_json(clash.b),
+            "distance": round_micro(clash.distance), "point": point_json(clash.point),
+            "box": [point_json(clash.region.lo), point_json(clash.region.hi)],
         })
     }
+
+    fn test_json(&self, result: &TestResult) -> Json {
+        json!({
+            "test": result.test.to_json(), "count": result.clashes.len() + result.dropped, "listed": result.clashes.len(),
+            "candidates": result.candidates, "checked": result.checked, "ms": round_tenth(result.ms),
+            "clashes": result.clashes.iter().map(|c| self.clash_json(c)).collect::<Vec<_>>(),
+        })
+    }
+
+    /// `{"units":"m","models","mesh_ms","elements","triangles","errors","tests":[..]}`.
+    pub fn to_json(&self) -> Json {
+        json!({
+            "units": "m", "models": self.models, "elements": self.items.len(), "triangles": self.triangles,
+            "mesh_ms": round_tenth(self.mesh_ms),
+            "errors": self.errors.iter().map(|(m, id, e)| json!({"model": self.models[*m], "id": id, "error": e})).collect::<Vec<_>>(),
+            "tests": self.tests.iter().map(|t| self.test_json(t)).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn round_micro(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
+}
+
+fn round_tenth(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
+fn point_json(p: V3) -> Json {
+    json!([round_micro(p.x), round_micro(p.y), round_micro(p.z)])
 }
 
 /// A key that stays the same for the same two elements across runs (their
