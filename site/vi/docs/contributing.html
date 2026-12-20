@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5f4c2ba716e6">
+<meta name="ifcnext-source" content="ac34a78e916b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Đóng góp · Tài liệu ifcnext</title>
 <meta name="description" content="Cách build, test và đóng góp cho ifcnext: thiết lập môi trường phát triển, tiêu chuẩn chất lượng, code nằm ở đâu, và cách cập nhật tài liệu này.">
@@ -25,8 +25,7 @@ tài liệu. Trang này giải thích cách làm việc với code và một tha
 <h2 id="development-setup">Thiết lập môi trường phát triển</h2>
 <pre data-lang="sh"><code>$ cargo build --workspace
 $ cargo test --workspace                       # unit, integration, CLI and C ABI tests
-$ cargo clippy --workspace --all-targets -- -D warnings
-$ cargo fmt --all</code></pre>
+$ cargo clippy --workspace --all-targets -- -D warnings</code></pre>
 <p>Các lệnh hữu ích khác:</p>
 <pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
 $ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
@@ -43,7 +42,8 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   <li><b>Tùy chọn CLI mới</b> tự động xuất hiện trong <code>ifcnext describe</code>. Hãy thêm một CLI test vào
   <code>crates/ifcnext-cli/tests/cli.rs</code> và viết tài liệu cho tùy chọn đó trên site này.</li>
   <li><b>Thao tác ABI mới</b> được thêm vào <code>crates/ifcnext-ops/src/ops/</code>, liệt kê trong <code>docs/ABI.md</code>, và
-  được bao phủ bởi test round-trip của ABI. 8 hàm C giữ ổn định (xem <a href="c-abi.html#compatibility">tương thích</a>).</li>
+  được bao phủ bởi test round-trip của ABI. 8 hàm C giữ ổn định (xem <a href="c-abi.html#compatibility">tương thích</a>). Một thao tác trên mô hình là một dòng
+  của <code>MODEL_OPS</code>: mọi giao diện đều đọc bảng đó, và một test đòi dòng tương ứng trong tài liệu HTTP.</li>
   <li><b>Binding</b> phải báo PASS từ <code>bindings/test_all.ps1</code> trên một toolchain thật trước khi được gọi là "đã test".</li>
   <li>Clippy sạch với <code>-D warnings</code>.</li>
 </ul>
@@ -55,9 +55,14 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <tr><td>Bản ghi phần tử, bộ lọc, nhóm</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>Hình học cho một kiểu representation</td><td><code>crates/ifcnext-core/src/geom/</code> (<code>solid.rs</code>, <code>profile.rs</code>, <code>curve.rs</code>, <code>csg.rs</code>)</td></tr>
 <tr><td>Tam giác hóa và sửa lưới</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
-<tr><td>Định dạng output</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
-<tr><td>Lệnh CLI và quy ước lỗi</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>Thao tác ABI</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
+<tr><td>Định dạng output: lưới; mọi thứ khác</td><td><code>crates/ifcnext-core/src/export.rs</code>; <code>crates/ifcnext-convert/src/</code></td></tr>
+<tr><td>Tạo, sửa, va chạm, chuyển đổi, kiểm tra</td><td><code>crates/ifcnext-write/src/</code>, <code>crates/ifcnext-edit/src/</code>, <code>crates/ifcnext-clash/src/</code>, <code>crates/ifcnext-convert/src/</code>, <code>crates/ifcnext-validate/src/</code></td></tr>
+<tr><td>Lệnh CLI và tùy chọn của chúng</td><td><code>crates/ifcnext-cli/src/cli.rs</code>, <code>cmd/</code></td></tr>
+<tr><td>Quy ước lỗi của CLI</td><td><code>crates/ifcnext-cli/src/error.rs</code></td></tr>
+<tr><td>Một endpoint HTTP</td><td><code>crates/ifcnext-cli/src/http/routes/</code>, <code>openapi.rs</code></td></tr>
+<tr><td>Một công cụ MCP</td><td><code>crates/ifcnext-cli/src/mcp.rs</code></td></tr>
+<tr><td>Thư mục được phục vụ: mô hình, upload, mô hình đang mở</td><td><code>crates/ifcnext-cli/src/workspace/</code></td></tr>
+<tr><td>Một thao tác (C ABI, SDK, HTTP, MCP)</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>Một binding ngôn ngữ</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>Một exporter cho ứng dụng</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>Website này</td><td><code>site/</code> (xem bên dưới)</td></tr>
@@ -75,7 +80,7 @@ và <code>dev</code> được merge vào khi sẵn sàng phát hành.</p>
 <h2 id="reporting-a-bug">Báo lỗi</h2>
 <ol class="steps">
 <li>Chạy lệnh bị lỗi với <code>-f json</code> và giữ lại toàn bộ output cùng mã thoát.</li>
-<li>Với vấn đề hình học, chạy <code>cargo run --release --example audit -- file.ifc</code> và ghi lại các id bị ảnh hưởng (<code>-v</code> trên <code>convert</code> cũng liệt kê chúng).</li>
+<li>Với vấn đề hình học, chạy <code>cargo run --release --example audit -- file.ifc</code> và ghi lại các id bị ảnh hưởng (<code>-vv</code> trên <code>convert</code> cũng liệt kê chúng).</li>
 <li>Thu gọn file nếu có thể: <code>ifcnext query file.ifc '#id'</code> cho thấy các entity liên quan.</li>
 <li>Ghi kèm phiên bản ifcnext (<code>ifcnext --version</code>), hệ điều hành, và ứng dụng nào đã xuất file.</li>
 </ol>
@@ -100,7 +105,7 @@ IFCPROJECT #1 "Demo École"
 …&lt;/code&gt;&lt;/pre&gt;</code></pre>
 <pre data-lang="sh"><code>$ cargo build --release
 $ node site/tools/check.mjs
-# 22 pages, 21 in sidebar, … search entries, … examples run
+# … pages, … in sidebar, … search entries, … examples run
 # OK</code></pre>
 
 <h2 id="generated-and-copied-files">File được sinh và file sao chép</h2>

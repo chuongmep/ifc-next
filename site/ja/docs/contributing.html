@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5f4c2ba716e6">
+<meta name="ifcnext-source" content="ac34a78e916b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>コントリビューション · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext のビルド、テスト、コントリビューションの方法：開発環境、品質基準、コードの場所、このドキュメントの更新方法。">
@@ -24,8 +24,7 @@
 <h2 id="development-setup">開発環境</h2>
 <pre data-lang="sh"><code>$ cargo build --workspace
 $ cargo test --workspace                       # unit, integration, CLI and C ABI tests
-$ cargo clippy --workspace --all-targets -- -D warnings
-$ cargo fmt --all</code></pre>
+$ cargo clippy --workspace --all-targets -- -D warnings</code></pre>
 <p>便利な追加コマンド：</p>
 <pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
 $ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
@@ -40,7 +39,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   <li><b>性能の変更</b>には、<code>bench/measure.ps1</code> または <code>bench/scale.ps1</code> による変更前後の数値と、出力が変わらないことの証明（たとえば変換後のファイルの SHA-256 ハッシュが一致すること）を含めます。</li>
   <li><b>新しい CLI オプション</b>は自動的に <code>ifcnext describe</code> に現れます。
   <code>crates/ifcnext-cli/tests/cli.rs</code> に CLI テストを追加し、このサイトでオプションを説明してください。</li>
-  <li><b>新しい ABI 操作</b>は <code>crates/ifcnext-ops/src/ops/</code> に追加し、<code>docs/ABI.md</code> に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（<a href="c-abi.html#compatibility">互換性</a>を参照）。</li>
+  <li><b>新しい ABI 操作</b>は <code>crates/ifcnext-ops/src/ops/</code> に追加し、<code>docs/ABI.md</code> に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（<a href="c-abi.html#compatibility">互換性</a>を参照）。モデル操作は <code>MODEL_OPS</code> の 1 行です。すべてのフロントエンドがこの表を読み、HTTP 文書に対応する行があることをテストが確認します。</li>
   <li><b>バインディング</b>は、「テスト済み」と呼ぶ前に、実際のツールチェーンで <code>bindings/test_all.ps1</code> が PASS を報告する必要があります。</li>
   <li><code>-D warnings</code> 付きで Clippy の警告がないこと。</li>
 </ul>
@@ -52,9 +51,14 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <tr><td>要素レコード、フィルター、グループ化</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>表現タイプのジオメトリ</td><td><code>crates/ifcnext-core/src/geom/</code>（<code>solid.rs</code>、<code>profile.rs</code>、<code>curve.rs</code>、<code>csg.rs</code>）</td></tr>
 <tr><td>三角形分割とメッシュの修復</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
-<tr><td>出力形式</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
-<tr><td>CLI コマンドとエラーの約束事</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>ABI 操作</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
+<tr><td>出力形式：メッシュ、その他すべて</td><td><code>crates/ifcnext-core/src/export.rs</code>; <code>crates/ifcnext-convert/src/</code></td></tr>
+<tr><td>作成、編集、干渉チェック、変換、検証</td><td><code>crates/ifcnext-write/src/</code>, <code>crates/ifcnext-edit/src/</code>, <code>crates/ifcnext-clash/src/</code>, <code>crates/ifcnext-convert/src/</code>, <code>crates/ifcnext-validate/src/</code></td></tr>
+<tr><td>CLI コマンドとそのオプション</td><td><code>crates/ifcnext-cli/src/cli.rs</code>, <code>cmd/</code></td></tr>
+<tr><td>CLI のエラーの約束事</td><td><code>crates/ifcnext-cli/src/error.rs</code></td></tr>
+<tr><td>HTTP エンドポイント</td><td><code>crates/ifcnext-cli/src/http/routes/</code>, <code>openapi.rs</code></td></tr>
+<tr><td>MCP ツール</td><td><code>crates/ifcnext-cli/src/mcp.rs</code></td></tr>
+<tr><td>公開するフォルダー：モデル、アップロード、開いているモデル</td><td><code>crates/ifcnext-cli/src/workspace/</code></td></tr>
+<tr><td>操作（C ABI、SDK、HTTP、MCP）</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>言語バインディング</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>アプリケーション向けエクスポーター</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>このウェブサイト</td><td><code>site/</code>（下記を参照）</td></tr>
@@ -71,7 +75,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2 id="reporting-a-bug">バグを報告する</h2>
 <ol class="steps">
 <li>失敗するコマンドを <code>-f json</code> 付きで実行し、出力全体と終了コードを控えます。</li>
-<li>ジオメトリの問題なら、<code>cargo run --release --example audit -- file.ifc</code> を実行し、影響を受ける id を記録します（<code>convert</code> に <code>-v</code> を付けても一覧されます）。</li>
+<li>ジオメトリの問題なら、<code>cargo run --release --example audit -- file.ifc</code> を実行し、影響を受ける id を記録します（<code>convert</code> に <code>-vv</code> を付けても一覧されます）。</li>
 <li>可能ならファイルを小さくしてください：<code>ifcnext query file.ifc '#id'</code> で関係するエンティティがわかります。</li>
 <li>ifcnext のバージョン（<code>ifcnext --version</code>）、OS、ファイルを書き出したアプリケーションを記載してください。</li>
 </ol>
@@ -94,7 +98,7 @@ IFCPROJECT #1 "Demo École"
 …&lt;/code&gt;&lt;/pre&gt;</code></pre>
 <pre data-lang="sh"><code>$ cargo build --release
 $ node site/tools/check.mjs
-# 22 pages, 21 in sidebar, … search entries, … examples run
+# … pages, … in sidebar, … search entries, … examples run
 # OK</code></pre>
 
 <h2 id="generated-and-copied-files">生成・コピーされるファイル</h2>

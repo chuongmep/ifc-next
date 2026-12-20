@@ -66,10 +66,10 @@ with ifcnext.Editor("flat.ifc") as e:
     e.save("flat-edited.ifc")
 ```
 
-Each runnable smoke test (Rust, C, C++, Python, Node, Bun, .NET) does the same
+Every smoke test does the same
 round trip: create a file, open an `Editor`, set a property, rename an element,
 delete a wall, add a wall, save to a new path, then reopen it as a `Model` and
-check the result. The other languages have the same test written but never run.
+check the result.
 
 ## Converting (convert)
 
@@ -143,10 +143,9 @@ MSVC 14.51 from VS 18, Python 3.12, Node 24.14, Bun 1.2.20, .NET SDK 8/10):
 | ruby | SKIPPED (no ruby) |
 | php | SKIPPED (no php) |
 
-**The SKIPPED bindings have never been compiled or run.** They are written against
-the same spec and reviewed by hand. Treat them as drafts until `test_all.ps1` passes
-on a machine that has the toolchain. The script finds the toolchain on `PATH` and runs
-the test with no further setup.
+A SKIPPED binding is one whose toolchain is not on this machine. CI installs the toolchains and runs
+every binding above but `wasm` on Linux, macOS and Windows (Swift on Linux and macOS), where a skip
+fails the job. The script finds the toolchain on `PATH` and runs the test with no further setup.
 
 ## Known ABI issues found while writing the bindings
 
@@ -188,7 +187,7 @@ Examples for S3, Azure Blob and HTTP: `site/docs/cloud-storage.html`.
 ## Per-language notes
 
 ### Rust — [`rust/`](rust/)
-Rust uses the engine directly; no binding is involved. Add `ifcnext = "0.2"` (or
+Rust uses the engine directly; no binding is involved. Add `ifcnext = "0.5"` (or
 `ifcnext = { path = "<repo>/crates/ifcnext" }`) and use `ifcnext::Model::open`,
 `Model::{schema, len, get, by_type, type_counts}`, and `ifcnext::query::{Query, Filter}`.
 `Query::count` and `Query::run` return the same records as the `elements` operation.

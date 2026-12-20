@@ -25,8 +25,8 @@ team already uses.</p>
 <h2>Status</h2>
 <p>Each binding has a smoke test. <code>bindings/test_all.ps1</code> builds the library and runs every test for which a
 toolchain is installed. Each test checks the ABI version, <code>version</code>, <code>info</code>, <code>count</code>,
-<code>get</code>, the <code>elements</code> stream and two error cases against the sample model. Results observed on
-Windows 11 x64:</p>
+<code>get</code>, the <code>elements</code> stream and two error cases against the sample model. CI runs them all on
+Linux, macOS and Windows (Swift: Linux and macOS):</p>
 <div class="table-wrap"><table>
 <tr><th>Language</th><th>Install</th><th>Mechanism</th><th>Dependencies</th><th>Status</th></tr>
 <tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td>The <code>ifcnext</code> crate itself</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
@@ -36,19 +36,19 @@ Windows 11 x64:</p>
 <tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (prebuilt)</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>Same file as Node</td><td>koffi</td><td><span class="badge ok">Tested</span></td></tr>
 <tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
-<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-go.html">Go</a></td><td>from source</td><td>cgo</td><td>C toolchain</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-swift.html">Swift</a></td><td>from source</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Written, not run yet</span></td></tr>
-<tr><td>WebAssembly</td><td>—</td><td>WASI build + JS glue</td><td>—</td><td><span class="badge no">Blocked</span>: needs an allocator export in the ABI</td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>On top of the Java binding</td><td>JDK 22+</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>from source</td><td>cgo</td><td>C toolchain</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>from source</td><td>SwiftPM system library</td><td>—</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (standard library), Ruby 3.1+</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>FFI extension, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge ok">Tested</span></td></tr>
+<tr><td><a href="web-viewer.html">WebAssembly (browser)</a></td><td><code>npm install @chuongmep/ifcnext-web</code></td><td>Its own module, opens files from bytes</td><td>none</td><td><span class="badge ok">Tested</span></td></tr>
 </table></div>
-<div class="callout warn">
-<strong>"Written, not run yet" means exactly that</strong>
-Those bindings follow the same specification and were reviewed by hand, but they have never been compiled or run, because the
-toolchain was not installed on the test machine. Treat them as drafts. To promote one, install the toolchain and run
-<code>bindings/test_all.ps1 -Only &lt;language&gt;</code>. It finds the toolchain on <code>PATH</code> and needs no other setup.
+<div class="callout">
+<strong>Drafts</strong>
+The Java, Kotlin, Go, Swift, Ruby and PHP guides are marked as drafts because those bindings are newer. They pass the
+same tests as the others but have had less use. If something does not work,
+<a href="https://github.com/chuongmep/ifc-next/issues/new/choose">open an issue</a>.
 </div>
 
 <h2>How every binding works</h2>
@@ -68,7 +68,7 @@ released, and <code>{"error":{…}}</code> becomes a native exception or error v
 <h2>Guides per language</h2>
 <p>Each language has its own guide: setup, loading the library, a complete example with its expected output, queries,
 streaming, errors and an API table. Every example does the same thing, so you can compare languages line by line.
-The examples for the tested languages are run by <code>bindings/test_all.ps1 -Examples</code>, and the site check
+The examples are run by <code>bindings/test_all.ps1 -Examples</code>, and the site check
 fails if a page and its example file differ.</p>
 <div class="cards">
   <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
@@ -93,7 +93,7 @@ fails if a page and its example file differ.</p>
 <tr><th>Issue</th><th>Impact</th><th>Status</th></tr>
 <tr><td>The typedef <code>ifcnext_stream</code> clashed with the function <code>ifcnext_stream()</code>, so the header did not compile as C or C++</td><td>C, C++, Swift, Go</td><td><span class="badge ok">Fixed</span> header-only (<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>); the binary ABI is unchanged</td></tr>
 <tr><td><code>ifcnext_free</code> takes a struct by value</td><td>Ruby's Fiddle cannot pass structs by value, so it relies on the platform calling convention</td><td><span class="badge wip">Planned</span>: add <code>ifcnext_free_ptr(ifcnext_bytes*)</code></td></tr>
-<tr><td>WebAssembly needs an exported allocator and an "open from bytes" operation</td><td>WASM</td><td><span class="badge wip">Planned</span></td></tr>
+<tr><td>WebAssembly needs an exported allocator and an "open from bytes" operation</td><td>WASM</td><td><span class="badge ok">Fixed</span>: the browser module has its own allocator, and <code>open.stream</code> opens a model from bytes</td></tr>
 </table></div>
 
 <h2 id="packaging">Packaging</h2>

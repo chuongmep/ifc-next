@@ -23,13 +23,15 @@
 <h2>General</h2>
 <h3>Is ifcnext a replacement for IfcOpenShell?</h3>
 <p>For reading, querying, validating file structure and converting geometry, yes, and it is built for very large files.
-It does not replace IfcOpenShell's Python editing API, BCF/IDS tools or EXPRESS rule checking. See the <a href="roadmap.html">roadmap</a>.</p>
+It does not replace IfcOpenShell's Python editing API, BCF tools or EXPRESS rule checking. See the <a href="roadmap.html">roadmap</a>.</p>
 <h3>Which IFC versions are supported?</h3>
 <p>IFC2X3, IFC4 and IFC4X3 STEP files (<code>.ifc</code>). The reader does not depend on a schema, so files that mix vendor
-entities also open. <code>.ifczip</code> and <code>.ifcxml</code> are not read directly: unzip <code>.ifczip</code> first.</p>
+entities also open. <code>.ifc.gz</code> is read as it is. <code>.ifczip</code> and <code>.ifcxml</code> are not read directly: unzip <code>.ifczip</code> first.</p>
 <h3>Does it modify my files?</h3>
-<p>No. ifcnext opens IFC files read-only. The only file it writes on its own is the <code>.ifcx</code> index, and only when
-you run <code>ifcnext index</code>.</p>
+<p>Only when you ask it to. Commands that read open the file read-only. <code>ifcnext edit FILE SPEC</code> <b>replaces the
+file</b> when it has finished; give <code>-o OUT</code> to write the result elsewhere and keep the original.
+<code>ifcnext index</code> writes the <code>.ifcx</code> index next to the file. A server changes no model unless it was
+started with <code>--allow-upload</code> or <code>--allow-write</code>, and then an upload or an edit adds a version and keeps the old ones.</p>
 <h3>Can I use it in a commercial, closed-source product?</h3>
 <p>Yes, with the usual LGPL-3.0-or-later conditions. Using the SDK packages, which load ifcnext as a shared library, is
 fine. Changes you make to ifcnext itself and distribute must be shared under the LGPL. If you link it statically (the
@@ -65,7 +67,7 @@ See <a href="large-models.html#memory-sizing">memory sizing</a>.</p>
 
 <h2>Geometry</h2>
 <h3>Some elements are missing from my GLB.</h3>
-<p>Check the summary line: <code>failed</code> counts products whose geometry could not be built. Run with <code>-v</code> to
+<p>Check the summary line: <code>failed</code> counts products whose geometry could not be built. Run with <code>-vv</code> to
 see which ones and why. <code>IfcSpace</code> and <code>IfcOpeningElement</code> are excluded by default; use
 <code>--exclude ""</code> to include everything, or <code>--include IfcSpace</code>. Products that have only an axis or a
 footprint representation have no body to export.</p>

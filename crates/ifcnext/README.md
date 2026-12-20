@@ -20,7 +20,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext = "0.2"
+ifcnext = "0.5"
 ```
 
 Rust 1.88 or newer.
@@ -151,8 +151,10 @@ the other parts are modules behind features:
 | `ifcnext::write` | `write` | new IFC4 / IFC2X3 files | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) |
 | `ifcnext::edit` | `edit` | edit existing files of any size | [`ifcnext-edit`](https://crates.io/crates/ifcnext-edit) |
 | `ifcnext::clash` | `clash` | hard, clearance and duplicate clashes | [`ifcnext-clash`](https://crates.io/crates/ifcnext-clash) |
+| `ifcnext::convert` | `convert` | tables, P6 schedules, OBJ, STL, glTF, USD | [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) |
+| `ifcnext::validate` | `validate` | data checks: rules and IDS | [`ifcnext-validate`](https://crates.io/crates/ifcnext-validate) |
 
-Only the reader: `ifcnext = { version = "0.2", default-features = false }`. The command line,
+Only the reader: `ifcnext = { version = "0.5", default-features = false }`. The command line,
 HTTP API and MCP server: `cargo install ifcnext-cli`.
 
 ```rust
@@ -167,7 +169,8 @@ fn main() -> Result<(), ifcnext::write::Error> {
 }
 ```
 
-Editing (`ifcnext::edit::Editor`) and clash detection (`ifcnext::clash::run`) are shown in the
+Editing (`ifcnext::edit::Editor`), clash detection (`ifcnext::clash::run`), conversion
+(`ifcnext::convert::convert_file`) and data checks (`ifcnext::validate::validate`) are shown in the
 [API reference](https://docs.rs/ifcnext).
 
 ## Documentation

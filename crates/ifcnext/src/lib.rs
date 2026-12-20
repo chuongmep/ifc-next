@@ -12,8 +12,9 @@
 //! | `edit` | `edit` | [`ifcnext-edit`](https://docs.rs/ifcnext-edit): edit existing files |
 //! | `clash` | `clash` | [`ifcnext-clash`](https://docs.rs/ifcnext-clash): clash detection |
 //! | `convert` | `convert` | [`ifcnext-convert`](https://docs.rs/ifcnext-convert): CSV, Excel, SQLite, Parquet, DuckDB, XER, OBJ, STL, glTF, USD |
+//! | `validate` | `validate` | [`ifcnext-validate`](https://docs.rs/ifcnext-validate): data checks with rules and IDS |
 //!
-//! `ifcnext = { version = "0.2", default-features = false }` keeps only the reader.
+//! `ifcnext = { version = "0.5", default-features = false }` keeps only the reader.
 //!
 //! # Read and query
 //!
@@ -136,7 +137,7 @@
 //! use ifcnext::validate::{validate, Options, RuleSet};
 //!
 //! let m = ifcnext::Model::open("house.ifc")?;
-//! let rules = RuleSet::parse(r"IfcDoor: [Tag] =~ '^D-d{3}$' and is_unique([Tag])")?;
+//! let rules = RuleSet::parse(r"IfcDoor: [Tag] =~ '^D-\d{3}$' and is_unique([Tag])")?;
 //! let report = validate(&m, &rules, &Options::default());
 //! println!("{}", report.to_text(10));
 //! # Ok(())

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="1f68da4c99b7">
+<meta name="ifcnext-source" content="f2493269478e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -65,7 +65,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <div class="table-wrap"><table>
 <tr><th>镜像标签</th><th>内容</th></tr>
 <tr><td><code>latest</code></td><td>最新发布版本（<code>compose.yaml</code> 中的默认值）</td></tr>
-<tr><td><code>0.2.0</code>、<code>0.2</code></td><td>某个发布版本，或某个次版本的最新补丁。生产环境请固定使用其中之一。</td></tr>
+<tr><td><code>X.Y.Z</code>、<code>X.Y</code></td><td>某个发布版本，或某个次版本的最新补丁。生产环境请固定使用其中之一。</td></tr>
 <tr><td><code>edge</code></td><td><code>main</code> 分支，每次提交都会重新构建</td></tr>
 </table></div>
 
@@ -320,8 +320,8 @@ dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
 <p>ifcnext 只提供普通 HTTP。请把它放在终结 TLS 的代理之后，使令牌绝不会以明文在网络上传输。把 ifcnext 绑定到
 <code>127.0.0.1</code>，由代理面向互联网：只有代理才能访问 ifcnext 的端口。当 <code>--bind</code> 不是回环地址时，
 <code>ifcnext serve</code> 会打印警告。其内置 HTTP 服务器有固定限制（请求行和每个请求头 8 KiB、100 个请求头、
-发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），并有按 API 密钥和按地址的<a href="http-api.html#rate-limits">速率限制</a>，
-但没有 TLS，也不限制客户端耗时多久：这些由代理补充。</p>
+发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），会断开 30 s 内未发送任何请求体数据或 60 s 内未接收任何响应数据的客户端，
+并有按 API 密钥和按地址的<a href="http-api.html#rate-limits">速率限制</a>，但没有 TLS，也不限制整个请求的总时长：这些由代理补充。</p>
 <div class="callout warn">
 <strong>在 localhost 之外暴露 serve</strong>
 不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理终结 TLS，
@@ -403,9 +403,9 @@ location /api/ {
 （默认 1024）处截止，同时保存在内存中的请求体上限为 64 MB（超出返回 <code>503</code>），并且一次只运行一个转换。
 流以有限大小的批次生成，同时最多保持
 <code>--max-models</code> 个模型处于打开状态。</li>
-<li><b>单一令牌。</b>持有令牌的人拥有相同的访问权限。如需按用户控制访问，把服务器放在身份感知代理
-（OAuth2 Proxy、Cloudflare Access、Tailscale）之后并使用 <code>--no-auth</code>。如需区分只读和读写用户，
-在同一文件夹上运行两个服务器，其中一个带 <code>--allow-write</code> 并使用自己的令牌。</li>
+<li><b>每人一个密钥。</b>持有服务器令牌的人就是管理员。请改为给用户和程序发放
+<a href="http-api.html#api-keys">API 密钥</a>：每个密钥只能读取、写入或管理你指定的项目和文件夹，可以设置过期时间，撤销时无需重启。
+或者由身份感知代理（OAuth2 Proxy、Cloudflare Access、Tailscale）决定谁可以进入，并使用 <code>--no-auth</code>：此时被放行的人权限都相同。</li>
 </ul>
 
 <h2 id="large-models-on-a-server">服务器上的大型模型</h2>

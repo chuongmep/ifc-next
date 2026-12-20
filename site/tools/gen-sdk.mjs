@@ -154,10 +154,10 @@ const PKG = {
     tested: true,
     install: `${code("sh", "cargo add ifcnext")}
 <p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
-root, and ${c("ifcnext::write")} (new files), ${c("ifcnext::edit")} (existing files) and ${c("ifcnext::clash")}
-(clash detection) as modules, each a feature that is on by default. Only the reader:
-${c('ifcnext = { version = "0.2", default-features = false }')}. Each part is also published on its own
-(${c("ifcnext-core")}, ${c("ifcnext-write")}, ${c("ifcnext-edit")}, ${c("ifcnext-clash")}), and the command
+root, and ${c("ifcnext::write")} (new files), ${c("ifcnext::edit")} (existing files), ${c("ifcnext::clash")}
+(clash detection), ${c("ifcnext::convert")} (other formats) and ${c("ifcnext::validate")} (data checks) as modules, each a feature that is on by default. Only the reader:
+${c('ifcnext = { version = "0.5", default-features = false }')}. Each part is also published on its own
+(${c("ifcnext-core")}, ${c("ifcnext-write")}, ${c("ifcnext-edit")}, ${c("ifcnext-clash")}, ${c("ifcnext-convert")}, ${c("ifcnext-validate")}), and the command
 line with ${c("cargo install ifcnext-cli")}.</p>`,
   },
   c: {
@@ -259,7 +259,7 @@ const L = [
     file: "bindings/rust/example.rs", out: "bindings/rust/example.out",
     mechanism: "The <code>ifcnext</code> crate itself: no FFI, no binding",
     needs: "Rust 1.88+",
-    binding: "crates/ifcnext (re-exports ifcnext-core, -write, -edit and -clash)",
+    binding: "crates/ifcnext (re-exports ifcnext-core, -write, -edit, -clash, -convert and -validate)",
     lead: "Open IFC models from Rust, count and filter elements, read properties and write new files. Install with <code>cargo add ifcnext</code>.",
     install: `<p>Add the crate from a checkout of the repository:</p>
 ${code("toml", `[dependencies]

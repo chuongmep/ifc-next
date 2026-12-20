@@ -15,6 +15,8 @@ Most Rust programs want the typed crates instead:
 | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) | writing new IFC files |
 | [`ifcnext-edit`](https://crates.io/crates/ifcnext-edit) | editing existing files |
 | [`ifcnext-clash`](https://crates.io/crates/ifcnext-clash) | clash detection |
+| [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) | tables, schedules and 3D files |
+| [`ifcnext-validate`](https://crates.io/crates/ifcnext-validate) | data checks: rules and IDS |
 | [`ifcnext-cli`](https://crates.io/crates/ifcnext-cli) | the `ifcnext` command line, HTTP API and MCP server |
 
 Use this crate to embed the JSON protocol itself, for example in another server or binding.
