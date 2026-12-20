@@ -592,13 +592,22 @@ impl Rule {
 }
 
 impl Rule {
-    /// Most memory of the fixed patterns of its formulas.
-    fn pattern_size(&self) -> usize {
-        let message = self.message.iter().flatten().filter_map(|part| match part {
+    /// Its formulas: `if`, the check, those in the message.
+    pub(crate) fn formulas(&self) -> impl Iterator<Item = &Formula> {
+        self.when.iter().chain([&self.check]).chain(self.message_formulas())
+    }
+
+    /// The formulas in the holes of the message.
+    pub(crate) fn message_formulas(&self) -> impl Iterator<Item = &Formula> {
+        self.message.iter().flatten().filter_map(|part| match part {
             Part::Expr(f) => Some(f),
             Part::Text(_) => None,
-        });
-        self.when.iter().chain([&self.check]).chain(message).map(|f| f.pattern_size).sum()
+        })
+    }
+
+    /// Most memory of the fixed patterns of its formulas.
+    fn pattern_size(&self) -> usize {
+        self.formulas().map(|f| f.pattern_size).sum()
     }
 }
 

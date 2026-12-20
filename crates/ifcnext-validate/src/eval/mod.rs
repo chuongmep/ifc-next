@@ -64,6 +64,11 @@ pub struct Env<'a, 'm> {
 }
 
 impl<'a, 'm> Env<'a, 'm> {
+    /// The environment of a formula on `element` (`None`: on the model).
+    pub(crate) fn new(cx: &'a Ctx<'m>, cache: &'a Cache, element: Option<u64>) -> Env<'a, 'm> {
+        Env { cx, cache, element, it: None, outer: None, aggs: &[], agg_data: &[], found: None }
+    }
+
     /// The same environment with another current element and item.
     fn with(&self, item: &Value) -> Env<'a, 'm> {
         let mut e = self.clone();
