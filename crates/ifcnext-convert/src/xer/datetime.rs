@@ -107,11 +107,16 @@ impl DateTime {
         d
     }
 
+    /// `YYYY-MM-DD`.
+    pub fn date(self) -> String {
+        let (y, m, d) = civil_from_days(self.days + self.minutes.div_euclid(1440));
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
     /// XER's `YYYY-MM-DD HH:MM`.
     pub(super) fn xer(self) -> String {
-        let (y, m, d) = civil_from_days(self.days + self.minutes.div_euclid(1440));
         let mins = self.minutes.rem_euclid(1440);
-        format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", mins / 60, mins % 60)
+        format!("{} {:02}:{:02}", self.date(), mins / 60, mins % 60)
     }
 
     /// Monday = 0 .. Sunday = 6.

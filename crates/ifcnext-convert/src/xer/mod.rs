@@ -26,16 +26,13 @@ mod datetime;
 mod schedule;
 mod tables;
 
-use self::activities::*;
-use self::datetime::*;
-use self::schedule::*;
-use self::tables::*;
+use self::activities::Builder;
+use self::datetime::{DateTime, DAY_HOURS, MONTH_HOURS, WEEK_HOURS, YEAR_HOURS};
+use self::schedule::project_name;
+use self::tables::{format_hours, short_name, XerTable, CALENDAR_DATA, CALENDAR_FIELDS, PROJECT_FIELDS};
 use crate::output::Output;
-use crate::unique::UniqueNames;
-use crate::{Activities, Error, Options, Report, Result, TableReport};
-use ifcnext::query::{Query, Record};
-use ifcnext::{FxMap, Model};
-use ifcnext_write::calendar::civil_from_days;
+use crate::{Activities, Options, Report, Result, TableReport};
+use ifcnext::Model;
 use std::io::Write;
 
 const CALENDAR_ID: u64 = 1;
@@ -46,145 +43,36 @@ const XER_VERSION: &str = "20.12";
 
 pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Report) -> Result<()> {
     let now = DateTime::now();
-    let today = DateTime { days: now.days, minutes: 8 * 60 };
-    let mut b = Builder {
-        wbs: XerTable::new("PROJWBS", WBS_FIELDS),
-        task: XerTable::new("TASK", TASK_FIELDS),
-        pred: XerTable::new("TASKPRED", PRED_FIELDS),
-        next_wbs: 1,
-        next_task: 1,
-        seq: 0,
-        ids: FxMap::default(),
-        start: None,
-        finish: None,
-        default_start: today,
-        codes: 0,
-        activity_codes: UniqueNames::case_sensitive(),
-        wbs_names: UniqueNames::ignoring_case(),
-        hours_of: FxMap::default(),
-        renamed: 0,
-    };
-    let project;
+    let mut b = Builder::new(DateTime { days: now.days, minutes: 8 * 60 });
     match o.activities {
-        Activities::Tasks => {
-            let s = read_schedule(m);
-            if s.tasks.is_empty() {
-                return Err(Error::model("the model has no work schedule (no IfcTask): XER needs activities. Set activities to \"elements\" for one activity per element, grouped by building and storey"));
-            }
-            // the earliest planned start is where undated activities start
-            if let Some(first) = s.tasks.values().filter_map(|t| t.start.or(t.actual_start)).min() {
-                b.default_start = first;
-            }
-            project = s.project.clone();
-            let root = b.add_wbs_node(None, &short_name(&project), &project, true);
-            for (name, tops) in &s.schedules {
-                let node = b.add_wbs_node(Some(root), &short_name(name), name, false);
-                for &t in tops {
-                    add_task_tree(&mut b, &s, t, node, 0);
-                }
-            }
-            for &t in &s.loose {
-                add_task_tree(&mut b, &s, t, root, 0);
-            }
-            let (mut skipped, mut bad) = (0, 0);
-            // P6 rejects self links, repeats and loops
-            let mut seen: FxMap<(u64, u64), ()> = FxMap::default();
-            let mut links: Vec<(usize, &Sequence)> = Vec::new();
-            let mut link_tasks: Vec<(u64, u64)> = Vec::new();
-            for (k, q) in s.sequences.iter().enumerate() {
-                let (Some(&pt), Some(&st)) = (b.ids.get(&q.pred), b.ids.get(&q.succ)) else {
-                    skipped += 1;
-                    continue;
-                };
-                if pt == st || seen.insert((pt, st), ()).is_some() {
-                    bad += 1;
-                    continue;
-                }
-                links.push((k, q));
-                link_tasks.push((pt, st));
-            }
-            let closing = links_closing_a_loop(&link_tasks);
-            for (i, &(k, q)) in links.iter().enumerate() {
-                if closing[i] {
-                    bad += 1;
-                    continue;
-                }
-                let (pt, st) = link_tasks[i];
-                let lag = match q.lag {
-                    Lag::Hours(h) => h,
-                    Lag::Ratio(r) => r * b.hours_of.get(&pt).copied().unwrap_or(0.0),
-                };
-                b.pred.add(&[
-                    ("task_pred_id", (k + 1).to_string()),
-                    ("task_id", st.to_string()),
-                    ("pred_task_id", pt.to_string()),
-                    ("proj_id", PROJECT_ID.to_string()),
-                    ("pred_proj_id", PROJECT_ID.to_string()),
-                    ("pred_type", q.kind.into()),
-                    ("lag_hr_cnt", format_hours(lag)),
-                ]);
-            }
-            if skipped > 0 {
-                report.warnings.push(format!("{skipped} task relationships were left out: P6 links activities, not WBS nodes (summary tasks), and both tasks must be in the model"));
-            }
-            if bad > 0 {
-                report.warnings.push(format!("{bad} task relationships were left out: a task linked to itself, a second link between the same two tasks, or a link that closes a loop"));
-            }
-        }
-        Activities::Elements => {
-            project = m.by_type("IFCPROJECT").next().and_then(|p| text_at(&args(m, p.id()), 2)).unwrap_or_else(|| "Project".into());
-            let root = b.add_wbs_node(None, &short_name(&project), &project, true);
-            let q = Query {
-                types: o.types.clone(),
-                filters: o.parsed_filters()?,
-                select: Some(vec!["guid".into(), "type".into(), "name".into(), "storey".into(), "type_name".into()]),
-                limit: None,
-            };
-            let elements = element_types(m);
-            let building_of = buildings_of_objects(m);
-            let mut list: Vec<(Option<u64>, String, Task)> = Vec::new();
-            q.run(m, |r: &Record| {
-                let ty = r.get("type").map(|v| v.to_text()).unwrap_or_default();
-                if !o.types.is_empty() || elements.contains(&ty) {
-                    let storey = r.get("storey").map(|v| v.to_text()).filter(|s| !s.is_empty()).unwrap_or_else(|| "No storey".into());
-                    let name = r.get("name").map(|v| v.to_text()).filter(|s| !s.is_empty()).or_else(|| r.get("type_name").map(|v| v.to_text())).unwrap_or_default();
-                    let label = format!("{} {}", pretty_type(&ty), name).trim().to_string();
-                    list.push((building_of.get(&r.id).copied(), storey, Task { code: r.get("guid").map(|v| v.to_text()).unwrap_or_default(), name: label, ..Task::default() }));
-                }
-                true
-            })?;
-            if list.is_empty() {
-                return Err(Error::model("no element matched: XER needs at least one activity"));
-            }
-            // a level for the buildings only when the elements are in several
-            let mut buildings: Vec<u64> = list.iter().filter_map(|x| x.0).collect();
-            buildings.sort_unstable();
-            buildings.dedup();
-            let several = buildings.len() > 1;
-            let mut building_nodes: FxMap<u64, u64> = FxMap::default();
-            // by building node (or the root) and storey name
-            let mut storey_nodes: FxMap<(u64, &str), u64> = FxMap::default();
-            for (building, storey, t) in &list {
-                let parent = match building {
-                    Some(id) if several => *building_nodes.entry(*id).or_insert_with(|| {
-                        let name = text_at(&args(m, *id), 2).unwrap_or_else(|| format!("Building #{id}"));
-                        b.add_wbs_node(Some(root), &short_name(&name), &name, false)
-                    }),
-                    _ => root,
-                };
-                let node = *storey_nodes.entry((parent, storey.as_str())).or_insert_with(|| b.add_wbs_node(Some(parent), &short_name(storey), storey, false));
-                b.add_activity(node, t);
-            }
-        }
+        Activities::Tasks => b.add_schedule(m, report)?,
+        Activities::Elements => b.add_elements(m, o)?,
     }
     if b.renamed > 0 {
         report.warnings.push(format!("{} activities had a code already used and were given a suffix (-2, -3, ...): P6 needs unique activity codes", b.renamed));
     }
-
     let start = b.start.unwrap_or(b.default_start);
     let finish = b.finish.unwrap_or(start);
-    let mut proj = XerTable::new("PROJECT", PROJECT_FIELDS);
-    proj.add(&[
+    let project = project_table(&project_name(m), start, finish, now);
+    write_file(now, &[calendar_table(now), project, b.wbs, b.task, b.pred], out, report)
+}
+
+fn write_file(now: DateTime, tables: &[XerTable], out: &mut Output, report: &mut Report) -> Result<()> {
+    let main = out.main().to_path_buf();
+    let mut sink = out.create(&main)?;
+    writeln!(sink, "ERMHDR\t{XER_VERSION}\t{}\tProject\tifcnext\tifcnext\tdbxDatabaseNoName\tProject Management\tUSD", now.date())?;
+    for t in tables {
+        t.write(&mut sink)?;
+        report.tables.push(TableReport { name: t.name.to_string(), rows: t.rows.len() as u64, columns: t.fields.len() });
+    }
+    writeln!(sink, "%E")?;
+    out.finish(sink)
+}
+
+/// `PROJECT`: one project, from the earliest start to the latest finish.
+fn project_table(name: &str, start: DateTime, finish: DateTime, now: DateTime) -> XerTable {
+    let mut table = XerTable::new("PROJECT", PROJECT_FIELDS);
+    table.add(&[
         ("proj_id", PROJECT_ID.to_string()),
         ("fy_start_month_num", "1".into()),
         ("rsrc_self_add_flag", "Y".into()),
@@ -197,7 +85,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         ("batch_sum_flag", "Y".into()),
         ("name_sep_char", ".".into()),
         ("def_complete_pct_type", "CP_Drtn".into()),
-        ("proj_short_name", short_name(&project)),
+        ("proj_short_name", short_name(name)),
         ("clndr_id", CALENDAR_ID.to_string()),
         ("task_code_base", "1000".into()),
         ("task_code_step", "10".into()),
@@ -232,8 +120,13 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         ("export_flag", "Y".into()),
         ("next_data_date", start.xer()),
     ]);
-    let mut cal = XerTable::new("CALENDAR", CALENDAR_FIELDS);
-    cal.add(&[
+    table
+}
+
+/// `CALENDAR`: the one calendar, 5 days of 8 hours.
+fn calendar_table(now: DateTime) -> XerTable {
+    let mut table = XerTable::new("CALENDAR", CALENDAR_FIELDS);
+    table.add(&[
         ("clndr_id", CALENDAR_ID.to_string()),
         ("default_flag", "Y".into()),
         ("clndr_name", "Standard 5 Day Workweek".into()),
@@ -246,15 +139,5 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         ("rsrc_private", "N".into()),
         ("clndr_data", CALENDAR_DATA.into()),
     ]);
-
-    let main = out.main().to_path_buf();
-    let mut sink = out.create(&main)?;
-    let (y, mo, d) = civil_from_days(now.days);
-    writeln!(sink, "ERMHDR\t{XER_VERSION}\t{y:04}-{mo:02}-{d:02}\tProject\tifcnext\tifcnext\tdbxDatabaseNoName\tProject Management\tUSD")?;
-    for t in [&cal, &proj, &b.wbs, &b.task, &b.pred] {
-        t.write(&mut sink)?;
-        report.tables.push(TableReport { name: t.name.to_string(), rows: t.rows.len() as u64, columns: t.fields.len() });
-    }
-    writeln!(sink, "%E")?;
-    out.finish(sink)
+    table
 }
