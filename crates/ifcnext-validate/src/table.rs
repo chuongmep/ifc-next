@@ -28,6 +28,7 @@
 
 use crate::graph::Rel;
 use crate::rule::{Problem, RuleError};
+use ifcnext::FxSet;
 use serde_json::{Map, Value as J};
 
 /// The predicates, by their names (case, spaces, `_` and `-` ignored).
@@ -607,6 +608,28 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
     Ok(Cond { check, said, shown })
 }
 
+/// Longest description of one condition in a message.
+const MAX_SAID: usize = 1000;
+
+/// `said`, cut when it lists very many values.
+pub(crate) fn shortened(said: &str) -> String {
+    if said.chars().count() <= MAX_SAID {
+        return said.to_string();
+    }
+    said.chars().take(MAX_SAID).chain("...".chars()).collect()
+}
+
+/// The message template of a rule: the part of each condition that does not
+/// hold. `says` are formulas that repeat the check; where that is too long
+/// for a formula, the message names every condition (`texts`) instead.
+pub(crate) fn message_template(says: &[String], texts: &[String]) -> String {
+    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
+    if message.len() <= crate::syntax::MAX_LEN {
+        return message;
+    }
+    format!("{{{}}}", lit(&shortened(&texts.join("; "))))
+}
+
 /// Conditions (one object or a list): all must hold. With `message`, also a
 /// message template that names each condition that does not.
 pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
@@ -619,6 +642,7 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
     }
     let mut checks = Vec::new();
     let mut says = Vec::new();
+    let mut texts = Vec::new();
     for (i, c) in items.iter().enumerate() {
         let row = c.get("row").map(|r| match r {
             J::String(s) => s.clone(),
@@ -636,16 +660,17 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
             if place.is_empty() { e } else { format!("{place}: {e}") }
         };
         let c = condition(c).map_err(at)?;
+        let text = shortened(&c.said);
         let said = match &c.shown {
-            Some(s) => format!("{} & {s}", lit(&c.said)),
-            None => lit(&c.said),
+            Some(s) => format!("{} & {s}", lit(&text)),
+            None => lit(&text),
         };
+        texts.push(text);
         says.push(format!("if(coalesce({}, false), '', {said} & '; ')", c.check));
         checks.push(c.check);
     }
     let check = if checks.len() == 1 { checks.remove(0) } else { checks.iter().map(|c| format!("({c})")).collect::<Vec<_>>().join(" and ") };
-    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
-    Ok((check, message))
+    Ok((check, message_template(&says, &texts)))
 }
 
 /// The column a header names, by its normalized name.
@@ -857,6 +882,7 @@ fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &
         broken: bool,
     }
     let mut rules: Vec<Building> = Vec::new();
+    let mut ids_used: FxSet<String> = FxSet::default();
     let mut last_logic = "check";
     // the rule of the row before, and the problems before it: a row reported breaks its rule
     let mut prev: Option<(usize, usize)> = None;
@@ -879,8 +905,12 @@ fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &
             (None, Some(_)) => false,
         };
         if new_rule {
+            if rules.len() == crate::rule::MAX_RULES {
+                problems.push(Problem::plain(None, Some(&place(line, None)), format!("more than {} rules", crate::rule::MAX_RULES)));
+                return Err(problems);
+            }
             if let Some(id) = &id {
-                if rules.iter().any(|b| b.rule.get("id").and_then(|x| x.as_str()) == Some(id.as_str())) {
+                if !ids_used.insert(id.clone()) {
                     problems.push(Problem::plain(Some(id), Some(&place(line, Some("Rule ID"))), "this rule id is used above: the rows of a rule follow one another (or leave the Rule ID empty to continue the rule above)"));
                 }
             }

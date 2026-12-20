@@ -3,7 +3,7 @@
 mod common;
 
 use ifcnext::Model;
-use ifcnext_validate::{evaluate, validate, Formula, Options, Report, RuleSet, V};
+use ifcnext_validate::{evaluate, ids, validate, Formula, Options, Report, RuleSet, Severity, V};
 use serde_json::{json, Value as J};
 
 fn model(data: &str) -> Model {
@@ -126,6 +126,37 @@ fn text_like_a_reference_in_a_list_stays_text() {
     assert_eq!(evaluate(&set, &f, &["IfcMaterialList".into()], &[], 1)[0].value, Ok(V::list(vec![V::str("M")])));
 }
 
+#[test]
+fn keys_of_the_wrong_type_are_problems() {
+    for (key, value) in [("scope", json!(["model"])), ("message", json!(5)), ("name", json!(5)), ("description", json!(["a"])), ("tags", json!(5)), ("tags", json!(["a", 1]))] {
+        let mut rule = json!({"check": "true"});
+        rule[key] = value.clone();
+        let e = problems(json!([rule]));
+        assert!(e.contains(key), "{key} = {value}: {e}");
+    }
+    for (key, value) in [("severity", json!(5)), ("name", json!(5)), ("description", json!({}))] {
+        let mut set = json!({"rules": ["true"]});
+        set[key] = value.clone();
+        let e = problems(set);
+        assert!(e.contains(key), "{key} = {value}: {e}");
+    }
+    // null is the same as leaving the key out
+    let set = RuleSet::from_json(&json!({"name": null, "severity": null, "rules": [{"check": null, "formula": "true", "name": null, "tags": null, "scope": null, "enabled": null}]})).unwrap();
+    assert_eq!((set.rules.len(), set.rules[0].severity), (1, Severity::Error));
+}
+
+#[test]
+fn two_names_of_the_same_key_are_a_problem() {
+    for (a, b) in [("check", "formula"), ("if", "when"), ("types", "entity"), ("where", "filter"), ("severity", "level"), ("enabled", "active"), ("name", "title")] {
+        let mut rule = json!({"check": "true"});
+        for key in [a, b] {
+            rule[key] = if key == "enabled" || key == "active" { json!(true) } else if key == "severity" || key == "level" { json!("info") } else if key == "where" || key == "filter" { json!("name=x") } else { json!("true") };
+        }
+        let e = problems(json!([rule]));
+        assert!(e.contains(&format!("\"{a}\" and \"{b}\"")), "{a} + {b}: {e}");
+    }
+}
+
 /// On a 1 MiB stack, the size Windows gives the main thread.
 #[test]
 fn a_long_mixed_chain_is_an_error_not_a_stack_overflow() {
@@ -135,4 +166,28 @@ fn a_long_mixed_chain_is_an_error_not_a_stack_overflow() {
         assert!(e.message.contains("deeper"), "{}", e.message);
     };
     std::thread::Builder::new().stack_size(1 << 20).spawn(check).unwrap().join().unwrap();
+}
+
+#[test]
+fn a_table_with_too_many_rules_stops_early() {
+    let rows: String = (0..ifcnext_validate::rule::MAX_RULES + 5).map(|i| format!("P,exists,r{i}\n")).collect();
+    // the broken last row is never reached
+    let e = RuleSet::parse(&format!("Property,Predicate,Rule ID\n{rows}P,no such thing,last\n")).unwrap_err().to_string();
+    assert!(e.contains("more than 10000 rules") && !e.contains("no such thing"), "{}", &e[..e.len().min(300)]);
+}
+
+/// Two requirements with the codes of a large classification: their checks and
+/// the message made from them are longer than a formula a person writes.
+#[test]
+fn an_ids_with_a_long_enumeration_is_read() {
+    let codes: String = (0..4000).map(|i| format!(r#"<xs:enumeration value="Pr_20_{i:04}"/>"#)).collect();
+    let facet = format!(r#"<classification><value><xs:restriction base="xs:string">{codes}</xs:restriction></value></classification>"#);
+    let xml = format!(
+        r#"<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><info><title>T</title></info><specifications><specification name="S" ifcVersion="IFC4"><applicability minOccurs="0"><entity><name><simpleValue>IFCDOOR</simpleValue></name></entity></applicability><requirements>{facet}</requirements></specification></specifications></ids>"#
+    );
+    assert!(ids::is_ids(&xml));
+    let set = RuleSet::parse(&xml).unwrap_or_else(|e| panic!("{}", e.problems[0].message));
+    let r = validate(&common::model(), &set, &Options::default());
+    assert_eq!((r.rules[0].failed, r.rules[0].errors), (4, 0));
+    assert!(r.rules[0].failures[0].message.contains("a classification must be one of Pr_20_0000"), "{}", &r.rules[0].failures[0].message[..200]);
 }
