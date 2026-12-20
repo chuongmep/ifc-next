@@ -26,44 +26,129 @@
 //! `{ env = "NAME" }` (read from the environment) or `{ file = "path" }`
 //! (Docker and Kubernetes secrets): the file itself can be committed.
 
+use crate::cli::ServeArgs;
 use crate::error::Fail;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+/// Bytes in a megabyte (`--max-upload-mb`).
+pub const MB: u64 = 1 << 20;
+
+/// Declares the settings of a server, each on one line, as two structs:
+/// [`Settings`] holds their values; [`FileSettings`] is what a table of
+/// `ifcnext.toml` may say, under the same names.
+///
+/// A new setting is a line here, a flag in [`ServeArgs`], and a line in
+/// [`Settings::from_flags`]; the server reads it from `http::Config::settings`.
+macro_rules! settings {
+    ($($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
+        /// The settings of a server: what it allows, and its limits.
+        #[derive(Clone)]
+        pub struct Settings {
+            $($(#[$doc])* pub $name: $type,)*
+        }
+
+        /// An environment (`[env.NAME]`), or every one (`[defaults]`), as the file has it.
+        #[derive(Deserialize, Default)]
+        #[serde(deny_unknown_fields)]
+        struct FileSettings {
+            bind: Option<String>,
+            store: Option<String>,
+            token: Option<Secret>,
+            admin_user: Option<String>,
+            admin_password: Option<Secret>,
+            $($name: Option<$type>,)*
+            credentials: Option<BTreeMap<String, Secret>>,
+        }
+
+        impl FileSettings {
+            /// The value of each setting: this environment's, else that of
+            /// `[defaults]`, else `otherwise`.
+            fn values(&self, defaults: &FileSettings, otherwise: &Settings) -> Settings {
+                Settings {
+                    $($name: self.$name.as_ref().or(defaults.$name.as_ref()).unwrap_or(&otherwise.$name).clone(),)*
+                }
+            }
+        }
+    };
+}
+
+settings! {
+    /// Serve other machines without credentials (behind an auth proxy).
+    no_auth: bool,
+    /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
+    cors: Vec<String>,
+    /// Accept uploads and deletes.
+    uploads: bool,
+    /// Allow `create`, `edit` and `convert` to a file.
+    writes: bool,
+    /// Serve MCP at `/mcp`.
+    mcp: bool,
+    /// The largest upload (0: no limit).
+    max_upload_mb: u64,
+    /// The largest model held in memory (0: no limit).
+    max_model_mb: u64,
+    /// Models kept open.
+    max_models: usize,
+    /// Connections served at once; more get a 503.
+    max_connections: u64,
+    /// Requests per minute per API key (0: no limit).
+    rate_limit: u32,
+    /// Requests per minute per client address without a key, and for wrong
+    /// credentials (0: no limit).
+    rate_limit_anonymous: u32,
+    /// The memory its open models may take (0: no limit); `None`: a share of
+    /// what the server may use (see `serve`).
+    memory_mb: Option<u64>,
+    /// Where models of a bucket are copied, and compressed ones unpacked.
+    cache_dir: PathBuf,
+    /// The most kept in `cache_dir` (0: no limit).
+    cache_max_mb: u64,
+}
+
+impl Settings {
+    /// What the flags say. `--memory-mb` is the whole server's, not one environment's.
+    pub fn from_flags(a: &ServeArgs, default_cache_dir: impl FnOnce() -> PathBuf) -> Settings {
+        Settings {
+            no_auth: a.no_auth,
+            cors: crate::http::parse_cors(a.cors.as_deref()),
+            uploads: a.allow_upload,
+            writes: a.allow_write,
+            mcp: !a.no_mcp,
+            max_upload_mb: a.max_upload_mb,
+            max_model_mb: a.max_model_mb,
+            max_models: a.max_models,
+            max_connections: a.max_connections,
+            rate_limit: a.rate_limit,
+            rate_limit_anonymous: a.rate_limit_anonymous,
+            memory_mb: None,
+            cache_dir: a.cache_dir.clone().unwrap_or_else(default_cache_dir),
+            cache_max_mb: a.cache_max_mb,
+        }
+    }
+
+    /// What an environment of a file has when the file does not say: the
+    /// limits of the flags, but nothing the flags allow. A flag never opens
+    /// up an environment.
+    fn otherwise(self) -> Settings {
+        Settings { no_auth: false, cors: Vec::new(), uploads: false, writes: false, mcp: true, ..self }
+    }
+
+    /// The default limits, nothing allowed.
+    #[cfg(test)]
+    pub fn for_tests() -> Settings {
+        Settings { no_auth: false, cors: Vec::new(), uploads: false, writes: false, mcp: true, max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, memory_mb: None, cache_dir: PathBuf::new(), cache_max_mb: 10240 }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     #[serde(default)]
-    defaults: Settings,
+    defaults: FileSettings,
     #[serde(default)]
-    env: BTreeMap<String, Settings>,
-}
-
-/// The settings of an environment (`[env.NAME]`) or of every one (`[defaults]`).
-#[derive(Deserialize, Default, Clone)]
-#[serde(deny_unknown_fields)]
-struct Settings {
-    bind: Option<String>,
-    store: Option<String>,
-    token: Option<Secret>,
-    admin_user: Option<String>,
-    admin_password: Option<Secret>,
-    no_auth: Option<bool>,
-    cors: Option<Vec<String>>,
-    uploads: Option<bool>,
-    writes: Option<bool>,
-    mcp: Option<bool>,
-    max_upload_mb: Option<u64>,
-    max_model_mb: Option<u64>,
-    max_models: Option<usize>,
-    max_connections: Option<u64>,
-    rate_limit: Option<u32>,
-    rate_limit_anonymous: Option<u32>,
-    memory_mb: Option<u64>,
-    cache_dir: Option<PathBuf>,
-    cache_max_mb: Option<u64>,
-    credentials: Option<BTreeMap<String, Secret>>,
+    env: BTreeMap<String, FileSettings>,
 }
 
 /// A value, or where to read it.
@@ -99,44 +184,16 @@ pub struct Environment {
     /// The admin's login (`POST /api/v1/auth/login`): username and password.
     pub admin_user: Option<String>,
     pub admin_password: Option<String>,
-    pub no_auth: bool,
-    pub cors: Vec<String>,
-    pub allow_upload: bool,
-    pub allow_write: bool,
-    pub mcp: bool,
-    pub max_upload_mb: u64,
-    pub max_model_mb: u64,
-    pub max_models: usize,
-    pub max_connections: u64,
-    /// Requests per minute per key (0: no limit).
-    pub rate_limit: u32,
-    /// Requests per minute per client without a key (0: no limit).
-    pub rate_limit_anonymous: u32,
-    /// The memory its open models may take, in MB (0: no limit); `None`: a
-    /// share of what the server may use (see `serve`).
-    pub memory_mb: Option<u64>,
-    pub cache_dir: PathBuf,
-    pub cache_max_mb: u64,
     /// The storage credentials of the environment (`None`: from the environment).
     pub credentials: Option<HashMap<String, String>>,
-}
-
-/// The defaults of the settings no flag or file gives.
-pub struct Defaults {
-    pub bind: String,
-    pub max_upload_mb: u64,
-    pub max_model_mb: u64,
-    pub max_models: usize,
-    pub max_connections: u64,
-    pub rate_limit: u32,
-    pub rate_limit_anonymous: u32,
-    pub cache_dir: PathBuf,
-    pub cache_max_mb: u64,
+    pub settings: Settings,
 }
 
 /// The environments of the file at `path` (all, or those `only` names, in
 /// that order), and the memory the whole server may use (`[defaults] memory_mb`).
-pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Environment>, Option<u64>), Fail> {
+/// What the file does not say is taken from the flags: the address `bind`, and
+/// the limits of `flags` (see [`Settings::otherwise`]).
+pub fn load(path: &Path, only: &[String], bind: &str, flags: Settings) -> Result<(Vec<Environment>, Option<u64>), Fail> {
     let text = std::fs::read_to_string(path).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let file: File = toml::from_str(&text).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let base = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -147,20 +204,21 @@ pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Environme
     if let Some(dup) = names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)).map(|(_, n)| n) {
         return Err(Fail::input(format!("--env names {dup} twice")));
     }
+    let otherwise = flags.otherwise();
     let environments = names
         .iter()
         .map(|name| {
             let own = file.env.get(name).ok_or_else(|| Fail::input(format!("{}: no [env.{name}] (there are: {})", path.display(), file.env.keys().cloned().collect::<Vec<_>>().join(", "))))?;
-            environment(name, own, &file.defaults, base, d)
+            environment(name, own, &file.defaults, base, bind, &otherwise)
         })
         .collect::<Result<_, _>>()?;
-    Ok((environments, file.defaults.memory_mb))
+    Ok((environments, file.defaults.memory_mb.flatten()))
 }
 
-fn environment(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -> Result<Environment, Fail> {
+fn environment(name: &str, own: &FileSettings, defaults: &FileSettings, base: &Path, bind: &str, otherwise: &Settings) -> Result<Environment, Fail> {
     macro_rules! pick {
         ($f:ident) => {
-            own.$f.clone().or_else(|| all.$f.clone())
+            own.$f.clone().or_else(|| defaults.$f.clone())
         };
     }
     let what = |k: &str| format!("[env.{name}] {k}");
@@ -173,29 +231,21 @@ fn environment(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defa
         Some(table) => Some(table.iter().map(|(k, v)| Ok((k.clone(), v.read(base, &what(&format!("credentials.{k}")))?))).collect::<Result<HashMap<_, _>, Fail>>()?),
         None => None,
     };
+    let mut settings = own.values(defaults, otherwise);
+    // only an environment's own: [defaults] memory_mb is the whole server's
+    settings.memory_mb = own.memory_mb.flatten();
+    if let Some(dir) = pick!(cache_dir) {
+        settings.cache_dir = base.join(dir);
+    }
     Ok(Environment {
         name: name.to_string(),
         root,
-        bind: pick!(bind).unwrap_or_else(|| d.bind.clone()),
+        bind: pick!(bind).unwrap_or_else(|| bind.to_string()),
         token: pick!(token).map(|t| t.read(base, &what("token"))).transpose()?,
         admin_user: pick!(admin_user),
         admin_password: pick!(admin_password).map(|t| t.read(base, &what("admin_password"))).transpose()?,
-        no_auth: pick!(no_auth).unwrap_or(false),
-        cors: pick!(cors).unwrap_or_default(),
-        allow_upload: pick!(uploads).unwrap_or(false),
-        allow_write: pick!(writes).unwrap_or(false),
-        mcp: pick!(mcp).unwrap_or(true),
-        max_upload_mb: pick!(max_upload_mb).unwrap_or(d.max_upload_mb),
-        max_model_mb: pick!(max_model_mb).unwrap_or(d.max_model_mb),
-        max_models: pick!(max_models).unwrap_or(d.max_models),
-        max_connections: pick!(max_connections).unwrap_or(d.max_connections),
-        rate_limit: pick!(rate_limit).unwrap_or(d.rate_limit),
-        rate_limit_anonymous: pick!(rate_limit_anonymous).unwrap_or(d.rate_limit_anonymous),
-        // only an environment's own: [defaults] memory_mb is the whole server's
-        memory_mb: own.memory_mb,
-        cache_dir: pick!(cache_dir).map(|c| base.join(c)).unwrap_or_else(|| d.cache_dir.clone()),
-        cache_max_mb: pick!(cache_max_mb).unwrap_or(d.cache_max_mb),
         credentials,
+        settings,
     })
 }
 
@@ -203,8 +253,9 @@ fn environment(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defa
 mod tests {
     use super::*;
 
-    fn defaults() -> Defaults {
-        Defaults { bind: "127.0.0.1:8080".into(), max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, cache_dir: "/tmp/c".into(), cache_max_mb: 10240 }
+    /// The flags allow everything: an environment of a file must not get it from them.
+    fn flags() -> Settings {
+        Settings { no_auth: true, cors: vec!["*".into()], uploads: true, writes: true, mcp: false, cache_dir: "/tmp/c".into(), ..Settings::for_tests() }
     }
 
     fn load_str(text: &str, only: &[&str]) -> Result<Vec<Environment>, String> {
@@ -213,7 +264,7 @@ mod tests {
         let p = dir.join("ifcnext.toml");
         std::fs::write(&p, text).unwrap();
         let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
-        let r = load(&p, &only, &defaults()).map(|(s, _)| s).map_err(|e| e.message);
+        let r = load(&p, &only, "127.0.0.1:8080", flags()).map(|(s, _)| s).map_err(|e| e.message);
         let _ = std::fs::remove_dir_all(&dir);
         r
     }
@@ -238,16 +289,30 @@ mod tests {
         let environments = load_str(text, &[]).unwrap();
         let (dev, prod) = (&environments[0], &environments[1]);
         assert_eq!((dev.name.as_str(), prod.name.as_str()), ("dev", "prod"));
-        assert!(dev.allow_upload && !prod.allow_upload);
+        assert!(dev.settings.uploads && !prod.settings.uploads);
         assert_eq!(dev.bind, "127.0.0.1:8080");
         // relative to the file
         assert!(dev.root.ends_with("models") && dev.root.starts_with(std::env::temp_dir()), "{}", dev.root.display());
         assert_eq!(prod.root, PathBuf::from("s3://bkt/ifc"));
         assert_eq!(prod.token.as_deref(), Some("0123456789abcdef0123"));
-        assert_eq!(prod.cors, ["https://app.example.com"]);
+        assert_eq!(prod.settings.cors, ["https://app.example.com"]);
         assert_eq!(prod.credentials.as_ref().unwrap()["AWS_REGION"], "eu-west-1");
         assert!(dev.credentials.is_none());
         assert_eq!(load_str(text, &["prod"]).unwrap().len(), 1);
+    }
+
+    /// Flags that open up a server are not an environment's; their limits are.
+    #[test]
+    fn flags_give_environments_their_limits_only() {
+        let text = "[defaults]\nmemory_mb = 900\nmax_models = 3\n[env.a]\nstore = \"m\"\nmax_models = 5\n[env.b]\nstore = \"m\"\nmemory_mb = 100\ncache_dir = \"c\"\nwrites = true\n";
+        let environments = load_str(text, &[]).unwrap();
+        let (a, b) = (&environments[0].settings, &environments[1].settings);
+        assert!(!a.no_auth && a.cors.is_empty() && !a.uploads && !a.writes && a.mcp);
+        assert!(!b.uploads && b.writes);
+        assert_eq!((a.max_models, b.max_models, a.max_model_mb), (5, 3, 4096));
+        assert_eq!((a.memory_mb, b.memory_mb), (None, Some(100)), "[defaults] memory_mb is the whole server's");
+        assert_eq!(a.cache_dir, PathBuf::from("/tmp/c"), "the flag's, as it is");
+        assert!(b.cache_dir.starts_with(std::env::temp_dir()) && b.cache_dir.ends_with("c"), "relative to the file");
     }
 
     #[test]

@@ -278,30 +278,7 @@ pub enum Cmd {
     /// ifc_edit, which edits a model in place or into a new file, and
     /// ifc_convert, which writes a model as tables, a schedule or 3D. Without
     /// --allow-write the folder is never changed.
-    Mcp {
-        /// Folder whose IFC files are served (nothing outside it can be read):
-        /// a local folder, or s3://, az://, https:// (read-only)
-        #[arg(long, default_value = ".")]
-        root: PathBuf,
-        /// Models kept open in memory
-        #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
-        max_models: usize,
-        /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
-        /// (off by default: text inside a model could steer an agent)
-        #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
-        allow_write: bool,
-        /// Accepted for compatibility (writes are off unless --allow-write); wins over --allow-write
-        #[arg(long, hide = true)]
-        read_only: bool,
-        /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
-        /// model from s3://, az://, https://), at most half of --memory-mb; 0 = no limit but that
-        #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
-        max_model_mb: u64,
-        /// Memory the open models may take, in MB (default: 40% of the
-        /// machine's or container's memory; 0 = no limit)
-        #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
-        memory_mb: Option<MemoryMb>,
-    },
+    Mcp(McpArgs),
     /// API keys of a store (what `ifcnext serve` accepts besides its token)
     ///
     /// A key has permissions (read, write, admin) over scopes (full_access,
@@ -529,6 +506,33 @@ pub const DEFAULT_RATE_LIMIT_ANONYMOUS: u32 = 100;
 
 /// `--cache-max-mb` when not given: 10 GiB of models copied from object storage.
 pub const DEFAULT_CACHE_MAX_MB: u64 = 10 << 10;
+
+// `ifcnext mcp` (help: on `Cmd::Mcp`)
+#[derive(Args)]
+pub struct McpArgs {
+    /// Folder whose IFC files are served (nothing outside it can be read):
+    /// a local folder, or s3://, az://, https:// (read-only)
+    #[arg(long, default_value = ".")]
+    pub root: PathBuf,
+    /// Models kept open in memory
+    #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
+    pub max_models: usize,
+    /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
+    /// (off by default: text inside a model could steer an agent)
+    #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
+    pub allow_write: bool,
+    /// Accepted for compatibility (writes are off unless --allow-write); wins over --allow-write
+    #[arg(long, hide = true)]
+    pub read_only: bool,
+    /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+    /// model from s3://, az://, https://), at most half of --memory-mb; 0 = no limit but that
+    #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+    pub max_model_mb: u64,
+    /// Memory the open models may take, in MB (default: 40% of the
+    /// machine's or container's memory; 0 = no limit)
+    #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
+    pub memory_mb: Option<MemoryMb>,
+}
 
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]

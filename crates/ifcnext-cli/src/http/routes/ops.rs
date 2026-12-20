@@ -160,6 +160,7 @@ fn content_type(f: ifcnext_convert::Format) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Settings;
     use crate::http::{Config, Limiter, Shared};
     use crate::workspace::{Workspace, CONVERTING};
     use std::sync::Arc;
@@ -175,16 +176,10 @@ mod tests {
             token: None,
             admin: None,
             links: crate::login::LazyLinks::new(None),
-            cors: Vec::new(),
             workers: 2,
-            allow_upload: false,
-            max_upload_bytes: 0,
-            mcp: true,
             local: false,
             port: 0,
-            max_connections: 16,
-            rate_limit: 0,
-            rate_limit_anonymous: 0,
+            settings: Settings { max_connections: 16, rate_limit: 0, rate_limit_anonymous: 0, ..Settings::for_tests() },
         };
         let ws = Arc::new(Workspace::new(&root, 2).unwrap());
         let app = App(Arc::new(Shared { ws: ws.clone(), cfg, permits: Arc::new(tokio::sync::Semaphore::new(2)), limiter: Limiter::default() }));

@@ -29,7 +29,7 @@ pub(super) fn check_host_and_origin(headers: &HeaderMap, cfg: &Config) -> Result
             host.is_some_and(|h| o.eq_ignore_ascii_case(&format!("http://{h}")) || o.eq_ignore_ascii_case(&format!("https://{h}")))
         }
     };
-    if own(origin) || cfg.cors.iter().any(|c| c == "*" || c.eq_ignore_ascii_case(origin)) {
+    if own(origin) || cfg.settings.cors.iter().any(|c| c == "*" || c.eq_ignore_ascii_case(origin)) {
         Ok(())
     } else {
         Err(OpError::new(ErrorCode::Forbidden, format!("requests from origin {origin:?} are not allowed (start the server with --cors {origin}, or IFCNEXT_CORS, to allow a browser app)")))
@@ -54,9 +54,9 @@ fn local_host_ok(h: &str, port: u16) -> bool {
 pub(super) fn cors_headers(headers: &HeaderMap, cfg: &Config) -> HeaderMap {
     let mut out = HeaderMap::new();
     let Some(origin) = headers.get(names::ORIGIN) else { return out };
-    let allow = if cfg.cors.iter().any(|c| c == "*") {
+    let allow = if cfg.settings.cors.iter().any(|c| c == "*") {
         HeaderValue::from_static("*")
-    } else if cfg.cors.iter().any(|c| origin.as_bytes().eq_ignore_ascii_case(c.as_bytes())) {
+    } else if cfg.settings.cors.iter().any(|c| origin.as_bytes().eq_ignore_ascii_case(c.as_bytes())) {
         origin.clone()
     } else {
         return out;
@@ -83,7 +83,7 @@ pub(super) fn caller_of(ws: &Workspace, cfg: &Config, given: Option<&str>, ip: &
     let anonymous = || {
         // this machine's own clients (a viewer, scripts) are not counted
         let local = ip.parse::<IpAddr>().is_ok_and(|a| a.is_loopback());
-        (Caller::Anonymous, (!local).then(|| (format!("ip:{ip}"), cfg.rate_limit_anonymous)))
+        (Caller::Anonymous, (!local).then(|| (format!("ip:{ip}"), cfg.settings.rate_limit_anonymous)))
     };
     let Some(given) = given else {
         if !cfg.auth_enabled() {
@@ -106,7 +106,7 @@ pub(super) fn caller_of(ws: &Workspace, cfg: &Config, given: Option<&str>, ip: &
                     Caller::Key(k) => format!("key:{}", k.id),
                     _ => String::new(),
                 };
-                let limit = c.rate_limit().unwrap_or(cfg.rate_limit);
+                let limit = c.rate_limit().unwrap_or(cfg.settings.rate_limit);
                 Ok((c, Some((bucket, limit))))
             }
             None => Err(OpError::new(ErrorCode::Unauthorized, "unknown, revoked or expired API key")),
@@ -134,7 +134,7 @@ pub(super) fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
 }
 
 pub(super) fn uploads_allowed(cfg: &Config) -> Result<(), OpError> {
-    if cfg.allow_upload {
+    if cfg.settings.uploads {
         Ok(())
     } else {
         Err(OpError::new(ErrorCode::Forbidden, "uploads are disabled (start the server with --allow-upload, or IFCNEXT_ALLOW_UPLOAD=true)"))

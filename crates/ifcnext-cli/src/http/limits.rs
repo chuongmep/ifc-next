@@ -76,7 +76,7 @@ pub(super) fn count(limiter: &Limiter, bucket: &str, limit: u32) -> (HeaderMap, 
 /// `1000/min per key, 100/min per address`, for the start-up line.
 pub(super) fn rate_limits(cfg: &Config) -> String {
     let per = |n: u32| if n == 0 { "none".to_string() } else { format!("{n}/min") };
-    format!("{} per key, {} per address", per(cfg.rate_limit), per(cfg.rate_limit_anonymous))
+    format!("{} per key, {} per address", per(cfg.settings.rate_limit), per(cfg.settings.rate_limit_anonymous))
 }
 
 /// Request bodies held in memory at once, in all: past it, a request gets

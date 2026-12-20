@@ -47,7 +47,7 @@ pub(super) async fn link(State(app): State<App>, session: Session, Path(file): P
 pub(super) async fn store(app: &App, session: Session, path: String, headers: &HeaderMap, body: Body) -> Answer {
     uploads_allowed(&app.cfg)?;
     let only_new = header(headers, "If-None-Match").is_some_and(|v| v.trim() == "*");
-    let (expected, max) = (body_length(headers), app.cfg.max_upload_bytes);
+    let (expected, max) = (body_length(headers), app.cfg.max_upload_bytes());
     let mut body = BodyReader::new(body);
     // no permit: a slow upload does not keep others from the models
     let v = blocking(move || ifcnext_ops::log::traced("upload", || session.upload(&path, &mut body, max, expected, only_new)).map_err(explain_write_error)).await?;
