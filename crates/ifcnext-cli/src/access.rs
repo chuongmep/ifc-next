@@ -321,7 +321,12 @@ pub fn authenticate(ws: &Workspace, token: &str) -> OpResult<Option<Caller>> {
         return Ok(None);
     }
     let Some(st) = ws.store() else { return Ok(None) };
-    let Some(key) = ws.keys.get(st, id)?.as_ref().and_then(Key::from_json) else { return Ok(None) };
+    // whoever sends any key reads this error: the store's own message is for the log
+    let record = ws.keys.get(st, id).map_err(|e| {
+        log::error!(target: "ifcnext::http", "the API keys cannot be read: {}", e.message);
+        OpError::new(ErrorCode::Io, "the server cannot read its API keys now: retry")
+    })?;
+    let Some(key) = record.as_ref().and_then(Key::from_json) else { return Ok(None) };
     if !ct_eq(sha256_hex(secret).as_bytes(), key.hash.as_bytes()) || key.expired() {
         return Ok(None);
     }
@@ -499,7 +504,7 @@ pub fn get_project(ws: &Session, id: &str) -> OpResult<Json> {
 pub fn list_projects(ws: &Session, q: &Map<String, Json>) -> OpResult<Json> {
     let st = store(ws)?;
     // one listing of the store for every project's count
-    let paths = ws.readable_paths()?;
+    let (paths, _) = ws.readable_paths()?;
     let mut all = Vec::new();
     for (id, v) in ws.projects.all(st)? {
         if ws.caller().sees_project(&id) {
@@ -534,7 +539,11 @@ pub fn delete_project(ws: &Session, id: &str, cascade: bool) -> OpResult<Json> {
     if cascade {
         deleted = ws.delete_project_files(id)?;
     }
-    let left = ws.models_in(id)?;
+    let (paths, cut) = ws.readable_paths()?;
+    let left = Session::count_in(&paths, id);
+    if left == 0 && cut {
+        return Err(OpError::new(ErrorCode::Conflict, format!("project {id:?} cannot be deleted: the bucket holds too many objects to see whether it still has models")));
+    }
     if left > 0 {
         let how = if cascade { "files in the folder that the API did not write: remove them from the store" } else { "delete them first, or pass ?cascade=true" };
         return Err(OpError::new(ErrorCode::Conflict, format!("project {id:?} has {left} models: {how}")));
@@ -717,5 +726,15 @@ mod tests {
         assert_eq!(timestamp("2027-01-02T08:30:00Z").unwrap(), "2027-01-02T08:30:00Z");
         assert!(timestamp("2027-1-2").is_err() && timestamp("tomorrow").is_err() && timestamp("2027-01-02T08:30:00").is_err());
         assert!(crate::remote::utc_after(86_400) > crate::remote::utc_now());
+    }
+
+    /// Who sends a made-up key learns nothing about the store.
+    #[test]
+    fn a_store_error_does_not_show_the_store() {
+        let vars = crate::remote::test_bucket(|_, _| (403, "<Error><Code>AccessDenied</Code><Message>no right for arn:aws:iam::1234</Message></Error>".into()));
+        let ws = Workspace::with_credentials(std::path::Path::new("s3://private-bucket/p"), 1, Some(&vars)).unwrap();
+        let e = authenticate(&ws, "ifk_abc_def").err().unwrap();
+        assert_eq!(e.code, ErrorCode::Io);
+        assert!(!e.message.contains("private-bucket") && !e.message.contains("arn:"), "{}", e.message);
     }
 }

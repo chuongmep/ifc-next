@@ -227,7 +227,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
     ws.check().map_err(|e| Fail::input(named(format!("{shown}: {}", e.message))))?;
     // the signing secret of access tokens is kept in the store: tokens work after a restart and on every server of it
     // made (and kept in the store) only for a login, or when a first link is signed
-    let secret = admin_user.is_some().then(|| crate::login::store_secret(ws.store()));
+    let secret = if admin_user.is_some() { Some(crate::login::store_secret(ws.store()).map_err(|e| Fail::input(named(format!("{shown}: {}", e.message))))?) } else { None };
     let admin = admin_user.zip(admin_password).zip(secret.as_ref()).map(|((u, p), s)| std::sync::Arc::new(crate::login::Admin::new(&u, &p, s)));
     let links = crate::login::LazyLinks::new(secret.as_deref());
     let host_checked = !public && token.is_none() && admin.is_none();

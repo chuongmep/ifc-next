@@ -16,6 +16,7 @@ use crate::files::Store;
 use crate::hex;
 use crate::registry::Registry;
 use hmac::{Hmac, KeyInit, Mac};
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -119,25 +120,33 @@ impl Links {
 /// signs a link writes nothing into its store.
 pub struct LazyLinks {
     known: std::sync::Mutex<Option<std::sync::Arc<Links>>>,
+    /// Where a secret another server made is looked for: now and then, not for
+    /// every link (anyone can send one).
+    records: Registry,
 }
 
 impl LazyLinks {
     /// `secret`: the store's, when the server has it already (an admin login).
     pub fn new(secret: Option<&[u8]>) -> LazyLinks {
-        LazyLinks { known: std::sync::Mutex::new(secret.map(|s| std::sync::Arc::new(Links::new(s)))) }
+        LazyLinks { known: std::sync::Mutex::new(secret.map(|s| std::sync::Arc::new(Links::new(s)))), records: Registry::new(SECRET_DIR) }
     }
 
     /// To sign (`create`: the store's secret is made if missing) or to check
     /// (`None` while the store has no secret: no link can be valid yet).
-    pub fn get(&self, st: Option<Store>, create: bool) -> Option<std::sync::Arc<Links>> {
+    pub fn get(&self, st: Option<Store>, create: bool) -> OpResult<Option<std::sync::Arc<Links>>> {
         let mut known = self.known.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(l) = known.as_ref() {
-            return Some(l.clone());
+            return Ok(Some(l.clone()));
         }
-        let secret = if create { Some(store_secret(st)) } else { st.and_then(read_secret) }?;
+        let secret = match st {
+            _ if create => Some(store_secret(st)?),
+            Some(st) => read_secret(&self.records, st)?,
+            None => None,
+        };
+        let Some(secret) = secret else { return Ok(None) };
         let l = std::sync::Arc::new(Links::new(&secret));
         *known = Some(l.clone());
-        Some(l)
+        Ok(Some(l))
     }
 }
 
@@ -159,30 +168,36 @@ pub fn weak_password(password: &str) -> Option<String> {
 }
 
 /// The random secret of a store's logins, made the first time. `None` (a
-/// read-only store): a secret of this process, so tokens end with it.
-pub fn store_secret(st: Option<Store>) -> Vec<u8> {
+/// read-only store): a secret of this process, so tokens end with it. A store
+/// that cannot be read is an error: a new secret would replace the one it has.
+pub fn store_secret(st: Option<Store>) -> OpResult<Vec<u8>> {
     let fresh = || {
         let mut b = vec![0u8; 32];
         getrandom::fill(&mut b).expect("the system's random source");
         b
     };
-    let Some(st) = st else { return fresh() };
+    let Some(st) = st else { return Ok(fresh()) };
     let reg = Registry::new(SECRET_DIR);
-    if let Some(s) = read_secret(st) {
-        return s;
+    if let Some(s) = read_secret(&reg, st)? {
+        return Ok(s);
     }
     let made = fresh();
-    if reg.put(st, "secret", &json!({"secret": hex::encode(&made)})).is_err() {
-        log::info!(target: "ifcnext::http", "the store is read-only: access tokens and download links end when the server stops");
-        return made;
+    match reg.put_new(st, "secret", &json!({"secret": hex::encode(&made)})) {
+        // another server starting at once made it first, or it is damaged
+        Err(e) if e.code == ErrorCode::Exists => {}
+        Err(_) => {
+            log::info!(target: "ifcnext::http", "the store is read-only: access tokens and download links end when the server stops");
+            return Ok(made);
+        }
+        Ok(()) => {}
     }
-    // two servers starting at once: the one kept is the one every server uses
-    read_secret(st).unwrap_or(made)
+    // read again (not from memory): the one kept is the one every server uses
+    read_secret(&Registry::new(SECRET_DIR), st)?.ok_or_else(|| OpError::new(ErrorCode::Io, format!("{SECRET_DIR}/secret.json is damaged: delete it to make a new one (access tokens and download links end)")))
 }
 
 /// The store's secret, if it has one.
-fn read_secret(st: Store) -> Option<Vec<u8>> {
-    Registry::new(SECRET_DIR).get(st, "secret").ok().flatten().and_then(|v| v["secret"].as_str().and_then(unhex))
+fn read_secret(records: &Registry, st: Store) -> OpResult<Option<Vec<u8>>> {
+    Ok(records.get(st, "secret")?.and_then(|v| v["secret"].as_str().and_then(unhex)))
 }
 
 fn now() -> u64 {
@@ -250,10 +265,61 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ifcnext_login_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let s1 = store_secret(Some(Store::Local(&root)));
-        assert_eq!(s1, store_secret(Some(Store::Local(&root))), "kept in the store");
+        let s1 = store_secret(Some(Store::Local(&root))).unwrap();
+        assert_eq!(s1, store_secret(Some(Store::Local(&root))).unwrap(), "kept in the store");
         assert_eq!(s1.len(), 32);
-        assert_ne!(store_secret(None), store_secret(None));
+        assert_ne!(store_secret(None).unwrap(), store_secret(None).unwrap());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A store that cannot be read, or holds a damaged secret, keeps what it
+    /// has: a new secret would end every token and link of the other servers.
+    #[test]
+    fn a_secret_is_never_replaced() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::Arc;
+        let written = Arc::new(AtomicUsize::new(0));
+        let count = written.clone();
+        let vars = crate::remote::test_bucket(move |method, _| {
+            if method == "PUT" {
+                count.fetch_add(1, SeqCst);
+                return (200, String::new());
+            }
+            (500, "<Error><Code>InternalError</Code></Error>".into())
+        });
+        let base = crate::remote::Location::parse("s3://bkt/p").unwrap();
+        let client = crate::remote::Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        assert!(store_secret(Some(Store::Remote(&base, &client))).is_err());
+        assert_eq!(written.load(SeqCst), 0);
+
+        let root = std::env::temp_dir().join(format!("ifcnext_login_kept_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = root.join(SECRET_DIR).join("secret.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "[]").unwrap();
+        assert!(store_secret(Some(Store::Local(&root))).unwrap_err().message.contains("damaged"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[]");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Links sent to a server whose store has no secret do not make it read
+    /// the store each time: no credentials are needed to send one.
+    #[test]
+    fn a_missing_secret_is_not_looked_up_for_every_link() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::sync::Arc;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let vars = crate::remote::test_bucket(move |_, _| {
+            count.fetch_add(1, SeqCst);
+            (200, crate::remote::test_listing(&[]))
+        });
+        let base = crate::remote::Location::parse("s3://bkt/p").unwrap();
+        let client = crate::remote::Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        let links = LazyLinks::new(None);
+        let _ = links.get(Some(Store::Remote(&base, &client)), false);
+        let first = asked.load(SeqCst);
+        let _ = links.get(Some(Store::Remote(&base, &client)), false);
+        assert_eq!(asked.load(SeqCst), first);
     }
 }

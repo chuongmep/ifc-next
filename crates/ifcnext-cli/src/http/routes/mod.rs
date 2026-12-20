@@ -8,7 +8,7 @@ mod projects;
 use super::content::{header_value, EXPOSED};
 use super::reply::{json, json_bytes, Answer};
 use super::request::{JsonBytes, RoutePath};
-use super::{openapi, App, Session};
+use super::{conversion_turn, openapi, App, Session};
 use axum::extract::State;
 use axum::http::{header as names, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::from_fn_with_state;
@@ -100,10 +100,17 @@ async fn no_mcp() -> Answer {
     Err(OpError::new(ErrorCode::NotFound, "MCP is disabled (--no-mcp)").into())
 }
 
+/// The MCP tool that converts, as a message names it.
+const CONVERT_TOOL: &[u8] = b"ifc_convert";
+
 /// `POST /mcp`: one JSON-RPC message or batch; 202 when there is nothing to answer.
 async fn mcp(State(app): State<App>, session: Session, JsonBytes(body, held): JsonBytes<MCP_BODY_LIMIT>) -> Answer {
+    // a message that may convert waits for its turn first
+    let converts = body.windows(CONVERT_TOOL.len()).any(|w| w == CONVERT_TOOL);
+    let turn = if converts { Some(conversion_turn().await?) } else { None };
     let reply = app.work(move || {
         let _held = held;
+        let _turn = turn;
         Ok(crate::mcp::handle_bytes(&session, &body))
     });
     Ok(match reply.await? {

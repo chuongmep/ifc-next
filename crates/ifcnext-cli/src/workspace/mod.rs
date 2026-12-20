@@ -21,6 +21,9 @@ mod root;
 mod store;
 mod write;
 
+#[cfg(test)]
+pub(crate) use convert::CONVERTING;
+pub use convert::asks_for_formats;
 pub use store::Content;
 
 use crate::access::{self, Caller, Need};

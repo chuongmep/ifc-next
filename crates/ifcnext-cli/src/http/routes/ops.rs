@@ -5,8 +5,8 @@ use crate::http::limits::Held;
 use crate::http::openapi::needs_post;
 use crate::http::reply::{Answer, Made};
 use crate::http::request::{header, JsonBody, Query};
-use crate::http::App;
-use crate::workspace::{in_use, Session};
+use crate::http::{conversion_turn, App};
+use crate::workspace::{asks_for_formats, in_use, Session};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use ifcnext_ops::ops::model::model_op;
@@ -35,6 +35,13 @@ pub(super) async fn post_op(State(app): State<App>, session: Session, Path(op): 
     run(&app, session, Call { op, args, body: Some((body, held)) }, &headers, || Ok(None)).await
 }
 
+/// What the first part of the work on a request came to.
+enum Step {
+    Done(Made),
+    /// A conversion, still to run when it is its turn.
+    Conversion(Box<dyn FnOnce() -> OpResult<Made> + Send>),
+}
+
 /// Run `call`; `model` finds the model the URL names, if it does.
 pub(super) async fn run(app: &App, session: Session, call: Call, headers: &HeaderMap, model: impl FnOnce() -> OpResult<Option<String>> + Send + 'static) -> Answer {
     let Call { op, mut args, body } = call;
@@ -45,8 +52,7 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
     let (body, held) = body.unzip();
     args.extend(body.unwrap_or_default());
     let if_none_match = header(headers, "If-None-Match").map(str::to_string);
-    let made = app.work(move || {
-        let _held = held;
+    let first = app.work(move || {
         if let Some(m) = model()? {
             // the model of the URL: a body cannot name another
             if matches!(op.as_str(), "models" | "version" | "create") || args.contains_key("models") {
@@ -57,27 +63,53 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
         args.insert("op".into(), Json::String(op.clone()));
         let args = Json::Object(args);
         if op == "convert" && args.get("output").is_none_or(Json::is_null) {
-            return download(&session, &args, if_none_match.as_deref());
+            let tag = download_tag(&session, &args);
+            if let Some(t) = tag.as_ref().filter(|t| if_none_match.as_deref().is_some_and(|v| tag_matches(v, t))) {
+                return Ok(Step::Done(Made::NotModified(t.clone())));
+            }
+            if asks_for_formats(&args) {
+                return download(&session, &args, tag).map(Step::Done);
+            }
+            return Ok(Step::Conversion(Box::new(move || {
+                let _held = held;
+                download(&session, &args, tag)
+            })));
         }
         if op == "convert" && is_get {
             return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
         }
+        if op == "convert" {
+            return Ok(Step::Conversion(Box::new(move || {
+                let _held = held;
+                session.call("convert", &args).map_err(in_use).map(|v| Made::Json(StatusCode::OK, v))
+            })));
+        }
         if model_op(&op).is_some_and(|o| o.is_stream()) {
             // the records are made later, each batch under a permit of its own
-            return session.stream(&op, &args).map(Made::Stream);
+            return session.stream(&op, &args).map(Made::Stream).map(Step::Done);
         }
         let v = session.call(&op, &args).map_err(in_use)?;
         // a new file is a new resource, like an upload
-        Ok(Made::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v))
+        Ok(Step::Done(Made::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v)))
     });
-    made.await?.respond(app, headers)
+    let made = match first.await? {
+        Step::Done(made) => made,
+        Step::Conversion(convert) => {
+            let turn = conversion_turn().await?;
+            app.work(move || {
+                let _turn = turn;
+                convert()
+            })
+            .await?
+        }
+    };
+    made.respond(app, headers)
 }
 
-/// `convert` without `output`: the converted model as a download, named
-/// after the model.
-fn download(session: &Session, args: &Json, if_none_match: Option<&str>) -> OpResult<Made> {
-    // the same version of the model and the same arguments make the same file
-    let tag = match args.get("model").and_then(Json::as_str) {
+/// The entity tag of a converted model: the same version of the model and the
+/// same arguments make the same file.
+fn download_tag(session: &Session, args: &Json) -> Option<String> {
+    match args.get("model").and_then(Json::as_str) {
         Some(m) if args.get("models").is_none() => session.model_tag(m).ok().map(|t| {
             use sha2::{Digest, Sha256};
             let mut a = args.clone();
@@ -88,12 +120,12 @@ fn download(session: &Session, args: &Json, if_none_match: Option<&str>) -> OpRe
             crate::hex::encode(&d[..16])
         }),
         _ => None,
-    };
-    if let Some(t) = &tag {
-        if if_none_match.is_some_and(|v| tag_matches(v, t)) {
-            return Ok(Made::NotModified(t.clone()));
-        }
     }
+}
+
+/// `convert` without `output`: the converted model as a download, named
+/// after the model.
+fn download(session: &Session, args: &Json, tag: Option<String>) -> OpResult<Made> {
     let out = ifcnext_ops::log::traced("convert", || session.convert(args))?;
     let report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
     // `formats=true`: the list, no file
@@ -122,5 +154,54 @@ fn content_type(f: ifcnext_convert::Format) -> &'static str {
         F::Glb => "model/gltf-binary",
         F::Gltf => "model/gltf+json",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Config, Limiter, Shared};
+    use crate::workspace::{Workspace, CONVERTING};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// Conversions that wait for their turn leave the workers to other requests.
+    #[test]
+    fn waiting_conversions_hold_no_worker() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ifcnext-core/tests/data");
+        let cfg = Config {
+            name: "default".into(),
+            bind: String::new(),
+            token: None,
+            admin: None,
+            links: crate::login::LazyLinks::new(None),
+            cors: Vec::new(),
+            workers: 2,
+            allow_upload: false,
+            max_upload_bytes: 0,
+            mcp: true,
+            local: false,
+            port: 0,
+            max_connections: 16,
+            rate_limit: 0,
+            rate_limit_anonymous: 0,
+        };
+        let ws = Arc::new(Workspace::new(&root, 2).unwrap());
+        let app = App(Arc::new(Shared { ws: ws.clone(), cfg, permits: Arc::new(tokio::sync::Semaphore::new(2)), limiter: Limiter::default() }));
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let busy = CONVERTING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut waiting = Vec::new();
+        for _ in 0..4 {
+            let (app, session) = (app.clone(), Session::new(ws.clone(), crate::access::Caller::Anonymous));
+            let args = json!({"model": "wall_opening.ifc", "format": "csv"}).as_object().unwrap().clone();
+            waiting.push(runtime.spawn(async move { run(&app, session, Call { op: "convert".into(), args, body: None }, &HeaderMap::new(), || Ok(None)).await.is_ok() }));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let other = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), app.work(|| Ok(()))).await });
+        drop(busy);
+        assert!(other.is_ok(), "no worker was left");
+        for conversion in waiting {
+            assert!(runtime.block_on(conversion).unwrap());
+        }
     }
 }
