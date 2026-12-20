@@ -30,7 +30,11 @@ pub(super) struct RoutePath(pub(super) String);
 /// The path of `uri` (decoded), and `uri` as the router matches it: the path
 /// of a file or a model, which may hold any number of `/`, is one segment, so
 /// that `/v1/projects/{project}/models/{model}/versions` is a route.
+/// `None` for a target that is no path (`GET example`).
 pub(super) fn route_uri(uri: &Uri) -> Option<(RoutePath, Uri)> {
+    if uri.path().is_empty() {
+        return None;
+    }
     let path = api_path(&percent_decode(uri.path(), false));
     let segments = segments(&path);
     let mut routed: String = segments.iter().map(|s| format!("/{}", percent_encode_segment(s))).collect();

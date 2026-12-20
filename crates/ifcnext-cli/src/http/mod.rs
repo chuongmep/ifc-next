@@ -1,6 +1,7 @@
 //! `ifcnext serve`: the HTTP API (and MCP over HTTP at /mcp).
 //!
 //!   GET  /health                      liveness, no auth
+//!   GET  /api/v1/openapi.json, /api/v1/docs   this API as OpenAPI, and a page to try it, no auth
 //!   GET  /api/v1/auth/status              who the caller is (its key, permissions, scopes)
 //!   GET|POST /api/v1/auth/api-keys, GET|DELETE /api/v1/auth/api-keys/{key_id}   API keys (admin)
 //!   GET|POST /api/v1/projects             the projects the caller may see; create one (admin)
@@ -64,6 +65,7 @@ mod checks;
 mod conn;
 mod content;
 mod limits;
+mod openapi;
 mod reply;
 mod request;
 mod routes;

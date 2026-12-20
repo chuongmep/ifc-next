@@ -2,6 +2,7 @@
 
 use crate::http::content::{header_file_name, tag_matches};
 use crate::http::limits::Held;
+use crate::http::openapi::needs_post;
 use crate::http::reply::{Answer, Made};
 use crate::http::request::{header, JsonBody, Query};
 use crate::http::App;
@@ -38,11 +39,8 @@ pub(super) async fn post_op(State(app): State<App>, session: Session, Path(op): 
 pub(super) async fn run(app: &App, session: Session, call: Call, headers: &HeaderMap, model: impl FnOnce() -> OpResult<Option<String>> + Send + 'static) -> Answer {
     let Call { op, mut args, body } = call;
     let is_get = body.is_none();
-    if is_get && matches!(op.as_str(), "create" | "edit") {
-        return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /api/v1/{op} with a JSON body")).into());
-    }
-    if is_get && op == "clash" {
-        return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /api/v1/clash with a JSON body").into());
+    if is_get && needs_post(&op) {
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op}: POST /api/v1/{op} with a JSON body")).into());
     }
     let (body, held) = body.unzip();
     args.extend(body.unwrap_or_default());

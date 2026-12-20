@@ -53,6 +53,6 @@ tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "sync"
 tower-service = "0.3"
 
 [dev-dependencies]
-# a scratch HTTP server for the unit tests of remote models (`serve` has its own, `httpd`)
+# a scratch HTTP server for the unit tests of remote models (`serve` is on axum)
 tiny_http = "0.12"
 serde_json = "1"

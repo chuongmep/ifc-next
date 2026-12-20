@@ -48,6 +48,8 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Purpose</th><th>Token, if set</th><th>Enabled by</th></tr>
 <tr><td><code>GET /health</code></td><td>Liveness and version, for load balancers</td><td>never</td><td>always</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>The API as an OpenAPI document, for tools and client generators</td><td>never</td><td>always</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>A page to read and try it (Swagger UI, loaded from a CDN)</td><td>never</td><td>always</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>Who the caller is: the server's token, a key (its permissions and scopes), or anonymous</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>The projects the caller may see; create one (admin)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>A project, with its <code>model_count</code>; rename or describe it; delete it (<code>?cascade=true</code>: with its models) (admin)</td><td>yes</td><td>always</td></tr>

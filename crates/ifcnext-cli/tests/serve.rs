@@ -717,6 +717,7 @@ fn request_heads_are_bounded() {
     // malformed heads and framing that could smuggle a request
     for bad in [
         "GET /health HTTP/1.1\r\n folded: x\r\n\r\n".to_string(),
+        format!("GET health HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n"),
         format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n"),
         format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: -5\r\n\r\n"),
     ] {
@@ -813,6 +814,60 @@ fn http11_keep_alive_chunked_and_continue() {
     // a broken chunked body is a 400 and closes the connection
     let bad = raw(a, format!("POST /api/v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").as_bytes()).unwrap();
     assert_eq!(status_of(&bad), 400, "{bad}");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `--no-mcp` turns MCP off, and the documents do not name it.
+#[test]
+fn mcp_can_be_turned_off() {
+    let s = start(&["--no-mcp"]);
+    let (st, _, b) = http(&s.addr, "POST", "/mcp", &[JSON[0]], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+    assert!(st == 404 && b.contains("--no-mcp"), "{st} {b}");
+    assert!(!get(&s.addr, "/health").1["endpoints"].to_string().contains("/mcp"));
+    assert!(get(&s.addr, "/api/v1/openapi.json").1["paths"].get("/mcp").is_none());
+}
+
+/// The OpenAPI document names only what the server answers, and is read
+/// without credentials.
+#[test]
+fn the_openapi_document_matches_the_routes() {
+    let dir = tmp_root("openapi");
+    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--allow-write", "--rate-limit", "0", "--token", STRONG, "--bind", LOCAL, "--root"]).arg(&dir));
+    let a = &s.addr;
+    let (st, doc) = get(a, "/api/v1/openapi.json");
+    assert_eq!((st, doc["openapi"].as_str()), (200, Some("3.1.0")));
+    let auth = format!("Bearer {STRONG}");
+    let health = get(a, "/health").1["endpoints"].to_string();
+    let mut ids = std::collections::BTreeSet::new();
+    for (path, methods) in doc["paths"].as_object().unwrap() {
+        assert!(health.contains(&format!(" {path}\"")), "{path} is not in /health");
+        for (method, op) in methods.as_object().unwrap() {
+            assert!(ids.insert(op["operationId"].as_str().unwrap().to_string()), "two operations are {}", op["operationId"]);
+            let mut url = path.clone();
+            assert!(op["parameters"].as_array().into_iter().flatten().all(|p| p["description"].is_string()), "{op}");
+            for p in op["parameters"].as_array().into_iter().flatten().filter(|p| p["in"] == "path") {
+                // a path inside {model} is sent with its slashes escaped
+                let value = match p["name"].as_str().unwrap() {
+                    "model" => "a%2Fb.ifc",
+                    "op" => "count",
+                    _ => "none",
+                };
+                url = url.replace(&format!("{{{}}}", p["name"].as_str().unwrap()), value);
+            }
+            assert!(!url.contains('{'), "{path}: a parameter is missing");
+            let (st, head, b) = http(a, &method.to_uppercase(), &url, &[("Authorization", &auth), JSON[0]], b"{}");
+            assert!(st != 405 && st != 500 && !b.contains("no route") && !b.contains("unknown op"), "{method} {path}: {st} {b}");
+            assert!(!head.is_empty());
+            if op["security"] == json!([]) {
+                assert_ne!(http(a, &method.to_uppercase(), &url, &[JSON[0]], b"{}").0, 403, "{path}");
+            } else {
+                assert_eq!(http(a, &method.to_uppercase(), &url, &[JSON[0]], b"{}").0, 401, "{method} {path} needs credentials");
+            }
+        }
+    }
+    let (st, head, page) = http(a, "GET", "/api/v1/docs", &[], b"");
+    assert!(st == 200 && head.contains("content-type: text/html") && page.contains("openapi.json"), "{head}");
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }

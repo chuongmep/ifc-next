@@ -280,16 +280,20 @@ folder to be opened, and downloaded compressed (`Content-Encoding: gzip`) by cli
 Model paths are relative to `--root` and `/`-separated (`\` is accepted and read as `/`).
 Empty, `.` and `..` parts are refused with `forbidden`, so `./x.ifc` is refused: write `x.ifc`.
 
-Each request runs on its own thread; `-j N` limits how many work on models at
-once, so a client that stalls while sending a body or reading a reply never
-blocks `/health` or other requests (over 512 requests in progress get
-`503 busy`).
+`-j N` limits how many requests work on models at once; the others wait their
+turn. A client that stalls while sending a body or reading a reply takes none
+of these turns, so it never blocks `/health` or other requests (past
+`--max-connections`, 512 by default, a new connection gets `503 busy`).
+
+`GET /api/v1/openapi.json` describes the API as OpenAPI 3.1, and
+`GET /api/v1/docs` is a page to try it on (it loads Swagger UI from a CDN).
 
 To expose the server beyond localhost, put it behind a reverse proxy (nginx,
 Caddy) that terminates TLS and limits header size, body size and timeouts,
 let only the proxy reach ifcnext's port, and always set a token. `serve` prints
-a warning when `--bind` is not a loopback address: the built-in server limits
-neither the size of request headers nor the time a client takes to send them.
+a warning when `--bind` is not a loopback address. The server has bounds of its
+own (request and header lines of 8 KiB, 100 headers, 30 seconds to send them),
+but no TLS.
 See `site/docs/self-hosting.html`.
 
 Uploads are atomic: a version is recorded only for a complete body. A body

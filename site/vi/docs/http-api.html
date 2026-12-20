@@ -49,6 +49,8 @@ hãy thêm token (xem <a href="#authorization">Xác thực</a>). Với server ch
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Mục đích</th><th>Cần token (nếu đặt)</th><th>Bật bằng</th></tr>
 <tr><td><code>GET /health</code></td><td>Trạng thái sống và phiên bản, cho load balancer</td><td>không bao giờ</td><td>luôn bật</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>API dưới dạng tài liệu OpenAPI, cho công cụ và trình sinh client</td><td>không bao giờ</td><td>luôn bật</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>Trang để đọc và thử API (Swagger UI, tải từ CDN)</td><td>không bao giờ</td><td>luôn bật</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>Người gọi là ai: token của server, một key (kèm quyền và phạm vi của nó), hay ẩn danh</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>Các dự án người gọi được xem; tạo một dự án (admin)</td><td>có</td><td>luôn bật</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>Một dự án, kèm <code>model_count</code> của nó; đổi tên hoặc mô tả; xóa nó (<code>?cascade=true</code>: cùng các mô hình của nó) (admin)</td><td>có</td><td>luôn bật</td></tr>

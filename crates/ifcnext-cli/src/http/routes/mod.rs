@@ -8,11 +8,11 @@ mod projects;
 use super::content::{header_value, EXPOSED};
 use super::reply::{json, json_bytes, Answer};
 use super::request::{JsonBytes, RoutePath};
-use super::{App, Session};
+use super::{openapi, App, Session};
 use axum::extract::State;
 use axum::http::{header as names, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::from_fn_with_state;
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{any, get, post, put};
 use axum::{Extension, Router};
 use ifcnext_ops::{ErrorCode, OpError};
@@ -26,10 +26,10 @@ const MCP_BODY_LIMIT: usize = 1 << 20;
 pub(super) fn router(app: App) -> Router {
     let model = "/v1/projects/{project}/models/{model}";
     let routes = Router::new()
-        .route("/mcp", post(mcp))
+        .route("/mcp", if app.cfg.mcp { post(mcp) } else { any(no_mcp) })
         .route("/v1/auth/status", get(auth::status))
         .route("/v1/auth/api-keys", get(auth::list_keys).post(auth::create_key))
-        .route("/v1/auth/api-keys/{key}", get(auth::get_key).delete(auth::revoke_key))
+        .route("/v1/auth/api-keys/{key_id}", get(auth::get_key).delete(auth::revoke_key))
         .route("/v1/projects", get(projects::list).post(projects::create))
         .route("/v1/projects/{project}", get(projects::read).patch(projects::update).delete(projects::delete))
         .route("/v1/projects/{project}/models", get(projects::models))
@@ -49,6 +49,8 @@ pub(super) fn router(app: App) -> Router {
     let open = Router::new()
         .route("/", any(health))
         .route("/health", any(health))
+        .route("/v1/openapi.json", get(document))
+        .route("/v1/docs", get(|| async { Html(openapi::PAGE) }))
         .route("/v1/auth/login", post(auth::login))
         .method_not_allowed_fallback(wrong_method);
     routes.merge(open).layer(from_fn_with_state(app.clone(), super::guard)).with_state(app)
@@ -84,9 +86,18 @@ async fn health(State(app): State<App>) -> Response {
         // the memory the open models take (about), and their limit: when it is
         // always full, give the server more (memory_mb)
         "memory_mb": {"models": mb(app.ws.memory_used()), "limit": app.ws.memory().map(mb)},
-        "endpoints": ["POST /api/v1/auth/login", "GET /api/v1/auth/status", "GET|POST /api/v1/auth/api-keys", "GET|DELETE /api/v1/auth/api-keys/{key_id}", "GET|POST /api/v1/projects", "GET|PATCH|DELETE /api/v1/projects/{p}", "GET /api/v1/projects/{p}/models", "PUT|GET|DELETE /api/v1/projects/{p}/models/{path}", "GET /api/v1/projects/{p}/models/{path}/versions", "GET|HEAD /api/v1/projects/{p}/models/{path}/content", "GET /api/v1/projects/{p}/models/{path}/link", "GET|POST /api/v1/projects/{p}/models/{path}/{op}", "GET /api/v1/models", "GET|POST /api/v1/{op}", "PUT /api/v1/files/{path}", "GET /api/v1/files/{id|path}", "GET|HEAD /api/v1/files/{id|path}/content", "GET /api/v1/files/{id|path}/link", "DELETE /api/v1/files/{id|path}", "POST /api/v1/create", "POST /api/v1/edit", "POST /api/v1/clash", "POST /api/v1/validate", "POST /api/v1/evaluate", "POST /api/v1/validate_check", "GET|POST /api/v1/convert", "POST /mcp"],
+        "endpoints": openapi::summary(&app.cfg),
     });
     json(StatusCode::OK, &v)
+}
+
+/// `GET /api/v1/openapi.json`
+async fn document(State(app): State<App>) -> Response {
+    json(StatusCode::OK, &openapi::document(&app.cfg))
+}
+
+async fn no_mcp() -> Answer {
+    Err(OpError::new(ErrorCode::NotFound, "MCP is disabled (--no-mcp)").into())
 }
 
 /// `POST /mcp`: one JSON-RPC message or batch; 202 when there is nothing to answer.

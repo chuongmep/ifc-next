@@ -10,6 +10,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `GET /api/v1/openapi.json`: the HTTP API as an OpenAPI 3.1 document, made from the server's own
+  table of operations, and `GET /api/v1/docs`: a page to read and try it (Swagger UI from a CDN,
+  pinned by hash). Neither needs credentials. `HEAD` works on every `GET` endpoint.
 - Counts and groups by storey say what they cannot see. A `count` or `group` with a `storey` or
   `container` filter (CLI `elements --count` / `-g`, HTTP `/api/v1/count`, MCP `ifc_count` /
   `ifc_group`, the C ABI and the SDKs) also returns `spatial`: `candidates` (the spaces and
@@ -111,6 +114,13 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
+  the limits on connections, request heads and slow clients. What a client can notice: header names
+  arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a
+  `405` has an `Allow` header; the connection ends after a chunked request body; a request with both
+  `Content-Length` and `Transfer-Encoding` is read as chunked instead of refused; a malformed
+  request head is answered without a body. `GET /api/v1/auth/login` no longer counts as a login
+  attempt. A refused upload of up to 8 MB still gets its answer.
 - `validate` reads a `rules_file` with the caller's rights, as it opens a model: an API key reads
   rules only in its scopes, and no caller reads one from a hidden folder such as `.ifcnext`.
 - The documentation lives at [ifcnext.org](https://ifcnext.org/). Links in the README, the

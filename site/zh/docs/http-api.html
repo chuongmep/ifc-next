@@ -45,6 +45,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>端点</th><th>用途</th><th>需要 token（若已设置）</th><th>启用方式</th></tr>
 <tr><td><code>GET /health</code></td><td>存活状态和版本，供负载均衡器使用</td><td>从不</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>以 OpenAPI 文档描述的 API，供工具和客户端生成器使用</td><td>从不</td><td>始终启用</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>用于阅读和试用 API 的页面（Swagger UI，从 CDN 加载）</td><td>从不</td><td>始终启用</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>调用者是谁：服务器的 token、某个密钥（及其权限和范围），或匿名</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>调用者可见的项目；创建项目（管理员）</td><td>是</td><td>始终启用</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>项目及其 <code>model_count</code>；重命名或修改描述；删除项目（<code>?cascade=true</code>：连同其模型）（管理员）</td><td>是</td><td>始终启用</td></tr>

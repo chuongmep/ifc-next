@@ -49,6 +49,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>エンドポイント</th><th>用途</th><th>トークン（設定時）</th><th>有効化</th></tr>
 <tr><td><code>GET /health</code></td><td>ロードバランサー向けの死活確認とバージョン</td><td>不要</td><td>常時</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>ツールやクライアント生成器のための、OpenAPI 文書としての API</td><td>不要</td><td>常時</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>API を読んで試すページ（Swagger UI、CDN から読み込み）</td><td>不要</td><td>常時</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>呼び出し元が誰か: サーバーのトークン、キー（その権限とスコープ）、または匿名</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>呼び出し元が見られるプロジェクトの一覧。プロジェクトの作成（管理者）</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>プロジェクトとその <code>model_count</code>。名前や説明の変更。削除（<code>?cascade=true</code>: そのモデルごと）（管理者）</td><td>必要</td><td>常時</td></tr>
