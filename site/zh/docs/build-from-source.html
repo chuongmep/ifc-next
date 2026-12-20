@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="303597aaf00b">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从源码构建 · ifcnext 文档</title>
 <meta name="description" content="面向贡献者：从仓库构建 ifcnext 命令行和原生库，并直接从检出的代码使用各语言绑定。">
@@ -30,7 +30,7 @@
 <h2 id="requirements">环境要求</h2>
 <div class="table-wrap"><table>
 <tr><th>组件</th><th>版本</th><th>说明</th></tr>
-<tr><td>Rust 工具链</td><td>1.87 或更高</td><td>用 <a href="https://rustup.rs">rustup</a> 安装。stable 通道。</td></tr>
+<tr><td>Rust 工具链</td><td>1.88 或更高</td><td>用 <a href="https://rustup.rs">rustup</a> 安装。stable 通道。</td></tr>
 <tr><td>C 编译器 / 链接器</td><td>平台默认</td><td>Windows 上为 MSVC Build Tools，Linux 上为 <code>cc</code>，macOS 上为 Xcode CLT。Rust 本身也需要。</td></tr>
 <tr><td>磁盘</td><td>~1.5 GB</td><td>用于 <code>target/</code> 构建目录</td></tr>
 <tr><td>其他</td><td>—</td><td>不需要 OpenCASCADE、CGAL、Boost 或 Python。没有代码生成步骤。</td></tr>
@@ -63,7 +63,7 @@ $ cargo build --release
 <p>只构建命令行：<code>cargo build --release -p ifcnext-cli</code>。只构建原生库：<code>cargo build --release -p ifcnext-ffi</code>。在自己掌控的机器上想再提升最后几个百分点的性能，可以针对其 CPU 构建（不要把这样的二进制分发到其他机器）：<code>RUSTFLAGS="-C target-cpu=native" cargo build --release</code>。</p>
 
 <h2 id="native-library">原生库</h2>
-<p>所有绑定都加载同一个原生库，用 stable Rust 工具链（1.87+）从本仓库构建：</p>
+<p>所有绑定都加载同一个原生库，用 stable Rust 工具链（1.88+）从本仓库构建：</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>操作系统</th><th>库</th><th>导入库 / 链接名</th></tr>

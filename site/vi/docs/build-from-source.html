@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="303597aaf00b">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Build từ mã nguồn · Tài liệu ifcnext</title>
 <meta name="description" content="Dành cho người đóng góp: build công cụ dòng lệnh và thư viện native của ifcnext từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout.">
@@ -32,7 +32,7 @@ Bạn không cần làm gì ở trang này. Hãy cài công cụ dòng lệnh ho
 <h2 id="requirements">Yêu cầu</h2>
 <div class="table-wrap"><table>
 <tr><th>Thành phần</th><th>Phiên bản</th><th>Ghi chú</th></tr>
-<tr><td>Rust toolchain</td><td>1.87 trở lên</td><td>Cài bằng <a href="https://rustup.rs">rustup</a>. Kênh stable.</td></tr>
+<tr><td>Rust toolchain</td><td>1.88 trở lên</td><td>Cài bằng <a href="https://rustup.rs">rustup</a>. Kênh stable.</td></tr>
 <tr><td>Trình biên dịch C / linker</td><td>Mặc định của nền tảng</td><td>MSVC Build Tools trên Windows, <code>cc</code> trên Linux, Xcode CLT trên macOS. Đằng nào Rust cũng cần.</td></tr>
 <tr><td>Ổ đĩa</td><td>~1.5 GB</td><td>Cho thư mục build <code>target/</code></td></tr>
 <tr><td>Mọi thứ khác</td><td>—</td><td>Không cần OpenCASCADE, CGAL, Boost hay Python. Không có bước sinh code.</td></tr>
@@ -68,7 +68,7 @@ $ cargo build --release
 
 <h2 id="native-library">Thư viện native</h2>
 <p>Mọi binding đều nạp cùng một thư viện native, build từ repository này bằng Rust toolchain
-stable (1.87+):</p>
+stable (1.88+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>Hệ điều hành</th><th>Thư viện</th><th>Import library / tên link</th></tr>

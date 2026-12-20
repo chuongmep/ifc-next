@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="303597aaf00b">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ソースからビルド · ifcnext ドキュメント</title>
 <meta name="description" content="コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。">
@@ -32,7 +32,7 @@
 <h2 id="requirements">必要なもの</h2>
 <div class="table-wrap"><table>
 <tr><th>コンポーネント</th><th>バージョン</th><th>備考</th></tr>
-<tr><td>Rust ツールチェーン</td><td>1.87 以降</td><td><a href="https://rustup.rs">rustup</a> でインストールします。stable チャンネル。</td></tr>
+<tr><td>Rust ツールチェーン</td><td>1.88 以降</td><td><a href="https://rustup.rs">rustup</a> でインストールします。stable チャンネル。</td></tr>
 <tr><td>C コンパイラー / リンカー</td><td>プラットフォームの既定</td><td>Windows では MSVC Build Tools、Linux では <code>cc</code>、macOS では Xcode CLT。いずれにせよ Rust に必要です。</td></tr>
 <tr><td>ディスク</td><td>約 1.5 GB</td><td><code>target/</code> ビルドディレクトリ用</td></tr>
 <tr><td>その他</td><td>—</td><td>OpenCASCADE、CGAL、Boost、Python は不要です。コード生成の手順もありません。</td></tr>
@@ -68,7 +68,7 @@ $ cargo build --release
 
 <h2 id="native-library">ネイティブライブラリ</h2>
 <p>どのバインディングも同じネイティブライブラリを読み込みます。このリポジトリから stable の Rust
-ツールチェーン（1.87+）でビルドします:</p>
+ツールチェーン（1.88+）でビルドします:</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>ライブラリ</th><th>インポートライブラリ / リンク名</th></tr>
