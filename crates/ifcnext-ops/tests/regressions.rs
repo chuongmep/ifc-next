@@ -102,3 +102,34 @@ fn edit_refuses_bad_attribute_names_with_bad_request() {
     assert_eq!(e.code, "exists");
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "precious");
 }
+
+#[test]
+fn a_refused_delete_is_a_bad_request_not_io() {
+    let d = dir("refused_delete");
+    let p = d.join("m.ifc");
+    write::create_at(&p, &json!({"ops": ops()}), true).unwrap();
+    let text = std::fs::read_to_string(&p).unwrap();
+    let slab = text.lines().find(|l| l.contains("=IFCSLAB(")).unwrap();
+    let slab: u64 = slab[1..slab.find('=').unwrap()].parse().unwrap();
+    std::fs::write(&p, text.replacen("DATA;\n", &format!("DATA;\n#9999=IFCSOMETHING(#{slab});\n"), 1)).unwrap();
+    let ed = edit::open(&json!({"path": p.to_string_lossy()})).unwrap();
+    let e = ed.call("delete_element", &json!({"id": slab}), &[]).unwrap_err();
+    assert!(e.message.starts_with("cannot delete"), "{}", e.message);
+    assert_eq!(e.code, "bad_request");
+}
+
+#[test]
+fn validate_and_clash_honour_max_bytes() {
+    use ifcnext_ops::ops::{clash, validate};
+    let d = dir("max_bytes");
+    let p = d.join("m.ifc");
+    write::create_at(&p, &json!({"ops": ops()}), true).unwrap();
+    let path = p.to_string_lossy();
+    let rules = json!([{"name": "slabs", "types": "IfcSlab", "formula": "name <> \"\""}]);
+    let e = validate::run_file(&json!({"path": path, "rules": rules, "max_bytes": 100})).unwrap_err();
+    assert_eq!(e.code, "too_large", "{}", e.message);
+    let tests = json!([{"kind": "hard"}]);
+    let e = clash::run_files(&json!({"models": [path], "tests": tests, "max_bytes": 100})).unwrap_err();
+    assert_eq!(e.code, "too_large", "{}", e.message);
+    clash::run_files(&json!({"models": [path], "tests": tests})).unwrap();
+}

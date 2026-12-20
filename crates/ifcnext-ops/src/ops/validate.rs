@@ -64,7 +64,7 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
 /// The static `validate`: open `path`, run the rules.
 pub fn run_file(req: &Json) -> OpResult<Json> {
     let path = super::arg_str(req, "path")?;
-    let m = open_model(path, None)?;
+    let m = open_model(path, super::model::max_bytes(req)?)?;
     run(&m, req)
 }
 
