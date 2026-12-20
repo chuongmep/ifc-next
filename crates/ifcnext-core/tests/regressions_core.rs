@@ -363,3 +363,59 @@ fn built_in_field_names_are_case_insensitive() {
     .unwrap();
     assert_eq!(out, [r#"{"Name":"W1"}"#]);
 }
+
+// ------------------------------------------- one bad entity, one odd value
+
+#[test]
+fn one_bad_global_id_does_not_hide_the_type() {
+    for bad in ["'short'", "$"] {
+        let m = model(&format!(
+            "#10=IFCWALL({bad},$,'W1',$,$,$,#50,$,$);
+#11=IFCWALL('5aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,#50,$,$);
+#50=IFCPRODUCTDEFINITIONSHAPE($,$,());
+#60=IFCPERSON('jd','x',$,$,$,$,$,$);"
+        ));
+        assert_eq!(ifcnext_core::query::object_types(&m), ["IFCWALL"], "{bad}");
+        assert!(ids(&m, &["name=W2"]).contains(&11), "{bad}");
+        let k = ifcnext_core::geom::Kernel::new(&m, Default::default());
+        assert_eq!(k.products(), [11], "{bad}");
+    }
+}
+
+#[test]
+fn property_set_names_may_contain_dots() {
+    let m = model(
+        "#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
+#20=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
+#21=IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(5.),$);
+#22=IFCPROPERTYSINGLEVALUE('v1.2',$,IFCLENGTHMEASURE(7.),$);
+#30=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'Acme.Common',$,(#20,#21));
+#31=IFCPROPERTYSET('2aS3BCk291UvhgP2a6eflL',$,'Plain',$,(#22));
+#40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#30);
+#41=IFCRELDEFINESBYPROPERTIES('6aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#31);",
+    );
+    assert_eq!(ids(&m, &["Acme.Common.IsExternal=true"]), [10]);
+    assert_eq!(ids(&m, &["acme.common.isexternal=true"]), [10]);
+    assert_eq!(ids(&m, &["Plain.v1.2=7"]), [10], "a dot in the property name still works");
+    assert_eq!(ids(&m, &["Acme.Other.IsExternal?"]), [0u64; 0]);
+    let units = ifcnext_core::units::Units::of(&m);
+    let fields = ["Acme.Common.Depth", "Plain.v1.2", "name"].map(String::from);
+    let got = ifcnext_core::meta::field_units(&m, &units, &fields);
+    assert_eq!(got, [("Acme.Common.Depth".into(), "mm".into()), ("Plain.v1.2".into(), "mm".into())]);
+}
+
+#[test]
+fn an_infinite_property_equals_no_number() {
+    let m = model(
+        "#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
+#20=IFCPROPERTYSINGLEVALUE('Big',$,IFCREAL(1.E999),$);
+#30=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'S',$,(#20));
+#40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#30);",
+    );
+    assert_eq!(ids(&m, &["S.Big=5"]), [0u64; 0]);
+    assert_eq!(ids(&m, &["S.Big<=5"]), [0u64; 0]);
+    assert_eq!(ids(&m, &["S.Big>5"]), [10]);
+}

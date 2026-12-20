@@ -11,7 +11,7 @@ fn num_cmp(v: &Val, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
         return Some(Some(a.cmp(&b)));
     }
     let (a, b) = (v.as_num()?, rhs.num?);
-    if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) {
+    if a.is_finite() && (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) {
         return Some(Some(std::cmp::Ordering::Equal));
     }
     Some(a.partial_cmp(&b))
