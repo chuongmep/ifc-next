@@ -98,7 +98,7 @@ impl<'m> Index<'m> {
     }
 
     pub(super) fn name_of(&self, id: u64) -> Option<String> {
-        self.m.args(id).ok()?.get(attr::NAME)?.as_str().map(|s| s.into_owned())
+        attr::text(&self.m.args(id).ok()?, attr::NAME)
     }
 
     /// Nearest spatial container and the storey above it.
@@ -123,7 +123,7 @@ impl<'m> Index<'m> {
     pub fn record(&self, e: &Entity) -> Record {
         // skip decoding when only id / type and relationships are needed
         let a = if self.need.attrs { e.args().unwrap_or_default() } else { Vec::new() };
-        let st = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| Val::Str(s.into_owned())).unwrap_or(Val::Null);
+        let st = |i: usize| attr::text(&a, i).map_or(Val::Null, Val::Str);
         let id = e.id();
         let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
         fields.push(("id", Val::Num(id as f64)));

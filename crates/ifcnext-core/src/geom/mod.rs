@@ -473,8 +473,8 @@ impl<'m> Kernel<'m> {
         }
         Ok(Some(Shape {
             id,
-            guid: a.at(0).as_str().map(|s| s.into_owned()).unwrap_or_default(),
-            name: a.at(2).as_str().map(|s| s.into_owned()).unwrap_or_default(),
+            guid: attr::text(&a, attr::GLOBAL_ID).unwrap_or_default(),
+            name: attr::text(&a, attr::NAME).unwrap_or_default(),
             ty: e.type_name().to_string(),
             placement,
             parts,

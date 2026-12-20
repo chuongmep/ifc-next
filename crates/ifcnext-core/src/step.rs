@@ -1,6 +1,6 @@
 //! ISO 10303-21 lexing: statement indexing, argument decoding, string decoding.
 
-use crate::{bail, Error, Result};
+use crate::{attr, bail, Error, Result};
 use memchr::{memchr, memchr3, memmem};
 use std::borrow::Cow;
 
@@ -810,9 +810,6 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
         None => vec![],
     }
 }
-fn string(v: Option<&Value>) -> String {
-    v.and_then(|x| x.as_str()).map(|s| s.into_owned()).unwrap_or_default()
-}
 
 /// Parse the header; returns it with the offset where DATA content starts.
 ///
@@ -851,16 +848,16 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         match name {
             b"FILE_DESCRIPTION" => {
                 h.description = string_list(args.first());
-                h.implementation_level = string(args.get(1));
+                h.implementation_level = attr::text(&args, 1).unwrap_or_default();
             }
             b"FILE_NAME" => {
-                h.name = string(args.first());
-                h.time_stamp = string(args.get(1));
+                h.name = attr::text(&args, 0).unwrap_or_default();
+                h.time_stamp = attr::text(&args, 1).unwrap_or_default();
                 h.author = string_list(args.get(2));
                 h.organization = string_list(args.get(3));
-                h.preprocessor_version = string(args.get(4));
-                h.originating_system = string(args.get(5));
-                h.authorization = string(args.get(6));
+                h.preprocessor_version = attr::text(&args, 4).unwrap_or_default();
+                h.originating_system = attr::text(&args, 5).unwrap_or_default();
+                h.authorization = attr::text(&args, 6).unwrap_or_default();
             }
             b"FILE_SCHEMA" => h.schemas = string_list(args.first()),
             _ => {}

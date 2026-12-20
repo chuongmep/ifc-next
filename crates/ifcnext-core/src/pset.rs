@@ -72,7 +72,7 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
         "IFCELEMENTQUANTITY" => a.get(attr::QTO_QUANTITIES),
         _ => None,
     }?;
-    let name = a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+    let name = attr::text(&a, attr::NAME).unwrap_or_default();
     let mut props = Vec::new();
     let mut walk = Walk { ancestors: Vec::new(), budget: MAX_ENTRIES_PER_SET, truncated: false };
     read_props(m, &list.as_refs(), "", &mut walk, &mut props);
@@ -112,7 +112,7 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, pro
         walk.budget -= 1;
         let Some(pe) = m.get(p) else { continue };
         let Ok(mut pa) = pe.args() else { continue };
-        let pname = pa.get(attr::PROP_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+        let pname = attr::text(&pa, attr::PROP_NAME).unwrap_or_default();
         let pname = if prefix.is_empty() { pname } else { format!("{prefix}: {pname}") };
         // a complex property or quantity (a material layer's quantities): its parts, named after it
         let parts_at = match pe.type_name() {

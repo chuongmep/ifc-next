@@ -162,7 +162,7 @@ pub fn host_storeys(m: &Model, ids: &[u64]) -> Vec<HostStorey> {
 pub fn duplicate_storey_names(m: &Model) -> Vec<(String, usize)> {
     let mut by: FxMap<String, (String, usize)> = FxMap::default();
     for e in m.by_type("IFCBUILDINGSTOREY") {
-        let name = e.args().ok().and_then(|a| a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned())).unwrap_or_default();
+        let name = e.args().ok().and_then(|a| attr::text(&a, attr::NAME)).unwrap_or_default();
         by.entry(name.to_lowercase()).or_insert_with(|| (name, 0)).1 += 1;
     }
     let mut out: Vec<(String, usize)> = by.into_values().filter(|x| x.1 > 1 || x.0.is_empty()).collect();

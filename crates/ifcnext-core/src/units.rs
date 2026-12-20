@@ -6,7 +6,7 @@
 //! (`IfcQuantityArea` is an area). Values without a kind (labels, counts,
 //! ratios, booleans) have no unit.
 
-use crate::{FxMap, Model, Value};
+use crate::{attr, FxMap, Model, Value};
 
 /// The project's units: unit type (`LENGTHUNIT`) → symbol (`mm`).
 #[derive(Clone, Debug, Default)]
@@ -126,13 +126,12 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
         }
         "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => {
             let t = a.get(1)?.as_enum()?.to_string();
-            let name = a.get(2)?.as_str()?.into_owned();
+            let name = attr::text(&a, 2)?;
             Some((t, conversion_name(&name)))
         }
         "IFCDERIVEDUNIT" => derived_unit(m, &a, depth),
         "IFCMONETARYUNIT" => {
-            let c = a.first()?;
-            let s = c.as_str().map(|s| s.into_owned()).or_else(|| c.as_enum().map(str::to_string))?;
+            let s = attr::text(&a, 0).or_else(|| a.first()?.as_enum().map(str::to_string))?;
             Some(("MONETARYUNIT".into(), s))
         }
         _ => None,
