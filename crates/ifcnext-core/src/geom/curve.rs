@@ -221,6 +221,45 @@ fn trim_pieces(pieces: &[Piece], t1: f64, t2: f64, sense: bool, segs: usize) -> 
     trace(pieces, t1, t2, segs)
 }
 
+/// The pieces of an IfcIndexedPolyCurve over `pts`: one per line and per arc
+/// of `segments`, or the lines between all points when there are none.
+fn indexed_pieces(pts: &[V3], segments: &[Value]) -> Result<Vec<Piece>> {
+    if segments.is_empty() {
+        return Ok(line_pieces(pts));
+    }
+    let mut out = vec![];
+    for s in segments {
+        let idx = segment_indices(s);
+        if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
+            out.push(Piece::arc(indexed_point(pts, i)?, indexed_point(pts, j)?, indexed_point(pts, k)?));
+        } else {
+            let line: Vec<V3> = idx.into_iter().map(|i| indexed_point(pts, i)).collect::<Result<_>>()?;
+            out.extend(line_pieces(&line));
+        }
+    }
+    Ok(out)
+}
+
+/// Points of `pieces` within `range`. `spline` is the parameter domain of a
+/// basis B-spline, whose pieces are equal steps over it.
+fn trimmed_pieces(pieces: &[Piece], spline: Option<(f64, f64)>, range: &TrimRange, segs: usize) -> Result<Vec<V3>> {
+    if pieces.is_empty() {
+        bail!("degenerate basis curve");
+    }
+    let param = |trim: &Trim| match (trim, spline) {
+        (Trim::Param(t), Some((first, last))) => (t - first) / (last - first) * pieces.len() as f64,
+        (Trim::Param(t), None) => *t,
+        (Trim::Point(p), _) => param_of(pieces, *p),
+    };
+    let (t1, t2) = (param(&range.start), param(&range.end));
+    if !(t1.is_finite() && t2.is_finite()) {
+        bail!("non-finite trim parameter");
+    }
+    let mut out = trim_pieces(pieces, t1, t2, range.sense, segs);
+    range.keep_exact_ends(&mut out);
+    Ok(out)
+}
+
 /// Uniformly sampled (rational) B-spline curve via de Boor's algorithm.
 /// Optionally only over the parameter range `range` (clamped to the
 /// curve's domain; it may run backwards).
@@ -290,9 +329,48 @@ fn bspline_domain(a: &[Value]) -> Option<(f64, f64)> {
     Some((knots[deg], knots[n]))
 }
 
+/// One end of an IfcTrimmedCurve.
 enum Trim {
     Point(V3),
     Param(f64),
+}
+
+/// The stretch of a basis curve from `start` to `end`, along the curve's
+/// direction when `sense`, against it otherwise.
+struct TrimRange {
+    start: Trim,
+    end: Trim,
+    sense: bool,
+}
+
+impl TrimRange {
+    /// Put the trimming points themselves at the ends of the sampled `pts`.
+    fn keep_exact_ends(&self, pts: &mut [V3]) {
+        if let (Trim::Point(p), Some(first)) = (&self.start, pts.first_mut()) {
+            *first = *p;
+        }
+        if let (Trim::Point(p), Some(last)) = (&self.end, pts.last_mut()) {
+            *last = *p;
+        }
+    }
+}
+
+/// The point a one-based IfcIndexedPolyCurve index names.
+fn indexed_point(pts: &[V3], i: i64) -> Result<V3> {
+    match zero_based(i).and_then(|k| pts.get(k)) {
+        Some(p) => Ok(*p),
+        None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
+    }
+}
+
+/// The point indices of an IfcLineIndex or IfcArcIndex.
+fn segment_indices(segment: &Value) -> Vec<i64> {
+    segment.as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect()
+}
+
+/// The line pieces between consecutive points.
+fn line_pieces(pts: &[V3]) -> Vec<Piece> {
+    pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect()
 }
 
 impl Kernel<'_> {
@@ -312,19 +390,6 @@ impl Kernel<'_> {
     /// Discretise a curve to a polyline (2D curves get z = 0).
     pub(crate) fn curve(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<V3>> {
         self.curve_nested(id, 0, cx)
-    }
-
-    fn read_trim(&self, v: &Value) -> (Option<V3>, Option<f64>) {
-        let mut p = None;
-        let mut t = None;
-        for x in v.as_list().unwrap_or(&[]) {
-            if let Some(r) = x.as_ref() {
-                p = self.point(&Value::Ref(r)).ok();
-            } else if let Some(f) = x.as_f64() {
-                t = Some(f);
-            }
-        }
-        (p, t)
     }
 
     /// Points of curve `id`, counted in `cx` (each use of a nested curve
@@ -348,151 +413,154 @@ impl Kernel<'_> {
     }
 
     fn curve_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
-        let segs = self.settings.segments;
         let (ty, a) = self.type_and_args(id)?;
-        Ok(match ty {
-            "IFCPOLYLINE" => {
-                let mut out = vec![];
-                for r in a.at(0).as_refs() {
-                    push_dedup(&mut out, [self.point(&Value::Ref(r))?]);
-                }
-                out
-            }
-            "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.type_and_args(a.reference(0)?)?;
-                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
-                let get = |i: i64| -> Result<V3> {
-                    match zero_based(i).and_then(|k| pts.get(k)) {
-                        Some(p) => Ok(*p),
-                        None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
-                    }
-                };
-                let mut out = vec![];
-                match a.at(1).as_list() {
-                    Some(segments) if !segments.is_empty() => {
-                        for s in segments {
-                            let idx: Vec<i64> = s.as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
-                            if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
-                                push_dedup(&mut out, arc3(get(i)?, get(j)?, get(k)?, segs));
-                            } else {
-                                for i in idx {
-                                    push_dedup(&mut out, [get(i)?]);
-                                }
-                            }
-                        }
-                    }
-                    _ => push_dedup(&mut out, pts.iter().copied()),
-                }
-                out
-            }
-            "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" => {
-                let mut out: Vec<V3> = vec![];
-                for s in a.at(0).as_refs() {
-                    let (sty, sa) = self.type_and_args(s)?;
-                    if !sty.ends_with("COMPOSITECURVESEGMENT") {
-                        bail!("unsupported composite segment {sty}");
-                    }
-                    let mut p = self.curve_nested(sa.reference(2)?, depth + 1, cx)?;
-                    if sa.at(1).as_bool() == Some(false) {
-                        p.reverse();
-                    }
-                    // repair segments stored in the wrong direction
-                    if let (Some(l), Some(f), Some(e)) = (out.last().copied(), p.first().copied(), p.last().copied()) {
-                        if (l - e).len() + 1e-9 < (l - f).len() && out.len() > 1 {
-                            p.reverse();
-                        }
-                    }
-                    push_dedup(&mut out, p);
-                }
-                out
-            }
-            "IFCTRIMMEDCURVE" => {
-                // a trimmed curve of a trimmed curve (Revit) is parametrised
-                // like the innermost basis curve
-                let mut basis = a.reference(0)?;
-                for _ in 0..8 {
-                    if self.model.type_of(basis) != Some("IFCTRIMMEDCURVE") {
-                        break;
-                    }
-                    basis = self.type_and_args(basis)?.1.reference(0)?;
-                }
-                let (p1, t1) = self.read_trim(a.at(1));
-                let (p2, t2) = self.read_trim(a.at(2));
-                let sense = a.at(3).as_bool().unwrap_or(true);
-                let prefer_param = a.at(4).as_enum() == Some("PARAMETER");
-                let pick = |p: Option<V3>, t: Option<f64>| -> Option<Trim> {
-                    match (p, t) {
-                        (Some(p), Some(t)) => Some(if prefer_param { Trim::Param(t) } else { Trim::Point(p) }),
-                        (Some(p), None) => Some(Trim::Point(p)),
-                        (None, Some(t)) => Some(Trim::Param(t)),
-                        _ => None,
-                    }
-                };
-                let (Some(s1), Some(s2)) = (pick(p1, t1), pick(p2, t2)) else { bail!("trimmed curve without trims") };
-                let (bty, ba) = self.type_and_args(basis)?;
-                match bty {
-                    "IFCCIRCLE" | "IFCELLIPSE" => self.trimmed_conic(basis, &s1, &s2, sense)?,
-                    // B-spline trims are knot-space parameters, not vertex indices
-                    "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" if matches!((&s1, &s2), (Trim::Param(_), Trim::Param(_))) => {
-                        let (Trim::Param(t1), Trim::Param(t2)) = (s1, s2) else { unreachable!() };
-                        self.bspline_curve(&ba, Some((t1, t2)))?
-                    }
-                    "IFCLINE" => {
-                        let o = self.point(ba.at(0))?;
-                        let (_, va) = self.type_and_args(ba.reference(1)?)?;
-                        let d = self.direction(va.at(0)).unwrap_or(V3::X) * va.opt_number(1).unwrap_or(1.0);
-                        let at = |s: &Trim| match s {
-                            Trim::Param(t) => o + d * *t,
-                            Trim::Point(p) => *p,
-                        };
-                        vec![at(&s1), at(&s2)]
-                    }
-                    _ => {
-                        let pieces = self.pieces(basis, depth, cx)?;
-                        if pieces.is_empty() {
-                            bail!("degenerate basis curve");
-                        }
-                        let spline = if bty.contains("BSPLINECURVE") { bspline_domain(&ba) } else { None };
-                        let param = |s: &Trim| match s {
-                            Trim::Param(t) => match spline {
-                                // a spline's pieces are equal steps over its domain
-                                Some((first, last)) => (t - first) / (last - first) * pieces.len() as f64,
-                                None => *t,
-                            },
-                            Trim::Point(p) => param_of(&pieces, *p),
-                        };
-                        let (t1, t2) = (param(&s1), param(&s2));
-                        if !(t1.is_finite() && t2.is_finite()) {
-                            bail!("non-finite trim parameter");
-                        }
-                        let mut out = trim_pieces(&pieces, t1, t2, sense, segs);
-                        // trimming points are kept exactly
-                        if let (Trim::Point(p), Some(f)) = (&s1, out.first_mut()) {
-                            *f = *p;
-                        }
-                        if let (Trim::Point(p), Some(l)) = (&s2, out.last_mut()) {
-                            *l = *p;
-                        }
-                        out
-                    }
-                }
-            }
-            "IFCCIRCLE" | "IFCELLIPSE" => {
-                let c = self.conic(id)?;
-                let mut p = c.arc(0.0, TAU, true, segs);
-                p.pop();
-                p
-            }
-            "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None)?,
-            "IFCOFFSETCURVE2D" => {
-                let base = self.curve_nested(a.reference(0)?, depth + 1, cx)?;
-                let d = a.number(1)?;
-                let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
-                offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect()
-            }
+        match ty {
+            "IFCPOLYLINE" => self.polyline(&a),
+            "IFCINDEXEDPOLYCURVE" => self.indexed_poly_curve(&a),
+            "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" => self.composite_curve(&a, depth, cx),
+            "IFCTRIMMEDCURVE" => self.trimmed_curve(&a, depth, cx),
+            "IFCCIRCLE" | "IFCELLIPSE" => self.full_conic(id),
+            "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None),
+            "IFCOFFSETCURVE2D" => self.offset_curve_2d(&a, depth, cx),
             "IFCLINE" => bail!("unbounded IfcLine"),
             _ => bail!("unsupported curve {ty}"),
-        })
+        }
+    }
+
+    fn polyline(&self, a: &[Value]) -> Result<Vec<V3>> {
+        let mut out = vec![];
+        for r in a.at(0).as_refs() {
+            push_dedup(&mut out, [self.point(&Value::Ref(r))?]);
+        }
+        Ok(out)
+    }
+
+    /// Points of the IfcCartesianPointList of an IfcIndexedPolyCurve (its attributes `a`).
+    fn indexed_points(&self, a: &[Value]) -> Result<Vec<V3>> {
+        let (_, list) = self.type_and_args(a.reference(0)?)?;
+        Ok(list.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect())
+    }
+
+    fn indexed_poly_curve(&self, a: &[Value]) -> Result<Vec<V3>> {
+        let pts = self.indexed_points(a)?;
+        let segments = a.at(1).as_list().unwrap_or(&[]);
+        let mut out = vec![];
+        if segments.is_empty() {
+            push_dedup(&mut out, pts);
+            return Ok(out);
+        }
+        for s in segments {
+            let idx = segment_indices(s);
+            if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
+                push_dedup(&mut out, arc3(indexed_point(&pts, i)?, indexed_point(&pts, j)?, indexed_point(&pts, k)?, self.settings.segments));
+            } else {
+                for i in idx {
+                    push_dedup(&mut out, [indexed_point(&pts, i)?]);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn composite_curve(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
+        let mut out: Vec<V3> = vec![];
+        for s in a.at(0).as_refs() {
+            let (sty, sa) = self.type_and_args(s)?;
+            if !sty.ends_with("COMPOSITECURVESEGMENT") {
+                bail!("unsupported composite segment {sty}");
+            }
+            let mut p = self.curve_nested(sa.reference(2)?, depth + 1, cx)?;
+            if sa.at(1).as_bool() == Some(false) {
+                p.reverse();
+            }
+            // repair segments stored in the wrong direction
+            if let (Some(l), Some(f), Some(e)) = (out.last().copied(), p.first().copied(), p.last().copied()) {
+                if (l - e).len() + 1e-9 < (l - f).len() && out.len() > 1 {
+                    p.reverse();
+                }
+            }
+            push_dedup(&mut out, p);
+        }
+        Ok(out)
+    }
+
+    /// Points of a whole circle or ellipse, the first not repeated at the end.
+    fn full_conic(&self, id: u64) -> Result<Vec<V3>> {
+        let mut p = self.conic(id)?.arc(0.0, TAU, true, self.settings.segments);
+        p.pop();
+        Ok(p)
+    }
+
+    fn offset_curve_2d(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
+        let base = self.curve_nested(a.reference(0)?, depth + 1, cx)?;
+        let d = a.number(1)?;
+        let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
+        Ok(offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect())
+    }
+
+    fn trimmed_curve(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
+        let basis = self.innermost_basis(a)?;
+        let prefer_param = a.at(4).as_enum() == Some("PARAMETER");
+        let (Some(start), Some(end)) = (self.read_trim(a.at(1), prefer_param), self.read_trim(a.at(2), prefer_param)) else {
+            bail!("trimmed curve without trims")
+        };
+        let range = TrimRange { start, end, sense: a.at(3).as_bool().unwrap_or(true) };
+        let (ty, basis_args) = self.type_and_args(basis)?;
+        match (ty, &range.start, &range.end) {
+            ("IFCCIRCLE" | "IFCELLIPSE", ..) => self.trimmed_conic(basis, &range),
+            // B-spline trims are knot-space parameters, not vertex indices
+            ("IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS", &Trim::Param(t1), &Trim::Param(t2)) => self.bspline_curve(&basis_args, Some((t1, t2))),
+            ("IFCLINE", ..) => self.trimmed_line(&basis_args, &range),
+            _ => {
+                let pieces = self.pieces(basis, depth, cx)?;
+                let spline = if ty.contains("BSPLINECURVE") { bspline_domain(&basis_args) } else { None };
+                trimmed_pieces(&pieces, spline, &range, self.settings.segments)
+            }
+        }
+    }
+
+    /// The curve an IfcTrimmedCurve (its attributes `a`) cuts: a trimmed curve
+    /// of a trimmed curve (Revit) is parametrised like the innermost basis curve.
+    fn innermost_basis(&self, a: &[Value]) -> Result<u64> {
+        let mut basis = a.reference(0)?;
+        for _ in 0..8 {
+            if self.model.type_of(basis) != Some("IFCTRIMMEDCURVE") {
+                break;
+            }
+            basis = self.type_and_args(basis)?.1.reference(0)?;
+        }
+        Ok(basis)
+    }
+
+    /// The point or the parameter of a trim `v`; when it gives both, the
+    /// parameter if `prefer_param`.
+    fn read_trim(&self, v: &Value, prefer_param: bool) -> Option<Trim> {
+        let mut point = None;
+        let mut param = None;
+        for x in v.as_list().unwrap_or(&[]) {
+            if let Some(r) = x.as_ref() {
+                point = self.point(&Value::Ref(r)).ok().map(Trim::Point);
+            } else if let Some(t) = x.as_f64() {
+                param = Some(Trim::Param(t));
+            }
+        }
+        if prefer_param {
+            param.or(point)
+        } else {
+            point.or(param)
+        }
+    }
+
+    /// The two ends of a trimmed IfcLine (its attributes `line`).
+    fn trimmed_line(&self, line: &[Value], range: &TrimRange) -> Result<Vec<V3>> {
+        let o = self.point(line.at(0))?;
+        let (_, vector) = self.type_and_args(line.reference(1)?)?;
+        let d = self.direction(vector.at(0)).unwrap_or(V3::X) * vector.opt_number(1).unwrap_or(1.0);
+        let at = |trim: &Trim| match trim {
+            Trim::Param(t) => o + d * *t,
+            Trim::Point(p) => *p,
+        };
+        Ok(vec![at(&range.start), at(&range.end)])
     }
 
     /// The pieces that parametrise curve `id` for trimming: piece `k` spans
@@ -503,47 +571,25 @@ impl Kernel<'_> {
     /// points.
     fn pieces(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Piece>> {
         let (ty, a) = self.type_and_args(id)?;
-        let lines = |pts: &[V3]| pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect::<Vec<_>>();
-        Ok(match ty {
+        match ty {
             "IFCPOLYLINE" => {
                 let pts: Vec<V3> = a.at(0).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
                 cx.add_points(pts.len())?;
-                lines(&pts)
+                Ok(line_pieces(&pts))
             }
             "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.type_and_args(a.reference(0)?)?;
-                let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
+                let pts = self.indexed_points(&a)?;
                 cx.add_points(pts.len())?;
-                let get = |i: i64| -> Result<V3> {
-                    match zero_based(i).and_then(|k| pts.get(k)) {
-                        Some(p) => Ok(*p),
-                        None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
-                    }
-                };
-                match a.at(1).as_list() {
-                    Some(segments) if !segments.is_empty() => {
-                        let mut out = vec![];
-                        for s in segments {
-                            let idx: Vec<i64> = s.as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
-                            if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
-                                out.push(Piece::arc(get(i)?, get(j)?, get(k)?));
-                            } else {
-                                out.extend(lines(&idx.into_iter().map(get).collect::<Result<Vec<_>>>()?));
-                            }
-                        }
-                        out
-                    }
-                    _ => lines(&pts),
-                }
+                indexed_pieces(&pts, a.at(1).as_list().unwrap_or(&[]))
             }
-            _ => lines(&self.curve_nested(id, depth + 1, cx)?),
-        })
+            _ => Ok(line_pieces(&self.curve_nested(id, depth + 1, cx)?)),
+        }
     }
 
     /// Arc of a circle or ellipse between two trims.
-    fn trimmed_conic(&self, basis: u64, s1: &Trim, s2: &Trim, sense: bool) -> Result<Vec<V3>> {
+    fn trimmed_conic(&self, basis: u64, range: &TrimRange) -> Result<Vec<V3>> {
         let c = self.conic(basis)?;
-        let params: Vec<f64> = [s1, s2].iter().filter_map(|s| if let Trim::Param(t) = s { Some(*t) } else { None }).collect();
+        let params: Vec<f64> = [&range.start, &range.end].iter().filter_map(|s| if let Trim::Param(t) = s { Some(*t) } else { None }).collect();
         if params.iter().any(|t| !t.is_finite()) {
             bail!("non-finite trim parameter");
         }
@@ -552,16 +598,11 @@ impl Kernel<'_> {
             Trim::Param(t) => t * f,
             Trim::Point(p) => c.param_of(*p),
         };
-        let mut pts = c.arc(par(s1), par(s2), sense, self.settings.segments);
+        let mut pts = c.arc(par(&range.start), par(&range.end), range.sense, self.settings.segments);
         if pts.len() < 2 {
             bail!("degenerate conic trim");
         }
-        if let (Trim::Point(p), Some(f)) = (s1, pts.first_mut()) {
-            *f = *p;
-        }
-        if let (Trim::Point(p), Some(l)) = (s2, pts.last_mut()) {
-            *l = *p;
-        }
+        range.keep_exact_ends(&mut pts);
         Ok(pts)
     }
 
@@ -576,9 +617,8 @@ impl Kernel<'_> {
             return self.curve(id, cx);
         }
         if start.is_some() || end.is_some() {
-            let s1 = Trim::Param(start.unwrap_or(0.0));
-            let s2 = Trim::Param(end.unwrap_or(TAU / self.angle_unit));
-            return self.trimmed_conic(id, &s1, &s2, true);
+            let range = TrimRange { start: Trim::Param(start.unwrap_or(0.0)), end: Trim::Param(end.unwrap_or(TAU / self.angle_unit)), sense: true };
+            return self.trimmed_conic(id, &range);
         }
         let mut p = self.curve(id, cx)?;
         if let Some(&f) = p.first() {
