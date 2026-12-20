@@ -129,38 +129,7 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
             let name = a.get(2)?.as_str()?.into_owned();
             Some((t, conversion_name(&name)))
         }
-        "IFCDERIVEDUNIT" => {
-            let t = a.get(1).and_then(|v| v.as_enum()).unwrap_or("USERDEFINED").to_string();
-            let (mut num, mut den) = (Vec::new(), Vec::new());
-            for el in a.first()?.as_refs() {
-                let ea = m.get(el)?.args().ok()?;
-                // an element's unit is a named unit (SI or conversion based), never a
-                // derived one: no recursion, so a self-referencing unit cannot fan out
-                let uid = ea.first()?.as_ref()?;
-                if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
-                    return None;
-                }
-                let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
-                let exp = derived_exponent(&ea)?;
-                let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
-                if exp > 0 {
-                    num.push(part(exp));
-                } else if exp < 0 {
-                    den.push(part(-exp));
-                }
-            }
-            // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
-            if let Some(sym) = derived_dims(m, &a).and_then(|d| canonical_derived(&t, d)) {
-                return Some((t, sym.to_string()));
-            }
-            let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
-            let s = match den.len() {
-                0 => num,
-                1 => format!("{num}/{}", den[0]),
-                _ => format!("{num}/({})", den.join("·")),
-            };
-            Some((t, s))
-        }
+        "IFCDERIVEDUNIT" => derived_unit(m, &a, depth),
         "IFCMONETARYUNIT" => {
             let c = a.first()?;
             let s = c.as_str().map(|s| s.into_owned()).or_else(|| c.as_enum().map(str::to_string))?;
@@ -168,6 +137,40 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
         }
         _ => None,
     }
+}
+
+/// `(unit type, symbol)` of an IfcDerivedUnit (its attributes `a`).
+fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)> {
+    let t = a.get(1).and_then(|v| v.as_enum()).unwrap_or("USERDEFINED").to_string();
+    let (mut num, mut den) = (Vec::new(), Vec::new());
+    for el in a.first()?.as_refs() {
+        let ea = m.get(el)?.args().ok()?;
+        // an element's unit is a named unit (SI or conversion based), never a
+        // derived one: no recursion, so a self-referencing unit cannot fan out
+        let uid = ea.first()?.as_ref()?;
+        if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+            return None;
+        }
+        let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
+        let exp = derived_exponent(&ea)?;
+        let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
+        if exp > 0 {
+            num.push(part(exp));
+        } else if exp < 0 {
+            den.push(part(-exp));
+        }
+    }
+    // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
+    if let Some(sym) = derived_dims(m, a).and_then(|d| canonical_derived(&t, d)) {
+        return Some((t, sym.to_string()));
+    }
+    let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
+    let s = match den.len() {
+        0 => num,
+        1 => format!("{num}/{}", den[0]),
+        _ => format!("{num}/({})", den.join("·")),
+    };
+    Some((t, s))
 }
 
 /// Dimensions: powers of length, mass, time, temperature, current, amount, light.
