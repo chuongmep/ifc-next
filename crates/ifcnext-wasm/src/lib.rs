@@ -35,12 +35,14 @@
 //! read it; `ifc_now` gives the module the time for its records.
 
 mod alloc;
+mod buffer;
 mod stream;
 pub use stream::MeshStream;
 
+use buffer::{align4, start_buffer, Batch, OPAQUE_ALPHA};
 use ifcnext::export::{center as center_of, color_of, ExportOptions};
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::V3;
+use ifcnext::geom::{Kernel, Settings, Shape};
+use ifcnext::math::{Tf, V3};
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
@@ -53,25 +55,18 @@ pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
     Ok(Model::from_bytes(bytes)?)
 }
 
-/// Colours with a lower alpha go to the transparent batch (1), the others to the opaque one (0).
-const OPAQUE_ALPHA: f32 = 0.999;
 /// Bytes per vertex position (`f32 x3`), per vertex colour (`u8 x4`), per triangle (`u32 x3`).
 const POSITION_BYTES: usize = 12;
 const COLOR_BYTES: usize = 4;
 const TRIANGLE_BYTES: usize = 12;
-/// The `u32` length of the JSON at the start of the buffer.
-const HEAD_LEN_BYTES: usize = 4;
 
-/// `n` rounded up to a multiple of 4 (the data sections are 4-byte aligned).
-fn align4(n: usize) -> usize {
-    (n + 3) & !3
-}
-
-#[derive(Default)]
-struct Batch {
-    pos: Vec<f32>,
-    col: Vec<u8>,
-    idx: Vec<u32>,
+/// The kernel settings of a geometry call: its `types` and `exclude` options.
+fn kernel_settings(opts: &Json) -> Result<Settings, OpError> {
+    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
+    if let Some(exclude) = str_list(opts, "exclude")? {
+        settings.exclude = exclude;
+    }
+    Ok(settings)
 }
 
 /// Tessellate every product into the geometry buffer described in the crate docs.
@@ -82,10 +77,7 @@ struct Batch {
 /// and spaces), `center` (default true) moves the model's centre to the origin,
 /// which keeps georeferenced models precise in float32.
 pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
-    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
-    if let Some(ex) = str_list(opts, "exclude")? {
-        settings.exclude = ex;
-    }
+    let settings = kernel_settings(opts)?;
     let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
     let k = Kernel::new(m, settings);
     let mut shapes = Vec::new();
@@ -105,65 +97,22 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     let mut batches = [Batch::default(), Batch::default()];
     let mut products = Vec::with_capacity(shapes.len());
     for s in &shapes {
-        let tf = o.world(s);
-        let start: Vec<(usize, usize)> = batches.iter().map(|b| (b.pos.len() / 3, b.idx.len() / 3)).collect();
-        for p in &s.parts {
-            if p.mesh.tri.is_empty() {
-                continue;
-            }
-            let c = color_of(p.color, &s.ty);
-            let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
-            let v0 = (b.pos.len() / 3) as u32;
-            let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
-            for &q in &p.mesh.pos {
-                b.pos.extend_from_slice(&tf.point(q).to_f32());
-                b.col.extend_from_slice(&rgba);
-            }
-            for t in &p.mesh.tri {
-                b.idx.extend(t.iter().map(|i| v0 + i));
-            }
-        }
-        let ranges: Vec<Json> = batches
-            .iter()
-            .zip(&start)
-            .enumerate()
-            .filter_map(|(i, (b, &(v0, t0)))| {
-                let (vn, tn) = (b.pos.len() / 3 - v0, b.idx.len() / 3 - t0);
-                (tn > 0).then(|| json!([i, v0, vn, t0, tn]))
-            })
-            .collect();
+        let ranges = add_shape(&mut batches, s, &o.world(s));
         if !ranges.is_empty() {
             products.push(json!({"id": s.id, "guid": s.guid, "type": s.ty, "name": s.name, "ranges": ranges}));
         }
     }
 
-    // byte layout: the JSON's length is needed before the offsets inside it are known,
-    // so the offsets count from the start of the data section, which follows the header
-    let mut data_len = 0usize;
-    let mut info = Vec::new();
-    for b in &batches {
-        let (nv, nt) = (b.pos.len() / 3, b.idx.len() / 3);
-        let position = data_len;
-        data_len += nv * POSITION_BYTES;
-        let color = data_len;
-        data_len += align4(nv * COLOR_BYTES);
-        let index = data_len;
-        data_len += nt * TRIANGLE_BYTES;
-        info.push(json!({"vertices": nv, "triangles": nt, "position": position, "color": color, "index": index}));
-    }
+    let (layout, data_len) = batch_layout(&batches);
     let c = o.offset;
     let head = json!({
         "offset": [c.x, c.z, -c.y], // Z-up offset in the buffer's Y-up frame
-        "batches": info,
+        "batches": layout,
         "products": products,
         "errors": errors,
     })
     .to_string();
-    let data_start = align4(HEAD_LEN_BYTES + head.len());
-    let mut out = Vec::with_capacity(data_start + data_len);
-    out.extend_from_slice(&(head.len() as u32).to_le_bytes());
-    out.extend_from_slice(head.as_bytes());
-    out.resize(data_start, b' ');
+    let mut out = start_buffer(&head, data_len);
     for b in &batches {
         for f in &b.pos {
             out.extend_from_slice(&f.to_le_bytes());
@@ -175,6 +124,53 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
         }
     }
     Ok(out)
+}
+
+/// Add the parts of `s`, placed by `world`, to the batches. Returns its
+/// `ranges` (see the crate docs): one for each batch it has triangles in.
+fn add_shape(batches: &mut [Batch<f32>; 2], s: &Shape, world: &Tf) -> Vec<Json> {
+    let start = batches.each_ref().map(|b| (b.vertices(), b.triangles()));
+    for p in &s.parts {
+        if p.mesh.tri.is_empty() {
+            continue;
+        }
+        let c = color_of(p.color, &s.ty);
+        let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
+        let v0 = b.vertices() as u32;
+        let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+        for &q in &p.mesh.pos {
+            b.pos.extend_from_slice(&world.point(q).to_f32());
+            b.col.extend_from_slice(&rgba);
+        }
+        for t in &p.mesh.tri {
+            b.idx.extend(t.iter().map(|i| v0 + i));
+        }
+    }
+    let mut ranges = Vec::new();
+    for (i, (b, (v0, t0))) in batches.iter().zip(start).enumerate() {
+        let (vertices, triangles) = (b.vertices() - v0, b.triangles() - t0);
+        if triangles > 0 {
+            ranges.push(json!([i, v0, vertices, t0, triangles]));
+        }
+    }
+    ranges
+}
+
+/// Where the arrays of each batch go, and the length of them all. The JSON's
+/// length is needed before the offsets inside it are known, so they count
+/// from the start of the data section, which follows it.
+fn batch_layout(batches: &[Batch<f32>]) -> (Vec<Json>, usize) {
+    let mut data_len = 0usize;
+    let mut layout = Vec::new();
+    for b in batches {
+        let (vertices, triangles) = (b.vertices(), b.triangles());
+        let position = data_len;
+        let color = position + vertices * POSITION_BYTES;
+        let index = color + align4(vertices * COLOR_BYTES);
+        data_len = index + triangles * TRIANGLE_BYTES;
+        layout.push(json!({"vertices": vertices, "triangles": triangles, "position": position, "color": color, "index": index}));
+    }
+    (layout, data_len)
 }
 
 /// One product's attributes and property sets:
@@ -733,7 +729,7 @@ mod tests {
     fn head(buf: &[u8]) -> (Json, usize) {
         let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
         let j: Json = serde_json::from_slice(&buf[4..4 + n]).unwrap();
-        (j, align4(HEAD_LEN_BYTES + n))
+        (j, align4(buffer::HEAD_LEN_BYTES + n))
     }
 
     #[test]
