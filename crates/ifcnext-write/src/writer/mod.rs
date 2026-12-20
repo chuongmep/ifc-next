@@ -310,63 +310,89 @@ impl<W: Write> Writer<W> {
         }
     }
 
+    /// Write what every new file starts with.
     fn start(&mut self) -> Result<()> {
-        let ts = self.opts.timestamp.unwrap_or_else(now);
-        let o = self.opts.clone();
+        let time = self.opts.timestamp.unwrap_or_else(now);
+        self.write_header(time)?;
+        self.write_owner_history(time)?;
+        let units = self.write_units()?;
+        self.shared_geometry()?;
+        let context = self.write_contexts()?;
+        self.write_project_structure(units, context)
+    }
+
+    fn write_header(&mut self, time: i64) -> Result<()> {
+        let o = &self.opts;
         let view = if self.ifc4() { "ReferenceView_V1.2" } else { "CoordinationView_V2.0" };
-        let pre = format!("ifcnext-write {}", env!("CARGO_PKG_VERSION"));
+        let preprocessor = format!("ifcnext-write {}", env!("CARGO_PKG_VERSION"));
         write!(
             self.w,
             "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [{view}]'),'2;1');\nFILE_NAME({},{},({}),({}),{},{},'');\nFILE_SCHEMA(('{}'));\nENDSEC;\nDATA;\n",
             step::string(&o.file_name),
-            step::string(&step::timestamp(ts)),
+            step::string(&step::timestamp(time)),
             step::string(&o.author),
             step::string(&o.organization),
-            step::string(&pre),
+            step::string(&preprocessor),
             step::string(format!("{} {}", o.application, o.application_version).trim()),
             o.schema.name(),
         )?;
-        self.write_owner_history(ts)?;
-        // units
-        let mut units = vec![];
-        let (prefix, conv) = match o.length_unit {
+        Ok(())
+    }
+
+    /// The units of the project; returns the `IfcUnitAssignment`.
+    fn write_units(&mut self) -> Result<Id> {
+        let (prefix, conversion) = match self.opts.length_unit {
             LengthUnit::Metre => ("$", None),
             LengthUnit::Centimetre => (".CENTI.", None),
             LengthUnit::Millimetre => (".MILLI.", None),
             LengthUnit::Foot => ("$", Some(("FOOT", 0.3048))),
             LengthUnit::Inch => ("$", Some(("INCH", 0.0254))),
         };
-        let si_len = self.write_entity(&format!("IFCSIUNIT(*,.LENGTHUNIT.,{prefix},.METRE.)"))?;
-        match conv {
-            None => units.push(si_len),
-            Some((name, f)) => {
-                let dims = self.write_entity("IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0)")?;
-                let mwu = self.write_entity(&format!("IFCMEASUREWITHUNIT(IFCLENGTHMEASURE({}),#{si_len})", step::real(f)))?;
-                units.push(self.write_entity(&format!("IFCCONVERSIONBASEDUNIT(#{dims},.LENGTHUNIT.,'{name}',#{mwu})"))?);
+        let si_length = self.write_entity(&format!("IFCSIUNIT(*,.LENGTHUNIT.,{prefix},.METRE.)"))?;
+        let length = match conversion {
+            None => si_length,
+            Some((name, metres)) => {
+                let dimensions = self.write_entity("IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0)")?;
+                let factor = self.write_entity(&format!("IFCMEASUREWITHUNIT(IFCLENGTHMEASURE({}),#{si_length})", step::real(metres)))?;
+                self.write_entity(&format!("IFCCONVERSIONBASEDUNIT(#{dimensions},.LENGTHUNIT.,'{name}',#{factor})"))?
             }
+        };
+        let mut units = vec![length];
+        for unit in [".AREAUNIT.,$,.SQUARE_METRE.", ".VOLUMEUNIT.,$,.CUBIC_METRE.", ".PLANEANGLEUNIT.,$,.RADIAN.", ".MASSUNIT.,.KILO.,.GRAM.", ".TIMEUNIT.,$,.SECOND."] {
+            units.push(self.write_entity(&format!("IFCSIUNIT(*,{unit})"))?);
         }
-        units.push(self.write_entity("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")?);
-        units.push(self.write_entity("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)")?);
-        units.push(self.write_entity("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)")?);
-        units.push(self.write_entity("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)")?);
-        units.push(self.write_entity("IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.)")?);
-        let ua = self.write_entity(&format!("IFCUNITASSIGNMENT({})", step::refs(&units)))?;
-        self.shared_geometry()?;
+        self.write_entity(&format!("IFCUNITASSIGNMENT({})", step::refs(&units)))
+    }
+
+    /// The 'Model' context, which is returned, and its 'Body' sub-context.
+    fn write_contexts(&mut self) -> Result<Id> {
         let north = self.write_entity("IFCDIRECTION((0.,1.))")?;
-        let precision = 1e-5 / o.length_unit.metres();
-        let ctx = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,{},#{},#{north})", step::real(precision), self.origin_placement_3d))?;
-        self.body_context = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{ctx},$,.MODEL_VIEW.,$)"))?;
-        // project, site, building
-        let key = o.project_key.clone();
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/project")).as_deref())?;
-        self.project = self.write_entity(&format!("IFCPROJECT('{g}',#{},{},$,$,$,$,(#{ctx}),#{ua})", self.owner_history, step::string(&o.project)))?;
-        let site_pl = self.write_entity(&format!("IFCLOCALPLACEMENT($,#{})", self.origin_placement_3d))?;
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/site")).as_deref())?;
-        self.site = self.write_entity(&format!("IFCSITE('{g}',#{},{},$,$,#{site_pl},$,$,.ELEMENT.,$,$,$,$,$)", self.owner_history, step::string(&o.site)))?;
-        self.building_placement = self.write_entity(&format!("IFCLOCALPLACEMENT(#{site_pl},#{})", self.origin_placement_3d))?;
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/building")).as_deref())?;
-        self.building = self.write_entity(&format!("IFCBUILDING('{g}',#{},{},$,$,#{},$,$,.ELEMENT.,$,$,$)", self.owner_history, step::string(&o.building), self.building_placement))?;
+        let precision = 1e-5 / self.opts.length_unit.metres();
+        let context = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,{},#{},#{north})", step::real(precision), self.origin_placement_3d))?;
+        self.body_context = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{context},$,.MODEL_VIEW.,$)"))?;
+        Ok(context)
+    }
+
+    /// Project, site and building.
+    fn write_project_structure(&mut self, units: Id, context: Id) -> Result<()> {
+        let (history, origin) = (self.owner_history, self.origin_placement_3d);
+        let guid = self.structure_guid("project")?;
+        self.project = self.write_entity(&format!("IFCPROJECT('{guid}',#{history},{},$,$,$,$,(#{context}),#{units})", step::string(&self.opts.project)))?;
+        let site_placement = self.write_entity(&format!("IFCLOCALPLACEMENT($,#{origin})"))?;
+        let guid = self.structure_guid("site")?;
+        self.site = self.write_entity(&format!("IFCSITE('{guid}',#{history},{},$,$,#{site_placement},$,$,.ELEMENT.,$,$,$,$,$)", step::string(&self.opts.site)))?;
+        self.building_placement = self.write_entity(&format!("IFCLOCALPLACEMENT(#{site_placement},#{origin})"))?;
+        let guid = self.structure_guid("building")?;
+        let name = step::string(&self.opts.building);
+        self.building = self.write_entity(&format!("IFCBUILDING('{guid}',#{history},{name},$,$,#{},$,$,.ELEMENT.,$,$,$)", self.building_placement))?;
         Ok(())
+    }
+
+    /// GlobalId of the project, site or building (`part`): from the project
+    /// key, when there is one.
+    fn structure_guid(&mut self, part: &str) -> Result<String> {
+        let key = self.opts.project_key.as_ref().map(|key| format!("{key}/{part}"));
+        self.guid_for(None, key.as_deref())
     }
 
     /// Shared origin, axes and 2D placement used by geometry.

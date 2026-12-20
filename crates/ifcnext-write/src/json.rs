@@ -277,6 +277,21 @@ fn item_ids(req: &Json) -> Result<Vec<Id>> {
     }
 }
 
+/// An `opening` request and the element request that fills it, if any.
+fn opening_requests(req: &Json) -> Vec<&Json> {
+    let mut requests = vec![req];
+    requests.extend(req.get("fill").filter(|fill| fill.is_object()));
+    requests
+}
+
+/// An `element` request with its `openings` and what fills them.
+fn element_requests(req: &Json) -> Vec<&Json> {
+    let openings = req.get("openings").and_then(Json::as_array).into_iter().flatten();
+    let mut requests = vec![req];
+    requests.extend(openings.flat_map(opening_requests));
+    requests
+}
+
 /// New geometry of a request, parsed and checked, not yet written.
 enum Geometry {
     Mesh(Vec<f64>, Vec<u32>, Option<Rgba>),
@@ -304,7 +319,7 @@ pub struct Session<W: Write> {
 impl<W: Write> Session<W> {
     /// Start a new file on `out` (see [`Writer::new`]).
     pub fn new(out: W, opts: Options) -> Result<Session<W>> {
-        Ok(Session { w: Some(Writer::new(out, opts)?), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: false, failed: None })
+        Ok(Session::with_writer(Writer::new(out, opts)?))
     }
 
     /// A session that appends to an existing file (see [`Writer::append`]).
@@ -312,8 +327,21 @@ impl<W: Write> Session<W> {
     /// counts as being at elevation 0. Name the file's storeys, materials
     /// and types with [`Session::name`] so that requests can use names.
     pub fn append(out: W, opts: Options, base: &Base) -> Result<Session<W>> {
-        let w = Writer::append(out, opts, base)?;
-        Ok(Session { w: Some(w), storeys: HashMap::new(), materials: HashMap::new(), types: HashMap::new(), elevations: HashMap::new(), last_storey: None, summary: None, local: true, failed: None })
+        Ok(Session { local: true, ..Session::with_writer(Writer::append(out, opts, base)?) })
+    }
+
+    fn with_writer(writer: Writer<W>) -> Session<W> {
+        Session {
+            w: Some(writer),
+            storeys: HashMap::new(),
+            materials: HashMap::new(),
+            types: HashMap::new(),
+            elevations: HashMap::new(),
+            last_storey: None,
+            local: false,
+            summary: None,
+            failed: None,
+        }
     }
 
     /// Make an object of the file known by name, so that requests can name
@@ -347,6 +375,11 @@ impl<W: Write> Session<W> {
     /// The underlying writer; fails once the session is finished.
     pub fn writer(&mut self) -> Result<&mut Writer<W>> {
         self.w.as_mut().ok_or_else(|| Error("the writer is finished".into()))
+    }
+
+    /// As [`Session::writer`], to read only.
+    fn open_writer(&self) -> Result<&Writer<W>> {
+        self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))
     }
 
     /// Whether the writer was finished or taken out of the session.
@@ -402,7 +435,7 @@ impl<W: Write> Session<W> {
     }
 
     fn pset_target(&mut self, v: Option<&Json>) -> Result<Id> {
-        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let w = self.open_writer()?;
         match v.and_then(Json::as_str) {
             Some("project") => return Ok(w.project),
             Some("site") => return Ok(w.site),
@@ -430,7 +463,7 @@ impl<W: Write> Session<W> {
     /// parsed and checked but not written: a refused item leaves nothing
     /// behind, even when the request has several.
     fn geometry(&self, req: &Json, bin: &[u8]) -> Result<Vec<Geometry>> {
-        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let w = self.open_writer()?;
         let mut out = vec![];
         let mut meshes: Vec<&Json> = vec![];
         if let Some(m) = req.get("mesh").filter(|m| !m.is_null()) {
@@ -466,28 +499,16 @@ impl<W: Write> Session<W> {
         Ok(out)
     }
 
-    /// Check the GlobalIds an `element` (with its `openings` and their
-    /// fills) or an `opening` request asks for before anything is written:
-    /// each must be valid, new to the file and not repeated in the request.
-    fn check_guids(&mut self, req: &Json, element: bool) -> Result<()> {
-        fn fill(o: &Json) -> Option<&Json> {
-            o.get("fill").filter(|f| f.is_object())
-        }
-        let mut reqs: Vec<&Json> = vec![req];
-        if element {
-            for o in req.get("openings").and_then(Json::as_array).into_iter().flatten() {
-                reqs.push(o);
-                reqs.extend(fill(o));
-            }
-        } else {
-            reqs.extend(fill(req));
-        }
-        let w = self.writer()?;
+    /// Check the GlobalIds `requests` (those of one operation, see
+    /// [`element_requests`] and [`opening_requests`]) ask for before anything
+    /// is written: each must be valid, new to the file and not repeated.
+    fn check_guids(&self, requests: &[&Json]) -> Result<()> {
+        let writer = self.open_writer()?;
         let mut seen = HashSet::new();
-        for r in reqs {
-            if let Some(g) = w.check_guid(args::str(r, "guid"), args::str(r, "key"))? {
-                if !seen.insert(g.clone()) {
-                    return err(format!("duplicate GlobalId {g:?}: the request gives it twice; GlobalIds must be unique"));
+        for request in requests {
+            if let Some(guid) = writer.check_guid(args::str(request, "guid"), args::str(request, "key"))? {
+                if !seen.insert(guid.clone()) {
+                    return err(format!("duplicate GlobalId {guid:?}: the request gives it twice; GlobalIds must be unique"));
                 }
             }
         }
@@ -527,7 +548,7 @@ impl<W: Write> Session<W> {
     /// their fills) without writing anything; returns its definition.
     fn check_element(&self, req: &Json, bin: &[u8]) -> Result<ElementDef> {
         let d = self.element_def(req)?;
-        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let w = self.open_writer()?;
         w.check_element(&d)?;
         self.geometry(req, bin)?;
         if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
@@ -548,7 +569,7 @@ impl<W: Write> Session<W> {
         if !req.is_object() {
             return err("an opening must be an object");
         }
-        let w = self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))?;
+        let w = self.open_writer()?;
         let pl = placement(req.get("placement").unwrap_or(&Json::Null))?;
         let items = item_ids(req)?;
         let new = self.geometry(req, &[])?;
@@ -578,7 +599,7 @@ impl<W: Write> Session<W> {
     /// The whole request is checked before anything is written, so a refused
     /// one leaves the session usable.
     fn element(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
-        self.check_guids(req, true)?;
+        self.check_guids(&element_requests(req))?;
         let mut d = self.check_element(req, bin)?;
         d.items = self.items(req, bin)?;
         let w = self.writer()?;
@@ -597,7 +618,7 @@ impl<W: Write> Session<W> {
 
     /// Cut an opening into `host`; `fill` is an element id or an element request.
     fn opening(&mut self, host: Id, req: &Json) -> Result<Json> {
-        self.check_guids(req, false)?;
+        self.check_guids(&opening_requests(req))?;
         self.check_opening(Some(host), req)?;
         let placement = placement(req.get("placement").unwrap_or(&Json::Null))?;
         let items = self.items(req, &[])?;
@@ -649,103 +670,119 @@ impl<W: Write> Session<W> {
         format!("Level {number}")
     }
 
+    /// Run one operation other than `status` and `finish`.
     fn run_op(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
-            "storey" => {
-                let name = string(req, "name").unwrap_or_else(|| self.unused_storey_name());
-                if let Some(&id) = self.storeys.get(&name) {
-                    return Ok(json!({"id": id, "existing": true}));
-                }
-                let d = StoreyDef {
-                    name: name.clone(),
-                    elevation: num(req, "elevation")?.unwrap_or(0.0),
-                    long_name: string(req, "long_name"),
-                    guid: string(req, "guid"),
-                    key: string(req, "key"),
-                    psets: psets(req.get("psets"))?,
-                };
-                let id = self.writer()?.add_storey(&d)?;
-                self.storeys.insert(name, id);
-                if !self.local {
-                    self.elevations.insert(id, d.elevation);
-                }
-                self.last_storey = Some(id);
-                Ok(json!({"id": id}))
-            }
-            "material" => {
-                let name = args::req_str(req, "name", "material needs a name")?.to_string();
-                if let Some(&id) = self.materials.get(&name) {
-                    return Ok(json!({"id": id, "existing": true}));
-                }
-                let c = color(req.get("color").unwrap_or(&Json::Null))?;
-                let id = self.writer()?.add_material(&name, c, args::str(req, "category"))?;
-                self.materials.insert(name, id);
-                Ok(json!({"id": id}))
-            }
-            "type" => {
-                let class = args::req_str(req, "class", "type needs a class")?.to_string();
-                let material = self.lookup(req.get("material"), &self.materials, "material")?;
-                let d = TypeDef {
-                    class,
-                    name: string(req, "name"),
-                    description: string(req, "description"),
-                    element_type: string(req, "element_type"),
-                    predefined_type: string(req, "predefined_type"),
-                    tag: string(req, "tag"),
-                    guid: string(req, "guid"),
-                    key: string(req, "key"),
-                    material,
-                    psets: psets(req.get("psets"))?,
-                };
-                let id = self.writer()?.add_type(&d)?;
-                if let Some(n) = &d.name {
-                    self.types.insert(n.clone(), id);
-                }
-                Ok(json!({"id": id}))
-            }
-            "mesh" => {
-                let (p, i, _) = mesh_arrays(req, bin)?;
-                let c = color(req.get("color").unwrap_or(&Json::Null))?;
-                let id = self.writer()?.add_mesh(&Mesh { positions: &p, indices: &i, color: c })?;
-                Ok(json!({"item": id}))
-            }
-            "extrusion" => {
-                let x = extrusion(req)?;
-                Ok(json!({"item": self.writer()?.add_extrusion(&x)?}))
-            }
+            "storey" => self.op_storey(req),
+            "material" => self.op_material(req),
+            "type" => self.op_type(req),
+            "mesh" => self.op_mesh(req, bin),
+            "extrusion" => self.op_extrusion(req),
             "element" => self.element(req, bin),
-            "opening" => {
-                let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error("opening needs \"host\" (the element id)".into()))?;
-                self.opening(host, req)
-            }
-            _ if crate::shapes::OPS.contains(&op) => {
-                let mut r = req.clone();
-                let storey = match self.lookup(req.get("storey"), &self.storeys, "storey")? {
-                    Some(id) => Some(id),
-                    None => self.last_storey,
-                };
-                if let (Some(id), Some(m)) = (storey, r.as_object_mut()) {
-                    m.insert("storey".into(), json!(id));
-                }
-                let elev = storey.and_then(|id| self.elevations.get(&id).copied()).unwrap_or(0.0);
-                let unit = self.writer()?.options().length_unit.metres();
-                let el = crate::shapes::expand(op, &r, elev, unit)?;
-                self.element(&el, &[])
-            }
-            "pset" => {
-                let t = self.pset_target(req.get("element"))?;
-                let name = args::req_str(req, "name", "pset needs a name")?.to_string();
-                let id = if let Some(q) = req.get("quantities") {
-                    let q = QuantitySet { name, quantities: quantities(q)? };
-                    self.writer()?.add_quantities(t, &q)?
-                } else {
-                    let p = PropertySet { name, properties: properties(req.get("properties").unwrap_or(&Json::Object(Map::new())))? };
-                    self.writer()?.add_pset(t, &p)?
-                };
-                Ok(json!({"id": id}))
-            }
+            "opening" => self.op_opening(req),
+            "pset" => self.op_pset(req),
+            _ if crate::shapes::OPS.contains(&op) => self.op_shape(op, req),
             _ => err(format!("unknown writer operation {op:?}")),
         }
+    }
+
+    fn op_storey(&mut self, req: &Json) -> Result<Json> {
+        let name = string(req, "name").unwrap_or_else(|| self.unused_storey_name());
+        if let Some(&id) = self.storeys.get(&name) {
+            return Ok(json!({"id": id, "existing": true}));
+        }
+        let storey = StoreyDef {
+            name: name.clone(),
+            elevation: num(req, "elevation")?.unwrap_or(0.0),
+            long_name: string(req, "long_name"),
+            guid: string(req, "guid"),
+            key: string(req, "key"),
+            psets: psets(req.get("psets"))?,
+        };
+        let id = self.writer()?.add_storey(&storey)?;
+        self.storeys.insert(name, id);
+        if !self.local {
+            self.elevations.insert(id, storey.elevation);
+        }
+        self.last_storey = Some(id);
+        Ok(json!({"id": id}))
+    }
+
+    fn op_material(&mut self, req: &Json) -> Result<Json> {
+        let name = args::req_str(req, "name", "material needs a name")?.to_string();
+        if let Some(&id) = self.materials.get(&name) {
+            return Ok(json!({"id": id, "existing": true}));
+        }
+        let color = color(req.get("color").unwrap_or(&Json::Null))?;
+        let id = self.writer()?.add_material(&name, color, args::str(req, "category"))?;
+        self.materials.insert(name, id);
+        Ok(json!({"id": id}))
+    }
+
+    fn op_type(&mut self, req: &Json) -> Result<Json> {
+        let class = args::req_str(req, "class", "type needs a class")?.to_string();
+        let material = self.lookup(req.get("material"), &self.materials, "material")?;
+        let type_def = TypeDef {
+            class,
+            name: string(req, "name"),
+            description: string(req, "description"),
+            element_type: string(req, "element_type"),
+            predefined_type: string(req, "predefined_type"),
+            tag: string(req, "tag"),
+            guid: string(req, "guid"),
+            key: string(req, "key"),
+            material,
+            psets: psets(req.get("psets"))?,
+        };
+        let id = self.writer()?.add_type(&type_def)?;
+        if let Some(name) = type_def.name {
+            self.types.insert(name, id);
+        }
+        Ok(json!({"id": id}))
+    }
+
+    fn op_mesh(&mut self, req: &Json, bin: &[u8]) -> Result<Json> {
+        let (positions, indices, _) = mesh_arrays(req, bin)?;
+        let color = color(req.get("color").unwrap_or(&Json::Null))?;
+        let id = self.writer()?.add_mesh(&Mesh { positions: &positions, indices: &indices, color })?;
+        Ok(json!({"item": id}))
+    }
+
+    fn op_extrusion(&mut self, req: &Json) -> Result<Json> {
+        let extrusion = extrusion(req)?;
+        Ok(json!({"item": self.writer()?.add_extrusion(&extrusion)?}))
+    }
+
+    fn op_opening(&mut self, req: &Json) -> Result<Json> {
+        let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error("opening needs \"host\" (the element id)".into()))?;
+        self.opening(host, req)
+    }
+
+    fn op_pset(&mut self, req: &Json) -> Result<Json> {
+        let target = self.pset_target(req.get("element"))?;
+        let name = args::req_str(req, "name", "pset needs a name")?.to_string();
+        let id = if let Some(values) = req.get("quantities") {
+            let set = QuantitySet { name, quantities: quantities(values)? };
+            self.writer()?.add_quantities(target, &set)?
+        } else {
+            let set = PropertySet { name, properties: properties(req.get("properties").unwrap_or(&Json::Object(Map::new())))? };
+            self.writer()?.add_pset(target, &set)?
+        };
+        Ok(json!({"id": id}))
+    }
+
+    /// A building operation (`wall`, `slab`, ...) on its storey: the one
+    /// named, or else the last one added.
+    fn op_shape(&mut self, op: &str, req: &Json) -> Result<Json> {
+        let mut req = req.clone();
+        let storey = self.lookup(req.get("storey"), &self.storeys, "storey")?.or(self.last_storey);
+        if let (Some(id), Some(fields)) = (storey, req.as_object_mut()) {
+            fields.insert("storey".into(), json!(id));
+        }
+        let elevation = storey.and_then(|id| self.elevations.get(&id).copied()).unwrap_or(0.0);
+        let unit = self.writer()?.options().length_unit.metres();
+        let element = crate::shapes::expand(op, &req, elevation, unit)?;
+        self.element(&element, &[])
     }
 }
 

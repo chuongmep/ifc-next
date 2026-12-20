@@ -72,7 +72,7 @@ impl<W: Write> Writer<W> {
         if let Some(i) = m.positions.iter().position(|v| !v.is_finite()) {
             bail!("mesh vertex {} is not finite", i / 3);
         }
-        if !m.indices.chunks_exact(3).any(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+        if !m.indices.chunks_exact(3).any(is_proper) {
             bail!("mesh has no triangles");
         }
         Ok(())
@@ -120,79 +120,65 @@ impl<W: Write> Writer<W> {
     /// [`ElementDef::items`]. An item may be shared by several elements.
     pub fn add_mesh(&mut self, m: &Mesh) -> Result<Id> {
         self.check_mesh(m)?;
-        let nv = m.positions.len() / 3;
-        let tris: Vec<[u32; 3]> = m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
-        let dropped = m.indices.len() / 3 - tris.len();
-        if dropped > 0 {
+        let mesh = UsedMesh::new(m);
+        if mesh.triangles.len() < m.indices.len() / 3 {
             self.warn("degenerate triangles (repeated vertex) were dropped".into());
         }
-        if tris.is_empty() {
-            bail!("mesh has no triangles");
-        }
-        // keep only used vertices, renumbered in first-use order
-        let mut remap = vec![u32::MAX; nv];
-        let mut used: Vec<u32> = Vec::new();
-        let tris: Vec<[u32; 3]> = tris
-            .iter()
-            .map(|t| {
-                t.map(|i| {
-                    if remap[i as usize] == u32::MAX {
-                        remap[i as usize] = used.len() as u32;
-                        used.push(i);
-                    }
-                    remap[i as usize]
-                })
-            })
-            .collect();
-        let closed = is_closed(&tris);
-        let p = |i: u32| [m.positions[i as usize * 3], m.positions[i as usize * 3 + 1], m.positions[i as usize * 3 + 2]];
-        let (id, kind) = if self.ifc4() {
-            let mut s = String::with_capacity(used.len() * 40 + 32);
-            s.push_str("IFCCARTESIANPOINTLIST3D((");
-            for (k, &i) in used.iter().enumerate() {
-                if k > 0 {
-                    s.push(',');
-                }
-                s.push_str(&step::reals(&p(i)));
-            }
-            s.push_str("))");
-            let pl = self.write_entity(&s)?;
-            let mut s = String::with_capacity(tris.len() * 20 + 64);
-            let _ = write!(s, "IFCTRIANGULATEDFACESET(#{pl},$,{},(", if closed { ".T." } else { ".F." });
-            for (k, t) in tris.iter().enumerate() {
-                if k > 0 {
-                    s.push(',');
-                }
-                let _ = write!(s, "({},{},{})", t[0] + 1, t[1] + 1, t[2] + 1);
-            }
-            s.push_str("),$)");
-            (self.write_entity(&s)?, Kind::Tessellation)
-        } else {
-            let mut pts = Vec::with_capacity(used.len());
-            for &i in &used {
-                pts.push(self.point(p(i))?);
-            }
-            let mut faces = Vec::with_capacity(tris.len());
-            for t in &tris {
-                let lp = self.write_entity(&format!("IFCPOLYLOOP((#{},#{},#{}))", pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]))?;
-                let b = self.write_entity(&format!("IFCFACEOUTERBOUND(#{lp},.T.)"))?;
-                faces.push(self.write_entity(&format!("IFCFACE((#{b}))"))?);
-            }
-            if closed {
-                let sh = self.write_entity(&format!("IFCCLOSEDSHELL({})", step::refs(&faces)))?;
-                (self.write_entity(&format!("IFCFACETEDBREP(#{sh})"))?, Kind::Brep)
-            } else {
-                let sh = self.write_entity(&format!("IFCOPENSHELL({})", step::refs(&faces)))?;
-                (self.write_entity(&format!("IFCSHELLBASEDSURFACEMODEL((#{sh}))"))?, Kind::Surface)
-            }
-        };
+        let closed = is_closed(&mesh.triangles);
+        let (id, kind) = if self.ifc4() { (self.write_face_set(&mesh, closed)?, Kind::Tessellation) } else { self.write_faces(&mesh, closed)? };
         self.items.insert(id, kind);
         self.summary.items += 1;
-        self.summary.triangles += tris.len() as u64;
+        self.summary.triangles += mesh.triangles.len() as u64;
         if let Some(c) = m.color {
             self.style_item(id, c)?;
         }
         Ok(id)
+    }
+
+    /// `mesh` as an `IfcTriangulatedFaceSet` (IFC4).
+    fn write_face_set(&mut self, mesh: &UsedMesh, closed: bool) -> Result<Id> {
+        let mut s = String::with_capacity(mesh.vertices.len() * 40 + 32);
+        s.push_str("IFCCARTESIANPOINTLIST3D((");
+        for (k, p) in mesh.points().enumerate() {
+            if k > 0 {
+                s.push(',');
+            }
+            s.push_str(&step::reals(&p));
+        }
+        s.push_str("))");
+        let points = self.write_entity(&s)?;
+        let mut s = String::with_capacity(mesh.triangles.len() * 20 + 64);
+        let _ = write!(s, "IFCTRIANGULATEDFACESET(#{points},$,{},(", if closed { ".T." } else { ".F." });
+        for (k, t) in mesh.triangles.iter().enumerate() {
+            if k > 0 {
+                s.push(',');
+            }
+            let _ = write!(s, "({},{},{})", t[0] + 1, t[1] + 1, t[2] + 1);
+        }
+        s.push_str("),$)");
+        self.write_entity(&s)
+    }
+
+    /// `mesh` face by face (IFC2X3): a brep when `closed`, else a surface model.
+    fn write_faces(&mut self, mesh: &UsedMesh, closed: bool) -> Result<(Id, Kind)> {
+        let mut points = Vec::with_capacity(mesh.vertices.len());
+        for p in mesh.points() {
+            points.push(self.point(p)?);
+        }
+        let mut faces = Vec::with_capacity(mesh.triangles.len());
+        for t in &mesh.triangles {
+            let [a, b, c] = t.map(|i| points[i as usize]);
+            let polygon = self.write_entity(&format!("IFCPOLYLOOP((#{a},#{b},#{c}))"))?;
+            let bound = self.write_entity(&format!("IFCFACEOUTERBOUND(#{polygon},.T.)"))?;
+            faces.push(self.write_entity(&format!("IFCFACE((#{bound}))"))?);
+        }
+        if closed {
+            let shell = self.write_entity(&format!("IFCCLOSEDSHELL({})", step::refs(&faces)))?;
+            Ok((self.write_entity(&format!("IFCFACETEDBREP(#{shell})"))?, Kind::Brep))
+        } else {
+            let shell = self.write_entity(&format!("IFCOPENSHELL({})", step::refs(&faces)))?;
+            Ok((self.write_entity(&format!("IFCSHELLBASEDSURFACEMODEL((#{shell}))"))?, Kind::Surface))
+        }
     }
 
     fn polyline(&mut self, pts: &[[f64; 2]]) -> Result<Id> {
@@ -275,6 +261,44 @@ impl<W: Write> Writer<W> {
         };
         let rep = self.write_entity(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body_context, step::refs(items)))?;
         Ok(format!("#{}", self.write_entity(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?))
+    }
+}
+
+/// Whether a triangle has three different vertices.
+fn is_proper(t: &[u32]) -> bool {
+    t[0] != t[1] && t[1] != t[2] && t[0] != t[2]
+}
+
+/// A mesh without its degenerate triangles and the vertices no triangle
+/// uses: the vertices are numbered in the order the triangles use them.
+struct UsedMesh<'a> {
+    positions: &'a [f64],
+    /// The vertex of `positions` each vertex was.
+    vertices: Vec<u32>,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl<'a> UsedMesh<'a> {
+    fn new(m: &Mesh<'a>) -> UsedMesh<'a> {
+        let mut new_index = vec![u32::MAX; m.positions.len() / 3];
+        let mut vertices: Vec<u32> = Vec::new();
+        let mut renumber = |i: u32| {
+            let new = &mut new_index[i as usize];
+            if *new == u32::MAX {
+                *new = vertices.len() as u32;
+                vertices.push(i);
+            }
+            *new
+        };
+        let triangles = m.indices.chunks_exact(3).filter(|t| is_proper(t)).map(|t| [renumber(t[0]), renumber(t[1]), renumber(t[2])]).collect();
+        UsedMesh { positions: m.positions, vertices, triangles }
+    }
+
+    fn points(&self) -> impl Iterator<Item = [f64; 3]> + '_ {
+        self.vertices.iter().map(|&i| {
+            let at = i as usize * 3;
+            [self.positions[at], self.positions[at + 1], self.positions[at + 2]]
+        })
     }
 }
 

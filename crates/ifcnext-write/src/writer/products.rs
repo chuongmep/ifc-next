@@ -160,16 +160,16 @@ impl<W: Write> Writer<W> {
     /// writing: the container, the type and material, the geometry items,
     /// the placement, the property and quantity sets and the GlobalId.
     fn plan_element(&self, el: &ElementDef) -> Result<ElementPlan> {
-        let (parent_pl, frame) = self.resolve_container(el.storey)?;
+        let (parent_placement, frame) = self.resolve_container(el.storey)?;
         let new_type = self.adopt_external(el.type_id, Role::Type)?;
         let new_material = self.adopt_external(el.material, Role::Material)?;
         self.item_kinds(&el.items)?;
         // placement relative to the container (appending: already local)
-        let rel = if self.append_from.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
-        rel.axes()?;
+        let relative = if self.append_from.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
+        relative.axes()?;
         Self::check_sets(&el.psets, &el.quantities)?;
         self.check_guid(el.guid.as_deref(), el.key.as_deref())?;
-        Ok(ElementPlan { parent_pl, frame, new_type, new_material, rel })
+        Ok(ElementPlan { parent_placement, frame, new_type, new_material, relative })
     }
 
     /// Check an element as [`Writer::add_element`] would, without writing
@@ -181,78 +181,24 @@ impl<W: Write> Writer<W> {
 
     /// Add an element (or space). Returns its id, for [`Writer::add_pset`].
     pub fn add_element(&mut self, el: &ElementDef) -> Result<Id> {
-        let space = schema::is_space(&el.class);
-        let ElementPlan { parent_pl, frame, new_type, new_material, rel } = self.plan_element(el)?;
+        let ElementPlan { parent_placement, frame, new_type, new_material, relative } = self.plan_element(el)?;
         // checked before anything is written (and the GlobalId taken last)
-        let g = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
+        let guid = self.guid_for(el.guid.as_deref(), el.key.as_deref())?;
         if let Some(t) = new_type {
             self.types.insert(t, ("", vec![]));
         }
         if let Some(m) = new_material {
             self.materials.insert(m, (None, vec![]));
         }
-        // colour items that have none
-        let color = el.color.or_else(|| el.material.and_then(|m| self.materials.get(&m).and_then(|x| x.0)));
-        if let Some(c) = color {
-            for &i in &el.items {
-                self.style_item(i, c)?;
-            }
-        }
-        let ax = self.axis3(&rel)?;
-        let pl = self.write_entity(&format!("IFCLOCALPLACEMENT(#{parent_pl},#{ax})"))?;
+        self.color_plain_items(el)?;
+        let axes = self.axis3(&relative)?;
+        let placement = self.write_entity(&format!("IFCLOCALPLACEMENT(#{parent_placement},#{axes})"))?;
         let shape = self.body_shape(&el.items)?;
-        self.last_guid.clone_from(&g);
-        let head = |ent: &str, ot: Option<&str>, owner_history: Id| {
-            format!(
-                "{ent}('{g}',#{owner_history},{},{},{},#{pl},{shape}",
-                step::opt_string(el.name.as_deref()),
-                step::opt_string(el.description.as_deref()),
-                step::opt_string(ot),
-            )
-        };
-        let id = if space {
-            let mut s = head("IFCSPACE", el.object_type.as_deref(), self.owner_history);
-            let _ = write!(s, ",{},.ELEMENT.,", step::opt_string(el.long_name.as_deref()));
-            if self.ifc4() {
-                s.push_str(&step::enumeration(el.predefined_type.as_deref().unwrap_or("NOTDEFINED")));
-            } else {
-                s.push_str(".INTERNAL.");
-            }
-            s.push_str(",$)");
-            let id = self.write_entity(&s)?;
-            match el.storey.and_then(|st| self.storeys.iter_mut().find(|x| x.id == st)) {
-                Some(st) => st.spaces.push(id),
-                None => self.building_spaces.push(id),
-            }
-            self.spaces.insert(id);
-            self.summary.spaces += 1;
-            id
-        } else {
-            let (def, known) = schema::resolve(&el.class, self.opts.schema);
-            if !known {
-                self.warn(format!("unknown class {:?}: written as IfcBuildingElementProxy (ObjectType keeps the class)", el.class));
-            }
-            let ot = if known { el.object_type.clone() } else { el.object_type.clone().or_else(|| Some(el.class.clone())) };
-            let mut s = head(def.entity, ot.as_deref(), self.owner_history);
-            s.push(',');
-            s.push_str(&step::opt_string(el.tag.as_deref()));
-            render_slots(&mut s, def.slots, |slot| match slot {
-                Slot::Pt => Some(step::enumeration(if known { el.predefined_type.as_deref().unwrap_or("NOTDEFINED") } else { "NOTDEFINED" })),
-                Slot::Height => el.overall_height.map(step::real),
-                Slot::Width => el.overall_width.map(step::real),
-                _ => None,
-            });
-            s.push(')');
-            let id = self.write_entity(&s)?;
-            match el.storey.and_then(|st| self.storeys.iter_mut().find(|x| x.id == st)) {
-                Some(st) => st.elements.push(id),
-                None => self.building_elements.push(id),
-            }
-            self.summary.elements += 1;
-            id
-        };
+        self.last_guid.clone_from(&guid);
+        let product = ProductParts { guid, placement, shape };
+        let id = if schema::is_space(&el.class) { self.write_space(el, &product)? } else { self.write_product(el, &product)? };
         self.elements.insert(id);
-        self.element_containers.insert(id, (parent_pl, frame));
+        self.element_containers.insert(id, (parent_placement, frame));
         if let Some(t) = el.type_id {
             self.types.get_mut(&t).expect("checked").1.push(id);
         }
@@ -265,6 +211,86 @@ impl<W: Write> Writer<W> {
         for q in &el.quantities {
             self.add_quantities(id, q)?;
         }
+        Ok(id)
+    }
+
+    /// Colour the items of `el` that have no colour of their own with that of
+    /// the element, or else of its material.
+    fn color_plain_items(&mut self, el: &ElementDef) -> Result<()> {
+        let of_material = || el.material.and_then(|m| self.materials.get(&m)).and_then(|(color, _)| *color);
+        let Some(color) = el.color.or_else(of_material) else { return Ok(()) };
+        for &item in &el.items {
+            self.style_item(item, color)?;
+        }
+        Ok(())
+    }
+
+    /// The start of a product's entity: its name and the arguments from
+    /// GlobalId to Representation.
+    fn product_head(&self, entity: &str, object_type: Option<&str>, el: &ElementDef, product: &ProductParts) -> String {
+        format!(
+            "{entity}('{}',#{},{},{},{},#{},{}",
+            product.guid,
+            self.owner_history,
+            step::opt_string(el.name.as_deref()),
+            step::opt_string(el.description.as_deref()),
+            step::opt_string(object_type),
+            product.placement,
+            product.shape,
+        )
+    }
+
+    /// The storey `id`, when the element is in one (else it is in the building).
+    fn storey_mut(&mut self, id: Option<Id>) -> Option<&mut Storey> {
+        let id = id?;
+        self.storeys.iter_mut().find(|s| s.id == id)
+    }
+
+    /// Write `el` as an `IfcSpace` of its storey, or of the building.
+    fn write_space(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
+        let mut s = self.product_head("IFCSPACE", el.object_type.as_deref(), el, product);
+        let _ = write!(s, ",{},.ELEMENT.,", step::opt_string(el.long_name.as_deref()));
+        if self.ifc4() {
+            s.push_str(&step::enumeration(el.predefined_type.as_deref().unwrap_or("NOTDEFINED")));
+        } else {
+            s.push_str(".INTERNAL.");
+        }
+        s.push_str(",$)");
+        let id = self.write_entity(&s)?;
+        match self.storey_mut(el.storey) {
+            Some(storey) => storey.spaces.push(id),
+            None => self.building_spaces.push(id),
+        }
+        self.spaces.insert(id);
+        self.summary.spaces += 1;
+        Ok(id)
+    }
+
+    /// Write `el` as an element of its class (a proxy for an unknown one),
+    /// contained in its storey, or in the building.
+    fn write_product(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
+        let (def, known) = schema::resolve(&el.class, self.opts.schema);
+        if !known {
+            self.warn(format!("unknown class {:?}: written as IfcBuildingElementProxy (ObjectType keeps the class)", el.class));
+        }
+        let object_type = el.object_type.as_deref().or(if known { None } else { Some(el.class.as_str()) });
+        let mut s = self.product_head(def.entity, object_type, el, product);
+        s.push(',');
+        s.push_str(&step::opt_string(el.tag.as_deref()));
+        let predefined_type = el.predefined_type.as_deref().filter(|_| known).unwrap_or("NOTDEFINED");
+        render_slots(&mut s, def.slots, |slot| match slot {
+            Slot::Pt => Some(step::enumeration(predefined_type)),
+            Slot::Height => el.overall_height.map(step::real),
+            Slot::Width => el.overall_width.map(step::real),
+            _ => None,
+        });
+        s.push(')');
+        let id = self.write_entity(&s)?;
+        match self.storey_mut(el.storey) {
+            Some(storey) => storey.elements.push(id),
+            None => self.building_elements.push(id),
+        }
+        self.summary.elements += 1;
         Ok(id)
     }
 
@@ -343,11 +369,21 @@ impl<W: Write> Writer<W> {
 
 /// What [`Writer::plan_element`] resolved for an accepted element.
 struct ElementPlan {
-    parent_pl: Id,
+    parent_placement: Id,
+    /// World placement of the container.
     frame: Placement,
     new_type: Option<Id>,
     new_material: Option<Id>,
-    rel: Placement,
+    /// Placement relative to the container.
+    relative: Placement,
+}
+
+/// What an element's entity refers to, already written.
+struct ProductParts {
+    guid: String,
+    placement: Id,
+    /// `#id` of the product definition shape, or `$`.
+    shape: String,
 }
 
 /// Append `slots` to `s`, each after a comma: literal slots as they are,
