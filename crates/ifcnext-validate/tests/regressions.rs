@@ -226,3 +226,70 @@ fn an_ids_with_a_long_enumeration_is_read() {
     assert_eq!((r.rules[0].failed, r.rules[0].errors), (4, 0));
     assert!(r.rules[0].failures[0].message.contains("a classification must be one of Pr_20_0000"), "{}", &r.rules[0].failures[0].message[..200]);
 }
+
+/// What each predicate asks and shows, in the message of the failure on a door 900 mm wide.
+#[test]
+fn every_predicate_says_what_it_asks() {
+    let m = common::model();
+    for (condition, want) in [
+        (json!({"property": "Nope", "op": "exists"}), "Nope is required (missing)"),
+        (json!({"property": "Name", "op": "not exists"}), "Name must be empty"),
+        (json!({"property": "OverallWidth", "op": "greater than", "value": 900, "unit": "mm"}), "OverallWidth must be more than 900 mm (is 900 mm)"),
+        (json!({"property": "OverallWidth", "op": "at least", "value": "0.95 m", "tolerance": 0.01}), "OverallWidth must be at least 0.95 m (± 0.01 m) (is 0.9 m)"),
+        (json!({"property": "OverallWidth", "op": "less than", "value": 900}), "OverallWidth must be less than 900 (is 900)"),
+        (json!({"property": "OverallWidth", "op": "at most", "value": 800}), "OverallWidth must be at most 800 (is 900)"),
+        (json!({"property": "OverallWidth", "op": "between", "value": "1..2", "unit": "m"}), "OverallWidth must be between 1 and 2 m (is 0.9 m)"),
+        (json!({"property": "OverallWidth", "op": "equals", "value": "800 mm"}), "OverallWidth must be 800 mm (is 900 mm)"),
+        (json!({"property": "OverallWidth", "op": "not in list", "value": [900, 800]}), "OverallWidth must not be one of 900, 800 (is 900)"),
+        (json!({"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": "no"}), "Pset_DoorCommon.IsExternal must be no (is true)"),
+        (json!({"property": "Name", "op": "in list", "value": "D8; D9"}), "Name must be one of 'D8', 'D9' (is D1)"),
+        (json!({"property": "Name", "op": "not contains", "value": "d"}), "Name must not contain 'd' (is D1)"),
+        (json!({"property": "Name", "op": "starts with", "value": "W"}), "Name must start with 'W' (is D1)"),
+        (json!({"property": "Name", "op": "ends with", "value": "9"}), "Name must end with '9' (is D1)"),
+        (json!({"property": "Name", "op": "matches", "value": "W\\d"}), "Name must match W\\d (is D1)"),
+        (json!({"property": "Name", "op": "like", "value": "W*"}), "Name must look like W* (is D1)"),
+        (json!({"property": "Name", "op": "equals property", "value": "@host.Name"}), "Name must equal @host.Name (is D1)"),
+        (json!({"property": "OverallHeight", "op": "unique"}), "OverallHeight must be unique (is 2100)"),
+        (json!({"op": "formula", "value": "[OverallWidth] > 900"}), "[OverallWidth] > 900"),
+        (json!({"property": "@materials.Name", "op": "equals", "value": "Wood"}), "@materials.Name must be 'Wood'"),
+    ] {
+        let r = run(&m, json!([{"types": "IfcDoor", "check": condition}]));
+        assert_eq!(r.rules[0].failures.first().map(|f| f.message.as_str()), Some(want), "{condition}");
+    }
+}
+
+#[test]
+fn the_problems_of_a_rule_come_in_the_order_of_its_keys() {
+    let e = problems(json!([{
+        "tags": 5, "enabled": "yes", "message": "}", "check": "1 +", "if": {"property": "A", "op": "at least", "value": "x"}, "where": "nonsense",
+        "types": 5, "scope": "model", "severity": "fatal", "name": 5, "id": "A", "chek": 1,
+    }]));
+    let places: Vec<&str> = e.lines().filter_map(|l| l.strip_prefix("rule A, ")?.split(':').next()).collect();
+    assert_eq!(places, ["chek", "name", "severity", "types", "where", "if", "check", "message", "tags", "enabled", "scope"], "{e}");
+}
+
+#[test]
+fn a_rule_of_a_table_is_reported_once_per_mistake() {
+    let e = RuleSet::parse(
+        "Rule ID;Severity;Enabled;Logic;Property;Predicate;Value\n\
+         A;error;maybe;CHECK;OverallWidth;at least;0,8\n\
+         A;info;;AND;OverallWidth;at most;1,2,3\n\
+         B;;;WHERE;Class;in list;Door;;extra\n\
+         B;;;WHERE;Class;in list;Door, IfcWall\n\
+         ;;;AND;;;5\n\
+         C;;;WHERE;Class;equals;'IfcDoor'\n\
+         A;;;CHECK;Class;equals;IfcDoor\n",
+    )
+    .unwrap_err()
+    .to_string();
+    let want = "rule A, row 2, Enabled: \"maybe\": use true or false\n\
+        rule A, row 3, Severity: \"info\" differs from \"error\" above in the same rule: give it once, on the rule's first row\n\
+        rule A, row 3, Value: at most needs a number, not \"1,2,3\" (write the decimal mark as a point: 0.8)\n\
+        row 4: 9 cells, the header has 7: a value right of the last column (a comma in a value? put the value in quotes)\n\
+        rule B, row 5, Value: \"Door\" is not an IFC class name (IfcDoor, IfcWall*, ...) (did you mean \"IfcDoor\"?)\n\
+        rule B, row 6: the row has no Property and no Predicate: fill them in (Property: OverallWidth, Predicate: at least)\n\
+        rule A, row 8, Rule ID: this rule id is used above: the rows of a rule follow one another (or leave the Rule ID empty to continue the rule above)\n\
+        rule A, row 8, Logic: the class chooses the elements: make this row a WHERE row (CHECK Class ... is not a check)\n\
+        rule C, row 7: the rule has no CHECK row: add one (CHECK, OverallWidth, at least, 813, mm)";
+    assert_eq!(e, want);
+}
