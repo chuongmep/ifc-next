@@ -1107,6 +1107,7 @@ mod tests {
 
     /// Which item types get which clean-up: this list must not change by accident.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "mostly the model as text")]
     fn post_processing_by_type() {
         let data = "ISO-10303-21;
 HEADER;
@@ -1200,6 +1201,7 @@ END-ISO-10303-21;
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "mostly the model as text")]
     fn faces_read_from_text_match_decoded_faces() {
         // a unit tetrahedron four times: a brep and a face set written plainly (read
         // straight from the text), and both written so that the entities are decoded

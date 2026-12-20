@@ -416,6 +416,7 @@ impl Graph {
     }
 
     /// The elements `rel` leads to from `id`, in a stable order, each once.
+    #[expect(clippy::too_many_lines, reason = "one arm per relation")]
     pub fn follow(&self, m: &Model, id: u64, rel: Rel) -> Vec<u64> {
         let one = |o: Option<&u64>| o.copied().into_iter().collect::<Vec<_>>();
         let many = |o: Option<&Vec<u64>>| o.cloned().unwrap_or_default();

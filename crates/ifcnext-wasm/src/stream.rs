@@ -182,6 +182,7 @@ impl<'m> MeshStream<'m> {
         Some(self.encode(&shapes, errors))
     }
 
+    #[expect(clippy::too_many_lines, reason = "the layout of the buffer in order; a hot path")]
     fn encode(&mut self, shapes: &[Placed], errors: Vec<Json>) -> Vec<u8> {
         let mut batches = [Batch::default(), Batch::default()];
         let mut geoms: Vec<(u64, Arc<Mesh>)> = Vec::new();

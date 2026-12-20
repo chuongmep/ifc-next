@@ -133,6 +133,7 @@ impl Mesh {
     /// opposite directions is sewn already), and only the ends of open edges
     /// split them: a vertex inside a sewn patch cannot close a gap. The work
     /// is that of the mesh's borders, not of its whole surface.
+    #[expect(clippy::too_many_lines, reason = "the steps share their buffers; a hot path")]
     pub fn fix_t_junctions(&mut self, eps: f64) -> bool {
         let n = self.pos.len();
         if n < 4 {

@@ -206,6 +206,7 @@ impl Kernel<'_> {
         Ok(v)
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm per profile type")]
     fn profile_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let (ty, a) = self.type_and_args(id)?;
         let segs = self.settings.segments;

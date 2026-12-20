@@ -433,6 +433,7 @@ impl<'a> Parser<'a> {
         r
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm per kind of value; a hot path")]
     fn value_inner(&mut self) -> std::result::Result<Value<'a>, usize> {
         self.ws();
         let s = self.s;
