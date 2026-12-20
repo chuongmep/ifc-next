@@ -13,7 +13,7 @@
 
 use crate::math::V3;
 use crate::mesh::Mesh;
-use crate::tess::{area2, triangulate, P2};
+use crate::tess::{twice_signed_area, triangulate, P2};
 
 /// Outcome of [`subtract`].
 #[derive(Debug)]
@@ -294,7 +294,7 @@ fn difference(lo: P2, hi: P2, rects: impl Iterator<Item = (P2, P2)> + Clone, t: 
         }
         let pts = grid.corners(&outline.ring(s, &mut seen));
         let c = outline.start_comp[s] as usize;
-        if area2(&pts) > 0.0 {
+        if twice_signed_area(&pts) > 0.0 {
             if outer[c].replace(pts).is_some() {
                 return None;
             }
@@ -323,8 +323,8 @@ fn extrude(pieces: &[Piece], a: usize, lo: f64, hi: f64) -> Option<Mesh> {
         let rings = std::iter::once(outer).chain(holes);
         for r in rings.clone() {
             for &p in r {
-                m.vertex(at(p, lo));
-                m.vertex(at(p, hi));
+                m.add_vertex(at(p, lo));
+                m.add_vertex(at(p, hi));
             }
         }
         let tris = triangulate(outer, holes);
@@ -332,13 +332,13 @@ fn extrude(pieces: &[Piece], a: usize, lo: f64, hi: f64) -> Option<Mesh> {
         let all: Vec<P2> = rings.clone().flatten().copied().collect();
         let mut sum = 0.0;
         for t in &tris {
-            let ar = area2(&[all[t[0] as usize], all[t[1] as usize], all[t[2] as usize]]);
+            let ar = twice_signed_area(&[all[t[0] as usize], all[t[1] as usize], all[t[2] as usize]]);
             if ar <= 0.0 {
                 return None;
             }
             sum += ar;
         }
-        let want = area2(outer) - holes.iter().map(|h| area2(h).abs()).sum::<f64>();
+        let want = twice_signed_area(outer) - holes.iter().map(|h| twice_signed_area(h).abs()).sum::<f64>();
         if (sum - want).abs() > 1e-9 * want.abs() {
             return None;
         }
@@ -365,7 +365,7 @@ fn extrude(pieces: &[Piece], a: usize, lo: f64, hi: f64) -> Option<Mesh> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::{boolean, repair, Op};
+    use crate::geom::{boolean, repair, BooleanOp};
     use crate::math::v3;
 
     const T: f64 = 1e-5;
@@ -377,7 +377,7 @@ mod tests {
     fn bsp(host: &Mesh, boxes: &[(V3, V3)]) -> Mesh {
         let mut m = host.clone();
         for &(a, b) in boxes {
-            m = boolean(&m, &Mesh::cuboid(a, b), Op::Difference);
+            m = boolean(&m, &Mesh::cuboid(a, b), BooleanOp::Difference);
         }
         repair(&mut m);
         m
@@ -458,8 +458,8 @@ mod tests {
         assert!(matches!(r, Cut::Fallback));
         // rotated cutter
         let mut c = Mesh::cuboid(v3(-0.5, -1., -0.5), v3(0.5, 1., 0.5));
-        c.transform(&crate::math::Tf::rotate(V3::ZERO, V3::Y, 0.3));
-        c.transform(&crate::math::Tf::translate(v3(2., 0., 1.5)));
+        c.transform(&crate::math::Transform::rotate(V3::ZERO, V3::Y, 0.3));
+        c.transform(&crate::math::Transform::translate(v3(2., 0., 1.5)));
         assert!(matches!(subtract(&wall(), &[Cutter::new(c, T)], T), Cut::Fallback));
         // non-box host
         let mut l = bsp(&wall(), &[(v3(1., -1., 1.), v3(2., 1., 2.))]);

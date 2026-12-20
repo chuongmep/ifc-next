@@ -42,7 +42,7 @@ pub use stream::MeshStream;
 use buffer::{align4, start_buffer, Batch, OPAQUE_ALPHA};
 use ifcnext::export::{center as center_of, color_of, ExportOptions};
 use ifcnext::geom::{Kernel, Settings, Shape};
-use ifcnext::math::{Tf, V3};
+use ifcnext::math::{Transform, V3};
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
@@ -128,7 +128,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
 
 /// Add the parts of `s`, placed by `world`, to the batches. Returns its
 /// `ranges` (see the crate docs): one for each batch it has triangles in.
-fn add_shape(batches: &mut [Batch<f32>; 2], s: &Shape, world: &Tf) -> Vec<Json> {
+fn add_shape(batches: &mut [Batch<f32>; 2], s: &Shape, world: &Transform) -> Vec<Json> {
     let start = batches.each_ref().map(|b| (b.vertices(), b.triangles()));
     for p in &s.parts {
         if p.mesh.tri.is_empty() {

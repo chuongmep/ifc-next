@@ -109,8 +109,7 @@ when the minor version goes up, and each one is listed here.
 - Rust: `ifcnext_ops::ops::model::{MODEL_OPS, model_op}`, the table of the operations on an open model,
   which the C ABI, the HTTP API and the browser module read.
 - Rust: `ifcnext_validate` has full names for its types: `Value`, `syntax::NodeKind`, `compile::{Expr, BuiltinField,
-  Function}`. The short ones (`V`, `C`, `Ex`, `Fld`, `F`, `L`) still work, as aliases; `F` and `L` are now
-  one type, `Function`.
+  Function}`, and for the variants of `Expr`. `V` still works, as an alias of `Value`.
 
 ### Changed
 
@@ -121,6 +120,19 @@ when the minor version goes up, and each one is listed here.
   - `write::Error` and `edit::Error` are one type with `kind` (`Refused`, `NotFound`, `Exists`,
     `Conflict`, `Io`) and `message`, as `convert::Error` has; they were a text (`e.0`, now
     `e.message`). `e.is_io()` is `e.kind == ErrorKind::Io`.
+  - `query`: `Val` is `FieldValue`, `Index` is `RecordBuilder`, `Need` is `NeededFields`, `Op` is
+    `FilterOp`, `host_storeys` and `HostStorey` are `storey_mismatches` and `StoreyMismatch`.
+  - `math`: `Tf` is `Transform` and its `vec` is `direction`; `V3::norm` is `normalized`.
+  - `geom`: `Op` is `BooleanOp`, `Settings::instancing` is `min_uses_to_share` (the browser module's
+    option is still `instancing`).
+  - `Mesh::vertex` is `add_vertex`; in `tess`, `area2` is `twice_signed_area`, `newell` is
+    `polygon_normal`, `face` and `face_indexed` are `triangulate_face` and
+    `triangulate_indexed_face`.
+  - `write::args`: `str`, `string`, `num`, `need`, `req` and `req_str` are `optional_str`,
+    `optional_string`, `optional_number`, `required_number`, `required` and `required_str`;
+    `write::layout::rel` is `relationship`.
+  - `edit`: `Editor::raw` is `type_and_args`; `raw::as_ref` and `raw::refs` are `reference_of` and
+    `each_reference`.
 - `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
   the limits on connections, request heads and slow clients. What a client can notice: header names
   arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a

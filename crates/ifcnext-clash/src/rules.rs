@@ -134,7 +134,7 @@ impl Selection {
 }
 
 fn filter_text(f: &Filter) -> String {
-    use ifcnext::query::Op::*;
+    use ifcnext::query::FilterOp::*;
     let op = match f.op {
         Eq => "=",
         Ne => "!=",

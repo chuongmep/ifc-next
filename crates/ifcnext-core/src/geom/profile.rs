@@ -2,8 +2,8 @@
 //! derived, mirrored, composite and centre-line profiles).
 
 use super::{ArgsExt, ItemContext, Kernel};
-use crate::math::{v3, Tf};
-use crate::tess::{arc, area2, clean_ring, fillet, offset_polyline, P2};
+use crate::math::{v3, Transform};
+use crate::tess::{arc, twice_signed_area, clean_ring, fillet, offset_polyline, P2};
 use crate::{bail, Result};
 use std::f64::consts::TAU;
 
@@ -28,10 +28,10 @@ impl Profile {
         if self.open {
             return 0.0;
         }
-        (area2(&self.outer).abs() - self.holes.iter().map(|h| area2(h).abs()).sum::<f64>()) / 2.0
+        (twice_signed_area(&self.outer).abs() - self.holes.iter().map(|h| twice_signed_area(h).abs()).sum::<f64>()) / 2.0
     }
     /// Apply `tf` to every point (as points in the XY plane; Z is dropped).
-    pub fn transform(&mut self, tf: &Tf) {
+    pub fn transform(&mut self, tf: &Transform) {
         let f = |p: &mut P2| {
             let q = tf.point(v3(p[0], p[1], 0.0));
             *p = [q.x, q.y];
@@ -46,12 +46,12 @@ impl Profile {
             return self.outer.len() >= 2;
         }
         self.outer = clean_ring(&self.outer, eps);
-        if area2(&self.outer) < 0.0 {
+        if twice_signed_area(&self.outer) < 0.0 {
             self.outer.reverse();
         }
         for h in self.holes.iter_mut() {
             *h = clean_ring(h, eps);
-            if area2(h) > 0.0 {
+            if twice_signed_area(h) > 0.0 {
                 h.reverse();
             }
         }
@@ -151,12 +151,12 @@ impl Profile {
         if pieces.len() <= 1 && self.holes.is_empty() {
             return vec![self];
         }
-        pieces.sort_by(|a, b| area2(b).abs().total_cmp(&area2(a).abs()));
-        let Some(sign) = pieces.first().map(|p| area2(p).signum()) else { return vec![] };
+        pieces.sort_by(|a, b| twice_signed_area(b).abs().total_cmp(&twice_signed_area(a).abs()));
+        let Some(sign) = pieces.first().map(|p| twice_signed_area(p).signum()) else { return vec![] };
         // pieces wound against the main piece and lying inside an outer piece are keyhole holes
         let (mut outers, mut inner): (Vec<Vec<P2>>, Vec<Vec<P2>>) = (vec![], vec![]);
         for p in pieces {
-            if area2(&p).signum() != sign && container(&p, &outers, eps).is_some() {
+            if twice_signed_area(&p).signum() != sign && container(&p, &outers, eps).is_some() {
                 inner.push(p);
             } else {
                 outers.push(p);
@@ -236,9 +236,9 @@ impl Kernel<'_> {
             }
             "IFCDERIVEDPROFILEDEF" | "IFCMIRROREDPROFILEDEF" => {
                 let mut v = self.profile_nested(a.reference(2)?, depth + 1, cx)?;
-                let mut tf = self.transform_op(a.at(3)).unwrap_or(Tf::IDENTITY);
+                let mut tf = self.transform_op(a.at(3)).unwrap_or(Transform::IDENTITY);
                 if ty == "IFCMIRROREDPROFILEDEF" {
-                    tf = Tf { x: -tf.x, ..tf };
+                    tf = Transform { x: -tf.x, ..tf };
                 }
                 for p in v.iter_mut() {
                     p.transform(&tf);
@@ -400,7 +400,7 @@ mod tests {
     fn normalisation() {
         let mut p = Profile { outer: vec![[0., 0.], [0., 1.], [1., 1.], [1., 0.], [0., 0.]], holes: vec![vec![[0.2, 0.2], [0.4, 0.2], [0.4, 0.4]]], open: false };
         assert!(p.normalize(1e-9));
-        assert!(area2(&p.outer) > 0.0 && area2(&p.holes[0]) < 0.0);
+        assert!(twice_signed_area(&p.outer) > 0.0 && twice_signed_area(&p.holes[0]) < 0.0);
         assert_eq!(p.outer.len(), 4);
         assert!((p.area() - (1.0 - 0.02)).abs() < 1e-12);
     }
@@ -410,6 +410,6 @@ mod tests {
         let r = rounded_rect(2.0, 1.0, 0.0, 16);
         assert_eq!(r.len(), 4);
         let e = ellipse(2.0, 1.0, 256);
-        assert!((area2(&e) / 2.0 - std::f64::consts::PI * 2.0).abs() < 1e-3);
+        assert!((twice_signed_area(&e) / 2.0 - std::f64::consts::PI * 2.0).abs() < 1e-3);
     }
 }

@@ -6,7 +6,7 @@ use crate::relations::{ordered_pair, read_relations, Related};
 use crate::report::{Clash, Item, Report, TestResult};
 use crate::rules::{Kind, Test};
 use ifcnext::geom::Kernel;
-use ifcnext::query::{Index, Need, Record, Val};
+use ifcnext::query::{RecordBuilder, NeededFields, Record, FieldValue};
 use ifcnext::Model;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -127,7 +127,7 @@ struct ChosenElement {
 
 impl ChosenElement {
     fn item(&self, model_index: usize, model: &Model, same_fields: &[String]) -> Item {
-        let text = |field: &str| self.record.get(field).filter(|v| **v != Val::Null).map(Val::to_text);
+        let text = |field: &str| self.record.get(field).filter(|v| **v != FieldValue::Null).map(FieldValue::to_text);
         Item {
             model: model_index,
             id: self.id,
@@ -143,7 +143,7 @@ impl ChosenElement {
 /// The products of a model that some test selects.
 fn choose_elements(model_name: &str, model: &Model, kernel: &Kernel, tests: &[Test], same_fields: &[String]) -> Vec<ChosenElement> {
     let fields: Vec<&str> = BASE_FIELDS.iter().copied().chain(tests.iter().flat_map(Test::fields)).chain(same_fields.iter().map(String::as_str)).collect();
-    let index = Index::new(model, Need::for_fields(Some(fields.iter().copied())));
+    let index = RecordBuilder::new(model, NeededFields::for_fields(Some(fields.iter().copied())));
     let choose = |id: u64| {
         let entity = model.get(id)?;
         let record = index.record(&entity);

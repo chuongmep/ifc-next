@@ -99,7 +99,7 @@ pub struct Deleted {
 impl Editor {
     /// Whether the first argument of `#id` is a GlobalId.
     pub(crate) fn rooted(&self, id: u64) -> bool {
-        self.raw(id).is_some_and(|(_, r)| raw::guid_of(r).is_some())
+        self.type_and_args(id).is_some_and(|(_, r)| raw::guid_of(r).is_some())
     }
 
     /// Whether `#id` has the layout of an `IfcProduct`: eight attributes or
@@ -165,7 +165,7 @@ impl Editor {
         if index == 0 {
             self.check_new_guid(id, &text)?;
         }
-        let (_, args) = self.raw(id).expect("exists");
+        let (_, args) = self.type_and_args(id).expect("exists");
         let args = raw::replace_arg(args, index, text.as_bytes()).map_err(|e| e.within(format!("{ty} #{id}")))?;
         self.put(id, &ty, args);
         Ok(index)
@@ -205,7 +205,7 @@ impl Editor {
         if !self.is_type_object(obj) {
             return None;
         }
-        let (_, args) = self.raw(obj)?;
+        let (_, args) = self.type_and_args(obj)?;
         type_psets(args).into_iter().find(|&set| self.type_of(set) == Some(kind.entity()) && self.str_arg(set, ROOT_NAME).as_deref() == Some(name))
     }
 
@@ -216,7 +216,7 @@ impl Editor {
     /// Write `sets` as the HasPropertySets of a type object.
     fn set_type_sets(&mut self, type_object: u64, sets: &[u64]) -> Result<()> {
         let list = if sets.is_empty() { "$".to_string() } else { step::refs(sets) };
-        let (_, args) = self.raw(type_object).expect("exists");
+        let (_, args) = self.type_and_args(type_object).expect("exists");
         let args = raw::replace_arg(args, TYPE_PSETS, list.as_bytes())?;
         self.put_args(type_object, args)
     }
@@ -225,7 +225,7 @@ impl Editor {
     /// IfcRelDefinesByProperties must not name a type.
     fn type_set_owned_by(&mut self, type_object: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
         let owner_history = self.owner_history();
-        let (_, args) = self.raw(type_object).expect("exists");
+        let (_, args) = self.type_and_args(type_object).expect("exists");
         let mut sets = type_psets(args);
         let Some(set) = self.find_type_set(type_object, kind, name) else {
             let set = self.add_empty_set(kind, name, &owner_history);
@@ -252,7 +252,7 @@ impl Editor {
 
     /// A new set with the name and members of `set`.
     fn copy_set(&mut self, set: u64, kind: SetKind, owner_history: &str) -> Result<u64> {
-        let (_, args) = self.raw(set).expect("exists");
+        let (_, args) = self.type_and_args(set).expect("exists");
         let mut items = split_args(set, args, kind.list_at() + 1)?;
         items[ROOT_GUID] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
         items[ROOT_OWNER_HISTORY] = owner_history.as_bytes().to_vec();
@@ -291,14 +291,14 @@ impl Editor {
     /// Relate `obj` to `sets` (STEP: one set, or an IFC4 list).
     fn give_sets(&mut self, obj: u64, sets: &str, owner_history: &str) {
         let guid = ifcnext_write::guid::new();
-        self.add("IFCRELDEFINESBYPROPERTIES", layout::rel(&guid, owner_history, &format!("(#{obj})"), sets));
+        self.add("IFCRELDEFINESBYPROPERTIES", layout::relationship(&guid, owner_history, &format!("(#{obj})"), sets));
     }
 
     /// Give `obj` the `copy` of a shared `set` that relationship `rel` gives
     /// it. The other sets of `rel` (IFC4 lists) stay with `obj` too.
     fn give_copy(&mut self, obj: u64, rel: u64, set: u64, copy: u64, owner_history: &str) -> Result<()> {
         let objects = self.args(rel)?.get(REL_OBJECTS).map(Value::as_refs).unwrap_or_default();
-        let (_, args) = self.raw(rel).expect("exists");
+        let (_, args) = self.type_and_args(rel).expect("exists");
         let mut items = split_args(rel, args, REL_DEFS + 1)?;
         let sets = replace_ref(&String::from_utf8_lossy(&items[REL_DEFS]), set, copy);
         if objects.len() <= 1 {
@@ -308,7 +308,7 @@ impl Editor {
         }
         // take `obj` out of the relationship; it gets its own
         let mut others = raw::split(&items[REL_OBJECTS])?;
-        others.retain(|object| raw::as_ref(object) != Some(obj));
+        others.retain(|object| raw::reference_of(object) != Some(obj));
         let others = raw::join_bytes(&others);
         items[REL_OBJECTS] = others;
         self.put_args(rel, raw::join_bytes(&items))?;
@@ -325,13 +325,13 @@ impl Editor {
     /// Replace member `old` of `set` by `new` (or drop it when `new` is None,
     /// or append `new` when `old` is None). Members no set uses any more are deleted.
     fn swap_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, new: Option<u64>) -> Result<()> {
-        let (_, sargs) = self.raw(set).ok_or_else(|| Error::not_found(format!("#{set} does not exist")))?;
+        let (_, sargs) = self.type_and_args(set).ok_or_else(|| Error::not_found(format!("#{set} does not exist")))?;
         let mut items = split_args(set, sargs, kind.list_at() + 1)?;
         let list_at = kind.list_at();
         let mut list: Vec<Vec<u8>> = raw::split(&items[list_at])?.iter().map(|x| x.to_vec()).collect();
         match old {
             Some(o) => {
-                let pos = list.iter().position(|x| raw::as_ref(x) == Some(o)).ok_or_else(|| Error::refused(format!("#{o} is not in #{set}")))?;
+                let pos = list.iter().position(|x| raw::reference_of(x) == Some(o)).ok_or_else(|| Error::refused(format!("#{o} is not in #{set}")))?;
                 match new {
                     Some(n) => list[pos] = format!("#{n}").into_bytes(),
                     None => {
@@ -454,7 +454,7 @@ impl Editor {
         if let Some(o) = old {
             // of the same type and listed by nobody else: only its value changes
             if self.type_of(o) == Some(member.entity.as_str()) && self.member_uses(o) <= 1 {
-                let (_, args) = self.raw(o).expect("exists");
+                let (_, args) = self.type_and_args(o).expect("exists");
                 let args = raw::replace_arg(args, member.value_at, member.value.as_bytes())?;
                 return self.put_args(o, args);
             }
@@ -482,7 +482,7 @@ impl Editor {
                 self.remove(r);
             } else {
                 // an IFC4 list of sets: drop this one from it
-                let (_, rargs) = self.raw(r).expect("exists");
+                let (_, rargs) = self.type_and_args(r).expect("exists");
                 let mut items = split_args(r, rargs, 6)?;
                 items[REL_DEFS] = remove_ref(&items[REL_DEFS], set)?;
                 let rargs = raw::join_bytes(&items);
@@ -490,7 +490,7 @@ impl Editor {
             }
         }
         if self.is_type_object(obj) {
-            let (_, args) = self.raw(obj).expect("exists");
+            let (_, args) = self.type_and_args(obj).expect("exists");
             let sets = type_psets(args);
             let kept: Vec<u64> = sets.iter().copied().filter(|&s| s != set).collect();
             if kept.len() < sets.len() {
@@ -595,9 +595,9 @@ impl Editor {
         let rel_types: Vec<String> = self.type_names().into_iter().filter(|t| t.starts_with("IFCREL")).collect();
         for t in rel_types {
             for r in self.ids_of(&t) {
-                let Some((_, a)) = self.raw(r) else { continue };
+                let Some((_, a)) = self.type_and_args(r) else { continue };
                 let mut hit = false;
-                raw::refs(a, |x| hit |= gone.contains(&x));
+                raw::each_reference(a, |x| hit |= gone.contains(&x));
                 if !hit {
                     continue;
                 }
@@ -673,8 +673,8 @@ impl Editor {
             }
         }
         for id in self.type_objects() {
-            if let Some((_, a)) = self.raw(id) {
-                raw::refs(a, |x| {
+            if let Some((_, a)) = self.type_and_args(id) {
+                raw::each_reference(a, |x| {
                     used.insert(x);
                 });
             }
@@ -721,8 +721,8 @@ impl Editor {
         ids.par_iter()
             .flat_map_iter(|&id| {
                 let mut named = vec![];
-                if let Some((_, args)) = self.raw(id) {
-                    raw::refs(args, |r| {
+                if let Some((_, args)) = self.type_and_args(id) {
+                    raw::each_reference(args, |r| {
                         if targets.contains(&r) {
                             named.push(r);
                         }
@@ -818,7 +818,7 @@ fn replace_ref(text: &str, old: u64, new: u64) -> String {
 fn remove_ref(list: &[u8], old: u64) -> Result<Vec<u8>> {
     if list.first() == Some(&b'(') {
         let mut kept = raw::split(list)?;
-        kept.retain(|item| raw::as_ref(item) != Some(old));
+        kept.retain(|item| raw::reference_of(item) != Some(old));
         return Ok(raw::join_bytes(&kept));
     }
     let not_a_list = || Error::refused(format!("not a list of property sets: {}", String::from_utf8_lossy(list)));
@@ -831,7 +831,7 @@ fn remove_ref(list: &[u8], old: u64) -> Result<Vec<u8>> {
 /// The arguments `args` of a relationship without the references to `gone`;
 /// `None` when a list becomes empty or a single reference goes.
 fn without_refs(args: &[u8], gone: &HashSet<u64>) -> Result<Option<Vec<u8>>> {
-    let goes = |item: &[u8]| raw::as_ref(item).is_some_and(|id| gone.contains(&id));
+    let goes = |item: &[u8]| raw::reference_of(item).is_some_and(|id| gone.contains(&id));
     let mut complete = true;
     let mut items: Vec<Vec<u8>> = vec![];
     for item in raw::split(args)? {

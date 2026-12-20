@@ -5,7 +5,7 @@ use crate::compile::Reads;
 use crate::graph::Graph;
 use crate::value::Value;
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::query::{wildcard, Index, Record};
+use ifcnext::query::{wildcard, RecordBuilder, Record};
 use ifcnext::units::Units;
 use ifcnext::{FxMap, Model};
 use std::cell::RefCell;
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Everything about one model that the evaluator reads, built once per run.
 pub struct Ctx<'m> {
     pub model: &'m Model,
-    pub index: Index<'m>,
+    pub index: RecordBuilder<'m>,
     pub graph: Graph,
     pub units: Units,
     pub schema: String,
@@ -28,7 +28,7 @@ pub struct Ctx<'m> {
 }
 
 impl<'m> Ctx<'m> {
-    pub fn new(model: &'m Model, index: Index<'m>, graph: Graph) -> Ctx<'m> {
+    pub fn new(model: &'m Model, index: RecordBuilder<'m>, graph: Graph) -> Ctx<'m> {
         Ctx { model, index, graph, units: Units::of(model), schema: model.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
     }
 

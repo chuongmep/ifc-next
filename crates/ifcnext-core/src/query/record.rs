@@ -8,7 +8,7 @@ pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "obje
 
 /// A field value.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Val {
+pub enum FieldValue {
     /// No value (`$`, `*` or an unknown logical).
     Null,
     /// Boolean (`.T.` / `.F.`).
@@ -21,64 +21,64 @@ pub enum Val {
     Json(String),
 }
 
-impl Val {
+impl FieldValue {
     /// Convert a decoded STEP value (typed values are unwrapped).
-    pub fn from_value(v: &Value) -> Val {
+    pub fn from_value(v: &Value) -> FieldValue {
         match v {
-            Value::Null | Value::Derived => Val::Null,
-            Value::Int(i) => Val::Num(*i as f64),
-            Value::Real(r) => Val::Num(*r),
-            Value::Str(_) => Val::Str(v.as_str().unwrap_or_default().into_owned()),
+            Value::Null | Value::Derived => FieldValue::Null,
+            Value::Int(i) => FieldValue::Num(*i as f64),
+            Value::Real(r) => FieldValue::Num(*r),
+            Value::Str(_) => FieldValue::Str(v.as_str().unwrap_or_default().into_owned()),
             Value::Enum(_) => match v.as_bool() {
-                Some(b) => Val::Bool(b),
+                Some(b) => FieldValue::Bool(b),
                 None => match v.as_enum() {
-                    Some("UNKNOWN") | Some("U") => Val::Null,
-                    e => Val::Str(e.unwrap_or_default().to_string()),
+                    Some("UNKNOWN") | Some("U") => FieldValue::Null,
+                    e => FieldValue::Str(e.unwrap_or_default().to_string()),
                 },
             },
-            Value::Binary(b) => Val::Str(String::from_utf8_lossy(b).into_owned()),
-            Value::Ref(r) => Val::Str(format!("#{r}")),
-            Value::List(_) => Val::Json(crate::meta::value_json(v)),
-            Value::Typed(_, inner) => Val::from_value(inner),
+            Value::Binary(b) => FieldValue::Str(String::from_utf8_lossy(b).into_owned()),
+            Value::Ref(r) => FieldValue::Str(format!("#{r}")),
+            Value::List(_) => FieldValue::Json(crate::meta::value_json(v)),
+            Value::Typed(_, inner) => FieldValue::from_value(inner),
         }
     }
     /// JSON rendering (`null` for nulls and non-finite numbers).
     pub fn to_json(&self) -> String {
         match self {
-            Val::Null => "null".into(),
-            Val::Bool(b) => b.to_string(),
-            Val::Num(n) if n.is_finite() => format!("{n}"),
-            Val::Num(_) => "null".into(),
-            Val::Str(s) => json_str(s),
-            Val::Json(j) => j.clone(),
+            FieldValue::Null => "null".into(),
+            FieldValue::Bool(b) => b.to_string(),
+            FieldValue::Num(n) if n.is_finite() => format!("{n}"),
+            FieldValue::Num(_) => "null".into(),
+            FieldValue::Str(s) => json_str(s),
+            FieldValue::Json(j) => j.clone(),
         }
     }
     /// Plain text (CSV cells, grouping keys).
     pub fn to_text(&self) -> String {
         match self {
-            Val::Null => String::new(),
-            Val::Bool(b) => b.to_string(),
-            Val::Num(n) => format!("{n}"),
-            Val::Str(s) => s.clone(),
-            Val::Json(j) => j.clone(),
+            FieldValue::Null => String::new(),
+            FieldValue::Bool(b) => b.to_string(),
+            FieldValue::Num(n) => format!("{n}"),
+            FieldValue::Str(s) => s.clone(),
+            FieldValue::Json(j) => j.clone(),
         }
     }
     /// Numeric value: numbers, numeric strings, booleans as 1 / 0. Text
     /// such as `NaN` or `inf` is not a number.
     pub fn as_num(&self) -> Option<f64> {
         match self {
-            Val::Num(n) => Some(*n),
-            Val::Str(s) => parse_num(s),
-            Val::Bool(b) => Some(*b as u8 as f64),
+            FieldValue::Num(n) => Some(*n),
+            FieldValue::Str(s) => parse_num(s),
+            FieldValue::Bool(b) => Some(*b as u8 as f64),
             _ => None,
         }
     }
     /// Exact integer value: integral numbers, integer strings, booleans.
     pub(super) fn as_int(&self) -> Option<i128> {
         match self {
-            Val::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e18 => Some(*n as i128),
-            Val::Str(s) => s.trim().parse().ok(),
-            Val::Bool(b) => Some(*b as i128),
+            FieldValue::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e18 => Some(*n as i128),
+            FieldValue::Str(s) => s.trim().parse().ok(),
+            FieldValue::Bool(b) => Some(*b as i128),
             _ => None,
         }
     }
@@ -95,16 +95,16 @@ pub struct Record {
     /// STEP id (`#id`) of the object.
     pub id: u64,
     /// Built-in fields (see [`FIELDS`]) as `(name, value)`.
-    pub fields: Vec<(&'static str, Val)>,
+    pub fields: Vec<(&'static str, FieldValue)>,
     /// `(property set, property, value)`.
-    pub props: Vec<(String, String, Val)>,
+    pub props: Vec<(String, String, FieldValue)>,
 }
 
 impl Record {
     /// Built-in field, or `Pset.Prop` (exact first, then case-insensitive:
     /// `Name` is `name`). Both names may contain dots: the longest set name
     /// that fits is taken.
-    pub fn get(&self, field: &str) -> Option<&Val> {
+    pub fn get(&self, field: &str) -> Option<&FieldValue> {
         if let Some((_, v)) = self.fields.iter().find(|f| f.0 == field).or_else(|| self.fields.iter().find(|f| f.0.eq_ignore_ascii_case(field))) {
             return Some(v);
         }
@@ -135,13 +135,13 @@ impl Record {
                     if f == "props" {
                         put(&mut s, "props", self.props_json());
                     } else {
-                        put(&mut s, f, self.get(f).map(Val::to_json).unwrap_or_else(|| "null".into()));
+                        put(&mut s, f, self.get(f).map(FieldValue::to_json).unwrap_or_else(|| "null".into()));
                     }
                 }
             }
             None => {
                 for (k, v) in &self.fields {
-                    if *v != Val::Null || matches!(*k, "id" | "type" | "guid" | "name") {
+                    if *v != FieldValue::Null || matches!(*k, "id" | "type" | "guid" | "name") {
                         put(&mut s, k, v.to_json());
                     }
                 }

@@ -93,7 +93,7 @@ impl Bvh {
         let boxes = tris.iter().map(tri_box).collect();
         let planes = tris
             .iter()
-            .map(|t| match (t[1] - t[0]).cross(t[2] - t[0]).norm() {
+            .map(|t| match (t[1] - t[0]).cross(t[2] - t[0]).normalized() {
                 Some(n) => (n, n.dot(t[0])),
                 None => (V3::ZERO, 0.0),
             })

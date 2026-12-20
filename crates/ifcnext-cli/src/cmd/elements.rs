@@ -4,7 +4,7 @@ use super::{found, Ctx};
 use crate::cli::{ElementsArgs, Format};
 use crate::error::{op_fail, CommandResult};
 use crate::output::{Out, RecordSink};
-use ifcnext::query::{Query, Val};
+use ifcnext::query::{Query, FieldValue};
 use ifcnext::Model;
 use ifcnext_ops::ops::model as model_ops;
 use serde_json::{json, Value as Json};
@@ -89,7 +89,7 @@ fn print_elements(mut out: Out, m: &Model, mut query: Query) -> CommandResult {
     let mut err = None;
     query.run(m, |r| {
         let j = r.to_json(select.as_deref());
-        match sink.push(&j, || cols.iter().map(|c| r.get(c).map(Val::to_text).unwrap_or_default()).collect()) {
+        match sink.push(&j, || cols.iter().map(|c| r.get(c).map(FieldValue::to_text).unwrap_or_default()).collect()) {
             Ok(()) => true,
             Err(e) => {
                 err = Some(e);

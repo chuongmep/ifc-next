@@ -16,12 +16,12 @@ mod solid;
 mod style;
 pub(crate) mod tol;
 
-pub use csg::{boolean, repair, trim, Op};
+pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
 pub use style::default_color;
 
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::{attr, bail, FxMap, Model, Result, Value};
 use opening::WorkPart;
@@ -51,7 +51,7 @@ pub struct Settings {
     /// Share the geometry of a mapped representation (IfcRepresentationMap)
     /// that at least this many IfcMappedItems place: its parts come out as
     /// [`Part::instance`] instead of a copied mesh. 0 (the default) never shares.
-    pub instancing: usize,
+    pub min_uses_to_share: usize,
 }
 
 impl Default for Settings {
@@ -62,7 +62,7 @@ impl Default for Settings {
             include: vec![],
             exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
             weld: true,
-            instancing: 0,
+            min_uses_to_share: 0,
         }
     }
 }
@@ -75,7 +75,7 @@ pub struct Part {
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
-    /// Geometry shared with other products (see [`Settings::instancing`]).
+    /// Geometry shared with other products (see [`Settings::min_uses_to_share`]).
     pub instance: Option<Instance>,
 }
 
@@ -88,7 +88,7 @@ pub struct Instance {
     /// The shared triangles, in the mapped representation's coordinates.
     pub mesh: Arc<Mesh>,
     /// Shared coordinates to the product's object coordinates.
-    pub transform: Tf,
+    pub transform: Transform,
 }
 
 impl Part {
@@ -128,7 +128,7 @@ pub struct Shape {
     /// Name attribute of the product (empty when unset).
     pub name: String,
     /// Object placement (model units).
-    pub placement: Tf,
+    pub placement: Transform,
     /// Geometry in object coordinates (model units).
     pub parts: Vec<Part>,
     /// Non-fatal problems met while building the shape.
@@ -142,7 +142,7 @@ impl Shape {
     }
     /// Product geometry merged into one mesh in world coordinates.
     pub fn world_mesh(&self, scale: f64) -> Mesh {
-        let tf = Tf::scale(scale).mul(&self.placement);
+        let tf = Transform::scale(scale).mul(&self.placement);
         let mut m = Mesh::default();
         for p in &self.parts {
             m.append(&p.resolved());
@@ -190,7 +190,7 @@ pub struct Kernel<'m> {
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
-    /// Mapped representations shared as [`Instance`]s (see [`Settings::instancing`]).
+    /// Mapped representations shared as [`Instance`]s (see [`Settings::min_uses_to_share`]).
     shared_reps: crate::FxSet<u64>,
 }
 
@@ -445,7 +445,7 @@ impl<'m> Kernel<'m> {
             None => bail!("#{id} does not exist"),
         };
         let a = e.args()?;
-        let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
+        let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY);
         let mut warnings: Vec<String> = self.placement_issue(a.opt_reference(5)).cloned().into_iter().collect();
         let mut body = self.body_parts(&a, &mut warnings)?;
         if self.settings.openings && self.openings.contains_key(&id) {

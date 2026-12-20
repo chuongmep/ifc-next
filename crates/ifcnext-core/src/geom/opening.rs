@@ -1,7 +1,7 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::{boolean, boxcut, trim, ArgsExt, Kernel, Op, Part};
-use crate::math::{v3, Tf, V3};
+use super::{boolean, boxcut, trim, ArgsExt, Kernel, BooleanOp, Part};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::Result;
 use rayon::prelude::*;
@@ -33,9 +33,9 @@ impl Kernel<'_> {
     }
 
     /// Subtract the openings voiding product `id` (placed at `placement`) from its parts.
-    pub(super) fn subtract_openings(&self, id: u64, placement: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
+    pub(super) fn subtract_openings(&self, id: u64, placement: &Transform, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
         let Some(ops) = self.openings.get(&id) else { return };
-        let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+        let inv = placement.inverse().unwrap_or(Transform::IDENTITY);
         // all cutters first, so that each part can take the exact box path
         let mut cutters = vec![];
         for &op in ops {
@@ -68,12 +68,12 @@ impl Kernel<'_> {
 
     /// Push the body parts of opening `op` to `cutters`, in the host's
     /// object coordinates (`inv` maps world coordinates to them).
-    fn opening_cutters(&self, op: u64, inv: &Tf, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
+    fn opening_cutters(&self, op: u64, inv: &Transform, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
         let oa = self.type_and_args(op)?.1;
         if let Some(issue) = self.placement_issue(oa.opt_reference(5)) {
             warnings.push(format!("opening #{op}: {issue}"));
         }
-        let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY));
         for p in self.body_parts(&oa, warnings)? {
             // `resolved`: an opening placed as a mapped item has its triangles in the instance
             let mut cutter = p.resolved().into_owned().transformed(&rel);
@@ -257,7 +257,7 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
         }
     }
     for c in cutters {
-        let res = if solid { boolean(mesh, &c.mesh, Op::Difference) } else { trim(mesh, &c.mesh) };
+        let res = if solid { boolean(mesh, &c.mesh, BooleanOp::Difference) } else { trim(mesh, &c.mesh) };
         if res != *mesh {
             *mesh = res;
             w.cut = true;

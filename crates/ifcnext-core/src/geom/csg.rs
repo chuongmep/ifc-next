@@ -9,7 +9,7 @@ use crate::mesh::Mesh;
 
 /// Mesh boolean operation, see [`boolean`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op {
+pub enum BooleanOp {
     /// Everything inside either operand.
     Union,
     /// The first operand minus the second.
@@ -224,7 +224,7 @@ fn polys(m: &Mesh) -> Vec<Poly> {
         .iter()
         .filter_map(|t| {
             let v = vec![m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]];
-            let n = (v[1] - v[0]).cross(v[2] - v[0]).norm()?;
+            let n = (v[1] - v[0]).cross(v[2] - v[0]).normalized()?;
             Some(Poly { w: n.dot(v[0]), n, v })
         })
         .collect()
@@ -255,20 +255,20 @@ fn overlaps(a: (V3, V3), b: (V3, V3), eps: f64) -> bool {
 }
 
 /// Result of a boolean whose operands do not overlap (or one is empty).
-fn disjoint(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
+fn disjoint(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
     match op {
-        Op::Union => {
+        BooleanOp::Union => {
             let mut m = a.clone();
             m.append(b);
             m
         }
-        Op::Difference => a.clone(),
-        Op::Intersection => Mesh::default(),
+        BooleanOp::Difference => a.clone(),
+        BooleanOp::Intersection => Mesh::default(),
     }
 }
 
 /// Boolean of two closed, outward-oriented meshes.
-pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
+pub fn boolean(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
     let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return disjoint(a, b, op) };
     let diag = (ba.1 - ba.0).len().max((bb.1 - bb.0).len());
     let eps = tol::bsp_eps(diag);
@@ -290,9 +290,9 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     let ta = Bsp::build(pa, eps);
     let tb = Bsp::build(pb.clone(), eps);
     let (mode_a, mode_b, keep_far, flip_b) = match op {
-        Op::Difference => (ClipMode::outside_keep_opposite(), ClipMode::inside_strict(), true, true),
-        Op::Union => (ClipMode::outside_keep_same(), ClipMode::outside_strict(), true, false),
-        Op::Intersection => (ClipMode::inside_keep_same(), ClipMode::inside_strict(), false, false),
+        BooleanOp::Difference => (ClipMode::outside_keep_opposite(), ClipMode::inside_strict(), true, true),
+        BooleanOp::Union => (ClipMode::outside_keep_same(), ClipMode::outside_strict(), true, false),
+        BooleanOp::Intersection => (ClipMode::inside_keep_same(), ClipMode::inside_strict(), false, false),
     };
     let mut out_a = Vec::new();
     let mut out_b = Vec::new();
@@ -353,7 +353,7 @@ mod tests {
     fn difference_through_hole() {
         let wall = Mesh::cuboid(V3::ZERO, v3(4., 0.2, 3.));
         let hole = Mesh::cuboid(v3(1., -1., 1.), v3(2., 1., 2.));
-        let r = boolean(&wall, &hole, Op::Difference);
+        let r = boolean(&wall, &hole, BooleanOp::Difference);
         assert!((r.volume() - (2.4 - 0.2)).abs() < 1e-9, "{}", r.volume());
     }
 
@@ -362,7 +362,7 @@ mod tests {
         // opening exactly as thick as the wall (coplanar faces)
         let wall = Mesh::cuboid(V3::ZERO, v3(4., 0.2, 3.));
         let hole = Mesh::cuboid(v3(1., 0., 0.), v3(2., 0.2, 2.));
-        let r = boolean(&wall, &hole, Op::Difference);
+        let r = boolean(&wall, &hole, BooleanOp::Difference);
         assert!((r.volume() - (2.4 - 0.4)).abs() < 1e-9, "{}", r.volume());
     }
 
@@ -370,28 +370,28 @@ mod tests {
     fn union_and_intersection() {
         let a = cube(0., 2.);
         let b = cube(1., 3.);
-        assert!((boolean(&a, &b, Op::Union).volume() - 15.0).abs() < 1e-9);
-        assert!((boolean(&a, &b, Op::Intersection).volume() - 1.0).abs() < 1e-9);
-        assert!((boolean(&a, &b, Op::Difference).volume() - 7.0).abs() < 1e-9);
+        assert!((boolean(&a, &b, BooleanOp::Union).volume() - 15.0).abs() < 1e-9);
+        assert!((boolean(&a, &b, BooleanOp::Intersection).volume() - 1.0).abs() < 1e-9);
+        assert!((boolean(&a, &b, BooleanOp::Difference).volume() - 7.0).abs() < 1e-9);
         // touching faces union
         let c = Mesh::cuboid(v3(2., 0., 0.), v3(4., 2., 2.));
-        assert!((boolean(&a, &c, Op::Union).volume() - 16.0).abs() < 1e-9);
+        assert!((boolean(&a, &c, BooleanOp::Union).volume() - 16.0).abs() < 1e-9);
     }
 
     #[test]
     fn disjoint_shortcuts() {
         let a = cube(0., 1.);
         let b = cube(5., 6.);
-        assert_eq!(boolean(&a, &b, Op::Difference), a);
-        assert!(boolean(&a, &b, Op::Intersection).is_empty());
-        assert!((boolean(&a, &b, Op::Union).volume() - 2.0).abs() < 1e-12);
+        assert_eq!(boolean(&a, &b, BooleanOp::Difference), a);
+        assert!(boolean(&a, &b, BooleanOp::Intersection).is_empty());
+        assert!((boolean(&a, &b, BooleanOp::Union).volume() - 2.0).abs() < 1e-12);
     }
 
     #[test]
     fn result_is_closed() {
         let a = cube(0., 2.);
         let b = cube(1., 3.);
-        let mut r = boolean(&a, &b, Op::Difference);
+        let mut r = boolean(&a, &b, BooleanOp::Difference);
         r.weld(1e-9);
         assert!(r.volume() > 0.0);
     }

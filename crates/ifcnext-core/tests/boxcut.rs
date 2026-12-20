@@ -3,8 +3,8 @@
 //! analytic volume, the same volume as the BSP boolean, and few triangles.
 //! Cases it does not handle must give exactly the BSP output.
 
-use ifcnext_core::geom::{boolean, repair, Kernel, Op, Settings, Shape};
-use ifcnext_core::math::{v3, Tf, V3};
+use ifcnext_core::geom::{boolean, repair, Kernel, BooleanOp, Settings, Shape};
+use ifcnext_core::math::{v3, Transform, V3};
 use ifcnext_core::mesh::Mesh;
 use ifcnext_core::Model;
 use std::fmt::Write;
@@ -102,7 +102,7 @@ fn host_mesh(m: &Model) -> Mesh {
 fn bsp(host: V3, boxes: &[(V3, V3)]) -> Mesh {
     let mut m = Mesh::cuboid(V3::ZERO, host);
     for &(a, b) in boxes {
-        m = boolean(&m, &Mesh::cuboid(a, b), Op::Difference);
+        m = boolean(&m, &Mesh::cuboid(a, b), BooleanOp::Difference);
     }
     repair(&mut m);
     m
@@ -227,10 +227,10 @@ fn niche_falls_back_to_the_bsp() {
     let mut host = shape(&m, false).unwrap().parts[0].mesh.clone();
     host.weld(weld);
     let k = Kernel::new(&m, Settings::default());
-    let mut cutter = k.item_mesh(ifc.solid).unwrap().transformed(&Tf::translate(lo));
+    let mut cutter = k.item_mesh(ifc.solid).unwrap().transformed(&Transform::translate(lo));
     cutter.weld(weld);
     cutter.orient_outward();
-    let mut want = boolean(&host, &cutter, Op::Difference);
+    let mut want = boolean(&host, &cutter, BooleanOp::Difference);
     repair(&mut want);
     assert_eq!(got, want);
 }

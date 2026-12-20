@@ -400,7 +400,7 @@ fn shared_representations_with_huge_ids_keep_their_own_key() {
 "
     ));
     let m = model(&data);
-    let k = Kernel::new(&m, Settings { instancing: 1, ..Settings::default() });
+    let k = Kernel::new(&m, Settings { min_uses_to_share: 1, ..Settings::default() });
     let key = |id: u64| k.shape(id).unwrap().unwrap().parts[0].instance.as_ref().map(|i| i.key);
     assert!(key(100).is_some());
     assert_ne!(key(100), key(500));

@@ -2,7 +2,7 @@
 //! names, and doors or windows on another storey than their host.
 
 use crate::OpResult;
-use ifcnext::query::{HostStorey, Query};
+use ifcnext::query::{StoreyMismatch, Query};
 use ifcnext::Model;
 use serde_json::{json, Value as Json};
 
@@ -26,7 +26,7 @@ pub(super) fn spatial_report(m: &Model, q: &Query) -> OpResult<Option<(Json, Vec
         ));
     }
     w.extend(storey_name_warnings(&c.duplicate_storeys));
-    w.extend(host_warnings(&c.host_storeys, true));
+    w.extend(host_warnings(&c.storey_mismatches, true));
     let mut spatial = json!({
         "fields": c.fields,
         "candidates": c.candidates,
@@ -34,8 +34,8 @@ pub(super) fn spatial_report(m: &Model, q: &Query) -> OpResult<Option<(Json, Vec
         "duplicate_storeys": c.duplicate_storeys.iter().map(|(n, k)| json!({"name": n, "count": k})).collect::<Vec<_>>(),
     });
     if c.fields.iter().any(|f| f == "storey") {
-        spatial["host_mismatch"] = json!(c.host_storeys.len());
-        spatial["host_mismatches"] = c.host_storeys.iter().take(HOST_LISTED).map(|h| json!({"id": h.id, "name": h.name, "storey": h.storey, "host": h.host, "host_name": h.host_name, "host_storey": h.host_storey})).collect();
+        spatial["host_mismatch"] = json!(c.storey_mismatches.len());
+        spatial["host_mismatches"] = c.storey_mismatches.iter().take(HOST_LISTED).map(|h| json!({"id": h.id, "name": h.name, "storey": h.storey, "host": h.host, "host_name": h.host_name, "host_storey": h.host_storey})).collect();
     }
     Ok(Some((spatial, w)))
 }
@@ -45,7 +45,7 @@ const HOST_LISTED: usize = 20;
 
 /// Notes on elements filling an opening of a host on another storey; `listed`:
 /// the reply carries them in `spatial.host_mismatches`.
-pub(super) fn host_warnings(hs: &[HostStorey], listed: bool) -> Vec<String> {
+pub(super) fn host_warnings(hs: &[StoreyMismatch], listed: bool) -> Vec<String> {
     let n = |k: usize| if k == 1 { "1 element".to_string() } else { format!("{k} elements") };
     let see = if listed { "; see spatial.host_mismatches" } else { "; a count with where=[\"storey=...\"] lists them" };
     let name = |id: u64, n: &Option<String>| match n {
@@ -54,7 +54,7 @@ pub(super) fn host_warnings(hs: &[HostStorey], listed: bool) -> Vec<String> {
     };
     let on = |s: &str| if s.is_empty() { "an unnamed storey".to_string() } else { format!("{s:?}") };
     let mut w = Vec::new();
-    let other: Vec<&HostStorey> = hs.iter().filter(|h| h.storey.is_some()).collect();
+    let other: Vec<&StoreyMismatch> = hs.iter().filter(|h| h.storey.is_some()).collect();
     if let Some(h) = other.first() {
         w.push(format!(
             "{} that {} an opening {} on another storey than the element the opening is in (e.g. {} is on {}, its host {} on {}): the storey in the model may be wrong, so a storey count may be off{see}",
@@ -63,7 +63,7 @@ pub(super) fn host_warnings(hs: &[HostStorey], listed: bool) -> Vec<String> {
             if other.len() == 1 { "is" } else { "are" }, name(h.id, &h.name), on(h.storey.as_deref().unwrap_or_default()), name(h.host, &h.host_name), on(&h.host_storey),
         ));
     }
-    let none: Vec<&HostStorey> = hs.iter().filter(|h| h.storey.is_none()).collect();
+    let none: Vec<&StoreyMismatch> = hs.iter().filter(|h| h.storey.is_none()).collect();
     if let Some(h) = none.first() {
         w.push(format!(
             "{} on no storey {} an opening in an element that is on one (e.g. {} in {} on {}): {} probably {} on the host's storey{see}",

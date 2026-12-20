@@ -41,7 +41,7 @@ impl<W: Write> Writer<W> {
     /// A relationship `ent` between `a` and `b` (STEP text), with a new GlobalId.
     pub(super) fn write_relationship(&mut self, ent: &str, a: String, b: String) -> Result<()> {
         let g = self.new_guid();
-        self.write_entity(&format!("{ent}{}", layout::rel(&g, &format!("#{}", self.owner_history), &a, &b)))?;
+        self.write_entity(&format!("{ent}{}", layout::relationship(&g, &format!("#{}", self.owner_history), &a, &b)))?;
         Ok(())
     }
 

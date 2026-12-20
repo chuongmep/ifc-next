@@ -2,7 +2,7 @@
 //! once and placed many times.
 
 use super::{ArgsExt, Instance, Kernel, Part, Rgba, TRIANGLES_MAX, WARNINGS_MAX};
-use crate::math::Tf;
+use crate::math::Transform;
 use crate::mesh::Mesh;
 use crate::{bail, FxMap, Result, Value};
 use rayon::prelude::*;
@@ -87,9 +87,9 @@ fn extend_warnings(warnings: &mut Vec<String>, more: &[String]) {
 }
 
 impl Kernel<'_> {
-    /// Mapped representations placed at least `settings.instancing` times.
+    /// Mapped representations placed at least `settings.min_uses_to_share` times.
     pub(super) fn read_shared_reps(&mut self) {
-        let min = self.settings.instancing;
+        let min = self.settings.min_uses_to_share;
         if min == 0 {
             return;
         }
@@ -138,7 +138,7 @@ impl Kernel<'_> {
         let (_, a) = self.type_and_args(rep)?;
         let mut out = vec![];
         for it in a.at(3).as_refs() {
-            if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth, budget) {
+            if let Err(e) = self.item(it, &Transform::IDENTITY, None, &mut out, warnings, depth, budget) {
                 if budget.fatal() {
                     return Err(e);
                 }
@@ -192,7 +192,7 @@ impl Kernel<'_> {
     /// Tessellate one representation item into `out` (transformed by `tf`),
     /// taking its triangles from `budget`.
     #[allow(clippy::too_many_arguments)]
-    fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
+    fn item(&self, id: u64, tf: &Transform, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
             budget.too_deep = true;
             bail!("mapped item nesting too deep");
@@ -244,7 +244,7 @@ impl Kernel<'_> {
     pub fn item_mesh(&self, id: u64) -> Result<Mesh> {
         let mut parts = vec![];
         let mut w = vec![];
-        self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
+        self.item(id, &Transform::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
         let mut m = Mesh::default();
         parts.iter().for_each(|p| m.append(&p.resolved()));
         Ok(m)
@@ -265,7 +265,7 @@ impl Kernel<'_> {
 
 /// Whether `t` moves and turns (or mirrors) without scaling: a mesh cleaned
 /// up before it is placed is then the mesh cleaned up after.
-fn is_rigid(t: &Tf) -> bool {
+fn is_rigid(t: &Transform) -> bool {
     const TOL: f64 = 1e-9;
     [t.x, t.y, t.z].iter().all(|c| (c.dot(*c) - 1.0).abs() <= TOL) && t.x.dot(t.y).abs() <= TOL && t.y.dot(t.z).abs() <= TOL && t.x.dot(t.z).abs() <= TOL
 }

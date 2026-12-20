@@ -1,7 +1,7 @@
 //! How complete the spatial data behind a storey or container filter is.
 
-use super::index::{is_non_product, is_type_object, Index, Need};
-use super::record::Val;
+use super::index::{is_non_product, is_type_object, RecordBuilder, NeededFields};
+use super::record::FieldValue;
 use super::Query;
 use crate::types::{is_opening, is_spatial};
 use crate::{attr, FxMap, Model, Result};
@@ -44,15 +44,15 @@ impl Query {
             }
             candidates += 1;
             ids.push(r.id);
-            if fields.iter().any(|f| matches!(r.get(f), None | Some(Val::Null))) {
+            if fields.iter().any(|f| matches!(r.get(f), None | Some(FieldValue::Null))) {
                 unassigned += 1;
             }
             true
         })?;
         let storey = fields.iter().any(|f| f == "storey");
         let duplicate_storeys = if storey { duplicate_storey_names(m) } else { Vec::new() };
-        let host_storeys = if storey { host_storeys(m, &ids) } else { Vec::new() };
-        Ok(SpatialCoverage { fields, candidates, unassigned, duplicate_storeys, host_storeys })
+        let storey_mismatches = if storey { storey_mismatches(m, &ids) } else { Vec::new() };
+        Ok(SpatialCoverage { fields, candidates, unassigned, duplicate_storeys, storey_mismatches })
     }
 }
 
@@ -90,15 +90,15 @@ pub struct SpatialCoverage {
     pub duplicate_storeys: Vec<(String, usize)>,
     /// Candidates that fill an opening (doors, windows, ...) and are not on
     /// the storey of the element the opening is in: on another storey, or
-    /// on none while their host is on one (see [`host_storeys`]). Only
+    /// on none while their host is on one (see [`storey_mismatches`]). Only
     /// when the filters read `storey`.
-    pub host_storeys: Vec<HostStorey>,
+    pub storey_mismatches: Vec<StoreyMismatch>,
 }
 
 /// An element that fills an opening (`IfcRelFillsElement`) in a host
 /// (`IfcRelVoidsElement`) on another storey than its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostStorey {
+pub struct StoreyMismatch {
     /// The filling element (door, window, ...).
     pub id: u64,
     /// Its name.
@@ -128,7 +128,7 @@ fn one_to_one(m: &Model, ty: &str) -> FxMap<u64, u64> {
 /// storey, while they are on another storey or on none. Storeys are
 /// compared as objects, so two storeys sharing a name still differ. In id
 /// order.
-pub fn host_storeys(m: &Model, ids: &[u64]) -> Vec<HostStorey> {
+pub fn storey_mismatches(m: &Model, ids: &[u64]) -> Vec<StoreyMismatch> {
     // IfcRelFillsElement: RelatingOpeningElement (4), RelatedBuildingElement (5);
     // IfcRelVoidsElement: RelatingBuildingElement (4), RelatedOpeningElement (5)
     let fills = one_to_one(m, "IFCRELFILLSELEMENT");
@@ -136,14 +136,14 @@ pub fn host_storeys(m: &Model, ids: &[u64]) -> Vec<HostStorey> {
         return Vec::new();
     }
     let voids = one_to_one(m, "IFCRELVOIDSELEMENT");
-    let ix = Index::new(m, Need { spatial: true, ..Need::default() });
-    let mut out: Vec<HostStorey> = ids
+    let ix = RecordBuilder::new(m, NeededFields { spatial: true, ..NeededFields::default() });
+    let mut out: Vec<StoreyMismatch> = ids
         .par_iter()
         .filter_map(|&id| {
             let host = *voids.get(fills.get(&id)?)?;
             let host_storey = ix.spatial(host).1?;
             let storey = ix.spatial(id).1;
-            (storey != Some(host_storey)).then(|| HostStorey {
+            (storey != Some(host_storey)).then(|| StoreyMismatch {
                 id,
                 name: ix.name_of(id),
                 storey: storey.map(|s| ix.name_of(s).unwrap_or_default()),

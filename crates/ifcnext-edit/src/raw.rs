@@ -161,7 +161,7 @@ pub fn guid_of(args: &[u8]) -> Option<&[u8]> {
 }
 
 /// The id of a bare reference `#12`.
-pub fn as_ref(item: &[u8]) -> Option<u64> {
+pub fn reference_of(item: &[u8]) -> Option<u64> {
     let t = trim(item);
     if t.len() < 2 || t[0] != b'#' {
         return None;
@@ -170,7 +170,7 @@ pub fn as_ref(item: &[u8]) -> Option<u64> {
 }
 
 /// Call `f` for every `#id` in `s` outside strings and comments.
-pub fn refs(s: &[u8], mut f: impl FnMut(u64)) {
+pub fn each_reference(s: &[u8], mut f: impl FnMut(u64)) {
     let mut i = 0;
     while i < s.len() {
         if s[i] != b'#' {
@@ -248,7 +248,7 @@ mod tests {
         let new = replace_arg(args, 2, b"'x'").unwrap();
         assert_eq!(new, b"(/* a,( */'g' , $/* b' */,/* c,d */'x' /* e */,( #1 ,/* #9 */#2)) /* f */");
         let mut found = vec![];
-        refs(args, |id| found.push(id));
+        each_reference(args, |id| found.push(id));
         assert_eq!(found, [1, 2]);
         assert_eq!(guid_of(b"(/* id */ '2XiFkWFuXTUBRCLPUq1M3r',#5)"), Some(&b"2XiFkWFuXTUBRCLPUq1M3r"[..]));
         for bad in [&b"(1"[..], b"1,2", b"(1) 2", b"", b"(1))", b"(1 /* open)"] {
@@ -265,10 +265,10 @@ mod tests {
     #[test]
     fn refs_skip_strings() {
         let mut r = vec![];
-        refs(b"('#9',#1,(#22,#3),\"0F\",'a''#4')", |x| r.push(x));
+        each_reference(b"('#9',#1,(#22,#3),\"0F\",'a''#4')", |x| r.push(x));
         assert_eq!(r, [1, 22, 3]);
-        assert_eq!(as_ref(b" #12 "), Some(12));
-        assert_eq!(as_ref(b"$"), None);
+        assert_eq!(reference_of(b" #12 "), Some(12));
+        assert_eq!(reference_of(b"$"), None);
     }
 
     #[test]

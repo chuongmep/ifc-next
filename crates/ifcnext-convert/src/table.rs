@@ -8,7 +8,7 @@
 
 use crate::unique::UniqueNames;
 use crate::{Error, Options, Result, Table};
-use ifcnext::query::{Query, Record, Val, FIELDS};
+use ifcnext::query::{Query, Record, FieldValue, FIELDS};
 use ifcnext::{meta, units::Units, FxMap, Model};
 
 /// A cell value.
@@ -119,7 +119,7 @@ fn unique_names(cols: &mut [Column]) {
 
 /// The value of a `Set.Property` field: the set and property joined by a dot
 /// at any place (set names may contain dots), exact first, then ignoring case.
-fn prop_value<'r>(r: &'r Record, field: &str) -> Option<&'r Val> {
+fn prop_value<'r>(r: &'r Record, field: &str) -> Option<&'r FieldValue> {
     let splits = |set: &str, p: &str, ci: bool| {
         set.len() + 1 + p.len() == field.len()
             && field.as_bytes().get(set.len()) == Some(&b'.')
@@ -139,12 +139,12 @@ struct Seen {
 }
 
 impl Seen {
-    fn add(&mut self, v: &Val) {
+    fn add(&mut self, v: &FieldValue) {
         match v {
-            Val::Null => {}
-            Val::Bool(_) => self.bools = true,
-            Val::Num(_) => self.nums = true,
-            Val::Str(_) | Val::Json(_) => self.texts = true,
+            FieldValue::Null => {}
+            FieldValue::Bool(_) => self.bools = true,
+            FieldValue::Num(_) => self.nums = true,
+            FieldValue::Str(_) | FieldValue::Json(_) => self.texts = true,
         }
     }
     fn ty(self) -> ColType {
@@ -329,9 +329,9 @@ impl<'m> Dataset<'m> {
                         row.push(Cell::Int(r.id as i64));
                         row.push(Cell::Text(set.clone()));
                         row.push(Cell::Text(name.clone()));
-                        row.push(if *v == Val::Null { Cell::Null } else { Cell::Text(v.to_text()) });
+                        row.push(if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) });
                         row.push(match v {
-                            Val::Num(n) if n.is_finite() => Cell::Real(*n),
+                            FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
                             _ => Cell::Null,
                         });
                         let unit = self.units.get(&format!("{set}.{name}"));
@@ -388,7 +388,7 @@ impl<'m> Dataset<'m> {
 
     fn element_cells(&self, r: &Record) -> Vec<Cell> {
         // the record's properties by (set, property), once per record: no scan per column
-        let by_prop: FxMap<(&str, &str), &Val> = if self.elements.iter().any(|c| matches!(c.src, Src::Prop(..))) {
+        let by_prop: FxMap<(&str, &str), &FieldValue> = if self.elements.iter().any(|c| matches!(c.src, Src::Prop(..))) {
             let mut m = FxMap::default();
             for (set, p, v) in &r.props {
                 m.entry((set.as_str(), p.as_str())).or_insert(v);
@@ -410,12 +410,12 @@ impl<'m> Dataset<'m> {
             .map(|(c, v)| match v {
                 // the id as it is: the record's field is an f64, inexact past 2^53
                 _ if matches!(&c.src, Src::Field(f) if f == "id") => Cell::Int(r.id as i64),
-                None | Some(Val::Null) => Cell::Null,
+                None | Some(FieldValue::Null) => Cell::Null,
                 Some(v) => match (c.ty, v) {
-                    (ColType::Int, Val::Num(n)) => Cell::Int(*n as i64),
-                    (ColType::Real, Val::Num(n)) if n.is_finite() => Cell::Real(*n),
-                    (ColType::Real, Val::Num(_)) => Cell::Null,
-                    (ColType::Bool, Val::Bool(b)) => Cell::Bool(*b),
+                    (ColType::Int, FieldValue::Num(n)) => Cell::Int(*n as i64),
+                    (ColType::Real, FieldValue::Num(n)) if n.is_finite() => Cell::Real(*n),
+                    (ColType::Real, FieldValue::Num(_)) => Cell::Null,
+                    (ColType::Bool, FieldValue::Bool(b)) => Cell::Bool(*b),
                     (_, v) => Cell::Text(v.to_text()),
                 },
             })

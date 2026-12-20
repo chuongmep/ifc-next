@@ -14,7 +14,7 @@ use crate::graph::Graph;
 use crate::report::{Failure, Outcome, Report, RuleReport, Status};
 use crate::rule::{Part, Rule, RuleSet, Scope, Severity};
 use crate::value::{Key, Value};
-use ifcnext::query::{Filter, Index, Need};
+use ifcnext::query::{Filter, RecordBuilder, NeededFields};
 use ifcnext::{FxMap, FxSet, Model};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -337,7 +337,7 @@ fn selected_rules<'r>(set: &'r RuleSet, o: &Options) -> Vec<&'r Rule> {
 
 /// Add the fields that `filters` read.
 fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
-    let need = Need::for_fields(Some(filters.iter().map(|f| f.field.as_str())));
+    let need = NeededFields::for_fields(Some(filters.iter().map(|f| f.field.as_str())));
     reads.props |= need.props;
     reads.spatial |= need.spatial;
     reads.types |= need.types;
@@ -346,8 +346,8 @@ fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
 
 /// The model with the indices for what is read.
 fn context(m: &Model, reads: Reads) -> Ctx<'_> {
-    let need = Need { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
-    let cx = Ctx::new(m, Index::new(m, need), Graph::build(m, reads.graph));
+    let need = NeededFields { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
+    let cx = Ctx::new(m, RecordBuilder::new(m, need), Graph::build(m, reads.graph));
     cx.warm(reads);
     cx
 }

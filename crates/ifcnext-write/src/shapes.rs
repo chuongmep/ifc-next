@@ -9,7 +9,7 @@
 //! `elevation`, `sill`, z of `beam` / `box`) are relative to the storey's
 //! elevation; areas are written in m² and volumes in m³.
 
-use crate::args::{list, num, point, positive};
+use crate::args::{list, optional_number, point, positive};
 use crate::placement::{cross, dot, norm};
 use crate::{Error, Result};
 use serde_json::{json, Map, Value as Json};
@@ -188,13 +188,13 @@ impl WallAxis {
 fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let a = get_point::<2>(req, "start", "wall")?;
     let b = get_point::<2>(req, "end", "wall")?;
-    let t = num(req, "thickness")?.or(num(req, "width")?).ok_or_else(|| Error::refused("wall needs \"thickness\""))?;
+    let t = optional_number(req, "thickness")?.or(optional_number(req, "width")?).ok_or_else(|| Error::refused("wall needs \"thickness\""))?;
     if t <= 0.0 {
         return err("wall: \"thickness\" must be positive");
     }
     let h = positive(req, "height", "wall")?;
-    let base = num(req, "base")?.unwrap_or(0.0);
-    let (es, ee) = (num(req, "extend_start")?.unwrap_or(0.0), num(req, "extend_end")?.unwrap_or(0.0));
+    let base = optional_number(req, "base")?.unwrap_or(0.0);
+    let (es, ee) = (optional_number(req, "extend_start")?.unwrap_or(0.0), optional_number(req, "extend_end")?.unwrap_or(0.0));
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = (dx * dx + dy * dy).sqrt();
     if len <= 0.0 {
@@ -243,10 +243,10 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
 /// the opening request, with its door / window fill, and the area it cuts.
 fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scale) -> Result<(Json, f64)> {
     let what = format!("wall.openings[{i}]");
-    let off = num(o, "offset")?.ok_or_else(|| Error::refused(format!("{what} needs \"offset\" (from the wall start)")))?;
-    let width = num(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"width\"")))?;
-    let height = num(o, "height")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"height\"")))?;
-    let sill = num(o, "sill")?.unwrap_or(0.0);
+    let off = optional_number(o, "offset")?.ok_or_else(|| Error::refused(format!("{what} needs \"offset\" (from the wall start)")))?;
+    let width = optional_number(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"width\"")))?;
+    let height = optional_number(o, "height")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"height\"")))?;
+    let sill = optional_number(o, "sill")?.unwrap_or(0.0);
     if off < 0.0 || off + width > w.length + EPS {
         return err(format!("{what}: offset {off} + width {width} is outside the wall (length {})", round6(w.length)));
     }
@@ -275,7 +275,7 @@ fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scal
 /// at `c`; `o["fill"]`, when an object, overrides its fields.
 fn opening_fill(w: &WallAxis, door: bool, o: &Json, size: [f64; 2], c: [f64; 3], storey: Option<&Json>, s: Scale) -> Result<Json> {
     let [width, height] = size;
-    let panel = num(o, "panel")?.unwrap_or(w.thickness * if door { DOOR_PANEL } else { WINDOW_PANEL });
+    let panel = optional_number(o, "panel")?.unwrap_or(w.thickness * if door { DOOR_PANEL } else { WINDOW_PANEL });
     let class = if door { "IfcDoor" } else { "IfcWindow" };
     let mut f = json!({
         "class": class,
@@ -307,7 +307,7 @@ fn opening_fill(w: &WallAxis, door: bool, o: &Json, size: [f64; 2], c: [f64; 3],
 fn slab(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let outer = footprint(req, "slab")?;
     let t = positive(req, "thickness", "slab")?;
-    let top = elev + num(req, "elevation")?.unwrap_or(0.0);
+    let top = elev + optional_number(req, "elevation")?.unwrap_or(0.0);
     let holes: Vec<Vec<[f64; 2]>> = match req.get("holes") {
         None | Some(Json::Null) => vec![],
         Some(Json::Array(a)) => a.iter().enumerate().map(|(i, h)| polygon(h, &format!("slab.holes[{i}]"))).collect::<Result<_>>()?,
@@ -335,7 +335,7 @@ fn slab(req: &Json, elev: f64, s: Scale) -> Result<Json> {
 fn space(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let outer = footprint(req, "space")?;
     let h = positive(req, "height", "space")?;
-    let z0 = elev + num(req, "base")?.unwrap_or(0.0);
+    let z0 = elev + optional_number(req, "base")?.unwrap_or(0.0);
     let mut base_req = base_request(req, "IfcSpace");
     base_req.insert("class".into(), json!("IfcSpace"));
     if !base_req.contains_key("color") && !base_req.contains_key("material") {
@@ -355,17 +355,17 @@ fn space(req: &Json, elev: f64, s: Scale) -> Result<Json> {
 fn column(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let p = get_point::<2>(req, "at", "column")?;
     let h = positive(req, "height", "column")?;
-    let z0 = elev + num(req, "base")?.unwrap_or(0.0);
-    let rot = num(req, "rotation")?.unwrap_or(0.0).to_radians();
+    let z0 = elev + optional_number(req, "base")?.unwrap_or(0.0);
+    let rot = optional_number(req, "rotation")?.unwrap_or(0.0).to_radians();
     let x_axis = [rot.cos(), rot.sin(), 0.0];
-    let (profile, section) = if let Some(dm) = num(req, "diameter")? {
+    let (profile, section) = if let Some(dm) = optional_number(req, "diameter")? {
         if dm <= 0.0 {
             return err("column: \"diameter\" must be positive");
         }
         (json!({"type": "circle", "radius": dm / 2.0}), std::f64::consts::PI * dm * dm / 4.0)
     } else {
         let w = positive(req, "width", "column")?;
-        let d = num(req, "depth")?.unwrap_or(w);
+        let d = optional_number(req, "depth")?.unwrap_or(w);
         if d <= 0.0 {
             return err("column: \"depth\" must be positive");
         }

@@ -42,7 +42,7 @@ use crate::buffer::{align4, start_buffer, Batch, OPAQUE_ALPHA};
 use crate::kernel_settings;
 use ifcnext::export::{color_of, ExportOptions};
 use ifcnext::geom::{Kernel, Shape};
-use ifcnext::math::{v3, Tf, V3};
+use ifcnext::math::{v3, Transform, V3};
 use ifcnext::mesh::Mesh;
 use ifcnext::{FxMap, FxSet, Model};
 use ifcnext_ops::OpError;
@@ -120,7 +120,7 @@ impl<'m> MeshStream<'m> {
     /// (Y-up metres).
     pub fn begin(m: &'m Model, opts: &Json) -> Result<(MeshStream<'m>, Json), OpError> {
         let mut settings = kernel_settings(opts)?;
-        settings.instancing = opts.get("instancing").and_then(Json::as_u64).map_or(DEFAULT_INSTANCING, |n| n as usize);
+        settings.min_uses_to_share = opts.get("instancing").and_then(Json::as_u64).map_or(DEFAULT_INSTANCING, |n| n as usize);
         let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
         let quantize = opts.get("quantize").and_then(Json::as_bool).unwrap_or(true);
         let k = Kernel::new(m, settings);
@@ -301,7 +301,7 @@ impl<'m> MeshStream<'m> {
 /// (not shared) parts, worked out on the thread that tessellated it.
 struct Placed {
     shape: Shape,
-    tf: Tf,
+    tf: Transform,
     /// Per part: `x, y, z` world positions (empty for instances).
     world: Vec<Vec<f64>>,
 }
@@ -334,7 +334,7 @@ fn split(v: u64) -> [u32; 2] {
 }
 
 /// A transform as a column-major 4x4 `f32` matrix.
-fn columns(t: &Tf) -> [f32; 16] {
+fn columns(t: &Transform) -> [f32; 16] {
     let c = |v: V3| [v.x as f32, v.y as f32, v.z as f32];
     let ([a, b, cc], [d, e, f], [g, h, i], [j, k, l]) = (c(t.x), c(t.y), c(t.z), c(t.t));
     [a, b, cc, 0.0, d, e, f, 0.0, g, h, i, 0.0, j, k, l, 1.0]

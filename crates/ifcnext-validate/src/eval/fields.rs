@@ -5,7 +5,7 @@ use super::{Env, EvalResult};
 use crate::compile::{Access, BuiltinField};
 use crate::graph::Rel;
 use crate::value::Value;
-use ifcnext::query::{Record, Val};
+use ifcnext::query::{Record, FieldValue};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -116,7 +116,7 @@ fn predefined_index(ty: &str, n: usize, schema: &str) -> Option<usize> {
 /// first): non-rooted entities (materials, classification references) have
 /// no record fields but `id` and `class`.
 fn rooted(r: &Record) -> bool {
-    matches!(r.get("guid"), Some(Val::Str(s)) if s.len() == 22)
+    matches!(r.get("guid"), Some(FieldValue::Str(s)) if s.len() == 22)
 }
 
 /// An attribute as the STEP file has it: references, also inside lists, are elements.
@@ -126,19 +126,19 @@ fn from_step(v: &ifcnext::Value) -> Value {
     }
     match v.as_list() {
         Some(items) => Value::list(items.iter().map(from_step).collect()),
-        None => from_val(&Val::from_value(v)),
+        None => from_val(&FieldValue::from_value(v)),
     }
 }
 
 /// A record value as a formula value. Lists become lists; a bounded value
 /// becomes the list `(lower, upper)`.
-fn from_val(v: &Val) -> Value {
+fn from_val(v: &FieldValue) -> Value {
     match v {
-        Val::Null => Value::Null,
-        Val::Bool(b) => Value::Bool(*b),
-        Val::Num(n) => Value::Num(*n),
-        Val::Str(s) => Value::str(s.as_str()),
-        Val::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
+        FieldValue::Null => Value::Null,
+        FieldValue::Bool(b) => Value::Bool(*b),
+        FieldValue::Num(n) => Value::Num(*n),
+        FieldValue::Str(s) => Value::str(s.as_str()),
+        FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
                 Value::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
             }
@@ -221,7 +221,7 @@ impl Env<'_, '_> {
         }
         // `Set.Property` with the dot anywhere (set names may hold dots), then the property in any set
         let n = &a.name;
-        let full = |x: &(String, String, Val), ci: bool| {
+        let full = |x: &(String, String, FieldValue), ci: bool| {
             let (s, p) = (&x.0, &x.1);
             n.len() == s.len() + 1 + p.len() && n.as_bytes().get(s.len()) == Some(&b'.') && {
                 let (ns, np) = (&n[..s.len()], &n[s.len() + 1..]);

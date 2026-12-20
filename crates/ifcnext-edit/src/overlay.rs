@@ -126,7 +126,7 @@ impl Editor {
     }
 
     /// Type and raw arguments (with parentheses) of `#id`.
-    pub fn raw(&self, id: u64) -> Option<(&str, &[u8])> {
+    pub fn type_and_args(&self, id: u64) -> Option<(&str, &[u8])> {
         match self.overlay.get(&id) {
             Some(s) => Some((&s.ty, &s.args)),
             None if self.deleted.contains(&id) => None,
@@ -136,7 +136,7 @@ impl Editor {
 
     /// Decoded arguments of `#id` after the edits.
     pub fn args(&self, id: u64) -> Result<Vec<Value<'_>>> {
-        let Some((_, raw)) = self.raw(id) else { return Err(Error::not_found(format!("#{id} does not exist"))) };
+        let Some((_, raw)) = self.type_and_args(id) else { return Err(Error::not_found(format!("#{id} does not exist"))) };
         ifcnext::parse_args(raw).map_err(|e| Error::refused(format!("#{id}: {}", e.0)))
     }
 
@@ -164,7 +164,7 @@ impl Editor {
     /// `{"id","type","args"}` of `#id` (as the model `get` operation); for
     /// arguments that do not parse, `{"id","type","args":null,"error":{"code":"ifc","message"}}`.
     pub fn entity_json(&self, id: u64) -> Option<String> {
-        let (ty, _) = self.raw(id)?;
+        let (ty, _) = self.type_and_args(id)?;
         Some(match self.args(id) {
             Ok(a) => ifcnext::common::entity_json(id, ty, &a),
             Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.message}}).to_string(),
@@ -173,7 +173,7 @@ impl Editor {
 
     /// [`Editor::entity_json`] as a JSON value (built directly, not parsed back).
     pub(crate) fn entity_value(&self, id: u64) -> Option<Json> {
-        let (ty, _) = self.raw(id)?;
+        let (ty, _) = self.type_and_args(id)?;
         Some(match self.args(id) {
             Ok(a) => json!({"id": id, "type": ty, "args": a.iter().map(value_json).collect::<Vec<_>>()}),
             Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.message}}),

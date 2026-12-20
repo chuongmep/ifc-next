@@ -109,8 +109,8 @@ impl Editor {
                 set.insert(k.clone(), json!(i));
             }
         } else {
-            let a = args::req(req, "attribute", "set_attribute needs \"attribute\" (e.g. \"Name\") and \"value\", or \"attributes\"")?;
-            let v = args::req(req, "value", "set_attribute needs \"value\" (null clears it)")?;
+            let a = args::required(req, "attribute", "set_attribute needs \"attribute\" (e.g. \"Name\") and \"value\", or \"attributes\"")?;
+            let v = args::required(req, "value", "set_attribute needs \"value\" (null clears it)")?;
             let i = self.set_attribute(id, a, v)?;
             set.insert(a.as_str().map(str::to_string).unwrap_or_else(|| a.to_string()), json!(i));
         }
@@ -119,10 +119,10 @@ impl Editor {
 
     fn op_set_property(&mut self, req: &Json) -> Result<Json> {
         let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
-        let pset = args::req_str(req, "pset", "set_property needs \"pset\" (the property set name)")?.to_string();
-        let props: Vec<(String, Json)> = match (req.get("properties"), args::str(req, "name")) {
+        let pset = args::required_str(req, "pset", "set_property needs \"pset\" (the property set name)")?.to_string();
+        let props: Vec<(String, Json)> = match (req.get("properties"), args::optional_str(req, "name")) {
             (Some(p), _) => p.as_object().ok_or_else(|| Error::refused("properties must be an object {\"Name\": value}"))?.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-            (None, Some(n)) => vec![(n.to_string(), args::req(req, "value", "set_property needs \"value\" (null removes the property)")?.clone())],
+            (None, Some(n)) => vec![(n.to_string(), args::required(req, "value", "set_property needs \"value\" (null removes the property)")?.clone())],
             _ => return Err(Error::refused("set_property needs \"name\" and \"value\", or \"properties\"")),
         };
         let (id, created) = self.set_properties(el, &pset, &props)?;
@@ -131,9 +131,9 @@ impl Editor {
 
     fn op_set_quantity(&mut self, req: &Json) -> Result<Json> {
         let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
-        let qto = args::str(req, "qto").or_else(|| args::str(req, "set")).ok_or_else(|| Error::refused("set_quantity needs \"qto\" (the quantity set name)"))?.to_string();
+        let qto = args::optional_str(req, "qto").or_else(|| args::optional_str(req, "set")).ok_or_else(|| Error::refused("set_quantity needs \"qto\" (the quantity set name)"))?.to_string();
         let mut qs = vec![];
-        match (req.get("quantities"), args::str(req, "name")) {
+        match (req.get("quantities"), args::optional_str(req, "name")) {
             (Some(q), _) => {
                 for (k, v) in q.as_object().ok_or_else(|| Error::refused("quantities must be an object {\"Name\": value}"))? {
                     let (val, kind) = quantity_arg(v, None, k)?;
@@ -141,8 +141,8 @@ impl Editor {
                 }
             }
             (None, Some(n)) => {
-                let v = args::req(req, "value", "set_quantity needs \"value\" (null removes the quantity)")?;
-                let (val, kind) = quantity_arg(v, args::str(req, "kind").or_else(|| args::str(req, "type")), n)?;
+                let v = args::required(req, "value", "set_quantity needs \"value\" (null removes the quantity)")?;
+                let (val, kind) = quantity_arg(v, args::optional_str(req, "kind").or_else(|| args::optional_str(req, "type")), n)?;
                 qs.push((n.to_string(), val, kind));
             }
             _ => return Err(Error::refused("set_quantity needs \"name\" and \"value\", or \"quantities\"")),
@@ -172,7 +172,7 @@ impl Editor {
     }
 
     fn op_save(&mut self, req: &Json) -> Result<Json> {
-        let path = args::str(req, "path").or_else(|| args::str(req, "output"));
+        let path = args::optional_str(req, "path").or_else(|| args::optional_str(req, "output"));
         let overwrite = match req.get("overwrite") {
             None | Some(Json::Null) => false,
             Some(v) => v.as_bool().ok_or_else(|| Error::refused("overwrite must be true or false"))?,
@@ -191,7 +191,7 @@ fn quantity_arg(v: &Json, kind: Option<&str>, name: &str) -> Result<(Option<f64>
         Json::Null => Ok((None, kind)),
         Json::Object(o) => {
             let k = o.get("type").or_else(|| o.get("kind")).and_then(Json::as_str);
-            let val = args::req(v, "value", &format!("quantity {name:?} needs a value"))?;
+            let val = args::required(v, "value", &format!("quantity {name:?} needs a value"))?;
             let inner = if val.is_null() { None } else { Some(val.as_f64().ok_or_else(|| Error::refused(format!("quantity {name:?} must be a number")))?) };
             Ok((inner, match k {
                 Some(k) => Some(QuantityKind::parse(k).ok_or_else(|| Error::refused(format!("unknown quantity kind {k:?}")))?),

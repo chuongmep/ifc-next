@@ -94,7 +94,7 @@ fn sample_overlap(a: &ElementGeometry, b: &ElementGeometry, pts: &mut Vec<V3>) -
         let (t, u) = (&a.bvh.tris[i], &b.bvh.tris[j]);
         if triangle_crossings(t, u, pts) && normals.len() < 64 {
             for tri in [t, u] {
-                if let Some(n) = (tri[1] - tri[0]).cross(tri[2] - tri[0]).norm() {
+                if let Some(n) = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalized() {
                     if !normals.iter().any(|m| m.dot(n).abs() > 0.9995) {
                         normals.push(n);
                     }

@@ -54,7 +54,7 @@ pub(crate) const PATH_POINT_EPS: f64 = 1e-9;
 /// Points closer than this are the same point (curve and loop dedup).
 pub(crate) const COINCIDENT: f64 = 1e-12;
 
-/// Vectors shorter than this have no direction ([`crate::math::V3::norm`]).
+/// Vectors shorter than this have no direction ([`crate::math::V3::normalized`]).
 pub(crate) const MIN_NORM_LEN: f64 = 1e-12;
 
 /// A plane-angle unit this close to 1 is radians.

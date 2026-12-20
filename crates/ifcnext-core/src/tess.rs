@@ -8,7 +8,7 @@ use crate::mesh::Mesh;
 pub type P2 = [f64; 2];
 
 /// Twice the signed area (positive = counter-clockwise).
-pub fn area2(p: &[P2]) -> f64 {
+pub fn twice_signed_area(p: &[P2]) -> f64 {
     let n = p.len();
     (0..n).map(|i| {
         let (a, b) = (p[i], p[(i + 1) % n]);
@@ -111,7 +111,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
     }
     let mut pts: Vec<P2> = outer.to_vec();
     let mut ring: Vec<u32> = (0..n as u32).collect();
-    if area2(outer) < 0.0 {
+    if twice_signed_area(outer) < 0.0 {
         ring.reverse();
     }
     // fast path: convex outline without holes -> fan
@@ -130,7 +130,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
         let base = pts.len() as u32;
         pts.extend_from_slice(h);
         let mut idx: Vec<u32> = (0..h.len() as u32).map(|i| base + i).collect();
-        if area2(h) > 0.0 {
+        if twice_signed_area(h) > 0.0 {
             idx.reverse();
         }
         let right = (0..idx.len()).max_by(|&a, &b| pts[idx[a] as usize][0].total_cmp(&pts[idx[b] as usize][0])).unwrap();
@@ -410,7 +410,7 @@ pub fn offset_polyline(p: &[P2], d: f64) -> Vec<P2> {
 }
 
 /// Newell normal (not normalised) of a 3D polygon.
-pub fn newell(p: &[V3]) -> V3 {
+pub fn polygon_normal(p: &[V3]) -> V3 {
     let n = p.len();
     let mut r = V3::ZERO;
     for i in 0..n {
@@ -422,7 +422,7 @@ pub fn newell(p: &[V3]) -> V3 {
 
 /// Triangulate a planar 3D face (outer loop + holes) into `out`. The face
 /// orientation follows the outer loop's winding.
-pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
+pub fn triangulate_face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
     if outer.len() < 3 {
         return;
     }
@@ -432,7 +432,7 @@ pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
         out.tri.push([b, b + 1, b + 2]);
         return;
     }
-    let Some(n) = newell(outer).norm() else { return };
+    let Some(n) = polygon_normal(outer).normalized() else { return };
     let u = n.any_perp();
     let v = n.cross(u);
     let proj = |p: &V3| [p.dot(u), p.dot(v)];
@@ -448,7 +448,7 @@ pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
 /// [`face`] without holes over points that are already in a mesh: `ring`
 /// indexes `pos`, and the triangles (indices into `pos`) go to `tris`. No
 /// vertex is added, so faces that share points share vertices.
-pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
+pub fn triangulate_indexed_face(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
     if ring.len() < 3 {
         return;
     }
@@ -457,7 +457,7 @@ pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
         return;
     }
     let outer: Vec<V3> = ring.iter().map(|&i| pos[i as usize]).collect();
-    let Some(n) = newell(&outer).norm() else { return };
+    let Some(n) = polygon_normal(&outer).normalized() else { return };
     let u = n.any_perp();
     let v = n.cross(u);
     let o2: Vec<P2> = outer.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
@@ -505,7 +505,7 @@ mod tests {
         let mut all = outer.clone();
         all.extend(&hole);
         let t = triangulate(&outer, std::slice::from_ref(&hole));
-        let expect = (area2(&outer) - area2(&hole)) / 2.0;
+        let expect = (twice_signed_area(&outer) - twice_signed_area(&hole)) / 2.0;
         assert!((tri_area(&all, &t) - expect).abs() < 1e-9);
     }
 
@@ -524,12 +524,12 @@ mod tests {
         // rounded square r=1 of side 4: area = 16 - (4 - pi)
         let sq = [([0., 0.], 1.0), ([4., 0.], 1.0), ([4., 4.], 1.0), ([0., 4.], 1.0)];
         let f = fillet(&sq, 256);
-        let a = area2(&f) / 2.0;
+        let a = twice_signed_area(&f) / 2.0;
         assert!((a - (16.0 - (4.0 - std::f64::consts::PI))).abs() < 1e-3, "{a}");
         // concave corner (L shape inner corner) is rounded the other way
         let l = [([0., 0.], 0.), ([3., 0.], 0.), ([3., 1.], 0.), ([1., 1.], 0.5), ([1., 3.], 0.), ([0., 3.], 0.)];
         let fl = fillet(&l, 256);
-        let al = area2(&fl) / 2.0;
+        let al = twice_signed_area(&fl) / 2.0;
         assert!((al - (5.0 + 0.25 - std::f64::consts::PI * 0.0625)).abs() < 1e-3, "{al}");
     }
 
@@ -555,7 +555,7 @@ mod tests {
     fn face_3d() {
         let mut m = Mesh::default();
         let q = [v3(0., 0., 1.), v3(0., 2., 1.), v3(0., 2., 3.), v3(0., 0., 3.)];
-        face(&q, &[], &mut m);
+        triangulate_face(&q, &[], &mut m);
         assert_eq!(m.tri.len(), 2);
         assert!((m.area() - 4.0).abs() < 1e-12);
         let n = m.tri_normal(&m.tri[0]);
@@ -566,7 +566,7 @@ mod tests {
     fn check_area(o: &[P2], h: &[Vec<P2>]) {
         let mut pts = o.to_vec();
         h.iter().for_each(|r| pts.extend_from_slice(r));
-        let want = area2(o).abs() / 2.0 - h.iter().map(|r| area2(r).abs() / 2.0).sum::<f64>();
+        let want = twice_signed_area(o).abs() / 2.0 - h.iter().map(|r| twice_signed_area(r).abs() / 2.0).sum::<f64>();
         let got = tri_area(&pts, &triangulate(o, h));
         assert!((got - want).abs() <= 1e-9 * want, "got {got} want {want}");
     }

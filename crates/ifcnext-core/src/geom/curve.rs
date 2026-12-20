@@ -2,14 +2,14 @@
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
 use super::{tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel};
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
 use std::f64::consts::TAU;
 
 /// Circle or ellipse in its placement frame.
 pub(crate) struct Conic {
-    pub tf: Tf,
+    pub tf: Transform,
     pub rx: f64,
     pub ry: f64,
 }
@@ -79,7 +79,7 @@ impl CircularArc {
         }
         let c = p3 + (b * a.dot(a) - a * b.dot(b)).cross(axb) * (1.0 / d);
         let r = (p1 - c).len();
-        let Some(n) = (p2 - p1).cross(p3 - p2).norm() else { return Err(vec![p1, p2, p3]) };
+        let Some(n) = (p2 - p1).cross(p3 - p2).normalized() else { return Err(vec![p1, p2, p3]) };
         let u = (p1 - c) * (1.0 / r);
         let w = n.cross(u);
         let arc = CircularArc { c, u, w, r, sweep: 0.0 };
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn conic_arcs() {
-        let c = Conic { tf: Tf::IDENTITY, rx: 2.0, ry: 1.0 };
+        let c = Conic { tf: Transform::IDENTITY, rx: 2.0, ry: 1.0 };
         let p = c.arc(0.0, PI, true, 16);
         assert!((p[0] - v3(2., 0., 0.)).len() < 1e-12);
         assert!((p.last().unwrap().x + 2.0).abs() < 1e-12);

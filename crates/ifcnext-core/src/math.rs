@@ -47,7 +47,7 @@ impl V3 {
     }
     /// Unit vector, or `None` for (near) zero vectors.
     #[inline]
-    pub fn norm(self) -> Option<V3> {
+    pub fn normalized(self) -> Option<V3> {
         let l = self.len();
         (l > crate::geom::tol::MIN_NORM_LEN && l.is_finite()).then(|| self * (1.0 / l))
     }
@@ -73,7 +73,7 @@ impl V3 {
     /// Any unit vector perpendicular to `self` (assumed unit length).
     pub fn any_perp(self) -> V3 {
         let a = if self.x.abs() < 0.9 { V3::X } else { V3::Y };
-        self.cross(a).norm().unwrap_or(V3::Y)
+        self.cross(a).normalized().unwrap_or(V3::Y)
     }
     /// Components as `f32`.
     pub fn to_f32(self) -> [f32; 3] {
@@ -118,7 +118,7 @@ impl Neg for V3 {
 
 /// Affine transform stored as columns: `p' = x*p.x + y*p.y + z*p.z + t`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tf {
+pub struct Transform {
     /// Image of the X axis (first column).
     pub x: V3,
     /// Image of the Y axis (second column).
@@ -129,52 +129,52 @@ pub struct Tf {
     pub t: V3,
 }
 
-impl Default for Tf {
+impl Default for Transform {
     fn default() -> Self {
-        Tf::IDENTITY
+        Transform::IDENTITY
     }
 }
 
-impl Tf {
+impl Transform {
     /// The identity transform.
-    pub const IDENTITY: Tf = Tf { x: V3::X, y: V3::Y, z: V3::Z, t: V3::ZERO };
+    pub const IDENTITY: Transform = Transform { x: V3::X, y: V3::Y, z: V3::Z, t: V3::ZERO };
 
     /// Pure translation by `t`.
-    pub fn translate(t: V3) -> Tf {
-        Tf { t, ..Tf::IDENTITY }
+    pub fn translate(t: V3) -> Transform {
+        Transform { t, ..Transform::IDENTITY }
     }
     /// Uniform scale by `s` about the origin.
-    pub fn scale(s: f64) -> Tf {
-        Tf { x: V3::X * s, y: V3::Y * s, z: V3::Z * s, t: V3::ZERO }
+    pub fn scale(s: f64) -> Transform {
+        Transform { x: V3::X * s, y: V3::Y * s, z: V3::Z * s, t: V3::ZERO }
     }
     /// Rotation of `angle` radians about the unit axis `a` through `o`.
-    pub fn rotate(o: V3, a: V3, angle: f64) -> Tf {
+    pub fn rotate(o: V3, a: V3, angle: f64) -> Transform {
         let (s, c) = angle.sin_cos();
         let r = |v: V3| v * c + a.cross(v) * s + a * (a.dot(v) * (1.0 - c));
-        let mut t = Tf { x: r(V3::X), y: r(V3::Y), z: r(V3::Z), t: V3::ZERO };
-        t.t = o - t.vec(o);
+        let mut t = Transform { x: r(V3::X), y: r(V3::Y), z: r(V3::Z), t: V3::ZERO };
+        t.t = o - t.direction(o);
         t
     }
     /// Transform a direction (no translation).
     #[inline]
-    pub fn vec(&self, v: V3) -> V3 {
+    pub fn direction(&self, v: V3) -> V3 {
         self.x * v.x + self.y * v.y + self.z * v.z
     }
     /// Transform a point.
     #[inline]
     pub fn point(&self, p: V3) -> V3 {
-        self.vec(p) + self.t
+        self.direction(p) + self.t
     }
     /// `self ∘ o` (apply `o` first).
-    pub fn mul(&self, o: &Tf) -> Tf {
-        Tf { x: self.vec(o.x), y: self.vec(o.y), z: self.vec(o.z), t: self.point(o.t) }
+    pub fn mul(&self, o: &Transform) -> Transform {
+        Transform { x: self.direction(o.x), y: self.direction(o.y), z: self.direction(o.z), t: self.point(o.t) }
     }
     /// Determinant of the linear part (negative for mirroring transforms).
     pub fn det(&self) -> f64 {
         self.x.dot(self.y.cross(self.z))
     }
     /// Inverse transform, or `None` when singular.
-    pub fn inverse(&self) -> Option<Tf> {
+    pub fn inverse(&self) -> Option<Transform> {
         let d = self.det();
         if d.abs() < 1e-300 || !d.is_finite() {
             return None;
@@ -186,8 +186,8 @@ impl Tf {
         let x = v3(r0.x, r1.x, r2.x);
         let y = v3(r0.y, r1.y, r2.y);
         let z = v3(r0.z, r1.z, r2.z);
-        let inv = Tf { x, y, z, t: V3::ZERO };
-        Some(Tf { t: -inv.vec(self.t), ..inv })
+        let inv = Transform { x, y, z, t: V3::ZERO };
+        Some(Transform { t: -inv.direction(self.t), ..inv })
     }
     /// Uniform scale factor estimate (cube root of |det|).
     pub fn scale_factor(&self) -> f64 {
@@ -195,7 +195,7 @@ impl Tf {
     }
     /// Whether this is exactly the identity.
     pub fn is_identity(&self) -> bool {
-        *self == Tf::IDENTITY
+        *self == Transform::IDENTITY
     }
     /// Column-major 4x4 matrix (glTF / OpenGL order).
     pub fn to_cols(&self) -> [f64; 16] {
@@ -242,17 +242,17 @@ pub fn unwrap_angles(angles: impl IntoIterator<Item = f64>) -> Vec<f64> {
 /// Build an orthonormal right-handed frame from an optional Z axis and an
 /// optional reference X direction. Degenerate / parallel inputs are repaired
 /// (Gram–Schmidt) instead of producing NaNs.
-pub fn frame(origin: V3, z: Option<V3>, xref: Option<V3>) -> Tf {
-    let z = z.and_then(V3::norm).unwrap_or(V3::Z);
+pub fn frame(origin: V3, z: Option<V3>, xref: Option<V3>) -> Transform {
+    let z = z.and_then(V3::normalized).unwrap_or(V3::Z);
     let x = xref
-        .and_then(|r| (r - z * r.dot(z)).norm())
+        .and_then(|r| (r - z * r.dot(z)).normalized())
         .unwrap_or_else(|| {
             // IFC default: project (1,0,0); if parallel to z use (0,1,0)... per IfcFirstProjAxis
             let d = if (z - V3::X).len() < 1e-9 || (z + V3::X).len() < 1e-9 { V3::Y } else { V3::X };
-            (d - z * d.dot(z)).norm().unwrap_or_else(|| z.any_perp())
+            (d - z * d.dot(z)).normalized().unwrap_or_else(|| z.any_perp())
         });
     let y = z.cross(x);
-    Tf { x, y, z, t: origin }
+    Transform { x, y, z, t: origin }
 }
 
 #[cfg(test)]
@@ -267,21 +267,21 @@ mod tests {
     fn vectors() {
         assert_eq!(V3::X.cross(V3::Y), V3::Z);
         assert_eq!(v3(3., 4., 0.).len(), 5.0);
-        assert!(V3::ZERO.norm().is_none());
-        let p = v3(0.3, 0.2, 0.9).norm().unwrap();
+        assert!(V3::ZERO.normalized().is_none());
+        let p = v3(0.3, 0.2, 0.9).normalized().unwrap();
         assert!(p.any_perp().dot(p).abs() < 1e-12);
     }
 
     #[test]
     fn transforms() {
-        let r = Tf::rotate(V3::ZERO, V3::Z, std::f64::consts::FRAC_PI_2);
+        let r = Transform::rotate(V3::ZERO, V3::Z, std::f64::consts::FRAC_PI_2);
         assert!(close(r.point(V3::X), V3::Y));
-        let t = Tf::translate(v3(1., 2., 3.)).mul(&r);
+        let t = Transform::translate(v3(1., 2., 3.)).mul(&r);
         assert!(close(t.point(V3::X), v3(1., 3., 3.)));
         let inv = t.inverse().unwrap();
         assert!(close(inv.point(t.point(v3(5., -2., 7.))), v3(5., -2., 7.)));
-        assert!((Tf::scale(2.0).det() - 8.0).abs() < 1e-12);
-        let ro = Tf::rotate(v3(1., 0., 0.), V3::Z, std::f64::consts::PI);
+        assert!((Transform::scale(2.0).det() - 8.0).abs() < 1e-12);
+        let ro = Transform::rotate(v3(1., 0., 0.), V3::Z, std::f64::consts::PI);
         assert!(close(ro.point(V3::ZERO), v3(2., 0., 0.)));
     }
 

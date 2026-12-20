@@ -253,13 +253,13 @@ impl Editor {
         }
         let list = raw::join(&items);
         let (a, b) = if kind.relating_at < kind.list_at { (relating, list) } else { (list, relating) };
-        self.add(kind.entity, layout::rel(&ifcnext_write::guid::new(), owner_history, &a, &b));
+        self.add(kind.entity, layout::relationship(&ifcnext_write::guid::new(), owner_history, &a, &b));
     }
 
     /// The arguments of `#rel` with `items` added to its list; `None` when it
     /// does not have `relating` (or cannot be read).
     fn extended_relationship(&self, rel: u64, kind: &RelationKind, relating: &str, items: &[String]) -> Option<Vec<u8>> {
-        let (_, args) = self.raw(rel)?;
+        let (_, args) = self.type_and_args(rel)?;
         let mut args = raw::split(args).ok()?;
         if *args.get(kind.relating_at)? != relating.as_bytes() {
             return None;
