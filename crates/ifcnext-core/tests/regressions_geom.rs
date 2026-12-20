@@ -314,6 +314,98 @@ fn an_end_profile_that_cannot_be_used_is_reported() {
     }
 }
 
+// --------------------------------------------- results independent of depth
+
+#[test]
+fn a_map_used_deep_in_another_is_still_whole_on_its_own() {
+    // product #100 places map 0, which places map 1, ... 20 levels down to a
+    // block; product #500 places map 18 directly
+    let mut data = format!("{}{}", proxy(100, 1000), proxy(500, 1018));
+    data.push_str("#26=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);\n#40=IFCBLOCK(#21,1.,1.,1.);\n");
+    for level in 0..20 {
+        let item = if level == 19 { 40 } else { 1001 + level };
+        data.push_str(&format!(
+            "#{}=IFCMAPPEDITEM(#{},#26);\n#{}=IFCREPRESENTATIONMAP(#21,#{});\n#{}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#{item}));\n",
+            1000 + level,
+            2000 + level,
+            2000 + level,
+            3000 + level,
+            3000 + level
+        ));
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings::default());
+    // the deep product first: what it leaves behind must not harm the other
+    let deep = k.shape(100);
+    let s = k.shape(500).unwrap().expect("a block two maps down");
+    assert_eq!((s.triangle_count(), s.warnings.len()), (12, 0));
+    assert!(deep.is_err(), "nested too deep");
+}
+
+#[test]
+fn long_placement_chains_are_followed_to_the_top() {
+    // #1000 is relative to #1001, ... #1199; each moves by 1 along x
+    let mut data = String::from("#26=IFCAXIS2PLACEMENT3D(#27,$,$);\n#27=IFCCARTESIANPOINT((1.,0.,0.));\n");
+    for id in 1000..1200 {
+        let parent = if id == 1199 { "$".to_string() } else { format!("#{}", id + 1) };
+        data.push_str(&format!("#{id}=IFCLOCALPLACEMENT({parent},#26);\n"));
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings::default());
+    for id in 1000..1200 {
+        assert_eq!(k.object_transform(id).t.x, (1200 - id) as f64, "#{id}");
+    }
+}
+
+#[test]
+fn cyclic_placements_end_with_a_warning() {
+    let data = format!(
+        "{}#40=IFCBLOCK(#21,1.,1.,1.);\n#1000=IFCLOCALPLACEMENT(#1001,#21);\n#1001=IFCLOCALPLACEMENT(#1002,#21);\n#1002=IFCLOCALPLACEMENT(#1000,#21);\n",
+        proxy(100, 40).replace("#31", "#1000")
+    );
+    let m = model(&data);
+    let (_, s) = shapes(&m);
+    assert_eq!(s[0].triangle_count(), 12);
+    assert!(s[0].warnings.len() == 1 && s[0].warnings[0].contains("placement"), "{:?}", s[0].warnings);
+}
+
+// ------------------------------------------------------------------ export
+
+#[test]
+fn glb_bounds_stay_valid_json_for_coordinates_beyond_f32() {
+    let m = model(&format!("{}#40=IFCBLOCK(#21,1.E39,1.,1.);\n", proxy(100, 40)));
+    let (_, s) = shapes(&m);
+    let mut glb = Vec::new();
+    export::write_glb(&s, &export::ExportOptions::default(), &mut glb).unwrap();
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = std::str::from_utf8(&glb[20..20 + json_len]).unwrap();
+    assert!(json.contains(r#""max":["#) && !json.contains("inf"), "{json}");
+}
+
+#[test]
+fn shared_representations_with_huge_ids_keep_their_own_key() {
+    // ids that differ only above bit 48, which an instance key cannot hold
+    let (a, b) = (3000u64, 3000 + (1u64 << 48));
+    let mut data = format!("{}{}", proxy(100, 1000), proxy(500, 1001));
+    data.push_str(&format!(
+        "#26=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);
+#40=IFCBLOCK(#21,1.,1.,1.);
+#41=IFCBLOCK(#21,2.,2.,2.);
+#1000=IFCMAPPEDITEM(#2000,#26);
+#1001=IFCMAPPEDITEM(#2001,#26);
+#2000=IFCREPRESENTATIONMAP(#21,#{a});
+#2001=IFCREPRESENTATIONMAP(#21,#{b});
+#{a}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#40));
+#{b}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#41));
+"
+    ));
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings { instancing: 1, ..Settings::default() });
+    let key = |id: u64| k.shape(id).unwrap().unwrap().parts[0].instance.as_ref().map(|i| i.key);
+    assert!(key(100).is_some());
+    assert_ne!(key(100), key(500));
+}
+
 #[test]
 fn a_spline_trimmed_by_a_parameter_and_a_point_uses_its_knots() {
     // a straight spline from x 0 to 10 over the knots 0 to 100, kept from

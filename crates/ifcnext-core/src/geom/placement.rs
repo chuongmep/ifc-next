@@ -3,7 +3,7 @@
 
 use super::{v3_from, ArgsExt, Kernel};
 use crate::math::{frame, v3, Tf, V3};
-use crate::{bail, FxMap, Result, Value};
+use crate::{bail, FxMap, FxSet, Result, Value};
 use rayon::prelude::*;
 
 /// World transforms of all object placements, read once by [`Kernel::new`].
@@ -126,13 +126,39 @@ impl Kernel<'_> {
                 }
                 tf
             }
+            // a long chain: from its top down, not by recursion
             Some(p) => {
-                memo.issues.insert(id, format!("placement #{id}: chain too deep, parent #{p} ignored"));
-                Tf::IDENTITY
+                self.read_ancestors(p, memo);
+                if let Some(issue) = memo.issues.get(&p).cloned() {
+                    memo.issues.insert(id, issue);
+                }
+                memo.tf.get(&p).copied().unwrap_or(Tf::IDENTITY)
             }
             None => Tf::IDENTITY,
         };
         Ok(parent.mul(&self.placement(a.at(local))?))
+    }
+
+    /// Put object placement `id` and those above it in `memo`, the topmost first.
+    fn read_ancestors(&self, id: u64, memo: &mut Placements) {
+        let mut chain = vec![id];
+        let mut seen = FxSet::from_iter([id]);
+        let mut last = id;
+        while let Some(parent) = self.ent(last).ok().and_then(|(_, a)| a.opt_reference(0)) {
+            if memo.tf.contains_key(&parent) {
+                break;
+            }
+            if !seen.insert(parent) {
+                memo.issues.insert(last, format!("placement #{last}: relative to itself, parent #{parent} ignored"));
+                memo.tf.insert(last, Tf::IDENTITY);
+                break;
+            }
+            chain.push(parent);
+            last = parent;
+        }
+        for placement in chain.into_iter().rev() {
+            self.object_placement(placement, 0, memo);
+        }
     }
 
     pub(super) fn read_placements(&mut self) {
