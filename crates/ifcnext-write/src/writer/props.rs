@@ -66,9 +66,6 @@ impl<W: Write> Writer<W> {
         Self::check_sets(&[], std::slice::from_ref(q))?;
         let mut qs = Vec::with_capacity(q.quantities.len());
         for (name, kind, v) in &q.quantities {
-            if !v.is_finite() {
-                bail!("quantity {name:?} is not finite");
-            }
             qs.push(self.write_entity(&format!("{}{}", kind.entity(), layout::quantity(name, *v, self.opts.schema)))?);
         }
         if qs.is_empty() {

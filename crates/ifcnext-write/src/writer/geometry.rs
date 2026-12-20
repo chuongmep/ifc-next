@@ -181,13 +181,8 @@ impl<W: Write> Writer<W> {
         }
     }
 
+    /// A closed polyline through `pts` (checked by [`Writer::check_extrusion`]).
     fn polyline(&mut self, pts: &[[f64; 2]]) -> Result<Id> {
-        if pts.len() < 3 {
-            bail!("a profile polygon needs at least 3 points");
-        }
-        if pts.iter().flatten().any(|v| !v.is_finite()) {
-            bail!("profile point is not finite");
-        }
         let mut ids = Vec::with_capacity(pts.len() + 1);
         for p in pts {
             ids.push(self.write_entity(&format!("IFCCARTESIANPOINT({})", step::reals(p)))?);
@@ -201,15 +196,9 @@ impl<W: Write> Writer<W> {
         self.check_extrusion(x)?;
         let profile = match &x.profile {
             Profile::Rectangle { x: a, y: b } => {
-                if !(*a > 0.0 && *b > 0.0 && a.is_finite() && b.is_finite()) {
-                    bail!("rectangle profile sizes must be positive");
-                }
                 self.write_entity(&format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,#{},{},{})", self.origin_placement_2d, step::real(*a), step::real(*b)))?
             }
             Profile::Circle { radius } => {
-                if !(*radius > 0.0 && radius.is_finite()) {
-                    bail!("circle profile radius must be positive");
-                }
                 self.write_entity(&format!("IFCCIRCLEPROFILEDEF(.AREA.,$,#{},{})", self.origin_placement_2d, step::real(*radius)))?
             }
             Profile::Polygon { outer, holes } => {
