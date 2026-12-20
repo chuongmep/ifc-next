@@ -719,3 +719,133 @@ fn readers_agree() {
     let out = std::process::Command::new(&py).args(["-I", "-X", "utf8"]).arg(&script).arg(&d).arg("sched").output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
 }
+
+/// An IFC2X3 model with a project and these DATA lines.
+fn ifc2x3(lines: &str) -> Model {
+    let head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','2024-01-01T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('IFC2X3'));\nENDSEC;\nDATA;\n\
+#1=IFCPROJECT('0000000000000000000001',$,'Old',$,$,$,$,$,$);\n";
+    Model::from_bytes(format!("{head}{lines}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap()
+}
+
+/// The XER tables of `m`.
+fn xer_tables(m: &Model, o: Options) -> std::collections::BTreeMap<String, Vec<std::collections::BTreeMap<String, String>>> {
+    let (b, _) = convert_bytes(m, &Options { format: Some(Format::Xer), ..o }).unwrap();
+    xer(&String::from_utf8(b).unwrap())
+}
+
+/// A date that names itself is no date (it used to overflow the stack, which ends the process).
+#[test]
+fn xer_date_that_refers_to_itself_is_missing() {
+    let m = ifc2x3(
+        "#10=IFCTASK('0000000000000000000010',$,'Dig',$,$,'T1',$,$,.F.,$);\n\
+#20=IFCSCHEDULETIMECONTROL('0000000000000000000020',$,$,$,$,$,$,$,#30,$,$,$,#31,$,$,$,$,$,$,$,$,$,$);\n\
+#30=IFCDATEANDTIME(#30,$);\n#31=IFCDATEANDTIME(#32,$);\n#32=IFCDATEANDTIME(#31,$);\n\
+#21=IFCRELASSIGNSTASKS('0000000000000000000021',$,$,$,(#10),$,$,#20);\n",
+    );
+    assert_eq!(xer_tables(&m, opts())["TASK"][0]["target_drtn_hr_cnt"], "8", "the default duration");
+}
+
+/// IFC2X3 assigns tasks to their schedule with IfcRelAssignsTasks, a subtype of IfcRelAssignsToControl.
+#[test]
+fn xer_ifc2x3_tasks_are_under_their_work_schedule() {
+    let m = ifc2x3(
+        "#5=IFCWORKSCHEDULE('0000000000000000000005',$,'Construction',$,$,'WS1',$,$,$,$,$,$,$,$,$);\n\
+#10=IFCTASK('0000000000000000000010',$,'Dig',$,$,'T1',$,$,.F.,$);\n\
+#21=IFCRELASSIGNSTASKS('0000000000000000000021',$,$,$,(#10),$,#5,$);\n",
+    );
+    let t = xer_tables(&m, opts());
+    let names: Vec<&str> = t["PROJWBS"].iter().map(|w| w["wbs_name"].as_str()).collect();
+    assert_eq!(names, ["Old", "Construction"]);
+    assert_eq!(t["TASK"][0]["wbs_id"], t["PROJWBS"][1]["wbs_id"]);
+}
+
+/// A finish without a time is the end of that work day, as its duration counts it.
+#[test]
+fn xer_date_only_finish_is_the_end_of_the_day() {
+    let m = ifc2x3(
+        "#10=IFCTASK('0000000000000000000010',$,'Dig',$,$,'T1',$,$,.F.,$);\n\
+#20=IFCSCHEDULETIMECONTROL('0000000000000000000020',$,$,$,$,$,$,$,#30,#31,$,$,#31,$,$,$,$,$,$,$,$,$,$);\n\
+#30=IFCCALENDARDATE(4,3,2024);\n#31=IFCCALENDARDATE(8,3,2024);\n\
+#21=IFCRELASSIGNSTASKS('0000000000000000000021',$,$,$,(#10),$,$,#20);\n",
+    );
+    let t = xer_tables(&m, opts());
+    let dig = &t["TASK"][0];
+    assert_eq!((dig["target_start_date"].as_str(), dig["target_end_date"].as_str(), dig["target_drtn_hr_cnt"].as_str()), ("2024-03-04 08:00", "2024-03-08 17:00", "40"));
+    assert_eq!(dig["act_end_date"], "2024-03-08 17:00");
+    assert_eq!(t["PROJECT"][0]["plan_end_date"], "2024-03-08 17:00");
+    // a milestone has no duration: its dates stay as they are
+    let m = ifc("#31=IFCTASK('0000000000000000000031',$,'Done',$,$,'M',$,$,$,.T.,$,#41,.CONSTRUCTION.);\n#41=IFCTASKTIME($,$,$,$,$,'2024-03-04','2024-03-04',$,$,$,$,$,$,$,$,$,$,$,$,$);\n");
+    let t = xer_tables(&m, opts());
+    assert_eq!((t["TASK"][0]["target_start_date"].as_str(), t["TASK"][0]["target_end_date"].as_str()), ("2024-03-04 08:00", "2024-03-04 08:00"));
+}
+
+/// Storeys that share a name stay apart when they are in different buildings.
+#[test]
+fn xer_elements_are_grouped_by_building_and_storey() {
+    let lines = "\
+#70=IFCBUILDING('0000000000000000000070',$,'Building A',$,$,$,$,$,.ELEMENT.,$,$,$);\n\
+#71=IFCBUILDING('0000000000000000000071',$,'Building B',$,$,$,$,$,.ELEMENT.,$,$,$);\n\
+#72=IFCBUILDINGSTOREY('0000000000000000000072',$,'Ground',$,$,$,$,$,.ELEMENT.,0.);\n\
+#73=IFCBUILDINGSTOREY('0000000000000000000073',$,'Ground',$,$,$,$,$,.ELEMENT.,0.);\n\
+#74=IFCRELAGGREGATES('0000000000000000000074',$,$,$,#1,(#70,#71));\n\
+#75=IFCRELAGGREGATES('0000000000000000000075',$,$,$,#70,(#72));\n\
+#76=IFCRELAGGREGATES('0000000000000000000076',$,$,$,#71,(#73));\n\
+#80=IFCWALL('0000000000000000000080',$,'a',$,$,$,$,$,$);\n\
+#81=IFCWALL('0000000000000000000081',$,'b',$,$,$,$,$,$);\n\
+#90=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000090',$,$,$,(#80),#72);\n";
+    let elements = Options { activities: Activities::Elements, types: vec!["IfcWall".into()], ..opts() };
+    let m = ifc(&format!("{lines}#91=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000091',$,$,$,(#81),#73);\n"));
+    let t = xer_tables(&m, elements.clone());
+    let wbs: Vec<(&str, &str, &str)> = t["PROJWBS"].iter().map(|w| (w["wbs_id"].as_str(), w["parent_wbs_id"].as_str(), w["wbs_name"].as_str())).collect();
+    assert_eq!(wbs, [("1", "", "Tower"), ("2", "1", "Building A"), ("3", "2", "Ground"), ("4", "1", "Building B"), ("5", "4", "Ground")]);
+    assert_eq!((t["TASK"][0]["wbs_id"].as_str(), t["TASK"][1]["wbs_id"].as_str()), ("3", "5"));
+    // elements in one building only: the storeys are under the project, as before
+    let m = ifc(&format!("{lines}#91=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000091',$,$,$,(#81),#72);\n"));
+    let t = xer_tables(&m, elements);
+    let names: Vec<&str> = t["PROJWBS"].iter().map(|w| w["wbs_name"].as_str()).collect();
+    assert_eq!(names, ["Tower", "Ground"]);
+}
+
+/// Run `work` and fail when it is not done in 20 seconds (it needs about one).
+fn finishes(work: impl FnOnce() + Send + 'static) {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    wait.recv_timeout(std::time::Duration::from_secs(20)).expect("the conversion failed or took too long");
+}
+
+#[test]
+fn xer_many_tasks_with_the_same_code() {
+    finishes(|| {
+        // half of them summary tasks (WBS nodes), half activities
+        let mut lines = String::new();
+        for i in 0..40_000 {
+            lines.push_str(&format!("#{}=IFCTASK('{i:0>22}',$,'t',$,$,'SAME',$,$,$,.F.,$,$,$);\n", 100 + i));
+        }
+        for i in 0..20_000 {
+            lines.push_str(&format!("#{}=IFCRELNESTS('{:0>22}',$,$,$,#{},(#{}));\n", 100_000 + i, 100_000 + i, 100 + i, 20_100 + i));
+        }
+        let t = xer_tables(&ifc(&lines), opts());
+        let codes: std::collections::BTreeSet<&str> = t["TASK"].iter().map(|x| x["task_code"].as_str()).collect();
+        assert!(codes.len() == 20_000 && codes.contains("SAME") && codes.contains("SAME-2") && codes.contains("SAME-20000"));
+        let nodes: std::collections::BTreeSet<&str> = t["PROJWBS"].iter().map(|x| x["wbs_short_name"].as_str()).collect();
+        assert!(nodes.len() == 20_001 && nodes.contains("SAME-20000"));
+    });
+}
+
+#[test]
+fn xer_many_links_listed_backwards() {
+    finishes(|| {
+        let n = 60_000;
+        let mut lines = String::new();
+        for i in 0..n {
+            lines.push_str(&format!("#{}=IFCTASK('{i:0>22}',$,'t',$,$,'T{i}',$,$,$,.F.,$,$,$);\n", 100 + i));
+        }
+        for i in (1..n).rev() {
+            lines.push_str(&format!("#{}=IFCRELSEQUENCE('{:0>22}',$,$,$,#{},#{},$,.FINISH_START.,$);\n", 200_000 - i, 200_000 - i, 99 + i, 100 + i));
+        }
+        assert_eq!(xer_tables(&ifc(&lines), opts())["TASKPRED"].len(), n - 1, "no link closes a loop");
+    });
+}
