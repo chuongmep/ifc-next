@@ -28,6 +28,7 @@ mod http;
 mod login;
 mod mcp;
 mod output;
+mod records;
 mod registry;
 mod remote;
 mod secrets;

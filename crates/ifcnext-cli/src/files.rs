@@ -29,6 +29,7 @@
 //! never changes, so a cached copy is never stale.
 
 use crate::hex;
+use crate::records::{trusted_for, wait_between_misses, IfExists, RecordFolder};
 use crate::remote::{Body, Location, Remote};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
@@ -43,17 +44,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Where the files live, below the store's root.
 pub const DIR: &str = ".ifcnext/files";
+/// What the files are. (Their bytes are beside them, in the same folder.)
+const RECORDS: RecordFolder = RecordFolder { dir: DIR, is_id, private: false };
 /// Uploads being received in a local store (bytes of a file not yet added).
 pub(crate) const TMP: &str = ".ifcnext/tmp";
-/// How long a listing of a local / remote store is trusted before it is read again
-/// (another server may have added or deleted files).
-const LOCAL_TTL: Duration = Duration::from_secs(2);
-const REMOTE_TTL: Duration = Duration::from_secs(30);
-/// An id that is not in the index makes the listing be read again (another
-/// server may have just added it), at most this often: else every request
-/// for a made-up id would list the whole store (a bucket: many requests).
-const LOCAL_MISS: Duration = Duration::from_millis(500);
-const REMOTE_MISS: Duration = Duration::from_secs(5);
 /// Temporary files older than this are left over from an earlier run (or
 /// another server sharing the folder is still writing the younger ones).
 const STALE_TMP: Duration = Duration::from_secs(3600);
@@ -227,19 +221,18 @@ impl Files {
     /// Read the store's listing again when it is older than its TTL (or now,
     /// with `force`). Files added here while it is read are kept.
     pub fn refresh(&self, st: Store, force: bool) -> OpResult<()> {
-        let ttl = if matches!(st, Store::Local(_)) { LOCAL_TTL } else { REMOTE_TTL };
         let known: HashSet<String> = {
             let ix = self.lock();
-            if !force && ix.read.is_some_and(|t| t.elapsed() < ttl) {
+            if !force && ix.read.is_some_and(|t| t.elapsed() < trusted_for(st)) {
                 return Ok(());
             }
             ix.by_id.keys().cloned().collect()
         };
-        let listed = list_ids(st)?;
+        let listed: HashSet<String> = RECORDS.ids(st)?.into_iter().collect();
         let mut new = Vec::new();
         for id in listed.iter().filter(|id| !known.contains(*id)) {
             // a .json that cannot be read (being written, or damaged) is skipped
-            if let Some(m) = read_meta(st, id).ok().flatten() {
+            if let Some(m) = read_record(st, id).ok().flatten() {
                 new.push(m);
             }
         }
@@ -257,13 +250,12 @@ impl Files {
     pub fn find(&self, st: Store, model: &str) -> OpResult<Option<FileRecord>> {
         self.refresh(st, false)?;
         if is_id(model) {
-            let wait = if matches!(st, Store::Local(_)) { LOCAL_MISS } else { REMOTE_MISS };
             {
                 let mut ix = self.lock();
                 if let Some(m) = ix.by_id.get(model) {
                     return Ok(Some(m.clone()));
                 }
-                if ix.missed.is_some_and(|t| t.elapsed() < wait) {
+                if ix.missed.is_some_and(|t| t.elapsed() < wait_between_misses(st)) {
                     return Ok(None);
                 }
                 ix.missed = Some(Instant::now());
@@ -417,17 +409,7 @@ impl Files {
             }
             let version = versions.last().map_or(1, |m| m.version + 1);
             let meta = FileRecord { id: id.clone(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
-            let json = serde_json::to_vec_pretty(&meta.to_json()).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
-            match st {
-                Store::Local(root) => {
-                    let tmp = root.join(TMP).join(format!("{id}.json"));
-                    fs::write(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(DIR).join(format!("{id}.json")))).map_err(|e| {
-                        let _ = fs::remove_file(&tmp);
-                        OpError::io(e.to_string(), &e)
-                    })?;
-                }
-                Store::Remote(_, client) => client.put(&st.location_of(&format!("{DIR}/{id}.json"))?, &Body::Bytes(&json))?,
-            }
+            RECORDS.write(st, &id, &meta.to_json(), IfExists::Replace)?;
             self.lock().by_id.insert(id.clone(), meta.clone());
             Ok(meta)
         })();
@@ -449,11 +431,11 @@ impl Files {
     pub fn delete(&self, st: Store, m: &FileRecord) -> OpResult<()> {
         match st {
             Store::Local(root) => {
-                remove(&root.join(DIR).join(format!("{}.json", m.id)))?;
+                RECORDS.remove(st, &m.id).map_err(crate::workspace::explain_write_error)?;
                 remove(&root.join(m.stored_path()))?;
             }
             Store::Remote(_, client) => {
-                client.delete(&st.location_of(&format!("{DIR}/{}.json", m.id))?)?;
+                RECORDS.remove(st, &m.id)?;
                 client.delete(&st.location_of(&m.stored_path())?)?;
             }
         }
@@ -616,30 +598,9 @@ impl Files {
     }
 }
 
-/// The ids of the files in a store (those with a `.json`).
-fn list_ids(st: Store) -> OpResult<HashSet<String>> {
-    let names: Vec<String> = match st {
-        Store::Local(root) => match fs::read_dir(root.join(DIR)) {
-            Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(OpError::io(e.to_string(), &e)),
-        },
-        // every one: a listing cut short would hide the newest files (ids sort by time)
-        Store::Remote(_, client) => client.list_all(&st.location_of(DIR)?)?.into_iter().map(|l| l.rel).collect(),
-    };
-    Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| is_id(id)).map(str::to_string).collect())
-}
-
-fn read_meta(st: Store, id: &str) -> OpResult<Option<FileRecord>> {
-    let bytes = match st {
-        Store::Local(root) => fs::read(root.join(DIR).join(format!("{id}.json"))).map_err(|e| OpError::io(e.to_string(), &e))?,
-        Store::Remote(_, client) => {
-            let mut b = Vec::new();
-            client.open(&st.location_of(&format!("{DIR}/{id}.json"))?)?.take(1 << 20).read_to_end(&mut b).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
-            b
-        }
-    };
-    Ok(serde_json::from_slice(&bytes).ok().as_ref().and_then(FileRecord::from_json).filter(|m| m.id == id))
+/// The record of the file `id`; `None` when there is none, or it is not one this server reads.
+fn read_record(st: Store, id: &str) -> OpResult<Option<FileRecord>> {
+    Ok(RECORDS.read(st, id)?.as_ref().and_then(FileRecord::from_json).filter(|m| m.id == id))
 }
 
 /// Delete the files of `dir` older than [`STALE_TMP`].
@@ -755,7 +716,7 @@ mod tests {
         let r = other.receive(st, &mut &IFC[..], 0, None).unwrap();
         let m = other.add(st, "a.ifc", r, false).unwrap();
         assert!(here.find(st, &m.id).unwrap().is_none(), "listed again too soon");
-        std::thread::sleep(LOCAL_MISS + Duration::from_millis(50));
+        std::thread::sleep(wait_between_misses(st) + Duration::from_millis(50));
         assert_eq!(here.find(st, &m.id).unwrap().map(|f| f.id), Some(m.id));
         let _ = fs::remove_dir_all(&root);
     }
