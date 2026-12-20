@@ -126,6 +126,29 @@ fn text_like_a_reference_in_a_list_stays_text() {
     assert_eq!(evaluate(&set, &f, &["IfcMaterialList".into()], &[], 1)[0].value, Ok(V::list(vec![V::str("M")])));
 }
 
+fn ids_width(unit: &str, value: &str) -> Report {
+    let m = model(&format!("#1=IFCPROJECT(@,$,'P',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#3,#6));\n{unit}\n#7=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#8=IFCPROPERTYSINGLEVALUE('Size',$,{value},$);\n#9=IFCPROPERTYSET(@,$,'Set',$,(#8));\n#10=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#7),#9);\n"));
+    let facet = r#"<property dataType="TYPE"><propertySet><simpleValue>Set</simpleValue></propertySet><baseName><simpleValue>Size</simpleValue></baseName><value><xs:restriction base="xs:double"><xs:minInclusive value="4000"/></xs:restriction></value></property>"#
+        .replace("TYPE", value.split('(').next().unwrap());
+    let xml = format!(
+        r#"<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><info><title>T</title></info><specifications><specification name="S" ifcVersion="IFC4"><applicability minOccurs="0"><entity><name><simpleValue>IFCDOOR</simpleValue></name></entity></applicability><requirements>{facet}</requirements></specification></specifications></ids>"#
+    );
+    validate(&m, &RuleSet::parse(&xml).unwrap(), &Options::default())
+}
+
+#[test]
+fn ids_measures_in_a_unit_that_cannot_be_converted_are_errors() {
+    // one acre is 4047 m2
+    let unit = |kind: &str, name: &str| format!("#3=IFCCONVERSIONBASEDUNIT(#4,.{kind}.,'{name}',#5);\n#4=IFCDIMENSIONALEXPONENTS(2,0,0,0,0,0,0);\n#5=IFCMEASUREWITHUNIT(IFCREAL(1.),#6);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);");
+    let r = ids_width(&unit("AREAUNIT", "ACRE"), "IFCAREAMEASURE(1.)");
+    assert_eq!((r.rules[0].passed, r.rules[0].errors), (1, 0), "{}", r.to_text(5));
+    let r = ids_width(&unit("TIMEUNIT", "DAY"), "IFCTIMEMEASURE(1.)");
+    assert_eq!((r.rules[0].passed, r.rules[0].errors), (1, 0), "{}", r.to_text(5));
+    let r = ids_width(&unit("AREAUNIT", "TATAMI"), "IFCAREAMEASURE(5000.)");
+    assert_eq!((r.rules[0].passed, r.rules[0].failed, r.rules[0].errors), (0, 0, 1), "{}", r.to_text(5));
+    assert!(r.rules[0].failures[0].message.contains("TATAMI"), "{}", r.rules[0].failures[0].message);
+}
+
 #[test]
 fn keys_of_the_wrong_type_are_problems() {
     for (key, value) in [("scope", json!(["model"])), ("message", json!(5)), ("name", json!(5)), ("description", json!(["a"])), ("tags", json!(5)), ("tags", json!(["a", 1]))] {
