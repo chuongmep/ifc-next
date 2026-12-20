@@ -2,7 +2,7 @@
 
 use super::{found, Ctx};
 use crate::cli::{ClashArgs, Format};
-use crate::error::{Fail, CommandResult};
+use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::common::csv_cell;
 use ifcnext::Model;

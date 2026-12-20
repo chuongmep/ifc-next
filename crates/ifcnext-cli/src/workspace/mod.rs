@@ -26,8 +26,8 @@ pub(crate) use convert::CONVERTING;
 pub use convert::asks_for_formats;
 pub use store::Content;
 
-use crate::access::{self, Caller, Access};
-use crate::files::{self, Files, FileRecord, Store};
+use crate::access::{self, Access, Caller};
+use crate::files::{self, FileRecord, Files, Store};
 use crate::registry::Registry;
 use crate::remote::{Location, Remote};
 use cache::ModelCache;

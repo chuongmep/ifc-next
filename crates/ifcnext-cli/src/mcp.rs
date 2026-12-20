@@ -231,7 +231,7 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_clash" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(CLASH_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, CLASH_LIMIT);
             let mut r = req("clash");
             r.as_object_mut().expect("object").remove("limit");
             // a test without its own limit lists `limit` clashes; the counts stay complete
@@ -250,7 +250,7 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             ws.call("validate", &r)
         }
         "ifc_evaluate" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, DEFAULT_LIMIT);
             let mut r = req("evaluate");
             r["limit"] = json!(limit);
             ws.call("evaluate", &r)
@@ -271,21 +271,28 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             }
             ws.call("convert", &req("convert"))
         }
-        "ifc_elements" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-            let mut r = req("elements");
-            r["limit"] = json!(limit + 1); // one more, to know whether there are more
-            let mut records = Vec::new();
-            for rec in ws.stream("elements", &r)? {
-                let out = rec?;
-                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
-            }
-            let truncated = records.len() as u64 > limit;
-            records.truncate(limit as usize);
-            Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
-        }
+        "ifc_elements" => list_elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
+}
+
+/// How many results the tool may list: its argument `limit`, else `default`.
+fn limit_arg(args: &Map<String, Json>, default: u64) -> u64 {
+    args.get("limit").and_then(Json::as_u64).unwrap_or(default).clamp(1, MAX_LIMIT)
+}
+
+/// `ifc_elements`: the records of `req`, and whether there are more.
+fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
+    let limit = req.as_object().map_or(DEFAULT_LIMIT, |args| limit_arg(args, DEFAULT_LIMIT));
+    req["limit"] = json!(limit + 1); // one more, to know whether there are more
+    let mut records = Vec::new();
+    for rec in ws.stream("elements", &req)? {
+        let out = rec?;
+        records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
+    }
+    let truncated = records.len() as u64 > limit;
+    records.truncate(limit as usize);
+    Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
 }
 
 fn reply(id: &Json, result: Json) -> Json {

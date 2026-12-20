@@ -2,7 +2,7 @@
 
 use crate::cli::{McpArgs, ServeArgs};
 use crate::config::{self, Environment, Settings, MB};
-use crate::error::{Fail, CommandResult};
+use crate::error::{CommandResult, Fail};
 use crate::workspace::Workspace;
 use crate::{http, mcp};
 use std::path::Path;

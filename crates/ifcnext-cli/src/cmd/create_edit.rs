@@ -2,7 +2,7 @@
 
 use super::Ctx;
 use crate::cli::Format;
-use crate::error::{op_fail, Fail, CommandResult};
+use crate::error::{op_fail, CommandResult, Fail};
 use crate::output::Out;
 use serde_json::Value as Json;
 use std::path::{Path, PathBuf};

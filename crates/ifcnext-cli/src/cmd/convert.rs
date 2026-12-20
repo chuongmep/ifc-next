@@ -3,7 +3,7 @@
 
 use super::Ctx;
 use crate::cli::{ConvertArgs, Format};
-use crate::error::{Fail, FailCode, CommandResult};
+use crate::error::{CommandResult, Fail, FailCode};
 use crate::output::Out;
 use ifcnext_convert::{Activities, ErrorKind, Format as To, Kind, Options, Report, Table, FORMATS};
 use serde_json::json;

@@ -4,7 +4,7 @@
 
 use crate::access;
 use crate::cli::{KeysCmd, ProjectsCmd};
-use crate::error::{op_fail, Fail, CommandResult};
+use crate::error::{op_fail, CommandResult, Fail};
 use serde_json::{json, Map, Value as Json};
 use std::path::Path;
 use std::process::ExitCode;

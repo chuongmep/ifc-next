@@ -25,7 +25,7 @@
 //! the highest storey at or below their lowest point.
 
 use crate::cli::{Format, WriteArgs};
-use crate::error::{Fail, CommandResult};
+use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::query::wildcard;
 use ifcnext_write::atomic;
