@@ -30,8 +30,10 @@ use crate::output::Out;
 use ifcnext::query::wildcard;
 use ifcnext_write::atomic;
 use ifcnext_write::json::{self as wj, Session};
+use ifcnext_write::{LengthUnit, Placement, Summary};
 use serde_json::{json, Map, Value as Json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -55,9 +57,6 @@ struct Object {
     parts: Vec<Part>,
     extras: Option<Json>,
 }
-
-/// The OBJ object being read and its (part, source vertex) → part vertex map.
-type OpenObject = Option<(Object, HashMap<(usize, u32), u32>)>;
 
 const IDENTITY: [f64; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 
@@ -171,6 +170,29 @@ fn read_glb(data: &[u8]) -> Result<(Json, Option<Vec<u8>>), Fail> {
     Ok((doc.ok_or_else(|| input_error("GLB has no JSON chunk"))?, bin))
 }
 
+/// The bytes of one value of component type `ty`.
+fn component_size(ty: u64) -> Result<usize, Fail> {
+    match ty {
+        gl::BYTE | gl::UNSIGNED_BYTE => Ok(1),
+        gl::SHORT | gl::UNSIGNED_SHORT => Ok(2),
+        gl::UNSIGNED_INT | gl::FLOAT => Ok(4),
+        _ => Err(input_error(format!("unsupported glTF component type {ty}"))),
+    }
+}
+
+/// The value of component type `ty` in `b` ([`component_size`] bytes).
+fn component_value(ty: u64, b: &[u8], normalized: bool) -> f64 {
+    let norm = |max: f64| if normalized { max } else { 1.0 };
+    match ty {
+        gl::BYTE => b[0] as i8 as f64 / norm(127.0),
+        gl::UNSIGNED_BYTE => b[0] as f64 / norm(255.0),
+        gl::SHORT => i16::from_le_bytes([b[0], b[1]]) as f64 / norm(32767.0),
+        gl::UNSIGNED_SHORT => u16::from_le_bytes([b[0], b[1]]) as f64 / norm(65535.0),
+        gl::UNSIGNED_INT => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64,
+        _ => f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64,
+    }
+}
+
 /// A parsed .gltf / .glb file with its buffers loaded.
 struct GltfDoc {
     doc: Json,
@@ -226,12 +248,7 @@ impl GltfDoc {
             return Err(input_error("glTF accessor has the wrong type"));
         }
         let ct = a.get("componentType").and_then(Json::as_u64).unwrap_or(0);
-        let csize = match ct {
-            gl::BYTE | gl::UNSIGNED_BYTE => 1,
-            gl::SHORT | gl::UNSIGNED_SHORT => 2,
-            gl::UNSIGNED_INT | gl::FLOAT => 4,
-            _ => return Err(input_error(format!("unsupported glTF component type {ct}"))),
-        };
+        let csize = component_size(ct)?;
         let too_big = || input_error(format!("glTF accessor {i}: count {count} does not fit its buffer"));
         let Some(vi) = a.get("bufferView").and_then(Json::as_u64) else {
             // no data: zeros (glTF 2.0 3.6.2.4), so nothing bounds `count` but a limit
@@ -256,21 +273,12 @@ impl GltfDoc {
             }
         }
         let normalized = a.get("normalized").and_then(Json::as_bool).unwrap_or(false);
-        let norm = |max: f64| if normalized { max } else { 1.0 };
         let mut out = Vec::with_capacity(count * ncomp);
         for k in 0..count {
             for c in 0..ncomp {
                 let o = start + k * stride + c * csize;
                 let b = buf.get(o..o + csize).ok_or_else(|| input_error("glTF accessor reads past its buffer"))?;
-                let x = match ct {
-                    gl::BYTE => b[0] as i8 as f64 / norm(127.0),
-                    gl::UNSIGNED_BYTE => b[0] as f64 / norm(255.0),
-                    gl::SHORT => i16::from_le_bytes([b[0], b[1]]) as f64 / norm(32767.0),
-                    gl::UNSIGNED_SHORT => u16::from_le_bytes([b[0], b[1]]) as f64 / norm(65535.0),
-                    gl::UNSIGNED_INT => u32::from_le_bytes(b.try_into().unwrap()) as f64,
-                    _ => f32::from_le_bytes(b.try_into().unwrap()) as f64,
-                };
-                out.push(x);
+                out.push(component_value(ct, b, normalized));
             }
         }
         Ok(out)
@@ -315,7 +323,7 @@ impl GltfDoc {
             Some(sc) => sc.get("nodes").and_then(Json::as_array).into_iter().flatten().filter_map(index).collect(),
             None => {
                 let nodes = self.top_level_array("nodes");
-                let children: std::collections::HashSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Json::as_array).into_iter().flatten().filter_map(index)).collect();
+                let children: HashSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Json::as_array).into_iter().flatten().filter_map(index)).collect();
                 (0..nodes.len()).filter(|i| !children.contains(i)).collect()
             }
         }
@@ -325,7 +333,7 @@ impl GltfDoc {
     fn objects(&self) -> Result<Vec<Object>, Fail> {
         let mut out = vec![];
         let mut meshes = HashMap::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut stack: Vec<(usize, [f64; 16], usize)> = self.roots().into_iter().rev().map(|r| (r, IDENTITY, 0)).collect();
         while let Some((ni, parent, depth)) = stack.pop() {
             let n = self.top_level_array("nodes").get(ni).ok_or_else(|| input_error(format!("glTF node {ni} missing")))?;
@@ -407,84 +415,120 @@ fn read_mtl(path: &Path, colors: &mut HashMap<String, [f64; 4]>) {
     }
 }
 
+/// The object being read, and the number of each source vertex in each of
+/// its parts: (part, source vertex) -> part vertex. Each material part is a
+/// mesh of its own.
+struct OpenObject {
+    object: Object,
+    vertex_ids: HashMap<(usize, u32), u32>,
+}
+
+impl OpenObject {
+    fn new(name: String) -> OpenObject {
+        OpenObject { object: Object { name, matrix: IDENTITY, parts: vec![], extras: None }, vertex_ids: HashMap::new() }
+    }
+}
+
+/// What has been read of an OBJ file.
+struct ObjReader<'a> {
+    path: &'a Path,
+    /// The colours of its materials.
+    colors: HashMap<String, [f64; 4]>,
+    vertices: Vec<[f64; 3]>,
+    material: Option<String>,
+    open: Option<OpenObject>,
+    objects: Vec<Object>,
+}
+
+impl ObjReader<'_> {
+    /// An error in line `line` of the file.
+    fn error(&self, line: usize, what: impl std::fmt::Display) -> Fail {
+        input_error(format!("{}:{line}: {what}", self.path.display()))
+    }
+
+    fn add_vertex(&mut self, line: usize, words: std::str::SplitWhitespace) -> Result<(), Fail> {
+        let v: Vec<f64> = words.take(3).filter_map(|x| x.parse().ok()).collect();
+        let [x, y, z] = v[..] else { return Err(self.error(line, "bad vertex")) };
+        self.vertices.push([x, y, z]);
+        Ok(())
+    }
+
+    /// Add a face (`f 1/1 2/2 3/3`) to the open object, as triangles.
+    fn add_face(&mut self, line: usize, words: std::str::SplitWhitespace) -> Result<(), Fail> {
+        let mut corners = vec![];
+        for word in words {
+            let i: i64 = word.split('/').next().and_then(|x| x.parse().ok()).ok_or_else(|| self.error(line, "bad face"))?;
+            // from 1, or back from the last vertex
+            let vertex = if i < 0 { self.vertices.len() as i64 + i } else { i - 1 };
+            if vertex < 0 || vertex as usize >= self.vertices.len() {
+                return Err(self.error(line, format!("face index {i} out of range")));
+            }
+            corners.push(vertex as u32);
+        }
+        let path = self.path;
+        // a face before any object: the file is the object
+        let open = self.open.get_or_insert_with(|| OpenObject::new(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()));
+        let pi = part_with_material(&mut open.object, &self.material, &self.colors);
+        let part = &mut open.object.parts[pi];
+        let mut ids = Vec::with_capacity(corners.len());
+        for vertex in corners {
+            let id = open.vertex_ids.entry((pi, vertex)).or_insert_with(|| {
+                part.positions.extend_from_slice(&self.vertices[vertex as usize]);
+                (part.positions.len() / 3 - 1) as u32
+            });
+            ids.push(*id);
+        }
+        for k in 2..ids.len() {
+            part.indices.extend_from_slice(&[ids[0], ids[k - 1], ids[k]]);
+        }
+        Ok(())
+    }
+
+    /// The open object is read: kept, if it has a face.
+    fn finish_object(&mut self) {
+        if let Some(open) = self.open.take() {
+            if open.object.parts.iter().any(|p| !p.indices.is_empty()) {
+                self.objects.push(open.object);
+            }
+        }
+    }
+}
+
+/// The part of `object` with `material`, added if it has none.
+fn part_with_material(object: &mut Object, material: &Option<String>, colors: &HashMap<String, [f64; 4]>) -> usize {
+    if let Some(i) = object.parts.iter().position(|p| p.material == *material) {
+        return i;
+    }
+    let color = material.as_ref().and_then(|m| colors.get(m).copied());
+    object.parts.push(Part { positions: vec![], indices: vec![], color, material: material.clone(), share: None });
+    object.parts.len() - 1
+}
+
 fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
     let text = std::fs::read_to_string(path)?;
     let by_object = text.lines().any(|l| l.starts_with("o "));
     let split = if by_object { "o" } else { "g" };
-    let mut colors: HashMap<String, [f64; 4]> = HashMap::new();
+    let mut colors = HashMap::new();
     let dir = path.parent().unwrap_or(Path::new("."));
     for l in text.lines().filter(|l| l.starts_with("mtllib ")) {
         read_mtl(&dir.join(l[7..].trim()), &mut colors);
     }
-    let mut verts: Vec<[f64; 3]> = vec![];
-    let mut out: Vec<Object> = vec![];
-    // current object and its (part, source vertex) → part vertex map
-    let mut cur: OpenObject = None;
-    let mut mtl: Option<String> = None;
-    let part_of = |cur: &mut OpenObject, mtl: &Option<String>| -> usize {
-        let (o, _) = cur.get_or_insert_with(|| (Object { name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), matrix: IDENTITY, parts: vec![], extras: None }, HashMap::new()));
-        match o.parts.iter().position(|p| p.material == *mtl) {
-            Some(i) => i,
-            None => {
-                o.parts.push(Part { positions: vec![], indices: vec![], color: mtl.as_ref().and_then(|m| colors.get(m).copied()), material: mtl.clone(), share: None });
-                o.parts.len() - 1
-            }
-        }
-    };
-    let flush = |cur: &mut OpenObject, out: &mut Vec<Object>| {
-        if let Some((o, _)) = cur.take() {
-            if o.parts.iter().any(|p| !p.indices.is_empty()) {
-                out.push(o);
-            }
-        }
-    };
-    for (ln, line) in text.lines().enumerate() {
-        let mut it = line.split_whitespace();
-        match it.next() {
-            Some("v") => {
-                let v: Vec<f64> = it.take(3).filter_map(|x| x.parse().ok()).collect();
-                if v.len() != 3 {
-                    return Err(input_error(format!("{}:{}: bad vertex", path.display(), ln + 1)));
-                }
-                verts.push([v[0], v[1], v[2]]);
-            }
+    let mut reader = ObjReader { path, colors, vertices: vec![], material: None, open: None, objects: vec![] };
+    for (i, line) in text.lines().enumerate() {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("v") => reader.add_vertex(i + 1, words)?,
             Some(k) if k == split => {
-                flush(&mut cur, &mut out);
-                let name = line.trim_start()[k.len()..].trim().to_string();
-                cur = Some((Object { name, matrix: IDENTITY, parts: vec![], extras: None }, HashMap::new()));
+                reader.finish_object();
+                reader.open = Some(OpenObject::new(line.trim_start()[k.len()..].trim().to_string()));
             }
-            Some("usemtl") => mtl = Some(line.trim_start()[6..].trim().to_string()),
-            Some("f") => {
-                let mut poly = vec![];
-                for t in it {
-                    let i: i64 = t.split('/').next().and_then(|x| x.parse().ok()).ok_or_else(|| input_error(format!("{}:{}: bad face", path.display(), ln + 1)))?;
-                    let g = if i < 0 { verts.len() as i64 + i } else { i - 1 };
-                    if g < 0 || g as usize >= verts.len() {
-                        return Err(input_error(format!("{}:{}: face index {i} out of range", path.display(), ln + 1)));
-                    }
-                    poly.push(g as u32);
-                }
-                let pi = part_of(&mut cur, &mtl);
-                let (o, map) = cur.as_mut().expect("created");
-                let part = &mut o.parts[pi];
-                // per-part vertex numbering: each material part is its own mesh
-                let mut ids = Vec::with_capacity(poly.len());
-                for g in poly {
-                    let e = map.entry((pi, g)).or_insert_with(|| {
-                        part.positions.extend_from_slice(&verts[g as usize]);
-                        (part.positions.len() / 3 - 1) as u32
-                    });
-                    ids.push(*e);
-                }
-                for k in 2..ids.len() {
-                    part.indices.extend_from_slice(&[ids[0], ids[k - 1], ids[k]]);
-                }
-            }
+            Some("usemtl") => reader.material = Some(line.trim_start()[6..].trim().to_string()),
+            Some("f") => reader.add_face(i + 1, words)?,
             _ => {}
         }
     }
-    flush(&mut cur, &mut out);
-    Ok(out)
+    reader.finish_object();
+    Ok(reader.objects)
 }
 
 // ------------------------------------------------------------------ command
@@ -515,212 +559,316 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
 }
 
 pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
-    let WriteArgs { input, output, meta, schema, units, input_units, up, class } = a;
-    let (input, output, meta) = (input.as_path(), output.as_path(), meta.as_deref());
-    let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let objects = match ext.as_str() {
-        "glb" | "gltf" => read_gltf(input)?,
-        "obj" => read_obj(input)?,
-        _ => return Err(input_error(format!("unsupported input {:?}: use .glb, .gltf or .obj", input.display().to_string()))),
-    };
-    let mut side: Json = match meta {
-        Some(p) => serde_json::from_slice(&std::fs::read(p)?).map_err(|e| input_error(format!("{}: {e}", p.display())))?,
-        None => json!({}),
-    };
-    if !side.is_object() {
-        return Err(input_error("the metadata sidecar must be a JSON object"));
-    }
-    if let Some(s) = schema {
-        side["schema"] = json!(s);
-    }
-    if let Some(u) = units {
-        side["units"] = json!(u);
-    }
-    if side.get("file_name").is_none() {
-        side["file_name"] = json!(output.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-    }
-    if side.get("application").is_none() {
-        side["application"] = json!("ifcnext write");
-    }
-    let opts = wj::options(&side).map_err(|e| input_error(e.0))?;
-    // source → IFC: up axis, then units
-    let up = up.unwrap_or_else(|| "y".into()).to_ascii_lowercase();
-    let mut conv: [f64; 16] = match up.as_str() {
-        "y" => [1., 0., 0., 0., 0., 0., 1., 0., 0., -1., 0., 0., 0., 0., 0., 1.],
-        "z" => IDENTITY,
-        _ => return Err(input_error("--up must be y or z")),
-    };
-    let in_m = match input_units.as_deref() {
-        None => 1.0, // glTF is metres by definition; OBJ has no unit, metres assumed
-        Some(u) => ifcnext_write::LengthUnit::parse(u).ok_or_else(|| input_error(format!("unknown unit {u:?}")))?.metres(),
-    };
-    let k = in_m / opts.length_unit.metres();
-    for v in conv.iter_mut().take(15) {
-        *v *= k;
-    }
+    let objects = read_objects(&a.input)?;
+    let sidecar = read_sidecar(&a)?;
+    let options = wj::options(&sidecar).map_err(|e| input_error(e.0))?;
+    let conversion = Conversion::new(a.up.as_deref(), a.input_units.as_deref(), options.length_unit)?;
     // written next to the output and moved into place only when complete
-    let tmp = atomic::TempFile::new(output);
-    let file = std::fs::File::create(tmp.path()).map_err(|e| Fail::io(format!("cannot create {}: {e}", output.display()), &e))?;
-    let mut s = Session::new(file, opts).map_err(|e| input_error(e.0))?;
-    let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| input_error(format!("{op}: {}", e.0)));
-    // storeys, materials, types from the sidecar
-    let mut storeys: Vec<(String, f64)> = vec![];
-    for st in side.get("storeys").and_then(Json::as_array).cloned().unwrap_or_default() {
-        call(&mut s, "storey", &st, &[])?;
-        storeys.push((st.get("name").and_then(Json::as_str).unwrap_or("").to_string(), st.get("elevation").and_then(Json::as_f64).unwrap_or(0.0)));
+    let cannot = |what: &str, e: std::io::Error| Fail::io(format!("cannot {what} {}: {e}", a.output.display()), &e);
+    let tmp = atomic::TempFile::new(&a.output);
+    let file = File::create(tmp.path()).map_err(|e| cannot("create", e))?;
+    let session = Session::new(file, options).map_err(|e| input_error(e.0))?;
+    let mut writer = IfcWriter::new(session, &sidecar, a.class.as_deref(), conversion)?;
+    for object in &objects {
+        writer.write_object(object)?;
     }
-    if storeys.is_empty() {
-        call(&mut s, "storey", &json!({"name": "Level 0", "elevation": 0}), &[])?;
-        storeys.push(("Level 0".into(), 0.0));
-    }
-    storeys.sort_by(|a, b| a.1.total_cmp(&b.1));
-    for m in side.get("materials").and_then(Json::as_array).cloned().unwrap_or_default() {
-        call(&mut s, "material", &m, &[])?;
-    }
-    for t in side.get("types").and_then(Json::as_array).cloned().unwrap_or_default() {
-        call(&mut s, "type", &t, &[])?;
-    }
-    let rules = side.get("elements").and_then(Json::as_array).cloned().unwrap_or_default();
-    let default = side.get("default").cloned().unwrap_or(json!({}));
-    let tol = 1e-3 / ifcnext_write::LengthUnit::parse(side.get("units").and_then(Json::as_str).unwrap_or("m")).map(|u| u.metres()).unwrap_or(1.0);
-    let mut shared: HashMap<(usize, usize), u64> = HashMap::new();
-    let mut materials_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let (mut n, mut tris) = (0u64, 0u64);
-    for o in &objects {
-        // element fields: default, matching rules, glTF extras
-        let mut el: Map<String, Json> = Map::new();
-        el.insert("class".into(), json!(class.clone().unwrap_or_else(|| "IfcBuildingElementProxy".into())));
-        el.insert("name".into(), json!(o.name));
-        let mut extra_props = Map::new();
-        if let Some(Json::Object(x)) = &o.extras {
-            // round trip of `ifcnext convert` GLB output: GlobalId name, type and name in extras
-            if let Some(t) = x.get("type").and_then(Json::as_str).filter(|t| t.to_ascii_uppercase().starts_with("IFC")) {
-                el.insert("class".into(), json!(t));
-            }
-            if let Some(nm) = x.get("name").and_then(Json::as_str) {
-                el.insert("name".into(), json!(nm));
-            }
-            if ifcnext_write::guid::is_valid(&o.name) {
-                el.insert("guid".into(), json!(o.name));
-            }
-        }
-        merge(&mut el, &default);
-        let shown = el.get("name").and_then(Json::as_str).unwrap_or("").to_string();
-        for r in &rules {
-            let pat = r.get("match").and_then(Json::as_str).unwrap_or("*");
-            if wildcard(&o.name, pat) || wildcard(&shown, pat) {
-                merge(&mut el, r);
-            }
-        }
-        if let Some(Json::Object(x)) = &o.extras {
-            if let Some(ifc) = x.get("ifc") {
-                merge(&mut el, ifc);
-            }
-            for (k, v) in x {
-                if !matches!(k.as_str(), "ifc" | "type" | "name" | "id") && (v.is_string() || v.is_number() || v.is_boolean()) {
-                    extra_props.insert(k.clone(), v.clone());
-                }
-            }
-        }
-        if !extra_props.is_empty() {
-            merge(&mut el, &json!({"psets": {"Extras": extra_props}}));
-        }
-        // geometry: keep the node transform as the placement when rigid,
-        // otherwise bake it into the vertices
-        let world = mat_mul(&conv, &o.matrix);
-        let mut rigid_world = world;
-        for c in 0..3 {
-            for r in 0..3 {
-                rigid_world[c * 4 + r] /= k;
-            }
-        }
-        let placement = ifcnext_write::Placement::from_matrix(&rigid_world);
-        let (bake, scale_only) = match placement {
-            Some(_) => (None, k),
-            None => (Some(world), 1.0),
-        };
-        let mut items = vec![];
-        let mut min_z = f64::INFINITY;
-        for p in &o.parts {
-            if p.indices.is_empty() {
-                continue;
-            }
-            for v in p.positions.chunks_exact(3) {
-                min_z = min_z.min(transform(&world, [v[0], v[1], v[2]])[2]);
-            }
-            if let Some(m) = &p.material {
-                if materials_seen.insert(m.clone()) {
-                    call(&mut s, "material", &json!({"name": m, "color": p.color}), &[])?;
-                }
-                el.entry("material").or_insert(json!(m));
-            }
-            let key = p.share.filter(|_| bake.is_none());
-            if let Some(id) = key.and_then(|k| shared.get(&k)) {
-                items.push(*id);
-                continue;
-            }
-            let mut bin = Vec::with_capacity(p.positions.len() * 8 + p.indices.len() * 4);
-            for v in p.positions.chunks_exact(3) {
-                let q = match &bake {
-                    Some(m) => transform(m, [v[0], v[1], v[2]]),
-                    None => [v[0] * scale_only, v[1] * scale_only, v[2] * scale_only],
-                };
-                q.iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
-            }
-            p.indices.iter().for_each(|i| bin.extend_from_slice(&i.to_le_bytes()));
-            let req = json!({"vertices": p.positions.len() / 3, "triangles": p.indices.len() / 3, "color": p.color});
-            match s.call("mesh", &req, &bin) {
-                Ok(r) => {
-                    let id = r["item"].as_u64().unwrap_or(0);
-                    tris += (p.indices.len() / 3) as u64;
-                    if let Some(k) = key {
-                        shared.insert(k, id);
-                    }
-                    items.push(id);
-                }
-                Err(e) if e.0.contains("no triangles") => {}
-                Err(e) => return Err(input_error(format!("{}: {}", o.name, e.0))),
-            }
-        }
-        if items.is_empty() {
-            continue;
-        }
-        if let Some(pl) = placement {
-            // the origin is in IFC units already (conv includes the unit scale)
-            el.insert("placement".into(), json!({"origin": pl.origin, "x_axis": pl.x_axis, "z_axis": pl.z_axis}));
-        }
-        if !el.contains_key("storey") || el.get("storey").and_then(Json::as_str) == Some("auto") {
-            let st = storeys.iter().rev().find(|s| s.1 <= min_z + tol).or(storeys.first()).map(|s| s.0.clone()).unwrap_or_default();
-            el.insert("storey".into(), json!(st));
-        }
-        el.insert("items".into(), json!(items));
-        call(&mut s, "element", &Json::Object(el), &[])?;
-        n += 1;
-    }
-    let sum = s.finish().map_err(|e| input_error(e.0))?;
-    drop(s);
-    atomic::commit(tmp.path(), output).map_err(|e| Fail::io(format!("cannot write {}: {e}", output.display()), &e))?;
+    let IfcWriter { mut session, elements, triangles, .. } = writer;
+    let summary = session.finish().map_err(|e| input_error(e.0))?;
+    drop(session);
+    atomic::commit(tmp.path(), &a.output).map_err(|e| cannot("write", e))?;
     let mut out = Out::new(fmt);
     if out.machine() {
-        let mut v = wj::summary_json(&sum);
-        v["file"] = json!(output.display().to_string());
+        let mut v = wj::summary_json(&summary);
+        v["file"] = json!(a.output.display().to_string());
         v["source_objects"] = json!(objects.len());
         out.doc(&v)?;
     } else {
-        out.line(&format!(
-            "wrote {}: {} elements, {} storeys, {} materials, {} geometry items, {} triangles, {} entities",
-            output.display(),
-            n,
-            sum.storeys,
-            sum.materials,
-            sum.items,
-            tris,
-            sum.entities
-        ))?;
-        for w in &sum.warnings {
+        let Summary { storeys, materials, items, entities, .. } = &summary;
+        out.line(&format!("wrote {}: {elements} elements, {storeys} storeys, {materials} materials, {items} geometry items, {triangles} triangles, {entities} entities", a.output.display()))?;
+        for w in &summary.warnings {
             out.line(&format!("warning: {w}"))?;
         }
     }
     out.w.flush()?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The objects of the source file.
+fn read_objects(input: &Path) -> Result<Vec<Object>, Fail> {
+    let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "glb" | "gltf" => read_gltf(input),
+        "obj" => read_obj(input),
+        _ => Err(input_error(format!("unsupported input {:?}: use .glb, .gltf or .obj", input.display().to_string()))),
+    }
+}
+
+/// The metadata sidecar (empty without one), with what the flags say instead.
+fn read_sidecar(a: &WriteArgs) -> Result<Json, Fail> {
+    let mut sidecar: Json = match &a.meta {
+        Some(p) => serde_json::from_slice(&std::fs::read(p)?).map_err(|e| input_error(format!("{}: {e}", p.display())))?,
+        None => json!({}),
+    };
+    if !sidecar.is_object() {
+        return Err(input_error("the metadata sidecar must be a JSON object"));
+    }
+    if let Some(s) = &a.schema {
+        sidecar["schema"] = json!(s);
+    }
+    if let Some(u) = &a.units {
+        sidecar["units"] = json!(u);
+    }
+    if sidecar.get("file_name").is_none() {
+        sidecar["file_name"] = json!(a.output.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+    if sidecar.get("application").is_none() {
+        sidecar["application"] = json!("ifcnext write");
+    }
+    Ok(sidecar)
+}
+
+/// The list `key` of the sidecar (empty when absent).
+fn sidecar_list<'a>(sidecar: &'a Json, key: &str) -> &'a [Json] {
+    sidecar.get(key).and_then(Json::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// From source coordinates to IFC's: Z up, in the units of the IFC file.
+struct Conversion {
+    matrix: [f64; 16],
+    /// The unit scale of `matrix`.
+    scale: f64,
+}
+
+impl Conversion {
+    fn new(up: Option<&str>, input_units: Option<&str>, unit: LengthUnit) -> Result<Conversion, Fail> {
+        let mut matrix = match up.unwrap_or("y").to_ascii_lowercase().as_str() {
+            "y" => [1., 0., 0., 0., 0., 0., 1., 0., 0., -1., 0., 0., 0., 0., 0., 1.],
+            "z" => IDENTITY,
+            _ => return Err(input_error("--up must be y or z")),
+        };
+        let input_metres = match input_units {
+            None => 1.0, // glTF is metres by definition; OBJ has no unit, metres assumed
+            Some(u) => LengthUnit::parse(u).ok_or_else(|| input_error(format!("unknown unit {u:?}")))?.metres(),
+        };
+        let scale = input_metres / unit.metres();
+        for v in matrix.iter_mut().take(15) {
+            *v *= scale;
+        }
+        Ok(Conversion { matrix, scale })
+    }
+
+    /// How an object with the matrix `world` is written: where it stands and
+    /// what is done to its vertices. A rigid matrix is kept as the placement,
+    /// any other is worked into the vertices.
+    fn place(&self, world: &[f64; 16]) -> (Option<Placement>, VertexTransform) {
+        let mut rigid = *world;
+        for column in 0..3 {
+            for row in 0..3 {
+                rigid[column * 4 + row] /= self.scale;
+            }
+        }
+        match Placement::from_matrix(&rigid) {
+            Some(placement) => (Some(placement), VertexTransform::Scale(self.scale)),
+            None => (None, VertexTransform::Matrix(*world)),
+        }
+    }
+}
+
+/// What is done to the vertices of an object.
+enum VertexTransform {
+    Scale(f64),
+    Matrix([f64; 16]),
+}
+
+impl VertexTransform {
+    fn apply(&self, v: [f64; 3]) -> [f64; 3] {
+        match self {
+            VertexTransform::Scale(k) => [v[0] * k, v[1] * k, v[2] * k],
+            VertexTransform::Matrix(m) => transform(m, v),
+        }
+    }
+}
+
+struct Storey {
+    name: String,
+    elevation: f64,
+}
+
+/// Writes the objects of the source as IFC elements, and counts them.
+struct IfcWriter<'a> {
+    session: Session<File>,
+    conversion: Conversion,
+    /// The class of an element nothing else gives one.
+    class: &'a str,
+    /// The sidecar's fields for every element, and for those its rules match.
+    default: &'a Json,
+    rules: &'a [Json],
+    /// Lowest first.
+    storeys: Vec<Storey>,
+    /// 1 mm, in the units of the file: an element this far below a storey is on it.
+    tolerance: f64,
+    /// The geometry items written, by source mesh piece.
+    shared_items: HashMap<(usize, usize), u64>,
+    materials: HashSet<String>,
+    elements: u64,
+    triangles: u64,
+}
+
+impl<'a> IfcWriter<'a> {
+    /// Writes the storeys, materials and types of the sidecar.
+    fn new(mut session: Session<File>, sidecar: &'a Json, class: Option<&'a str>, conversion: Conversion) -> Result<IfcWriter<'a>, Fail> {
+        let mut storeys: Vec<Storey> = vec![];
+        for st in sidecar_list(sidecar, "storeys") {
+            call(&mut session, "storey", st)?;
+            storeys.push(Storey { name: st.get("name").and_then(Json::as_str).unwrap_or("").to_string(), elevation: st.get("elevation").and_then(Json::as_f64).unwrap_or(0.0) });
+        }
+        if storeys.is_empty() {
+            call(&mut session, "storey", &json!({"name": "Level 0", "elevation": 0}))?;
+            storeys.push(Storey { name: "Level 0".into(), elevation: 0.0 });
+        }
+        storeys.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
+        for (key, op) in [("materials", "material"), ("types", "type")] {
+            for definition in sidecar_list(sidecar, key) {
+                call(&mut session, op, definition)?;
+            }
+        }
+        Ok(IfcWriter {
+            session,
+            conversion,
+            class: class.unwrap_or("IfcBuildingElementProxy"),
+            default: sidecar.get("default").unwrap_or(&Json::Null),
+            rules: sidecar_list(sidecar, "elements"),
+            storeys,
+            tolerance: 1e-3 / LengthUnit::parse(sidecar.get("units").and_then(Json::as_str).unwrap_or("m")).map(|u| u.metres()).unwrap_or(1.0),
+            shared_items: HashMap::new(),
+            materials: HashSet::new(),
+            elements: 0,
+            triangles: 0,
+        })
+    }
+
+    /// Write `object` as one element; nothing when it has no triangles.
+    fn write_object(&mut self, object: &Object) -> Result<(), Fail> {
+        let mut element = self.element_fields(object);
+        let world = mat_mul(&self.conversion.matrix, &object.matrix);
+        let (placement, vertices) = self.conversion.place(&world);
+        let mut items = vec![];
+        for part in object.parts.iter().filter(|p| !p.indices.is_empty()) {
+            if let Some(m) = &part.material {
+                if self.materials.insert(m.clone()) {
+                    call(&mut self.session, "material", &json!({"name": m, "color": part.color}))?;
+                }
+                element.entry("material").or_insert(json!(m));
+            }
+            items.extend(self.write_part(&object.name, part, &vertices)?);
+        }
+        if items.is_empty() {
+            return Ok(());
+        }
+        if let Some(p) = placement {
+            // the origin is in IFC units already (the conversion includes the unit scale)
+            element.insert("placement".into(), json!({"origin": p.origin, "x_axis": p.x_axis, "z_axis": p.z_axis}));
+        }
+        if !element.contains_key("storey") || element.get("storey").and_then(Json::as_str) == Some("auto") {
+            element.insert("storey".into(), json!(self.storey_at(lowest_point(object, &world))));
+        }
+        element.insert("items".into(), json!(items));
+        call(&mut self.session, "element", &Json::Object(element))?;
+        self.elements += 1;
+        Ok(())
+    }
+
+    /// The fields of the element for `object`: the sidecar's default, then
+    /// its matching rules, then the glTF extras.
+    fn element_fields(&self, object: &Object) -> Map<String, Json> {
+        let mut element: Map<String, Json> = Map::new();
+        element.insert("class".into(), json!(self.class));
+        element.insert("name".into(), json!(object.name));
+        let extras = object.extras.as_ref().and_then(Json::as_object);
+        if let Some(x) = extras {
+            // round trip of `ifcnext convert` GLB output: GlobalId name, type and name in extras
+            if let Some(t) = x.get("type").and_then(Json::as_str).filter(|t| t.to_ascii_uppercase().starts_with("IFC")) {
+                element.insert("class".into(), json!(t));
+            }
+            if let Some(name) = x.get("name").and_then(Json::as_str) {
+                element.insert("name".into(), json!(name));
+            }
+            if ifcnext_write::guid::is_valid(&object.name) {
+                element.insert("guid".into(), json!(object.name));
+            }
+        }
+        merge(&mut element, self.default);
+        let name = element.get("name").and_then(Json::as_str).unwrap_or("").to_string();
+        for rule in self.rules {
+            let pattern = rule.get("match").and_then(Json::as_str).unwrap_or("*");
+            if wildcard(&object.name, pattern) || wildcard(&name, pattern) {
+                merge(&mut element, rule);
+            }
+        }
+        if let Some(x) = extras {
+            merge_extras(&mut element, x);
+        }
+        element
+    }
+
+    /// The item of `part`, written unless the same mesh piece was before;
+    /// `None` when it has no triangles with an area.
+    fn write_part(&mut self, object_name: &str, part: &Part, vertices: &VertexTransform) -> Result<Option<u64>, Fail> {
+        // vertices changed for one object cannot be shared with others
+        let share = part.share.filter(|_| matches!(vertices, VertexTransform::Scale(_)));
+        if let Some(id) = share.and_then(|key| self.shared_items.get(&key)) {
+            return Ok(Some(*id));
+        }
+        let mut bin = Vec::with_capacity(part.positions.len() * 8 + part.indices.len() * 4);
+        for v in part.positions.chunks_exact(3) {
+            vertices.apply([v[0], v[1], v[2]]).iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+        }
+        part.indices.iter().for_each(|i| bin.extend_from_slice(&i.to_le_bytes()));
+        let request = json!({"vertices": part.positions.len() / 3, "triangles": part.indices.len() / 3, "color": part.color});
+        let reply = match self.session.call("mesh", &request, &bin) {
+            Ok(reply) => reply,
+            Err(e) if e.0.contains("no triangles") => return Ok(None),
+            Err(e) => return Err(input_error(format!("{object_name}: {}", e.0))),
+        };
+        let id = reply["item"].as_u64().unwrap_or(0);
+        self.triangles += (part.indices.len() / 3) as u64;
+        if let Some(key) = share {
+            self.shared_items.insert(key, id);
+        }
+        Ok(Some(id))
+    }
+
+    /// The highest storey at or below `z`, else the lowest one.
+    fn storey_at(&self, z: f64) -> &str {
+        self.storeys.iter().rev().find(|s| s.elevation <= z + self.tolerance).or(self.storeys.first()).map_or("", |s| &s.name)
+    }
+}
+
+/// Run a writer operation that takes no bytes.
+fn call(session: &mut Session<File>, op: &str, request: &Json) -> Result<(), Fail> {
+    session.call(op, request, &[]).map(drop).map_err(|e| input_error(format!("{op}: {}", e.0)))
+}
+
+/// Merge glTF extras into `element`: `ifc` holds element fields, the other
+/// plain values become the property set `Extras`.
+fn merge_extras(element: &mut Map<String, Json>, extras: &Map<String, Json>) {
+    if let Some(ifc) = extras.get("ifc") {
+        merge(element, ifc);
+    }
+    let is_property = |k: &str, v: &Json| !matches!(k, "ifc" | "type" | "name" | "id") && (v.is_string() || v.is_number() || v.is_boolean());
+    let properties: Map<String, Json> = extras.iter().filter(|(k, v)| is_property(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if !properties.is_empty() {
+        merge(element, &json!({"psets": {"Extras": properties}}));
+    }
+}
+
+/// The lowest height of `object` once it is placed by `world`.
+fn lowest_point(object: &Object, world: &[f64; 16]) -> f64 {
+    let mut lowest = f64::INFINITY;
+    for part in object.parts.iter().filter(|p| !p.indices.is_empty()) {
+        for v in part.positions.chunks_exact(3) {
+            lowest = lowest.min(transform(world, [v[0], v[1], v[2]])[2]);
+        }
+    }
+    lowest
 }
