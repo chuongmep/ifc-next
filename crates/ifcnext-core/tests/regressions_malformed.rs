@@ -81,7 +81,8 @@ fn indexed_poly_curve_with_extreme_indices() {
     // the bad index is reported as an error, not a panic
     let e = k.item_mesh(200).unwrap_err();
     assert!(e.0.contains("out of range"), "{e}");
-    assert!(k.shape(100).unwrap().is_none());
+    let e = k.shape(100).unwrap_err();
+    assert!(e.0.contains("no geometry could be built") && e.0.contains("out of range"), "{e}");
 }
 
 #[test]

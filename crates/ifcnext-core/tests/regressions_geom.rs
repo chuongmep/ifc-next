@@ -189,7 +189,7 @@ fn advanced_brep_cylinder_band() {
 "));
     let (k, s) = shapes(&m);
     let mesh = mesh(&k, &s, 100);
-    let n = Settings::default().segments as f64;
+    let n = 72.0f64; // within 1 mm at a radius of 1 m
     let want = n / 2.0 * (2.0 * PI / n).sin() * 2.0; // polygon area * height
     assert!((mesh.volume() - want).abs() < 0.01 * want, "volume {} want {want}", mesh.volume());
     assert!(mesh.is_closed());

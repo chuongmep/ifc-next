@@ -149,7 +149,9 @@ pub struct Options {
     pub exclude: Option<Vec<String>>,
     /// Geometry: subtract openings from their hosts. Default true.
     pub openings: bool,
-    /// Geometry: segments per full circle (3 to 1024). Default 24.
+    /// Geometry: fewest segments per full circle (3 to 1024). Default 24. Large
+    /// radii get more, to stay within 1 mm of the arc
+    /// ([`Settings::chord_tolerance`](ifcnext_core::geom::Settings::chord_tolerance)).
     pub segments: usize,
     /// Geometry: Y-up coordinates (IFC is Z-up). `None`: Y-up for glTF / GLB
     /// (the glTF convention), Z-up for the others.

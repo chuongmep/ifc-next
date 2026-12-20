@@ -272,7 +272,7 @@ export interface ConvertOptions {
   exclude?: string[];
   /** Geometry: subtract openings (default true). */
   openings?: boolean;
-  /** Geometry: segments per full circle, 3 to 1024 (default 24). */
+  /** Geometry: fewest segments per full circle, 3 to 1024 (default 24). Large radii get more, to stay within 1 mm. */
   segments?: number;
   /** Geometry: Y-up coordinates (default true for glb and gltf). */
   y_up?: boolean;

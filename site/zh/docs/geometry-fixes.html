@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="37fdabf92106">
+<meta name="ifcnext-source" content="01031e0eba70">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何修复 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 能检测并修复的真实 IFC 导出文件中的缺陷，以及它所解决的上游长期存在的几何问题，每项都有测试。">
@@ -34,6 +34,10 @@
 <tr><td>弧度制模型中出现度数值（裁剪参数、旋转角度）</td><td>检测并换算</td></tr>
 <tr><td>复合曲线的线段方向存反</td><td>重新确定线段方向使其首尾相连</td></tr>
 <tr><td>未封闭或退化的洞口</td><td>跳过并给出警告，而不是破坏宿主构件</td></tr>
+<tr><td>开口写在由多个部件组成的构件上（<code>IfcRelAggregates</code>）</td><td>同时从各级部件中切除，填充该开口的门窗除外</td></tr>
+<tr><td>无法构建的布尔操作数</td><td>略去该操作数并给出警告，保留产品。若略去会切除过多，则略去包含它的整个切割体；交集则报错</td></tr>
+<tr><td>整个主体都无法构建的产品</td><td>报告错误，而不是丢弃该产品</td></tr>
+<tr><td>大半径圆弧（弧形墙）</td><td>细分圆弧，使弦与圆弧的距离不超过 1 mm</td></tr>
 <tr><td>布尔运算后的 T 型接缝和针状三角形</td><td>进行修复，结果保持水密</td></tr>
 <tr><td>孔洞沿共享线相接的多边形；顶点恰好落在边上</td><td>带容差的耳切法，既不过度三角化，也不丢失面</td></tr>
 <tr><td>大坐标（地理参考模型）</td><td>在对象空间中进行布尔运算；导出时可用 <code>--center</code></td></tr>
