@@ -6,8 +6,9 @@
 //! layout and the unit of each property are found in a first pass over the
 //! same records.
 
+use crate::unique::UniqueNames;
 use crate::{Error, Options, Result, Table};
-use ifcnext::query::{Filter, Query, Record, Val, FIELDS};
+use ifcnext::query::{Query, Record, Val, FIELDS};
 use ifcnext::{meta, units::Units, FxMap, Model};
 
 /// A cell value.
@@ -110,16 +111,9 @@ impl Column {
 
 /// Make column names unique, ignoring case: a repeat gets `_2`, `_3`, ...
 fn unique_names(cols: &mut [Column]) {
-    let mut used: FxMap<String, ()> = FxMap::default();
+    let mut names = UniqueNames::ignoring_case();
     for c in cols.iter_mut() {
-        if used.contains_key(&c.name.to_lowercase()) {
-            let mut n = 2;
-            while used.contains_key(&format!("{}_{n}", c.name).to_lowercase()) {
-                n += 1;
-            }
-            c.name = format!("{}_{n}", c.name);
-        }
-        used.insert(c.name.to_lowercase(), ());
+        c.name = names.claim(c.name.clone(), &c.name, |n| format!("{}_{n}", c.name));
     }
 }
 
@@ -195,7 +189,7 @@ impl<'m> Dataset<'m> {
     /// `tables`: the tables that will be written (a first pass over the records
     /// runs only when property columns or units are needed).
     pub fn new(m: &'m Model, o: &Options, wide: bool, tables: &[Table]) -> Result<Dataset<'m>> {
-        let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
+        let filters = o.parsed_filters()?;
         let props = o.properties;
         // built-ins by their own name; a field asked for twice once
         let select: Option<Vec<String>> = o.select.as_ref().map(|s| {

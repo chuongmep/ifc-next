@@ -22,6 +22,7 @@
 //! Text is UTF-8.
 
 use crate::output::Output;
+use crate::unique::UniqueNames;
 use crate::{Activities, Error, Options, Report, Result, TableReport};
 use ifcnext::query::{Query, Record};
 use ifcnext::{FxMap, Model, Value};
@@ -500,17 +501,6 @@ fn links_closing_a_loop(links: &[(u64, u64)]) -> Vec<bool> {
     closing
 }
 
-/// The first `n` from 2 on for which `name(n)` is not used yet. `last` keeps the
-/// `n` given to each repeated `base`, so that many repeats do not start over at 2.
-fn free_suffix(used: &FxMap<String, ()>, last: &mut FxMap<String, usize>, base: &str, name: impl Fn(usize) -> String) -> usize {
-    let mut n = last.get(base).map_or(2, |n| n + 1);
-    while used.contains_key(&name(n)) {
-        n += 1;
-    }
-    last.insert(base.to_string(), n);
-    n
-}
-
 /// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.
 fn completion_percent(r: f64) -> f64 {
     if r <= 1.0 {
@@ -620,14 +610,11 @@ struct Builder {
     finish: Option<DateTime>,
     default_start: DateTime,
     codes: u64,
-    /// Activity codes written, and how many were renamed to keep them unique.
-    used_codes: FxMap<String, ()>,
+    activity_codes: UniqueNames,
+    /// Activities whose code was changed to keep it unique.
     renamed: usize,
-    /// WBS short names written (P6 needs them unique), lower case.
-    used_wbs: FxMap<String, ()>,
-    /// The last suffix given to a repeated activity code and WBS short name.
-    last_code_suffix: FxMap<String, usize>,
-    last_wbs_suffix: FxMap<String, usize>,
+    /// P6 needs the short names of WBS nodes unique, too.
+    wbs_names: UniqueNames,
     /// XER task → its duration in work hours (for ratio lags).
     hours_of: FxMap<u64, f64>,
 }
@@ -638,17 +625,12 @@ impl Builder {
         self.next_wbs += 1;
         self.seq += 1;
         // at most 20 characters, unique: a repeat becomes `Name-2`, `Name-3`, ...
-        let mut code: String = code.chars().take(20).collect();
-        if self.used_wbs.contains_key(&code.to_lowercase()) {
-            let with = |n: usize| {
-                let suffix = format!("-{n}");
-                let base: String = code.chars().take(20 - suffix.len()).collect();
-                format!("{}{suffix}", base.trim_end())
-            };
-            let n = free_suffix(&self.used_wbs, &mut self.last_wbs_suffix, &code.to_lowercase(), |n| with(n).to_lowercase());
-            code = with(n);
-        }
-        self.used_wbs.insert(code.to_lowercase(), ());
+        let code: String = code.chars().take(20).collect();
+        let code = self.wbs_names.claim(code.clone(), &code, |n| {
+            let suffix = format!("-{n}");
+            let base: String = code.chars().take(20 - suffix.len()).collect();
+            format!("{}{suffix}", base.trim_end())
+        });
         self.wbs.add(&[
             ("wbs_id", id.to_string()),
             ("proj_id", PROJECT_ID.to_string()),
@@ -679,15 +661,12 @@ impl Builder {
             self.ids.insert(t.ifc, id);
         }
         self.codes += 10;
-        let mut code: String = if t.code.is_empty() { format!("A{}", 1000 + self.codes) } else { t.code.chars().take(40).collect() };
-        // P6 needs unique activity codes
-        if self.used_codes.contains_key(&code) {
-            let base: String = code.chars().take(34).collect();
-            let n = free_suffix(&self.used_codes, &mut self.last_code_suffix, &base, |n| format!("{base}-{n}"));
-            code = format!("{base}-{n}");
+        let wanted: String = if t.code.is_empty() { format!("A{}", 1000 + self.codes) } else { t.code.chars().take(40).collect() };
+        let base: String = wanted.chars().take(34).collect();
+        let code = self.activity_codes.claim(wanted.clone(), &base, |n| format!("{base}-{n}"));
+        if code != wanted {
             self.renamed += 1;
         }
-        self.used_codes.insert(code.clone(), ());
         let start = t.start.or(t.actual_start).unwrap_or(self.default_start).to_work_time();
         // a milestone is a moment: its finish stays as given
         let finish = if t.milestone { t.finish } else { t.finish.map(DateTime::end_of_work_day) };
@@ -798,10 +777,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         finish: None,
         default_start: today,
         codes: 0,
-        used_codes: FxMap::default(),
-        used_wbs: FxMap::default(),
-        last_code_suffix: FxMap::default(),
-        last_wbs_suffix: FxMap::default(),
+        activity_codes: UniqueNames::case_sensitive(),
+        wbs_names: UniqueNames::ignoring_case(),
         hours_of: FxMap::default(),
         renamed: 0,
     };
@@ -877,7 +854,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
             let root = b.add_wbs_node(None, &short_name(&project), &project, true);
             let q = Query {
                 types: o.types.clone(),
-                filters: o.filters.iter().map(|f| ifcnext::query::Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<_>>()?,
+                filters: o.parsed_filters()?,
                 select: Some(vec!["guid".into(), "type".into(), "name".into(), "storey".into(), "type_name".into()]),
                 limit: None,
             };

@@ -8,7 +8,7 @@ use crate::usd::UsdWriter;
 use crate::{Error, Format, GeometryReport, Options, Report, Result};
 use ifcnext::export::{Bounds, ExportOptions, GlbWriter, ObjWriter, StlWriter};
 use ifcnext::geom::{Kernel, Settings, Shape};
-use ifcnext::query::{Filter, Query};
+use ifcnext::query::Query;
 use ifcnext::{FxSet, Model};
 use rayon::prelude::*;
 use std::io::Write;
@@ -237,8 +237,7 @@ impl Stats {
 fn selected_products(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
     let mut ids = k.products();
     if !o.filters.is_empty() {
-        let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
-        let q = Query { types: o.types.clone(), filters, select: Some(vec!["id".into()]), limit: None };
+        let q = Query { types: o.types.clone(), filters: o.parsed_filters()?, select: Some(vec!["id".into()]), limit: None };
         let mut keep: FxSet<u64> = FxSet::default();
         q.run(m, |r| {
             keep.insert(r.id);
