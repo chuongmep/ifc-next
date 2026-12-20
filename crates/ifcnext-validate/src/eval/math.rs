@@ -25,13 +25,10 @@ pub(super) fn round_to(x: f64, d: i32, mode: i8) -> f64 {
     let y = y + y.signum() * y.abs() * 4.0 * f64::EPSILON;
     let r = match mode {
         0 => y.round(),
-        1 => {
-            if y >= 0.0 {
-                y.ceil()
-            } else {
-                y.floor()
-            }
-        }
+        // the nudge must not lift a whole number to the next one
+        1 if (x * p - y.round()).abs() <= y.abs() * 4.0 * f64::EPSILON => y.round(),
+        1 if y >= 0.0 => y.ceil(),
+        1 => y.floor(),
         _ => y.trunc(),
     };
     r / p

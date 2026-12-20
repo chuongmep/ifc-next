@@ -4,7 +4,19 @@ use super::{Env, EvalResult};
 use crate::compile::Expr;
 use crate::value::Value;
 
-/// `YYYY-MM-DD`, optionally followed by `T` or a space and a time.
+/// The hours and minutes after the sign of a time zone: `07:00`, `0700` or `07`.
+fn is_zone_offset(s: &str) -> bool {
+    let (hours, minutes) = match s.len() {
+        2 => (s, "00"),
+        4 => (s.get(..2).unwrap_or(""), s.get(2..).unwrap_or("")),
+        _ => s.split_once(':').unwrap_or(("", "")),
+    };
+    let up_to = |part: &str, max: u32| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u32>().is_ok_and(|n| n <= max);
+    up_to(hours, 23) && up_to(minutes, 59)
+}
+
+/// `YYYY-MM-DD`, optionally followed by `T` or a space and a time, with or
+/// without a time zone (`Z`, `+07:00`, `-05:00`).
 fn is_iso_date(s: &str) -> bool {
     let s = s.trim();
     let date = s.split(['T', ' ']).next().unwrap_or("");
@@ -23,7 +35,12 @@ fn is_iso_date(s: &str) -> bool {
         return true;
     }
     let t = &rest[1..];
-    let hms: Vec<&str> = t.trim_end_matches('Z').split(['+']).next().unwrap_or("").split(':').collect();
+    let time = match t.find(['+', '-']) {
+        Some(sign) if !is_zone_offset(&t[sign + 1..]) => return false,
+        Some(sign) => &t[..sign],
+        None => t.strip_suffix('Z').unwrap_or(t),
+    };
+    let hms: Vec<&str> = time.split(':').collect();
     if hms.len() < 2 || hms.len() > 3 {
         return false;
     }

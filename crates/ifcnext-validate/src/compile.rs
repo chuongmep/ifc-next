@@ -659,9 +659,9 @@ fn fold(c: Expr) -> Expr {
             x => Expr::Un(UnOp::Not, Box::new(x)),
         },
         Expr::Bin(op, a, b) => match (op, &*a, &*b) {
-            (BinOp::Add, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x + y)),
-            (BinOp::Sub, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x - y)),
-            (BinOp::Mul, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x * y)),
+            (BinOp::Add, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x + y).is_finite() => Expr::Const(Value::Num(x + y)),
+            (BinOp::Sub, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x - y).is_finite() => Expr::Const(Value::Num(x - y)),
+            (BinOp::Mul, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x * y).is_finite() => Expr::Const(Value::Num(x * y)),
             (BinOp::Concat, Expr::Const(Value::Str(x)), Expr::Const(Value::Str(y))) => Expr::Const(Value::str(format!("{x}{y}"))),
             _ => Expr::Bin(op, a, b),
         },

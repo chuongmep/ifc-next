@@ -343,7 +343,8 @@ impl Rule {
         let before = problems.len();
         for k in obj.keys() {
             if !RULE_KEYS.contains(&k.as_str()) {
-                let near = RULE_KEYS.iter().find(|x| x.len() > 2 && (x.starts_with(&k[..k.len().min(3)]) || k.starts_with(&x[..3])));
+                let start = k.get(..3).unwrap_or(k);
+                let near = RULE_KEYS.iter().find(|x| x.len() > 2 && (x.starts_with(start) || k.starts_with(&x[..3])));
                 problems.push(Problem::plain(Some(rid), Some(k), format!("unknown key {k:?}{}", near.map(|n| format!(" (did you mean {n:?}?)")).unwrap_or_default())));
             }
         }

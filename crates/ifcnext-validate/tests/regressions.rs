@@ -1,0 +1,138 @@
+//! Bugs found in review: wrong results, and rules that hung or stopped the program.
+
+mod common;
+
+use ifcnext::Model;
+use ifcnext_validate::{evaluate, validate, Formula, Options, Report, RuleSet, V};
+use serde_json::{json, Value as J};
+
+fn model(data: &str) -> Model {
+    Model::from_bytes(common::step(data).into_bytes()).unwrap()
+}
+
+/// Door #1 with the property `name` = `value` (STEP text) in the set `Set`.
+fn door_with(name: &str, value: &str) -> Model {
+    model(&format!("#1=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#2=IFCPROPERTYSINGLEVALUE('{name}',$,{value},$);\n#3=IFCPROPERTYSET(@,$,'Set',$,(#2));\n#4=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#3);\n"))
+}
+
+fn run(m: &Model, rules: J) -> Report {
+    validate(m, &RuleSet::from_json(&rules).unwrap_or_else(|e| panic!("{e}")), &Options::default())
+}
+
+fn value(m: &Model, formula: &str) -> Result<V, String> {
+    let f = Formula::compile(formula).unwrap_or_else(|e| panic!("{}", e.render(formula)));
+    evaluate(m, &f, &["IfcDoor".into()], &[], 1).remove(0).value
+}
+
+fn is_true(m: &Model, formula: &str) -> bool {
+    value(m, formula) == Ok(V::Bool(true))
+}
+
+fn problems(rules: J) -> String {
+    RuleSet::from_json(&rules).expect_err("should be refused").to_string()
+}
+
+#[test]
+fn rounding_up_and_down_keeps_whole_numbers() {
+    let m = common::model();
+    for (formula, want) in [
+        ("round_up(2)", 2.0),
+        ("round_up(-2)", -2.0),
+        ("round_up(800)", 800.0),
+        ("round_up(2.5, 1)", 2.5),
+        ("round_up(1.1 * 10)", 11.0),
+        ("round_up(0)", 0.0),
+        ("round_up(2.001)", 3.0),
+        ("round_up(-2.001)", -3.0),
+        ("round_up(1234, -2)", 1300.0),
+        ("round_down(2)", 2.0),
+        ("round_down(0.29 * 100)", 29.0),
+        ("round_down(-2.999)", -2.0),
+    ] {
+        assert_eq!(value(&m, formula), Ok(V::Num(want)), "{formula}");
+    }
+}
+
+#[test]
+fn an_unknown_key_outside_ascii_is_a_problem() {
+    let e = problems(json!({"check": "true", "số": 1}));
+    assert!(e.contains("unknown key \"số\""), "{e}");
+}
+
+#[test]
+fn overflow_is_an_error_not_an_infinity_equal_to_everything() {
+    let m = common::model();
+    for formula in ["[OverallWidth] == 1e200 * 1e200", "5 < 1e308 + 1e308", "-1e308 - 1e308"] {
+        let v = value(&m, formula);
+        assert!(v.as_ref().is_err_and(|e| e.contains("not a finite number")), "{formula}: {v:?}");
+    }
+    let r = run(&m, json!([{"types": "IfcDoor", "check": "sum_of(1e308) > 0"}]));
+    assert_eq!(r.rules[0].errors, 4, "{}", r.to_json());
+    assert!(!ifcnext_validate::value::num_eq(5.0, f64::INFINITY));
+    assert_eq!(ifcnext_validate::value::num_cmp(5.0, f64::INFINITY), Some(std::cmp::Ordering::Less));
+}
+
+#[test]
+fn a_value_that_reads_as_number_and_unit_also_matches_that_text() {
+    let check = |step: &str, op: &str, value: &str| {
+        let r = run(&door_with("Rating", step), json!([{"types": "IfcDoor", "check": {"property": "Set.Rating", "op": op, "value": value}}]));
+        (r.rules[0].passed, r.rules[0].failed, r.rules[0].missing)
+    };
+    let (pass, fail, missing) = ((1, 0, 0), (0, 1, 0), (0, 0, 1));
+    assert_eq!(check("IFCLABEL('30 min')", "equals", "30 min"), pass);
+    assert_eq!(check("IFCLABEL('60 min')", "equals", "30 min"), fail);
+    assert_eq!(check("IFCLABEL('60 min')", "not equals", "30 min"), pass);
+    assert_eq!(check("IFCLABEL('30 min')", "not equals", "30 min"), fail);
+    assert_eq!(check("IFCLABEL('12S')", "equals", "12S"), pass);
+    assert_eq!(check("IFCLABEL('60 min')", "in list", "30 min; 60 min"), pass);
+    assert_eq!(check("$", "equals", "30 min"), missing);
+    // a number is still compared in the unit
+    assert_eq!(check("IFCLENGTHMEASURE(0.9)", "equals", "900 mm"), pass, "metres, no unit in the model");
+    assert_eq!(check("IFCLENGTHMEASURE(0.8)", "equals", "900 mm"), fail);
+    // what the element has is shown as it is
+    let r = run(&door_with("Rating", "IFCLABEL('60 min')"), json!([{"types": "IfcDoor", "check": {"property": "Set.Rating", "op": "equals", "value": "30 min"}}]));
+    assert_eq!(r.rules[0].failures[0].message, "Set.Rating must be 30 min (is 60 min)");
+}
+
+#[test]
+fn dates_with_a_time_zone() {
+    let m = common::model();
+    for (date, want) in [
+        ("2026-12-13T10:20:30-05:00", true),
+        ("2026-12-13T10:20:30+07:00", true),
+        ("2026-12-13T10:20:30.5+0700", true),
+        ("2026-12-13T10:20+07", true),
+        ("2026-12-13T10:20:30Z", true),
+        ("2026-12-13T10:20:30+garbage", false),
+        ("2026-12-13T10:20:30+", false),
+        ("2026-12-13T10:20ZZZ", false),
+        ("2026-12-13T10:20:30+25:00", false),
+        ("2026-12-13T10:20:30+07:60", false),
+        ("2026-12-13T10:20:30+ü0", false),
+    ] {
+        assert_eq!(value(&m, &format!("is_date('{date}')")), Ok(V::Bool(want)), "{date}");
+    }
+}
+
+#[test]
+fn text_like_a_reference_in_a_list_stays_text() {
+    let m = model("#1=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#2=IFCPROPERTYLISTVALUE('Codes',$,(IFCLABEL('#1'),IFCLABEL('A')),$);\n#3=IFCPROPERTYSET(@,$,'Set',$,(#2));\n#4=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#3);\n#5=IFCBSPLINE(((#1,#3),(#3)),(#1,$));\n");
+    assert!(is_true(&m, "'#1' in [Set.Codes] and text([Set.Codes]) == '#1, A'"), "{:?}", value(&m, "[Set.Codes]"));
+    // references in a list are still elements
+    let f = Formula::compile("at([#1], 0)").unwrap();
+    assert_eq!(evaluate(&m, &f, &["IfcRelDefinesByProperties".into()], &[], 1).len(), 1);
+    let f = Formula::compile("[#0]").unwrap();
+    let set = model("#1=IFCMATERIAL('M',$,$);\n#2=IFCMATERIALLIST((#1));\n");
+    assert_eq!(evaluate(&set, &f, &["IfcMaterialList".into()], &[], 1)[0].value, Ok(V::list(vec![V::str("M")])));
+}
+
+/// On a 1 MiB stack, the size Windows gives the main thread.
+#[test]
+fn a_long_mixed_chain_is_an_error_not_a_stack_overflow() {
+    let check = || {
+        let chain = "1||1xor ".repeat(8000) + "1";
+        let e = Formula::compile(&chain).unwrap_err();
+        assert!(e.message.contains("deeper"), "{}", e.message);
+    };
+    std::thread::Builder::new().stack_size(1 << 20).spawn(check).unwrap().join().unwrap();
+}

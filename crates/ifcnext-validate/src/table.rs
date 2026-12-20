@@ -445,6 +445,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
             _ => return Err((Col::Tolerance, format!("{} is not a number >= 0 (in the unit of the value: 1 for 1 mm)", text_of(t).unwrap_or_else(|| t.to_string())))),
         },
     };
+    // `30 min` may also be the text of a label: compared as text where the model has no number
+    let mut or_text = false;
     let num = |v: &J, what: &str, unit: &mut Option<String>| take_num(v, what, &op_s, unit);
     let pname = prop.trim().to_string();
     let positive = op.positive().unwrap_or(op);
@@ -497,6 +499,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
             let shown_list = items.join(", ");
             let said = if positive == Predicate::In { format!("one of {shown_list}") } else { shown_list.clone() };
             if all_num {
+                or_text = unit.is_none() && items.iter().any(|s| parse_num(s).is_none());
+                let lows: Vec<String> = items.iter().map(|s| lit(&s.to_lowercase())).collect();
                 let mut xs = Vec::new();
                 for s in &items {
                     xs.push(num(&J::from(s.as_str()), "a value", &mut unit)?);
@@ -506,7 +510,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                     Box::new(move |x: &str| {
                         let v = numeric(x, &u);
                         let one = |b: f64| format!("approx({v}, {}, {})", num_lit(b), num_lit(tol.unwrap_or(1e-6 * b.abs().max(1.0))));
-                        if xs.len() == 1 { one(xs[0]) } else { format!("or({})", xs.iter().map(|b| one(*b)).collect::<Vec<_>>().join(", ")) }
+                        let numbers = if xs.len() == 1 { one(xs[0]) } else { format!("or({})", xs.iter().map(|b| one(*b)).collect::<Vec<_>>().join(", ")) };
+                        if or_text { format!("if(num({x}) is null, lower(text({x})) in ({}), {numbers})", lows.join(", ")) } else { numbers }
                     }),
                     said,
                 )
@@ -576,6 +581,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
     }
     let u = unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
     let tol_s = tol.filter(|t| *t > 0.0).map(|t| format!(" (± {}{u})", num_lit(t))).unwrap_or_default();
+    // a value written with its unit already says it
+    let u = if or_text { String::new() } else { u };
     let said = match op {
         Predicate::Exists => format!("{pname} is required"),
         Predicate::NotExists => format!("{pname} must be empty"),
@@ -593,6 +600,7 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                 Some(un) => format!("text(round(convert(num({x}), {}), 6)) & ' {un}'", lit(un)),
                 None => format!("text({x})"),
             };
+            let v = if or_text { format!("if(num({x}) is null, text({x}), {v})") } else { v };
             format!("if(exists({x}), ' (is ' & {v} & ')', ' (missing)')")
         })
     };
@@ -1132,7 +1140,7 @@ CHECK,Name,exists,
 ";
         let j = from_table(t, ',').unwrap();
         assert!(j["rules"][0].get("types").is_none());
-        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001)");
+        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "if(num([OverallWidth]) is null, lower(text([OverallWidth])) in ('1000 mm'), approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001))");
     }
 
     #[test]
