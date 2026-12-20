@@ -575,8 +575,10 @@ impl Kernel<'_> {
             // the item itself: with the tolerance of the product's parts (the
             // same but for rounding), which then need no second weld
             m.weld(if depth == 0 { tol::part_weld_eps(self.length_unit) } else { tol::item_weld_eps(self.eps) });
+            // faces on free-form surfaces have more points on their edges than
+            // the faces across them
+            let sewn = m.is_closed() || (cx.divided && m.fix_t_junctions(tol::part_weld_eps(self.length_unit)) && m.is_closed());
             // closed as it is, or once its faces are wound consistently
-            let sewn = m.is_closed();
             let mut turned = !sewn && m.orient_consistently();
             let closed = sewn || (turned && m.is_closed());
             if closed {
@@ -1262,7 +1264,9 @@ impl Kernel<'_> {
                 return Ok(());
             }
         }
-        match self.surface(s, false, cx)?.map(|mut f| f.face(all, same_sense, out)) {
+        let surface = self.surface(s, false, cx)?;
+        cx.divided |= surface.as_ref().is_some_and(|f| f.is_net());
+        match surface.map(|mut f| f.face(all, same_sense, out)) {
             Some(Ok(())) => Ok(()),
             Some(Err(e)) => bail!("{e}"),
             None => bail!("the surface is not supported or degenerate"),

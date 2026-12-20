@@ -784,9 +784,46 @@ impl Surface {
         Err("no way between its holes")
     }
 
+    /// `ring` with points on the sides that run over several lines of a free-form
+    /// surface: it bends beside them, however straight they are. The points are on
+    /// the straight side, where the face across it can be split alike.
+    fn divided(&self, ring: &[Corner]) -> Vec<Corner> {
+        if !self.is_net() {
+            return ring.to_vec();
+        }
+        let mut out = Vec::with_capacity(ring.len());
+        for (i, &(x, p)) in ring.iter().enumerate() {
+            let (y, q) = ring[(i + 1) % ring.len()];
+            out.push((x, p));
+            let side = q - p;
+            if side.len() <= self.eps {
+                continue;
+            }
+            let n = (y[0] - x[0]).abs().max((y[1] - x[1]).abs()).round() as usize;
+            let mut last = 0.0;
+            for j in 1..n.min(2 * LINES_MAX) {
+                let f = j as f64 / n as f64;
+                let z = [x[0] + (y[0] - x[0]) * f, x[1] + (y[1] - x[1]) * f];
+                let t = (self.lift(z) - p).dot(side) / side.dot(side);
+                if t > last && t < 1.0 {
+                    out.push((z, p + side * t));
+                    last = t;
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether it is a free-form (B-spline) surface.
+    pub fn is_net(&self) -> bool {
+        matches!(self.kind, Kind::Net(_))
+    }
+
     /// Triangulate the region between `outer` and `holes`, with points inside
     /// it where the surface bends, into `out`.
     fn fill(&self, outer: &[Corner], holes: &[Vec<Corner>], flip: bool, out: &mut Mesh) -> Result<(), Failure> {
+        let outer = &self.divided(outer);
+        let holes = &holes.iter().map(|h| self.divided(h)).collect::<Vec<_>>();
         let flat = |r: &[Corner]| r.iter().map(|c| c.0).collect::<Vec<P2>>();
         let ring = flat(outer);
         let inner: Vec<Vec<P2>> = holes.iter().map(|h| flat(h)).collect();
@@ -821,8 +858,9 @@ impl Surface {
         if self.sampling.chord <= 0.0 {
             return;
         }
-        // a cell bends along both its sides
-        let limit = 2.5 * self.sampling.chord;
+        // a cell bends along both its sides; the lines of a free-form surface are
+        // close enough for both together
+        let limit = if self.is_net() { self.sampling.chord } else { 2.5 * self.sampling.chord };
         for _ in 0..6 {
             let far: Vec<P2> = t
                 .inner_sides()

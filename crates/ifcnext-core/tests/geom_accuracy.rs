@@ -2,6 +2,7 @@
 //! indirect cutters: each case has a size known by calculation.
 
 use ifcnext_core::geom::{Kernel, Settings, Shape};
+use ifcnext_core::math::v3;
 use ifcnext_core::Model;
 use std::f64::consts::PI;
 
@@ -291,6 +292,35 @@ fn curved_solids_have_their_volume() {
         assert!((mesh.volume() - want).abs() <= 0.0011 * mesh.area(), "{name}: {} instead of {want}", mesh.volume());
         assert!(mesh.tri.len() < 25_000, "{name}: {} triangles", mesh.tri.len());
     }
+}
+
+/// A free-form face between straight edges follows its surface up to the edges:
+/// no flat triangles along a whole edge.
+#[test]
+fn free_form_faces_follow_their_surface_up_to_the_edge() {
+    let m = Model::from_bytes(include_bytes!("fixtures/curved_solids.ifc").to_vec()).unwrap();
+    let s = built(&m, Settings::default());
+    let mesh = &s.iter().find(|s| s.name == "pillow").unwrap().parts[0].mesh;
+    let lo = mesh.bbox().unwrap().0;
+    let height = |x: f64, y: f64| 0.5 + 3.2 * x * (1.0 - x) * y * (1.0 - y);
+    let (mut gap, mut lean, mut seen) = (0.0f64, 1.0f64, 0);
+    for t in &mesh.tri {
+        let p = t.map(|i| mesh.pos[i as usize] - lo);
+        let Some(n) = (p[1] - p[0]).cross(p[2] - p[0]).normalized() else { continue };
+        let c = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
+        if n.z < 0.1 {
+            continue; // a side or the bottom
+        }
+        seen += 1;
+        for q in [c, (p[0] + p[1]) * 0.5, (p[1] + p[2]) * 0.5, (p[2] + p[0]) * 0.5] {
+            gap = gap.max((q.z - height(q.x, q.y)).abs());
+        }
+        let up = v3(-3.2 * (1.0 - 2.0 * c.x) * c.y * (1.0 - c.y), -3.2 * (1.0 - 2.0 * c.y) * c.x * (1.0 - c.x), 1.0).normalized().unwrap();
+        lean = lean.min(n.dot(up));
+    }
+    assert!(seen > 100);
+    assert!(gap <= 0.0011, "{gap} m off the surface");
+    assert!(lean.acos().to_degrees() < 8.0, "turned by {} degrees from the surface", lean.acos().to_degrees());
 }
 
 /// The edges of a curved face decide which side of it is kept, also where
