@@ -1820,7 +1820,7 @@ public sealed class ConvertOptions : RequestFields
     public string[]? Exclude { get; set; }
     /// <summary>Geometry: subtract openings (default true).</summary>
     public bool? Openings { get; set; }
-    /// <summary>Geometry: segments per full circle, 3 to 1024 (default 24).</summary>
+    /// <summary>Geometry: fewest segments per full circle, 3 to 1024 (default 24). Large radii get more, to stay within 1 mm.</summary>
     public int? Segments { get; set; }
     /// <summary>Geometry: Y-up coordinates (default true for glb and gltf).</summary>
     public bool? YUp { get; set; }

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5aac6a16d8c1">
+<meta name="ifcnext-source" content="c57c66f0da63">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
@@ -26,7 +26,7 @@
 
 <h2 id="basic-usage">基本的な使い方</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の <code>IfcConvert</code> と同じです：
 <code>IfcOpeningElement</code> と <code>IfcSpace</code> は書き出されず、開口は差し引かれ、GLB は Y-up です。</p>
@@ -37,7 +37,7 @@
 <tr><td><code>-t T,…</code>（<code>--include</code>）</td><td>すべてのプロダクト</td><td>指定したエンティティ型またはグロブのみ（繰り返し指定可、カンマ区切り）</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>指定した型をスキップ。指定するとデフォルトのリストが置き換わります。</td></tr>
 <tr><td><code>--no-openings</code></td><td>オフ</td><td>開口を差し引かない（高速。壁は中実のまま）</td></tr>
-<tr><td><code>--segments N</code></td><td>24</td><td>曲面ジオメトリの円 1 周あたりの分割数</td></tr>
+<tr><td><code>--segments N</code></td><td>24</td><td>円 1 周あたりの最小分割数。半径が大きいほど細かく分割し、弦と円弧の距離を 1 mm 以内に保つ（1 周あたり最大 1024）</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB と glTF は Y-up、OBJ、STL、USD は Z-up</td><td>出力の上方向の軸</td></tr>
 <tr><td><code>--center</code></td><td>オフ</td><td>モデルのバウンディングボックスの中心を原点に移動（追加のパスが 1 回）。座標値が非常に大きいジオリファレンス済みモデルに使います。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>バイナリバッファーが N MB を超えたら新しい <code>.partN.glb</code> を開始（GLB の上限は 4 GiB）</td></tr>

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="37fdabf92106">
+<meta name="ifcnext-source" content="01031e0eba70">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリの修正 · ifcnext ドキュメント</title>
 <meta name="description" content="実際の IFC 書き出しファイルで ifcnext が検出・修復する欠陥と、長く未解決だった上流のジオメトリ問題への対応。それぞれテスト付き。">
@@ -34,6 +34,10 @@
 <tr><td>ラジアンのモデル内の度の値（トリム、回転角）</td><td>検出して変換</td></tr>
 <tr><td>逆向きに格納された複合曲線のセグメント</td><td>つながるようにセグメントの向きを直す</td></tr>
 <tr><td>閉じていない、または退化した開口</td><td>ホスト要素を壊す代わりに、警告を出してスキップ</td></tr>
+<tr><td>部品で構成された要素に書かれた開口（<code>IfcRelAggregates</code>）</td><td>すべての階層の部品からも切り取る。開口を埋めるドアと窓は除く</td></tr>
+<tr><td>構築できないブール演算のオペランド</td><td>警告を出してそのオペランドを省き、製品は残す。省くと切り過ぎる場合は、それを含む切削体ごと省く。積集合ではエラーになる</td></tr>
+<tr><td>ボディ全体が構築できない製品</td><td>製品を黙って落とさず、エラーとして報告</td></tr>
+<tr><td>半径の大きい円弧（曲面壁）</td><td>弦と円弧の距離が 1 mm を超えないように分割</td></tr>
 <tr><td>ブーリアン演算後の T 字接合と針状の三角形</td><td>修復して結果を水密にする</td></tr>
 <tr><td>共有する線に沿って接する穴を持つポリゴン、辺上にちょうど載っている頂点</td><td>許容誤差を考慮した耳切り法で、余分な三角形分割も面の欠落も起こさない</td></tr>
 <tr><td>大きな座標（ジオリファレンスされたモデル）</td><td>ブーリアン演算をオブジェクト空間で実行。書き出し時は <code>--center</code></td></tr>

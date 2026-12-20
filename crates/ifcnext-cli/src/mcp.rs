@@ -205,7 +205,7 @@ pub fn tools(writable: bool) -> Json {
                 "openings": {"type": "boolean", "description": "Geometry: subtract openings (default true)"},
                 "y_up": {"type": "boolean", "description": "Geometry: Y-up (default for glb and gltf)"},
                 "center": {"type": "boolean", "description": "Geometry: move the model's centre to the origin"},
-                "segments": {"type": "integer", "minimum": 3, "maximum": 1024, "description": "Geometry: segments per full circle (default 24)"},
+                "segments": {"type": "integer", "minimum": 3, "maximum": 1024, "description": "Geometry: fewest segments per full circle (default 24); large radii get more, to stay within 1 mm of the arc"},
                 "split_mb": {"type": "integer", "minimum": 1, "maximum": 4095, "description": "GLB: start a new part file after this many MB of geometry"},
                 "embed": {"type": "boolean", "description": "glTF: put the buffer in the .gltf file (default false: a .bin next to it)"},
                 "source": {"type": "string", "description": "Data formats: the source file name written in the model table"},

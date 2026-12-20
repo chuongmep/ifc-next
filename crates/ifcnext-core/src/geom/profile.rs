@@ -3,7 +3,7 @@
 
 use super::{ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Transform};
-use crate::tess::{arc, twice_signed_area, clean_ring, fillet, offset_polyline, P2};
+use crate::tess::{arc, twice_signed_area, clean_ring, fillet, offset_polyline, Sampling, P2};
 use crate::{bail, Result};
 use std::f64::consts::TAU;
 
@@ -70,15 +70,15 @@ fn rect(x: f64, y: f64) -> Vec<P2> {
     vec![[-a, -b], [a, -b], [a, b], [-a, b]]
 }
 
-fn rounded_rect(x: f64, y: f64, r: f64, segs: usize) -> Vec<P2> {
+fn rounded_rect(x: f64, y: f64, r: f64, segs: Sampling) -> Vec<P2> {
     if r <= 0.0 {
         return rect(x, y);
     }
     fillet(&rect(x, y).into_iter().map(|p| (p, r)).collect::<Vec<_>>(), segs)
 }
 
-fn ellipse(rx: f64, ry: f64, segs: usize) -> Vec<P2> {
-    let mut p: Vec<P2> = arc([0.0, 0.0], 1.0, 0.0, TAU, segs.max(3)).into_iter().map(|q| [q[0] * rx, q[1] * ry]).collect();
+fn ellipse(rx: f64, ry: f64, segs: Sampling) -> Vec<P2> {
+    let mut p: Vec<P2> = arc([0.0, 0.0], 1.0, 0.0, TAU, segs.at(rx.max(ry)).max(3)).into_iter().map(|q| [q[0] * rx, q[1] * ry]).collect();
     p.pop();
     p
 }
@@ -209,7 +209,7 @@ impl Kernel<'_> {
     #[expect(clippy::too_many_lines, reason = "one arm per profile type")]
     fn profile_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let (ty, a) = self.type_and_args(id)?;
-        let segs = self.settings.segments;
+        let segs = cx.sampling;
         let opt = |i: usize| a.opt_number(i).unwrap_or(0.0).max(0.0);
         let outline = |corners: Vec<(P2, f64)>| fillet(&corners, segs);
         let mut prof = match ty {
@@ -408,9 +408,9 @@ mod tests {
 
     #[test]
     fn rounded_shapes() {
-        let r = rounded_rect(2.0, 1.0, 0.0, 16);
+        let r = rounded_rect(2.0, 1.0, 0.0, Sampling::fixed(16));
         assert_eq!(r.len(), 4);
-        let e = ellipse(2.0, 1.0, 256);
+        let e = ellipse(2.0, 1.0, Sampling::fixed(256));
         assert!((twice_signed_area(&e) / 2.0 - std::f64::consts::PI * 2.0).abs() < 1e-3);
     }
 }

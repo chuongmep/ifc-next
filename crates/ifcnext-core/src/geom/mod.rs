@@ -23,6 +23,7 @@ pub use style::default_color;
 
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
+use crate::tess::Sampling;
 use crate::{attr, bail, FxMap, Model, Result, Value};
 use opening::WorkPart;
 use placement::Placements;
@@ -30,7 +31,7 @@ use rayon::prelude::*;
 use representation::MappedRep;
 use std::f64::consts::PI;
 use std::borrow::Cow;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// RGBA colour, components in 0..1.
 pub type Rgba = [f32; 4];
@@ -38,8 +39,13 @@ pub type Rgba = [f32; 4];
 /// Conversion options.
 #[derive(Clone, Debug)]
 pub struct Settings {
-    /// Segments used to discretise a full circle.
+    /// Fewest segments of a full circle. Larger circles get more, see
+    /// [`chord_tolerance`](Settings::chord_tolerance).
     pub segments: usize,
+    /// Largest distance, in metres, between an arc and the chords drawn for it
+    /// (default 1 mm): the larger the radius, the more segments, up to
+    /// [`Sampling::MAX`] for a full circle. 0: `segments` whatever the radius.
+    pub chord_tolerance: f64,
     /// Subtract `IfcOpeningElement`s from their host elements.
     pub openings: bool,
     /// Only these entity types (upper or mixed case). Empty = all products.
@@ -58,6 +64,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             segments: 24,
+            chord_tolerance: 0.001,
             openings: true,
             include: vec![],
             exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
@@ -189,6 +196,8 @@ pub struct Kernel<'m> {
     styles: FxMap<u64, Rgba>,
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
+    /// Openings that cut the parts of their host, built on first use.
+    shared_openings: FxMap<u64, OnceLock<Arc<opening::SharedOpening>>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
     /// Mapped representations shared as [`Instance`]s (see [`Settings::min_uses_to_share`]).
     shared_reps: crate::FxSet<u64>,
@@ -211,19 +220,36 @@ pub const POINTS_MAX: usize = 1 << 22;
 pub const WARNINGS_MAX: usize = 1000;
 
 /// State of one representation item's evaluation: sub-results memoised by
-/// entity id (an operand, curve or profile used twice is built once; they do
-/// not depend on where they are used) and the points produced so far.
-#[derive(Default)]
+/// entity id (an operand, curve or profile used twice is built once) and the
+/// points produced so far.
 pub(crate) struct ItemContext {
-    solids: FxMap<u64, (Mesh, solid::PostProcess)>,
+    /// Solids by id and by whether they were built to be [`subtracted`](ItemContext::subtracted).
+    solids: FxMap<(u64, bool), (Mesh, solid::PostProcess)>,
     curves: FxMap<u64, Vec<V3>>,
     profiles: FxMap<u64, Vec<Profile>>,
     points: usize,
+    /// How finely circles are divided.
+    sampling: Sampling,
+    /// The solid being built is taken away from the item: one that came out
+    /// larger than it is would cut too much, so nothing may be left out of it.
+    subtracted: bool,
     /// Parts of the item that were left out, and why.
     warnings: Vec<String>,
 }
 
 impl ItemContext {
+    fn new(sampling: Sampling) -> ItemContext {
+        ItemContext {
+            solids: FxMap::default(),
+            curves: FxMap::default(),
+            profiles: FxMap::default(),
+            points: 0,
+            sampling,
+            subtracted: false,
+            warnings: vec![],
+        }
+    }
+
     /// Count `n` more curve or profile points: an error past [`POINTS_MAX`].
     pub(crate) fn add_points(&mut self, n: usize) -> Result<()> {
         self.points = self.points.saturating_add(n);
@@ -298,6 +324,7 @@ impl<'m> Kernel<'m> {
             styles: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
+            shared_openings: FxMap::default(),
             map_cache: RwLock::new(FxMap::default()),
             shared_reps: crate::FxSet::default(),
         }
@@ -323,6 +350,11 @@ impl<'m> Kernel<'m> {
         let mut k = Kernel::bare(model, Settings::default());
         k.read_units();
         (k.length_unit, k.angle_unit)
+    }
+
+    /// How finely circles are divided, in model units.
+    fn sampling(&self) -> Sampling {
+        Sampling { min: self.settings.segments, chord: self.settings.chord_tolerance / self.length_unit }
     }
 
     /// Factor converting the plane angles `values` to radians. Some
@@ -447,7 +479,12 @@ impl<'m> Kernel<'m> {
         let a = e.args()?;
         let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY);
         let mut warnings: Vec<String> = self.placement_issue(a.opt_reference(5)).cloned().into_iter().collect();
+        let placed = warnings.len();
         let mut body = self.body_parts(&a, &mut warnings)?;
+        // a body none of whose items could be built is a failure, not a product without a body
+        if body.is_empty() && warnings.len() > placed {
+            bail!("no geometry could be built: {}", warnings[placed]);
+        }
         if self.settings.openings && self.openings.contains_key(&id) {
             // an opening cuts this product's copy: it cannot share the mesh
             body = body.into_iter().map(Part::materialized).collect();

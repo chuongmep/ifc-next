@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="89da5c376729">
+<meta name="ifcnext-source" content="091a3c7f869a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -153,7 +153,7 @@ và lỗ mở được trừ khỏi tường và sàn.</p>
 giống IFC. <code>--y-up</code> / <code>--z-up</code> đổi trục, và <code>--center</code> dời mô hình có tham chiếu địa lý về
 gốc tọa độ. Mọi tùy chọn hình học và phạm vi hỗ trợ hình học IFC có ở trang <a href="geometry.html">Hình học</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …</code></pre>
 
 <h2 id="options">Tùy chọn</h2>
@@ -170,7 +170,7 @@ gốc tọa độ. Mọi tùy chọn hình học và phạm vi hỗ trợ hình 
 <tr><td><code>--activities</code></td><td><code>activities</code></td><td><code>tasks</code></td><td>XER: các task của mô hình, hoặc mỗi element một activity</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>exclude</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>3D: các lớp bị bỏ qua</td></tr>
 <tr><td><code>--no-openings</code></td><td><code>openings</code></td><td><code>true</code></td><td>3D: trừ lỗ mở khỏi cấu kiện chủ</td></tr>
-<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D: số đoạn trên một vòng tròn đầy đủ</td></tr>
+<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D: số đoạn tối thiểu trên một vòng tròn đầy đủ; bán kính lớn được chia thêm để sai lệch không quá 1 mm</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td><code>y_up</code></td><td>Y hướng lên cho glTF và GLB</td><td>3D: trục hướng lên</td></tr>
 <tr><td><code>--center</code></td><td><code>center</code></td><td>tắt</td><td>3D: dời tâm mô hình về gốc tọa độ</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB: bắt đầu một file <code>.partN.glb</code> mới khi vượt kích thước này (GLB bị giới hạn 4 GiB)</td></tr>

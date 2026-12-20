@@ -3,7 +3,7 @@
 
 use super::{tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Transform, V3};
-use crate::tess::{offset_polyline, segments_for};
+use crate::tess::{offset_polyline, segments_for, Sampling};
 use crate::{bail, Result, Value};
 use std::f64::consts::TAU;
 
@@ -24,7 +24,7 @@ impl Conic {
     }
     /// Points from parameter `t0` to `t1` going counter-clockwise when `ccw`.
     /// Empty if a parameter is not finite.
-    pub fn arc(&self, t0: f64, mut t1: f64, ccw: bool, segs: usize) -> Vec<V3> {
+    pub fn arc(&self, t0: f64, mut t1: f64, ccw: bool, segs: Sampling) -> Vec<V3> {
         if !(t0.is_finite() && t1.is_finite()) {
             return vec![];
         }
@@ -43,7 +43,7 @@ impl Conic {
         } else if !ccw && t1 >= t0 - 1e-12 {
             t1 = t0 - fold(t0 - t1);
         }
-        let n = segments_for(t1 - t0, segs);
+        let n = segments_for(t1 - t0, segs.at(self.rx.max(self.ry)));
         (0..=n).map(|k| self.at(t0 + (t1 - t0) * k as f64 / n as f64)).collect()
     }
 }
@@ -106,15 +106,15 @@ impl CircularArc {
     }
 
     /// Points from fraction `f0` to `f1` of the sweep.
-    fn points(&self, f0: f64, f1: f64, segs: usize) -> Vec<V3> {
+    fn points(&self, f0: f64, f1: f64, segs: Sampling) -> Vec<V3> {
         let (t0, dt) = (self.sweep * f0, self.sweep * (f1 - f0));
-        let k = segments_for(dt, segs);
+        let k = segments_for(dt, segs.at(self.r));
         (0..=k).map(|i| self.at_angle(t0 + dt * i as f64 / k as f64)).collect()
     }
 }
 
 /// Points of the circular arc through three points (straight if collinear).
-pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
+pub fn arc3(p1: V3, p2: V3, p3: V3, segs: Sampling) -> Vec<V3> {
     match CircularArc::through(p1, p2, p3) {
         Ok(arc) => arc.points(0.0, 1.0, segs),
         Err(pts) => pts,
@@ -181,7 +181,7 @@ fn param_of(pieces: &[Piece], q: V3) -> f64 {
 
 /// Points of `pieces` between parameters `t0` and `t1` (clamped to the
 /// curve), in that order.
-fn trace(pieces: &[Piece], t0: f64, t1: f64, segs: usize) -> Vec<V3> {
+fn trace(pieces: &[Piece], t0: f64, t1: f64, segs: Sampling) -> Vec<V3> {
     let n = pieces.len();
     let (t0, t1) = (t0.clamp(0.0, n as f64), t1.clamp(0.0, n as f64));
     if t0 > t1 {
@@ -208,7 +208,7 @@ fn trace(pieces: &[Piece], t0: f64, t1: f64, segs: usize) -> Vec<V3> {
 /// `t1` to `t2`, along the curve's direction when `sense`, against it
 /// otherwise. A closed curve is followed through its start point when the
 /// trims run the other way; an open one simply from `t1` to `t2`.
-fn trim_pieces(pieces: &[Piece], t1: f64, t2: f64, sense: bool, segs: usize) -> Vec<V3> {
+fn trim_pieces(pieces: &[Piece], t1: f64, t2: f64, sense: bool, segs: Sampling) -> Vec<V3> {
     let n = pieces.len() as f64;
     let (t1, t2) = (t1.clamp(0.0, n), t2.clamp(0.0, n));
     let closed = (pieces[0].at(0.0) - pieces[pieces.len() - 1].at(1.0)).len() <= tol::PATH_POINT_EPS;
@@ -242,7 +242,7 @@ fn indexed_pieces(pts: &[V3], segments: &[Value]) -> Result<Vec<Piece>> {
 
 /// Points of `pieces` within `range`. `spline` is the parameter domain of a
 /// basis B-spline, whose pieces are equal steps over it.
-fn trimmed_pieces(pieces: &[Piece], spline: Option<(f64, f64)>, range: &TrimRange, segs: usize) -> Result<Vec<V3>> {
+fn trimmed_pieces(pieces: &[Piece], spline: Option<(f64, f64)>, range: &TrimRange, segs: Sampling) -> Result<Vec<V3>> {
     if pieces.is_empty() {
         bail!("degenerate basis curve");
     }
@@ -416,10 +416,10 @@ impl Kernel<'_> {
         let (ty, a) = self.type_and_args(id)?;
         match ty {
             "IFCPOLYLINE" => self.polyline(&a),
-            "IFCINDEXEDPOLYCURVE" => self.indexed_poly_curve(&a),
+            "IFCINDEXEDPOLYCURVE" => self.indexed_poly_curve(&a, cx.sampling),
             "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" => self.composite_curve(&a, depth, cx),
             "IFCTRIMMEDCURVE" => self.trimmed_curve(&a, depth, cx),
-            "IFCCIRCLE" | "IFCELLIPSE" => self.full_conic(id),
+            "IFCCIRCLE" | "IFCELLIPSE" => self.full_conic(id, cx.sampling),
             "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None),
             "IFCOFFSETCURVE2D" => self.offset_curve_2d(&a, depth, cx),
             "IFCLINE" => bail!("unbounded IfcLine"),
@@ -441,7 +441,7 @@ impl Kernel<'_> {
         Ok(list.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect())
     }
 
-    fn indexed_poly_curve(&self, a: &[Value]) -> Result<Vec<V3>> {
+    fn indexed_poly_curve(&self, a: &[Value], segs: Sampling) -> Result<Vec<V3>> {
         let pts = self.indexed_points(a)?;
         let segments = a.at(1).as_list().unwrap_or(&[]);
         let mut out = vec![];
@@ -452,7 +452,7 @@ impl Kernel<'_> {
         for s in segments {
             let idx = segment_indices(s);
             if let (Some("IFCARCINDEX"), &[i, j, k]) = (s.type_name(), &idx[..]) {
-                push_dedup(&mut out, arc3(indexed_point(&pts, i)?, indexed_point(&pts, j)?, indexed_point(&pts, k)?, self.settings.segments));
+                push_dedup(&mut out, arc3(indexed_point(&pts, i)?, indexed_point(&pts, j)?, indexed_point(&pts, k)?, segs));
             } else {
                 for i in idx {
                     push_dedup(&mut out, [indexed_point(&pts, i)?]);
@@ -485,8 +485,8 @@ impl Kernel<'_> {
     }
 
     /// Points of a whole circle or ellipse, the first not repeated at the end.
-    fn full_conic(&self, id: u64) -> Result<Vec<V3>> {
-        let mut p = self.conic(id)?.arc(0.0, TAU, true, self.settings.segments);
+    fn full_conic(&self, id: u64, segs: Sampling) -> Result<Vec<V3>> {
+        let mut p = self.conic(id)?.arc(0.0, TAU, true, segs);
         p.pop();
         Ok(p)
     }
@@ -507,14 +507,14 @@ impl Kernel<'_> {
         let range = TrimRange { start, end, sense: a.at(3).as_bool().unwrap_or(true) };
         let (ty, basis_args) = self.type_and_args(basis)?;
         match (ty, &range.start, &range.end) {
-            ("IFCCIRCLE" | "IFCELLIPSE", ..) => self.trimmed_conic(basis, &range),
+            ("IFCCIRCLE" | "IFCELLIPSE", ..) => self.trimmed_conic(basis, &range, cx.sampling),
             // B-spline trims are knot-space parameters, not vertex indices
             ("IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS", &Trim::Param(t1), &Trim::Param(t2)) => self.bspline_curve(&basis_args, Some((t1, t2))),
             ("IFCLINE", ..) => self.trimmed_line(&basis_args, &range),
             _ => {
                 let pieces = self.pieces(basis, depth, cx)?;
                 let spline = if ty.contains("BSPLINECURVE") { bspline_domain(&basis_args) } else { None };
-                trimmed_pieces(&pieces, spline, &range, self.settings.segments)
+                trimmed_pieces(&pieces, spline, &range, cx.sampling)
             }
         }
     }
@@ -587,7 +587,7 @@ impl Kernel<'_> {
     }
 
     /// Arc of a circle or ellipse between two trims.
-    fn trimmed_conic(&self, basis: u64, range: &TrimRange) -> Result<Vec<V3>> {
+    fn trimmed_conic(&self, basis: u64, range: &TrimRange, segs: Sampling) -> Result<Vec<V3>> {
         let c = self.conic(basis)?;
         let params: Vec<f64> = [&range.start, &range.end].iter().filter_map(|s| if let Trim::Param(t) = s { Some(*t) } else { None }).collect();
         if params.iter().any(|t| !t.is_finite()) {
@@ -598,7 +598,7 @@ impl Kernel<'_> {
             Trim::Param(t) => t * f,
             Trim::Point(p) => c.param_of(*p),
         };
-        let mut pts = c.arc(par(&range.start), par(&range.end), range.sense, self.settings.segments);
+        let mut pts = c.arc(par(&range.start), par(&range.end), range.sense, segs);
         if pts.len() < 2 {
             bail!("degenerate conic trim");
         }
@@ -618,7 +618,7 @@ impl Kernel<'_> {
         }
         if start.is_some() || end.is_some() {
             let range = TrimRange { start: Trim::Param(start.unwrap_or(0.0)), end: Trim::Param(end.unwrap_or(TAU / self.angle_unit)), sense: true };
-            return self.trimmed_conic(id, &range);
+            return self.trimmed_conic(id, &range, cx.sampling);
         }
         let mut p = self.curve(id, cx)?;
         if let Some(&f) = p.first() {
@@ -647,7 +647,7 @@ impl Kernel<'_> {
             "IFCCIRCLE" | "IFCELLIPSE" => {
                 let c = self.conic(g)?;
                 let (t0, t1) = (c.param_of(p0), c.param_of(p1));
-                let mut pts = c.arc(t0, t1, same_sense, self.settings.segments);
+                let mut pts = c.arc(t0, t1, same_sense, cx.sampling);
                 if pts.len() < 2 {
                     return Ok(vec![p0, p1]);
                 }
@@ -679,36 +679,36 @@ mod tests {
 
     #[test]
     fn three_point_arc() {
-        let p = arc3(v3(1., 0., 0.), v3(0., 1., 0.), v3(-1., 0., 0.), 64);
+        let p = arc3(v3(1., 0., 0.), v3(0., 1., 0.), v3(-1., 0., 0.), Sampling::fixed(64));
         assert!(p.iter().all(|q| (q.len() - 1.0).abs() < 1e-9));
         assert!(p.iter().all(|q| q.y >= -1e-12), "goes through the upper half");
         assert!((p.last().unwrap().x + 1.0).abs() < 1e-12);
         // clockwise arc through the lower half
-        let q = arc3(v3(1., 0., 0.), v3(0., -1., 0.), v3(-1., 0., 0.), 64);
+        let q = arc3(v3(1., 0., 0.), v3(0., -1., 0.), v3(-1., 0., 0.), Sampling::fixed(64));
         assert!(q.iter().all(|x| x.y <= 1e-12));
         // collinear points degrade to a segment
-        assert_eq!(arc3(V3::ZERO, v3(1., 0., 0.), v3(2., 0., 0.), 8).len(), 2);
+        assert_eq!(arc3(V3::ZERO, v3(1., 0., 0.), v3(2., 0., 0.), Sampling::fixed(8)).len(), 2);
     }
 
     #[test]
     fn conic_arcs() {
         let c = Conic { tf: Transform::IDENTITY, rx: 2.0, ry: 1.0 };
-        let p = c.arc(0.0, PI, true, 16);
+        let p = c.arc(0.0, PI, true, Sampling::fixed(16));
         assert!((p[0] - v3(2., 0., 0.)).len() < 1e-12);
         assert!((p.last().unwrap().x + 2.0).abs() < 1e-12);
         assert!(p.iter().all(|q| q.y >= -1e-12));
-        let cw = c.arc(0.0, PI, false, 16);
+        let cw = c.arc(0.0, PI, false, Sampling::fixed(16));
         assert!(cw.iter().all(|q| q.y <= 1e-12));
         assert!((c.param_of(v3(0., 1., 0.)) - PI / 2.0).abs() < 1e-12);
         // wrong-direction sweeps wrap into (0, 2π] without looping
-        let w = c.arc(0.0, -1e20, true, 16);
+        let w = c.arc(0.0, -1e20, true, Sampling::fixed(16));
         assert!(!w.is_empty() && w.len() <= 17);
-        let w = c.arc(0.0, 1e20, false, 16);
+        let w = c.arc(0.0, 1e20, false, Sampling::fixed(16));
         assert!(!w.is_empty() && w.len() <= 17);
-        let back = c.arc(PI, 0.5 * PI - 4.0 * TAU, true, 16);
+        let back = c.arc(PI, 0.5 * PI - 4.0 * TAU, true, Sampling::fixed(16));
         assert!((*back.last().unwrap() - v3(0., 1., 0.)).len() < 1e-9 && (13..=14).contains(&back.len()), "{back:?}");
-        assert!(c.arc(0.0, f64::NAN, true, 16).is_empty());
-        assert!(c.arc(f64::INFINITY, 1.0, false, 16).is_empty());
+        assert!(c.arc(0.0, f64::NAN, true, Sampling::fixed(16)).is_empty());
+        assert!(c.arc(f64::INFINITY, 1.0, false, Sampling::fixed(16)).is_empty());
     }
 
     #[test]
@@ -730,7 +730,8 @@ mod tests {
 
     /// Points of curve `#id`, or the message of its error.
     fn curve_points(m: &crate::Model, id: u64) -> std::result::Result<Vec<V3>, String> {
-        Kernel::new(m, super::super::Settings::default()).curve(id, &mut ItemContext::default()).map_err(|e| e.0)
+        let k = Kernel::new(m, super::super::Settings::default());
+        k.curve(id, &mut ItemContext::new(k.sampling())).map_err(|e| e.0)
     }
 
     const CONTROL_POINTS: &str = "#1=IFCCARTESIANPOINT((0.,0.));\n#2=IFCCARTESIANPOINT((10.,0.));\n#3=IFCCARTESIANPOINT((10.,10.));\n#4=IFCCARTESIANPOINT((2.,0.));\n";

@@ -73,8 +73,9 @@ fn geometry_coverage() {
     for s in &shapes {
         assert!(s.warnings.is_empty(), "#{} {:?}", s.id, s.warnings);
     }
-    let n = 24.0f64;
-    let poly = n / (2.0 * PI) * (2.0 * PI / n).sin(); // polygon/circle area ratio
+    // polygon/circle area ratio of `n` segments: 24, or more to stay within 1 mm
+    let ratio = |n: f64| n / (2.0 * PI) * (2.0 * PI / n).sin();
+    let (small, poly) = (ratio(24.0), ratio(72.0)); // radius 0.1 and 1 m
     let cases: &[(u64, f64, f64)] = &[
         (100, (2.0 * 0.2 * 0.02 + 0.26 * 0.01) * 3.0, 1e-9), // I-shape column
         (200, 8.0, 1e-9),                                    // mapped, scale 2
@@ -84,7 +85,7 @@ fn geometry_coverage() {
         (400, 8.0, 1e-9),                                    // triangulated face set
         (500, 27.0, 1e-9),                                   // polygonal face set + PnIndex
         (600, PI * 3.0 / 2.0, 0.02),                         // half revolution
-        (700, PI * 0.01 * 4.0 * poly, 1e-6),                 // swept disk, mitred joint
+        (700, PI * 0.01 * 4.0 * small, 1e-6),                // swept disk, mitred joint
         (800, 4.0, 1e-9),                                    // half-space clipping
         (900, 7.0, 1e-9),                                    // polygonal bounded half space
         (1000, 1.5, 1e-9),                                   // CSG union
@@ -92,7 +93,7 @@ fn geometry_coverage() {
         (1200, PI * poly, 1e-6),                             // composite curve half disk
         (1300, PI * poly, 1e-6),                             // degree trims in radian model
         (1400, PI, 0.02),                                    // indexed poly curve arc
-        (1500, PI * 0.75 * poly, 1e-6),                      // hollow circle
+        (1500, PI * (poly - 0.25 * ratio(52.0)), 1e-6),      // hollow circle
         (1600, 0.0019, 1e-9),                                // mirrored L profile
         (1700, PI * poly, 1e-6),                             // advanced brep cylinder
     ];
@@ -132,7 +133,7 @@ fn imperial_units_and_degrees() {
 fn segments_setting_controls_tessellation() {
     let m = load("geometry.ifc");
     let tris = |segs| {
-        let k = Kernel::new(&m, Settings { segments: segs, include: vec!["IfcPipeSegment".into()], ..Settings::default() });
+        let k = Kernel::new(&m, Settings { segments: segs, chord_tolerance: 0.0, include: vec!["IfcPipeSegment".into()], ..Settings::default() });
         k.shapes().0[0].triangle_count()
     };
     assert!(tris(64) > tris(12) * 4);

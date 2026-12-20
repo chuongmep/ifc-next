@@ -446,7 +446,7 @@ class ConvertOptions(TypedDict, total=False):
     openings: bool
     """Geometry: subtract openings (default True)."""
     segments: int
-    """Geometry: segments per full circle, 3 to 1024 (default 24)."""
+    """Geometry: fewest segments per full circle, 3 to 1024 (default 24). Large radii get more, to stay within 1 mm."""
     y_up: bool
     """Geometry: Y-up coordinates (default True for glb and gltf, False for the others)."""
     center: bool
