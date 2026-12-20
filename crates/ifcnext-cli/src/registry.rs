@@ -12,28 +12,16 @@
 //! another server added or removed is seen within that time; one this server
 //! changes is seen at once.
 
-use crate::files::{Store, TMP};
-use crate::remote::Body;
+use crate::files::Store;
+use crate::records::{trusted_for, wait_between_misses, IfExists, RecordFolder};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::{Read, Write};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-const LOCAL_TTL: Duration = Duration::from_secs(2);
-const REMOTE_TTL: Duration = Duration::from_secs(30);
-/// An id not known yet makes the records be read again at most this often
-/// (a made-up key must not make every request list the store).
-const LOCAL_MISS: Duration = Duration::from_millis(500);
-const REMOTE_MISS: Duration = Duration::from_secs(5);
-/// Largest record read.
-const MAX_RECORD: u64 = 1 << 20;
+use std::time::Instant;
 
 pub struct Registry {
-    /// Below the store's root: `.ifcnext/projects`.
-    dir: &'static str,
+    records: RecordFolder,
     cache: Mutex<Cache>,
     /// Held while the store's records are read into memory, and while one is
     /// changed: else a reading that began before a change would undo it in
@@ -49,8 +37,9 @@ struct Cache {
 }
 
 impl Registry {
+    /// `dir`: below the store's root (`.ifcnext/projects`).
     pub fn new(dir: &'static str) -> Registry {
-        Registry { dir, cache: Mutex::default(), changing: Mutex::default() }
+        Registry { records: RecordFolder { dir, is_id: is_record_id, private: true }, cache: Mutex::default(), changing: Mutex::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
@@ -74,10 +63,9 @@ impl Registry {
         if let Some(v) = self.lock().items.get(id) {
             return Ok(Some(v.clone()));
         }
-        let wait = if matches!(st, Store::Local(_)) { LOCAL_MISS } else { REMOTE_MISS };
         let again = {
             let mut c = self.lock();
-            let due = c.missed.is_none_or(|t| t.elapsed() >= wait);
+            let due = c.missed.is_none_or(|t| t.elapsed() >= wait_between_misses(st));
             if due {
                 c.missed = Some(Instant::now());
             }
@@ -90,8 +78,7 @@ impl Registry {
     }
 
     fn refresh(&self, st: Store, force: bool) -> OpResult<()> {
-        let ttl = if matches!(st, Store::Local(_)) { LOCAL_TTL } else { REMOTE_TTL };
-        let fresh = || !force && self.lock().read.is_some_and(|t| t.elapsed() < ttl);
+        let fresh = || !force && self.lock().read.is_some_and(|t| t.elapsed() < trusted_for(st));
         if fresh() {
             return Ok(());
         }
@@ -101,8 +88,8 @@ impl Registry {
             return Ok(());
         }
         let mut items = BTreeMap::new();
-        for id in self.ids(st)? {
-            if let Some(v) = self.read(st, &id)? {
+        for id in self.records.ids(st)? {
+            if let Some(v) = self.records.read(st, &id)? {
                 items.insert(id, v);
             }
         }
@@ -112,77 +99,23 @@ impl Registry {
         Ok(())
     }
 
-    fn ids(&self, st: Store) -> OpResult<Vec<String>> {
-        let names: Vec<String> = match st {
-            Store::Local(root) => match fs::read_dir(root.join(self.dir)) {
-                Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-                Err(e) => return Err(OpError::io(e.to_string(), &e)),
-            },
-            Store::Remote(_, client) => client.list_all(&st.loc(self.dir)?)?.into_iter().map(|l| l.rel).collect(),
-        };
-        Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| is_record_id(id)).map(str::to_string).collect())
-    }
-
-    fn read(&self, st: Store, id: &str) -> OpResult<Option<Json>> {
-        let rel = format!("{}/{id}.json", self.dir);
-        let mut bytes = Vec::new();
-        match st {
-            Store::Local(root) => match fs::File::open(root.join(&rel)) {
-                Ok(f) => {
-                    f.take(MAX_RECORD).read_to_end(&mut bytes).map_err(|e| OpError::io(e.to_string(), &e))?;
-                }
-                // removed since it was listed
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(e) => return Err(OpError::io(e.to_string(), &e)),
-            },
-            Store::Remote(_, client) => match client.open(&st.loc(&rel)?) {
-                Ok(r) => {
-                    r.take(MAX_RECORD).read_to_end(&mut bytes).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
-                }
-                Err(e) if e.code == ErrorCode::NotFound => return Ok(None),
-                Err(e) => return Err(e),
-            },
-        }
-        // a record that is not JSON (written by hand, cut short) is left out
-        Ok(serde_json::from_slice(&bytes).ok())
-    }
-
     /// Write the record `id` (replacing it).
     pub fn put(&self, st: Store, id: &str, v: &Json) -> OpResult<()> {
-        self.write(st, id, v, false)
+        self.write(st, id, v, IfExists::Replace)
     }
 
     /// Write the new record `id`: `exists` when a folder has it already. A
     /// bucket has no such check that every store knows, and replaces it.
     pub fn put_new(&self, st: Store, id: &str, v: &Json) -> OpResult<()> {
-        self.write(st, id, v, true)
+        self.write(st, id, v, IfExists::Refuse)
     }
 
-    fn write(&self, st: Store, id: &str, v: &Json, only_new: bool) -> OpResult<()> {
+    fn write(&self, st: Store, id: &str, v: &Json, if_exists: IfExists) -> OpResult<()> {
         if !is_record_id(id) {
             return Err(OpError::new(ErrorCode::Internal, format!("bad record id {id:?}")));
         }
-        let rel = format!("{}/{id}.json", self.dir);
-        let json = serde_json::to_vec_pretty(v).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
         let _changing = self.lock_changes();
-        match st {
-            Store::Local(root) => {
-                let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
-                fs::create_dir_all(root.join(self.dir)).map_err(io)?;
-                fs::create_dir_all(root.join(TMP)).map_err(io)?;
-                let tmp = root.join(TMP).join(format!("{}.json", crate::files::new_id()));
-                let to = root.join(&rel);
-                write_private(&tmp, &json).and_then(|_| if only_new { ifcnext_write::atomic::commit_new(&tmp, &to) } else { fs::rename(&tmp, &to) }).map_err(|e| {
-                    let _ = fs::remove_file(&tmp);
-                    if only_new && e.kind() == std::io::ErrorKind::AlreadyExists {
-                        return OpError::new(ErrorCode::Exists, format!("{id} exists"));
-                    }
-                    io(e)
-                })?;
-            }
-            Store::Remote(_, client) => client.put(&st.loc(&rel)?, &Body::Bytes(&json))?,
-        }
+        self.records.write(st, id, v, if_exists)?;
         self.lock().items.insert(id.to_string(), v.clone());
         Ok(())
     }
@@ -192,15 +125,8 @@ impl Registry {
         if !is_record_id(id) || self.get(st, id)?.is_none() {
             return Ok(false);
         }
-        let rel = format!("{}/{id}.json", self.dir);
         let _changing = self.lock_changes();
-        match st {
-            Store::Local(root) => match fs::remove_file(root.join(&rel)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(OpError::io(e.to_string(), &e)),
-                _ => {}
-            },
-            Store::Remote(_, client) => client.delete(&st.loc(&rel)?)?,
-        }
+        self.records.remove(st, id)?;
         self.lock().items.remove(id);
         Ok(true)
     }
@@ -212,20 +138,12 @@ pub fn is_record_id(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().enumerate().all(|(i, b)| b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && matches!(b, b'-' | b'_')))
 }
 
-/// Write a new file only its owner can read (0600 on Unix): the records hold
-/// the store's secret, which signs access tokens and download links.
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut o = fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(path)?.write_all(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
+    use std::time::Duration;
 
     #[test]
     fn records_are_kept_in_the_store() {

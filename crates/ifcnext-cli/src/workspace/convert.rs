@@ -1,8 +1,8 @@
 //! `convert`: a model to another format, as bytes or written in the folder.
 
 use super::paths::{check_rel, client_path};
-use super::{in_use, model_arg, Session};
-use crate::access::Need;
+use super::{explain_write_error, model_arg, Session};
+use crate::access::Access;
 use ifcnext_ops::{ops, ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::path::PathBuf;
@@ -45,14 +45,14 @@ impl Session {
         let _one = CONVERTING.lock().unwrap_or_else(|e| e.into_inner());
         let Some(out_rel) = out_rel else {
             let obj = self.model(model_arg(&req)?)?;
-            return obj.call("convert", &req, &[]).map_err(|e| self.hide(e));
+            return obj.call("convert", &req, &[]).map_err(|e| self.hide_server_paths(e));
         };
         self.require_writable("converting to")?;
         if self.root.is_remote() {
             return Err(OpError::new(ErrorCode::Forbidden, format!("converting to files needs a local --root: this server reads its models from {} (download the result instead: convert without \"output\")", self.root.display())));
         }
         let relp = check_rel(&out_rel)?;
-        self.caller.check(&client_path(&out_rel), Need::Write)?;
+        self.caller.require_access(&client_path(&out_rel), Access::Write)?;
         // the output names a format, so it never replaces a model (.ifc) or an index (.ifcx)
         ifcnext_convert::Format::from_path(&relp).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("{}: {}", client_path(&out_rel), e.message)))?;
         let model = model_arg(&req)?.to_string();
@@ -63,7 +63,7 @@ impl Session {
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(self.root.folder()).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let client_names = |mut e: OpError| {
-            e = self.hide(in_use(e));
+            e = self.hide_server_paths(explain_write_error(e));
             if !os_parent.is_empty() {
                 e.message = e.message.replace(&format!("{os_parent}{}", std::path::MAIN_SEPARATOR), &format!("{}/", client_path(&os_parent)));
             }

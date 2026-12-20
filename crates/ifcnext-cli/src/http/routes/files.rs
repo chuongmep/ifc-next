@@ -3,11 +3,11 @@
 
 use crate::http::checks::uploads_allowed;
 use crate::http::content::wants_gzip;
-use crate::http::reply::{json, Answer, Made};
+use crate::http::reply::{json, Answer, ReplyContent};
 use crate::http::request::{body_length, header, percent_encode_segment, BodyReader, Query};
 use crate::http::{blocking, no_secret, App};
 use crate::login::{LINK_MAX_SECS, LINK_SECS};
-use crate::workspace::{in_use, Session};
+use crate::workspace::{explain_write_error, Session};
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -22,7 +22,7 @@ pub(super) async fn upload(State(app): State<App>, session: Session, Path(path):
 /// `DELETE /api/v1/files/{id|path}`
 pub(super) async fn delete(State(app): State<App>, session: Session, Path(file): Path<String>) -> Answer {
     uploads_allowed(&app.cfg)?;
-    Ok(json(StatusCode::OK, &app.work(move || ifcnext_ops::log::traced("delete", || session.delete(&file)).map_err(in_use)).await?))
+    Ok(json(StatusCode::OK, &app.work(move || ifcnext_ops::log::traced("delete", || session.delete(&file)).map_err(explain_write_error)).await?))
 }
 
 /// `GET /api/v1/files/{id|path}`
@@ -33,7 +33,7 @@ pub(super) async fn read(State(app): State<App>, session: Session, Path(file): P
 /// `GET /api/v1/files/{id|path}/content`
 pub(super) async fn content(State(app): State<App>, session: Session, Path(file): Path<String>, headers: HeaderMap) -> Answer {
     let gzip = wants_gzip(&headers);
-    app.work(move || session.file_content(&file, gzip).map(Made::File)).await?.respond(&app, &headers)
+    app.work(move || session.file_content(&file, gzip).map(ReplyContent::File)).await?.respond(&app, &headers)
 }
 
 /// `GET /api/v1/files/{id|path}/link`
@@ -47,10 +47,10 @@ pub(super) async fn link(State(app): State<App>, session: Session, Path(file): P
 pub(super) async fn store(app: &App, session: Session, path: String, headers: &HeaderMap, body: Body) -> Answer {
     uploads_allowed(&app.cfg)?;
     let only_new = header(headers, "If-None-Match").is_some_and(|v| v.trim() == "*");
-    let (expected, max) = (body_length(headers), app.cfg.max_upload_bytes);
+    let (expected, max) = (body_length(headers), app.cfg.max_upload_bytes());
     let mut body = BodyReader::new(body);
     // no permit: a slow upload does not keep others from the models
-    let v = blocking(move || ifcnext_ops::log::traced("upload", || session.upload(&path, &mut body, max, expected, only_new)).map_err(in_use)).await?;
+    let v = blocking(move || ifcnext_ops::log::traced("upload", || session.upload(&path, &mut body, max, expected, only_new)).map_err(explain_write_error)).await?;
     Ok(json(StatusCode::CREATED, &v))
 }
 

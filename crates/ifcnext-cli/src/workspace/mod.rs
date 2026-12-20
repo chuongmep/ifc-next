@@ -26,8 +26,8 @@ pub(crate) use convert::CONVERTING;
 pub use convert::asks_for_formats;
 pub use store::Content;
 
-use crate::access::{self, Caller, Need};
-use crate::files::{self, Files, Meta, Store};
+use crate::access::{self, Access, Caller};
+use crate::files::{self, FileRecord, Files, Store};
 use crate::registry::Registry;
 use crate::remote::{Location, Remote};
 use cache::ModelCache;
@@ -117,7 +117,7 @@ impl Workspace {
     pub fn check(&self) -> OpResult<usize> {
         let Some(st) = self.root.store() else { return Ok(0) };
         self.files.clean(st);
-        self.files.refresh(st, true).map_err(|e| self.hide(e))?;
+        self.files.refresh(st, true).map_err(|e| self.hide_server_paths(e))?;
         Ok(self.files.latest(st)?.len())
     }
 
@@ -181,14 +181,14 @@ impl Workspace {
     }
 
     /// An error as clients see it: without the server's folders (the root, the cache).
-    fn hide(&self, e: OpError) -> OpError {
-        self.root.hide(self.files.hide_cache(e))
+    fn hide_server_paths(&self, e: OpError) -> OpError {
+        self.root.hide_server_path(self.files.hide_cache(e))
     }
 
     /// A file the API wrote, opened: it never changes, so its id is its stamp.
-    fn file_model(&self, st: Store, m: &Meta) -> OpResult<Arc<dyn Object>> {
+    fn file_model(&self, st: Store, m: &FileRecord) -> OpResult<Arc<dyn Object>> {
         self.cache.open_once(Path::new(&m.id), &m.id, || {
-            let path = self.files.local(st, m).map_err(|e| self.hide(e))?;
+            let path = self.files.unpacked_file(st, m).map_err(|e| self.hide_server_paths(e))?;
             let shown = path.to_string_lossy().into_owned();
             self.load(Source::File { path: &path, use_index: !self.root.is_remote() && self.use_index }).map_err(|e| OpError { message: e.message.replace(&shown, &m.path), ..e })
         })
@@ -241,19 +241,19 @@ impl Session {
             return self.file_model(st, &m);
         }
         if let Some((base, client)) = self.root.remote() {
-            return self.remote_model(base, client, rel).map_err(|e| self.hide(e));
+            return self.remote_model(base, client, rel).map_err(|e| self.hide_server_paths(e));
         }
         let path = self.root.resolve(rel)?;
         let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
         let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
         // opening a large file without an index takes a while: other models are served meanwhile
-        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index })).map_err(|e| self.hide(e))
+        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index })).map_err(|e| self.hide_server_paths(e))
     }
 
     /// Run a one-reply operation. `req` is the request object, `op` included.
     /// Logged (see `ifcnext_ops::log::traced`).
     pub fn call(&self, op: &str, req: &Json) -> OpResult<Json> {
-        ifcnext_ops::log::traced(op, || self.call_untraced(op, req)).map_err(|e| self.hide(e))
+        ifcnext_ops::log::traced(op, || self.call_untraced(op, req)).map_err(|e| self.hide_server_paths(e))
     }
 
     fn call_untraced(&self, op: &str, req: &Json) -> OpResult<Json> {
@@ -290,7 +290,7 @@ impl Session {
             if at.split('/').any(|s| s.starts_with('.')) {
                 return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?}: a rules file cannot be in a hidden folder")));
             }
-            self.caller.check(&at, Need::Read)?;
+            self.caller.require_access(&at, Access::Read)?;
             let path = self.root.resolve(&rel)?;
             req["rules_file"] = Json::String(path.to_string_lossy().into_owned());
         }
@@ -346,7 +346,7 @@ const NO_PERMISSION_OS_ERROR: i32 = 13;
 
 /// A write that failed because Windows does not replace a file that another
 /// request still has open (a model being streamed): a retryable conflict.
-pub fn in_use(e: OpError) -> OpError {
+pub fn explain_write_error(e: OpError) -> OpError {
     let os = e.os_errors();
     if cfg!(windows) && os.iter().any(|n| IN_USE_OS_ERRORS.contains(n)) {
         OpError::new(ErrorCode::Conflict, format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
