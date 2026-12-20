@@ -1,6 +1,6 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, TYPE_PSETS};
+use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, TYPE_PSETS};
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
@@ -61,6 +61,19 @@ impl SetKind {
             SetKind::Quantities => layout::element_quantity(guid, owner_history, name, members),
         }
     }
+}
+
+/// The entity a property is written as.
+const SINGLE_VALUE: &str = "IFCPROPERTYSINGLEVALUE";
+
+/// A property or quantity to write.
+struct Member {
+    /// Upper-case entity name.
+    entity: String,
+    args: String,
+    /// Where in `args` its value is, and that value (STEP).
+    value_at: usize,
+    value: String,
 }
 
 /// Whether an entity of the upper-case type `ty` can have property and
@@ -361,46 +374,17 @@ impl Editor {
                 if let Some(p) = &pv {
                     p.to_step().map_err(|e| Error(format!("property {name:?}: {}", e.0)))?;
                 }
-                Ok((name, pv))
+                Ok((name.as_str(), pv))
             })
             .collect::<Result<Vec<_>>>()?;
-        if !self.contains(obj) {
-            bail!("#{obj} does not exist");
-        }
-        if values.iter().all(|(_, v)| v.is_none()) && !self.has_set(obj, SetKind::Properties, pset) {
-            // only removals from a set that is not there: nothing to do
-            return Ok((0, false));
-        }
-        let (set, created) = self.set_owned_by(obj, SetKind::Properties, pset)?;
-        for (name, pv) in values {
-            let members = self.set_members(set, SetKind::Properties)?;
-            let old = members.iter().find(|(_, n)| n == name).map(|m| m.0);
-            let Some(pv) = pv else {
-                if let Some(o) = old {
-                    self.swap_member(set, SetKind::Properties, Some(o), None)?;
-                }
-                continue;
+        self.change_set(obj, SetKind::Properties, pset, values, |ed, name, value, old| {
+            let value = match old.filter(|&o| ed.type_of(o) == Some(SINGLE_VALUE)) {
+                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value),
+                None => value,
             };
-            let pv = match old.filter(|&o| self.type_of(o) == Some("IFCPROPERTYSINGLEVALUE")) {
-                Some(o) => keep_measure(self.args(o)?.get(NOMINAL_VALUE), pv),
-                None => pv,
-            };
-            let val = pv.to_step()?;
-            match old {
-                // a single value nobody else lists: change it in place
-                Some(o) if self.type_of(o) == Some("IFCPROPERTYSINGLEVALUE") && self.member_uses(o) <= 1 => {
-                    let (_, a) = self.raw(o).expect("exists");
-                    let a = raw::replace_arg(a, 2, val.as_bytes())?;
-                    self.put_args(o, a)?;
-                }
-                _ => {
-                    let p = self.add("IFCPROPERTYSINGLEVALUE", layout::property_single_value(name, &val));
-                    self.swap_member(set, SetKind::Properties, old, Some(p))?;
-                }
-            }
-        }
-        self.drop_if_empty(obj, set, SetKind::Properties)?;
-        Ok((set, created))
+            let value = value.to_step()?;
+            Ok(Member { entity: SINGLE_VALUE.into(), args: layout::property_single_value(name, &value), value_at: NOMINAL_VALUE, value })
+        })
     }
 
     /// Set quantities of `obj` in the quantity set `qto` (`IfcElementQuantity`,
@@ -416,47 +400,67 @@ impl Editor {
         if qto.is_empty() {
             bail!("the quantity set needs a name");
         }
-        if !self.contains(obj) {
-            bail!("#{obj} does not exist");
-        }
-        if quantities.iter().all(|(_, value, _)| value.is_none()) && !self.has_set(obj, SetKind::Quantities, qto) {
-            // only removals from a set that is not there: nothing to do
-            return Ok((0, false));
-        }
-        let (set, created) = self.set_owned_by(obj, SetKind::Quantities, qto)?;
         let schema = self.layouts();
-        for (name, value, kind) in quantities {
-            let members = self.set_members(set, SetKind::Quantities)?;
-            let old = members.iter().find(|(_, n)| n == name).map(|m| m.0);
-            let Some(value) = value else {
-                if let Some(o) = old {
-                    self.swap_member(set, SetKind::Quantities, Some(o), None)?;
-                }
-                continue;
-            };
+        let values = quantities.iter().map(|(name, value, kind)| (name.as_str(), value.map(|v| (v, *kind)))).collect();
+        self.change_set(obj, SetKind::Quantities, qto, values, |ed, name, (value, kind), old| {
             if !value.is_finite() {
                 bail!("quantity {name:?} is not finite");
             }
-            let old_ty = old.and_then(|o| self.type_of(o).map(str::to_string));
-            let ty = match (kind, &old_ty) {
-                (Some(k), _) => k.entity().to_string(),
-                (None, Some(t)) if t.starts_with("IFCQUANTITY") => t.clone(),
-                _ => QuantityKind::guess(name).entity().to_string(),
+            let old_type = old.and_then(|o| ed.type_of(o)).filter(|ty| ty.starts_with("IFCQUANTITY"));
+            let entity = match (kind, old_type) {
+                (Some(kind), _) => kind.entity(),
+                (None, Some(old_type)) => old_type,
+                (None, None) => QuantityKind::guess(name).entity(),
             };
-            match old {
-                Some(o) if old_ty.as_deref() == Some(ty.as_str()) && self.member_uses(o) <= 1 => {
-                    let (_, a) = self.raw(o).expect("exists");
-                    let a = raw::replace_arg(a, 3, step::real(*value).as_bytes())?;
-                    self.put_args(o, a)?;
-                }
-                _ => {
-                    let q = self.add(&ty, layout::quantity(name, *value, schema));
-                    self.swap_member(set, SetKind::Quantities, old, Some(q))?;
-                }
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, value, schema), value_at: QUANTITY_VALUE, value: step::real(value) })
+        })
+    }
+
+    /// Set the members `values` (name, value) of the set `set_name` of `obj`,
+    /// created when missing. `None` removes a member; for a value, `new_member`
+    /// tells what to write, given its name and the member it replaces. Returns
+    /// (set id, whether it was created); the id is 0 when nothing was to do.
+    fn change_set<V>(
+        &mut self,
+        obj: u64,
+        kind: SetKind,
+        set_name: &str,
+        values: Vec<(&str, Option<V>)>,
+        new_member: impl Fn(&Editor, &str, V, Option<u64>) -> Result<Member>,
+    ) -> Result<(u64, bool)> {
+        if !self.contains(obj) {
+            bail!("#{obj} does not exist");
+        }
+        if values.iter().all(|(_, value)| value.is_none()) && !self.has_set(obj, kind, set_name) {
+            // only removals from a set that is not there: nothing to do
+            return Ok((0, false));
+        }
+        let (set, created) = self.set_owned_by(obj, kind, set_name)?;
+        for (name, value) in values {
+            let old = self.set_members(set, kind)?.into_iter().find(|(_, n)| n == name).map(|(id, _)| id);
+            if let Some(value) = value {
+                let member = new_member(self, name, value, old)?;
+                self.put_member(set, kind, old, member)?;
+            } else if old.is_some() {
+                self.swap_member(set, kind, old, None)?;
             }
         }
-        self.drop_if_empty(obj, set, SetKind::Quantities)?;
+        self.drop_if_empty(obj, set, kind)?;
         Ok((set, created))
+    }
+
+    /// Write `member` into `set`, in place of `old` if there is one.
+    fn put_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, member: Member) -> Result<()> {
+        if let Some(o) = old {
+            // of the same type and listed by nobody else: only its value changes
+            if self.type_of(o) == Some(member.entity.as_str()) && self.member_uses(o) <= 1 {
+                let (_, args) = self.raw(o).expect("exists");
+                let args = raw::replace_arg(args, member.value_at, member.value.as_bytes())?;
+                return self.put_args(o, args);
+            }
+        }
+        let new = self.add(&member.entity, member.args);
+        self.swap_member(set, kind, old, Some(new))
     }
 
     /// Whether `obj` has the set `name`, by relationship or (type objects) in HasPropertySets.
