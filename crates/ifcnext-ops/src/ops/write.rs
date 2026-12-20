@@ -39,10 +39,9 @@ struct State {
     overwrite: bool,
 }
 
-/// The code of a writer error. `ifcnext_write::Error` is text only, so the
-/// code is read from its message (io errors start with `io:`).
+/// A writer error: writing failed, or the request was refused.
 fn op_err(e: ifcnext_write::Error) -> OpError {
-    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create") { ErrorCode::Io } else { ErrorCode::BadRequest };
+    let code = if e.is_io() { ErrorCode::Io } else { ErrorCode::BadRequest };
     OpError::new(code, e.0)
 }
 
@@ -232,6 +231,20 @@ mod tests {
         w.call("finish", &json!({}), &[]).unwrap();
         drop(w);
         assert!(d.join("refused.ifc").exists());
+        // a disk that fails inside an operation of `create` is not the caller's fault
+        struct FullDisk;
+        impl std::io::Write for FullDisk {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(28))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let long = "x".repeat(3 << 20); // more than the writer buffers
+        let e = op_err(json::build(FullDisk, &json!({"ops": [{"op": "material", "name": long}]})).unwrap_err());
+        assert_eq!(e.code, "io", "{}", e.message);
+        assert_eq!(e.os_errors(), [28]);
         // closed without finish: no file
         let w = new("unfinished.ifc");
         w.call("storey", &json!({"name": "L1"}), &[]).unwrap();

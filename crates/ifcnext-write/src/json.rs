@@ -204,7 +204,7 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
         "circle" => Profile::Circle { radius: num(p, "radius")?.unwrap_or(0.0) },
         "polygon" | "polyline" => Profile::Polygon {
             outer: pts(p.get("points").unwrap_or(&Json::Null))?,
-            holes: p.get("holes").and_then(Json::as_array).map(|h| h.iter().map(pts).collect::<Result<Vec<_>>>()).transpose()?.unwrap_or_default(),
+            holes: args::list(p, "holes")?.iter().map(pts).collect::<Result<Vec<_>>>()?,
         },
         t => return err(format!("unknown profile type {t:?} (rectangle, circle, polygon)")),
     };
@@ -436,9 +436,7 @@ impl<W: Write> Session<W> {
         if let Some(m) = req.get("mesh").filter(|m| !m.is_null()) {
             meshes.push(m);
         }
-        if let Some(a) = req.get("meshes").and_then(Json::as_array) {
-            meshes.extend(a.iter());
-        }
+        meshes.extend(args::list(req, "meshes")?);
         if let Some(m) = meshes.iter().find(|m| !m.is_object()) {
             return err(format!("a mesh must be an object ({{\"vertices\",\"triangles\"}} or {{\"positions\",\"indices\"}}), not {m}"));
         }
@@ -459,9 +457,7 @@ impl<W: Write> Session<W> {
         if let Some(x) = req.get("extrusion").filter(|x| !x.is_null()) {
             ex.push(x);
         }
-        if let Some(a) = req.get("extrusions").and_then(Json::as_array) {
-            ex.extend(a.iter());
-        }
+        ex.extend(args::list(req, "extrusions")?);
         for x in ex {
             let x = extrusion(x)?;
             w.check_extrusion(&x)?;
@@ -536,6 +532,9 @@ impl<W: Write> Session<W> {
         self.geometry(req, bin)?;
         if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
             let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+            if schema::is_space(&d.class) && !a.is_empty() {
+                return err("a space cannot have openings: only elements such as walls and slabs can");
+            }
             for (i, o) in a.iter().enumerate() {
                 self.check_opening(None, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?;
             }
@@ -564,7 +563,13 @@ impl<W: Write> Session<W> {
                 Some(e) => err(format!("#{e} is not an element added to this writer")),
                 None => err("fill must be an element id or an element request"),
             },
-            Some(f @ Json::Object(_)) => self.check_element(f, &[]).map(|_| ()),
+            Some(f @ Json::Object(_)) => {
+                let filling = self.check_element(f, &[])?;
+                if schema::is_space(&filling.class) {
+                    return err("a space cannot fill an opening: only elements such as doors and windows can");
+                }
+                Ok(())
+            }
             Some(_) => err("fill must be an element id or an element request"),
         }
     }
@@ -628,17 +633,26 @@ impl<W: Write> Session<W> {
         let before = self.w.as_ref().map(|w| w.next_id());
         let res = self.run(op, req, bin);
         if let Err(e) = &res {
-            if self.w.as_ref().map(|w| w.next_id()) != before || e.0.starts_with("io:") {
+            if self.w.as_ref().map(|w| w.next_id()) != before || e.is_io() {
                 self.failed = Some(format!("{op}: {}", e.0));
             }
         }
         res
     }
 
+    /// `Level N` for a storey given no name: the next number not in use.
+    fn unused_storey_name(&self) -> String {
+        let mut number = self.storeys.len() + 1;
+        while self.storeys.contains_key(&format!("Level {number}")) {
+            number += 1;
+        }
+        format!("Level {number}")
+    }
+
     fn run(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
         match op {
             "storey" => {
-                let name = string(req, "name").unwrap_or_else(|| format!("Level {}", self.storeys.len() + 1));
+                let name = string(req, "name").unwrap_or_else(|| self.unused_storey_name());
                 if let Some(&id) = self.storeys.get(&name) {
                     return Ok(json!({"id": id, "existing": true}));
                 }
@@ -754,7 +768,7 @@ pub fn build<W: Write>(out: W, spec: &Json) -> Result<Json> {
             }
             break;
         }
-        results.push(s.call(op, o, &[]).map_err(|e| Error(format!("ops[{i}] ({op}): {}", e.0)))?);
+        results.push(s.call(op, o, &[]).map_err(|e| e.in_op(i, op))?);
     }
     let summary = s.finish()?;
     Ok(json!({"summary": summary_json(&summary), "results": results}))

@@ -123,7 +123,7 @@ impl Editor {
     /// Type and raw arguments (with parentheses) of `#id`.
     pub fn raw(&self, id: u64) -> Option<(&str, &[u8])> {
         match self.over.get(&id) {
-            Some(s) => Some((&s.ty, s.args.as_bytes())),
+            Some(s) => Some((&s.ty, &s.args)),
             None if self.deleted.contains(&id) => None,
             None => self.model.get(id).map(|e| (e.type_name(), e.raw_args())),
         }
@@ -181,23 +181,23 @@ impl Editor {
     }
 
     /// Replace (or add) `#id`.
-    pub(crate) fn put(&mut self, id: u64, ty: &str, args: String) {
+    pub(crate) fn put(&mut self, id: u64, ty: &str, args: impl Into<Vec<u8>>) {
         self.record(id);
         self.index(id, -1);
-        self.over.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args });
+        self.over.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
         self.deleted.remove(&id);
         self.index(id, 1);
     }
 
     /// Replace the arguments of `#id`, keeping its type.
-    pub(crate) fn put_args(&mut self, id: u64, args: String) -> Result<()> {
+    pub(crate) fn put_args(&mut self, id: u64, args: Vec<u8>) -> Result<()> {
         let ty = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
         self.put(id, &ty, args);
         Ok(())
     }
 
     /// A new entity; returns its id.
-    pub(crate) fn add(&mut self, ty: &str, args: String) -> u64 {
+    pub(crate) fn add(&mut self, ty: &str, args: impl Into<Vec<u8>>) -> u64 {
         let id = self.next;
         self.next += 1;
         self.put(id, ty, args);

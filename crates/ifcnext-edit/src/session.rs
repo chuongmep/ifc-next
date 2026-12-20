@@ -2,6 +2,7 @@
 //! merge of their relationships into the file's own.
 
 use crate::attr::{ASSIGNED_UNITS, CONTEXT_IDENTIFIER, CONTEXT_TYPE, CONVERSION_NAME, NAME, PRODUCT_PLACEMENT, PROJECT_UNITS, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_NAME, SI_PREFIX, UNIT_TYPE};
+use crate::edits::can_have_sets;
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::json::{NameKind, Session};
@@ -17,7 +18,7 @@ impl Editor {
         let index = self.guid_index();
         // original entities that were replaced or deleted: their GlobalIds are checked below
         let dead: HashSet<u64> = self.deleted.iter().chain(self.over.keys()).copied().collect();
-        let live: HashSet<String> = self.over.values().filter_map(|s| raw::guid_of(s.args.as_bytes()).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
+        let live: HashSet<String> = self.over.values().filter_map(|s| raw::guid_of(&s.args).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
         Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
     }
 
@@ -29,7 +30,8 @@ impl Editor {
             "IFCMATERIAL", "IFCMATERIALLIST", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET", "IFCMATERIALLAYERSETUSAGE", "IFCMATERIALPROFILE",
             "IFCMATERIALPROFILESET", "IFCMATERIALPROFILESETUSAGE", "IFCMATERIALPROFILESETUSAGETAPERING", "IFCMATERIALCONSTITUENT", "IFCMATERIALCONSTITUENTSET",
         ];
-        let target_ty = |t: &str| !matches!(ifcnext_write::schema::family(t, true, true), ifcnext_write::schema::Family::Root | ifcnext_write::schema::Family::Other);
+        // a type object lists its sets itself (`set_property` does that): no relationship may name it
+        let target_ty = |t: &str| can_have_sets(t, true) && !schema::is_type_name(t);
         let mut types: HashSet<u64> = HashSet::new();
         let mut materials: HashSet<u64> = HashSet::new();
         for t in self.type_names() {
@@ -42,7 +44,7 @@ impl Editor {
         let index = self.guid_index();
         let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.over.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
         for (&id, s) in &self.over {
-            if raw::guid_of(s.args.as_bytes()).is_some() && target_ty(&s.ty) {
+            if raw::guid_of(&s.args).is_some() && target_ty(&s.ty) {
                 targets.insert(id);
             }
         }
@@ -50,7 +52,7 @@ impl Editor {
             let (ok, what) = match role {
                 Role::Type => (types.contains(&id), "a type object (IfcTypeObject) of the file"),
                 Role::Material => (materials.contains(&id), "a material of the file"),
-                Role::Target => (targets.contains(&id), "an object of the file (element, space, storey, type, ...)"),
+                Role::Target => (targets.contains(&id), "an object of the file (element, space, storey, ...; the sets of a type object are changed with set_property and set_quantity)"),
             };
             if ok {
                 Ok(())
@@ -247,8 +249,8 @@ impl Editor {
             let mut v: Vec<Vec<u8>> = list.iter().map(|x| x.to_vec()).collect();
             v.extend(items.iter().map(|i| format!("#{i}").into_bytes()));
             let mut a: Vec<Vec<u8>> = a.iter().map(|x| x.to_vec()).collect();
-            a[many] = raw::join(&v).into_bytes();
-            let args = raw::join(&a);
+            a[many] = raw::join_bytes(&v);
+            let args = raw::join_bytes(&a);
             self.put(r, ty, args);
             return;
         }

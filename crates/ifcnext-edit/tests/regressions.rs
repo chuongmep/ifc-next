@@ -499,3 +499,146 @@ fn a_global_id_set_by_index_is_checked_as_by_name() {
 fn set_index(ed: &mut Editor, id: u64, index: Json, value: Json) -> Result<Json, String> {
     ed.call("set_attribute", &json!({"id": id, "attribute": index, "value": value}), &[]).map_err(|e| e.0)
 }
+
+/// The statement `#id` of a saved file, as bytes.
+fn line_bytes(file: &[u8], id: u64) -> Vec<u8> {
+    let start = format!("#{id}=");
+    file.split(|&b| b == b'\n').find(|l| l.starts_with(start.as_bytes())).unwrap_or_else(|| panic!("no #{id}")).to_vec()
+}
+
+#[test]
+fn a_raw_step_value_cannot_swallow_the_file() {
+    let mut ed = base();
+    for bad in ["$) /* ", "$ /* ", "$,$", "1) /* x */", "", "'a", "$);#99=IFCWALL("] {
+        let e = set_index(&mut ed, 36, json!(3), json!({"step": bad})).unwrap_err();
+        assert!(e.contains("raw STEP value"), "{bad:?}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    set_index(&mut ed, 36, json!(3), json!({"step": "'a' /* , */"})).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert_eq!(m.len(), base().len() as usize);
+    assert_eq!(m.args(36).unwrap()[3].as_str().unwrap(), "a");
+    assert_eq!(m.args(36).unwrap().len(), 9);
+}
+
+/// Every kind of edit on entities with Latin-1 strings and comments: the
+/// bytes of the attributes not asked for stay.
+#[test]
+fn untouched_attributes_keep_their_bytes() {
+    let latin = BASE
+        .replace("#36=IFCWALL('07BQbOyRzVHxxkNE484XqT',#5,$,$,$,#33,", "#36=IFCWALL(/* id, (1) */'07BQbOyRzVHxxkNE484XqT', #5,/* a,b' */'Old','Caf@',$,#33,")
+        .replace("#37=IFCPROPERTYSINGLEVALUE('ABCDEFGHIJKLMNOPQRSTUV',$,", "#37=IFCPROPERTYSINGLEVALUE('A','Caf@',")
+        .replace("'Pset_WallCommon',$,(#37)", "'Pset_WallCommon','Caf@',(/* , */#37)")
+        .replace("#39=IFCRELDEFINESBYPROPERTIES('2csvUcr9zMouwxlaCxd7EB',#5,$,$,(#36)", "#39=IFCRELDEFINESBYPROPERTIES('2csvUcr9zMouwxlaCxd7EB',#5,'Caf@',$,(#36,#54)")
+        .replace("'31fNNSv$1NDe148$I6_ho_',#5,$,$,(#36)", "'31fNNSv$1NDe148$I6_ho_',#5,'Caf@',$,(#36,/* , */#54)");
+    let bytes: Vec<u8> = latin.bytes().map(|b| if b == b'@' { 0xe9 } else { b }).collect();
+    let open = || Editor::from_bytes(tmp("latin.ifc"), bytes.clone()).unwrap();
+
+    let mut ed = open();
+    ed.call("set_attribute", &json!({"id": 36, "attributes": {"Name": "New"}}), &[]).unwrap();
+    let file = ed.to_bytes().unwrap();
+    assert_eq!(line_bytes(&file, 36), b"#36=IFCWALL(/* id, (1) */'07BQbOyRzVHxxkNE484XqT', #5,/* a,b' */'New','Caf\xe9',$,#33,#35,$,.STANDARD.);");
+
+    // a property of a shared set: the copied set, the relationship and the property
+    let mut ed = open();
+    ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "properties": {"A": "y", "B": 1}}), &[]).unwrap();
+    let file = ed.to_bytes().unwrap();
+    assert!(line_bytes(&file, 39).windows(6).any(|w| w == b"'Caf\xe9'"));
+    let copy = file.split(|&b| b == b'\n').filter(|l| l.windows(24).any(|w| w == b"'Pset_WallCommon','Caf\xe9'")).count();
+    assert_eq!(copy, 2);
+    assert!(!file.windows(3).any(|w| w == b"\xef\xbf\xbd"));
+
+    // an added element joins the storey; a deleted one leaves it
+    let mut ed = open();
+    ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1]}), &[]).unwrap();
+    ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    let file = ed.to_bytes().unwrap();
+    assert!(line_bytes(&file, 53).windows(6).any(|w| w == b"'Caf\xe9'"));
+    assert!(!file.windows(3).any(|w| w == b"\xef\xbf\xbd"));
+    let m = Model::from_bytes(file).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+    assert_eq!(m.args(53).unwrap()[4].as_refs().len(), 2);
+}
+
+#[test]
+fn a_type_object_keeps_its_sets_in_has_property_sets() {
+    let type_sets = |ed: &mut Editor| Model::from_bytes(ed.to_bytes().unwrap()).unwrap().args(110).unwrap()[5].as_refs();
+    // the set is shared with the wall: the type gets a copy, the wall keeps its value
+    let mut ed = shared_with_type();
+    ed.call("set_property", &json!({"element": 110, "pset": "Pset_X", "name": "A", "value": "type"}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert_eq!(t.matches("IFCRELDEFINESBYPROPERTIES").count(), 1, "{t}");
+    assert!(line(&t, 201).contains("IFCLABEL('x')") && t.contains("IFCLABEL('type')"), "{t}");
+    let copy = type_sets(&mut ed);
+    assert!(copy.len() == 1 && copy[0] != 200, "{t}");
+    // now its own: changed in place; new sets are added to the list
+    ed.call("set_property", &json!({"element": 110, "pset": "Pset_X", "name": "A", "value": "again"}), &[]).unwrap();
+    assert_eq!(type_sets(&mut ed), copy);
+    ed.call("set_quantity", &json!({"element": 110, "qto": "Qto_X", "name": "Width", "value": 0.2}), &[]).unwrap();
+    assert_eq!(type_sets(&mut ed).len(), 2);
+    // removing the last member removes the set, the last set leaves `$`
+    ed.call("set_property", &json!({"element": 110, "pset": "Pset_X", "name": "A", "value": null}), &[]).unwrap();
+    ed.call("set_quantity", &json!({"element": 110, "qto": "Qto_X", "name": "Width", "value": null}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(line(&t, 110).contains("'wt',$,$,$,$"), "{t}");
+    assert_eq!(t.matches("IFCPROPERTYSET(").count() + t.matches("IFCELEMENTQUANTITY(").count(), 1, "{t}");
+    let m = Model::from_bytes(t.into_bytes()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+    // the writer's `pset` attaches by relationship, which must not name a type
+    let e = ed.call("pset", &json!({"element": 110, "name": "P", "properties": {"A": 1}}), &[]).unwrap_err();
+    assert!(e.0.contains("#110 is not an object"), "{e}");
+}
+
+#[test]
+fn only_objects_have_property_sets() {
+    let mut ed = base();
+    for id in [13, 33, 35, 37, 38, 39, 49] {
+        let e = ed.call("set_property", &json!({"element": id, "pset": "P", "name": "A", "value": 1}), &[]).unwrap_err();
+        assert!(e.0.contains("have property sets"), "#{id}: {e}");
+        let e = ed.call("set_quantity", &json!({"element": id, "qto": "Q", "name": "Width", "value": 1}), &[]).unwrap_err();
+        assert!(e.0.contains("have property sets"), "#{id}: {e}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+    for id in [22, 24, 28, 36, 54, 55] {
+        ed.call("set_property", &json!({"element": id, "pset": "P", "name": "A", "value": 1}), &[]).unwrap();
+    }
+}
+
+#[test]
+fn an_integer_property_does_not_round_a_fraction() {
+    let ifc = BASE.replace("$,IFCLABEL('x'),$);", "$,IFCINTEGER(2),$);");
+    let mut ed = Editor::from_bytes(tmp("integer.ifc"), ifc.into_bytes()).unwrap();
+    let mut set = |value: Json| {
+        ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "ABCDEFGHIJKLMNOPQRSTUV", "value": value}), &[]).unwrap();
+        line(&text(&mut ed), 37)
+    };
+    assert!(set(json!(3.0)).contains("IFCINTEGER(3)"));
+    assert!(set(json!(2.5)).contains("IFCREAL(2.5)"));
+}
+
+#[test]
+fn a_global_id_cannot_be_cleared() {
+    let mut ed = base();
+    for bad in [json!(null), json!({"step": "$"}), json!({"type": "IfcLabel", "value": "x"})] {
+        assert!(set_attr(&mut ed, 36, "GlobalId", bad.clone()).is_err(), "{bad}");
+        assert!(set_index(&mut ed, 36, json!(0), bad.clone()).is_err(), "{bad}");
+    }
+    assert_eq!(ed.counts(), (0, 0, 0));
+}
+
+#[test]
+fn removing_a_quantity_of_a_missing_set_creates_nothing() {
+    let mut ed = base();
+    let r = ed.call("set_quantity", &json!({"element": 36, "qto": "Qto_None", "name": "Width", "value": null}), &[]).unwrap();
+    assert_eq!(r, json!({"element": 36, "qto": null, "created": false}));
+    assert_eq!(ed.counts(), (0, 0, 0));
+}
+
+#[test]
+fn a_placement_shared_with_a_linear_element_stays() {
+    let ifc = BASE.replace("#55=", "#56=IFCLINEARELEMENT('1YiFkWFuXTUBRCLPUq1M3r',#5,'L',$,$,#33,$);\n#55=");
+    let mut ed = Editor::from_bytes(tmp("linear.ifc"), ifc.into_bytes()).unwrap();
+    ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
+}

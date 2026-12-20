@@ -9,7 +9,7 @@
 //! `elevation`, `sill`, z of `beam` / `box`) are relative to the storey's
 //! elevation; areas are written in m² and volumes in m³.
 
-use crate::args::{num, point, positive};
+use crate::args::{list, num, point, positive};
 use crate::placement::{cross, dot, norm};
 use crate::{Error, Result};
 use serde_json::{json, Map, Value as Json};
@@ -147,6 +147,13 @@ struct Scale {
 /// Expand a high-level op into an `element` request. `elev` is the storey
 /// elevation, `m` the length unit in metres.
 pub fn expand(op: &str, req: &Json, elev: f64, m: f64) -> Result<Json> {
+    // merged into what the operation computes: anything else would be dropped
+    list(req, "extrusions")?;
+    for key in ["psets", "quantities"] {
+        if req.get(key).is_some_and(|v| !v.is_null() && !v.is_object()) {
+            return err(format!("{key} must be an object"));
+        }
+    }
     let s = Scale { m2: m * m, m3: m * m * m };
     match op {
         "wall" => wall(req, elev, s),
@@ -204,7 +211,7 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     }
     let mut openings = vec![];
     let mut cut = 0.0;
-    for (i, o) in req.get("openings").and_then(Json::as_array).map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() {
+    for (i, o) in list(req, "openings")?.iter().enumerate() {
         let (opening, area) = wall_opening(&w, i, o, base_req.get("storey"), s)?;
         cut += area;
         openings.push(opening);
