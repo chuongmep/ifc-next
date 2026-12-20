@@ -849,3 +849,15 @@ fn xer_many_links_listed_backwards() {
         assert_eq!(xer_tables(&ifc(&lines), opts())["TASKPRED"].len(), n - 1, "no link closes a loop");
     });
 }
+
+/// STEP ids above 2^53 have no exact f64.
+#[test]
+fn large_step_ids_are_exact() {
+    let m = ifc("#9007199254740992=IFCWALL('0000000000000000000080',$,'a',$,$,$,$,$,$);\n#9007199254740993=IFCWALL('0000000000000000000081',$,'b',$,$,$,$,$,$);\n");
+    let walls = Options { types: vec!["IfcWall".into()], ..opts() };
+    let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), ..walls.clone() }).unwrap();
+    let rows = csv_rows(&String::from_utf8(b).unwrap());
+    assert_eq!((rows[1][0].as_str(), rows[2][0].as_str()), ("9007199254740992", "9007199254740993"));
+    let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..walls }).unwrap();
+    assert_eq!(r.tables[0].rows, 2);
+}
