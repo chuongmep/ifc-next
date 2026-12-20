@@ -4,7 +4,7 @@
 
 use super::curve::Piece;
 use super::{ArgsExt, ItemContext, Kernel};
-use crate::math::{frame, v3, Tf, V3};
+use crate::math::{frame, v3, Transform, V3};
 use crate::tess::{Sampling, P2};
 use crate::{bail, Result, Value};
 use std::f64::consts::{PI, TAU};
@@ -286,10 +286,10 @@ fn item_at<T>(items: &[T], from: impl Fn(&T) -> f64, d: f64, after: bool) -> usi
 }
 
 /// The frame at `t` of a curve running along `x`: y to the left and level, z up.
-fn upright(t: V3, x: V3) -> Tf {
-    let x = x.norm().unwrap_or(V3::X);
-    let y = V3::Z.cross(x).norm().unwrap_or(V3::Y);
-    Tf { x, y, z: x.cross(y), t }
+fn upright(t: V3, x: V3) -> Transform {
+    let x = x.normalized().unwrap_or(V3::X);
+    let y = V3::Z.cross(x).normalized().unwrap_or(V3::Y);
+    Transform { x, y, z: x.cross(y), t }
 }
 
 impl Route {
@@ -304,7 +304,7 @@ impl Route {
     /// Place and direction at distance `d` (clamped to the route): x along the
     /// curve, y to the left, z up. At a break the direction after it is
     /// taken if `after`, else the one before it.
-    pub fn at(&self, d: f64, after: bool) -> Tf {
+    pub fn at(&self, d: f64, after: bool) -> Transform {
         let (lo, hi) = self.ends();
         let d = d.clamp(lo, hi);
         match self {
@@ -322,7 +322,7 @@ impl Route {
                 let b = base.at(d, after);
                 let s = &spans[item_at(spans, |s| s.from, d, after)];
                 let (p, slope) = s.at(s.at_x(d));
-                let level = v3(b.x.x, b.x.y, 0.0).norm().unwrap_or(b.x);
+                let level = v3(b.x.x, b.x.y, 0.0).normalized().unwrap_or(b.x);
                 upright(v3(b.t.x, b.t.y, p[1]), level + V3::Z * slope.tan())
             }
             Route::Canted { base, spans, .. } => {
@@ -335,7 +335,7 @@ impl Route {
                 let level = b.x.x.hypot(b.x.y).max(1e-9);
                 let f = upright(b.t + V3::Z * rise, b.x * (1.0 / level) + V3::Z * slope);
                 let (sin, cos) = tilt.sin_cos();
-                Tf { y: f.y * cos + f.z * sin, z: f.z * cos - f.y * sin, ..f }
+                Transform { y: f.y * cos + f.z * sin, z: f.z * cos - f.y * sin, ..f }
             }
             Route::Offset { base, at, .. } => {
                 let i = item_at(at, |a| a[0], d, after);
@@ -413,15 +413,15 @@ impl Route {
 }
 
 /// A frame by the distance along a curve, x along it; a break is seen from after it or from before.
-pub(crate) type Frames<'a> = dyn Fn(f64, bool) -> Tf + 'a;
+pub(crate) type Frames<'a> = dyn Fn(f64, bool) -> Transform + 'a;
 
 /// `pts` at a break where the route turns from `before` to `after`: moved
 /// along the direction before into the plane half way between the two.
-pub(crate) fn mitre(pts: &mut [V3], before: &Tf, after: &Tf) {
+pub(crate) fn mitre(pts: &mut [V3], before: &Transform, after: &Transform) {
     if (before.x - after.x).len() < 1e-9 {
         return;
     }
-    let Some(n) = (before.x + after.x).norm() else { return };
+    let Some(n) = (before.x + after.x).normalized() else { return };
     let d = before.x.dot(n);
     if d > 1e-6 {
         pts.iter_mut().for_each(|p| *p = *p - before.x * ((*p - before.t).dot(n) / d));
@@ -482,7 +482,7 @@ pub(crate) fn sections(frames: &Frames, from: (f64, &[V3]), to: (f64, &[V3]), jo
                 if twist {
                     for k in 1..p.len() {
                         // how far the two diagonals of the strip pass each other
-                        let normal = (q[k] - p[k - 1]).cross(q[k - 1] - p[k]).norm().unwrap_or(V3::ZERO);
+                        let normal = (q[k] - p[k - 1]).cross(q[k - 1] - p[k]).normalized().unwrap_or(V3::ZERO);
                         warp = warp.max((p[k] + q[k - 1] - p[k - 1] - q[k]).dot(normal).abs() / 4.0);
                     }
                 }
@@ -560,13 +560,13 @@ impl Kernel<'_> {
     pub(crate) fn is_alignment(&self, id: u64) -> bool {
         match self.model.type_of(id) {
             Some("IFCCURVESEGMENT" | "IFCGRADIENTCURVE" | "IFCSEGMENTEDREFERENCECURVE" | "IFCOFFSETCURVEBYDISTANCES") => true,
-            Some("IFCCOMPOSITECURVE") => self.ent(id).is_ok_and(|(_, a)| a.at(0).as_refs().first().is_some_and(|s| self.model.type_of(*s) == Some("IFCCURVESEGMENT"))),
+            Some("IFCCOMPOSITECURVE") => self.type_and_args(id).is_ok_and(|(_, a)| a.at(0).as_refs().first().is_some_and(|s| self.model.type_of(*s) == Some("IFCCURVESEGMENT"))),
             _ => false,
         }
     }
 
     fn read_route(&self, id: u64, depth: usize) -> Result<Route> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let common = |base: &Route, from: f64, to: f64| {
             let (lo, hi) = base.ends();
             (lo.max(from), hi.min(to))
@@ -595,7 +595,7 @@ impl Kernel<'_> {
                 let base = self.route_d(a.reference(0)?, depth + 1)?;
                 let mut at = vec![];
                 for p in a.at(1).as_refs() {
-                    let (_, p) = self.ent(p)?;
+                    let (_, p) = self.type_and_args(p)?;
                     at.push([p.number(0)?, p.opt_number(1).unwrap_or(0.0), p.opt_number(2).unwrap_or(0.0)]);
                 }
                 if at.is_empty() || at.windows(2).any(|w| w[1][0] < w[0][0]) {
@@ -624,11 +624,11 @@ impl Kernel<'_> {
         if depth > 8 {
             bail!("curve nesting too deep");
         }
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         match ty {
             "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" => {
                 for s in a.at(0).as_refs() {
-                    let (sty, sa) = self.ent(s)?;
+                    let (sty, sa) = self.type_and_args(s)?;
                     if !sty.ends_with("COMPOSITECURVESEGMENT") {
                         bail!("unsupported composite segment {sty}");
                     }
@@ -665,10 +665,10 @@ impl Kernel<'_> {
     /// IfcCurveSegments `ids` in their plane; `vertical`: that of distance and height.
     fn spans(&self, ids: &[u64], vertical: bool) -> Result<Vec<Span>> {
         let mut out: Vec<Span> = vec![];
-        let place = |id: u64| -> Result<Tf> { self.placement(self.ent(id)?.1.at(1)) };
+        let place = |id: u64| -> Result<Transform> { self.placement(self.type_and_args(id)?.1.at(1)) };
         let mut from = 0.0;
         for (i, id) in ids.iter().enumerate() {
-            let (ty, a) = self.ent(*id)?;
+            let (ty, a) = self.type_and_args(*id)?;
             if ty != "IFCCURVESEGMENT" {
                 bail!("unsupported curve segment {ty}");
             }
@@ -706,11 +706,11 @@ impl Kernel<'_> {
     fn cants(&self, a: &[Value], to: f64) -> Result<Vec<Cant>> {
         let mut at = vec![];
         for id in a.at(0).as_refs() {
-            let (_, s) = self.ent(id)?;
+            let (_, s) = self.type_and_args(id)?;
             at.push((self.placement(s.at(1))?, s));
         }
         let end = a.opt_reference(3).and_then(|_| self.placement(a.at(3)).ok());
-        let say = |tf: &Tf| (tf.t.y, (-tf.z.y).atan2(tf.z.z));
+        let say = |tf: &Transform| (tf.t.y, (-tf.z.y).atan2(tf.z.z));
         let mut out: Vec<Cant> = vec![];
         for (i, (tf, s)) in at.iter().enumerate() {
             if s.opt_number(3) == Some(0.0) {
@@ -733,7 +733,7 @@ impl Kernel<'_> {
     /// the likeliest reading first.
     fn forms(&self, a: &[Value]) -> Result<Vec<(Form, f64)>> {
         let (start, size) = (Measure::read(a, 2)?, Measure::read(a, 3)?);
-        let (ty, p) = self.ent(a.reference(4)?)?;
+        let (ty, p) = self.type_and_args(a.reference(4)?)?;
         let simple = |h: Heading, unit: f64| {
             let (s0, len) = (start.length(unit), size.length(unit));
             (Form::heading(h, s0, len), len.abs())
@@ -747,7 +747,7 @@ impl Kernel<'_> {
         let mut h = Heading::default();
         Ok(match ty {
             "IFCLINE" => {
-                let (_, v) = self.ent(p.reference(1)?)?;
+                let (_, v) = self.type_and_args(p.reference(1)?)?;
                 vec![simple(h, v.opt_number(1).unwrap_or(1.0))]
             }
             "IFCCIRCLE" => {
@@ -803,19 +803,19 @@ impl Kernel<'_> {
     }
 
     /// IfcPointByDistanceExpression: the place, with the directions of the curve there.
-    pub(crate) fn point_on_curve(&self, id: u64) -> Result<Tf> {
-        let (ty, a) = self.ent(id)?;
+    pub(crate) fn point_on_curve(&self, id: u64) -> Result<Transform> {
+        let (ty, a) = self.type_and_args(id)?;
         if ty != "IFCPOINTBYDISTANCEEXPRESSION" {
             bail!("expected a point on a curve, not {ty}");
         }
         let f = self.route(a.reference(4)?)?.at(a.number(0)?, false);
         let [along, left, up] = [3, 1, 2].map(|i| a.opt_number(i).unwrap_or(0.0));
-        Ok(Tf { t: f.point(v3(along, left, up)), ..f })
+        Ok(Transform { t: f.point(v3(along, left, up)), ..f })
     }
 
     /// IfcAxis2PlacementLinear (its attributes `a`): without an axis and a
     /// direction of its own, those of the curve.
-    pub(crate) fn placement_on_curve(&self, a: &[Value]) -> Result<Tf> {
+    pub(crate) fn placement_on_curve(&self, a: &[Value]) -> Result<Transform> {
         let (axis, along) = (self.direction(a.at(1)), self.direction(a.at(2)));
         let location = a.reference(0)?;
         if self.model.type_of(location) == Some("IFCCARTESIANPOINT") {

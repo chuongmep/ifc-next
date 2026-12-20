@@ -327,7 +327,7 @@ fn path_schema(name: &str) -> Json {
 
 /// The endpoints this server has.
 fn endpoints(cfg: &Config) -> impl Iterator<Item = &'static Endpoint> + '_ {
-    ENDPOINTS.iter().filter(|e| cfg.mcp || e.path != MCP)
+    ENDPOINTS.iter().filter(|e| cfg.settings.mcp || e.path != MCP)
 }
 
 /// The OpenAPI 3.1 document.

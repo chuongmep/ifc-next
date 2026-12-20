@@ -29,6 +29,7 @@
 //! never changes, so a cached copy is never stale.
 
 use crate::hex;
+use crate::records::{trusted_for, wait_between_misses, IfExists, RecordFolder};
 use crate::remote::{Body, Location, Remote};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
@@ -43,17 +44,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Where the files live, below the store's root.
 pub const DIR: &str = ".ifcnext/files";
+/// What the files are. (Their bytes are beside them, in the same folder.)
+const RECORDS: RecordFolder = RecordFolder { dir: DIR, is_id, private: false };
 /// Uploads being received in a local store (bytes of a file not yet added).
 pub(crate) const TMP: &str = ".ifcnext/tmp";
-/// How long a listing of a local / remote store is trusted before it is read again
-/// (another server may have added or deleted files).
-const LOCAL_TTL: Duration = Duration::from_secs(2);
-const REMOTE_TTL: Duration = Duration::from_secs(30);
-/// An id that is not in the index makes the listing be read again (another
-/// server may have just added it), at most this often: else every request
-/// for a made-up id would list the whole store (a bucket: many requests).
-const LOCAL_MISS: Duration = Duration::from_millis(500);
-const REMOTE_MISS: Duration = Duration::from_secs(5);
 /// Temporary files older than this are left over from an earlier run (or
 /// another server sharing the folder is still writing the younger ones).
 const STALE_TMP: Duration = Duration::from_secs(3600);
@@ -64,6 +58,10 @@ const BUFFER: usize = 1 << 20;
 const LEVEL: u32 = 6;
 /// Where files of a local store are unpacked when no cache folder is set.
 const UNPACKED: &str = ".ifcnext/cache";
+/// The first bytes of a gzip file.
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+/// Bytes kept from the start of an upload to check that it starts like an IFC file.
+const HEAD: usize = 64;
 /// Bytes kept from the end of an upload to check that it ends like an IFC file.
 const TAIL: usize = 256;
 
@@ -85,7 +83,7 @@ impl Read for Sent {
 
 /// What a file is (its `.json`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Meta {
+pub struct FileRecord {
     pub id: String,
     pub path: String,
     pub version: u64,
@@ -98,7 +96,7 @@ pub struct Meta {
     pub stored: Option<u64>,
 }
 
-impl Meta {
+impl FileRecord {
     pub fn to_json(&self) -> Json {
         let mut v = json!({"id": self.id, "path": self.path, "version": self.version, "bytes": self.bytes, "sha256": self.sha256, "created": self.created});
         if let Some(n) = self.stored {
@@ -108,7 +106,7 @@ impl Meta {
         v
     }
 
-    fn from_json(v: &Json) -> Option<Meta> {
+    fn from_json(v: &Json) -> Option<FileRecord> {
         let s = |k: &str| v.get(k).and_then(Json::as_str).map(str::to_string);
         let n = |k: &str| v.get(k).and_then(Json::as_u64);
         let stored = match v.get("encoding") {
@@ -117,17 +115,17 @@ impl Meta {
             // stored some other way by a newer server: not this one's to read
             Some(_) => return None,
         };
-        let m = Meta { id: s("id")?, path: s("path")?, version: n("version")?, bytes: n("bytes")?, sha256: s("sha256")?, created: s("created")?, stored };
+        let m = FileRecord { id: s("id")?, path: s("path")?, version: n("version")?, bytes: n("bytes")?, sha256: s("sha256")?, created: s("created")?, stored };
         is_id(&m.id).then_some(m)
     }
 
     /// Where its bytes are, below the store's root.
-    fn blob(&self) -> String {
-        blob(&self.id, self.stored.is_some())
+    fn stored_path(&self) -> String {
+        stored_path(&self.id, self.stored.is_some())
     }
 }
 
-fn blob(id: &str, packed: bool) -> String {
+fn stored_path(id: &str, packed: bool) -> String {
     format!("{DIR}/{id}.ifc{}", if packed { ".gz" } else { "" })
 }
 
@@ -139,7 +137,7 @@ pub enum Store<'a> {
 }
 
 impl Store<'_> {
-    pub(crate) fn loc(&self, rel: &str) -> OpResult<Location> {
+    pub(crate) fn location_of(&self, rel: &str) -> OpResult<Location> {
         match self {
             Store::Remote(base, _) => base.join(rel),
             Store::Local(_) => Err(OpError::new(ErrorCode::Internal, "a local store has no locations")),
@@ -209,7 +207,7 @@ pub struct Files {
 
 #[derive(Default)]
 struct Index {
-    by_id: HashMap<String, Meta>,
+    by_id: HashMap<String, FileRecord>,
     read: Option<Instant>,
     /// When an unknown id last made the listing be read.
     missed: Option<Instant>,
@@ -227,19 +225,18 @@ impl Files {
     /// Read the store's listing again when it is older than its TTL (or now,
     /// with `force`). Files added here while it is read are kept.
     pub fn refresh(&self, st: Store, force: bool) -> OpResult<()> {
-        let ttl = if matches!(st, Store::Local(_)) { LOCAL_TTL } else { REMOTE_TTL };
         let known: HashSet<String> = {
             let ix = self.lock();
-            if !force && ix.read.is_some_and(|t| t.elapsed() < ttl) {
+            if !force && ix.read.is_some_and(|t| t.elapsed() < trusted_for(st)) {
                 return Ok(());
             }
             ix.by_id.keys().cloned().collect()
         };
-        let listed = list_ids(st)?;
+        let listed: HashSet<String> = RECORDS.ids(st)?.into_iter().collect();
         let mut new = Vec::new();
         for id in listed.iter().filter(|id| !known.contains(*id)) {
             // a .json that cannot be read (being written, or damaged) is skipped
-            if let Some(m) = read_meta(st, id).ok().flatten() {
+            if let Some(m) = read_record(st, id).ok().flatten() {
                 new.push(m);
             }
         }
@@ -254,16 +251,15 @@ impl Files {
 
     /// The file `model` names: an id (that version), or a path (its latest
     /// version). `None`: no file of this store has that id or path.
-    pub fn find(&self, st: Store, model: &str) -> OpResult<Option<Meta>> {
+    pub fn find(&self, st: Store, model: &str) -> OpResult<Option<FileRecord>> {
         self.refresh(st, false)?;
         if is_id(model) {
-            let wait = if matches!(st, Store::Local(_)) { LOCAL_MISS } else { REMOTE_MISS };
             {
                 let mut ix = self.lock();
                 if let Some(m) = ix.by_id.get(model) {
                     return Ok(Some(m.clone()));
                 }
-                if ix.missed.is_some_and(|t| t.elapsed() < wait) {
+                if ix.missed.is_some_and(|t| t.elapsed() < wait_between_misses(st)) {
                     return Ok(None);
                 }
                 ix.missed = Some(Instant::now());
@@ -276,24 +272,24 @@ impl Files {
     }
 
     /// Every version of `path`, oldest first.
-    pub fn versions(&self, path: &str) -> Vec<Meta> {
+    pub fn versions(&self, path: &str) -> Vec<FileRecord> {
         let key = path_key(path);
-        let mut v: Vec<Meta> = self.lock().by_id.values().filter(|m| path_key(&m.path) == key).cloned().collect();
+        let mut v: Vec<FileRecord> = self.lock().by_id.values().filter(|m| path_key(&m.path) == key).cloned().collect();
         v.sort_by(|a, b| (a.version, &a.id).cmp(&(b.version, &b.id)));
         v
     }
 
     /// The latest version of every path, sorted by path.
-    pub fn latest(&self, st: Store) -> OpResult<Vec<Meta>> {
+    pub fn latest(&self, st: Store) -> OpResult<Vec<FileRecord>> {
         self.refresh(st, false)?;
-        let mut by_path: HashMap<String, Meta> = HashMap::new();
+        let mut by_path: HashMap<String, FileRecord> = HashMap::new();
         for m in self.lock().by_id.values() {
             let e = by_path.entry(path_key(&m.path)).or_insert_with(|| m.clone());
             if (m.version, &m.id) > (e.version, &e.id) {
                 *e = m.clone();
             }
         }
-        let mut v: Vec<Meta> = by_path.into_values().collect();
+        let mut v: Vec<FileRecord> = by_path.into_values().collect();
         v.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(v)
     }
@@ -318,70 +314,14 @@ impl Files {
             return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max} bytes")));
         }
         let tmp = self.temp(st)?.with_extension("ifc.gz");
-        let res = (|| -> OpResult<(u64, String, u64, String)> {
-            let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
-            let sent = Cell::new(0u64);
-            let mut wire = std::io::BufReader::with_capacity(BUFFER, Counted { inner: body, n: &sent });
-            let packed = wire.fill_buf().map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?.starts_with(&[0x1f, 0x8b]);
-            let mut src: Box<dyn Read + '_> = if packed { Box::new(flate2::read::MultiGzDecoder::new(wire)) } else { Box::new(wire) };
-            let file = fs::File::create(&tmp).map_err(io)?;
-            let mut f = flate2::write::GzEncoder::new(Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, file), hash: Sha256::new(), n: 0 }, flate2::Compression::new(LEVEL));
-            let mut buf = vec![0u8; BUFFER];
-            let (mut n, mut hash, mut head, mut tail) = (0u64, Sha256::new(), Vec::new(), Vec::new());
-            loop {
-                let k = src.read(&mut buf).map_err(|e| {
-                    let what = if packed { "upload interrupted or not gzip" } else { "upload interrupted" };
-                    OpError::new(ErrorCode::BadRequest, format!("{what} ({e}); nothing was stored"))
-                })?;
-                if k == 0 {
-                    break;
-                }
-                n += k as u64;
-                if max > 0 && (n > max || sent.get() > max) {
-                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes{}", if packed { " once unpacked" } else { "" })));
-                }
-                if head.len() < 64 {
-                    head.extend_from_slice(&buf[..k.min(64)]);
-                    if head.len() >= 64 && !is_step(&head) {
-                        return Err(not_ifc());
-                    }
-                }
-                hash.update(&buf[..k]);
-                f.write_all(&buf[..k]).map_err(io)?;
-                tail.extend_from_slice(&buf[..k]);
-                if tail.len() > TAIL {
-                    tail.drain(..tail.len() - TAIL);
-                }
-            }
-            if !is_step(&head) {
-                return Err(not_ifc());
-            }
-            drop(src);
-            let got = sent.get();
-            match expected {
-                Some(len) if got != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {got} of {len} bytes; nothing was stored"))),
-                None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
-                    Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
-                }
-                _ => {
-                    let mut w = f.finish().map_err(io)?;
-                    w.flush().map_err(io)?;
-                    Ok((n, hex::encode(&hash.finalize()), w.n, hex::encode(&w.hash.finalize())))
-                }
-            }
-        })();
-        match res {
-            Ok((bytes, sha256, stored, stored_sha256)) => Ok(Received { tmp, bytes, sha256, stored, stored_sha256 }),
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                Err(e)
-            }
-        }
+        pack_upload(body, &tmp, max, expected).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })
     }
 
     /// Take a file written here (by `create`, `edit`) as a [`Received`]:
     /// compressed, and the plain file deleted.
-    pub fn received(&self, st: Store, tmp: PathBuf) -> OpResult<Received> {
+    pub fn receive_written_file(&self, st: Store, tmp: PathBuf) -> OpResult<Received> {
         let r = fs::File::open(&tmp).map_err(|e| OpError::io(e.to_string(), &e)).and_then(|mut f| self.receive(st, &mut f, 0, None));
         let _ = fs::remove_file(&tmp);
         r
@@ -390,15 +330,15 @@ impl Files {
     /// Add `r` as the next version of `path` (`only_new`: refused when `path`
     /// has a version already). The bytes go first, then the `.json`: once
     /// that is there, the file is; when it cannot be written, the bytes go.
-    pub fn add(&self, st: Store, path: &str, r: Received, only_new: bool) -> OpResult<Meta> {
+    pub fn add(&self, st: Store, path: &str, r: Received, only_new: bool) -> OpResult<FileRecord> {
         let res = self.add_inner(st, path, &r, only_new);
         let _ = fs::remove_file(&r.tmp);
         res
     }
 
-    fn add_inner(&self, st: Store, path: &str, r: &Received, only_new: bool) -> OpResult<Meta> {
+    fn add_inner(&self, st: Store, path: &str, r: &Received, only_new: bool) -> OpResult<FileRecord> {
         let id = new_id();
-        let bytes_at = blob(&id, true);
+        let bytes_at = stored_path(&id, true);
         // the bytes, under their id: a large upload to a bucket takes a
         // while, and other files are added meanwhile
         match st {
@@ -406,38 +346,16 @@ impl Files {
                 fs::create_dir_all(root.join(DIR)).map_err(|e| OpError::io(e.to_string(), &e))?;
                 fs::rename(&r.tmp, root.join(&bytes_at)).map_err(|e| OpError::io(e.to_string(), &e))?;
             }
-            Store::Remote(_, client) => client.put(&st.loc(&bytes_at)?, &Body::File { path: &r.tmp, bytes: r.stored, sha256: &r.stored_sha256 })?,
+            Store::Remote(_, client) => client.put(&st.location_of(&bytes_at)?, &Body::File { path: &r.tmp, bytes: r.stored, sha256: &r.stored_sha256 })?,
         }
-        let recorded = (|| {
-            let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
-            self.refresh(st, false)?;
-            let versions = self.versions(path);
-            if only_new && !versions.is_empty() {
-                return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
-            }
-            let version = versions.last().map_or(1, |m| m.version + 1);
-            let meta = Meta { id: id.clone(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
-            let json = serde_json::to_vec_pretty(&meta.to_json()).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
-            match st {
-                Store::Local(root) => {
-                    let tmp = root.join(TMP).join(format!("{id}.json"));
-                    fs::write(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(DIR).join(format!("{id}.json")))).map_err(|e| {
-                        let _ = fs::remove_file(&tmp);
-                        OpError::io(e.to_string(), &e)
-                    })?;
-                }
-                Store::Remote(_, client) => client.put(&st.loc(&format!("{DIR}/{id}.json"))?, &Body::Bytes(&json))?,
-            }
-            self.lock().by_id.insert(id.clone(), meta.clone());
-            Ok(meta)
-        })();
+        let recorded = self.record_version(st, path, &id, r, only_new);
         match (&recorded, st) {
             // no .json: the bytes would be kept, unlisted, for ever
             (Err(_), Store::Local(root)) => {
                 let _ = fs::remove_file(root.join(&bytes_at));
             }
             (Err(_), Store::Remote(_, client)) => {
-                let _ = st.loc(&bytes_at).and_then(|l| client.delete(&l));
+                let _ = st.location_of(&bytes_at).and_then(|l| client.delete(&l));
             }
             // unpacked when it is first opened
             (Ok(_), _) => {}
@@ -445,16 +363,31 @@ impl Files {
         recorded
     }
 
+    /// Write the `.json` of the file `id`, whose bytes are stored, as the next version of `path`.
+    fn record_version(&self, st: Store, path: &str, id: &str, r: &Received, only_new: bool) -> OpResult<FileRecord> {
+        let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
+        self.refresh(st, false)?;
+        let versions = self.versions(path);
+        if only_new && !versions.is_empty() {
+            return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
+        }
+        let version = versions.last().map_or(1, |m| m.version + 1);
+        let record = FileRecord { id: id.to_string(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
+        RECORDS.write(st, id, &record.to_json(), IfExists::Replace)?;
+        self.lock().by_id.insert(id.to_string(), record.clone());
+        Ok(record)
+    }
+
     /// Delete a file: its `.json` first (then it is gone), then its bytes.
-    pub fn delete(&self, st: Store, m: &Meta) -> OpResult<()> {
+    pub fn delete(&self, st: Store, m: &FileRecord) -> OpResult<()> {
         match st {
             Store::Local(root) => {
-                remove(&root.join(DIR).join(format!("{}.json", m.id)))?;
-                remove(&root.join(m.blob()))?;
+                RECORDS.remove(st, &m.id).map_err(crate::workspace::explain_write_error)?;
+                remove(&root.join(m.stored_path()))?;
             }
             Store::Remote(_, client) => {
-                client.delete(&st.loc(&format!("{DIR}/{}.json", m.id))?)?;
-                client.delete(&st.loc(&m.blob())?)?;
+                RECORDS.remove(st, &m.id)?;
+                client.delete(&st.location_of(&m.stored_path())?)?;
             }
         }
         if let Ok(dir) = self.unpacked_dir(st) {
@@ -466,24 +399,24 @@ impl Files {
 
     /// The stored bytes of `m`, to send: compressed when it is stored so and
     /// `gzip` (the client accepts it), else the IFC file. Says which.
-    pub fn content(&self, st: Store, m: &Meta, gzip: bool) -> OpResult<(Sent, bool)> {
+    pub fn content(&self, st: Store, m: &FileRecord, gzip: bool) -> OpResult<(Sent, bool)> {
         if gzip && m.stored.is_some() {
             let r: Box<dyn Read + Send> = match st {
-                Store::Local(root) => Box::new(fs::File::open(root.join(m.blob())).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?),
-                Store::Remote(_, client) => client.open(&st.loc(&m.blob())?)?,
+                Store::Local(root) => Box::new(fs::File::open(root.join(m.stored_path())).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?),
+                Store::Remote(_, client) => client.open(&st.location_of(&m.stored_path())?)?,
             };
             return Ok((Sent::Packed(r), true));
         }
-        let path = self.local(st, m)?;
+        let path = self.unpacked_file(st, m)?;
         Ok((Sent::Plain(fs::File::open(&path).map_err(|e| OpError::io(format!("{}: {e}", m.path), &e))?), false))
     }
 
     /// A local file with the IFC file `m`, to open (map): a plain file of a
     /// local store itself, else a copy in the cache folder, fetched and
     /// unpacked when missing (and checked against its `sha256`).
-    pub fn local(&self, st: Store, m: &Meta) -> OpResult<PathBuf> {
+    pub fn unpacked_file(&self, st: Store, m: &FileRecord) -> OpResult<PathBuf> {
         if let (Store::Local(root), None) = (st, m.stored) {
-            return Ok(root.join(m.blob()));
+            return Ok(root.join(m.stored_path()));
         }
         let path = self.unpacked_dir(st)?.join(format!("{}.ifc", m.id));
         if path.is_file() {
@@ -493,30 +426,7 @@ impl Files {
         }
         // on the filesystem of `path`: a cache folder may be another disk or volume than the store
         let tmp = self.unpack_temp(st)?;
-        let copied = (|| -> OpResult<()> {
-            let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
-            let raw: Box<dyn Read> = match st {
-                Store::Local(root) => Box::new(fs::File::open(root.join(m.blob())).map_err(io)?),
-                Store::Remote(_, client) => client.open(&st.loc(&m.blob())?)?,
-            };
-            let mut body: Box<dyn Read> = if m.stored.is_some() { Box::new(flate2::read::MultiGzDecoder::new(std::io::BufReader::with_capacity(BUFFER, raw))) } else { raw };
-            let mut f = Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, fs::File::create(&tmp).map_err(io)?), hash: Sha256::new(), n: 0 };
-            std::io::copy(&mut body, &mut f).map_err(io)?;
-            f.flush().map_err(io)?;
-            drop(f.inner);
-            if f.n != m.bytes || hex::encode(&f.hash.finalize()) != m.sha256 {
-                return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
-            }
-            match fs::rename(&tmp, &path) {
-                // another request fetched it first (on Windows its copy may be open)
-                Err(_) if path.is_file() => {
-                    let _ = fs::remove_file(&tmp);
-                    Ok(())
-                }
-                r => r.map_err(|e| OpError::io(e.to_string(), &e)),
-            }
-        })();
-        if let Err(e) = copied {
+        if let Err(e) = unpack(st, m, &tmp, &path) {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -524,8 +434,6 @@ impl Files {
         Ok(path)
     }
 
-    /// Where files are unpacked to be opened: the cache folder, or, for a
-    /// local store without one, a folder of the store.
     /// A temporary file next to the unpacked copies, so it can be renamed to
     /// one: in the cache folder when there is one (`--cache-dir` for a local
     /// folder too, often another volume: a rename across them fails).
@@ -538,6 +446,8 @@ impl Files {
         Ok(dir.join(format!("{}.ifc", new_id())))
     }
 
+    /// Where files are unpacked to be opened: the cache folder, or, for a
+    /// local store without one, a folder of the store.
     fn unpacked_dir(&self, st: Store) -> OpResult<PathBuf> {
         match (st, &self.cache) {
             (Store::Local(root), None) => {
@@ -616,30 +526,107 @@ impl Files {
     }
 }
 
-/// The ids of the files in a store (those with a `.json`).
-fn list_ids(st: Store) -> OpResult<HashSet<String>> {
-    let names: Vec<String> = match st {
-        Store::Local(root) => match fs::read_dir(root.join(DIR)) {
-            Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(OpError::io(e.to_string(), &e)),
-        },
-        // every one: a listing cut short would hide the newest files (ids sort by time)
-        Store::Remote(_, client) => client.list_all(&st.loc(DIR)?)?.into_iter().map(|l| l.rel).collect(),
-    };
-    Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| is_id(id)).map(str::to_string).collect())
+/// Write an upload, checked and hashed, compressed to `tmp` (see [`Files::receive`]).
+fn pack_upload(body: &mut dyn Read, tmp: &Path, max: u64, expected: Option<u64>) -> OpResult<Received> {
+    let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
+    let sent = Cell::new(0u64);
+    let mut wire = std::io::BufReader::with_capacity(BUFFER, Counted { inner: body, n: &sent });
+    let packed = wire.fill_buf().map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?.starts_with(&GZIP_MAGIC);
+    let mut src: Box<dyn Read + '_> = if packed { Box::new(flate2::read::MultiGzDecoder::new(wire)) } else { Box::new(wire) };
+    let file = fs::File::create(tmp).map_err(io)?;
+    let mut packer = flate2::write::GzEncoder::new(Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, file), hash: Sha256::new(), n: 0 }, flate2::Compression::new(LEVEL));
+    let mut buf = vec![0u8; BUFFER];
+    let (mut bytes, mut hash, mut ends) = (0u64, Sha256::new(), Ends::default());
+    loop {
+        let k = src.read(&mut buf).map_err(|e| {
+            let what = if packed { "upload interrupted or not gzip" } else { "upload interrupted" };
+            OpError::new(ErrorCode::BadRequest, format!("{what} ({e}); nothing was stored"))
+        })?;
+        if k == 0 {
+            break;
+        }
+        bytes += k as u64;
+        if max > 0 && (bytes > max || sent.get() > max) {
+            return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes{}", if packed { " once unpacked" } else { "" })));
+        }
+        ends.add(&buf[..k])?;
+        hash.update(&buf[..k]);
+        packer.write_all(&buf[..k]).map_err(io)?;
+    }
+    drop(src);
+    ends.check(sent.get(), expected)?;
+    let mut w = packer.finish().map_err(io)?;
+    w.flush().map_err(io)?;
+    Ok(Received { tmp: tmp.to_path_buf(), bytes, sha256: hex::encode(&hash.finalize()), stored: w.n, stored_sha256: hex::encode(&w.hash.finalize()) })
 }
 
-fn read_meta(st: Store, id: &str) -> OpResult<Option<Meta>> {
-    let bytes = match st {
-        Store::Local(root) => fs::read(root.join(DIR).join(format!("{id}.json"))).map_err(|e| OpError::io(e.to_string(), &e))?,
-        Store::Remote(_, client) => {
-            let mut b = Vec::new();
-            client.open(&st.loc(&format!("{DIR}/{id}.json"))?)?.take(1 << 20).read_to_end(&mut b).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
-            b
+/// The first and last bytes of an upload, which tell a whole IFC file.
+#[derive(Default)]
+struct Ends {
+    head: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+impl Ends {
+    /// The next bytes: refused as soon as the upload does not start like an IFC file.
+    fn add(&mut self, bytes: &[u8]) -> OpResult<()> {
+        if self.head.len() < HEAD {
+            self.head.extend_from_slice(&bytes[..bytes.len().min(HEAD)]);
+            if self.head.len() >= HEAD && !is_step(&self.head) {
+                return Err(not_ifc());
+            }
         }
+        self.tail.extend_from_slice(bytes);
+        if self.tail.len() > TAIL {
+            self.tail.drain(..self.tail.len() - TAIL);
+        }
+        Ok(())
+    }
+
+    /// Whether the upload is whole: an IFC file, of the `expected` bytes as
+    /// sent (it sent `sent`), or without a length, ending like one.
+    fn check(&self, sent: u64, expected: Option<u64>) -> OpResult<()> {
+        if !is_step(&self.head) {
+            return Err(not_ifc());
+        }
+        match expected {
+            Some(len) if sent != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {sent} of {len} bytes; nothing was stored"))),
+            None if !self.tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
+                Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Fetch and unpack the bytes of `m` into `tmp`, check them, and rename it to `path`.
+fn unpack(st: Store, m: &FileRecord, tmp: &Path, path: &Path) -> OpResult<()> {
+    let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
+    let raw: Box<dyn Read> = match st {
+        Store::Local(root) => Box::new(fs::File::open(root.join(m.stored_path())).map_err(io)?),
+        Store::Remote(_, client) => client.open(&st.location_of(&m.stored_path())?)?,
     };
-    Ok(serde_json::from_slice(&bytes).ok().as_ref().and_then(Meta::from_json).filter(|m| m.id == id))
+    let mut body: Box<dyn Read> = if m.stored.is_some() { Box::new(flate2::read::MultiGzDecoder::new(std::io::BufReader::with_capacity(BUFFER, raw))) } else { raw };
+    let mut f = Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, fs::File::create(tmp).map_err(io)?), hash: Sha256::new(), n: 0 };
+    std::io::copy(&mut body, &mut f).map_err(io)?;
+    f.flush().map_err(io)?;
+    drop(f.inner);
+    if f.n != m.bytes || hex::encode(&f.hash.finalize()) != m.sha256 {
+        return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
+    }
+    match fs::rename(tmp, path) {
+        // another request fetched it first (on Windows its copy may be open)
+        Err(_) if path.is_file() => {
+            let _ = fs::remove_file(tmp);
+            Ok(())
+        }
+        r => r.map_err(|e| OpError::io(e.to_string(), &e)),
+    }
+}
+
+/// The record of the file `id`; `None` when there is none, or it is not one this server reads.
+fn read_record(st: Store, id: &str) -> OpResult<Option<FileRecord>> {
+    Ok(RECORDS.read(st, id)?.as_ref().and_then(FileRecord::from_json).filter(|m| m.id == id))
 }
 
 /// Delete the files of `dir` older than [`STALE_TMP`].
@@ -654,7 +641,7 @@ pub(crate) fn remove_stale(dir: &Path) {
 
 fn remove(p: &Path) -> OpResult<()> {
     match fs::remove_file(p) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::workspace::in_use(OpError::io(e.to_string(), &e))),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::workspace::explain_write_error(OpError::io(e.to_string(), &e))),
         _ => Ok(()),
     }
 }
@@ -672,7 +659,7 @@ pub fn is_id(s: &str) -> bool {
 /// A new UUIDv7: 48 bits of milliseconds since 1970, then random bits.
 pub fn new_id() -> String {
     let mut b = [0u8; 16];
-    getrandom::fill(&mut b[6..]).expect("the system's random source");
+    b[6..].copy_from_slice(&crate::secrets::random_bytes::<10>());
     let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
     b[6] = 0x70 | (b[6] & 0x0f);
@@ -755,7 +742,7 @@ mod tests {
         let r = other.receive(st, &mut &IFC[..], 0, None).unwrap();
         let m = other.add(st, "a.ifc", r, false).unwrap();
         assert!(here.find(st, &m.id).unwrap().is_none(), "listed again too soon");
-        std::thread::sleep(LOCAL_MISS + Duration::from_millis(50));
+        std::thread::sleep(wait_between_misses(st) + Duration::from_millis(50));
         assert_eq!(here.find(st, &m.id).unwrap().map(|f| f.id), Some(m.id));
         let _ = fs::remove_dir_all(&root);
     }
@@ -848,7 +835,7 @@ mod tests {
         (addr, objects)
     }
 
-    fn unpack(b: &[u8]) -> Vec<u8> {
+    fn gunzip(b: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         flate2::read::MultiGzDecoder::new(b).read_to_end(&mut out).unwrap();
         out
@@ -864,7 +851,7 @@ mod tests {
     /// to be opened, checked against their hash, and sent packed to clients
     /// that take it. Files of an older server (plain `.ifc`) still read.
     /// A compressed file added to `st`.
-    fn packed_ok(files: &Files, st: Store, body: &[u8]) -> Meta {
+    fn packed_ok(files: &Files, st: Store, body: &[u8]) -> FileRecord {
         files.add(st, "c.ifc", files.receive(st, &mut &body[..], 0, None).unwrap(), false).unwrap()
     }
 
@@ -883,14 +870,14 @@ mod tests {
         for m in [&plain, &packed] {
             assert_eq!((m.bytes, m.sha256.as_str()), (big.len() as u64, plain.sha256.as_str()), "the IFC file's size and hash");
             assert!(m.stored.unwrap() * 10 < m.bytes, "compressed: {:?} of {}", m.stored, m.bytes);
-            assert_eq!(unpack(&fs::read(root.join(m.blob())).unwrap()), big);
-            let local = files.local(st, m).unwrap();
+            assert_eq!(gunzip(&fs::read(root.join(m.stored_path())).unwrap()), big);
+            let local = files.unpacked_file(st, m).unwrap();
             assert!(local.starts_with(root.join(UNPACKED)), "{}", local.display());
             assert_eq!(fs::read(&local).unwrap(), big);
             let (mut r, gz) = files.content(st, m, true).unwrap();
             let mut b = Vec::new();
             r.read_to_end(&mut b).unwrap();
-            assert!(gz && unpack(&b) == big);
+            assert!(gz && gunzip(&b) == big);
             let (mut r, gz) = files.content(st, m, false).unwrap();
             b.clear();
             r.read_to_end(&mut b).unwrap();
@@ -901,9 +888,9 @@ mod tests {
         let cut = &sent_packed[..sent_packed.len() / 2];
         assert_eq!(files.receive(st, &mut &cut[..], 0, None).unwrap_err().code, "bad_request");
         // damaged in the store: found when unpacked, not opened
-        fs::remove_file(files.local(st, &packed).unwrap()).unwrap();
-        fs::write(root.join(packed.blob()), pack(b"ISO-10303-21;\nsomething else\nEND-ISO-10303-21;\n")).unwrap();
-        assert!(files.local(st, &packed).unwrap_err().message.contains("sha256"));
+        fs::remove_file(files.unpacked_file(st, &packed).unwrap()).unwrap();
+        fs::write(root.join(packed.stored_path()), pack(b"ISO-10303-21;\nsomething else\nEND-ISO-10303-21;\n")).unwrap();
+        assert!(files.unpacked_file(st, &packed).unwrap_err().message.contains("sha256"));
         // a file of an older server: `<id>.ifc`, no encoding
         let id = new_id();
         fs::write(root.join(DIR).join(format!("{id}.ifc")), IFC).unwrap();
@@ -911,15 +898,15 @@ mod tests {
         fs::write(root.join(DIR).join(format!("{id}.json")), old.to_string()).unwrap();
         files.refresh(st, true).unwrap();
         let m = files.find(st, "old.ifc").unwrap().unwrap();
-        assert_eq!((m.stored, files.local(st, &m).unwrap()), (None, root.join(DIR).join(format!("{id}.ifc"))));
+        assert_eq!((m.stored, files.unpacked_file(st, &m).unwrap()), (None, root.join(DIR).join(format!("{id}.ifc"))));
         assert!(!files.content(st, &m, true).unwrap().1, "sent as it is stored");
         files.delete(st, &plain).unwrap();
-        assert!(!root.join(plain.blob()).exists() && !root.join(UNPACKED).join(format!("{}.ifc", plain.id)).exists());
+        assert!(!root.join(plain.stored_path()).exists() && !root.join(UNPACKED).join(format!("{}.ifc", plain.id)).exists());
         // with a cache folder (Docker: /cache, another volume than /data), unpacked there
         // through a temporary file there: a rename from the store's folder would fail
         let cache = root.join("cache");
         let cached = Files::new(Some(cache.clone()), 0);
-        let local = cached.local(st, &packed_ok(&cached, st, &big)).unwrap();
+        let local = cached.unpacked_file(st, &packed_ok(&cached, st, &big)).unwrap();
         assert!(local.starts_with(&cache) && fs::read(&local).unwrap() == big, "{}", local.display());
         assert!(cached.unpack_temp(st).unwrap().starts_with(cache.join("tmp")));
         let _ = fs::remove_dir_all(&root);
@@ -942,7 +929,7 @@ mod tests {
         {
             let objects = objects.lock().unwrap();
             assert_eq!(objects.len(), 4, "two .ifc.gz, two .json: {:?}", objects.keys().collect::<Vec<_>>());
-            assert_eq!(unpack(&objects[&format!("bkt/team/{DIR}/{}.ifc.gz", v1.id)]), IFC);
+            assert_eq!(gunzip(&objects[&format!("bkt/team/{DIR}/{}.ifc.gz", v1.id)]), IFC);
             let meta: Json = serde_json::from_slice(&objects[&format!("bkt/team/{DIR}/{}.json", v2.id)]).unwrap();
             assert_eq!((meta["path"].as_str(), meta["version"].as_u64(), meta["encoding"].as_str()), (Some("A/ARC.ifc"), Some(2), Some("gzip")));
         }
@@ -951,7 +938,7 @@ mod tests {
         let other = Files::new(Some(other_cache.clone()), 0);
         let found = other.find(st, "a/arc.ifc").unwrap().unwrap();
         assert_eq!(found.id, v2.id);
-        let local = other.local(st, &found).unwrap();
+        let local = other.unpacked_file(st, &found).unwrap();
         assert_eq!(fs::read(&local).unwrap(), IFC);
         assert!(local.starts_with(&other_cache));
         // deleting removes the object and its record

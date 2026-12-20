@@ -2,7 +2,7 @@
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>
-use ifcnext::query::{group, Filter, Query, Val};
+use ifcnext::query::{group, Filter, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     q.run(&m, |r| {
-        let text = |f: &str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;

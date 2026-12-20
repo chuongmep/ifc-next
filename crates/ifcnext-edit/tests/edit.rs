@@ -225,7 +225,7 @@ fn save_in_place_is_atomic_and_continues() {
     let other = sample("other.ifc", "IFC4");
     let mut ed = Editor::open(&src).unwrap();
     let e = ed.call("save", &json!({"path": other.to_string_lossy()}), &[]).unwrap_err();
-    assert!(e.0.contains("overwrite"), "{e}");
+    assert!(e.message.contains("overwrite"), "{e}");
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn errors_change_nothing_they_should_not() {
     let spec = json!({"ops": [{"op": "set_attribute", "id": project, "attribute": "Name", "value": "P2"}, {"op": "delete_element", "id": 999999}]});
     let before = std::fs::read(&src).unwrap();
     let e = ifcnext_edit::json::edit(&src, None, &spec).unwrap_err();
-    assert!(e.0.starts_with("ops[1] (delete_element)"), "{e}");
+    assert!(e.message.starts_with("ops[1] (delete_element)"), "{e}");
     assert_eq!(std::fs::read(&src).unwrap(), before);
     let ok = json!({"ops": [{"op": "set_attribute", "id": project, "attribute": "LongName", "value": "Edited project"}]});
     let r = ifcnext_edit::json::edit(&src, None, &ok).unwrap();
@@ -294,16 +294,16 @@ fn duplicate_global_ids_are_refused() {
     let mut ed = Editor::open(&src).unwrap();
     // a new element with the GlobalId of an existing one
     let e = ed.call("wall", &json!({"storey": "Level 1", "start": [0, 0], "end": [1000, 0], "thickness": 200, "height": 3000, "guid": g1}), &[]).unwrap_err();
-    assert!(e.0.contains("duplicate GlobalId"), "{e}");
+    assert!(e.message.contains("duplicate GlobalId"), "{e}");
     // a key used twice
     let w = json!({"storey": "Level 1", "start": [0, 0], "end": [1000, 0], "thickness": 200, "height": 3000, "key": "k"});
     ed.call("wall", &w, &[]).unwrap();
-    assert!(ed.call("column", &json!({"storey": "Level 1", "at": [0, 0], "width": 300, "height": 3000, "key": "k"}), &[]).unwrap_err().0.contains("duplicate GlobalId"));
+    assert!(ed.call("column", &json!({"storey": "Level 1", "at": [0, 0], "width": 300, "height": 3000, "key": "k"}), &[]).unwrap_err().message.contains("duplicate GlobalId"));
     // and the session goes on
     ed.call("slab", &json!({"storey": "Level 1", "rect": [0, 0, 100, 100], "thickness": 200, "name": "S2"}), &[]).unwrap();
     // setting a GlobalId that another object has
     let e = ed.call("set_attribute", &json!({"id": w2, "attribute": "GlobalId", "value": g1}), &[]).unwrap_err();
-    assert!(e.0.contains("duplicate GlobalId") && e.0.contains(&format!("#{w1}")), "{e}");
+    assert!(e.message.contains("duplicate GlobalId") && e.message.contains(&format!("#{w1}")), "{e}");
     assert!(ed.call("set_attribute", &json!({"id": w2, "attribute": 0, "value": {"step": format!("'{g1}'")}}), &[]).is_err());
     // its own GlobalId is fine, and a GlobalId freed by a delete can be reused
     ed.call("set_attribute", &json!({"id": w1, "attribute": "GlobalId", "value": g1}), &[]).unwrap();
@@ -317,7 +317,7 @@ fn duplicate_global_ids_are_refused() {
     assert_eq!(unique.len(), all.len());
     // the one-call edit names the op
     let e = ifcnext_edit::json::edit(&out, None, &json!({"ops": [{"op": "wall", "storey": "Level 1", "start": [0, 0], "end": [1, 0], "thickness": 200, "height": 3000, "guid": g1}]})).unwrap_err();
-    assert!(e.0.starts_with("ops[0] (wall): duplicate GlobalId"), "{e}");
+    assert!(e.message.starts_with("ops[0] (wall): duplicate GlobalId"), "{e}");
 }
 
 #[test]

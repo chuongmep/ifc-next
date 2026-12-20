@@ -3,7 +3,7 @@
 use super::paths::{client_path, is_model, is_own, OWN_DIR};
 use super::store::version_json;
 use super::Session;
-use crate::access::{self, Need};
+use crate::access::{self, Access};
 use crate::remote::LIST_MAX;
 use ifcnext_ops::OpResult;
 use serde_json::{json, Value as Json};
@@ -61,7 +61,7 @@ impl Session {
         all.retain(|m| {
             let path = m["path"].as_str().unwrap_or_default();
             let created = m["created_at"].as_str();
-            self.caller.can(path, Need::Read)
+            self.caller.may_access(path, Access::Read)
                 && prefix.as_ref().is_none_or(|p| path.to_lowercase().starts_with(p.as_str()))
                 && after.as_ref().is_none_or(|a| created.is_some_and(|c| c >= a.as_str()))
                 && before.as_ref().is_none_or(|b| created.is_some_and(|c| c < b.as_str()))
@@ -91,7 +91,7 @@ impl Session {
     /// some may be missing (see [`LIST_MAX`]).
     pub fn readable_paths(&self) -> OpResult<(Vec<String>, bool)> {
         let (all, cut) = self.all_models()?;
-        Ok((all.iter().filter_map(|m| m["path"].as_str()).filter(|p| self.caller.can(p, Need::Read)).map(str::to_lowercase).collect(), cut))
+        Ok((all.iter().filter_map(|m| m["path"].as_str()).filter(|p| self.caller.may_access(p, Access::Read)).map(str::to_lowercase).collect(), cut))
     }
 
     /// How many of `paths` ([`Session::readable_paths`]) are in project `id`.
@@ -111,7 +111,7 @@ impl Session {
         let mut out = Vec::new();
         let mut named = std::collections::HashSet::new();
         if let Some(st) = self.root.store() {
-            for m in self.files.latest(st).map_err(|e| self.hide(e))? {
+            for m in self.files.latest(st).map_err(|e| self.hide_server_paths(e))? {
                 named.insert(m.path.to_lowercase());
                 let mut v = version_json(&m);
                 v["indexed"] = json!(false);
@@ -135,7 +135,7 @@ impl Session {
         let mut cut = false;
         if let Some((base, client)) = self.root.remote() {
             let objects;
-            (objects, cut) = client.list(base, OWN_DIR).map_err(|e| self.hide(e))?;
+            (objects, cut) = client.list(base, OWN_DIR).map_err(|e| self.hide_server_paths(e))?;
             if cut {
                 log::warn!(target: "ifcnext::http", "{}", cut_note());
             }

@@ -71,6 +71,7 @@ mod request;
 mod routes;
 
 use crate::access::Caller;
+use crate::config::{Settings, MB};
 use crate::workspace::{Session, Workspace};
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
@@ -106,29 +107,24 @@ pub struct Config {
     pub admin: Option<Arc<crate::login::Admin>>,
     /// Signs and checks download links (`GET .../link`).
     pub links: crate::login::LazyLinks,
-    /// Origins (exact, e.g. `https://app.example.com`) that browsers may call from; `*` (any) needs a token.
-    pub cors: Vec<String>,
     pub workers: usize,
-    pub allow_upload: bool,
-    pub max_upload_bytes: u64,
-    pub mcp: bool,
     /// A loopback address without a token (not behind a proxy): the `Host` header is checked.
     pub local: bool,
     /// The port listened on (filled in by [`run`]).
     pub port: u16,
-    /// Connections served at once; more get a 503 (`--max-connections`).
-    pub max_connections: usize,
-    /// Requests per minute per API key (`--rate-limit`; 0: none).
-    pub rate_limit: u32,
-    /// Requests per minute per client address without a key, and for wrong
-    /// credentials (`--rate-limit-anonymous`; 0: none).
-    pub rate_limit_anonymous: u32,
+    /// What the server allows, and its limits.
+    pub settings: Settings,
 }
 
 impl Config {
     /// Whether requests must authenticate (a token, or an admin login, is configured).
     pub fn auth_enabled(&self) -> bool {
         self.token.is_some() || self.admin.is_some()
+    }
+
+    /// The largest upload, in bytes (0: no limit).
+    pub fn max_upload_bytes(&self) -> u64 {
+        self.settings.max_upload_mb.saturating_mul(MB)
     }
 }
 
@@ -162,11 +158,12 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let local = listener.local_addr()?;
     cfg.port = local.port();
+    let max_connections = usize::try_from(cfg.settings.max_connections).unwrap_or(usize::MAX);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(cfg.workers.clamp(1, IO_THREADS))
         // every connection may be reading a body for blocking code (an upload)
         // while the workers work: none of them waits for a thread
-        .max_blocking_threads(cfg.max_connections.saturating_add(cfg.workers).clamp(1, u16::MAX.into()))
+        .max_blocking_threads(max_connections.saturating_add(cfg.workers).clamp(1, u16::MAX.into()))
         .thread_name("ifcnext-serve")
         .enable_all()
         .build()?;
@@ -177,12 +174,11 @@ pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
         if cfg.name == "default" { String::new() } else { format!("[env.{}] ", cfg.name) },
         ws.root_display(),
         auth_label(&cfg),
-        if cfg.mcp { "/mcp" } else { "off" },
-        if cfg.allow_upload { "on" } else { "off" },
+        if cfg.settings.mcp { "/mcp" } else { "off" },
+        if cfg.settings.uploads { "on" } else { "off" },
         if ws.is_writable() { "on" } else { "off" },
         rate_limits(&cfg),
     );
-    let max_connections = cfg.max_connections;
     let permits = Arc::new(Semaphore::new(cfg.workers.clamp(1, Semaphore::MAX_PERMITS)));
     let app = App(Arc::new(Shared { ws, cfg, permits, limiter: Limiter::default() }));
     let router = routes::router(app);
@@ -379,7 +375,7 @@ async fn auth(State(app): State<App>, req: Request, next: Next) -> Response {
         }
         // wrong credentials are counted per address: guessing keys is slow
         Err(e) => {
-            let (rate, counted) = count(&app.limiter, &format!("ip:{}", request_ip(&head.headers, &head.extensions)), app.cfg.rate_limit_anonymous);
+            let (rate, counted) = count(&app.limiter, &format!("ip:{}", request_ip(&head.headers, &head.extensions)), app.cfg.settings.rate_limit_anonymous);
             (rate, Err(counted.err().unwrap_or(e)))
         }
     };

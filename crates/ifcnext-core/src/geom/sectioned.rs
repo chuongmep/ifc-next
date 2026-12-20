@@ -5,7 +5,7 @@
 use super::route::{is_length, mitre, sections, Frames, Route};
 use super::solid::{check_sweep_size, loft_between, same_rings};
 use super::{ArgsExt, ItemContext, Kernel, Profile};
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::tess::{Sampling, P2};
 use crate::{bail, Result, Value};
@@ -17,7 +17,7 @@ enum Seat {
     /// Square to it, moved to the left and up.
     Offset(f64, f64),
     /// In the XY plane of this placement.
-    Placed(Tf),
+    Placed(Transform),
 }
 
 /// A cross section at distance `d` along the curve.
@@ -29,12 +29,12 @@ struct Section<'a> {
 
 impl Section<'_> {
     /// Its points in the coordinates of `frame`, the curve's frame there.
-    fn local(&self, frame: &Tf) -> Vec<V3> {
+    fn local(&self, frame: &Transform) -> Vec<V3> {
         let points = self.profile.rings().flatten();
         match self.seat {
             Seat::Offset(left, up) => points.map(|q| v3(0.0, q[0] + left, q[1] + up)).collect(),
             Seat::Placed(tf) => {
-                let to = frame.inverse().unwrap_or(Tf::IDENTITY).mul(&tf);
+                let to = frame.inverse().unwrap_or(Transform::IDENTITY).mul(&tf);
                 points.map(|q| to.point(v3(q[0], q[1], 0.0))).collect()
             }
         }
@@ -153,9 +153,9 @@ impl Kernel<'_> {
         let (r, a, b) = route;
         let frames = |d: f64, after: bool| {
             let f = r.at(d, after);
-            let x = if canted && r.is_canted() { Tf::rotate(V3::ZERO, f.x, r.tilt(d)).vec(reference) } else { reference };
-            let y = (x - f.x * x.dot(f.x)).norm().unwrap_or(f.y);
-            Tf { x: f.x, y, z: f.x.cross(y), t: f.t }
+            let x = if canted && r.is_canted() { Transform::rotate(V3::ZERO, f.x, r.tilt(d)).direction(reference) } else { reference };
+            let y = (x - f.x * x.dot(f.x)).normalized().unwrap_or(f.y);
+            Transform { x: f.x, y, z: f.x.cross(y), t: f.t }
         };
         let joints = r.joints();
         let mut m = Mesh::default();
@@ -163,7 +163,7 @@ impl Kernel<'_> {
             // open to nothing at its ends: square to the curve there
             let ends = [a, b].map(|d| {
                 let f = frames(d, d == a);
-                Section { d, profile, seat: Seat::Placed(Tf { x: f.y, y: f.z, z: f.x, t: f.t }) }
+                Section { d, profile, seat: Seat::Placed(Transform { x: f.y, y: f.z, z: f.x, t: f.t }) }
             });
             m.append(&skin(&|_| Box::new(frames), &joints, &ends, s, self.eps)?);
         }
@@ -172,11 +172,11 @@ impl Kernel<'_> {
 
     /// Where a cross section position puts its section along directrix `curve` (`r`).
     fn seat(&self, id: u64, curve: u64, r: &Route, from: f64) -> Result<(f64, Seat)> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let offset = |p: &[Value]| -> Result<(f64, Seat)> { Ok((p.number(0)?, Seat::Offset(p.opt_number(1).unwrap_or(0.0), p.opt_number(2).unwrap_or(0.0)))) };
         match ty {
             "IFCAXIS2PLACEMENTLINEAR" => {
-                let (lty, p) = self.ent(a.reference(0)?)?;
+                let (lty, p) = self.type_and_args(a.reference(0)?)?;
                 let on_directrix = lty == "IFCPOINTBYDISTANCEEXPRESSION" && p.opt_reference(4) == Some(curve);
                 let plain = a.opt_reference(1).is_none() && a.opt_reference(2).is_none() && p.opt_number(3).unwrap_or(0.0) == 0.0;
                 if on_directrix && plain {
@@ -185,7 +185,7 @@ impl Kernel<'_> {
                 let f = self.placement_on_curve(&a)?;
                 let d = if on_directrix { p.number(0)? } else { r.nearest(f.t, from) };
                 // its direction is that of the curve, or the x axis of the section itself
-                let tf = if f.x.dot(r.at(d, false).x).abs() > 0.7 { Tf { x: f.y, y: f.z, z: f.x, t: f.t } } else { Tf { x: f.x, y: f.z, z: f.x.cross(f.z), t: f.t } };
+                let tf = if f.x.dot(r.at(d, false).x).abs() > 0.7 { Transform { x: f.y, y: f.z, z: f.x, t: f.t } } else { Transform { x: f.x, y: f.z, z: f.x.cross(f.z), t: f.t } };
                 Ok((d, Seat::Placed(tf)))
             }
             // IFC4X1
@@ -246,8 +246,8 @@ impl Kernel<'_> {
         let vertical = a.at(3).as_bool() == Some(true);
         let frames = |d: f64, after: bool| {
             let f = r.at(d, after);
-            match v3(f.x.x, f.x.y, 0.0).norm() {
-                Some(x) if vertical && !r.is_canted() => Tf { x, y: V3::Z.cross(x), z: V3::Z, t: f.t },
+            match v3(f.x.x, f.x.y, 0.0).normalized() {
+                Some(x) if vertical && !r.is_canted() => Transform { x, y: V3::Z.cross(x), z: V3::Z, t: f.t },
                 _ => f,
             }
         };
@@ -262,7 +262,7 @@ impl Kernel<'_> {
 
     /// The points of a cross section of a surface, and their tags.
     fn cross_line(&self, id: u64, cx: &mut ItemContext) -> Result<(Vec<P2>, Option<Vec<String>>)> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         if ty == "IFCOPENCROSSPROFILEDEF" {
             let p = self.cross_profile(&a)?;
             let tags: Vec<String> = a.at(5).as_list().unwrap_or(&[]).iter().map(|t| t.as_str().map(|s| s.to_string()).unwrap_or_default()).collect();
@@ -328,8 +328,8 @@ impl Kernel<'_> {
             let up = ups[i];
             Box::new(move |d, after| {
                 let f = route.at(d, after);
-                let y = up.cross(f.x).norm().unwrap_or(f.y);
-                Tf { x: f.x, y, z: f.x.cross(y), t: f.t }
+                let y = up.cross(f.x).normalized().unwrap_or(f.y);
+                Transform { x: f.x, y, z: f.x.cross(y), t: f.t }
             })
         };
         let joints = r.joints();

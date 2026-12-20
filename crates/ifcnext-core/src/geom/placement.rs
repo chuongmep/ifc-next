@@ -2,7 +2,7 @@
 //! placement.
 
 use super::{v3_from, ArgsExt, ItemContext, Kernel};
-use crate::math::{frame, v3, Tf, V3};
+use crate::math::{frame, v3, Transform, V3};
 use crate::tess::{offset_polyline, Sampling, P2};
 use crate::{bail, FxMap, FxSet, Result, Value};
 use rayon::prelude::*;
@@ -10,7 +10,7 @@ use rayon::prelude::*;
 /// World transforms of all object placements, read once by [`Kernel::new`].
 #[derive(Default)]
 pub(super) struct Placements {
-    tf: FxMap<u64, Tf>,
+    tf: FxMap<u64, Transform>,
     /// Placements that fell back to identity (unsupported, like
     /// IfcGridPlacement, or broken), or that sit on one that did; reported
     /// as a warning of the products placed by them.
@@ -63,7 +63,7 @@ impl Kernel<'_> {
             Some(id) => id,
             None => bail!("expected point reference"),
         };
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         if ty == "IFCPOINTBYDISTANCEEXPRESSION" {
             return Ok(self.point_on_curve(id)?.t);
         }
@@ -71,14 +71,14 @@ impl Kernel<'_> {
     }
 
     pub(crate) fn direction(&self, v: &Value) -> Option<V3> {
-        let (_, a) = self.ent(v.as_ref()?).ok()?;
-        v3_from(a.at(0)).norm()
+        let (_, a) = self.type_and_args(v.as_ref()?).ok()?;
+        v3_from(a.at(0)).normalized()
     }
 
     /// IfcAxis2Placement2D/3D, IfcAxis1Placement, IfcAxis2PlacementLinear (or `$` → identity).
-    pub(crate) fn placement(&self, v: &Value) -> Result<Tf> {
-        let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
-        let (ty, a) = self.ent(id)?;
+    pub(crate) fn placement(&self, v: &Value) -> Result<Transform> {
+        let Some(id) = v.as_ref() else { return Ok(Transform::IDENTITY) };
+        let (ty, a) = self.type_and_args(id)?;
         if ty == "IFCAXIS2PLACEMENTLINEAR" {
             return self.placement_on_curve(&a);
         }
@@ -92,9 +92,9 @@ impl Kernel<'_> {
     }
 
     /// IfcCartesianTransformationOperator2D/3D (incl. non-uniform).
-    pub(crate) fn transform_op(&self, v: &Value) -> Result<Tf> {
-        let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
-        let (ty, a) = self.ent(id)?;
+    pub(crate) fn transform_op(&self, v: &Value) -> Result<Transform> {
+        let Some(id) = v.as_ref() else { return Ok(Transform::IDENTITY) };
+        let (ty, a) = self.type_and_args(id)?;
         let o = self.point(a.at(2))?;
         let s = a.opt_number(3).unwrap_or(1.0);
         let three = ty.contains("3D");
@@ -110,11 +110,11 @@ impl Kernel<'_> {
             // and x parts taken out. Its sign is kept, so it may mirror; z × x
             // only when it is degenerate
             let y = ax2.unwrap_or(V3::Y);
-            let y = (y - f.z * y.dot(f.z) - f.x * y.dot(f.x)).norm().unwrap_or(f.y);
+            let y = (y - f.z * y.dot(f.z) - f.x * y.dot(f.x)).normalized().unwrap_or(f.y);
             (f.x, y, f.z)
         } else {
             let perp = |d: V3| v3(-d.y, d.x, 0.0);
-            let flat = |d: Option<V3>| d.and_then(|d| v3(d.x, d.y, 0.0).norm());
+            let flat = |d: Option<V3>| d.and_then(|d| v3(d.x, d.y, 0.0).normalized());
             match (flat(ax1), flat(ax2)) {
                 // x = Axis1, y = its orthogonal complement, turned to Axis2's side
                 (Some(x), ax2) => {
@@ -135,10 +135,10 @@ impl Kernel<'_> {
         } else {
             (s, if three { s } else { 1.0 })
         };
-        Ok(Tf { x: x * s, y: y * s2, z: z * s3, t: o })
+        Ok(Transform { x: x * s, y: y * s2, z: z * s3, t: o })
     }
 
-    fn object_placement(&self, id: u64, depth: usize, memo: &mut Placements) -> Tf {
+    fn object_placement(&self, id: u64, depth: usize, memo: &mut Placements) -> Transform {
         if let Some(t) = memo.tf.get(&id) {
             return *t;
         }
@@ -146,7 +146,7 @@ impl Kernel<'_> {
             Ok(tf) => tf,
             Err(e) => {
                 memo.issues.insert(id, format!("placement #{id}: {e}; identity used"));
-                Tf::IDENTITY
+                Transform::IDENTITY
             }
         };
         memo.tf.insert(id, tf);
@@ -154,8 +154,8 @@ impl Kernel<'_> {
     }
 
     /// World transform of object placement `id`: its parent's (`PlacementRelTo`) times its own.
-    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut Placements) -> Result<Tf> {
-        let (ty, a) = self.ent(id)?;
+    fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut Placements) -> Result<Transform> {
+        let (ty, a) = self.type_and_args(id)?;
         let local = match ty {
             "IFCLOCALPLACEMENT" => 1, // RelativePlacement
             // the CartesianPosition that some exporters add, else the place on the curve
@@ -179,9 +179,9 @@ impl Kernel<'_> {
                 if let Some(issue) = memo.issues.get(&p).cloned() {
                     memo.issues.insert(id, issue);
                 }
-                memo.tf.get(&p).copied().unwrap_or(Tf::IDENTITY)
+                memo.tf.get(&p).copied().unwrap_or(Transform::IDENTITY)
             }
-            None => Tf::IDENTITY,
+            None => Transform::IDENTITY,
         };
         let own = if ty == "IFCGRIDPLACEMENT" { self.grid_placement(&a)? } else { self.placement(a.at(local))? };
         Ok(parent.mul(&own))
@@ -189,13 +189,13 @@ impl Kernel<'_> {
 
     /// The object placement that `id` is relative to.
     fn parent_placement(&self, id: u64) -> Option<u64> {
-        let (ty, a) = self.ent(id).ok()?;
+        let (ty, a) = self.type_and_args(id).ok()?;
         if ty != "IFCGRIDPLACEMENT" {
             return a.opt_reference(0);
         }
         // IFC4X3 says what it is relative to; before, that is the grid of its axes
         a.opt_reference(0).filter(|_| a.len() > 2).or_else(|| {
-            let (_, at) = self.ent(a.opt_reference(a.len().checked_sub(2)?)?).ok()?;
+            let (_, at) = self.type_and_args(a.opt_reference(a.len().checked_sub(2)?)?).ok()?;
             self.placements.grids.get(at.at(0).as_refs().first()?).copied()
         })
     }
@@ -203,7 +203,7 @@ impl Kernel<'_> {
     /// IfcGridPlacement (its attributes `a`), in the coordinates of the grid:
     /// at the crossing of two axes, turned as the first axis, a direction or
     /// a second crossing says.
-    fn grid_placement(&self, a: &[Value]) -> Result<Tf> {
+    fn grid_placement(&self, a: &[Value]) -> Result<Transform> {
         // PlacementLocation and PlacementRefDirection are the last two
         let n = a.len().max(2);
         let Some(at) = a.opt_reference(n - 2) else { bail!("IFCGRIDPLACEMENT without a location") };
@@ -218,16 +218,16 @@ impl Kernel<'_> {
 
     /// IfcVirtualGridIntersection: the point, and the direction of its first axis there.
     fn grid_crossing(&self, id: u64) -> Result<(V3, V3)> {
-        let (_, a) = self.ent(id)?;
+        let (_, a) = self.type_and_args(id)?;
         let offsets = a.at(1).as_f64s().unwrap_or_default();
         let offset = |i: usize| offsets.get(i).copied().unwrap_or(0.0);
         let mut axes = Vec::with_capacity(2);
         for (i, axis) in a.at(0).as_refs().into_iter().take(2).enumerate() {
-            let (_, ax) = self.ent(axis)?;
+            let (_, ax) = self.type_and_args(axis)?;
             let curve = ax.reference(1)?;
             let pts = if self.model.type_of(curve) == Some("IFCLINE") {
-                let (_, l) = self.ent(curve)?;
-                let (_, v) = self.ent(l.reference(1)?)?;
+                let (_, l) = self.type_and_args(curve)?;
+                let (_, v) = self.type_and_args(l.reference(1)?)?;
                 let o = self.point(l.at(0))?;
                 vec![o, o + self.direction(v.at(0)).unwrap_or(V3::X) * v.opt_number(1).unwrap_or(1.0)]
             } else {
@@ -262,7 +262,7 @@ impl Kernel<'_> {
             }
             if !seen.insert(parent) {
                 memo.issues.insert(last, format!("placement #{last}: relative to itself, parent #{parent} ignored"));
-                memo.tf.insert(last, Tf::IDENTITY);
+                memo.tf.insert(last, Transform::IDENTITY);
                 break;
             }
             chain.push(parent);
@@ -304,8 +304,8 @@ impl Kernel<'_> {
     }
 
     /// World transform of an `IfcObjectPlacement`.
-    pub fn object_transform(&self, id: u64) -> Tf {
-        self.placements.tf.get(&id).copied().unwrap_or(Tf::IDENTITY)
+    pub fn object_transform(&self, id: u64) -> Transform {
+        self.placements.tf.get(&id).copied().unwrap_or(Transform::IDENTITY)
     }
 
     /// Why object placement `id` (or one it is relative to) fell back to identity.

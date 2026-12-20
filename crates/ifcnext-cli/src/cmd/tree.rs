@@ -1,14 +1,14 @@
 //! `ifcnext tree`: the spatial decomposition tree.
 
 use super::{found, Ctx};
-use crate::error::R;
+use crate::error::CommandResult;
 use crate::output::Out;
 use ifcnext::meta;
 use ifcnext_ops::ops::model as model_ops;
 use std::io::Write;
 use std::path::Path;
 
-pub fn run(cx: &Ctx, file: &Path) -> R {
+pub fn run(cx: &Ctx, file: &Path) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let mut out = Out::new(cx.fmt);
     let roots = if out.machine() {

@@ -1,6 +1,6 @@
 //! Indexed triangle mesh with the clean-up operations the kernel relies on.
 
-use crate::math::{Tf, V3};
+use crate::math::{Transform, V3};
 use std::cell::RefCell;
 
 /// `x.round() as i64` (halves away from zero, saturating), without the
@@ -144,7 +144,7 @@ impl Mesh {
     }
     /// Push a vertex and return its index.
     #[inline]
-    pub fn vertex(&mut self, p: V3) -> u32 {
+    pub fn add_vertex(&mut self, p: V3) -> u32 {
         self.pos.push(p);
         self.pos.len() as u32 - 1
     }
@@ -159,7 +159,7 @@ impl Mesh {
         self.tri.iter_mut().for_each(|t| t.swap(1, 2));
     }
     /// Transform in place; mirroring transforms keep faces outward.
-    pub fn transform(&mut self, tf: &Tf) {
+    pub fn transform(&mut self, tf: &Transform) {
         if tf.is_identity() {
             return;
         }
@@ -169,7 +169,7 @@ impl Mesh {
         }
     }
     /// Consuming version of [`Mesh::transform`].
-    pub fn transformed(mut self, tf: &Tf) -> Mesh {
+    pub fn transformed(mut self, tf: &Transform) -> Mesh {
         self.transform(tf);
         self
     }
@@ -320,6 +320,7 @@ impl Mesh {
     }
 
     /// [`Mesh::fix_t_junctions`] with the mesh's edges `edges`, if they are known.
+    #[expect(clippy::too_many_lines, reason = "the steps share their buffers; a hot path")]
     fn split_open_edges(&mut self, eps: f64, edges: Option<Edges>) -> bool {
         let n = self.pos.len();
         if n < 4 {
@@ -425,7 +426,7 @@ impl Mesh {
             // original triangle, so each fan triangle is valid regardless of
             // how nearly collinear the inserted points are.
             let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
-            let ci = out.vertex((a + b + c) * (1.0 / 3.0));
+            let ci = out.add_vertex((a + b + c) * (1.0 / 3.0));
             for i in 0..ring.len() {
                 out.tri.push([ring[i], ring[(i + 1) % ring.len()], ci]);
             }
@@ -542,7 +543,7 @@ impl Mesh {
     pub fn cuboid(a: V3, b: V3) -> Mesh {
         let mut m = Mesh::default();
         for i in 0..8 {
-            m.vertex(crate::math::v3(
+            m.add_vertex(crate::math::v3(
                 if i & 1 == 0 { a.x } else { b.x },
                 if i & 2 == 0 { a.y } else { b.y },
                 if i & 4 == 0 { a.z } else { b.z },
@@ -575,7 +576,7 @@ mod tests {
     #[test]
     fn mirror_keeps_orientation() {
         let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
-        let mirror = Tf { x: -V3::X, ..Tf::IDENTITY };
+        let mirror = Transform { x: -V3::X, ..Transform::IDENTITY };
         m.transform(&mirror);
         assert!(m.volume() > 0.0);
     }
@@ -586,10 +587,10 @@ mod tests {
         // split into a triangle soup
         let mut soup = Mesh::default();
         for t in &a.tri {
-            let i = [soup.vertex(a.pos[t[0] as usize]), soup.vertex(a.pos[t[1] as usize]), soup.vertex(a.pos[t[2] as usize])];
+            let i = [soup.add_vertex(a.pos[t[0] as usize]), soup.add_vertex(a.pos[t[1] as usize]), soup.add_vertex(a.pos[t[2] as usize])];
             soup.tri.push(i);
         }
-        let d = soup.vertex(v3(5., 5., 5.));
+        let d = soup.add_vertex(v3(5., 5., 5.));
         soup.tri.push([d, d, 0]);
         assert!(!soup.is_closed());
         soup.weld(1e-6);
@@ -606,10 +607,10 @@ mod tests {
         // a triangle below y = 0 whose top edge meets two triangles above it at P1:
         // the long edge is open and P1, an end of open edges, splits it
         let mut m = Mesh::default();
-        let [p0, p1, p2, q, r] = [v3(0., 0., 0.), v3(1., 0., 0.), v3(2., 0., 0.), v3(1., -1., 0.), v3(1., 1., 0.)].map(|p| m.vertex(p));
+        let [p0, p1, p2, q, r] = [v3(0., 0., 0.), v3(1., 0., 0.), v3(2., 0., 0.), v3(1., -1., 0.), v3(1., 1., 0.)].map(|p| m.add_vertex(p));
         m.tri = vec![[p0, q, p2], [p0, p1, r], [p1, p2, r]];
         // a vertex lying on the sewn edge P1-R belongs to no open edge: it splits nothing
-        m.vertex(v3(1., 0.5, 0.));
+        m.add_vertex(v3(1., 0.5, 0.));
         let open_edges = |m: &Mesh| {
             let mut e: FxMap<(u32, u32), i32> = FxMap::default();
             for t in &m.tri {
@@ -638,7 +639,7 @@ mod tests {
         let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
         let t = m.tri[0];
         let (a, b) = (t[0], t[1]);
-        let mid = m.vertex((m.pos[a as usize] + m.pos[b as usize]) * 0.5);
+        let mid = m.add_vertex((m.pos[a as usize] + m.pos[b as usize]) * 0.5);
         m.tri.push([a, mid, b]);
         assert!(!m.is_closed());
         assert!(m.fix_t_junctions(1e-9));
@@ -661,10 +662,10 @@ mod tests {
         for _ in 0..tris {
             let t = [0; 3].map(|_| {
                 let c = [0; 3].map(|_| (noise(seed) % side) as f64 + (noise(seed) % 100) as f64 * 1e-9);
-                m.vertex(if noise(seed).is_multiple_of(200) { v3(f64::NAN, 0., 0.) } else { v3(c[0], c[1], c[2]) })
+                m.add_vertex(if noise(seed).is_multiple_of(200) { v3(f64::NAN, 0., 0.) } else { v3(c[0], c[1], c[2]) })
             });
             m.tri.push(t);
-            m.vertex(v3(9., 9., 9.)); // used by no triangle
+            m.add_vertex(v3(9., 9., 9.)); // used by no triangle
         }
         m
     }

@@ -14,12 +14,12 @@ mod group;
 mod index;
 mod record;
 
-pub use coverage::{duplicate_storey_names, host_storeys, HostStorey, SpatialCoverage};
-pub use filter::{wildcard, Filter, Op};
+pub use coverage::{duplicate_storey_names, storey_mismatches, StoreyMismatch, SpatialCoverage};
+pub use filter::{wildcard, Filter, FilterOp};
 pub use group::{group, GroupRow};
-pub use index::{Index, Need};
+pub use index::{RecordBuilder, NeededFields};
 pub(crate) use index::is_type_object;
-pub use record::{Record, Val, FIELDS};
+pub use record::{Record, FieldValue, FIELDS};
 
 use crate::{attr, Model, Result};
 use rayon::prelude::*;
@@ -55,10 +55,10 @@ pub struct Query {
 
 impl Query {
     /// Fields that records must carry for filters and output.
-    pub fn need(&self) -> Need {
+    pub fn need(&self) -> NeededFields {
         match &self.select {
-            None => Need::all(),
-            Some(sel) => Need::for_fields(Some(sel.iter().map(String::as_str).chain(self.filters.iter().map(|f| f.field.as_str())))),
+            None => NeededFields::all(),
+            Some(sel) => NeededFields::for_fields(Some(sel.iter().map(String::as_str).chain(self.filters.iter().map(|f| f.field.as_str())))),
         }
     }
 
@@ -90,7 +90,7 @@ impl Query {
     /// stop). Records are built in parallel batches. Returns the number of
     /// records passed to `sink`.
     pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
-        let ix = Index::new(m, self.need());
+        let ix = RecordBuilder::new(m, self.need());
         let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
         ids.par_sort_unstable();
         const BATCH: usize = 1 << 16;
@@ -181,7 +181,7 @@ mod tests {
         let full = group(&m, &Query::default(), &["type".into()], &["id".into()]).unwrap();
         assert_eq!(fast.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>(), full.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>());
         // id/type-only records skip attribute decoding
-        let ix = Index::new(&m, Need::for_fields(Some(["id", "type"])));
-        assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&Val::Null));
+        let ix = RecordBuilder::new(&m, NeededFields::for_fields(Some(["id", "type"])));
+        assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&FieldValue::Null));
     }
 }

@@ -26,7 +26,7 @@ const MCP_BODY_LIMIT: usize = 1 << 20;
 pub(super) fn router(app: App) -> Router {
     let model = "/v1/projects/{project}/models/{model}";
     let routes = Router::new()
-        .route("/mcp", if app.cfg.mcp { post(mcp) } else { any(no_mcp) })
+        .route("/mcp", if app.cfg.settings.mcp { post(mcp) } else { any(no_mcp) })
         .route("/v1/auth/status", get(auth::status))
         .route("/v1/auth/api-keys", get(auth::list_keys).post(auth::create_key))
         .route("/v1/auth/api-keys/{key_id}", get(auth::get_key).delete(auth::revoke_key))

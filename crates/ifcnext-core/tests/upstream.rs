@@ -125,7 +125,7 @@ fn swept_disk_reversed_arc_start() {
     assert_solid(&arc_line, "reversed arc + line");
     assert_close(arc_line.volume(), annulus * (PI / 2.0 + 1.0), 2e-3, "arc + line sweep");
     // the volume must not depend on where the solid is
-    let moved = arc_line.clone().transformed(&ifcnext_core::math::Tf::translate(v3(100., -50., 7.)));
+    let moved = arc_line.clone().transformed(&ifcnext_core::math::Transform::translate(v3(100., -50., 7.)));
     assert_close(moved.volume(), arc_line.volume(), 1e-6, "translated volume");
 }
 

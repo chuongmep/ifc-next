@@ -25,6 +25,10 @@ ifcnext-ops = { path = "crates/ifcnext-ops", version = "0.5.0" }
 ifcnext-convert = { path = "crates/ifcnext-convert", version = "0.5.0" }
 ifcnext-validate = { path = "crates/ifcnext-validate", version = "0.5.0" }
 
+# Every crate takes these (`[lints] workspace = true`); the limit is in clippy.toml.
+[workspace.lints.clippy]
+too_many_lines = "warn"
+
 [profile.release]
 opt-level = 3
 lto = "fat"

@@ -82,7 +82,7 @@ const MAX_TREE_DEPTH: usize = 64;
 fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mut FxSet<u64>) -> Node {
     let e = m.get(id);
     let a = e.and_then(|e| e.args().ok()).unwrap_or_default();
-    let s = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+    let s = |i: usize| attr::text(&a, i).unwrap_or_default();
     let mut children: Vec<Node> = Vec::new();
     if depth < MAX_TREE_DEPTH {
         if let Some(c) = kids.get(&id) {

@@ -42,9 +42,6 @@ pub enum ModelValue {
     Bool(bool),
 }
 
-/// Short name of [`ModelValue`].
-pub type Mv = ModelValue;
-
 /// Whether `s` is a number as XSD writes one: `42`, `-4.2`, `1.`, `.5`, `1e3`.
 pub fn is_number(s: &str) -> bool {
     let s = s.trim();
@@ -231,19 +228,19 @@ mod tests {
     #[test]
     fn matching() {
         let s = |v: &str| Val::Simple(v.into());
-        assert!(s("42").matches(&Mv::Int(42)));
-        assert!(!s("42.0").matches(&Mv::Int(42)));
-        assert!(s("42").matches(&Mv::Real(42.0)));
-        assert!(!s("42,3").matches(&Mv::Real(42.3)));
-        assert!(s("1.").matches(&Mv::Real(1.000002)));
-        assert!(!s("1.").matches(&Mv::Real(1.0000021)));
-        assert!(s("false").matches(&Mv::Bool(false)));
-        assert!(!s("FALSE").matches(&Mv::Bool(false)));
-        assert!(!s("foo").matches(&Mv::Text("Foo".into())));
+        assert!(s("42").matches(&ModelValue::Int(42)));
+        assert!(!s("42.0").matches(&ModelValue::Int(42)));
+        assert!(s("42").matches(&ModelValue::Real(42.0)));
+        assert!(!s("42,3").matches(&ModelValue::Real(42.3)));
+        assert!(s("1.").matches(&ModelValue::Real(1.000002)));
+        assert!(!s("1.").matches(&ModelValue::Real(1.0000021)));
+        assert!(s("false").matches(&ModelValue::Bool(false)));
+        assert!(!s("FALSE").matches(&ModelValue::Bool(false)));
+        assert!(!s("foo").matches(&ModelValue::Text("Foo".into())));
         let r = Val::from_json(&json!({"patterns": ["A.*"], "bounds": []})).unwrap();
-        assert!(r.matches(&Mv::Text("AB".into())));
-        assert!(!r.matches(&Mv::Real(1.0)), "patterns apply to text only");
+        assert!(r.matches(&ModelValue::Text("AB".into())));
+        assert!(!r.matches(&ModelValue::Real(1.0)), "patterns apply to text only");
         let b = Val::from_json(&json!({"bounds": [[">", "0"], ["<=", "10"]]})).unwrap();
-        assert!(b.matches(&Mv::Real(10.0)) && !b.matches(&Mv::Real(0.0)) && !b.matches(&Mv::Text("5".into())));
+        assert!(b.matches(&ModelValue::Real(10.0)) && !b.matches(&ModelValue::Real(0.0)) && !b.matches(&ModelValue::Text("5".into())));
     }
 }

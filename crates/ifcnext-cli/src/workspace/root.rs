@@ -103,7 +103,7 @@ impl Root {
 
     /// Error messages name files relative to the served folder: clients never
     /// see the server's absolute paths.
-    pub(super) fn hide(&self, mut e: OpError) -> OpError {
+    pub(super) fn hide_server_path(&self, mut e: OpError) -> OpError {
         if let Some((base, _)) = &self.remote {
             // a URL's redacted query (`?...`) follows the whole path, not the root's
             let base = base.to_string();

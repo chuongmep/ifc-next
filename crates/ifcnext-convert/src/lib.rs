@@ -54,6 +54,7 @@ mod parquet;
 mod sqlite;
 mod table;
 mod text;
+mod unique;
 mod usd;
 mod xer;
 mod xlsx;
@@ -63,6 +64,7 @@ pub use clock::set_clock;
 pub use error::{Error, ErrorKind, Result};
 pub use format::{Format, FormatInfo, Kind, FORMATS};
 
+use ifcnext::query::Filter;
 use ifcnext::Model;
 use std::path::{Path, PathBuf};
 
@@ -198,6 +200,13 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// [`Options::filters`], parsed.
+    fn parsed_filters(&self) -> Result<Vec<Filter>> {
+        self.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect()
+    }
+}
+
 /// Rows and columns written to one table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableReport {
@@ -300,9 +309,7 @@ pub fn convert_bytes(model: &Model, o: &Options) -> Result<(Vec<u8>, Report)> {
 
 /// Option errors found before anything is read or written.
 fn check_options(format: Format, o: &Options) -> Result<()> {
-    for f in &o.filters {
-        ifcnext::query::Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))?;
-    }
+    o.parsed_filters()?;
     if format.kind() == Kind::Data {
         let tables = data::tables(format, o)?;
         if tables.is_empty() {

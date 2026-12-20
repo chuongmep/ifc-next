@@ -103,61 +103,19 @@ impl Indexer {
             return;
         }
         if self.header.is_none() {
-            self.tail.extend_from_slice(piece);
-            match step::parse_header(&self.tail) {
-                Ok((h, data)) => {
-                    self.header = Some(h);
-                    self.tail.drain(..data);
-                    self.tail_at = data;
-                    if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
-                        self.scan_tail();
-                    }
-                }
-                // not all there yet (or not a STEP file: `finish` says so)
-                Err(_) if self.tail.len() > HEADER_MAX => self.give_up(),
-                Err(_) => {}
-            }
+            self.push_header(piece);
             return;
         }
-        let (mut piece, mut at) = (piece, at);
         if piece.len() < self.small {
             if self.tail.is_empty() {
                 self.tail_at = at;
             }
             self.tail.extend_from_slice(piece);
-            if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
-                self.scan_tail();
-            }
+            self.scan_tail_if_large();
             return;
         }
-        if !self.tail.is_empty() {
-            // end the tail at the first statement of this piece, scan it, and
-            // go on in the piece itself (no copy of it)
-            let Some(b) = first_boundary(&self.tail, piece) else {
-                // one statement longer than the piece
-                if self.tail.len() + piece.len() > self.tail_max {
-                    self.give_up();
-                } else {
-                    self.tail.extend_from_slice(piece);
-                }
-                return;
-            };
-            self.tail.extend_from_slice(&piece[..b]);
-            let tail = std::mem::take(&mut self.tail);
-            let n = self.scan(&tail, self.tail_at);
-            if n < tail.len() {
-                // stopped at a boundary that was not one: the rest of the
-                // tail and the piece go on together
-                self.tail = tail;
-                self.tail.drain(..n);
-                self.tail_at += n;
-                self.tail.extend_from_slice(&piece[b..]);
-                self.scan_tail();
-                return;
-            }
-            piece = &piece[b..];
-            at += b;
-        }
+        let Some(used) = self.end_tail_in(piece) else { return };
+        let (piece, at) = (&piece[used..], at + used);
         let cut = last_boundary(piece);
         let n = self.scan(&piece[..cut], at);
         if piece.len() - n > self.tail_max {
@@ -166,6 +124,61 @@ impl Indexer {
         }
         self.tail_at = at + n;
         self.tail.extend_from_slice(&piece[n..]);
+    }
+
+    /// The next bytes while the header is not complete: they wait in the tail.
+    fn push_header(&mut self, piece: &[u8]) {
+        self.tail.extend_from_slice(piece);
+        match step::parse_header(&self.tail) {
+            Ok((h, data)) => {
+                self.header = Some(h);
+                self.tail.drain(..data);
+                self.tail_at = data;
+                self.scan_tail_if_large();
+            }
+            // not all there yet (or not a STEP file: `finish` says so)
+            Err(_) if self.tail.len() > HEADER_MAX => self.give_up(),
+            Err(_) => {}
+        }
+    }
+
+    /// End the tail at the first statement of `piece` and scan it: the bytes of
+    /// `piece` this used, so that the scan goes on in the piece itself (no copy
+    /// of it). `None` when the whole piece went into the tail, or indexing gave up.
+    fn end_tail_in(&mut self, piece: &[u8]) -> Option<usize> {
+        if self.tail.is_empty() {
+            return Some(0);
+        }
+        let Some(b) = first_boundary(&self.tail, piece) else {
+            // one statement longer than the piece
+            if self.tail.len() + piece.len() > self.tail_max {
+                self.give_up();
+            } else {
+                self.tail.extend_from_slice(piece);
+            }
+            return None;
+        };
+        self.tail.extend_from_slice(&piece[..b]);
+        let tail = std::mem::take(&mut self.tail);
+        let n = self.scan(&tail, self.tail_at);
+        if n < tail.len() {
+            // stopped at a boundary that was not one: the rest of the
+            // tail and the piece go on together
+            self.tail = tail;
+            self.tail.drain(..n);
+            self.tail_at += n;
+            self.tail.extend_from_slice(&piece[b..]);
+            self.scan_tail();
+            return None;
+        }
+        Some(b)
+    }
+
+    /// Scan the tail once enough small pieces are gathered in it.
+    fn scan_tail_if_large(&mut self) {
+        if self.tail.len() >= self.small || self.tail.len() > self.tail_max {
+            self.scan_tail();
+        }
     }
 
     /// Scan the tail up to its last statement boundary.

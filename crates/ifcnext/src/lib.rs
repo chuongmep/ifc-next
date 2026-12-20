@@ -32,13 +32,13 @@
 //!
 //! # Properties, with and without units
 //!
-//! Select `"Pset.Property"` fields: each value is a [`query::Val`] in the file's units.
+//! Select `"Pset.Property"` fields: each value is a [`query::FieldValue`] in the file's units.
 //! [`meta::field_units`] gives the unit of each field that has one (the unit named on the
 //! property, else the project's unit for that kind of value). The whole program is
 //! `examples/properties.rs`.
 //!
 //! ```no_run
-//! use ifcnext::query::{Query, Val};
+//! use ifcnext::query::{Query, FieldValue};
 //! use ifcnext::{meta, units::Units, Model};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -49,7 +49,7 @@
 //! let q = Query { types: vec!["IfcWall".into()], select: Some(fields.clone()), ..Default::default() };
 //! q.run(&m, |r| {
 //!     for f in &fields {
-//!         let value = r.get(f).map(Val::to_text).unwrap_or_default(); // "4000": value only
+//!         let value = r.get(f).map(FieldValue::to_text).unwrap_or_default(); // "4000": value only
 //!         let with_unit = format!("{value} {}", unit.get(f).map_or("", String::as_str)); // "4000 mm"
 //!         println!("{f} = {}", with_unit.trim_end());
 //!     }

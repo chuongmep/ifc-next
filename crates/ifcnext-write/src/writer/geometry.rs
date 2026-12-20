@@ -9,7 +9,7 @@ use std::io::Write;
 
 impl<W: Write> Writer<W> {
     pub(super) fn point(&mut self, p: [f64; 3]) -> Result<Id> {
-        self.e(&format!("IFCCARTESIANPOINT({})", step::reals(&p)))
+        self.write_entity(&format!("IFCCARTESIANPOINT({})", step::reals(&p)))
     }
 
     pub(super) fn direction(&mut self, d: [f64; 3]) -> Result<Id> {
@@ -19,18 +19,18 @@ impl<W: Write> Writer<W> {
         if d == [1.0, 0.0, 0.0] {
             return Ok(self.dir_x);
         }
-        self.e(&format!("IFCDIRECTION({})", step::reals(&d)))
+        self.write_entity(&format!("IFCDIRECTION({})", step::reals(&d)))
     }
 
     /// `IfcAxis2Placement3D` (shared world placement when identity).
     pub(super) fn axis3(&mut self, p: &Placement) -> Result<Id> {
         let (x, z) = p.axes()?;
         if p.origin == [0.0; 3] && (z[2] - 1.0).abs() < 1e-12 && (x[0] - 1.0).abs() < 1e-12 {
-            return Ok(self.wcs);
+            return Ok(self.origin_placement_3d);
         }
         let o = self.point(p.origin)?;
         let (zi, xi) = if (z[2] - 1.0).abs() < 1e-12 && (x[0] - 1.0).abs() < 1e-12 { (self.dir_z, self.dir_x) } else { (self.direction(z)?, self.direction(x)?) };
-        self.e(&format!("IFCAXIS2PLACEMENT3D(#{o},#{zi},#{xi})"))
+        self.write_entity(&format!("IFCAXIS2PLACEMENT3D(#{o},#{zi},#{xi})"))
     }
 
     pub(super) fn style(&mut self, c: Rgba) -> Result<Id> {
@@ -39,12 +39,12 @@ impl<W: Write> Writer<W> {
         if let Some(&s) = self.styles.get(&key) {
             return Ok(s);
         }
-        let rgb = self.e(&format!("IFCCOLOURRGB($,{},{},{})", step::real(c[0]), step::real(c[1]), step::real(c[2])))?;
-        let rendering = self.e(&format!("IFCSURFACESTYLERENDERING(#{rgb},{},$,$,$,$,$,$,.NOTDEFINED.)", step::real(1.0 - c[3])))?;
+        let rgb = self.write_entity(&format!("IFCCOLOURRGB($,{},{},{})", step::real(c[0]), step::real(c[1]), step::real(c[2])))?;
+        let rendering = self.write_entity(&format!("IFCSURFACESTYLERENDERING(#{rgb},{},$,$,$,$,$,$,.NOTDEFINED.)", step::real(1.0 - c[3])))?;
         let side = if c[3] < 1.0 { ".BOTH." } else { ".POSITIVE." };
-        let ss = self.e(&format!("IFCSURFACESTYLE($,{side},(#{rendering}))"))?;
+        let ss = self.write_entity(&format!("IFCSURFACESTYLE($,{side},(#{rendering}))"))?;
         // IFC2X3 wraps styles in IfcPresentationStyleAssignment
-        let s = if self.ifc4() { ss } else { self.e(&format!("IFCPRESENTATIONSTYLEASSIGNMENT((#{ss}))"))? };
+        let s = if self.ifc4() { ss } else { self.write_entity(&format!("IFCPRESENTATIONSTYLEASSIGNMENT((#{ss}))"))? };
         self.styles.insert(key, s);
         Ok(s)
     }
@@ -52,7 +52,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn style_item(&mut self, item: Id, c: Rgba) -> Result<()> {
         if self.styled.insert(item) {
             let s = self.style(c)?;
-            self.e(&format!("IFCSTYLEDITEM(#{item},(#{s}),$)"))?;
+            self.write_entity(&format!("IFCSTYLEDITEM(#{item},(#{s}),$)"))?;
         }
         Ok(())
     }
@@ -72,7 +72,7 @@ impl<W: Write> Writer<W> {
         if let Some(i) = m.positions.iter().position(|v| !v.is_finite()) {
             bail!("mesh vertex {} is not finite", i / 3);
         }
-        if !m.indices.chunks_exact(3).any(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+        if !m.indices.chunks_exact(3).any(is_proper) {
             bail!("mesh has no triangles");
         }
         Ok(())
@@ -112,102 +112,83 @@ impl<W: Write> Writer<W> {
             }
         }
         x.position.axes()?;
-        norm(x.direction).ok_or_else(|| Error("extrusion direction is zero".into()))?;
+        norm(x.direction).ok_or_else(|| Error::refused("extrusion direction is zero"))?;
         Ok(())
     }
 
     /// Add a triangle mesh; returns the geometry item to pass in
-    /// [`ElementDef::items`]. An item may be shared by several elements.
+    /// [`ElementDef::items`](crate::ElementDef::items). An item may be shared by several elements.
     pub fn add_mesh(&mut self, m: &Mesh) -> Result<Id> {
         self.check_mesh(m)?;
-        let nv = m.positions.len() / 3;
-        let tris: Vec<[u32; 3]> = m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
-        let dropped = m.indices.len() / 3 - tris.len();
-        if dropped > 0 {
+        let mesh = UsedMesh::new(m);
+        if mesh.triangles.len() < m.indices.len() / 3 {
             self.warn("degenerate triangles (repeated vertex) were dropped".into());
         }
-        if tris.is_empty() {
-            bail!("mesh has no triangles");
-        }
-        // keep only used vertices, renumbered in first-use order
-        let mut remap = vec![u32::MAX; nv];
-        let mut used: Vec<u32> = Vec::new();
-        let tris: Vec<[u32; 3]> = tris
-            .iter()
-            .map(|t| {
-                t.map(|i| {
-                    if remap[i as usize] == u32::MAX {
-                        remap[i as usize] = used.len() as u32;
-                        used.push(i);
-                    }
-                    remap[i as usize]
-                })
-            })
-            .collect();
-        let closed = is_closed(&tris);
-        let p = |i: u32| [m.positions[i as usize * 3], m.positions[i as usize * 3 + 1], m.positions[i as usize * 3 + 2]];
-        let (id, kind) = if self.ifc4() {
-            let mut s = String::with_capacity(used.len() * 40 + 32);
-            s.push_str("IFCCARTESIANPOINTLIST3D((");
-            for (k, &i) in used.iter().enumerate() {
-                if k > 0 {
-                    s.push(',');
-                }
-                s.push_str(&step::reals(&p(i)));
-            }
-            s.push_str("))");
-            let pl = self.e(&s)?;
-            let mut s = String::with_capacity(tris.len() * 20 + 64);
-            let _ = write!(s, "IFCTRIANGULATEDFACESET(#{pl},$,{},(", if closed { ".T." } else { ".F." });
-            for (k, t) in tris.iter().enumerate() {
-                if k > 0 {
-                    s.push(',');
-                }
-                let _ = write!(s, "({},{},{})", t[0] + 1, t[1] + 1, t[2] + 1);
-            }
-            s.push_str("),$)");
-            (self.e(&s)?, Kind::Tessellation)
-        } else {
-            let mut pts = Vec::with_capacity(used.len());
-            for &i in &used {
-                pts.push(self.point(p(i))?);
-            }
-            let mut faces = Vec::with_capacity(tris.len());
-            for t in &tris {
-                let lp = self.e(&format!("IFCPOLYLOOP((#{},#{},#{}))", pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]))?;
-                let b = self.e(&format!("IFCFACEOUTERBOUND(#{lp},.T.)"))?;
-                faces.push(self.e(&format!("IFCFACE((#{b}))"))?);
-            }
-            if closed {
-                let sh = self.e(&format!("IFCCLOSEDSHELL({})", step::refs(&faces)))?;
-                (self.e(&format!("IFCFACETEDBREP(#{sh})"))?, Kind::Brep)
-            } else {
-                let sh = self.e(&format!("IFCOPENSHELL({})", step::refs(&faces)))?;
-                (self.e(&format!("IFCSHELLBASEDSURFACEMODEL((#{sh}))"))?, Kind::Surface)
-            }
-        };
+        let closed = is_closed(&mesh.triangles);
+        let (id, kind) = if self.ifc4() { (self.write_face_set(&mesh, closed)?, Kind::Tessellation) } else { self.write_faces(&mesh, closed)? };
         self.items.insert(id, kind);
         self.summary.items += 1;
-        self.summary.triangles += tris.len() as u64;
+        self.summary.triangles += mesh.triangles.len() as u64;
         if let Some(c) = m.color {
             self.style_item(id, c)?;
         }
         Ok(id)
     }
 
+    /// `mesh` as an `IfcTriangulatedFaceSet` (IFC4).
+    fn write_face_set(&mut self, mesh: &UsedMesh, closed: bool) -> Result<Id> {
+        let mut s = String::with_capacity(mesh.vertices.len() * 40 + 32);
+        s.push_str("IFCCARTESIANPOINTLIST3D((");
+        for (k, p) in mesh.points().enumerate() {
+            if k > 0 {
+                s.push(',');
+            }
+            s.push_str(&step::reals(&p));
+        }
+        s.push_str("))");
+        let points = self.write_entity(&s)?;
+        let mut s = String::with_capacity(mesh.triangles.len() * 20 + 64);
+        let _ = write!(s, "IFCTRIANGULATEDFACESET(#{points},$,{},(", if closed { ".T." } else { ".F." });
+        for (k, t) in mesh.triangles.iter().enumerate() {
+            if k > 0 {
+                s.push(',');
+            }
+            let _ = write!(s, "({},{},{})", t[0] + 1, t[1] + 1, t[2] + 1);
+        }
+        s.push_str("),$)");
+        self.write_entity(&s)
+    }
+
+    /// `mesh` face by face (IFC2X3): a brep when `closed`, else a surface model.
+    fn write_faces(&mut self, mesh: &UsedMesh, closed: bool) -> Result<(Id, Kind)> {
+        let mut points = Vec::with_capacity(mesh.vertices.len());
+        for p in mesh.points() {
+            points.push(self.point(p)?);
+        }
+        let mut faces = Vec::with_capacity(mesh.triangles.len());
+        for t in &mesh.triangles {
+            let [a, b, c] = t.map(|i| points[i as usize]);
+            let polygon = self.write_entity(&format!("IFCPOLYLOOP((#{a},#{b},#{c}))"))?;
+            let bound = self.write_entity(&format!("IFCFACEOUTERBOUND(#{polygon},.T.)"))?;
+            faces.push(self.write_entity(&format!("IFCFACE((#{bound}))"))?);
+        }
+        if closed {
+            let shell = self.write_entity(&format!("IFCCLOSEDSHELL({})", step::refs(&faces)))?;
+            Ok((self.write_entity(&format!("IFCFACETEDBREP(#{shell})"))?, Kind::Brep))
+        } else {
+            let shell = self.write_entity(&format!("IFCOPENSHELL({})", step::refs(&faces)))?;
+            Ok((self.write_entity(&format!("IFCSHELLBASEDSURFACEMODEL((#{shell}))"))?, Kind::Surface))
+        }
+    }
+
+    /// A closed polyline through `pts` (checked by [`Writer::check_extrusion`]).
     fn polyline(&mut self, pts: &[[f64; 2]]) -> Result<Id> {
-        if pts.len() < 3 {
-            bail!("a profile polygon needs at least 3 points");
-        }
-        if pts.iter().flatten().any(|v| !v.is_finite()) {
-            bail!("profile point is not finite");
-        }
         let mut ids = Vec::with_capacity(pts.len() + 1);
         for p in pts {
-            ids.push(self.e(&format!("IFCCARTESIANPOINT({})", step::reals(p)))?);
+            ids.push(self.write_entity(&format!("IFCCARTESIANPOINT({})", step::reals(p)))?);
         }
         ids.push(ids[0]);
-        self.e(&format!("IFCPOLYLINE({})", step::refs(&ids)))
+        self.write_entity(&format!("IFCPOLYLINE({})", step::refs(&ids)))
     }
 
     /// Add a profile extrusion; returns the geometry item.
@@ -215,34 +196,28 @@ impl<W: Write> Writer<W> {
         self.check_extrusion(x)?;
         let profile = match &x.profile {
             Profile::Rectangle { x: a, y: b } => {
-                if !(*a > 0.0 && *b > 0.0 && a.is_finite() && b.is_finite()) {
-                    bail!("rectangle profile sizes must be positive");
-                }
-                self.e(&format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,#{},{},{})", self.p2d, step::real(*a), step::real(*b)))?
+                self.write_entity(&format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,#{},{},{})", self.origin_placement_2d, step::real(*a), step::real(*b)))?
             }
             Profile::Circle { radius } => {
-                if !(*radius > 0.0 && radius.is_finite()) {
-                    bail!("circle profile radius must be positive");
-                }
-                self.e(&format!("IFCCIRCLEPROFILEDEF(.AREA.,$,#{},{})", self.p2d, step::real(*radius)))?
+                self.write_entity(&format!("IFCCIRCLEPROFILEDEF(.AREA.,$,#{},{})", self.origin_placement_2d, step::real(*radius)))?
             }
             Profile::Polygon { outer, holes } => {
                 let o = self.polyline(outer)?;
                 if holes.is_empty() {
-                    self.e(&format!("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{o})"))?
+                    self.write_entity(&format!("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{o})"))?
                 } else {
                     let mut hs = vec![];
                     for h in holes {
                         hs.push(self.polyline(h)?);
                     }
-                    self.e(&format!("IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,#{o},{})", step::refs(&hs)))?
+                    self.write_entity(&format!("IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,#{o},{})", step::refs(&hs)))?
                 }
             }
         };
         let pos = self.axis3(&x.position)?;
-        let d = norm(x.direction).ok_or_else(|| Error("extrusion direction is zero".into()))?;
+        let d = norm(x.direction).ok_or_else(|| Error::refused("extrusion direction is zero"))?;
         let d = self.direction(d)?;
-        let id = self.e(&format!("IFCEXTRUDEDAREASOLID(#{profile},#{pos},#{d},{})", step::real(x.depth)))?;
+        let id = self.write_entity(&format!("IFCEXTRUDEDAREASOLID(#{profile},#{pos},#{d},{})", step::real(x.depth)))?;
         self.items.insert(id, Kind::Swept);
         self.summary.items += 1;
         if let Some(c) = x.color {
@@ -254,7 +229,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn item_kinds(&self, items: &[Id]) -> Result<Vec<Kind>> {
         items
             .iter()
-            .map(|i| self.items.get(i).copied().ok_or_else(|| Error(format!("#{i} is not a geometry item added to this writer"))))
+            .map(|i| self.items.get(i).copied().ok_or_else(|| Error::refused(format!("#{i} is not a geometry item added to this writer"))))
             .collect()
     }
 
@@ -273,8 +248,46 @@ impl<W: Write> Writer<W> {
             (false, _) if !kinds.contains(&Kind::Tessellation) => "SurfaceModel",
             _ => "Tessellation",
         };
-        let rep = self.e(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body, step::refs(items)))?;
-        Ok(format!("#{}", self.e(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?))
+        let rep = self.write_entity(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body_context, step::refs(items)))?;
+        Ok(format!("#{}", self.write_entity(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?))
+    }
+}
+
+/// Whether a triangle has three different vertices.
+fn is_proper(t: &[u32]) -> bool {
+    t[0] != t[1] && t[1] != t[2] && t[0] != t[2]
+}
+
+/// A mesh without its degenerate triangles and the vertices no triangle
+/// uses: the vertices are numbered in the order the triangles use them.
+struct UsedMesh<'a> {
+    positions: &'a [f64],
+    /// The vertex of `positions` each vertex was.
+    vertices: Vec<u32>,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl<'a> UsedMesh<'a> {
+    fn new(m: &Mesh<'a>) -> UsedMesh<'a> {
+        let mut new_index = vec![u32::MAX; m.positions.len() / 3];
+        let mut vertices: Vec<u32> = Vec::new();
+        let mut renumber = |i: u32| {
+            let new = &mut new_index[i as usize];
+            if *new == u32::MAX {
+                *new = vertices.len() as u32;
+                vertices.push(i);
+            }
+            *new
+        };
+        let triangles = m.indices.chunks_exact(3).filter(|t| is_proper(t)).map(|t| [renumber(t[0]), renumber(t[1]), renumber(t[2])]).collect();
+        UsedMesh { positions: m.positions, vertices, triangles }
+    }
+
+    fn points(&self) -> impl Iterator<Item = [f64; 3]> + '_ {
+        self.vertices.iter().map(|&i| {
+            let at = i as usize * 3;
+            [self.positions[at], self.positions[at + 1], self.positions[at + 2]]
+        })
     }
 }
 

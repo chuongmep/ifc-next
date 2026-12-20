@@ -5,10 +5,10 @@ use super::ops::{run, Call, OP_BODY_LIMIT};
 use crate::access;
 use crate::http::checks::uploads_allowed;
 use crate::http::content::wants_gzip;
-use crate::http::reply::{json, Answer, ApiError, Made};
+use crate::http::reply::{json, Answer, ApiError, ReplyContent};
 use crate::http::request::{is_model_path, JsonBody, Query, SMALL_BODY_LIMIT};
 use crate::http::{blocking, App};
-use crate::workspace::{in_use, Session};
+use crate::workspace::{explain_write_error, Session};
 use axum::body::Body;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -126,7 +126,7 @@ pub(super) async fn delete_model(State(app): State<App>, model: Model) -> Answer
     uploads_allowed(&app.cfg)?;
     let deleted = app.work(move || {
         let target = model.target()?;
-        ifcnext_ops::log::traced("delete", || model.session.delete(&target)).map_err(in_use)
+        ifcnext_ops::log::traced("delete", || model.session.delete(&target)).map_err(explain_write_error)
     });
     Ok(json(StatusCode::OK, &deleted.await?))
 }
@@ -139,7 +139,7 @@ pub(super) async fn versions(State(app): State<App>, model: Model) -> Answer {
 /// `GET .../models/{path}/content`
 pub(super) async fn content(State(app): State<App>, model: Model, headers: HeaderMap) -> Answer {
     let gzip = wants_gzip(&headers);
-    app.work(move || model.session.file_content(&model.target()?, gzip).map(Made::File)).await?.respond(&app, &headers)
+    app.work(move || model.session.file_content(&model.target()?, gzip).map(ReplyContent::File)).await?.respond(&app, &headers)
 }
 
 /// `GET .../models/{path}/link`

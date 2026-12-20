@@ -21,3 +21,6 @@ json = ["dep:serde_json"]
 [dev-dependencies]
 ifcnext = { package = "ifcnext-core", path = "../ifcnext-core" }
 serde_json = "1"
+
+[lints]
+workspace = true

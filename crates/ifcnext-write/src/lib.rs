@@ -24,7 +24,7 @@
 #![warn(missing_docs)]
 
 macro_rules! bail {
-    ($($t:tt)*) => { return Err($crate::Error(format!($($t)*))) };
+    ($($t:tt)*) => { return Err($crate::Error::refused(format!($($t)*))) };
 }
 
 #[cfg(feature = "json")]
@@ -45,7 +45,7 @@ pub mod step;
 mod units;
 mod writer;
 
-pub use error::{Error, Result};
+pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Base, BaseStorey, ElementDef, Extrusion, Id, Mesh, OpeningDef, Options, Profile, PropValue, PropertySet, QuantityKind, QuantitySet, Relations, Rgba, StoreyDef, Summary,
     TypeDef,

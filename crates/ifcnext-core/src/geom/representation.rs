@@ -3,7 +3,7 @@
 
 use super::opening::WorkPart;
 use super::{ArgsExt, Instance, Kernel, Part, Rgba, TRIANGLES_MAX, WARNINGS_MAX};
-use crate::math::Tf;
+use crate::math::Transform;
 use crate::mesh::Mesh;
 use crate::{bail, FxMap, Result, Value};
 use rayon::prelude::*;
@@ -88,14 +88,14 @@ fn extend_warnings(warnings: &mut Vec<String>, more: &[String]) {
 }
 
 impl Kernel<'_> {
-    /// Mapped representations placed at least `settings.instancing` times.
+    /// Mapped representations placed at least `settings.min_uses_to_share` times.
     pub(super) fn read_shared_reps(&mut self) {
-        let min = self.settings.instancing;
+        let min = self.settings.min_uses_to_share;
         if min == 0 {
             return;
         }
         let items: Vec<_> = self.model.by_type("IFCMAPPEDITEM").collect();
-        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.opt_reference(0).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.opt_reference(1))).collect();
+        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.opt_reference(0).and_then(|map| self.type_and_args(map).ok()).and_then(|(_, ma)| ma.opt_reference(1))).collect();
         let mut uses: FxMap<u64, usize> = FxMap::default();
         for rep in reps {
             *uses.entry(rep).or_default() += 1;
@@ -104,16 +104,16 @@ impl Kernel<'_> {
     }
 
     fn select_reps(&self, pds: u64) -> Result<Vec<u64>> {
-        let (_, a) = self.ent(pds)?;
+        let (_, a) = self.type_and_args(pds)?;
         let mut body = vec![];
         let mut facet = vec![];
         let mut other = vec![];
         for r in a.at(2).as_refs() {
-            let (_, ra) = self.ent(r)?;
+            let (_, ra) = self.type_and_args(r)?;
             let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
             let rtype = ra.at(2).as_str().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
             if let Some(ctx) = ra.opt_reference(0) {
-                if let Ok((_, ca)) = self.ent(ctx) {
+                if let Ok((_, ca)) = self.type_and_args(ctx) {
                     if ca.at(1).as_str().is_some_and(|t| t.eq_ignore_ascii_case("plan")) {
                         continue;
                     }
@@ -136,10 +136,10 @@ impl Kernel<'_> {
     /// is skipped with a warning; going past the budget fails the whole
     /// representation.
     fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<WorkPart>> {
-        let (_, a) = self.ent(rep)?;
+        let (_, a) = self.type_and_args(rep)?;
         let mut out = vec![];
         for it in a.at(3).as_refs() {
-            if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth, budget) {
+            if let Err(e) = self.item(it, &Transform::IDENTITY, None, &mut out, warnings, depth, budget) {
                 if budget.fatal() {
                     return Err(e);
                 }
@@ -193,15 +193,15 @@ impl Kernel<'_> {
     /// Tessellate one representation item into `out` (transformed by `tf`),
     /// taking its triangles from `budget`.
     #[allow(clippy::too_many_arguments)]
-    fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<WorkPart>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
+    fn item(&self, id: u64, tf: &Transform, color: Option<Rgba>, out: &mut Vec<WorkPart>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
             budget.too_deep = true;
             bail!("mapped item nesting too deep");
         }
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let color = self.styles.get(&id).copied().or(color);
         if ty == "IFCMAPPEDITEM" {
-            let (_, ma) = self.ent(a.reference(0)?)?;
+            let (_, ma) = self.type_and_args(a.reference(0)?)?;
             let origin = self.placement(ma.at(0))?;
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);
@@ -246,7 +246,7 @@ impl Kernel<'_> {
     pub fn item_mesh(&self, id: u64) -> Result<Mesh> {
         let mut parts = vec![];
         let mut w = vec![];
-        self.item(id, &Tf::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
+        self.item(id, &Transform::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
         let mut m = Mesh::default();
         parts.iter().for_each(|w| m.append(&w.part.resolved()));
         Ok(m)
@@ -267,7 +267,7 @@ impl Kernel<'_> {
 
 /// Whether `t` moves and turns (or mirrors) without scaling: a mesh cleaned
 /// up before it is placed is then the mesh cleaned up after.
-fn is_rigid(t: &Tf) -> bool {
+fn is_rigid(t: &Transform) -> bool {
     const TOL: f64 = 1e-9;
     [t.x, t.y, t.z].iter().all(|c| (c.dot(*c) - 1.0).abs() <= TOL) && t.x.dot(t.y).abs() <= TOL && t.y.dot(t.z).abs() <= TOL && t.x.dot(t.z).abs() <= TOL
 }

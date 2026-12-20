@@ -11,7 +11,7 @@ pub(super) const MAX_TEXT: usize = 1 << 20;
 pub(super) const TOO_LONG: &str = "text longer than 1 MiB";
 
 /// A text the formula built, unless it is too long.
-pub(super) fn built(s: String) -> EvalResult {
+pub(super) fn limited_text(s: String) -> EvalResult {
     if s.len() > MAX_TEXT {
         return Err(TOO_LONG.into());
     }
@@ -146,7 +146,7 @@ pub(crate) fn replace(env: &Env, args: &[Expr]) -> EvalResult {
     if found.saturating_mul(to.len()) > MAX_TEXT {
         return Err(TOO_LONG.into());
     }
-    built(s.replace(&from, &to))
+    limited_text(s.replace(&from, &to))
 }
 
 pub(crate) fn concat(env: &Env, args: &[Expr]) -> EvalResult {

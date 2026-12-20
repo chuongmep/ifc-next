@@ -5,7 +5,7 @@ use crate::compile::Reads;
 use crate::graph::Graph;
 use crate::value::Value;
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::query::{wildcard, Index, Record};
+use ifcnext::query::{wildcard, RecordBuilder, Record};
 use ifcnext::units::Units;
 use ifcnext::{FxMap, Model};
 use std::cell::RefCell;
@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Everything about one model that the evaluator reads, built once per run.
 pub struct Ctx<'m> {
-    pub m: &'m Model,
-    pub ix: Index<'m>,
-    pub g: Graph,
+    pub model: &'m Model,
+    pub index: RecordBuilder<'m>,
+    pub graph: Graph,
     pub units: Units,
     pub schema: String,
     kernel: OnceLock<Kernel<'m>>,
@@ -28,12 +28,12 @@ pub struct Ctx<'m> {
 }
 
 impl<'m> Ctx<'m> {
-    pub fn new(m: &'m Model, ix: Index<'m>, g: Graph) -> Ctx<'m> {
-        Ctx { m, ix, g, units: Units::of(m), schema: m.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
+    pub fn new(model: &'m Model, index: RecordBuilder<'m>, graph: Graph) -> Ctx<'m> {
+        Ctx { model, index, graph, units: Units::of(model), schema: model.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
     }
 
     pub(super) fn kernel(&self) -> &Kernel<'m> {
-        self.kernel.get_or_init(|| Kernel::new(self.m, Settings::default()))
+        self.kernel.get_or_init(|| Kernel::new(self.model, Settings::default()))
     }
 
     /// Build what is shared and built lazily before the parallel passes. Their
@@ -52,7 +52,7 @@ impl<'m> Ctx<'m> {
 
     /// The relationships IDS facets follow.
     pub fn ids_index(&self) -> &crate::ids::check::Index {
-        self.ids.get_or_init(|| crate::ids::check::Index::build(self.m))
+        self.ids.get_or_init(|| crate::ids::check::Index::build(self.model))
     }
 
     /// The entity types type globs can select: the object types, and the
@@ -62,7 +62,7 @@ impl<'m> Ctx<'m> {
         let mut out: Vec<String> = self.object_types().to_vec();
         for g in globs {
             let g = g.trim().to_ascii_uppercase();
-            if !g.is_empty() && !g.contains(['*', '?']) && !out.contains(&g) && self.m.count_of(&g) > 0 {
+            if !g.is_empty() && !g.contains(['*', '?']) && !out.contains(&g) && self.model.count_of(&g) > 0 {
                 out.push(g);
             }
         }
@@ -71,7 +71,7 @@ impl<'m> Ctx<'m> {
 
     /// Object entity types (rooted, not relationships or property sets).
     pub fn object_types(&self) -> &[String] {
-        self.object_types.get_or_init(|| ifcnext::query::object_types(self.m))
+        self.object_types.get_or_init(|| ifcnext::query::object_types(self.model))
     }
 
     /// Ids of the objects whose type matches `pattern`: globs separated by
@@ -83,7 +83,7 @@ impl<'m> Ctx<'m> {
         }
         let globs: Vec<&str> = key.split(',').map(str::trim).filter(|g| !g.is_empty()).collect();
         let types = self.types_for(globs.iter().copied());
-        let mut ids: Vec<u64> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).flat_map(|t| self.m.by_type(t).map(|e| e.id())).collect();
+        let mut ids: Vec<u64> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).flat_map(|t| self.model.by_type(t).map(|e| e.id())).collect();
         ids.sort_unstable();
         let v = Arc::new(ids);
         let mut elements = self.elements.lock().unwrap_or_else(|e| e.into_inner());

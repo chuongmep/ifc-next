@@ -190,8 +190,8 @@ pub fn get(m: &Model, req: &Json) -> OpResult<String> {
 }
 
 /// `count`: `{"types"?,"where"?,"limit"?}` → `{"count": n}`. When a filter reads
-/// `storey` or `container`, also `"spatial"` and `"warnings"` (see [`spatial_report`]);
-/// `"warnings"` also when the file is incomplete (see [`incomplete_warning`]).
+/// `storey` or `container`, also `"spatial"` and `"warnings"` (see `spatial_report`);
+/// `"warnings"` also when the file is incomplete (see `incomplete_warning`).
 pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
     let q = element_query(req)?;
     let mut out = json!({"count": q.count(m)?});
@@ -211,7 +211,7 @@ pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
 
 /// `group`: `{"types"?,"where"?,"by":[..],"sum"?:[..]}` →
 /// `{"by":[..],"sum":[..],"rows":[{"keys":[..],"count":n,"sums":[..]}]}`. With a
-/// `storey` / `container` filter also `"spatial"` (see [`spatial_report`]); with a
+/// `storey` / `container` filter also `"spatial"` (see `spatial_report`); with a
 /// filter `"warnings"` too, and with a key on those fields `"warnings"` when there
 /// is something to say (objects without a storey / container are the rows whose
 /// key for it is empty).
@@ -241,7 +241,7 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
             w.push(format!("{} of the {} spaces and elements matched have no {f} ({NO_PATH}): they are in the rows whose {f} key is empty", c.unassigned, c.candidates));
         }
         // a storey filter has already reported the host mismatches, with the list
-        let hosts = if out["spatial"].get("host_mismatch").is_some() { Vec::new() } else { host_warnings(&c.host_storeys, false) };
+        let hosts = if out["spatial"].get("host_mismatch").is_some() { Vec::new() } else { host_warnings(&c.storey_mismatches, false) };
         for n in storey_name_warnings(&c.duplicate_storeys).into_iter().chain(hosts) {
             if !w.contains(&n) {
                 w.push(n);

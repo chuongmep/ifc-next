@@ -33,12 +33,12 @@ impl Kernel<'_> {
         if depth > 6 || !seen.insert(id) {
             return None;
         }
-        let (ty, a) = self.ent(id).ok()?;
+        let (ty, a) = self.type_and_args(id).ok()?;
         match ty {
             "IFCPRESENTATIONSTYLEASSIGNMENT" => a.at(0).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
             "IFCSURFACESTYLE" => a.at(2).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
             "IFCSURFACESTYLESHADING" | "IFCSURFACESTYLERENDERING" => {
-                let (cty, c) = self.ent(a.opt_reference(0)?).ok()?;
+                let (cty, c) = self.type_and_args(a.opt_reference(0)?).ok()?;
                 if cty != "IFCCOLOURRGB" {
                     return None;
                 }
@@ -69,7 +69,7 @@ impl Kernel<'_> {
             let Ok(a) = e.args() else { continue };
             let Some(mid) = a.opt_reference(3) else { continue };
             let c = a.at(2).as_refs().into_iter().find_map(|rep| {
-                let (_, ra) = self.ent(rep).ok()?;
+                let (_, ra) = self.type_and_args(rep).ok()?;
                 ra.at(3).as_refs().into_iter().find_map(|si| self.colour_of_style(si, 0, &mut FxSet::default()))
             });
             if let Some(c) = c {

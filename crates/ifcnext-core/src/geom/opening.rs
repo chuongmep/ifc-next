@@ -1,7 +1,7 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::{boolean, boxcut, trim, ArgsExt, Kernel, Op, Part};
-use crate::math::{v3, Tf, V3};
+use super::{boolean, boxcut, trim, ArgsExt, Kernel, BooleanOp, Part};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::{FxMap, FxSet, Result};
 use rayon::prelude::*;
@@ -105,9 +105,9 @@ impl Kernel<'_> {
     }
 
     /// Subtract the openings voiding product `id` (placed at `placement`) from its parts.
-    pub(super) fn subtract_openings(&self, id: u64, placement: &Tf, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
+    pub(super) fn subtract_openings(&self, id: u64, placement: &Transform, parts: &mut [WorkPart], weld_eps: f64, warnings: &mut Vec<String>) {
         let Some(ops) = self.openings.get(&id) else { return };
-        let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
+        let inv = placement.inverse().unwrap_or(Transform::IDENTITY);
         // all cutters first, so that each part can take the exact box path
         let mut cutters = vec![];
         let reach = parts.iter().filter_map(|w| w.part.mesh.bbox()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
@@ -141,12 +141,12 @@ impl Kernel<'_> {
     /// object coordinates (`inv` maps world coordinates to them). An opening
     /// shared by several products is built once, and left out where it is
     /// away from the product's bounding box `reach`.
-    fn opening_cutters(&self, op: u64, inv: &Tf, reach: Option<(V3, V3)>, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
-        let oa = self.ent(op)?.1;
+    fn opening_cutters(&self, op: u64, inv: &Transform, reach: Option<(V3, V3)>, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
+        let oa = self.type_and_args(op)?.1;
         if let Some(issue) = self.placement_issue(oa.opt_reference(5)) {
             warnings.push(format!("opening #{op}: {issue}"));
         }
-        let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY));
         if let Some(shared) = self.shared_openings.get(&op) {
             let shared = shared.get_or_init(|| Arc::new(self.shared_opening(op, &oa, weld_eps)));
             let mut used = false;
@@ -384,7 +384,7 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
         }
     }
     for c in cutters {
-        let res = if solid { boolean(mesh, &c.mesh, Op::Difference) } else { trim(mesh, &c.mesh) };
+        let res = if solid { boolean(mesh, &c.mesh, BooleanOp::Difference) } else { trim(mesh, &c.mesh) };
         if res != *mesh {
             *mesh = res;
             w.cut = true;
@@ -438,7 +438,7 @@ mod voided_tests {
     /// The early exits of `triangle_meets_solid` must not change its answer.
     #[test]
     fn triangle_meets_solid_is_exact() {
-        let k = Mesh::cuboid(v3(-1.0, -1.0, -1.0), v3(1.0, 1.0, 1.0)).transformed(&Tf::rotate(V3::ZERO, v3(1.0, 2.0, 3.0).norm().unwrap(), 0.7));
+        let k = Mesh::cuboid(v3(-1.0, -1.0, -1.0), v3(1.0, 1.0, 1.0)).transformed(&Transform::rotate(V3::ZERO, v3(1.0, 2.0, 3.0).normalized().unwrap(), 0.7));
         let every_pair = |t: [V3; 3]| {
             let edges = |q: [V3; 3]| [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])];
             k.tri.iter().map(|f| f.map(|i| k.pos[i as usize])).any(|f| {

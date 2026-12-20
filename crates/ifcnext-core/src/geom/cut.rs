@@ -2,7 +2,7 @@
 //! surfaces meet are cut; every other one is inside or outside the other
 //! solid as a whole, and so is all that is connected to it.
 
-use super::csg::{overlaps, to_mesh, Op, Poly, Split};
+use super::csg::{overlaps, to_mesh, BooleanOp, Poly, Split};
 use crate::math::{v3, V3};
 use crate::mesh::Mesh;
 
@@ -39,7 +39,7 @@ impl Tree {
             .enumerate()
             .filter_map(|(i, t)| {
                 let v = t.map(|i| m.pos[i as usize]);
-                let n = (v[1] - v[0]).cross(v[2] - v[0]).norm()?;
+                let n = (v[1] - v[0]).cross(v[2] - v[0]).normalized()?;
                 Some(((v[0] + v[1] + v[2]) * (1.0 / 3.0), i as u32, Poly { w: n.dot(v[0]), n, v: v.to_vec() }))
             })
             .collect();
@@ -155,7 +155,7 @@ fn touch(a: &Poly, b: &Poly, eps: f64) -> bool {
     // (in one plane) square to an edge
     let side = |p: &Poly, i: usize| p.v[(i + 1) % 3] - p.v[i];
     let split = |d: V3| {
-        let Some(d) = d.norm() else { return false };
+        let Some(d) = d.normalized() else { return false };
         let reach = |p: &Poly| p.v.iter().map(|q| q.dot(d)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
         let ((al, ah), (bl, bh)) = (reach(a), reach(b));
         al > bh + eps || bl > ah + eps
@@ -174,7 +174,7 @@ fn divides(t: &Poly, p: &Poly, eps: f64) -> bool {
     if lo > eps || hi < -eps {
         return false;
     }
-    let Some(d) = t.n.cross(p.n).norm() else { return false };
+    let Some(d) = t.n.cross(p.n).normalized() else { return false };
     // what each has of the line both planes share
     let span = |q: &Poly, plane: &Poly, slack: f64| {
         let n = q.v.len();
@@ -278,7 +278,7 @@ fn pieces(m: &Mesh, mine: &Tree, near: &[Vec<u32>], other: &Tree, eps: f64, keep
 /// Boolean of two closed, outward-oriented meshes whose boxes meet, planes
 /// told apart by `eps`. Edges that were cut on one side only are left as
 /// T-junctions, like those of the BSP.
-pub(super) fn boolean(a: &Mesh, b: &Mesh, op: Op, eps: f64) -> Mesh {
+pub(super) fn boolean(a: &Mesh, b: &Mesh, op: BooleanOp, eps: f64) -> Mesh {
     let (ta, tb) = (Tree::new(a), Tree::new(b));
     let mut near: [Vec<Vec<u32>>; 2] = [vec![vec![]; ta.tris.len()], vec![vec![]; tb.tris.len()]];
     for (i, t) in ta.tris.iter().enumerate() {
@@ -293,13 +293,13 @@ pub(super) fn boolean(a: &Mesh, b: &Mesh, op: Op, eps: f64) -> Mesh {
     }
     // faces both have: from `a`, where the result's surface runs along them
     let (pa, pb) = match op {
-        Op::Difference => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Outside | Place::Opposite)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Inside)),
-        Op::Union => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Outside | Place::Same)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Outside)),
-        Op::Intersection => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Inside | Place::Same)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Inside)),
+        BooleanOp::Difference => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Outside | Place::Opposite)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Inside)),
+        BooleanOp::Union => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Outside | Place::Same)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Outside)),
+        BooleanOp::Intersection => (pieces(a, &ta, &near[0], &tb, eps, |p| matches!(p, Place::Inside | Place::Same)), pieces(b, &tb, &near[1], &ta, eps, |p| p == Place::Inside)),
     };
     let mut res = Mesh::default();
     to_mesh(pa, false, &mut res);
-    to_mesh(pb, op == Op::Difference, &mut res);
+    to_mesh(pb, op == BooleanOp::Difference, &mut res);
     res
 }
 
@@ -307,12 +307,12 @@ pub(super) fn boolean(a: &Mesh, b: &Mesh, op: Op, eps: f64) -> Mesh {
 mod tests {
     use super::*;
     use crate::geom::{csg, extrude, repair, tol, Profile};
-    use crate::math::Tf;
+    use crate::math::Transform;
     use std::f64::consts::TAU;
 
     fn prism(sides: usize, r: f64, h: f64) -> Mesh {
         let ring = (0..sides).map(|i| TAU * i as f64 / sides as f64).map(|a| [r * a.cos(), r * a.sin()]).collect();
-        extrude(&[Profile::new(ring)], v3(0.0, 0.0, h)).transformed(&Tf::translate(v3(0.0, 0.0, -h / 2.0)))
+        extrude(&[Profile::new(ring)], v3(0.0, 0.0, h)).transformed(&Transform::translate(v3(0.0, 0.0, -h / 2.0)))
     }
 
     /// A sphere of `n` by `n / 2` cells.
@@ -334,7 +334,7 @@ mod tests {
         m
     }
 
-    fn cut(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
+    fn cut(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
         let eps = tol::bsp_eps(4.0);
         let mut m = boolean(a, b, op, eps);
         m.weld(tol::bsp_weld_eps(eps));
@@ -357,17 +357,17 @@ mod tests {
                 0 => prism(24, 0.4 + 0.2 * rnd(), 2.0),
                 1 => ball(16, 0.6 + 0.2 * rnd()),
                 2 => prism(4, 0.8, 1.0),
-                _ => csg::boolean(&prism(16, 0.8, 1.0), &prism(16, 0.4, 2.0), Op::Difference),
+                _ => csg::boolean(&prism(16, 0.8, 1.0), &prism(16, 0.4, 2.0), BooleanOp::Difference),
             };
             let (a, b) = (solid(i), solid(i / 4));
             // every third pair square to the axes, with faces in common planes
             let tf = if i % 3 == 0 {
-                Tf::translate(v3((rnd() * 4.0).round() / 8.0, 0.0, (rnd() * 2.0).round() / 2.0))
+                Transform::translate(v3((rnd() * 4.0).round() / 8.0, 0.0, (rnd() * 2.0).round() / 2.0))
             } else {
-                Tf::translate(v3(rnd(), rnd(), rnd()) * 0.5).mul(&Tf::rotate(V3::ZERO, v3(rnd(), rnd(), 1.0).norm().unwrap(), rnd() * 3.0))
+                Transform::translate(v3(rnd(), rnd(), rnd()) * 0.5).mul(&Transform::rotate(V3::ZERO, v3(rnd(), rnd(), 1.0).normalized().unwrap(), rnd() * 3.0))
             };
             let b = b.transformed(&tf);
-            let [u, d, c, e] = [cut(&a, &b, Op::Union), cut(&a, &b, Op::Difference), cut(&a, &b, Op::Intersection), cut(&b, &a, Op::Difference)];
+            let [u, d, c, e] = [cut(&a, &b, BooleanOp::Union), cut(&a, &b, BooleanOp::Difference), cut(&a, &b, BooleanOp::Intersection), cut(&b, &a, BooleanOp::Difference)];
             let (va, vb) = (a.volume(), b.volume());
             let sums = [u.volume() + c.volume() - va - vb, d.volume() + c.volume() - va, e.volume() + c.volume() - vb];
             assert!(sums.iter().all(|s| s.abs() < 1e-5), "pair {i}: {sums:?}");
@@ -380,14 +380,14 @@ mod tests {
     fn solids_that_do_not_meet_stay_whole() {
         // a ball in a ball: a hollow one, no triangle cut
         let (a, b) = (ball(32, 1.0), ball(32, 0.8));
-        let d = cut(&a, &b, Op::Difference);
+        let d = cut(&a, &b, BooleanOp::Difference);
         assert_eq!(d.tri.len(), a.tri.len() + b.tri.len());
         assert!(d.is_closed() && (d.volume() - a.volume() + b.volume()).abs() < 1e-12);
-        assert_eq!(cut(&a, &b, Op::Union).tri.len(), a.tri.len());
-        assert_eq!(cut(&a, &b, Op::Intersection).tri.len(), b.tri.len());
-        assert!(cut(&b, &a, Op::Difference).is_empty());
+        assert_eq!(cut(&a, &b, BooleanOp::Union).tri.len(), a.tri.len());
+        assert_eq!(cut(&a, &b, BooleanOp::Intersection).tri.len(), b.tri.len());
+        assert!(cut(&b, &a, BooleanOp::Difference).is_empty());
         // with itself: nothing is left, or all of it
-        assert!(cut(&a, &a, Op::Difference).is_empty());
-        assert!((cut(&a, &a, Op::Union).volume() - a.volume()).abs() < 1e-12);
+        assert!(cut(&a, &a, BooleanOp::Difference).is_empty());
+        assert!((cut(&a, &a, BooleanOp::Union).volume() - a.volume()).abs() < 1e-12);
     }
 }

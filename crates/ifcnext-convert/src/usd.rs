@@ -45,6 +45,41 @@ fn prim_name(s: &str) -> String {
     n
 }
 
+/// The mesh of one colour of a product, its part `i`.
+fn write_mesh(w: &mut impl Write, i: usize, c: [f32; 4], m: &Mesh) -> io::Result<()> {
+    let (lo, hi) = m.bbox().map(|(a, b)| (a.to_f32(), b.to_f32())).unwrap_or(([0.0; 3], [0.0; 3]));
+    writeln!(w, "\n        def Mesh \"part{i}\"\n        {{")?;
+    writeln!(w, "            float3[] extent = [({}, {}, {}), ({}, {}, {})]", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])?;
+    write!(w, "            int[] faceVertexCounts = [")?;
+    for k in 0..m.tri.len() {
+        w.write_all(if k == 0 { b"3" } else { b", 3" })?;
+    }
+    writeln!(w, "]")?;
+    write!(w, "            int[] faceVertexIndices = [")?;
+    for (k, t) in m.tri.iter().enumerate() {
+        if k > 0 {
+            w.write_all(b", ")?;
+        }
+        write!(w, "{}, {}, {}", t[0], t[1], t[2])?;
+    }
+    writeln!(w, "]")?;
+    write!(w, "            point3f[] points = [")?;
+    for (k, p) in m.pos.iter().enumerate() {
+        let f = p.to_f32();
+        if k > 0 {
+            w.write_all(b", ")?;
+        }
+        write!(w, "({}, {}, {})", f[0], f[1], f[2])?;
+    }
+    writeln!(w, "]")?;
+    writeln!(w, "            color3f[] primvars:displayColor = [({}, {}, {})] (\n                interpolation = \"constant\"\n            )", c[0], c[1], c[2])?;
+    writeln!(w, "            float[] primvars:displayOpacity = [{}] (\n                interpolation = \"constant\"\n            )", c[3])?;
+    writeln!(w, "            uniform bool doubleSided = 1")?;
+    writeln!(w, "            uniform token orientation = \"rightHanded\"")?;
+    writeln!(w, "            uniform token subdivisionScheme = \"none\"")?;
+    writeln!(w, "        }}")
+}
+
 impl<W: Write> UsdWriter<W> {
     pub fn new(mut out: W, o: &ExportOptions, y_up: bool) -> io::Result<UsdWriter<W>> {
         writeln!(out, "#usda 1.0")?;
@@ -84,37 +119,7 @@ impl<W: Write> UsdWriter<W> {
         writeln!(w, "        custom string ifc:name = {}", usd_str(&s.name))?;
         writeln!(w, "        custom int64 ifc:id = {}", s.id)?;
         for (i, (_, c, m)) in groups.iter().enumerate() {
-            let (lo, hi) = m.bbox().map(|(a, b)| (a.to_f32(), b.to_f32())).unwrap_or(([0.0; 3], [0.0; 3]));
-            writeln!(w, "\n        def Mesh \"part{i}\"\n        {{")?;
-            writeln!(w, "            float3[] extent = [({}, {}, {}), ({}, {}, {})]", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])?;
-            write!(w, "            int[] faceVertexCounts = [")?;
-            for k in 0..m.tri.len() {
-                w.write_all(if k == 0 { b"3" } else { b", 3" })?;
-            }
-            writeln!(w, "]")?;
-            write!(w, "            int[] faceVertexIndices = [")?;
-            for (k, t) in m.tri.iter().enumerate() {
-                if k > 0 {
-                    w.write_all(b", ")?;
-                }
-                write!(w, "{}, {}, {}", t[0], t[1], t[2])?;
-            }
-            writeln!(w, "]")?;
-            write!(w, "            point3f[] points = [")?;
-            for (k, p) in m.pos.iter().enumerate() {
-                let f = p.to_f32();
-                if k > 0 {
-                    w.write_all(b", ")?;
-                }
-                write!(w, "({}, {}, {})", f[0], f[1], f[2])?;
-            }
-            writeln!(w, "]")?;
-            writeln!(w, "            color3f[] primvars:displayColor = [({}, {}, {})] (\n                interpolation = \"constant\"\n            )", c[0], c[1], c[2])?;
-            writeln!(w, "            float[] primvars:displayOpacity = [{}] (\n                interpolation = \"constant\"\n            )", c[3])?;
-            writeln!(w, "            uniform bool doubleSided = 1")?;
-            writeln!(w, "            uniform token orientation = \"rightHanded\"")?;
-            writeln!(w, "            uniform token subdivisionScheme = \"none\"")?;
-            writeln!(w, "        }}")?;
+            write_mesh(w, i, *c, m)?;
         }
         writeln!(w, "    }}")?;
         Ok(())

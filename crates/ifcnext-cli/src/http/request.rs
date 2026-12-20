@@ -1,6 +1,6 @@
 //! What a request says: its path, query string and body.
 
-use super::limits::Held;
+use super::limits::HeldBodyBytes;
 use super::reply::ApiError;
 use super::App;
 use crate::workspace::Session;
@@ -222,8 +222,8 @@ impl Read for BodyReader {
 }
 
 /// An `application/json` body of at most `LIMIT` bytes, and its share of the
-/// memory for bodies: keep [`Held`] while the request is answered.
-pub(super) struct JsonBytes<const LIMIT: usize>(pub(super) Vec<u8>, pub(super) Held);
+/// memory for bodies: keep [`HeldBodyBytes`] while the request is answered.
+pub(super) struct JsonBytes<const LIMIT: usize>(pub(super) Vec<u8>, pub(super) HeldBodyBytes);
 
 impl<const LIMIT: usize> FromRequest<App> for JsonBytes<LIMIT> {
     type Rejection = ApiError;
@@ -235,7 +235,7 @@ impl<const LIMIT: usize> FromRequest<App> for JsonBytes<LIMIT> {
             return Err(OpError::new(ErrorCode::TooLarge, format!("request body of {n} bytes is over {LIMIT} bytes")).into());
         }
         // the bytes it will hold: its length, or (chunked) as many as it may send
-        let held = Held::take(length.map_or(LIMIT, |n| n as usize))?;
+        let held = HeldBodyBytes::take(length.map_or(LIMIT, |n| n as usize))?;
         let mut body = req.into_body();
         let mut out = Vec::new();
         while let Some(chunk) = next_chunk(&mut body).await.map_err(|e| OpError::new(ErrorCode::BadRequest, format!("cannot read the request body: {e}")))? {
@@ -252,7 +252,7 @@ impl<const LIMIT: usize> FromRequest<App> for JsonBytes<LIMIT> {
 pub(super) const SMALL_BODY_LIMIT: usize = 64 << 10;
 
 /// The JSON object of a request body (none: an empty object).
-pub(super) struct JsonBody<const LIMIT: usize>(pub(super) Map<String, Json>, pub(super) Held);
+pub(super) struct JsonBody<const LIMIT: usize>(pub(super) Map<String, Json>, pub(super) HeldBodyBytes);
 
 impl<const LIMIT: usize> FromRequest<App> for JsonBody<LIMIT> {
     type Rejection = ApiError;

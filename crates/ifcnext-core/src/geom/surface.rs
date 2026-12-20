@@ -13,9 +13,9 @@
 //! the parameters are scaled.
 
 use super::delaunay::Triangulation;
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
-use crate::tess::{area2, triangulate, Sampling, P2};
+use crate::tess::{twice_signed_area, triangulate, Sampling, P2};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Most lines along one parameter of a surface.
@@ -239,8 +239,8 @@ enum Kind {
 
 /// A surface with its parameters u, v; its normal is du × dv.
 pub(super) struct Surface {
-    tf: Tf,
-    inv: Tf,
+    tf: Transform,
+    inv: Transform,
     kind: Kind,
     axes: [Axis; 2],
     /// Distance up to which points are the same.
@@ -275,7 +275,7 @@ struct Run {
 }
 
 fn area(r: &[Corner]) -> f64 {
-    area2(&r.iter().map(|c| c.0).collect::<Vec<_>>())
+    twice_signed_area(&r.iter().map(|c| c.0).collect::<Vec<_>>())
 }
 
 /// Even-odd point in polygon test.
@@ -302,15 +302,15 @@ fn moved(r: Vec<Corner>, k: usize, by: f64) -> Vec<Corner> {
 }
 
 impl Surface {
-    fn new(tf: Tf, kind: Kind, axes: [Axis; 2], eps: f64, sampling: Sampling) -> Option<Surface> {
+    fn new(tf: Transform, kind: Kind, axes: [Axis; 2], eps: f64, sampling: Sampling) -> Option<Surface> {
         Some(Surface { inv: tf.inverse()?, tf, kind, axes, eps, sampling })
     }
 
-    pub fn plane(tf: Tf, eps: f64, s: Sampling) -> Option<Surface> {
+    pub fn plane(tf: Transform, eps: f64, s: Sampling) -> Option<Surface> {
         Surface::new(tf, Kind::Plane, [Axis::endless(), Axis::endless()], eps, s)
     }
 
-    pub fn cylinder(tf: Tf, r: f64, eps: f64, s: Sampling) -> Option<Surface> {
+    pub fn cylinder(tf: Transform, r: f64, eps: f64, s: Sampling) -> Option<Surface> {
         if r <= eps {
             return None;
         }
@@ -323,7 +323,7 @@ impl Surface {
         s.at(r).min(s.min.max(LINES_MAX)).max(6).next_multiple_of(2)
     }
 
-    pub fn sphere(tf: Tf, r: f64, eps: f64, s: Sampling) -> Option<Surface> {
+    pub fn sphere(tf: Transform, r: f64, eps: f64, s: Sampling) -> Option<Surface> {
         if r <= eps {
             return None;
         }
@@ -332,7 +332,7 @@ impl Surface {
         Surface::new(tf, Kind::Sphere(r), [Axis::turn(n), Axis { pole: [true; 2], ..Axis::new(v) }], eps, s)
     }
 
-    pub fn torus(tf: Tf, major: f64, minor: f64, eps: f64, s: Sampling) -> Option<Surface> {
+    pub fn torus(tf: Transform, major: f64, minor: f64, eps: f64, s: Sampling) -> Option<Surface> {
         if minor <= eps || major <= minor {
             return None;
         }
@@ -341,11 +341,11 @@ impl Surface {
 
     /// `line` turned about the axis through `o` along `d`.
     pub fn revolution(line: &[V3], o: V3, d: V3, eps: f64, s: Sampling) -> Option<Surface> {
-        let z = d.norm()?;
+        let z = d.normalized()?;
         let off = |p: V3| (p - o) - z * (p - o).dot(z);
         // the side of the axis the line is on
         let far = line.iter().map(|p| off(*p)).max_by(|a, b| a.len().total_cmp(&b.len()))?;
-        let x = far.norm()?;
+        let x = far.normalized()?;
         let y = z.cross(x);
         // in one plane with the axis, and on one side of it
         if line.iter().any(|p| off(*p).dot(x) < -eps || off(*p).dot(y).abs() > eps) {
@@ -358,14 +358,14 @@ impl Surface {
         let periodic = line.pts.len() > 3 && !pole[0] && (f[0] - l[0]).hypot(f[1] - l[1]) <= eps;
         let v = Axis { pole, periodic, ..Axis::new(line.at.clone()) };
         let n = if line.pts.len() > 2 { Surface::round(far.len(), s) } else { s.at(far.len()).max(3) };
-        Surface::new(Tf { x, y, z, t: o }, Kind::Revolution(line), [Axis::turn(n), v], eps, s)
+        Surface::new(Transform { x, y, z, t: o }, Kind::Revolution(line), [Axis::turn(n), v], eps, s)
     }
 
     /// `line` moved along `d`, for ever or by its length.
     pub fn extrusion(line: &[V3], d: V3, ends: bool, eps: f64, s: Sampling) -> Option<Surface> {
-        let z = d.norm()?;
+        let z = d.normalized()?;
         let x = z.any_perp();
-        let tf = Tf { x, y: z.cross(x), z, t: *line.first()? };
+        let tf = Transform { x, y: z.cross(x), z, t: *line.first()? };
         let inv = tf.inverse()?;
         let local: Vec<V3> = line.iter().map(|p| inv.point(*p)).collect();
         let heights = local.iter().map(|p| p.z).collect();
@@ -392,7 +392,7 @@ impl Surface {
             }
             Axis { pole, periodic, ..Axis::new(lines) }
         });
-        Surface::new(Tf::IDENTITY, Kind::Net(net), axes, eps, s)
+        Surface::new(Transform::IDENTITY, Kind::Net(net), axes, eps, s)
     }
 
     /// Keep the part between `a` and `b` of parameter `k` of a surface with
@@ -634,7 +634,7 @@ impl Surface {
                 let ring: Vec<P2> = outer.iter().map(|c| c.0).collect();
                 let holes: Option<Vec<_>> = flat.into_iter().map(|h| self.within(h, &ring)).collect();
                 let Some(holes) = holes else { return Err("a hole is outside it") };
-                let flip = area2(&ring) < 0.0;
+                let flip = twice_signed_area(&ring) < 0.0;
                 self.fill(&outer, &holes, flip, out)
             }
         }
@@ -794,9 +794,9 @@ impl Surface {
         let mut pts = ring.clone();
         inner.iter().for_each(|h| pts.extend_from_slice(h));
         // overlapping or crossing loops do not add up
-        let twice = |t: &[u32; 3]| area2(&t.map(|i| pts[i as usize]));
-        let (got, want) = (tris.iter().map(twice).sum::<f64>(), area2(&ring).abs() - inner.iter().map(|h| area2(h).abs()).sum::<f64>());
-        if tris.is_empty() || (got - want).abs() > 1e-6 * area2(&ring).abs() {
+        let twice = |t: &[u32; 3]| twice_signed_area(&t.map(|i| pts[i as usize]));
+        let (got, want) = (tris.iter().map(twice).sum::<f64>(), twice_signed_area(&ring).abs() - inner.iter().map(|h| twice_signed_area(h).abs()).sum::<f64>());
+        if tris.is_empty() || (got - want).abs() > 1e-6 * twice_signed_area(&ring).abs() {
             return Err("its loops cross");
         }
         let mut at: Vec<V3> = outer.iter().chain(holes.iter().flatten()).map(|c| c.1).collect();

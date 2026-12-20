@@ -1,7 +1,7 @@
 //! `ifcnext index`: build and save the index (`<file>.ifcx`).
 
 use super::Ctx;
-use crate::error::R;
+use crate::error::CommandResult;
 use crate::output::Out;
 use ifcnext::{Model, OpenOptions};
 use serde_json::json;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-pub fn run(cx: &Ctx, file: &Path, output: Option<PathBuf>) -> R {
+pub fn run(cx: &Ctx, file: &Path, output: Option<PathBuf>) -> CommandResult {
     let t = Instant::now();
     let path = output.unwrap_or_else(|| ifcnext::index_path_for(file));
     let m = Model::open_with(file, &OpenOptions { use_index: false, write_index: true, index_path: Some(path.clone()) })?;

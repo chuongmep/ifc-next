@@ -144,7 +144,7 @@ impl Triangulation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tess::{area2, triangulate};
+    use crate::tess::{twice_signed_area, triangulate};
 
     #[test]
     fn points_go_in_and_the_area_stays() {
@@ -160,7 +160,7 @@ mod tests {
         // the inside points of the L on a grid of 0.5: not those on its edge
         assert_eq!(added, 11 * 3 + 3 * 8);
         let area: f64 = t.tris.iter().map(|t2| cross(t.at(t2[0]), t.at(t2[1]), t.at(t2[2]))).sum();
-        assert!((area - area2(&ring)).abs() < 1e-9);
+        assert!((area - twice_signed_area(&ring)).abs() < 1e-9);
         assert!(t.tris.iter().all(|x| cross(t.at(x[0]), t.at(x[1]), t.at(x[2])) > 1e-9));
         // two triangles per inside point, and one per corner or side point of the edge but two
         assert_eq!(t.tris.len(), 2 * added + 4);

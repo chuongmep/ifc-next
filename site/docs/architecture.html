@@ -74,7 +74,7 @@ through a <code>Store&lt;T&gt;</code> abstraction that is either an owned <code>
 opening a 36 GB model takes 0.07 s and almost no memory. It is written to a temporary file and renamed, so it is atomic.</p>
 
 <h2>Queries</h2>
-<p>A query computes a <code>Need</code> set from its selected fields and filters: attributes, properties, spatial, types,
+<p>A query computes a <code>NeededFields</code> set from its selected fields and filters: attributes, properties, spatial, types,
 material. It then builds only the relationship maps it needs (for example
 <code>IfcRelContainedInSpatialStructure</code> for <code>storey</code>), and streams records in batches of 65,536 to a
 sink that can stop early. <code>count</code> and <code>group by type</code> without filters are answered from the per-type

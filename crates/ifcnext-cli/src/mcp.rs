@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::{in_use, Session};
+use crate::workspace::{explain_write_error, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -47,6 +47,7 @@ const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a li
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
 
 /// The tools; with `writable` those that write files too.
+#[expect(clippy::too_many_lines, reason = "a list of tools, no logic")]
 pub fn tools(writable: bool) -> Json {
     let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
     let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes, subtypes included, globs allowed (e.g. [\"IfcWall\", \"IfcDoor*\"]). Omit for all elements."});
@@ -231,7 +232,7 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_clash" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(CLASH_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, CLASH_LIMIT);
             let mut r = req("clash");
             r.as_object_mut().expect("object").remove("limit");
             // a test without its own limit lists `limit` clashes; the counts stay complete
@@ -250,19 +251,19 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             ws.call("validate", &r)
         }
         "ifc_evaluate" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, DEFAULT_LIMIT);
             let mut r = req("evaluate");
             r["limit"] = json!(limit);
             ws.call("evaluate", &r)
         }
         "ifc_validate_check" => ws.call("validate_check", &req("validate_check")),
         "ifc_create" if ws.is_writable() => {
-            let r = ws.call("create", &req("create")).map_err(in_use)?;
+            let r = ws.call("create", &req("create")).map_err(explain_write_error)?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
         }
         "ifc_edit" if ws.is_writable() => {
-            let r = ws.call("edit", &req("edit")).map_err(in_use)?;
+            let r = ws.call("edit", &req("edit")).map_err(explain_write_error)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_convert" if ws.is_writable() => {
@@ -271,21 +272,28 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             }
             ws.call("convert", &req("convert"))
         }
-        "ifc_elements" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-            let mut r = req("elements");
-            r["limit"] = json!(limit + 1); // one more, to know whether there are more
-            let mut records = Vec::new();
-            for rec in ws.stream("elements", &r)? {
-                let out = rec?;
-                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
-            }
-            let truncated = records.len() as u64 > limit;
-            records.truncate(limit as usize);
-            Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
-        }
+        "ifc_elements" => list_elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
+}
+
+/// How many results the tool may list: its argument `limit`, else `default`.
+fn limit_arg(args: &Map<String, Json>, default: u64) -> u64 {
+    args.get("limit").and_then(Json::as_u64).unwrap_or(default).clamp(1, MAX_LIMIT)
+}
+
+/// `ifc_elements`: the records of `req`, and whether there are more.
+fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
+    let limit = req.as_object().map_or(DEFAULT_LIMIT, |args| limit_arg(args, DEFAULT_LIMIT));
+    req["limit"] = json!(limit + 1); // one more, to know whether there are more
+    let mut records = Vec::new();
+    for rec in ws.stream("elements", &req)? {
+        let out = rec?;
+        records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
+    }
+    let truncated = records.len() as u64 > limit;
+    records.truncate(limit as usize);
+    Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
 }
 
 fn reply(id: &Json, result: Json) -> Json {

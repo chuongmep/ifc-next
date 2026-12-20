@@ -51,7 +51,7 @@ fn grid_placements_are_reported() {
 
 /// A product placed on the crossing of two axes of a grid that is placed
 /// itself; `extra`: offsets and the reference direction.
-fn on_grid(schema: &str, offsets: &str, direction: &str, curves: &str) -> ifcnext_core::math::Tf {
+fn on_grid(schema: &str, offsets: &str, direction: &str, curves: &str) -> ifcnext_core::math::Transform {
     let placement = if schema == "IFC4X3" { format!("$,#60,{direction}") } else { format!("#60,{direction}") };
     let ifc = IFC.replace("('IFC4')", &format!("('{schema}')")).replace("IFCGRIDPLACEMENT($,$,$)", &format!("IFCGRIDPLACEMENT({placement})")).replace(
         "ENDSEC;\nEND-ISO",
@@ -98,7 +98,7 @@ fn grid_placements_are_at_the_crossing_of_their_axes() {
     near(on_grid("IFC4", "0.5,0.25,3.", "$", lines).t, on(1.75, 1.5, 3.0));
     // turned by a direction (its z does not count), or towards another crossing
     near(on_grid("IFC4", "0.,0.", "#74", lines).x, -V3::X);
-    near(on_grid("IFC4", "0.,0.", "#75", lines).x, v3(-1.0, 1.0, 0.0).norm().unwrap());
+    near(on_grid("IFC4", "0.,0.", "#75", lines).x, v3(-1.0, 1.0, 0.0).normalized().unwrap());
     // a round axis and a line
     let round = "#63=IFCCIRCLE(#65,5.);\n#65=IFCAXIS2PLACEMENT2D(#66,$);\n#66=IFCCARTESIANPOINT((2.,-2.));\n#64=IFCPOLYLINE((#72,#73));";
     let t = on_grid("IFC4", "0.,0.", "$", round);
