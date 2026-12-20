@@ -1,12 +1,12 @@
 //! `/api/v1/{op}`: any operation, on any model; `convert` as a download.
 
 use crate::http::content::{header_file_name, tag_matches};
-use crate::http::limits::Held;
+use crate::http::limits::HeldBodyBytes;
 use crate::http::openapi::needs_post;
-use crate::http::reply::{Answer, Made};
+use crate::http::reply::{Answer, ReplyContent};
 use crate::http::request::{header, JsonBody, Query};
 use crate::http::{conversion_turn, App};
-use crate::workspace::{asks_for_formats, in_use, Session};
+use crate::workspace::{asks_for_formats, explain_write_error, Session};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use ifcnext_ops::ops::model::model_op;
@@ -22,7 +22,7 @@ pub(super) struct Call {
     /// The arguments of the query string.
     pub(super) args: Map<String, Json>,
     /// Those of the JSON body of a POST; `None` for a GET.
-    pub(super) body: Option<(Map<String, Json>, Held)>,
+    pub(super) body: Option<(Map<String, Json>, HeldBodyBytes)>,
 }
 
 /// `GET /api/v1/{op}`: arguments from the query string.
@@ -37,9 +37,9 @@ pub(super) async fn post_op(State(app): State<App>, session: Session, Path(op): 
 
 /// What the first part of the work on a request came to.
 enum Step {
-    Done(Made),
+    Done(ReplyContent),
     /// A conversion, still to run when it is its turn.
-    Conversion(Box<dyn FnOnce() -> OpResult<Made> + Send>),
+    Conversion(Box<dyn FnOnce() -> OpResult<ReplyContent> + Send>),
 }
 
 /// Run `call`; `model` finds the model the URL names, if it does.
@@ -65,7 +65,7 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
         if op == "convert" && args.get("output").is_none_or(Json::is_null) {
             let tag = download_tag(&session, &args);
             if let Some(t) = tag.as_ref().filter(|t| if_none_match.as_deref().is_some_and(|v| tag_matches(v, t))) {
-                return Ok(Step::Done(Made::NotModified(t.clone())));
+                return Ok(Step::Done(ReplyContent::NotModified(t.clone())));
             }
             if asks_for_formats(&args) {
                 return download(&session, &args, tag).map(Step::Done);
@@ -81,16 +81,16 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
         if op == "convert" {
             return Ok(Step::Conversion(Box::new(move || {
                 let _held = held;
-                session.call("convert", &args).map_err(in_use).map(|v| Made::Json(StatusCode::OK, v))
+                session.call("convert", &args).map_err(explain_write_error).map(|v| ReplyContent::Json(StatusCode::OK, v))
             })));
         }
         if model_op(&op).is_some_and(|o| o.is_stream()) {
             // the records are made later, each batch under a permit of its own
-            return session.stream(&op, &args).map(Made::Stream).map(Step::Done);
+            return session.stream(&op, &args).map(ReplyContent::Stream).map(Step::Done);
         }
-        let v = session.call(&op, &args).map_err(in_use)?;
+        let v = session.call(&op, &args).map_err(explain_write_error)?;
         // a new file is a new resource, like an upload
-        Ok(Step::Done(Made::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v)))
+        Ok(Step::Done(ReplyContent::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v)))
     });
     let made = match first.await? {
         Step::Done(made) => made,
@@ -125,18 +125,18 @@ fn download_tag(session: &Session, args: &Json) -> Option<String> {
 
 /// `convert` without `output`: the converted model as a download, named
 /// after the model.
-fn download(session: &Session, args: &Json, tag: Option<String>) -> OpResult<Made> {
+fn download(session: &Session, args: &Json, tag: Option<String>) -> OpResult<ReplyContent> {
     let out = ifcnext_ops::log::traced("convert", || session.convert(args))?;
     let report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
     // `formats=true`: the list, no file
     if report.get("formats").is_some() {
-        return Ok(Made::Json(StatusCode::OK, report));
+        return Ok(ReplyContent::Json(StatusCode::OK, report));
     }
     let format = report["format"].as_str().and_then(|f| ifcnext_convert::Format::parse(f).ok()).ok_or_else(|| OpError::new(ErrorCode::Internal, "the report names no format"))?;
     let model = args.get("model").and_then(Json::as_str).unwrap_or("model");
     let stem = header_file_name(&ifcnext_ops::ops::clash::model_name(model), "model");
     let name = format!("{stem}.{}", format.info().extensions[0]);
-    Ok(Made::Download(content_type(format), name, out.bin, tag))
+    Ok(ReplyContent::Download(content_type(format), name, out.bin, tag))
 }
 
 /// The media type of a converted file.

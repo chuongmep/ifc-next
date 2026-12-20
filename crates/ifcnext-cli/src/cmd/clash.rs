@@ -2,7 +2,7 @@
 
 use super::{found, Ctx};
 use crate::cli::{ClashArgs, Format};
-use crate::error::{Fail, R};
+use crate::error::{Fail, CommandResult};
 use crate::output::Out;
 use ifcnext::common::csv_cell;
 use ifcnext::Model;
@@ -11,7 +11,7 @@ use serde_json::{json, Value as Json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub fn run(cx: &Ctx, a: ClashArgs) -> R {
+pub fn run(cx: &Ctx, a: ClashArgs) -> CommandResult {
     let tests = tests_of(&a)?;
     let mut models: Vec<(String, Model)> = vec![];
     for f in &a.files {

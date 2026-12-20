@@ -2,7 +2,7 @@
 
 use super::{found, Ctx};
 use crate::cli::Format;
-use crate::error::R;
+use crate::error::CommandResult;
 use ifcnext::common::csv_cell;
 use ifcnext::meta;
 use ifcnext_ops::ops::model::ObjectProps;
@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> R {
+pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let idx = meta::pset_index(&m);
     let ids: Vec<u64> = if ids.is_empty() {

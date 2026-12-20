@@ -90,7 +90,7 @@ impl Secret {
 
 /// One environment to serve, as `ifcnext serve` takes it (its flags, or an
 /// `[env.NAME]` with the `[defaults]` under it).
-pub struct Site {
+pub struct Environment {
     /// `default` without a config file.
     pub name: String,
     pub root: PathBuf,
@@ -136,7 +136,7 @@ pub struct Defaults {
 
 /// The environments of the file at `path` (all, or those `only` names, in
 /// that order), and the memory the whole server may use (`[defaults] memory_mb`).
-pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Site>, Option<u64>), Fail> {
+pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Environment>, Option<u64>), Fail> {
     let text = std::fs::read_to_string(path).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let file: File = toml::from_str(&text).map_err(|e| Fail::input(format!("{}: {e}", path.display())))?;
     let base = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -147,17 +147,17 @@ pub fn load(path: &Path, only: &[String], d: &Defaults) -> Result<(Vec<Site>, Op
     if let Some(dup) = names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)).map(|(_, n)| n) {
         return Err(Fail::input(format!("--env names {dup} twice")));
     }
-    let sites = names
+    let environments = names
         .iter()
         .map(|name| {
             let own = file.env.get(name).ok_or_else(|| Fail::input(format!("{}: no [env.{name}] (there are: {})", path.display(), file.env.keys().cloned().collect::<Vec<_>>().join(", "))))?;
-            site(name, own, &file.defaults, base, d)
+            environment(name, own, &file.defaults, base, d)
         })
         .collect::<Result<_, _>>()?;
-    Ok((sites, file.defaults.memory_mb))
+    Ok((environments, file.defaults.memory_mb))
 }
 
-fn site(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -> Result<Site, Fail> {
+fn environment(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -> Result<Environment, Fail> {
     macro_rules! pick {
         ($f:ident) => {
             own.$f.clone().or_else(|| all.$f.clone())
@@ -173,7 +173,7 @@ fn site(name: &str, own: &Settings, all: &Settings, base: &Path, d: &Defaults) -
         Some(table) => Some(table.iter().map(|(k, v)| Ok((k.clone(), v.read(base, &what(&format!("credentials.{k}")))?))).collect::<Result<HashMap<_, _>, Fail>>()?),
         None => None,
     };
-    Ok(Site {
+    Ok(Environment {
         name: name.to_string(),
         root,
         bind: pick!(bind).unwrap_or_else(|| d.bind.clone()),
@@ -207,7 +207,7 @@ mod tests {
         Defaults { bind: "127.0.0.1:8080".into(), max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, cache_dir: "/tmp/c".into(), cache_max_mb: 10240 }
     }
 
-    fn load_str(text: &str, only: &[&str]) -> Result<Vec<Site>, String> {
+    fn load_str(text: &str, only: &[&str]) -> Result<Vec<Environment>, String> {
         let dir = std::env::temp_dir().join(format!("ifcnext_cfg_{}_{}", std::process::id(), text.len()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("ifcnext.toml");
@@ -235,8 +235,8 @@ mod tests {
             [env.prod.credentials]
             AWS_REGION = "eu-west-1"
         "#;
-        let sites = load_str(text, &[]).unwrap();
-        let (dev, prod) = (&sites[0], &sites[1]);
+        let environments = load_str(text, &[]).unwrap();
+        let (dev, prod) = (&environments[0], &environments[1]);
         assert_eq!((dev.name.as_str(), prod.name.as_str()), ("dev", "prod"));
         assert!(dev.allow_upload && !prod.allow_upload);
         assert_eq!(dev.bind, "127.0.0.1:8080");

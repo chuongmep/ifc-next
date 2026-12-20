@@ -4,12 +4,12 @@
 
 use crate::access;
 use crate::cli::{KeysCmd, ProjectsCmd};
-use crate::error::{op_fail, Fail, R};
+use crate::error::{op_fail, Fail, CommandResult};
 use serde_json::{json, Map, Value as Json};
 use std::path::Path;
 use std::process::ExitCode;
 
-fn print(v: &Json) -> R {
+fn print(v: &Json) -> CommandResult {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
     Ok(ExitCode::SUCCESS)
 }
@@ -18,7 +18,7 @@ fn open(root: &Path) -> Result<crate::workspace::Session, Fail> {
     super::serve::open_store(root).map(crate::workspace::Workspace::local)
 }
 
-pub fn keys(c: KeysCmd) -> R {
+pub fn keys(c: KeysCmd) -> CommandResult {
     match c {
         KeysCmd::Create { root, name, permissions, scopes, expires_in_days, rate_limit } => {
             let ws = open(&root)?;
@@ -31,7 +31,7 @@ pub fn keys(c: KeysCmd) -> R {
     }
 }
 
-pub fn projects(c: ProjectsCmd) -> R {
+pub fn projects(c: ProjectsCmd) -> CommandResult {
     match c {
         ProjectsCmd::Create { root, id, name, description } => {
             let ws = open(&root)?;

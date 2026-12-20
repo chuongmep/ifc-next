@@ -79,7 +79,7 @@ pub(super) fn client_path(rel: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::in_use;
+    use super::super::explain_write_error;
     use super::*;
 
     #[test]
@@ -91,11 +91,11 @@ mod tests {
             assert_eq!(check_rel(bad).unwrap_err().code, "bad_request", "{bad}");
         }
         // the numbers are the system's: 5 is a disk error on Linux, 13 is no permission error on Windows
-        assert_eq!(in_use(OpError::new(ErrorCode::Io, "Access is denied. (os error 5)")).code, if cfg!(windows) { "conflict" } else { "io" });
-        assert_eq!(in_use(OpError::new(ErrorCode::Io, "disk full (os error 112)")).code, "io");
-        let denied = in_use(OpError::new(ErrorCode::Io, "Permission denied (os error 13)"));
+        assert_eq!(explain_write_error(OpError::new(ErrorCode::Io, "Access is denied. (os error 5)")).code, if cfg!(windows) { "conflict" } else { "io" });
+        assert_eq!(explain_write_error(OpError::new(ErrorCode::Io, "disk full (os error 112)")).code, "io");
+        let denied = explain_write_error(OpError::new(ErrorCode::Io, "Permission denied (os error 13)"));
         assert_eq!(denied.code, if cfg!(windows) { "io" } else { "forbidden" });
         assert!(cfg!(windows) || denied.message.contains("IFCNEXT_USER"), "{}", denied.message);
-        assert_eq!(in_use(OpError::new(ErrorCode::BadRequest, "(os error 5)")).code, "bad_request");
+        assert_eq!(explain_write_error(OpError::new(ErrorCode::BadRequest, "(os error 5)")).code, "bad_request");
     }
 }

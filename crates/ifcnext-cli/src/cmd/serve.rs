@@ -1,8 +1,8 @@
 //! `ifcnext serve` (HTTP API + MCP over HTTP) and `ifcnext mcp` (MCP on stdio).
 
 use crate::cli::ServeArgs;
-use crate::config::{self, Site};
-use crate::error::{Fail, R};
+use crate::config::{self, Environment};
+use crate::error::{Fail, CommandResult};
 use crate::workspace::Workspace;
 use crate::{http, mcp};
 use std::path::Path;
@@ -41,13 +41,13 @@ fn weak_token(token: &str) -> Option<String> {
 /// Workers when `-j` is not given and the number of cores is unknown.
 const DEFAULT_WORKERS: usize = 4;
 
-pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
+pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> CommandResult {
     let check = a.check;
     let flag_memory = a.memory_mb.and_then(|m| m.0);
-    let (mut sites, file_memory) = sites(a)?;
-    share_memory(&mut sites, flag_memory.or(file_memory).unwrap_or_else(default_memory_mb));
-    let mut ready = Vec::with_capacity(sites.len());
-    for s in sites {
+    let (mut environments, file_memory) = environments(a)?;
+    share_memory(&mut environments, flag_memory.or(file_memory).unwrap_or_else(default_memory_mb));
+    let mut ready = Vec::with_capacity(environments.len());
+    for s in environments {
         ready.push(prepare(s, threads, no_index)?);
     }
     if check {
@@ -83,12 +83,12 @@ pub fn serve(threads: Option<usize>, a: ServeArgs, no_index: bool) -> R {
     }
     drop(done);
     let (name, res) = stopped.recv().map_err(|e| Fail::internal(e.to_string()))?;
-    res.map_err(|e| Fail::input(if name == DEFAULT_SITE { e.to_string() } else { format!("[env.{name}] {e}") }))?;
+    res.map_err(|e| Fail::input(if name == DEFAULT_ENVIRONMENT { e.to_string() } else { format!("[env.{name}] {e}") }))?;
     Ok(ExitCode::SUCCESS)
 }
 
 /// The name of the one environment served without --config.
-const DEFAULT_SITE: &str = "default";
+const DEFAULT_ENVIRONMENT: &str = "default";
 
 fn on_off(b: bool) -> &'static str {
     if b {
@@ -125,18 +125,18 @@ fn machine_memory_mb() -> Option<u64> {
 
 /// Give the environments that set no `memory_mb` of their own an equal
 /// share of what is left of `total_mb` (0: no limit).
-fn share_memory(sites: &mut [Site], total_mb: u64) {
-    let own: u64 = sites.iter().filter_map(|s| s.memory_mb).sum();
-    let rest = sites.iter().filter(|s| s.memory_mb.is_none()).count() as u64;
+fn share_memory(environments: &mut [Environment], total_mb: u64) {
+    let own: u64 = environments.iter().filter_map(|s| s.memory_mb).sum();
+    let rest = environments.iter().filter(|s| s.memory_mb.is_none()).count() as u64;
     let each = if total_mb == 0 { 0 } else { (total_mb.saturating_sub(own) / rest.max(1)).max(64) };
-    for s in sites.iter_mut().filter(|s| s.memory_mb.is_none()) {
+    for s in environments.iter_mut().filter(|s| s.memory_mb.is_none()) {
         s.memory_mb = Some(each);
     }
 }
 
 /// The environments to serve: those of `--config`, or the one the flags
 /// describe; and the memory `[defaults]` gives the whole server.
-fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
+fn environments(a: ServeArgs) -> Result<(Vec<Environment>, Option<u64>), Fail> {
     // PaaS hosts (Render, Railway, Cloud Run, Heroku) say which port to use in PORT
     let bind = a.bind.clone().unwrap_or_else(|| std::env::var("PORT").ok().filter(|p| p.parse::<u16>().is_ok()).map_or_else(|| "127.0.0.1:8080".to_string(), |p| format!("0.0.0.0:{p}")));
     let cache_dir = a.cache_dir.clone().unwrap_or_else(default_cache_dir);
@@ -145,8 +145,8 @@ fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
         return config::load(path, &a.env, &d);
     }
     Ok((
-        vec![Site {
-        name: DEFAULT_SITE.into(),
+        vec![Environment {
+        name: DEFAULT_ENVIRONMENT.into(),
         root: a.root,
         bind: d.bind,
         token: a.token,
@@ -174,8 +174,8 @@ fn sites(a: ServeArgs) -> Result<(Vec<Site>, Option<u64>), Fail> {
 
 /// Check an environment's settings and open its store: everything that can
 /// be wrong fails here, before any port is opened.
-fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace, http::Config), Fail> {
-    let named = |m: String| if s.name == DEFAULT_SITE { m } else { format!("[env.{}] {m}", s.name) };
+fn prepare(s: Environment, threads: Option<usize>, no_index: bool) -> Result<(Workspace, http::Config), Fail> {
+    let named = |m: String| if s.name == DEFAULT_ENVIRONMENT { m } else { format!("[env.{}] {m}", s.name) };
     let bind = s.bind.clone();
     let token = s.token.clone().filter(|t| !t.is_empty());
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(&bind);
@@ -183,7 +183,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
     // an environment of ifcnext.toml is a deployment: it usually listens on
     // 127.0.0.1 behind a reverse proxy that puts it on the internet, so it
     // needs a token wherever it listens
-    let public = !local || s.name != DEFAULT_SITE;
+    let public = !local || s.name != DEFAULT_ENVIRONMENT;
     let admin_user = s.admin_user.clone().map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
     let admin_password = s.admin_password.clone().filter(|p| !p.is_empty());
     match (&admin_user, &admin_password) {
@@ -195,7 +195,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
         return Err(Fail::input(named(format!("refusing to serve {bind}: the admin password {why}; use a long one, e.g. IFCNEXT_ADMIN_PASSWORD=$(openssl rand -base64 18)"))));
     }
     if public && token.is_none() && admin_user.is_none() && !s.no_auth {
-        let how = if s.name == DEFAULT_SITE { "set --token or IFCNEXT_TOKEN (or an admin login: IFCNEXT_ADMIN_USER and IFCNEXT_ADMIN_PASSWORD), or --no-auth behind your own auth proxy" } else { "set token = { env = \"IFCNEXT_TOKEN\" } (or a file) or admin_user and admin_password, or no_auth = true behind your own auth proxy" };
+        let how = if s.name == DEFAULT_ENVIRONMENT { "set --token or IFCNEXT_TOKEN (or an admin login: IFCNEXT_ADMIN_USER and IFCNEXT_ADMIN_PASSWORD), or --no-auth behind your own auth proxy" } else { "set token = { env = \"IFCNEXT_TOKEN\" } (or a file) or admin_user and admin_password, or no_auth = true behind your own auth proxy" };
         return Err(Fail::input(named(format!("refusing to serve {bind} without authentication: {how}"))));
     }
     if let Some(why) = token.as_deref().filter(|_| public).and_then(weak_token) {
@@ -212,7 +212,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
         eprintln!("{}", named(public_bind_warning(&bind)));
     }
     let shown = s.root.to_str().and_then(crate::remote::Location::parse).map_or_else(|| s.root.display().to_string(), |l| l.to_string());
-    let shown = format!("{} {shown}", if s.name == DEFAULT_SITE { "--root" } else { "store" });
+    let shown = format!("{} {shown}", if s.name == DEFAULT_ENVIRONMENT { "--root" } else { "store" });
     let ws = Workspace::with_credentials(&s.root, s.max_models, s.credentials.as_ref()).map_err(|e| Fail::input(named(format!("{shown}: {e}"))))?;
     if !ws.is_remote() && (s.allow_upload || s.allow_write) {
         warn_if_read_only(&s.root);
@@ -256,7 +256,7 @@ fn prepare(s: Site, threads: Option<usize>, no_index: bool) -> Result<(Workspace
 }
 
 /// `ifcnext mcp`: ifc_create and ifc_edit only with `--allow-write`.
-pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<crate::cli::MemoryMb>, allow_write: bool, no_index: bool) -> R {
+pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<crate::cli::MemoryMb>, allow_write: bool, no_index: bool) -> CommandResult {
     let ws = workspace(root, max_models)?;
     let ws = ws
         .with_cache(default_cache_dir(), crate::cli::DEFAULT_CACHE_MAX_MB.saturating_mul(MB))

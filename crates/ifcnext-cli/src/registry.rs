@@ -119,7 +119,7 @@ impl Registry {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
                 Err(e) => return Err(OpError::io(e.to_string(), &e)),
             },
-            Store::Remote(_, client) => client.list_all(&st.loc(self.dir)?)?.into_iter().map(|l| l.rel).collect(),
+            Store::Remote(_, client) => client.list_all(&st.location_of(self.dir)?)?.into_iter().map(|l| l.rel).collect(),
         };
         Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| is_record_id(id)).map(str::to_string).collect())
     }
@@ -136,7 +136,7 @@ impl Registry {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(OpError::io(e.to_string(), &e)),
             },
-            Store::Remote(_, client) => match client.open(&st.loc(&rel)?) {
+            Store::Remote(_, client) => match client.open(&st.location_of(&rel)?) {
                 Ok(r) => {
                     r.take(MAX_RECORD).read_to_end(&mut bytes).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?;
                 }
@@ -181,7 +181,7 @@ impl Registry {
                     io(e)
                 })?;
             }
-            Store::Remote(_, client) => client.put(&st.loc(&rel)?, &Body::Bytes(&json))?,
+            Store::Remote(_, client) => client.put(&st.location_of(&rel)?, &Body::Bytes(&json))?,
         }
         self.lock().items.insert(id.to_string(), v.clone());
         Ok(())
@@ -199,7 +199,7 @@ impl Registry {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(OpError::io(e.to_string(), &e)),
                 _ => {}
             },
-            Store::Remote(_, client) => client.delete(&st.loc(&rel)?)?,
+            Store::Remote(_, client) => client.delete(&st.location_of(&rel)?)?,
         }
         self.lock().items.remove(id);
         Ok(true)

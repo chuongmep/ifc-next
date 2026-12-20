@@ -3,7 +3,7 @@
 
 use super::Ctx;
 use crate::cli::{ConvertArgs, Format};
-use crate::error::{Fail, FailCode, R};
+use crate::error::{Fail, FailCode, CommandResult};
 use crate::output::Out;
 use ifcnext_convert::{Activities, ErrorKind, Format as To, Kind, Options, Report, Table, FORMATS};
 use serde_json::json;
@@ -63,7 +63,7 @@ fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
     })
 }
 
-pub fn run(cx: &Ctx, a: ConvertArgs) -> R {
+pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
     if a.formats {
         return formats(cx.fmt);
     }
@@ -93,7 +93,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// The formats, as a table or (machine formats) JSON.
-fn formats(fmt: Format) -> R {
+fn formats(fmt: Format) -> CommandResult {
     let mut out = Out::new(fmt);
     if fmt == Format::Text {
         for f in FORMATS {

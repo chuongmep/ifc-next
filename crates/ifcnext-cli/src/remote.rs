@@ -124,7 +124,7 @@ impl std::fmt::Debug for Location {
 
 /// What a `HEAD` request tells about an object: its size and version tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Meta {
+pub struct ObjectInfo {
     pub bytes: Option<u64>,
     /// `ETag` (or `Last-Modified` when there is none): changes when the object does.
     pub version: String,
@@ -141,13 +141,13 @@ pub struct Listed {
 /// Objects listed at most (a bucket holding more is cut there).
 pub const LIST_MAX: usize = 100_000;
 
-struct S3Cfg {
+struct S3Credentials {
     key_id: String,
     secret: String,
     token: Option<String>,
 }
 
-struct AzCfg {
+struct AzureSettings {
     sas: Option<String>,
     key: Option<Vec<u8>>,
     endpoint: Option<String>,
@@ -160,15 +160,15 @@ pub struct Remote {
     /// secret header is sent), never for S3 and Azure, which would forward the
     /// signature headers (`x-amz-security-token`, `x-ms-*`) to another host.
     agent: ureq::Agent,
-    s3: Option<S3Cfg>,
+    s3: Option<S3Credentials>,
     s3_region: String,
     s3_endpoint: Option<String>,
     /// Address a bucket at a custom endpoint as `bucket.host` instead of
     /// `host/bucket` (`AWS_S3_ADDRESSING_STYLE=virtual`: Alibaba OSS, Tencent COS).
     s3_virtual: bool,
     /// The HMAC key for `gs://` locations.
-    gcs: Option<S3Cfg>,
-    az: AzCfg,
+    gcs: Option<S3Credentials>,
+    az: AzureSettings,
 }
 
 /// The body of a `PUT`: a file or bytes, with its length and SHA-256 (hex),
@@ -225,7 +225,7 @@ fn body_text(r: Response) -> std::io::Result<String> {
 
 /// What went wrong with a request that got no answer. The variants that quote
 /// a URL or a header are not shown whole.
-fn failure(e: &ureq::Error) -> String {
+fn failure_text(e: &ureq::Error) -> String {
     match e {
         ureq::Error::Io(e) => format!("Network Error: {e}"),
         ureq::Error::BadUri(_) | ureq::Error::Http(_) => "Bad URL or header".into(),
@@ -235,7 +235,7 @@ fn failure(e: &ureq::Error) -> String {
 }
 
 /// Whether the server closed the connection instead of answering.
-fn closed(e: &ureq::Error) -> bool {
+fn is_closed_connection(e: &ureq::Error) -> bool {
     use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
     matches!(e, ureq::Error::Io(e) if matches!(e.kind(), BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof))
 }
@@ -254,18 +254,18 @@ impl Remote {
         let region = env("AWS_REGION").or_else(|| env("AWS_DEFAULT_REGION")).unwrap_or_else(|| "us-east-1".into());
         let endpoint = env("AWS_ENDPOINT_URL_S3").or_else(|| env("AWS_ENDPOINT_URL")).map(|e| e.trim_end_matches('/').to_string());
         let s3 = match (env("AWS_ACCESS_KEY_ID"), env("AWS_SECRET_ACCESS_KEY")) {
-            (Some(key_id), Some(secret)) => Some(S3Cfg { key_id, secret, token: env("AWS_SESSION_TOKEN") }),
+            (Some(key_id), Some(secret)) => Some(S3Credentials { key_id, secret, token: env("AWS_SESSION_TOKEN") }),
             _ => None,
         };
         let gcs = match (env("GCS_HMAC_ACCESS_ID"), env("GCS_HMAC_SECRET")) {
-            (Some(key_id), Some(secret)) => Some(S3Cfg { key_id, secret, token: None }),
+            (Some(key_id), Some(secret)) => Some(S3Credentials { key_id, secret, token: None }),
             _ => None,
         };
         let key = match env("AZURE_STORAGE_KEY") {
             Some(k) => Some(base64_decode(&k).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "AZURE_STORAGE_KEY is not base64 (it is the account key, as the portal shows it)"))?),
             None => None,
         };
-        let az = AzCfg { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
+        let az = AzureSettings { sas: env("AZURE_STORAGE_SAS_TOKEN").map(|s| s.trim_start_matches('?').to_string()), key, endpoint: env("AZURE_STORAGE_BLOB_ENDPOINT").map(|e| e.trim_end_matches('/').to_string()) };
         let s3_virtual = match env("AWS_S3_ADDRESSING_STYLE").as_deref().map(str::to_ascii_lowercase).as_deref() {
             None | Some("path") | Some("auto") => false,
             Some("virtual") => true,
@@ -309,10 +309,10 @@ impl Remote {
     }
 
     /// Size and version of the object, without its bytes.
-    pub fn head(&self, loc: &Location) -> OpResult<Meta> {
+    pub fn head(&self, loc: &Location) -> OpResult<ObjectInfo> {
         let r = self.send("HEAD", loc, &[])?;
         let version = header(&r, "etag").or_else(|| header(&r, "last-modified")).unwrap_or("").to_string();
-        Ok(Meta { bytes: header(&r, "content-length").and_then(|n| n.parse().ok()), version })
+        Ok(ObjectInfo { bytes: header(&r, "content-length").and_then(|n| n.parse().ok()), version })
     }
 
     /// The objects under `dir` (a folder: `s3://bucket/prefix`,
@@ -347,13 +347,13 @@ impl Remote {
                         q.push(("continuation-token", t.clone()));
                     }
                     let xml = body_text(self.send("GET", &Location::S3 { bucket: bucket.clone(), key: String::new(), gcs: *gcs }, &q)?).map_err(|e| self.io(dir, e))?;
-                    for c in tags(&xml, "Contents") {
-                        let key = text(tags(c, "Key").next().unwrap_or(""));
-                        let bytes = tags(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.extend(below(&key, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
+                    for c in xml_elements(&xml, "Contents") {
+                        let key = unescape_xml(xml_elements(c, "Key").next().unwrap_or(""));
+                        let bytes = xml_elements(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                        out.extend(path_below_prefix(&key, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
                     }
-                    let more = tags(&xml, "IsTruncated").next().is_some_and(|t| t.trim() == "true");
-                    let token = tags(&xml, "NextContinuationToken").next().map(text).filter(|_| more);
+                    let more = xml_elements(&xml, "IsTruncated").next().is_some_and(|t| t.trim() == "true");
+                    let token = xml_elements(&xml, "NextContinuationToken").next().map(unescape_xml).filter(|_| more);
                     token
                 }
                 Location::Azure { account, container, .. } => {
@@ -363,12 +363,12 @@ impl Remote {
                     }
                     let base = Location::Azure { account: account.clone(), container: container.clone(), blob: String::new() };
                     let xml = body_text(self.send("GET", &base, &q)?).map_err(|e| self.io(dir, e))?;
-                    for b in tags(&xml, "Blob") {
-                        let name = text(tags(b, "Name").next().unwrap_or(""));
-                        let bytes = tags(b, "Content-Length").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.extend(below(&name, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
+                    for b in xml_elements(&xml, "Blob") {
+                        let name = unescape_xml(xml_elements(b, "Name").next().unwrap_or(""));
+                        let bytes = xml_elements(b, "Content-Length").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                        out.extend(path_below_prefix(&name, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
                     }
-                    let marker = tags(&xml, "NextMarker").next().map(text).filter(|m| !m.is_empty());
+                    let marker = xml_elements(&xml, "NextMarker").next().map(unescape_xml).filter(|m| !m.is_empty());
                     marker
                 }
             };
@@ -422,7 +422,7 @@ impl Remote {
             let r = match sent {
                 Ok(r) => r,
                 // a kept connection the server was just closing: once more, on a new one
-                Err(e) if body.is_none() && !retried && closed(&e) => {
+                Err(e) if body.is_none() && !retried && is_closed_connection(&e) => {
                     retried = true;
                     continue;
                 }
@@ -458,7 +458,7 @@ impl Remote {
     /// A request that got no answer, as an error naming the location (its
     /// redacted form), the kind of failure and its cause: never the URL.
     fn transport_error(&self, loc: &Location, e: &ureq::Error) -> OpError {
-        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {}", failure(e))))
+        OpError::new(ErrorCode::Io, self.scrub(loc, &format!("{loc}: {}", failure_text(e))))
     }
 
     fn io(&self, loc: &Location, e: std::io::Error) -> OpError {
@@ -583,7 +583,7 @@ const MIN_SECRET: usize = 8;
 
 /// The path of a listed `key` below `prefix`; `None` for a key outside it
 /// (a store that answers with other keys) and for the folder itself.
-fn below(key: &str, prefix: &str) -> Option<String> {
+fn path_below_prefix(key: &str, prefix: &str) -> Option<String> {
     key.strip_prefix(prefix).filter(|rel| !rel.is_empty()).map(str::to_string)
 }
 
@@ -618,7 +618,7 @@ fn mask(s: &str, secrets: &[String]) -> String {
 fn status_error(loc: &Location, code: u16, body: &str) -> OpError {
     let said = [("Code", "Message"), ("Code", "AuthenticationErrorDetail")]
         .iter()
-        .find_map(|(c, m)| Some((text(tags(body, c).next()?), text(tags(body, m).next()?))))
+        .find_map(|(c, m)| Some((unescape_xml(xml_elements(body, c).next()?), unescape_xml(xml_elements(body, m).next()?))))
         .map(|(c, m)| format!(": {c}: {m}"))
         .unwrap_or_default();
     let kind = match code {
@@ -811,7 +811,7 @@ impl Stamp {
 // ------------------------------------------------------------------ XML
 
 /// The contents of each `<name>...</name>` element in `xml` (not nested in itself).
-fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
+fn xml_elements<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
     let open = format!("<{name}>");
     let close = format!("</{name}>");
     let mut at = 0;
@@ -828,7 +828,7 @@ const ENTITY_MAX: usize = 10;
 
 /// XML text with its entities replaced, in one pass (a `;` is looked for only
 /// in the few bytes an entity can take).
-fn text(s: &str) -> String {
+fn unescape_xml(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -942,12 +942,12 @@ mod tests {
     /// never sliced: no panic on a multi-byte name.
     #[test]
     fn listed_keys_outside_the_prefix_are_skipped() {
-        assert_eq!(below("p/a.ifc", "p/"), Some("a.ifc".into()));
-        assert_eq!(below("p/", "p/"), None);
-        assert_eq!(below("q/a.ifc", "p/"), None);
-        assert_eq!(below("é", "p/"), None);
-        assert_eq!(below("pé/x.ifc", "pé/"), Some("x.ifc".into()));
-        assert_eq!(below("x", "longer/prefix/"), None);
+        assert_eq!(path_below_prefix("p/a.ifc", "p/"), Some("a.ifc".into()));
+        assert_eq!(path_below_prefix("p/", "p/"), None);
+        assert_eq!(path_below_prefix("q/a.ifc", "p/"), None);
+        assert_eq!(path_below_prefix("é", "p/"), None);
+        assert_eq!(path_below_prefix("pé/x.ifc", "pé/"), Some("x.ifc".into()));
+        assert_eq!(path_below_prefix("x", "longer/prefix/"), None);
     }
 
     /// Entities are replaced in one pass: a long run of `&` with a `;` at
@@ -956,10 +956,10 @@ mod tests {
     fn entity_unescape_is_linear() {
         let hostile = format!("{};", "&".repeat(2_000_000));
         let t = std::time::Instant::now();
-        assert_eq!(text(&hostile), hostile);
+        assert_eq!(unescape_xml(&hostile), hostile);
         assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
-        assert_eq!(text("a&amp;b&#x1F600;&#128512;&"), "a&b\u{1F600}\u{1F600}&");
-        assert_eq!(text("&é;&amp;"), "&é;&");
+        assert_eq!(unescape_xml("a&amp;b&#x1F600;&#128512;&"), "a&b\u{1F600}\u{1F600}&");
+        assert_eq!(unescape_xml("&é;&amp;"), "&é;&");
     }
 
     /// The examples of the S3 documentation ("Signature Calculations for the
@@ -1053,10 +1053,10 @@ mod tests {
     #[test]
     fn listings_and_errors() {
         let s3 = "<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>p/a&amp;b.ifc</Key><Size>12</Size></Contents><Contents><Key>p/x/y.ifc.gz</Key><Size>3</Size></Contents><NextContinuationToken>tok</NextContinuationToken></ListBucketResult>";
-        let keys: Vec<String> = tags(s3, "Contents").map(|c| text(tags(c, "Key").next().unwrap())).collect();
+        let keys: Vec<String> = xml_elements(s3, "Contents").map(|c| unescape_xml(xml_elements(c, "Key").next().unwrap())).collect();
         assert_eq!(keys, ["p/a&b.ifc", "p/x/y.ifc.gz"]);
-        assert_eq!(tags(s3, "NextContinuationToken").next(), Some("tok"));
-        assert_eq!(text("&lt;&#65;&#x42;&bogus; &"), "<AB&bogus; &");
+        assert_eq!(xml_elements(s3, "NextContinuationToken").next(), Some("tok"));
+        assert_eq!(unescape_xml("&lt;&#65;&#x42;&bogus; &"), "<AB&bogus; &");
         let e = status_error(&Location::parse("s3://b/k").unwrap(), 403, "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>");
         assert_eq!(e.code, "forbidden");
         assert!(e.message.starts_with("s3://b/k: HTTP 403: AccessDenied: Access Denied"), "{}", e.message);
@@ -1096,10 +1096,10 @@ mod served {
         (addr, seen)
     }
 
-    fn client(s3_endpoint: Option<String>, az: AzCfg) -> Remote {
+    fn client(s3_endpoint: Option<String>, az: AzureSettings) -> Remote {
         Remote {
             agent: agent(false),
-            s3: Some(S3Cfg { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
+            s3: Some(S3Credentials { key_id: "AKID".into(), secret: "SECRET".into(), token: Some("TOKEN".into()) }),
             s3_region: "eu-west-1".into(),
             s3_endpoint,
             s3_virtual: false,
@@ -1120,7 +1120,7 @@ mod served {
             ("GET", "/bkt/p/a.ifc") => (200, vec![], model.clone()),
             _ => (404, vec![], b"<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>".to_vec()),
         });
-        let r = client(Some(addr), AzCfg { sas: None, key: None, endpoint: None });
+        let r = client(Some(addr), AzureSettings { sas: None, key: None, endpoint: None });
         let dir = Location::parse("s3://bkt/p").unwrap();
         let listed = r.list(&dir, "").unwrap();
         assert_eq!(listed, (vec![Listed { rel: "a.ifc".into(), bytes: 10 }, Listed { rel: "sub/b.ifc.gz".into(), bytes: 7 }], false));
@@ -1148,10 +1148,10 @@ mod served {
             _ => (403, vec![], b"<Error><Code>AuthenticationFailed</Code><AuthenticationErrorDetail>bad</AuthenticationErrorDetail></Error>".to_vec()),
         });
         let dir = Location::parse("az://acc/models/x").unwrap();
-        let keyed = client(None, AzCfg { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
+        let keyed = client(None, AzureSettings { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
         let listed = keyed.list(&dir, "").unwrap().0;
         assert_eq!(listed, [Listed { rel: "a.ifc".into(), bytes: 5 }, Listed { rel: "b&c.ifc".into(), bytes: 6 }]);
-        let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S%2B".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
+        let sas = client(None, AzureSettings { sas: Some("sv=2022&sig=S%2B".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
         assert!(ifcnext_ops::ops::model::read_model(sas.open(&dir.join("a.ifc").unwrap()).unwrap()).unwrap().len() > 10);
         let e = sas.open(&dir.join("other.ifc").unwrap()).err().unwrap();
         assert_eq!(e.code, "forbidden");
@@ -1186,7 +1186,7 @@ mod served {
     #[test]
     fn transport_errors_do_not_show_tokens() {
         let addr = closed_port();
-        let r = client(None, AzCfg { sas: Some("sv=2022-11-02&ss=b&sig=SASSIGNATUREVALUE%3D".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
+        let r = client(None, AzureSettings { sas: Some("sv=2022-11-02&ss=b&sig=SASSIGNATUREVALUE%3D".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
         let e = r.open(&Location::parse("az://acc/models/a.ifc").unwrap()).err().unwrap();
         assert_eq!(e.code, "io");
         assert!(e.message.starts_with("az://acc/models/a.ifc: "), "{}", e.message);
@@ -1211,13 +1211,13 @@ mod served {
             "/web/b.ifc" => (200, vec![], model.clone()),
             _ => (307, vec![("Location", target.clone())], vec![]),
         });
-        let s3 = client(Some(addr.clone()), AzCfg { sas: None, key: None, endpoint: None });
+        let s3 = client(Some(addr.clone()), AzureSettings { sas: None, key: None, endpoint: None });
         let e = s3.open(&Location::parse("s3://bkt/p/a.ifc").unwrap()).err().unwrap();
         assert!(e.message.contains("HTTP 307"), "{}", e.message);
         assert!(s3.head(&Location::parse("s3://bkt/p/a.ifc").unwrap()).is_err());
-        let az = client(None, AzCfg { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
+        let az = client(None, AzureSettings { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
         assert!(az.open(&Location::parse("az://acc/models/a.ifc").unwrap()).is_err());
-        let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
+        let sas = client(None, AzureSettings { sas: Some("sv=2022&sig=S".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
         assert!(sas.list(&Location::parse("az://acc/models").unwrap(), "").is_err());
         assert!(stolen.lock().unwrap().is_empty(), "{:?}", stolen.lock().unwrap());
         // a plain web location follows its redirect
@@ -1288,7 +1288,7 @@ mod served {
             let body = "<Error><Code>AccessDenied</Code><Message>No PUT</Message></Error>";
             Some(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes())
         });
-        let r = client(Some(addr), AzCfg { sas: None, key: None, endpoint: None });
+        let r = client(Some(addr), AzureSettings { sas: None, key: None, endpoint: None });
         let at = |k: &str| Location::parse(&format!("s3://bkt/{k}")).unwrap();
         let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
         let path = std::env::temp_dir().join(format!("ifcnext-upload-{}", std::process::id()));
@@ -1328,7 +1328,7 @@ mod served {
             };
             Some(format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n").into_bytes())
         });
-        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        let r = client(None, AzureSettings { sas: None, key: None, endpoint: None });
         assert_eq!(read(&r, &format!("{addr}/a b/é.ifc?x=1 2#part")).unwrap(), "/a%20b/%C3%A9.ifc?x=1%202");
         assert_eq!(read(&r, &format!("{}/hop3", addr.replace("://", "://user:pass@"))).unwrap(), "/end");
         assert!(read(&r, &format!("{addr}/hop4")).is_err(), "five redirects");
@@ -1344,7 +1344,7 @@ mod served {
     #[test]
     fn a_stale_connection_is_retried() {
         let (addr, seen) = raw(|n, _| if n == 1 { None } else { ok("model") });
-        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        let r = client(None, AzureSettings { sas: None, key: None, endpoint: None });
         assert_eq!(read(&r, &format!("{addr}/1")).unwrap(), "model");
         assert_eq!(read(&r, &format!("{addr}/2")).unwrap(), "model");
         assert_eq!(seen.lock().unwrap().len(), 3);
@@ -1362,7 +1362,7 @@ mod served {
             b.extend(&z);
             Some(b)
         });
-        let r = client(None, AzCfg { sas: None, key: None, endpoint: None });
+        let r = client(None, AzureSettings { sas: None, key: None, endpoint: None });
         assert_eq!(read(&r, &format!("{addr}/z")).unwrap().len(), 1300);
     }
 }

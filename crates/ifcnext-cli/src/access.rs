@@ -16,7 +16,7 @@
 //!
 //! A request works on a [`Session`]: the workspace as its [`Caller`] sees it.
 //! Every model path read or written is checked against the caller
-//! ([`Caller::check`]), whichever route named the model (REST, MCP, a path or
+//! ([`Caller::require_access`]), whichever route named the model (REST, MCP, a path or
 //! an id). The command line and MCP over stdio are [`Caller::Local`]: nothing
 //! is checked.
 //!
@@ -39,7 +39,7 @@ const KEY_PREFIX: &str = "ifk_";
 
 /// What a request does to a model.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Need {
+pub enum Access {
     Read,
     Write,
 }
@@ -126,8 +126,8 @@ impl Permissions {
         Ok(p)
     }
 
-    fn allows(&self, need: Need) -> bool {
-        self.admin || self.write || (need == Need::Read && self.read)
+    fn allows(&self, access: Access) -> bool {
+        self.admin || self.write || (access == Access::Read && self.read)
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -204,8 +204,8 @@ impl Key {
         self.expires_at.as_deref().is_some_and(|e| e <= crate::remote::utc_now().as_str())
     }
 
-    fn allows(&self, path: &str, need: Need) -> bool {
-        self.permissions.admin || (self.permissions.allows(need) && self.scopes.iter().any(|s| s.covers(path)))
+    fn allows(&self, path: &str, access: Access) -> bool {
+        self.permissions.admin || (self.permissions.allows(access) && self.scopes.iter().any(|s| s.covers(path)))
     }
 }
 
@@ -238,20 +238,20 @@ impl Caller {
         }
     }
 
-    /// Whether the caller may `need` the model at `path` (a client path, `project/...`).
-    pub fn can(&self, path: &str, need: Need) -> bool {
+    /// Whether the caller has `access` to the model at `path` (a client path, `project/...`).
+    pub fn may_access(&self, path: &str, access: Access) -> bool {
         match self {
-            Caller::Key(k) => k.allows(path, need),
+            Caller::Key(k) => k.allows(path, access),
             _ => true,
         }
     }
 
-    /// `forbidden` unless the caller may `need` the model at `path`.
-    pub fn check(&self, path: &str, need: Need) -> OpResult<()> {
-        if self.can(path, need) {
+    /// `forbidden` unless the caller has `access` to the model at `path`.
+    pub fn require_access(&self, path: &str, access: Access) -> OpResult<()> {
+        if self.may_access(path, access) {
             return Ok(());
         }
-        let what = if need == Need::Write { "write" } else { "read" };
+        let what = if access == Access::Write { "write" } else { "read" };
         Err(OpError::new(ErrorCode::Forbidden, format!("this API key may not {what} {path:?}: it needs the {what} permission and a scope that covers it (project:<id> or project:<id>/<folder>)")))
     }
 
@@ -678,17 +678,17 @@ mod tests {
     #[test]
     fn scopes_cover_their_project_or_folder() {
         let k = key(&["read"], &["project:hospital/Block A"]);
-        assert!(k.allows("hospital/Block A/ARC.ifc", Need::Read));
-        assert!(k.allows("Hospital/block a/sub/STR.ifc", Need::Read), "without case");
-        assert!(!k.allows("hospital/Block A/ARC.ifc", Need::Write));
-        assert!(!k.allows("hospital/Block AB/ARC.ifc", Need::Read), "a folder, not a name prefix");
-        assert!(!k.allows("hospital/x.ifc", Need::Read));
+        assert!(k.allows("hospital/Block A/ARC.ifc", Access::Read));
+        assert!(k.allows("Hospital/block a/sub/STR.ifc", Access::Read), "without case");
+        assert!(!k.allows("hospital/Block A/ARC.ifc", Access::Write));
+        assert!(!k.allows("hospital/Block AB/ARC.ifc", Access::Read), "a folder, not a name prefix");
+        assert!(!k.allows("hospital/x.ifc", Access::Read));
         let w = key(&["write"], &["project:hospital"]);
-        assert!(w.allows("hospital/x.ifc", Need::Read) && w.allows("hospital/x.ifc", Need::Write));
-        assert!(!w.allows("hospitality/x.ifc", Need::Read));
+        assert!(w.allows("hospital/x.ifc", Access::Read) && w.allows("hospital/x.ifc", Access::Write));
+        assert!(!w.allows("hospitality/x.ifc", Access::Read));
         let f = key(&["read"], &["full_access"]);
-        assert!(f.allows("any/x.ifc", Need::Read) && !f.allows("any/x.ifc", Need::Write));
-        assert!(key(&["admin"], &["project:p"]).allows("other/x.ifc", Need::Write), "admin is everything");
+        assert!(f.allows("any/x.ifc", Access::Read) && !f.allows("any/x.ifc", Access::Write));
+        assert!(key(&["admin"], &["project:p"]).allows("other/x.ifc", Access::Write), "admin is everything");
         assert!(Scope::parse("Hospital").is_err() && Scope::parse("project:h/../x").is_err() && Scope::parse("projects").is_err() && Scope::parse("project:").is_err());
         assert!(Permissions::parse(&["all".into()]).is_err());
         assert_eq!(Scope::parse("project:h/A/").unwrap().as_string(), "project:h/A");
@@ -696,11 +696,11 @@ mod tests {
 
     #[test]
     fn callers_are_checked() {
-        assert!(Caller::Local.can("any/x.ifc", Need::Write), "the command line");
+        assert!(Caller::Local.may_access("any/x.ifc", Access::Write), "the command line");
         let c = Caller::Key(Arc::new(key(&["read"], &["project:p"])));
-        assert!(c.check("p/a.ifc", Need::Read).is_ok());
-        assert_eq!(c.check("p/a.ifc", Need::Write).unwrap_err().code, ErrorCode::Forbidden);
-        assert_eq!(c.check("q/a.ifc", Need::Read).unwrap_err().code, ErrorCode::Forbidden);
+        assert!(c.require_access("p/a.ifc", Access::Read).is_ok());
+        assert_eq!(c.require_access("p/a.ifc", Access::Write).unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(c.require_access("q/a.ifc", Access::Read).unwrap_err().code, ErrorCode::Forbidden);
         assert!(c.require_admin("x").is_err() && Caller::Token.require_admin("x").is_ok());
     }
 

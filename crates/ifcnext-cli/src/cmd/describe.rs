@@ -1,14 +1,14 @@
 //! `ifcnext describe`: every command, field, filter, format and exit code as JSON.
 
 use crate::cli::Cli;
-use crate::error::R;
+use crate::error::CommandResult;
 use clap::CommandFactory;
 use ifcnext::query;
 use serde_json::{json, Value as Json};
 use std::process::ExitCode;
 
 /// Machine-readable description generated from the clap definitions.
-pub fn run() -> R {
+pub fn run() -> CommandResult {
     let cmd = Cli::command();
     let arg = |a: &clap::Arg| {
         json!({

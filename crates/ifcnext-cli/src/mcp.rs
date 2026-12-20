@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::{in_use, Session};
+use crate::workspace::{explain_write_error, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -257,12 +257,12 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
         }
         "ifc_validate_check" => ws.call("validate_check", &req("validate_check")),
         "ifc_create" if ws.is_writable() => {
-            let r = ws.call("create", &req("create")).map_err(in_use)?;
+            let r = ws.call("create", &req("create")).map_err(explain_write_error)?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
         }
         "ifc_edit" if ws.is_writable() => {
-            let r = ws.call("edit", &req("edit")).map_err(in_use)?;
+            let r = ws.call("edit", &req("edit")).map_err(explain_write_error)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_convert" if ws.is_writable() => {

@@ -2,14 +2,14 @@
 
 use super::{found, Ctx};
 use crate::cli::{ElementsArgs, Format};
-use crate::error::{op_fail, R};
+use crate::error::{op_fail, CommandResult};
 use crate::output::{Out, RecordSink};
 use ifcnext::query::Val;
 use ifcnext_ops::ops::model as model_ops;
 use serde_json::{json, Value as Json};
 use std::io::Write;
 
-pub fn run(cx: &Ctx, a: ElementsArgs) -> R {
+pub fn run(cx: &Ctx, a: ElementsArgs) -> CommandResult {
     let ElementsArgs { file, types, filters, select, group_by, sum, limit, count } = a;
     // the request of the `count` / `group` / `elements` operations (ABI, HTTP, MCP)
     let req = json!({"types": types, "where": filters, "select": select, "limit": limit, "by": group_by, "sum": sum});

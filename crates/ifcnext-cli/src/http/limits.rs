@@ -85,12 +85,12 @@ const BODIES_BUDGET: usize = 64 << 20;
 static BODIES: AtomicUsize = AtomicUsize::new(0);
 
 /// Bytes of [`BODIES_BUDGET`] a request holds while it is answered.
-pub(super) struct Held(usize);
+pub(super) struct HeldBodyBytes(usize);
 
-impl Held {
+impl HeldBodyBytes {
     /// Hold `n` bytes, or `busy` when the bodies held are over the budget.
-    pub(super) fn take(n: usize) -> Result<Held, OpError> {
-        let held = Held(n);
+    pub(super) fn take(n: usize) -> Result<HeldBodyBytes, OpError> {
+        let held = HeldBodyBytes(n);
         if BODIES.fetch_add(n, Ordering::Relaxed) + n > BODIES_BUDGET && n > 0 {
             return Err(OpError::new(ErrorCode::Busy, "too many large requests at once: retry"));
         }
@@ -98,7 +98,7 @@ impl Held {
     }
 }
 
-impl Drop for Held {
+impl Drop for HeldBodyBytes {
     fn drop(&mut self) {
         BODIES.fetch_sub(self.0, Ordering::Relaxed);
     }

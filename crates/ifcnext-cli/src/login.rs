@@ -52,7 +52,7 @@ impl Admin {
     }
 
     /// Whether `user` and `password` are the admin's (the time does not tell which was wrong).
-    pub fn check(&self, user: &str, password: &str) -> bool {
+    pub fn is_login(&self, user: &str, password: &str) -> bool {
         let user_ok = ct_eq(Sha256::digest(user.as_bytes()).as_slice(), Sha256::digest(self.user.as_bytes()).as_slice());
         let password_ok = ct_eq(Sha256::digest(password.as_bytes()).as_slice(), &self.password);
         user_ok & password_ok
@@ -225,8 +225,8 @@ mod tests {
     #[test]
     fn tokens_are_signed_and_end() {
         let a = Admin::new("admin", "a long password here", b"secret one");
-        assert!(a.check("admin", "a long password here"));
-        assert!(!a.check("admin", "a long password herE") && !a.check("Admin", "a long password here"));
+        assert!(a.is_login("admin", "a long password here"));
+        assert!(!a.is_login("admin", "a long password herE") && !a.is_login("Admin", "a long password here"));
         let (t, exp) = a.issue();
         assert!(t.starts_with(TOKEN_PREFIX) && exp.ends_with('Z'));
         assert!(a.verify(&t).is_some());

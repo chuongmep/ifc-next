@@ -3,7 +3,7 @@
 
 use super::Ctx;
 use crate::cli::{Format, ValidateArgs};
-use crate::error::{Fail, R};
+use crate::error::{Fail, CommandResult};
 use crate::output::Out;
 use ifcnext::{Model, Value};
 use rayon::prelude::*;
@@ -24,7 +24,7 @@ fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
 }
 
 /// Syntax, duplicate ids and dangling references.
-fn syntax(cx: &Ctx, file: &Path, max: usize) -> R {
+fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let mut problems: Vec<(u64, String)> = m
         .par_iter()
@@ -83,7 +83,7 @@ fn rule_file(p: &std::path::Path) -> Result<RuleSet, Fail> {
 const RULES_HELP: &str = "see https://ifcnext.org/docs/validate and the samples in examples/validate";
 
 /// Compile rule files without a model: every mistake, or what each set holds.
-fn lint(cx: &Ctx, a: &ValidateArgs) -> R {
+fn lint(cx: &Ctx, a: &ValidateArgs) -> CommandResult {
     let mut out = Out::new(cx.fmt);
     let mut docs = Vec::new();
     for p in &a.rules {
@@ -106,7 +106,7 @@ fn lint(cx: &Ctx, a: &ValidateArgs) -> R {
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
+pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     if let Some(src) = &a.check {
         return check(cx, src);
     }
@@ -187,7 +187,7 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
 }
 
 /// `--check`: compile only.
-fn check(cx: &Ctx, src: &str) -> R {
+fn check(cx: &Ctx, src: &str) -> CommandResult {
     let mut out = Out::new(cx.fmt);
     match ifcnext_validate::check_formula(src) {
         Ok(fields) => {
@@ -210,7 +210,7 @@ fn check(cx: &Ctx, src: &str) -> R {
 }
 
 /// `--eval`: a formula's value on each element.
-fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> R {
+fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> CommandResult {
     let f = Formula::compile(src).map_err(|e| Fail::input(e.render(src)))?;
     let filters = a.r#where.iter().map(|w| ifcnext::query::Filter::parse(w).map_err(|e| Fail::input(e.0))).collect::<Result<Vec<_>, _>>()?;
     let (m, _) = cx.load(file)?;

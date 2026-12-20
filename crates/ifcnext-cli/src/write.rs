@@ -25,7 +25,7 @@
 //! the highest storey at or below their lowest point.
 
 use crate::cli::{Format, WriteArgs};
-use crate::error::{Fail, R};
+use crate::error::{Fail, CommandResult};
 use crate::output::Out;
 use ifcnext::query::wildcard;
 use ifcnext_write::atomic;
@@ -57,7 +57,7 @@ struct Object {
 }
 
 /// The OBJ object being read and its (part, source vertex) → part vertex map.
-type Cur = Option<(Object, HashMap<(usize, u32), u32>)>;
+type OpenObject = Option<(Object, HashMap<(usize, u32), u32>)>;
 
 const IDENTITY: [f64; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 
@@ -79,7 +79,7 @@ fn transform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-fn bad(m: impl Into<String>) -> Fail {
+fn input_error(m: impl Into<String>) -> Fail {
     Fail::input(m)
 }
 
@@ -96,7 +96,7 @@ fn base64(s: &str) -> Result<Vec<u8>, Fail> {
             b'+' | b'-' => 62,
             b'/' | b'_' => 63,
             b'=' | b'\r' | b'\n' | b' ' => continue,
-            _ => return Err(bad("invalid base64 in a glTF data URI")),
+            _ => return Err(input_error("invalid base64 in a glTF data URI")),
         } as u32;
         acc = (acc << 6) | v;
         bits += 6;
@@ -138,7 +138,7 @@ const MAX_ZERO_VALUES: usize = 1 << 24;
 /// bytes of any other file.
 fn buffer_path(uri: &str) -> Result<&Path, Fail> {
     let p = Path::new(uri);
-    let refuse = || bad(format!("glTF buffer {uri:?}: only a relative path inside the file's folder (or a data: URI) is read"));
+    let refuse = || input_error(format!("glTF buffer {uri:?}: only a relative path inside the file's folder (or a data: URI) is read"));
     if uri.is_empty() || uri.contains("://") || p.has_root() || p.is_absolute() {
         return Err(refuse());
     }
@@ -154,21 +154,21 @@ const MAX_NODE_DEPTH: usize = 64;
 /// The JSON and the binary chunk of a .glb file.
 fn read_glb(data: &[u8]) -> Result<(Json, Option<Vec<u8>>), Fail> {
     if data.len() < gl::GLB_HEADER + gl::GLB_CHUNK_HEADER {
-        return Err(bad("truncated GLB"));
+        return Err(input_error("truncated GLB"));
     }
     let u32_at = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()) as usize;
     let (mut off, mut doc, mut bin) = (gl::GLB_HEADER, None, None);
     while off + gl::GLB_CHUNK_HEADER <= data.len() {
         let (len, kind) = (u32_at(off), u32_at(off + 4));
-        let body = data.get(off + gl::GLB_CHUNK_HEADER..off + gl::GLB_CHUNK_HEADER + len).ok_or_else(|| bad("truncated GLB chunk"))?;
+        let body = data.get(off + gl::GLB_CHUNK_HEADER..off + gl::GLB_CHUNK_HEADER + len).ok_or_else(|| input_error("truncated GLB chunk"))?;
         match kind {
-            gl::GLB_CHUNK_JSON => doc = Some(serde_json::from_slice(body).map_err(|e| bad(format!("GLB JSON: {e}")))?),
+            gl::GLB_CHUNK_JSON => doc = Some(serde_json::from_slice(body).map_err(|e| input_error(format!("GLB JSON: {e}")))?),
             gl::GLB_CHUNK_BIN => bin = Some(body.to_vec()),
             _ => {}
         }
         off += gl::GLB_CHUNK_HEADER + len;
     }
-    Ok((doc.ok_or_else(|| bad("GLB has no JSON chunk"))?, bin))
+    Ok((doc.ok_or_else(|| input_error("GLB has no JSON chunk"))?, bin))
 }
 
 /// A parsed .gltf / .glb file with its buffers loaded.
@@ -183,22 +183,22 @@ impl GltfDoc {
         let (doc, mut glb_bin) = if data.starts_with(gl::GLB_MAGIC) {
             read_glb(&data)?
         } else {
-            (serde_json::from_slice(&data).map_err(|e| bad(format!("glTF JSON: {e}")))?, None)
+            (serde_json::from_slice(&data).map_err(|e| input_error(format!("glTF JSON: {e}")))?, None)
         };
         if let Some(ext) = doc.get("extensionsRequired").and_then(Json::as_array).and_then(|a| a.first()) {
-            return Err(bad(format!("glTF extension {ext} is required but not supported (export without compression)")));
+            return Err(input_error(format!("glTF extension {ext} is required but not supported (export without compression)")));
         }
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut buffers: Vec<Vec<u8>> = vec![];
         for (i, b) in doc.get("buffers").and_then(Json::as_array).into_iter().flatten().enumerate() {
             buffers.push(match b.get("uri").and_then(Json::as_str) {
-                None if i == 0 => glb_bin.take().ok_or_else(|| bad("glTF buffer 0 has no data"))?,
-                None => return Err(bad(format!("glTF buffer {i} has no uri"))),
+                None if i == 0 => glb_bin.take().ok_or_else(|| input_error("glTF buffer 0 has no data"))?,
+                None => return Err(input_error(format!("glTF buffer {i} has no uri"))),
                 Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
                 Some(u) => {
                     let u = u.replace("%20", " ");
                     let rel = buffer_path(&u)?;
-                    std::fs::read(dir.join(rel)).map_err(|e| bad(format!("glTF buffer {u}: {e}")))?
+                    std::fs::read(dir.join(rel)).map_err(|e| input_error(format!("glTF buffer {u}: {e}")))?
                 }
             });
         }
@@ -206,46 +206,46 @@ impl GltfDoc {
     }
 
     /// Top-level array `k` (empty when absent).
-    fn arr(&self, k: &str) -> &[Json] {
+    fn top_level_array(&self, k: &str) -> &[Json] {
         self.doc.get(k).and_then(Json::as_array).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// The values of accessor `i` as f64 (normalised integers scaled to 0..1 / -1..1).
     fn accessor(&self, i: usize, want_vec3: bool) -> Result<Vec<f64>, Fail> {
-        let a = self.arr("accessors").get(i).ok_or_else(|| bad(format!("glTF accessor {i} missing")))?;
+        let a = self.top_level_array("accessors").get(i).ok_or_else(|| input_error(format!("glTF accessor {i} missing")))?;
         if a.get("sparse").is_some() {
-            return Err(bad("sparse glTF accessors are not supported"));
+            return Err(input_error("sparse glTF accessors are not supported"));
         }
         let count = a.get("count").and_then(Json::as_u64).unwrap_or(0);
         let ncomp = match a.get("type").and_then(Json::as_str) {
             Some("SCALAR") => 1,
             Some("VEC3") => 3,
-            t => return Err(bad(format!("unsupported glTF accessor type {t:?}"))),
+            t => return Err(input_error(format!("unsupported glTF accessor type {t:?}"))),
         };
         if want_vec3 != (ncomp == 3) {
-            return Err(bad("glTF accessor has the wrong type"));
+            return Err(input_error("glTF accessor has the wrong type"));
         }
         let ct = a.get("componentType").and_then(Json::as_u64).unwrap_or(0);
         let csize = match ct {
             gl::BYTE | gl::UNSIGNED_BYTE => 1,
             gl::SHORT | gl::UNSIGNED_SHORT => 2,
             gl::UNSIGNED_INT | gl::FLOAT => 4,
-            _ => return Err(bad(format!("unsupported glTF component type {ct}"))),
+            _ => return Err(input_error(format!("unsupported glTF component type {ct}"))),
         };
-        let too_big = || bad(format!("glTF accessor {i}: count {count} does not fit its buffer"));
+        let too_big = || input_error(format!("glTF accessor {i}: count {count} does not fit its buffer"));
         let Some(vi) = a.get("bufferView").and_then(Json::as_u64) else {
             // no data: zeros (glTF 2.0 3.6.2.4), so nothing bounds `count` but a limit
             let n = usize::try_from(count).ok().and_then(|c| c.checked_mul(ncomp)).filter(|&n| n <= MAX_ZERO_VALUES).ok_or_else(too_big)?;
             return Ok(vec![0.0; n]);
         };
-        let v = self.arr("bufferViews").get(vi as usize).ok_or_else(|| bad("glTF bufferView missing"))?;
-        let buf = self.buffers.get(v.get("buffer").and_then(Json::as_u64).unwrap_or(0) as usize).ok_or_else(|| bad("glTF buffer missing"))?;
+        let v = self.top_level_array("bufferViews").get(vi as usize).ok_or_else(|| input_error("glTF bufferView missing"))?;
+        let buf = self.buffers.get(v.get("buffer").and_then(Json::as_u64).unwrap_or(0) as usize).ok_or_else(|| input_error("glTF buffer missing"))?;
         let offset = |x: &Json| usize::try_from(x.get("byteOffset").and_then(Json::as_u64).unwrap_or(0)).map_err(|_| too_big());
         let start = offset(v)?.checked_add(offset(a)?).ok_or_else(too_big)?;
         let elem = csize * ncomp;
         let stride = match v.get("byteStride").and_then(Json::as_u64) {
             None => elem,
-            Some(s) => usize::try_from(s).ok().filter(|&s| s >= elem).ok_or_else(|| bad(format!("glTF bufferView {vi}: byteStride {s} is smaller than an element ({elem} bytes)")))?,
+            Some(s) => usize::try_from(s).ok().filter(|&s| s >= elem).ok_or_else(|| input_error(format!("glTF bufferView {vi}: byteStride {s} is smaller than an element ({elem} bytes)")))?,
         };
         // every element must lie in the buffer before anything is allocated
         let count = usize::try_from(count).map_err(|_| too_big())?;
@@ -261,7 +261,7 @@ impl GltfDoc {
         for k in 0..count {
             for c in 0..ncomp {
                 let o = start + k * stride + c * csize;
-                let b = buf.get(o..o + csize).ok_or_else(|| bad("glTF accessor reads past its buffer"))?;
+                let b = buf.get(o..o + csize).ok_or_else(|| input_error("glTF accessor reads past its buffer"))?;
                 let x = match ct {
                     gl::BYTE => b[0] as i8 as f64 / norm(127.0),
                     gl::UNSIGNED_BYTE => b[0] as f64 / norm(255.0),
@@ -281,7 +281,7 @@ impl GltfDoc {
         if let Some(p) = cache.get(&mi) {
             return Ok(p.clone());
         }
-        let mesh = self.arr("meshes").get(mi).ok_or_else(|| bad(format!("glTF mesh {mi} missing")))?;
+        let mesh = self.top_level_array("meshes").get(mi).ok_or_else(|| input_error(format!("glTF mesh {mi} missing")))?;
         let mut parts = vec![];
         for (pi, prim) in mesh.get("primitives").and_then(Json::as_array).into_iter().flatten().enumerate() {
             let mode = prim.get("mode").and_then(Json::as_u64).unwrap_or(gl::TRIANGLES);
@@ -298,7 +298,7 @@ impl GltfDoc {
                 gl::TRIANGLE_FAN => (2..seq.len()).flat_map(|k| [seq[0], seq[k - 1], seq[k]]).collect(),
                 _ => continue, // points and lines have no surface
             };
-            let mat = prim.get("material").and_then(Json::as_u64).and_then(|m| self.arr("materials").get(m as usize));
+            let mat = prim.get("material").and_then(Json::as_u64).and_then(|m| self.top_level_array("materials").get(m as usize));
             let color = mat.and_then(|m| m.pointer("/pbrMetallicRoughness/baseColorFactor")).and_then(|c| wj::color(c).ok().flatten());
             let material = mat.and_then(|m| m.get("name")).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_string);
             parts.push(Part { positions, indices, color, material, share: Some((mi, pi)) });
@@ -311,10 +311,10 @@ impl GltfDoc {
     fn roots(&self) -> Vec<usize> {
         let index = |x: &Json| x.as_u64().map(|x| x as usize);
         let scene = self.doc.get("scene").and_then(Json::as_u64).unwrap_or(0) as usize;
-        match self.arr("scenes").get(scene) {
+        match self.top_level_array("scenes").get(scene) {
             Some(sc) => sc.get("nodes").and_then(Json::as_array).into_iter().flatten().filter_map(index).collect(),
             None => {
-                let nodes = self.arr("nodes");
+                let nodes = self.top_level_array("nodes");
                 let children: std::collections::HashSet<usize> = nodes.iter().flat_map(|n| n.get("children").and_then(Json::as_array).into_iter().flatten().filter_map(index)).collect();
                 (0..nodes.len()).filter(|i| !children.contains(i)).collect()
             }
@@ -328,17 +328,17 @@ impl GltfDoc {
         let mut seen = std::collections::HashSet::new();
         let mut stack: Vec<(usize, [f64; 16], usize)> = self.roots().into_iter().rev().map(|r| (r, IDENTITY, 0)).collect();
         while let Some((ni, parent, depth)) = stack.pop() {
-            let n = self.arr("nodes").get(ni).ok_or_else(|| bad(format!("glTF node {ni} missing")))?;
+            let n = self.top_level_array("nodes").get(ni).ok_or_else(|| input_error(format!("glTF node {ni} missing")))?;
             if depth > MAX_NODE_DEPTH {
-                return Err(bad("glTF node hierarchy is too deep (cycle?)"));
+                return Err(input_error("glTF node hierarchy is too deep (cycle?)"));
             }
             // glTF nodes form trees; shared children would be read once per path to them
             if !seen.insert(ni) {
-                return Err(bad(format!("glTF node {ni} has more than one parent")));
+                return Err(input_error(format!("glTF node {ni} has more than one parent")));
             }
             let m = mat_mul(&parent, &node_matrix(n));
             if let Some(mi) = n.get("mesh").and_then(Json::as_u64) {
-                let mesh_name = self.arr("meshes").get(mi as usize).and_then(|x| x.get("name")).and_then(Json::as_str);
+                let mesh_name = self.top_level_array("meshes").get(mi as usize).and_then(|x| x.get("name")).and_then(Json::as_str);
                 let name = n.get("name").and_then(Json::as_str).or(mesh_name).map(str::to_string).unwrap_or_else(|| format!("Node {ni}"));
                 out.push(Object { name, matrix: m, parts: self.mesh_parts(mi as usize, &mut meshes)?, extras: n.get("extras").cloned() });
             }
@@ -419,9 +419,9 @@ fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
     let mut verts: Vec<[f64; 3]> = vec![];
     let mut out: Vec<Object> = vec![];
     // current object and its (part, source vertex) → part vertex map
-    let mut cur: Cur = None;
+    let mut cur: OpenObject = None;
     let mut mtl: Option<String> = None;
-    let part_of = |cur: &mut Cur, mtl: &Option<String>| -> usize {
+    let part_of = |cur: &mut OpenObject, mtl: &Option<String>| -> usize {
         let (o, _) = cur.get_or_insert_with(|| (Object { name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), matrix: IDENTITY, parts: vec![], extras: None }, HashMap::new()));
         match o.parts.iter().position(|p| p.material == *mtl) {
             Some(i) => i,
@@ -431,7 +431,7 @@ fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
             }
         }
     };
-    let flush = |cur: &mut Cur, out: &mut Vec<Object>| {
+    let flush = |cur: &mut OpenObject, out: &mut Vec<Object>| {
         if let Some((o, _)) = cur.take() {
             if o.parts.iter().any(|p| !p.indices.is_empty()) {
                 out.push(o);
@@ -444,7 +444,7 @@ fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
             Some("v") => {
                 let v: Vec<f64> = it.take(3).filter_map(|x| x.parse().ok()).collect();
                 if v.len() != 3 {
-                    return Err(bad(format!("{}:{}: bad vertex", path.display(), ln + 1)));
+                    return Err(input_error(format!("{}:{}: bad vertex", path.display(), ln + 1)));
                 }
                 verts.push([v[0], v[1], v[2]]);
             }
@@ -457,10 +457,10 @@ fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
             Some("f") => {
                 let mut poly = vec![];
                 for t in it {
-                    let i: i64 = t.split('/').next().and_then(|x| x.parse().ok()).ok_or_else(|| bad(format!("{}:{}: bad face", path.display(), ln + 1)))?;
+                    let i: i64 = t.split('/').next().and_then(|x| x.parse().ok()).ok_or_else(|| input_error(format!("{}:{}: bad face", path.display(), ln + 1)))?;
                     let g = if i < 0 { verts.len() as i64 + i } else { i - 1 };
                     if g < 0 || g as usize >= verts.len() {
-                        return Err(bad(format!("{}:{}: face index {i} out of range", path.display(), ln + 1)));
+                        return Err(input_error(format!("{}:{}: face index {i} out of range", path.display(), ln + 1)));
                     }
                     poly.push(g as u32);
                 }
@@ -514,21 +514,21 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
     }
 }
 
-pub fn run(fmt: Format, a: WriteArgs) -> R {
+pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     let WriteArgs { input, output, meta, schema, units, input_units, up, class } = a;
     let (input, output, meta) = (input.as_path(), output.as_path(), meta.as_deref());
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let objects = match ext.as_str() {
         "glb" | "gltf" => read_gltf(input)?,
         "obj" => read_obj(input)?,
-        _ => return Err(bad(format!("unsupported input {:?}: use .glb, .gltf or .obj", input.display().to_string()))),
+        _ => return Err(input_error(format!("unsupported input {:?}: use .glb, .gltf or .obj", input.display().to_string()))),
     };
     let mut side: Json = match meta {
-        Some(p) => serde_json::from_slice(&std::fs::read(p)?).map_err(|e| bad(format!("{}: {e}", p.display())))?,
+        Some(p) => serde_json::from_slice(&std::fs::read(p)?).map_err(|e| input_error(format!("{}: {e}", p.display())))?,
         None => json!({}),
     };
     if !side.is_object() {
-        return Err(bad("the metadata sidecar must be a JSON object"));
+        return Err(input_error("the metadata sidecar must be a JSON object"));
     }
     if let Some(s) = schema {
         side["schema"] = json!(s);
@@ -542,17 +542,17 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
     if side.get("application").is_none() {
         side["application"] = json!("ifcnext write");
     }
-    let opts = wj::options(&side).map_err(|e| bad(e.0))?;
+    let opts = wj::options(&side).map_err(|e| input_error(e.0))?;
     // source → IFC: up axis, then units
     let up = up.unwrap_or_else(|| "y".into()).to_ascii_lowercase();
     let mut conv: [f64; 16] = match up.as_str() {
         "y" => [1., 0., 0., 0., 0., 0., 1., 0., 0., -1., 0., 0., 0., 0., 0., 1.],
         "z" => IDENTITY,
-        _ => return Err(bad("--up must be y or z")),
+        _ => return Err(input_error("--up must be y or z")),
     };
     let in_m = match input_units.as_deref() {
         None => 1.0, // glTF is metres by definition; OBJ has no unit, metres assumed
-        Some(u) => ifcnext_write::LengthUnit::parse(u).ok_or_else(|| bad(format!("unknown unit {u:?}")))?.metres(),
+        Some(u) => ifcnext_write::LengthUnit::parse(u).ok_or_else(|| input_error(format!("unknown unit {u:?}")))?.metres(),
     };
     let k = in_m / opts.length_unit.metres();
     for v in conv.iter_mut().take(15) {
@@ -561,8 +561,8 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
     // written next to the output and moved into place only when complete
     let tmp = atomic::TempFile::new(output);
     let file = std::fs::File::create(tmp.path()).map_err(|e| Fail::io(format!("cannot create {}: {e}", output.display()), &e))?;
-    let mut s = Session::new(file, opts).map_err(|e| bad(e.0))?;
-    let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| bad(format!("{op}: {}", e.0)));
+    let mut s = Session::new(file, opts).map_err(|e| input_error(e.0))?;
+    let call = |s: &mut Session<std::fs::File>, op: &str, req: &Json, bin: &[u8]| s.call(op, req, bin).map_err(|e| input_error(format!("{op}: {}", e.0)));
     // storeys, materials, types from the sidecar
     let mut storeys: Vec<(String, f64)> = vec![];
     for st in side.get("storeys").and_then(Json::as_array).cloned().unwrap_or_default() {
@@ -679,7 +679,7 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
                     items.push(id);
                 }
                 Err(e) if e.0.contains("no triangles") => {}
-                Err(e) => return Err(bad(format!("{}: {}", o.name, e.0))),
+                Err(e) => return Err(input_error(format!("{}: {}", o.name, e.0))),
             }
         }
         if items.is_empty() {
@@ -697,7 +697,7 @@ pub fn run(fmt: Format, a: WriteArgs) -> R {
         call(&mut s, "element", &Json::Object(el), &[])?;
         n += 1;
     }
-    let sum = s.finish().map_err(|e| bad(e.0))?;
+    let sum = s.finish().map_err(|e| input_error(e.0))?;
     drop(s);
     atomic::commit(tmp.path(), output).map_err(|e| Fail::io(format!("cannot write {}: {e}", output.display()), &e))?;
     let mut out = Out::new(fmt);
