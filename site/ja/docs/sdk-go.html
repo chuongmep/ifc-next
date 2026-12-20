@@ -28,10 +28,10 @@ Go SDK は新しく、ほかの SDK ほど使われていません。うまく�
 </div>
 
 <h2 id="1-install">1. インストール</h2>
-<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.5.0</code>）。</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.5.0</code></pre>
+<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.6.0</code>）。</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
 <p>モジュールには C ヘッダー（<code>ifcnext.h</code>）が含まれますが、ネイティブライブラリは含まれません。<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> から
-<code>ifcnext-c-0.5.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定します
+<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定します
 （<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>）。</p>
 <h3 id="where-the-library-goes">ライブラリの置き場所</h3>
 <p>このバインディングはビルド時にライブラリをリンクする（<code>-lifcnext</code>）ため、
@@ -120,14 +120,14 @@ func main() {
 <h3 id="run-it">実行する</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.5.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 go run . C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.5.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.6.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc</code></pre>

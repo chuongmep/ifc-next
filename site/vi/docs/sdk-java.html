@@ -31,16 +31,16 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 <pre data-lang="xml"><code>&lt;dependency&gt;
   &lt;groupId&gt;io.github.chuongmep&lt;/groupId&gt;
   &lt;artifactId&gt;ifcnext&lt;/artifactId&gt;
-  &lt;version&gt;0.5.0&lt;/version&gt;
+  &lt;version&gt;0.6.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.5.0")   // Gradle</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext:0.6.0")   // Gradle</code></pre>
 <p>Một file jar chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64, được giải nén ra file tạm ở lần dùng đầu tiên. Cần Java 22+ (
 Foreign Function &amp; Memory API); chạy với <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Chưa có trên Maven Central</strong>
 Trong lúc chờ, hãy tải các file từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (release nào cũng đính kèm) và cài đặt như sau:
-<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.5.0.jar -DpomFile=ifcnext-0.5.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.5.0.jar"))</code></pre>
+<pre data-lang="sh"><code>mvn install:install-file -Dfile=ifcnext-0.6.0.jar -DpomFile=ifcnext-0.6.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.6.0.jar"))</code></pre>
 </div>
 <p>Yêu cầu: JDK 22+.</p>
 
@@ -83,12 +83,12 @@ public class Example {
 <h3 id="run-it">Chạy ví dụ</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code>javac -cp ifcnext-0.5.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.5.0.jar;." Example C:\models\model.ifc</code></pre>
+<pre data-lang="ps1"><code>javac -cp ifcnext-0.6.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.6.0.jar;." Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code>javac -cp ifcnext-0.5.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.5.0.jar:. Example ./model.ifc</code></pre>
+<pre data-lang="sh"><code>javac -cp ifcnext-0.6.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.6.0.jar:. Example ./model.ifc</code></pre>
 </div>
 </div>
 

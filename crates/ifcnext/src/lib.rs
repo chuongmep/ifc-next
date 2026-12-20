@@ -14,7 +14,7 @@
 //! | `convert` | `convert` | [`ifcnext-convert`](https://docs.rs/ifcnext-convert): CSV, Excel, SQLite, Parquet, DuckDB, XER, OBJ, STL, glTF, USD |
 //! | `validate` | `validate` | [`ifcnext-validate`](https://docs.rs/ifcnext-validate): data checks with rules and IDS |
 //!
-//! `ifcnext = { version = "0.5", default-features = false }` keeps only the reader.
+//! `ifcnext = { version = "0.6", default-features = false }` keeps only the reader.
 //!
 //! # Read and query
 //!

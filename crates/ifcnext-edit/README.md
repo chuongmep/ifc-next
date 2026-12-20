@@ -21,7 +21,7 @@ byte, so files larger than RAM can be edited.
 
 ```toml
 [dependencies]
-ifcnext-edit = "0.5"
+ifcnext-edit = "0.6"
 serde_json = "1"
 ```
 

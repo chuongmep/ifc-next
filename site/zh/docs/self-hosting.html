@@ -40,7 +40,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>每次发布都会向 GitHub Container Registry 推送 <code>linux/amd64</code> 和 <code>linux/arm64</code> 的镜像，
-标签为版本号（如 <code>0.5.0</code>）、对应的次版本号以及 <code>latest</code>：</p>
+标签为版本号（如 <code>0.6.0</code>）、对应的次版本号以及 <code>latest</code>：</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>也可以从克隆的仓库自行构建：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>之后你只需要

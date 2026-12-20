@@ -23,7 +23,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext-core = "0.5"
+ifcnext-core = "0.6"
 ```
 
 Rust 1.88 or newer.

@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
 ### Added
 
 - Geometry of roads and railways (IFC4.3). `IfcCurveSegment` on lines, circles, clothoids, polynomial

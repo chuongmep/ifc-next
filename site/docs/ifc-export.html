@@ -64,7 +64,7 @@ doors, windows, slabs, rooms), see <a href="create-ifc.html">Create IFC files</a
 </table></div>
 
 <h2>Using the writer from Rust</h2>
-<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.5"
+<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&amp;StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
