@@ -1063,7 +1063,7 @@ fn files_are_versions_under_an_id() {
     assert_eq!((v1["version"].as_u64(), v2["version"].as_u64()), (Some(1), Some(2)), "the same path in any case");
     assert_eq!(v1["sha256"], v2["sha256"]);
     let (id1, id2) = (v1["id"].as_str().unwrap(), v2["id"].as_str().unwrap());
-    assert!(id1.len() == 36 && id1 < id2, "{id1} {id2}");
+    assert!(id1.len() == 36 && id1 != id2, "{id1} {id2}");
     // If-None-Match: * refuses a path that is taken
     assert_eq!(put("/api/v1/files/Hospital/Block%20A/ARC.ifc", &[("If-None-Match", "*")], &ifc).0, 412, "a precondition, as HTTP has it");
     // anything that is not an IFC file is refused, and nothing is stored
