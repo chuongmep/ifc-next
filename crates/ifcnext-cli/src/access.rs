@@ -14,11 +14,11 @@
 //! its **scopes** (`full_access`, or `project:<id>`, or a folder of one:
 //! `project:<id>/<folder>`). The server's own token (`--token`) is an admin.
 //!
-//! The caller of a request is set for the thread that answers it
-//! ([`with_caller`]); the workspace checks every model path it reads or
-//! writes against it ([`check`]), whichever route named the model (REST, MCP,
-//! a path or an id). Without a caller (the command line, MCP over stdio)
-//! nothing is checked.
+//! A request works on a [`Session`]: the workspace as its [`Caller`] sees it.
+//! Every model path read or written is checked against the caller
+//! ([`Caller::check`]), whichever route named the model (REST, MCP, a path or
+//! an id). The command line and MCP over stdio are [`Caller::Local`]: nothing
+//! is checked.
 //!
 //! Lists (keys, projects, models, versions) share one shape (see [`List`]):
 //! `{"data": [...], "pagination": {"total", "limit", "offset", "returned",
@@ -27,11 +27,10 @@
 //! (`asc`, `desc`) and `fields` (the fields of each item to return).
 
 use crate::files::Store;
-use crate::workspace::Workspace;
+use crate::workspace::{Session, Workspace};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Map, Value as Json};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
 use std::sync::Arc;
 
 pub const PROJECTS: &str = ".ifcnext/projects";
@@ -213,6 +212,8 @@ impl Key {
 /// Who sends a request.
 #[derive(Clone, Debug)]
 pub enum Caller {
+    /// The person at this computer (the command line, `ifcnext mcp` on stdio): everything.
+    Local,
     /// The server's own token.
     Token,
     /// The admin, logged in (`POST /api/v1/auth/login`) until `expires` (Unix seconds).
@@ -237,11 +238,29 @@ impl Caller {
         }
     }
 
-    fn allows(&self, path: &str, need: Need) -> bool {
+    /// Whether the caller may `need` the model at `path` (a client path, `project/...`).
+    pub fn can(&self, path: &str, need: Need) -> bool {
         match self {
             Caller::Key(k) => k.allows(path, need),
             _ => true,
         }
+    }
+
+    /// `forbidden` unless the caller may `need` the model at `path`.
+    pub fn check(&self, path: &str, need: Need) -> OpResult<()> {
+        if self.can(path, need) {
+            return Ok(());
+        }
+        let what = if need == Need::Write { "write" } else { "read" };
+        Err(OpError::new(ErrorCode::Forbidden, format!("this API key may not {what} {path:?}: it needs the {what} permission and a scope that covers it (project:<id> or project:<id>/<folder>)")))
+    }
+
+    /// `forbidden` unless the caller is an admin (the server's token, or a key with `admin`).
+    fn require_admin(&self, doing: &str) -> OpResult<()> {
+        if self.is_admin() {
+            return Ok(());
+        }
+        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} needs the admin permission")))
     }
 
     fn sees_project(&self, id: &str) -> bool {
@@ -252,64 +271,22 @@ impl Caller {
     }
 }
 
-thread_local! {
-    static CALLER: RefCell<Option<Caller>> = const { RefCell::new(None) };
-}
-
-/// Run `f` with `caller` as the caller of this thread's request.
-pub fn with_caller<R>(caller: Caller, f: impl FnOnce() -> R) -> R {
-    struct Reset(Option<Caller>);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            CALLER.with(|c| *c.borrow_mut() = self.0.take());
-        }
-    }
-    let _reset = Reset(CALLER.with(|c| c.borrow_mut().replace(caller)));
-    f()
-}
-
-fn current() -> Option<Caller> {
-    CALLER.with(|c| c.borrow().clone())
-}
-
-/// Whether the caller may `need` the model at `path` (a client path, `project/...`).
-pub fn can(path: &str, need: Need) -> bool {
-    current().is_none_or(|c| c.allows(path, need))
-}
-
-/// `forbidden` unless the caller may `need` the model at `path`.
-pub fn check(path: &str, need: Need) -> OpResult<()> {
-    if can(path, need) {
-        return Ok(());
-    }
-    let what = if need == Need::Write { "write" } else { "read" };
-    Err(OpError::new(ErrorCode::Forbidden, format!("this API key may not {what} {path:?}: it needs the {what} permission and a scope that covers it (project:<id> or project:<id>/<folder>)")))
-}
-
-/// `forbidden` unless the caller is an admin (the server's token, or a key with `admin`).
-pub fn require_admin(doing: &str) -> OpResult<()> {
-    if current().is_none_or(|c| c.is_admin()) {
-        return Ok(());
-    }
-    Err(OpError::new(ErrorCode::Forbidden, format!("{doing} needs the admin permission")))
-}
-
 /// `GET /api/v1/auth/status`: who the caller is.
-pub fn status(auth_enabled: bool) -> Json {
-    match current() {
-        Some(Caller::Key(k)) => {
+pub fn status(caller: &Caller, auth_enabled: bool) -> Json {
+    match caller {
+        Caller::Key(k) => {
             let mut v = json!({"auth_enabled": auth_enabled, "auth_type": "api_key"});
             if let (Some(o), Some(k)) = (v.as_object_mut(), k.to_json().as_object()) {
                 o.extend(k.clone());
             }
             v
         }
-        Some(Caller::Login { user, expires }) => {
+        Caller::Login { user, expires } => {
             let left = expires.saturating_sub(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
             json!({"auth_enabled": auth_enabled, "auth_type": "admin_login", "username": user, "expires_at": crate::remote::utc_after(left), "permissions": ["read", "write", "admin"], "scopes": ["full_access"]})
         }
-        Some(Caller::Anonymous) => json!({"auth_enabled": auth_enabled, "auth_type": "anonymous", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),
-        _ => json!({"auth_enabled": auth_enabled, "auth_type": "token", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),
+        Caller::Anonymous => json!({"auth_enabled": auth_enabled, "auth_type": "anonymous", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),
+        Caller::Token | Caller::Local => json!({"auth_enabled": auth_enabled, "auth_type": "token", "permissions": ["read", "write", "admin"], "scopes": ["full_access"]}),
     }
 }
 
@@ -344,7 +321,12 @@ pub fn authenticate(ws: &Workspace, token: &str) -> OpResult<Option<Caller>> {
         return Ok(None);
     }
     let Some(st) = ws.store() else { return Ok(None) };
-    let Some(key) = ws.keys.get(st, id)?.as_ref().and_then(Key::from_json) else { return Ok(None) };
+    // whoever sends any key reads this error: the store's own message is for the log
+    let record = ws.keys.get(st, id).map_err(|e| {
+        log::error!(target: "ifcnext::http", "the API keys cannot be read: {}", e.message);
+        OpError::new(ErrorCode::Io, "the server cannot read its API keys now: retry")
+    })?;
+    let Some(key) = record.as_ref().and_then(Key::from_json) else { return Ok(None) };
     if !ct_eq(sha256_hex(secret).as_bytes(), key.hash.as_bytes()) || key.expired() {
         return Ok(None);
     }
@@ -383,8 +365,8 @@ fn string_list(v: Option<&Json>, what: &str) -> OpResult<Option<Vec<String>>> {
 /// `POST /api/v1/auth/api-keys`: `{"name", "permissions"?: ["read"], "scopes"?:
 /// ["full_access"], "expires_in_days"? | "expires_at"?, "rate_limit"?}`. The
 /// reply holds the key (`"api_key": "ifk_..."`), shown this once.
-pub fn create_key(ws: &Workspace, req: &Json) -> OpResult<Json> {
-    require_admin("creating API keys")?;
+pub fn create_key(ws: &Session, req: &Json) -> OpResult<Json> {
+    ws.caller().require_admin("creating API keys")?;
     let st = store(ws)?;
     let name = req.get("name").and_then(Json::as_str).unwrap_or("").trim().to_string();
     if name.is_empty() || name.chars().count() > 100 {
@@ -435,14 +417,14 @@ pub fn create_key(ws: &Workspace, req: &Json) -> OpResult<Json> {
 }
 
 /// `GET /api/v1/auth/api-keys`: the keys, without secrets (`search` in the name).
-pub fn list_keys(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
-    require_admin("listing API keys")?;
+pub fn list_keys(ws: &Session, q: &Map<String, Json>) -> OpResult<Json> {
+    ws.caller().require_admin("listing API keys")?;
     let all: Vec<Json> = ws.keys.all(store(ws)?)?.values().filter_map(Key::from_json).map(|k| k.to_json()).collect();
     List::new(q, "created_at", &["created_at", "name", "expires_at"])?.text("search").run(all, |k, n| k["name"].as_str().unwrap_or("").to_lowercase().contains(n))
 }
 
-pub fn get_key(ws: &Workspace, id: &str) -> OpResult<Json> {
-    require_admin("reading API keys")?;
+pub fn get_key(ws: &Session, id: &str) -> OpResult<Json> {
+    ws.caller().require_admin("reading API keys")?;
     found_key(ws, id).map(|k| k.to_json())
 }
 
@@ -456,8 +438,8 @@ fn found_key(ws: &Workspace, id: &str) -> OpResult<Key> {
 
 /// `DELETE /api/v1/auth/api-keys/{key_id}`: the key stops working (on other
 /// servers sharing the store, within 30 s for a bucket).
-pub fn revoke_key(ws: &Workspace, id: &str) -> OpResult<Json> {
-    require_admin("revoking API keys")?;
+pub fn revoke_key(ws: &Session, id: &str) -> OpResult<Json> {
+    ws.caller().require_admin("revoking API keys")?;
     let key = found_key(ws, id)?;
     ws.keys.remove(store(ws)?, id)?;
     Ok(json!({"status": "success", "message": format!("API key {:?} revoked", key.preview()), "key_id": id}))
@@ -470,8 +452,8 @@ fn project_json(v: &Json) -> Json {
 }
 
 /// `POST /api/v1/projects`: `{"project_id", "project_name"?, "description"?}`.
-pub fn create_project(ws: &Workspace, req: &Json) -> OpResult<Json> {
-    require_admin("creating projects")?;
+pub fn create_project(ws: &Session, req: &Json) -> OpResult<Json> {
+    ws.caller().require_admin("creating projects")?;
     let st = store(ws)?;
     let id = req.get("project_id").and_then(Json::as_str).unwrap_or("").trim();
     if !crate::registry::is_record_id(id) {
@@ -501,16 +483,16 @@ fn apply_project_fields(v: &mut Json, req: &Json) -> OpResult<()> {
 }
 
 /// The project `id`, or `not_found` (also when the caller may not see it).
-pub fn project(ws: &Workspace, id: &str) -> OpResult<Json> {
+pub fn project(ws: &Session, id: &str) -> OpResult<Json> {
     let none = || OpError::new(ErrorCode::NotFound, format!("no project {id:?}"));
-    if !crate::registry::is_record_id(id) || !current().is_none_or(|c| c.sees_project(id)) {
+    if !crate::registry::is_record_id(id) || !ws.caller().sees_project(id) {
         return Err(none());
     }
     ws.projects.get(store(ws)?, id)?.ok_or_else(none)
 }
 
 /// `GET /api/v1/projects/{id}`: the project, with the number of its models the caller may read.
-pub fn get_project(ws: &Workspace, id: &str) -> OpResult<Json> {
+pub fn get_project(ws: &Session, id: &str) -> OpResult<Json> {
     let v = project(ws, id)?;
     let mut out = project_json(&v);
     out["model_count"] = json!(ws.models_in(id)?);
@@ -519,16 +501,15 @@ pub fn get_project(ws: &Workspace, id: &str) -> OpResult<Json> {
 
 /// `GET /api/v1/projects`: those the caller may see, as a [`List`]
 /// (`search` in the id and name; `sort_by`: created_at, project_id, project_name).
-pub fn list_projects(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
+pub fn list_projects(ws: &Session, q: &Map<String, Json>) -> OpResult<Json> {
     let st = store(ws)?;
-    let caller = current();
     // one listing of the store for every project's count
-    let paths = ws.readable_paths()?;
+    let (paths, _) = ws.readable_paths()?;
     let mut all = Vec::new();
     for (id, v) in ws.projects.all(st)? {
-        if caller.as_ref().is_none_or(|c| c.sees_project(&id)) {
+        if ws.caller().sees_project(&id) {
             let mut p = project_json(&v);
-            p["model_count"] = json!(Workspace::count_in(&paths, &id));
+            p["model_count"] = json!(Session::count_in(&paths, &id));
             all.push(p);
         }
     }
@@ -538,8 +519,8 @@ pub fn list_projects(ws: &Workspace, q: &Map<String, Json>) -> OpResult<Json> {
 }
 
 /// `PATCH /api/v1/projects/{id}`: `{"project_name"?, "description"?}`.
-pub fn update_project(ws: &Workspace, id: &str, req: &Json) -> OpResult<Json> {
-    require_admin("changing projects")?;
+pub fn update_project(ws: &Session, id: &str, req: &Json) -> OpResult<Json> {
+    ws.caller().require_admin("changing projects")?;
     let mut v = project(ws, id)?;
     apply_project_fields(&mut v, req)?;
     v["updated_at"] = json!(crate::remote::utc_now());
@@ -551,14 +532,18 @@ pub fn update_project(ws: &Workspace, id: &str, req: &Json) -> OpResult<Json> {
 
 /// `DELETE /api/v1/projects/{id}`: an empty project, or with `cascade` (and
 /// uploads allowed: `deletes`) every model of it the API wrote first.
-pub fn delete_project(ws: &Workspace, id: &str, cascade: bool) -> OpResult<Json> {
-    require_admin("deleting projects")?;
+pub fn delete_project(ws: &Session, id: &str, cascade: bool) -> OpResult<Json> {
+    ws.caller().require_admin("deleting projects")?;
     project(ws, id)?;
     let mut deleted = 0;
     if cascade {
         deleted = ws.delete_project_files(id)?;
     }
-    let left = ws.models_in(id)?;
+    let (paths, cut) = ws.readable_paths()?;
+    let left = Session::count_in(&paths, id);
+    if left == 0 && cut {
+        return Err(OpError::new(ErrorCode::Conflict, format!("project {id:?} cannot be deleted: the bucket holds too many objects to see whether it still has models")));
+    }
     if left > 0 {
         let how = if cascade { "files in the folder that the API did not write: remove them from the store" } else { "delete them first, or pass ?cascade=true" };
         return Err(OpError::new(ErrorCode::Conflict, format!("project {id:?} has {left} models: {how}")));
@@ -710,17 +695,13 @@ mod tests {
     }
 
     #[test]
-    fn callers_are_checked_per_thread() {
-        assert!(can("any/x.ifc", Need::Write), "no caller: the command line");
-        with_caller(Caller::Key(Arc::new(key(&["read"], &["project:p"]))), || {
-            assert!(check("p/a.ifc", Need::Read).is_ok());
-            assert_eq!(check("p/a.ifc", Need::Write).unwrap_err().code, ErrorCode::Forbidden);
-            assert_eq!(check("q/a.ifc", Need::Read).unwrap_err().code, ErrorCode::Forbidden);
-            assert!(require_admin("x").is_err());
-            // another thread has its own caller (none)
-            std::thread::spawn(|| assert!(can("q/a.ifc", Need::Write))).join().unwrap();
-        });
-        assert!(can("q/a.ifc", Need::Write), "reset after the request");
+    fn callers_are_checked() {
+        assert!(Caller::Local.can("any/x.ifc", Need::Write), "the command line");
+        let c = Caller::Key(Arc::new(key(&["read"], &["project:p"])));
+        assert!(c.check("p/a.ifc", Need::Read).is_ok());
+        assert_eq!(c.check("p/a.ifc", Need::Write).unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(c.check("q/a.ifc", Need::Read).unwrap_err().code, ErrorCode::Forbidden);
+        assert!(c.require_admin("x").is_err() && Caller::Token.require_admin("x").is_ok());
     }
 
     #[test]
@@ -745,5 +726,15 @@ mod tests {
         assert_eq!(timestamp("2027-01-02T08:30:00Z").unwrap(), "2027-01-02T08:30:00Z");
         assert!(timestamp("2027-1-2").is_err() && timestamp("tomorrow").is_err() && timestamp("2027-01-02T08:30:00").is_err());
         assert!(crate::remote::utc_after(86_400) > crate::remote::utc_now());
+    }
+
+    /// Who sends a made-up key learns nothing about the store.
+    #[test]
+    fn a_store_error_does_not_show_the_store() {
+        let vars = crate::remote::test_bucket(|_, _| (403, "<Error><Code>AccessDenied</Code><Message>no right for arn:aws:iam::1234</Message></Error>".into()));
+        let ws = Workspace::with_credentials(std::path::Path::new("s3://private-bucket/p"), 1, Some(&vars)).unwrap();
+        let e = authenticate(&ws, "ifk_abc_def").err().unwrap();
+        assert_eq!(e.code, ErrorCode::Io);
+        assert!(!e.message.contains("private-bucket") && !e.message.contains("arn:"), "{}", e.message);
     }
 }

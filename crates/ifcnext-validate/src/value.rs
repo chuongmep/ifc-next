@@ -143,7 +143,8 @@ pub fn num_eq(a: f64, b: f64) -> bool {
     if a == b {
         return true;
     }
-    if whole(a) && whole(b) {
+    // an infinity would make the tolerance infinite
+    if (whole(a) && whole(b)) || a.is_infinite() || b.is_infinite() {
         return false;
     }
     (a - b).abs() <= NUM_EQ_TOL * a.abs().max(b.abs()) || (a - b).abs() <= 1e-12

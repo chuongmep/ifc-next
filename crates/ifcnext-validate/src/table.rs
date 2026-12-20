@@ -28,6 +28,7 @@
 
 use crate::graph::Rel;
 use crate::rule::{Problem, RuleError};
+use ifcnext::FxSet;
 use serde_json::{Map, Value as J};
 
 /// The predicates, by their names (case, spaces, `_` and `-` ignored).
@@ -445,6 +446,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
             _ => return Err((Col::Tolerance, format!("{} is not a number >= 0 (in the unit of the value: 1 for 1 mm)", text_of(t).unwrap_or_else(|| t.to_string())))),
         },
     };
+    // `30 min` may also be the text of a label: compared as text where the model has no number
+    let mut or_text = false;
     let num = |v: &J, what: &str, unit: &mut Option<String>| take_num(v, what, &op_s, unit);
     let pname = prop.trim().to_string();
     let positive = op.positive().unwrap_or(op);
@@ -497,6 +500,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
             let shown_list = items.join(", ");
             let said = if positive == Predicate::In { format!("one of {shown_list}") } else { shown_list.clone() };
             if all_num {
+                or_text = unit.is_none() && items.iter().any(|s| parse_num(s).is_none());
+                let lows: Vec<String> = items.iter().map(|s| lit(&s.to_lowercase())).collect();
                 let mut xs = Vec::new();
                 for s in &items {
                     xs.push(num(&J::from(s.as_str()), "a value", &mut unit)?);
@@ -506,7 +511,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                     Box::new(move |x: &str| {
                         let v = numeric(x, &u);
                         let one = |b: f64| format!("approx({v}, {}, {})", num_lit(b), num_lit(tol.unwrap_or(1e-6 * b.abs().max(1.0))));
-                        if xs.len() == 1 { one(xs[0]) } else { format!("or({})", xs.iter().map(|b| one(*b)).collect::<Vec<_>>().join(", ")) }
+                        let numbers = if xs.len() == 1 { one(xs[0]) } else { format!("or({})", xs.iter().map(|b| one(*b)).collect::<Vec<_>>().join(", ")) };
+                        if or_text { format!("if(num({x}) is null, lower(text({x})) in ({}), {numbers})", lows.join(", ")) } else { numbers }
                     }),
                     said,
                 )
@@ -576,6 +582,8 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
     }
     let u = unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
     let tol_s = tol.filter(|t| *t > 0.0).map(|t| format!(" (± {}{u})", num_lit(t))).unwrap_or_default();
+    // a value written with its unit already says it
+    let u = if or_text { String::new() } else { u };
     let said = match op {
         Predicate::Exists => format!("{pname} is required"),
         Predicate::NotExists => format!("{pname} must be empty"),
@@ -593,10 +601,33 @@ pub(crate) fn condition(c: &J) -> CondResult<Cond> {
                 Some(un) => format!("text(round(convert(num({x}), {}), 6)) & ' {un}'", lit(un)),
                 None => format!("text({x})"),
             };
+            let v = if or_text { format!("if(num({x}) is null, text({x}), {v})") } else { v };
             format!("if(exists({x}), ' (is ' & {v} & ')', ' (missing)')")
         })
     };
     Ok(Cond { check, said, shown })
+}
+
+/// Longest description of one condition in a message.
+const MAX_SAID: usize = 1000;
+
+/// `said`, cut when it lists very many values.
+pub(crate) fn shortened(said: &str) -> String {
+    if said.chars().count() <= MAX_SAID {
+        return said.to_string();
+    }
+    said.chars().take(MAX_SAID).chain("...".chars()).collect()
+}
+
+/// The message template of a rule: the part of each condition that does not
+/// hold. `says` are formulas that repeat the check; where that is too long
+/// for a formula, the message names every condition (`texts`) instead.
+pub(crate) fn message_template(says: &[String], texts: &[String]) -> String {
+    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
+    if message.len() <= crate::syntax::MAX_LEN {
+        return message;
+    }
+    format!("{{{}}}", lit(&shortened(&texts.join("; "))))
 }
 
 /// Conditions (one object or a list): all must hold. With `message`, also a
@@ -611,6 +642,7 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
     }
     let mut checks = Vec::new();
     let mut says = Vec::new();
+    let mut texts = Vec::new();
     for (i, c) in items.iter().enumerate() {
         let row = c.get("row").map(|r| match r {
             J::String(s) => s.clone(),
@@ -628,16 +660,17 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
             if place.is_empty() { e } else { format!("{place}: {e}") }
         };
         let c = condition(c).map_err(at)?;
+        let text = shortened(&c.said);
         let said = match &c.shown {
-            Some(s) => format!("{} & {s}", lit(&c.said)),
-            None => lit(&c.said),
+            Some(s) => format!("{} & {s}", lit(&text)),
+            None => lit(&text),
         };
+        texts.push(text);
         says.push(format!("if(coalesce({}, false), '', {said} & '; ')", c.check));
         checks.push(c.check);
     }
     let check = if checks.len() == 1 { checks.remove(0) } else { checks.iter().map(|c| format!("({c})")).collect::<Vec<_>>().join(" and ") };
-    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
-    Ok((check, message))
+    Ok((check, message_template(&says, &texts)))
 }
 
 /// The column a header names, by its normalized name.
@@ -849,6 +882,7 @@ fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &
         broken: bool,
     }
     let mut rules: Vec<Building> = Vec::new();
+    let mut ids_used: FxSet<String> = FxSet::default();
     let mut last_logic = "check";
     // the rule of the row before, and the problems before it: a row reported breaks its rule
     let mut prev: Option<(usize, usize)> = None;
@@ -871,8 +905,12 @@ fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &
             (None, Some(_)) => false,
         };
         if new_rule {
+            if rules.len() == crate::rule::MAX_RULES {
+                problems.push(Problem::plain(None, Some(&place(line, None)), format!("more than {} rules", crate::rule::MAX_RULES)));
+                return Err(problems);
+            }
             if let Some(id) = &id {
-                if rules.iter().any(|b| b.rule.get("id").and_then(|x| x.as_str()) == Some(id.as_str())) {
+                if !ids_used.insert(id.clone()) {
                     problems.push(Problem::plain(Some(id), Some(&place(line, Some("Rule ID"))), "this rule id is used above: the rows of a rule follow one another (or leave the Rule ID empty to continue the rule above)"));
                 }
             }
@@ -1132,7 +1170,7 @@ CHECK,Name,exists,
 ";
         let j = from_table(t, ',').unwrap();
         assert!(j["rules"][0].get("types").is_none());
-        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001)");
+        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "if(num([OverallWidth]) is null, lower(text([OverallWidth])) in ('1000 mm'), approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001))");
     }
 
     #[test]

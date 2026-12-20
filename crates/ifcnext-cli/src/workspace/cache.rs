@@ -144,13 +144,13 @@ mod tests {
             fs::write(dir.join(format!("{n}.ifc.gz")), &packed).unwrap();
         }
         let one = {
-            let ws = Workspace::new(&dir, 8).unwrap();
+            let ws = Workspace::new(&dir, 8).unwrap().local();
             ws.model("a.ifc.gz").unwrap();
             ws.memory_used()
         };
         assert!(one > body.len() as u64, "bytes and index: {one}");
         // room for two
-        let ws = Workspace::new(&dir, 8).unwrap().with_memory(one * 5 / 2);
+        let ws = Workspace::new(&dir, 8).unwrap().with_memory(one * 5 / 2).local();
         for n in ["a", "b", "c"] {
             ws.model(&format!("{n}.ifc.gz")).unwrap();
             assert!(ws.memory_used() <= ws.memory().unwrap(), "{} > {:?}", ws.memory_used(), ws.memory());
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(ws.cache.models.lock().unwrap().len(), 2);
         assert!(!ws.cache.models.lock().unwrap().contains_key(&dir.canonicalize().unwrap().join("a.ifc.gz")), "the least recently used closed");
         // a model larger than half the memory is refused, not read
-        let small = Workspace::new(&dir, 8).unwrap().with_memory(body.len() as u64);
+        let small = Workspace::new(&dir, 8).unwrap().with_memory(body.len() as u64).local();
         assert_eq!(small.max_model_bytes(), Some(body.len() as u64 / 2));
         assert_eq!(small.model("a.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
         let _ = fs::remove_dir_all(&dir);
@@ -179,7 +179,7 @@ mod tests {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         gz.write_all(&body).unwrap();
         fs::write(dir.join("m.ifc.gz"), gz.finish().unwrap()).unwrap();
-        let ws = Workspace::new(&dir, 4).unwrap();
+        let ws = Workspace::new(&dir, 4).unwrap().local();
         let models: Vec<_> = std::thread::scope(|s| (0..8).map(|_| s.spawn(|| ws.model("m.ifc.gz").unwrap())).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
         assert!(models.iter().all(|m| Arc::ptr_eq(m, &models[0])), "one copy for all");
         assert!(ws.cache.opening.lock().unwrap().is_empty(), "no lock left behind");

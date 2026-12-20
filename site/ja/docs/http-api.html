@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e07ee26594fb">
+<meta name="ifcnext-source" content="f32f1cffda88">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -49,6 +49,8 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&amp;types=IfcWall'
 <div class="table-wrap"><table>
 <tr><th>エンドポイント</th><th>用途</th><th>トークン（設定時）</th><th>有効化</th></tr>
 <tr><td><code>GET /health</code></td><td>ロードバランサー向けの死活確認とバージョン</td><td>不要</td><td>常時</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>ツールやクライアント生成器のための、OpenAPI 文書としての API</td><td>不要</td><td>常時</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>API を読んで試すページ（Swagger UI、CDN から読み込み）</td><td>不要</td><td>常時</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>呼び出し元が誰か: サーバーのトークン、キー（その権限とスコープ）、または匿名</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>呼び出し元が見られるプロジェクトの一覧。プロジェクトの作成（管理者）</td><td>必要</td><td>常時</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>プロジェクトとその <code>model_count</code>。名前や説明の変更。削除（<code>?cascade=true</code>: そのモデルごと）（管理者）</td><td>必要</td><td>常時</td></tr>
@@ -282,7 +284,7 @@ ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
  "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
  "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
 <p><code>has_more</code> が <code>false</code> なら、それ以上のページはありません。<code>GET /api/v1/models</code>（と MCP ツール
-<code>ifc_list_models</code>）は項目の名前として <code>models</code> を使い続け、既定で最大 1000 件を一覧します。</p>
+<code>ifc_list_models</code>）は項目の名前として <code>models</code> を使い続け、既定で最大 1000 件を一覧します。バケットから読むオブジェクトは最大 100,000 個です。それより多いときは、一覧が途中までであることを示す <code>note</code> が応答に付きます。</p>
 
 <h3 id="rate-limits">レート制限</h3>
 <p>各 API キーは 1 分あたり <code>--rate-limit</code> 件（<code>IFCNEXT_RATE_LIMIT</code>、<code>ifcnext.toml</code> の
@@ -348,7 +350,7 @@ Retry-After: 1
 <p><code>POST /api/v1/clash</code> は <a href="cli.html#clash">ifcnext clash</a> と同じように JSON 本文でテストを受け取り、
 干渉レポートを返します。1 つのモデルなら <code>"model"</code>（<code>"name"</code> でレポート上の名前を付けます）、
 複数をまとめてチェックするなら <code>"models"</code> を指定します。ルート以下のパス、または <code>{"path","name"}</code> で、各テストの
-<code>a</code> と <code>b</code> は名前でモデルを選びます。</p>
+<code>a</code> と <code>b</code> は名前でモデルを選びます。 1 回のリクエストで受け付けるテストは 1000 個までです。近接する要素のペアが 2000 万を超えるテストは実行されず、<code>errors</code> に id <code>0</code> の項目としてその旨が入ります。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
 {"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
@@ -452,11 +454,11 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><th>ステータス</th><th>コード</th><th>意味</th><th>再試行</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>引数の不足、不正なフィルター、壊れた本文、不完全なアップロード、無効なファイル名</td><td>不可。リクエストを修正</td></tr>
 <tr><td>401</td><td><code>unauthorized</code></td><td>トークンまたは API キーがない、誤っている、失効している、期限切れ</td><td>不可</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>ルート外のパス、または空・<code>.</code>・<code>..</code> の部分を含むパス、アップロードや書き込みが無効、外部の <code>Host</code> / <code>Origin</code>、キーのスコープまたは権限の外にあるモデル、管理者キー以外でのプロジェクトやキーの管理</td><td>不可</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>ルート外のパス、または空・<code>.</code>・<code>..</code> の部分を含むパス、アップロードや書き込みが無効、外部の <code>Host</code> / <code>Origin</code>、キーのスコープまたは権限の外にあるモデル、管理者キー以外でのプロジェクトやキーの管理、サーバー専用の <code>.ifcnext</code> フォルダー内のパス</td><td>不可</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>モデルまたは操作が存在しない</td><td>不可</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>メソッドの誤り（例: <code>GET /api/v1/edit</code>）</td><td>不可</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>対象のファイルが存在し、<code>"overwrite": true</code> が指定されていない</td><td>不可</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>ファイルが使用中、または開いた後に変更された。モデルが残っているプロジェクトは削除できない</td><td>可</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>ファイルが使用中、または開いた後に変更された。モデルが残っているプロジェクトは削除できない。モデルをすべて一覧できないプロジェクトも同じ</td><td>可</td></tr>
 <tr><td>412</td><td><code>precondition_failed</code></td><td>リクエストの条件が成り立たない：すでに使われているパスへの <code>If-None-Match: *</code></td><td>不可</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>アップロードや本文が上限を超えた、またはモデルが <code>--max-model-mb</code> を超えた</td><td>不可</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td><code>Content-Type</code> の誤り</td><td>不可</td></tr>

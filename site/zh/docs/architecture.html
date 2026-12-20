@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b6adb794368d">
+<meta name="ifcnext-source" content="d2d0149dc871">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
@@ -25,10 +25,16 @@
 <div class="table-wrap"><table>
 <tr><th>路径</th><th>内容</th></tr>
 <tr><td><code>crates/ifcnext-core</code></td><td>核心库：STEP 解析器、索引、模型、查询、元数据、单位、几何内核、导出器</td></tr>
-<tr><td><code>crates/ifcnext</code></td><td>Rust 用户添加的 crate：重新导出 <code>ifcnext-core</code>，并将 <code>ifcnext-write</code>、<code>-edit</code>、<code>-clash</code> 作为模块提供</td></tr>
-<tr><td><code>crates/ifcnext-cli</code></td><td><code>ifcnext</code> 可执行程序：参数解析、输出格式、错误约定、<code>describe</code></td></tr>
-<tr><td><code>crates/ifcnext-ffi</code></td><td>C ABI：8 个函数、操作注册表（<code>src/ops/</code>）、头文件 <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext</code></td><td>Rust 用户添加的 crate：重新导出 <code>ifcnext-core</code>，并将 <code>ifcnext-write</code>、<code>-edit</code>、<code>-clash</code>、<code>-convert</code>、<code>-validate</code> 作为模块提供</td></tr>
 <tr><td><code>crates/ifcnext-write</code></td><td>流式 IFC 写入器 <span class="tag">beta</span></td></tr>
+<tr><td><code>crates/ifcnext-edit</code></td><td>编辑已有文件：改动是覆盖在内存映射原文件之上的一层</td></tr>
+<tr><td><code>crates/ifcnext-clash</code></td><td>碰撞检测</td></tr>
+<tr><td><code>crates/ifcnext-convert</code></td><td>将模型转换为表格、进度计划和 3D 文件</td></tr>
+<tr><td><code>crates/ifcnext-validate</code></td><td>基于规则的数据检查和 IDS</td></tr>
+<tr><td><code>crates/ifcnext-ops</code></td><td>操作集：每个功能都是一个具名的 JSON 操作，集中在一张表中，由 C ABI、浏览器模块、HTTP API 和 MCP 服务器共用</td></tr>
+<tr><td><code>crates/ifcnext-ffi</code></td><td>C ABI：基于 <code>ifcnext-ops</code> 的 8 个函数、头文件 <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext-wasm</code></td><td>Web 包的 WebAssembly 模块</td></tr>
+<tr><td><code>crates/ifcnext-cli</code></td><td><code>ifcnext</code> 可执行程序：命令（<code>cmd/</code>）、输出格式、错误约定、HTTP API（<code>http/</code>）和 MCP 服务器（<code>mcp.rs</code>）</td></tr>
 <tr><td><code>bindings/</code></td><td>每种语言一个文件夹，外加 <code>test_all.ps1</code></td></tr>
 <tr><td><code>bench/</code></td><td>扩展性基准测试及结果</td></tr>
 <tr><td><code>docs/</code>, <code>site/</code></td><td>Markdown 参考文档和本网站</td></tr>
@@ -38,10 +44,10 @@
 <div class="table-wrap"><table>
 <tr><th>模块</th><th>职责</th></tr>
 <tr><td><code>step.rs</code></td><td>零拷贝 STEP 分词器：语句扫描（<code>memchr</code>）、将参数解码为借用文件缓冲区的值、字符串解码（<code>\X2\</code>、<code>\X\</code>、<code>\S\</code>）</td></tr>
-<tr><td><code>model.rs</code></td><td>内存映射文件、并行索引构建器、稠密/稀疏 id 表、按类型的位置表、保存的索引（<code>.ifcx</code>）</td></tr>
-<tr><td><code>query.rs</code></td><td>构件记录、筛选语言、select/group/sum、基于索引的快速路径</td></tr>
+<tr><td><code>model/</code></td><td>内存映射文件、并行索引构建器、稠密/稀疏 id 表、按类型的位置表、保存的索引（<code>.ifcx</code>）</td></tr>
+<tr><td><code>query/</code></td><td>构件记录、筛选语言、select/group/sum、基于索引的快速路径</td></tr>
 <tr><td><code>meta.rs</code></td><td>文件头、单位、空间树、属性集</td></tr>
-<tr><td><code>geom/</code></td><td>几何内核：定位、轮廓（<code>profile.rs</code>）、曲线（<code>curve.rs</code>）、实体和 B-rep（<code>solid.rs</code>）、布尔运算（<code>csg.rs</code>）</td></tr>
+<tr><td><code>geom/</code></td><td>几何内核：定位（<code>placement.rs</code>）、轮廓（<code>profile.rs</code>）、曲线（<code>curve.rs</code>）、实体和 B-rep（<code>solid.rs</code>）、布尔运算（<code>csg.rs</code>）、洞口（<code>opening.rs</code>）、颜色（<code>style.rs</code>）</td></tr>
 <tr><td><code>tess.rs</code>, <code>mesh.rs</code></td><td>多边形三角化（支持孔洞的耳切法）、网格焊接、定向、T 型接缝修复</td></tr>
 <tr><td><code>export.rs</code></td><td>流式 OBJ、STL 和 GLB 写入器</td></tr>
 <tr><td><code>math.rs</code></td><td>向量、变换，以及内核所需的少量线性代数</td></tr>
@@ -75,8 +81,20 @@
 <p>产品通过 rayon 并行生成网格。每个产品相互隔离：单个产品中的错误或 panic 会被捕获并计数，转换继续进行。布尔运算在构件的局部坐标系中进行，因此数百万米量级的地理参考坐标不会破坏浮点精度。</p>
 
 <h2 id="the-abi-layer">ABI 层</h2>
-<p><code>ifcnext-ffi</code> 在 <code>Object</code> trait 之后实现各种对象（模型、写入器），该 trait 提供
-<code>describe</code>、<code>call</code> 和 <code>stream</code>。每个导出函数都包裹在一个守卫中，它捕获 panic 并转换为状态 <code>-2</code>。流持有其对象的 <code>Arc</code>，因此在流仍被读取时也可以关闭模型。流式操作运行在通过有界通道连接的 worker 线程上，因此调用方迭代时内存始终有界。</p>
+<p><code>ifcnext-ops</code> 在 <code>Object</code> trait 之后实现各种对象（模型、写入器、编辑器），该 trait 提供
+<code>describe</code>、<code>call</code> 和 <code>stream</code>；<code>ifcnext-ffi</code> 通过 8 个 C 函数对外提供它们。每个导出函数都包裹在一个守卫中，它捕获 panic 并转换为状态 <code>-2</code>。流持有其对象的 <code>Arc</code>，因此在流仍被读取时也可以关闭模型。流式操作运行在通过有界通道连接的 worker 线程上，因此调用方迭代时内存始终有界。</p>
+
+<h2 id="the-server">服务器</h2>
+<p><code>ifcnext serve</code> 使用基于 hyper 和 tokio 的 <a href="https://github.com/tokio-rs/axum">axum</a>，代码在
+<code>crates/ifcnext-cli/src/http/</code>。一个请求依次经过以下部分：</p>
+<ol class="steps">
+<li><b>连接</b>（<code>conn.rs</code>）。同时最多 <code>--max-connections</code> 个连接，并限制请求头部的大小和空闲的客户端。这些都在检查令牌之前运行。</li>
+<li><b>检查</b>（<code>checks.rs</code>、<code>limits.rs</code>）。先是 <code>Host</code>、<code>Origin</code> 和 CORS，然后是调用者身份，最后是速率限制。</li>
+<li><b>路由</b>（<code>routes/</code>）。每组端点一个模块。处理函数是异步的，只负责等待；读取存储或处理模型的工作在阻塞线程上运行，同时处理模型的请求最多 <code>-j</code> 个。</li>
+<li><b>会话</b>（<code>workspace/</code>）。所提供的文件夹或存储桶，加上调用者。每个模型都通过它访问，因此 API 密钥的范围只在一处检查，HTTP 和 MCP 相同。</li>
+<li><b>操作</b>（<code>ifcnext-ops</code>）。与 C ABI 调用的是同一个函数。</li>
+</ol>
+<p><a href="http-api.html#endpoints">OpenAPI 文档</a>由服务器自己的表生成，并有测试向路由器查询其中的每个方法和路径。</p>
 
 <h2 id="key-decisions">关键决策</h2>
 <div class="table-wrap"><table>

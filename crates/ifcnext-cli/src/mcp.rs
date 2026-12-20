@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::{in_use, Workspace};
+use crate::workspace::{in_use, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -46,7 +46,8 @@ const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a li
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
 
-fn tools(writable: bool) -> Json {
+/// The tools; with `writable` those that write files too.
+pub fn tools(writable: bool) -> Json {
     let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
     let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes, subtypes included, globs allowed (e.g. [\"IfcWall\", \"IfcDoor*\"]). Omit for all elements."});
     let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
@@ -198,7 +199,7 @@ fn tools(writable: bool) -> Json {
                 "wide": {"type": "boolean", "description": "Data formats: one column per property in elements (default true for csv, tsv, xlsx, parquet)"},
                 "select": strings("Data formats: the columns of elements, in order (fields and Pset.Property names)"),
                 "properties": {"type": "boolean", "description": "Data formats: include property and quantity values (default true)"},
-                "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by storey"},
+                "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by building and storey"},
                 "exclude": strings("Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)"),
                 "openings": {"type": "boolean", "description": "Geometry: subtract openings (default true)"},
                 "y_up": {"type": "boolean", "description": "Geometry: Y-up (default for glb and gltf)"},
@@ -217,7 +218,7 @@ fn tools(writable: bool) -> Json {
 }
 
 /// Run a tool; Ok is the structured result, Err a tool error (reported with isError).
-fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
+fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
     let req = |op: &str| {
         let mut m = args.clone();
         m.insert("op".into(), json!(op));
@@ -296,7 +297,7 @@ fn rpc_error(id: &Json, code: i64, message: impl Into<String>) -> Json {
 }
 
 /// One JSON-RPC message; None for notifications and client responses (no reply).
-pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
+pub fn handle(ws: &Session, msg: &Json) -> Option<Json> {
     let Some(obj) = msg.as_object() else {
         return Some(rpc_error(&Json::Null, -32600, "invalid request: a JSON-RPC message must be an object"));
     };
@@ -348,7 +349,7 @@ pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
 }
 
 /// A message or a batch, as bytes; returns the reply text (None: nothing to send).
-pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
+pub fn handle_bytes(ws: &Session, body: &[u8]) -> Option<String> {
     let msg: Json = match serde_json::from_slice(body) {
         Ok(m) => m,
         Err(e) => return Some(rpc_error(&Json::Null, -32700, format!("parse error: {e}")).to_string()),
@@ -364,19 +365,23 @@ pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
 }
 
 /// stdio transport: one JSON-RPC message per line on stdin, replies on stdout.
-pub fn run_stdio(ws: &Workspace) -> io::Result<()> {
+pub fn run_stdio(ws: &Session) -> io::Result<()> {
     eprintln!("ifcnext {} MCP server on stdio, serving {}", env!("CARGO_PKG_VERSION"), ws.root_display());
-    let stdin = io::stdin();
+    let mut stdin = io::stdin().lock();
     let mut out = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // bytes, not text: a line that is not UTF-8 is a parse error, not the end
+        if stdin.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(r) = handle_bytes(ws, line.as_bytes()) {
+        if let Some(r) = handle_bytes(ws, &line) {
             writeln!(out, "{r}")?;
             out.flush()?;
         }
     }
-    Ok(())
 }

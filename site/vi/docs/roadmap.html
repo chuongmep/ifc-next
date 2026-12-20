@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2514366a2fa9">
+<meta name="ifcnext-source" content="0890b46065ea">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lộ trình &amp; giới hạn · Tài liệu ifcnext</title>
 <meta name="description" content="Những gì ifcnext chưa bao phủ, các giới hạn đã biết, và những gì được lên kế hoạch tiếp theo.">
@@ -35,12 +35,20 @@ sẽ giúp bạn tiết kiệm thời gian.</p>
   <li><a href="http-api.html">HTTP API</a> và <a href="mcp.html">MCP server</a> (<code>ifcnext serve</code>, <code>ifcnext mcp</code>), đã test đầu cuối và với MCP Python SDK chính thức</li>
 </ul>
 
+<h2 id="shipped-since">Đã phát hành từ đó đến nay</h2>
+<ul class="checks">
+  <li>Sửa file có sẵn với mọi kích thước (<code>ifcnext edit</code>) và tạo mô hình từ một danh sách JSON (<code>ifcnext create</code>)</li>
+  <li><a href="convert.html">Chuyển đổi</a> sang bảng (CSV, Excel, SQLite, Parquet, DuckDB), tiến độ Primavera P6, glTF và USD</li>
+  <li><a href="validate.html">Kiểm tra dữ liệu</a> bằng luật của bạn hoặc file IDS 1.0, và phát hiện va chạm</li>
+  <li><a href="http-api.html">Server</a>: dự án, API key, phiên bản của từng file, bucket làm kho lưu trữ, tài liệu OpenAPI, và Docker image cho amd64 và arm64</li>
+  <li>Package WebAssembly và <a href="web-viewer.html">web viewer</a></li>
+  <li>Các binding Java, Kotlin, Go, Swift, Ruby và PHP chạy trong CI như các binding khác</li>
+</ul>
+
 <h2 id="in-progress">Đang thực hiện</h2>
 <div class="table-wrap"><table>
 <tr><th>Hạng mục</th><th>Trạng thái</th></tr>
 <tr><td>Exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino và Tekla</td><td><span class="badge wip">Đã viết; chưa chạy bên trong các ứng dụng chủ</span></td></tr>
-<tr><td>Docker image (<code>Dockerfile</code>, <code>compose.yaml</code>)</td><td id="docker-status"><span class="badge wip">CI build và smoke-test cho amd64 và arm64 rồi phát hành <code>ghcr.io/chuongmep/ifc-next</code>; bản build phát hành đầu tiên đang chờ</span></td></tr>
-<tr><td>Chạy các binding Java, Kotlin, Go, Swift, Ruby và PHP trong CI</td><td><span class="badge wip">Đã viết workflow, chưa chạy</span></td></tr>
 <tr><td>Các vấn đề hình học tồn đọng lâu ở upstream, mỗi vấn đề kèm một regression test</td><td><span class="badge wip">Đang thực hiện</span></td></tr>
 </table></div>
 
@@ -48,18 +56,17 @@ sẽ giúp bạn tiết kiệm thời gian.</p>
 <ol>
   <li><b>Thêm registry.</b> Đã phát hành trên PyPI, npm, NuGet, crates.io, RubyGems, GHCR, cùng tag Go module và các gói lưu trữ công cụ dòng lệnh. Sắp tới: Maven Central, Packagist, một binary target SwiftPM và các trình quản lý gói cho công cụ dòng lệnh (Homebrew, winget). Xem <a href="releasing.html">CI/CD &amp; phát hành</a>.</li>
   <li><b>Hình học out-of-core.</b> Giải placement theo yêu cầu, để <code>convert</code> mở rộng được như các truy vấn.</li>
-  <li><b>Bổ sung ABI.</b> <code>ifcnext_free_ptr</code> cho các hệ FFI không truyền được struct theo giá trị; export allocator và mở từ bytes cho WebAssembly; các thao tác hình học (lưới dưới dạng buffer nhị phân) và các thao tác <code>tree</code> / <code>props</code> qua ABI.</li>
-  <li><b>Output dạng cột.</b> Xuất bản ghi phần tử ra Arrow / Parquet cho data lake.</li>
+  <li><b>Bổ sung ABI.</b> <code>ifcnext_free_ptr</code> cho các hệ FFI không truyền được struct theo giá trị; export allocator cho WASI; các thao tác hình học (lưới dưới dạng buffer nhị phân).</li>
   <li><b>Đo trên 36 GB.</b> Một lượt chạy 100+ GB trên máy có đủ dung lượng ổ đĩa.</li>
 </ol>
 
 <h2 id="not-covered-compared-with-ifcopenshell">Chưa bao phủ (so với IfcOpenShell)</h2>
 <div class="table-wrap"><table>
 <tr><th>Mảng</th><th>Ghi chú</th></tr>
-<tr><td>Python API chỉnh sửa (<code>ifcopenshell.api</code>)</td><td>ifcnext đọc và xuất. Nó không sửa mô hình tại chỗ.</td></tr>
-<tr><td>Kiểm tra hợp lệ theo luật EXPRESS và where-rule</td><td><code>validate</code> chỉ kiểm tra cấu trúc file: cú pháp, id và tham chiếu</td></tr>
-<tr><td>BCF và IDS</td><td>Chưa có kế hoạch</td></tr>
-<tr><td>Output SVG, Collada, STEP, IGES và HDF5</td><td>Chỉ có GLB, OBJ và STL</td></tr>
+<tr><td>Python API chỉnh sửa (<code>ifcopenshell.api</code>)</td><td>Phần chỉnh sửa gồm thuộc tính, property set và quantity set, xóa phần tử và thêm cấu kiện. Nó không di chuyển hay đổi hình dạng hình học có sẵn.</td></tr>
+<tr><td>Kiểm tra hợp lệ theo luật EXPRESS và where-rule</td><td><code>validate</code> kiểm tra cú pháp, id và tham chiếu, cùng luật của bạn hoặc file IDS, không kiểm tra luật EXPRESS</td></tr>
+<tr><td>BCF</td><td>Chưa có kế hoạch</td></tr>
+<tr><td>Output SVG, Collada, STEP, IGES và HDF5</td><td>Output 3D gồm GLB, glTF, OBJ, STL và USD</td></tr>
 <tr><td>Mặt không phẳng ngoài mặt trụ</td><td>B-spline và các mặt cong khác được thay bằng tam giác hóa phẳng</td></tr>
 <tr><td><code>IfcGridPlacement</code></td><td>Chưa hỗ trợ</td></tr>
 <tr><td>Hình học alignment của IFC4.3</td><td><code>IfcCurveSegment</code> và sectioned solid chưa được hỗ trợ</td></tr>

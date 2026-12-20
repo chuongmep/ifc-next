@@ -380,6 +380,34 @@ pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, O
     Ok(ifcnext_clash::run_cached(&mut models, &tests).to_json().to_string())
 }
 
+/// The options JSON of a geometry call: an object, or nothing (or `null`) for the defaults.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn mesh_options(bytes: &[u8]) -> Result<Json, OpError> {
+    if bytes.is_empty() {
+        return Ok(json!({}));
+    }
+    match serde_json::from_slice(bytes) {
+        Ok(Json::Null) => Ok(json!({})),
+        Ok(options @ Json::Object(_)) => Ok(options),
+        Ok(_) => Err(OpError::new(ErrorCode::BadRequest, "the options must be a JSON object")),
+        Err(e) => Err(OpError::new(ErrorCode::BadRequest, format!("the options are not JSON: {e}"))),
+    }
+}
+
+/// The `models` of a clash request between open models: (handle, name).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn clash_handles(req: &Json) -> Result<Vec<(u32, String)>, OpError> {
+    let bad = |message: String| OpError::new(ErrorCode::BadRequest, message);
+    let models = req.get("models").and_then(Json::as_array).filter(|a| !a.is_empty()).ok_or_else(|| bad("missing \"models\": a list of {\"handle\", \"name\"}".into()))?;
+    let mut list = Vec::with_capacity(models.len());
+    for (i, model) in models.iter().enumerate() {
+        let handle = model.get("handle").and_then(Json::as_u64).and_then(|h| u32::try_from(h).ok()).ok_or_else(|| bad(format!("models[{i}]: missing \"handle\" (a number)")))?;
+        let name = model.get("name").and_then(Json::as_str).unwrap_or("model");
+        list.push((handle, name.to_string()));
+    }
+    Ok(list)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod exports {
     //! The module's exports. Every call that fails returns 0 and leaves a
@@ -576,15 +604,13 @@ mod exports {
     #[no_mangle]
     pub unsafe extern "C" fn ifc_meshes(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
-        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, "meshes", |d| meshes(d.model(), &opts))
+        with_doc(h, "meshes", |d| meshes(d.model(), &mesh_options(&req)?))
     }
     /// Start a geometry stream with the options JSON in `ptr[..len]`: `{"products","offset"}`, or 0.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_stream_begin(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
-        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, "stream_begin", |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
+        with_doc(h, "stream_begin", |d| d.stream_begin(&mesh_options(&req)?).map(|j| j.to_string().into_bytes()))
     }
     /// The next chunk buffer (see `stream`), empty when the stream is finished.
     #[no_mangle]
@@ -645,14 +671,10 @@ mod exports {
             Ok((_, r)) => r,
             Err(e) => return fail(e),
         };
-        let list: Vec<(u32, String)> = req
-            .get("models")
-            .and_then(Json::as_array)
-            .map(|a| a.iter().filter_map(|m| Some((m.get("handle")?.as_u64()? as u32, m.get("name").and_then(Json::as_str).unwrap_or("model").to_string()))).collect())
-            .unwrap_or_default();
-        if list.is_empty() {
-            return fail(OpError::new(ErrorCode::BadRequest, "missing \"models\": a list of {\"handle\", \"name\"}"));
-        }
+        let list = match clash_handles(&req) {
+            Ok(list) => list,
+            Err(e) => return fail(e),
+        };
         // the models are taken out of DOCS while the tests run (see `with_doc`)
         let mut taken: Vec<(u32, String, Doc)> = vec![];
         for (h, n) in list {
@@ -799,6 +821,21 @@ mod tests {
         let f: Json = serde_json::from_str(&call_static(&json!({"op": "convert", "formats": true})).unwrap()).unwrap();
         assert!(f["formats"].as_array().unwrap().iter().any(|x| x["name"] == "parquet"));
         assert!(call_static(&json!({"op": "convert", "path": "w.ifc"})).is_err());
+    }
+
+    #[test]
+    fn malformed_requests_are_errors() {
+        assert_eq!(mesh_options(b"").unwrap(), json!({}));
+        assert_eq!(mesh_options(b"null").unwrap(), json!({}));
+        assert_eq!(mesh_options(br#"{"types": "IfcWall"}"#).unwrap(), json!({"types": "IfcWall"}));
+        for bad in [&b"{\"types\": "[..], b"[1]", b"5"] {
+            assert_eq!(mesh_options(bad).unwrap_err().code, ErrorCode::BadRequest);
+        }
+        assert_eq!(clash_handles(&json!({"models": [{"handle": 1, "name": "a"}, {"handle": 2}]})).unwrap(), [(1, "a".to_string()), (2, "model".to_string())]);
+        // one bad entry is not left out: the report would look complete
+        for bad in [json!({}), json!({"models": []}), json!({"models": [{"handle": 1}, {"name": "b"}]}), json!({"models": [{"handle": 4294967297u64}]})] {
+            assert_eq!(clash_handles(&bad).unwrap_err().code, ErrorCode::BadRequest, "{bad}");
+        }
     }
 
     #[test]

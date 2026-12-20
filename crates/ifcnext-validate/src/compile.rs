@@ -169,8 +169,11 @@ pub enum Expr {
 /// Short name of [`Expr`].
 pub type C = Expr;
 
-/// Edit distance, for "did you mean" (small strings only).
+/// Edit distance, for "did you mean". A long text is no misspelled name: far from everything.
 pub(crate) fn distance(a: &str, b: &str) -> usize {
+    if a.len().max(b.len()) > 200 {
+        return usize::MAX;
+    }
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
@@ -187,6 +190,18 @@ pub(crate) fn distance(a: &str, b: &str) -> usize {
 
 /// Regex flags `i m s x U` (and `c`: case-sensitive) into a builder.
 pub fn regex_with_flags(pattern: &str, flags: &str, case_insensitive: bool) -> Result<Regex, String> {
+    sized_regex(pattern, flags, case_insensitive).map(|(regex, _)| regex)
+}
+
+/// Limits of the compiled size, tried in order: the one that a pattern fits
+/// tells about how much memory it takes.
+const REGEX_SIZES: [usize; 3] = [64 << 10, 512 << 10, 8 << 20];
+
+/// Most memory of the fixed patterns of a formula, and of a rule set.
+pub(crate) const MAX_PATTERNS: usize = 1 << 30;
+
+/// [`regex_with_flags`], and the most memory the expression takes.
+pub(crate) fn sized_regex(pattern: &str, flags: &str, case_insensitive: bool) -> Result<(Regex, usize), String> {
     let mut b = regex::RegexBuilder::new(pattern);
     b.case_insensitive(case_insensitive);
     for c in flags.chars() {
@@ -213,13 +228,17 @@ pub fn regex_with_flags(pattern: &str, flags: &str, case_insensitive: bool) -> R
             c => return Err(format!("unknown regex flag {c:?} (use i, m, s, x, U or c)")),
         }
     }
+    b.dfa_size_limit(8 << 20);
     // bounded compiled size: a pattern like `(a{1000}){1000}` is refused, not built
-    b.size_limit(8 << 20).dfa_size_limit(8 << 20);
-    b.build().map_err(|e| match e {
-        regex::Error::Syntax(s) => format!("bad regular expression: {}", s.lines().last().unwrap_or(&s).trim_start_matches("error: ")),
-        regex::Error::CompiledTooBig(_) => "regular expression too large".to_string(),
-        e => format!("bad regular expression: {e}"),
-    })
+    for size in REGEX_SIZES {
+        match b.size_limit(size).build() {
+            Ok(regex) => return Ok((regex, size)),
+            Err(regex::Error::CompiledTooBig(_)) => {}
+            Err(regex::Error::Syntax(s)) => return Err(format!("bad regular expression: {}", s.lines().last().unwrap_or(&s).trim_start_matches("error: "))),
+            Err(e) => return Err(format!("bad regular expression: {e}")),
+        }
+    }
+    Err("regular expression too large".to_string())
 }
 
 /// What a compiled formula reads, so that a run builds only that.
@@ -269,6 +288,8 @@ pub struct Formula {
     pub(crate) shown: Vec<(String, Expr)>,
     /// What it reads.
     pub(crate) reads: Reads,
+    /// Most memory of its fixed patterns.
+    pub(crate) pattern_size: usize,
 }
 
 impl Formula {
@@ -276,14 +297,14 @@ impl Formula {
     /// ([`SyntaxError::render`] prints it with a caret).
     pub fn compile(src: &str) -> Result<Formula, SyntaxError> {
         let ast = parse(src)?;
-        let mut cx = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: false };
+        let mut cx = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: false, pattern_size: 0 };
         let mut root = cx.node(&ast)?;
         hoist(&mut root);
         let mut shown = Vec::new();
         collect_shown(&ast, &mut shown);
-        let mut cx2 = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: true };
+        let mut cx2 = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: true, pattern_size: 0 };
         let shown = shown.into_iter().filter_map(|(label, n)| cx2.node(n).ok().map(|c| (label, c))).take(8).collect();
-        Ok(Formula { src: src.to_string(), root, aggs: cx.aggs, accesses: cx.accesses, shown, reads: cx.reads.or(cx2.reads) })
+        Ok(Formula { src: src.to_string(), root, aggs: cx.aggs, accesses: cx.accesses, shown, reads: cx.reads.or(cx2.reads), pattern_size: cx.pattern_size + cx2.pattern_size })
     }
 
     /// Whether the formula uses aggregates over the scope.
@@ -354,6 +375,7 @@ struct Compiler {
     accesses: Vec<String>,
     reads: Reads,
     in_agg: bool,
+    pattern_size: usize,
 }
 
 fn err<T>(msg: impl Into<String>, span: Span) -> Result<T, SyntaxError> {
@@ -483,10 +505,14 @@ impl Compiler {
             Some(_) => None,
         };
         if let (NodeKind::Lit(Value::Str(s)), Some(fl)) = (&p.ex, &flag_text) {
-            let re = regex_with_flags(s, fl, ci).map_err(|e| {
+            let (re, size) = sized_regex(s, fl, ci).map_err(|e| {
                 let at = if e.starts_with("unknown regex flag") { flags.map_or(p.span, |f| f.span) } else { p.span };
                 SyntaxError::new(e, at)
             })?;
+            self.pattern_size += size;
+            if self.pattern_size > MAX_PATTERNS {
+                return err("the regular expressions of the formula are too large together", p.span);
+            }
             return Ok(Pattern::Fixed(Arc::new(re)));
         }
         let pc = self.node(p)?;
@@ -572,12 +598,28 @@ impl Compiler {
 /// walls does not list the walls 20 000 times.
 fn hoist(c: &mut Expr) {
     if reads_elements(c) && free(c, false, false) {
+        hoist_tests(c);
         let inner = std::mem::replace(c, Expr::Const(Value::Null));
         *c = Expr::Once(Box::new(inner));
         return;
     }
     for x in children_mut(c) {
         hoist(x);
+    }
+}
+
+/// [`hoist`] the parts of `c` that are evaluated once per item of a list.
+fn hoist_tests(c: &mut Expr) {
+    let per_item = match c {
+        Expr::Lazy(_, args) => 1..args.len(),
+        _ => 0..0,
+    };
+    for (i, x) in children_mut(c).into_iter().enumerate() {
+        if per_item.contains(&i) {
+            hoist(x);
+        } else {
+            hoist_tests(x);
+        }
     }
 }
 
@@ -659,9 +701,9 @@ fn fold(c: Expr) -> Expr {
             x => Expr::Un(UnOp::Not, Box::new(x)),
         },
         Expr::Bin(op, a, b) => match (op, &*a, &*b) {
-            (BinOp::Add, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x + y)),
-            (BinOp::Sub, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x - y)),
-            (BinOp::Mul, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) => Expr::Const(Value::Num(x * y)),
+            (BinOp::Add, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x + y).is_finite() => Expr::Const(Value::Num(x + y)),
+            (BinOp::Sub, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x - y).is_finite() => Expr::Const(Value::Num(x - y)),
+            (BinOp::Mul, Expr::Const(Value::Num(x)), Expr::Const(Value::Num(y))) if (x * y).is_finite() => Expr::Const(Value::Num(x * y)),
             (BinOp::Concat, Expr::Const(Value::Str(x)), Expr::Const(Value::Str(y))) => Expr::Const(Value::str(format!("{x}{y}"))),
             _ => Expr::Bin(op, a, b),
         },
@@ -679,6 +721,27 @@ mod tests {
     }
     fn bad(s: &str) -> String {
         Formula::compile(s).expect_err(s).message
+    }
+
+    #[test]
+    fn elements_inside_a_test_are_listed_once() {
+        let f = ok("count(elements('IfcDoor', count(elements('IfcWall')) > 2 and [Name] in map(elements('IfcSlab'), [Name]))) > 0");
+        let shown = format!("{:?}", f.root);
+        assert_eq!(shown.matches("Once(").count(), 3, "{shown}");
+    }
+
+    #[test]
+    fn many_large_patterns_are_refused() {
+        let (_, size) = sized_regex("a{25000}", "", false).unwrap();
+        assert_eq!(size, 8 << 20);
+        let e = bad(&vec!["'x' =~ 'a{25000}'"; 129].join(" or "));
+        assert!(e.contains("too large together"), "{e}");
+    }
+
+    #[test]
+    fn a_long_text_is_not_a_misspelled_name() {
+        assert_eq!(distance("lenght", "length"), 2);
+        assert_eq!(distance(&"a".repeat(50_000), &"b".repeat(50_000)), usize::MAX);
     }
 
     #[test]

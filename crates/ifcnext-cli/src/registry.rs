@@ -35,6 +35,10 @@ pub struct Registry {
     /// Below the store's root: `.ifcnext/projects`.
     dir: &'static str,
     cache: Mutex<Cache>,
+    /// Held while the store's records are read into memory, and while one is
+    /// changed: else a reading that began before a change would undo it in
+    /// memory (a revoked key worked again).
+    changing: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -46,11 +50,15 @@ struct Cache {
 
 impl Registry {
     pub fn new(dir: &'static str) -> Registry {
-        Registry { dir, cache: Mutex::default() }
+        Registry { dir, cache: Mutex::default(), changing: Mutex::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn lock_changes(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Every record, by id, read again when the copy in memory is old.
@@ -83,7 +91,13 @@ impl Registry {
 
     fn refresh(&self, st: Store, force: bool) -> OpResult<()> {
         let ttl = if matches!(st, Store::Local(_)) { LOCAL_TTL } else { REMOTE_TTL };
-        if !force && self.lock().read.is_some_and(|t| t.elapsed() < ttl) {
+        let fresh = || !force && self.lock().read.is_some_and(|t| t.elapsed() < ttl);
+        if fresh() {
+            return Ok(());
+        }
+        let _changing = self.lock_changes();
+        // another request may have read them meanwhile
+        if fresh() {
             return Ok(());
         }
         let mut items = BTreeMap::new();
@@ -136,19 +150,34 @@ impl Registry {
 
     /// Write the record `id` (replacing it).
     pub fn put(&self, st: Store, id: &str, v: &Json) -> OpResult<()> {
+        self.write(st, id, v, false)
+    }
+
+    /// Write the new record `id`: `exists` when a folder has it already. A
+    /// bucket has no such check that every store knows, and replaces it.
+    pub fn put_new(&self, st: Store, id: &str, v: &Json) -> OpResult<()> {
+        self.write(st, id, v, true)
+    }
+
+    fn write(&self, st: Store, id: &str, v: &Json, only_new: bool) -> OpResult<()> {
         if !is_record_id(id) {
             return Err(OpError::new(ErrorCode::Internal, format!("bad record id {id:?}")));
         }
         let rel = format!("{}/{id}.json", self.dir);
         let json = serde_json::to_vec_pretty(v).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+        let _changing = self.lock_changes();
         match st {
             Store::Local(root) => {
                 let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
                 fs::create_dir_all(root.join(self.dir)).map_err(io)?;
                 fs::create_dir_all(root.join(TMP)).map_err(io)?;
                 let tmp = root.join(TMP).join(format!("{}.json", crate::files::new_id()));
-                write_private(&tmp, &json).and_then(|_| fs::rename(&tmp, root.join(&rel))).map_err(|e| {
+                let to = root.join(&rel);
+                write_private(&tmp, &json).and_then(|_| if only_new { ifcnext_write::atomic::commit_new(&tmp, &to) } else { fs::rename(&tmp, &to) }).map_err(|e| {
                     let _ = fs::remove_file(&tmp);
+                    if only_new && e.kind() == std::io::ErrorKind::AlreadyExists {
+                        return OpError::new(ErrorCode::Exists, format!("{id} exists"));
+                    }
                     io(e)
                 })?;
             }
@@ -164,6 +193,7 @@ impl Registry {
             return Ok(false);
         }
         let rel = format!("{}/{id}.json", self.dir);
+        let _changing = self.lock_changes();
         match st {
             Store::Local(root) => match fs::remove_file(root.join(&rel)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(OpError::io(e.to_string(), &e)),
@@ -215,5 +245,55 @@ mod tests {
         assert!(a.get(st, "hospital").unwrap().is_none());
         assert!(!is_record_id("Hospital") && !is_record_id("-a") && !is_record_id("a/b") && !is_record_id("") && is_record_id("block-a_2"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A record removed while the store is being read does not come back (a
+    /// revoked key worked again until the next reading).
+    #[test]
+    fn a_record_removed_during_a_refresh_stays_removed() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        use std::sync::Arc;
+        #[derive(Default)]
+        struct State {
+            slow: AtomicBool,
+            reading: AtomicBool,
+            deleted: AtomicBool,
+        }
+        let state = Arc::new(State::default());
+        let bucket = state.clone();
+        let vars = crate::remote::test_bucket(move |method, url| match (method, url.contains("list-type")) {
+            ("DELETE", _) => {
+                bucket.deleted.store(true, SeqCst);
+                (204, String::new())
+            }
+            (_, true) if bucket.deleted.load(SeqCst) => (200, crate::remote::test_listing(&[])),
+            (_, true) => (200, crate::remote::test_listing(&["p/.ifcnext/keys/k.json".into()])),
+            _ => {
+                // a slow read: time for the record to be deleted meanwhile
+                if bucket.slow.load(SeqCst) {
+                    bucket.reading.store(true, SeqCst);
+                    let start = Instant::now();
+                    while !bucket.deleted.load(SeqCst) && start.elapsed() < Duration::from_millis(500) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                (200, "{}".into())
+            }
+        });
+        let base = crate::remote::Location::parse("s3://bkt/p").unwrap();
+        let client = crate::remote::Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        let st = Store::Remote(&base, &client);
+        let keys = Registry::new(".ifcnext/keys");
+        assert!(keys.get(st, "k").unwrap().is_some());
+        state.slow.store(true, SeqCst);
+        std::thread::scope(|s| {
+            let refresh = s.spawn(|| keys.refresh(st, true).unwrap());
+            while !state.reading.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(keys.remove(st, "k").unwrap());
+            refresh.join().unwrap();
+        });
+        assert!(keys.get(st, "k").unwrap().is_none());
     }
 }

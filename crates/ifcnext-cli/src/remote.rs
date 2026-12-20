@@ -139,7 +139,7 @@ pub struct Listed {
 }
 
 /// Objects listed at most (a bucket holding more is cut there).
-const LIST_MAX: usize = 100_000;
+pub const LIST_MAX: usize = 100_000;
 
 struct S3Cfg {
     key_id: String,
@@ -318,17 +318,19 @@ impl Remote {
     /// The objects under `dir` (a folder: `s3://bucket/prefix`,
     /// `az://account/container/prefix`), recursively. A web server cannot be
     /// listed.
-    /// At most `LIST_MAX` objects: a listing of models people browse.
-    pub fn list(&self, dir: &Location) -> OpResult<Vec<Listed>> {
-        self.list_up_to(dir, LIST_MAX)
+    /// At most `LIST_MAX` objects, not counting those in the folder `skip`: a
+    /// listing of models people browse. Also whether it was cut there.
+    pub fn list(&self, dir: &Location, skip: &str) -> OpResult<(Vec<Listed>, bool)> {
+        self.list_up_to(dir, skip, LIST_MAX)
     }
 
     /// Every object under `dir`: the files the server keeps, which must all be known.
     pub fn list_all(&self, dir: &Location) -> OpResult<Vec<Listed>> {
-        self.list_up_to(dir, usize::MAX)
+        Ok(self.list_up_to(dir, "", usize::MAX)?.0)
     }
 
-    fn list_up_to(&self, dir: &Location, max: usize) -> OpResult<Vec<Listed>> {
+    fn list_up_to(&self, dir: &Location, skip: &str, max: usize) -> OpResult<(Vec<Listed>, bool)> {
+        let skipped = |rel: &String| !skip.is_empty() && rel.strip_prefix(skip).is_some_and(|r| r.starts_with('/'));
         let prefix = match dir.key() {
             k if k.is_empty() || k.ends_with('/') => k.to_string(),
             k => format!("{k}/"),
@@ -348,7 +350,7 @@ impl Remote {
                     for c in tags(&xml, "Contents") {
                         let key = text(tags(c, "Key").next().unwrap_or(""));
                         let bytes = tags(c, "Size").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.extend(below(&key, &prefix).map(|rel| Listed { rel, bytes }));
+                        out.extend(below(&key, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
                     }
                     let more = tags(&xml, "IsTruncated").next().is_some_and(|t| t.trim() == "true");
                     let token = tags(&xml, "NextContinuationToken").next().map(text).filter(|_| more);
@@ -364,19 +366,19 @@ impl Remote {
                     for b in tags(&xml, "Blob") {
                         let name = text(tags(b, "Name").next().unwrap_or(""));
                         let bytes = tags(b, "Content-Length").next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        out.extend(below(&name, &prefix).map(|rel| Listed { rel, bytes }));
+                        out.extend(below(&name, &prefix).filter(|rel| !skipped(rel)).map(|rel| Listed { rel, bytes }));
                     }
                     let marker = tags(&xml, "NextMarker").next().map(text).filter(|m| !m.is_empty());
                     marker
                 }
             };
-            match after {
-                Some(t) if out.len() < max => next = Some(t),
-                _ => break,
+            let cut = out.len() > max || (out.len() == max && after.is_some());
+            if cut || after.is_none() {
+                out.truncate(max);
+                return Ok((out, cut));
             }
+            next = after;
         }
-        out.truncate(max);
-        Ok(out)
     }
 
     /// Send a request for `loc`, signed for its store; an error status is an
@@ -865,6 +867,32 @@ fn text(s: &str) -> String {
     out
 }
 
+/// A bucket on this machine for unit tests: `answer(method, url)` gives the
+/// status and body of each request, several at once. Returns the credentials to use it.
+#[cfg(test)]
+pub(crate) fn test_bucket(answer: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static) -> std::collections::HashMap<String, String> {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.server_addr().to_ip().unwrap());
+    let answer = Arc::new(answer);
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let answer = answer.clone();
+            std::thread::spawn(move || {
+                let (status, body) = answer(&request.method().to_string(), request.url());
+                let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status));
+            });
+        }
+    });
+    [("AWS_ACCESS_KEY_ID", "id"), ("AWS_SECRET_ACCESS_KEY", "secret"), ("AWS_ENDPOINT_URL_S3", address.as_str())].map(|(k, v)| (k.to_string(), v.to_string())).into()
+}
+
+/// The listing page of a [`test_bucket`] with the objects `keys`.
+#[cfg(test)]
+pub(crate) fn test_listing(keys: &[String]) -> String {
+    let objects: String = keys.iter().map(|k| format!("<Contents><Key>{k}</Key><Size>1</Size></Contents>")).collect();
+    format!("<ListBucketResult><IsTruncated>false</IsTruncated>{objects}</ListBucketResult>")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1094,8 +1122,8 @@ mod served {
         });
         let r = client(Some(addr), AzCfg { sas: None, key: None, endpoint: None });
         let dir = Location::parse("s3://bkt/p").unwrap();
-        let listed = r.list(&dir).unwrap();
-        assert_eq!(listed, [Listed { rel: "a.ifc".into(), bytes: 10 }, Listed { rel: "sub/b.ifc.gz".into(), bytes: 7 }]);
+        let listed = r.list(&dir, "").unwrap();
+        assert_eq!(listed, (vec![Listed { rel: "a.ifc".into(), bytes: 10 }, Listed { rel: "sub/b.ifc.gz".into(), bytes: 7 }], false));
         assert_eq!(r.head(&dir.join("a.ifc").unwrap()).unwrap().version, "\"v1\"");
         let m = ifcnext_ops::ops::model::read_model(r.open(&dir.join("a.ifc").unwrap()).unwrap()).unwrap();
         assert!(m.len() > 10);
@@ -1121,7 +1149,7 @@ mod served {
         });
         let dir = Location::parse("az://acc/models/x").unwrap();
         let keyed = client(None, AzCfg { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
-        let listed = keyed.list(&dir).unwrap();
+        let listed = keyed.list(&dir, "").unwrap().0;
         assert_eq!(listed, [Listed { rel: "a.ifc".into(), bytes: 5 }, Listed { rel: "b&c.ifc".into(), bytes: 6 }]);
         let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S%2B".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
         assert!(ifcnext_ops::ops::model::read_model(sas.open(&dir.join("a.ifc").unwrap()).unwrap()).unwrap().len() > 10);
@@ -1190,7 +1218,7 @@ mod served {
         let az = client(None, AzCfg { sas: None, key: Some(b"k".to_vec()), endpoint: Some(format!("{addr}/acc")) });
         assert!(az.open(&Location::parse("az://acc/models/a.ifc").unwrap()).is_err());
         let sas = client(None, AzCfg { sas: Some("sv=2022&sig=S".into()), key: None, endpoint: Some(format!("{addr}/acc")) });
-        assert!(sas.list(&Location::parse("az://acc/models").unwrap()).is_err());
+        assert!(sas.list(&Location::parse("az://acc/models").unwrap(), "").is_err());
         assert!(stolen.lock().unwrap().is_empty(), "{:?}", stolen.lock().unwrap());
         // a plain web location follows its redirect
         let web = s3.open(&Location::parse(&format!("{addr}/web/a.ifc")).unwrap()).unwrap();

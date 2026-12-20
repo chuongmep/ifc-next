@@ -325,11 +325,16 @@ impl GltfDoc {
     fn objects(&self) -> Result<Vec<Object>, Fail> {
         let mut out = vec![];
         let mut meshes = HashMap::new();
+        let mut seen = std::collections::HashSet::new();
         let mut stack: Vec<(usize, [f64; 16], usize)> = self.roots().into_iter().rev().map(|r| (r, IDENTITY, 0)).collect();
         while let Some((ni, parent, depth)) = stack.pop() {
             let n = self.arr("nodes").get(ni).ok_or_else(|| bad(format!("glTF node {ni} missing")))?;
             if depth > MAX_NODE_DEPTH {
                 return Err(bad("glTF node hierarchy is too deep (cycle?)"));
+            }
+            // glTF nodes form trees; shared children would be read once per path to them
+            if !seen.insert(ni) {
+                return Err(bad(format!("glTF node {ni} has more than one parent")));
             }
             let m = mat_mul(&parent, &node_matrix(n));
             if let Some(mi) = n.get("mesh").and_then(Json::as_u64) {

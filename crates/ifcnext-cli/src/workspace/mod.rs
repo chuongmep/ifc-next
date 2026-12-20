@@ -21,9 +21,12 @@ mod root;
 mod store;
 mod write;
 
+#[cfg(test)]
+pub(crate) use convert::CONVERTING;
+pub use convert::asks_for_formats;
 pub use store::Content;
 
-use crate::access::{self, Need};
+use crate::access::{self, Caller, Need};
 use crate::files::{self, Files, Meta, Store};
 use crate::registry::Registry;
 use crate::remote::{Location, Remote};
@@ -31,7 +34,7 @@ use cache::ModelCache;
 use ifcnext_ops::ops::{self, model::model_op};
 use ifcnext_ops::{ErrorCode, Object, OpError, OpResult, Records};
 use load::{Loader, Source};
-use paths::{check_rel, client_path};
+use paths::{check_rel, client_path, is_own};
 use root::Root;
 use serde_json::Value as Json;
 use std::collections::HashMap;
@@ -60,7 +63,27 @@ pub struct Workspace {
     pub(crate) keys: Registry,
 }
 
+/// A [`Workspace`] as `caller` sees it. What reads or writes models is here
+/// and not on the workspace, so it cannot be reached without saying who asks.
+#[derive(Clone)]
+pub struct Session {
+    ws: Arc<Workspace>,
+    caller: Caller,
+}
+
+impl std::ops::Deref for Session {
+    type Target = Workspace;
+    fn deref(&self) -> &Workspace {
+        &self.ws
+    }
+}
+
 impl Workspace {
+    /// The workspace for the person at this computer.
+    pub fn local(self) -> Session {
+        Session::new(Arc::new(self), Caller::Local)
+    }
+
     /// A workspace over `root`; a remote root uses the credentials in the environment.
     pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
         Workspace::with_credentials(root, max_models, None)
@@ -94,7 +117,7 @@ impl Workspace {
     pub fn check(&self) -> OpResult<usize> {
         let Some(st) = self.root.store() else { return Ok(0) };
         self.files.clean(st);
-        self.files.refresh(st, true).map_err(|e| self.root.hide(e))?;
+        self.files.refresh(st, true).map_err(|e| self.hide(e))?;
         Ok(self.files.latest(st)?.len())
     }
 
@@ -157,30 +180,15 @@ impl Workspace {
         self.root.display()
     }
 
-    /// The open model for a file id or a client path (a file the API wrote
-    /// first, then one in the folder), from the cache when the file is unchanged.
-    pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
-        // a bad path is refused before any store is asked
-        if !files::is_id(rel) {
-            check_rel(rel)?;
-        }
-        if let Some((st, m)) = self.stored(rel)? {
-            return self.file_model(st, &m);
-        }
-        if let Some((base, client)) = self.root.remote() {
-            return self.remote_model(base, client, rel).map_err(|e| self.root.hide(e));
-        }
-        let path = self.root.resolve(rel)?;
-        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
-        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
-        // opening a large file without an index takes a while: other models are served meanwhile
-        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index }))
+    /// An error as clients see it: without the server's folders (the root, the cache).
+    fn hide(&self, e: OpError) -> OpError {
+        self.root.hide(self.files.hide_cache(e))
     }
 
     /// A file the API wrote, opened: it never changes, so its id is its stamp.
     fn file_model(&self, st: Store, m: &Meta) -> OpResult<Arc<dyn Object>> {
         self.cache.open_once(Path::new(&m.id), &m.id, || {
-            let path = self.files.local(st, m).map_err(|e| self.root.hide(e))?;
+            let path = self.files.local(st, m).map_err(|e| self.hide(e))?;
             let shown = path.to_string_lossy().into_owned();
             self.load(Source::File { path: &path, use_index: !self.root.is_remote() && self.use_index }).map_err(|e| OpError { message: e.message.replace(&shown, &m.path), ..e })
         })
@@ -194,6 +202,9 @@ impl Workspace {
     /// unchanged, else read again into memory.
     fn remote_model(&self, base: &Location, client: &Remote, rel: &str) -> OpResult<Arc<dyn Object>> {
         let rel = client_path(&check_rel(rel)?.to_string_lossy());
+        if is_own(Path::new(&rel)) {
+            return Err(OpError::new(ErrorCode::NotFound, format!("no model {rel:?} in the served folder")));
+        }
         let loc = base.join(&rel)?;
         let key = PathBuf::from(&rel);
         if let Some(obj) = self.cache.checked_within(&key, REMOTE_RECHECK) {
@@ -208,11 +219,41 @@ impl Workspace {
             self.load(Source::Stream { rel: rel.clone(), body })
         })
     }
+}
+
+impl Session {
+    pub fn new(ws: Arc<Workspace>, caller: Caller) -> Session {
+        Session { ws, caller }
+    }
+
+    pub fn caller(&self) -> &Caller {
+        &self.caller
+    }
+
+    /// The open model for a file id or a client path (a file the API wrote
+    /// first, then one in the folder), from the cache when the file is unchanged.
+    pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
+        // a bad path is refused before any store is asked
+        if !files::is_id(rel) {
+            check_rel(rel)?;
+        }
+        if let Some((st, m)) = self.stored(rel)? {
+            return self.file_model(st, &m);
+        }
+        if let Some((base, client)) = self.root.remote() {
+            return self.remote_model(base, client, rel).map_err(|e| self.hide(e));
+        }
+        let path = self.root.resolve(rel)?;
+        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
+        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
+        // opening a large file without an index takes a while: other models are served meanwhile
+        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index })).map_err(|e| self.hide(e))
+    }
 
     /// Run a one-reply operation. `req` is the request object, `op` included.
     /// Logged (see `ifcnext_ops::log::traced`).
     pub fn call(&self, op: &str, req: &Json) -> OpResult<Json> {
-        ifcnext_ops::log::traced(op, || self.call_untraced(op, req))
+        ifcnext_ops::log::traced(op, || self.call_untraced(op, req)).map_err(|e| self.hide(e))
     }
 
     fn call_untraced(&self, op: &str, req: &Json) -> OpResult<Json> {
@@ -232,7 +273,7 @@ impl Workspace {
     }
 
     /// `validate`: a rule set on the model `model`; `rules_file` is a path
-    /// under the root, read here and sent on as `rules`.
+    /// under the root, sent on as the file's own.
     fn validate(&self, req: &Json) -> OpResult<ifcnext_ops::Out> {
         let mut req = req.clone();
         if let Some(rel) = req.get("rules_file").and_then(Json::as_str).map(str::to_string) {
@@ -249,12 +290,9 @@ impl Workspace {
             if at.split('/').any(|s| s.starts_with('.')) {
                 return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?}: a rules file cannot be in a hidden folder")));
             }
-            access::check(&at, Need::Read)?;
+            self.caller.check(&at, Need::Read)?;
             let path = self.root.resolve(&rel)?;
-            let text = fs::read_to_string(&path).map_err(|e| OpError::io(format!("{rel}: {e}"), &e))?;
-            let o = req.as_object_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "the request is a JSON object"))?;
-            o.remove("rules_file");
-            o.insert("rules".into(), Json::String(text));
+            req["rules_file"] = Json::String(path.to_string_lossy().into_owned());
         }
         ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
         self.model(model_arg(&req)?)?.call("validate", &req, &[])
@@ -300,7 +338,8 @@ impl Workspace {
 
 /// OS errors of a write refused because another request still has the file
 /// open (Windows does not replace it): `ERROR_ACCESS_DENIED`,
-/// `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`.
+/// `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`. Elsewhere the numbers
+/// mean other things (5 is `EIO`, a disk error).
 const IN_USE_OS_ERRORS: [i32; 3] = [5, 32, 33];
 /// `EACCES` on Unix: the folder belongs to another user.
 const NO_PERMISSION_OS_ERROR: i32 = 13;
@@ -309,9 +348,9 @@ const NO_PERMISSION_OS_ERROR: i32 = 13;
 /// request still has open (a model being streamed): a retryable conflict.
 pub fn in_use(e: OpError) -> OpError {
     let os = e.os_errors();
-    if os.iter().any(|n| IN_USE_OS_ERRORS.contains(n)) {
+    if cfg!(windows) && os.iter().any(|n| IN_USE_OS_ERRORS.contains(n)) {
         OpError::new(ErrorCode::Conflict, format!("the file is in use by another request (e.g. a model being streamed); retry when it is done ({})", e.message))
-    } else if os.contains(&NO_PERMISSION_OS_ERROR) {
+    } else if !cfg!(windows) && os.contains(&NO_PERMISSION_OS_ERROR) {
         // EACCES on Unix: the folder belongs to another user (typical with a Docker bind mount)
         OpError::new(
             ErrorCode::Forbidden,

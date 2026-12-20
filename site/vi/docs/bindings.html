@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2075c9bff8b0">
+<meta name="ifcnext-source" content="8f6f038ab299">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Binding cho các ngôn ngữ · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby và PHP.">
@@ -26,8 +26,8 @@ nhóm bạn đang dùng.</p>
 <h2 id="status">Trạng thái</h2>
 <p>Mỗi binding có một smoke test. <code>bindings/test_all.ps1</code> build thư viện và chạy mọi test có
 toolchain đã cài. Mỗi test kiểm tra phiên bản ABI, <code>version</code>, <code>info</code>, <code>count</code>,
-<code>get</code>, stream <code>elements</code> và hai trường hợp lỗi trên mô hình mẫu. Kết quả ghi nhận trên
-Windows 11 x64:</p>
+<code>get</code>, stream <code>elements</code> và hai trường hợp lỗi trên mô hình mẫu. CI chạy tất cả trên
+Linux, macOS và Windows (Swift: Linux và macOS):</p>
 <div class="table-wrap"><table>
 <tr><th>Ngôn ngữ</th><th>Cài đặt</th><th>Cơ chế</th><th>Phụ thuộc</th><th>Trạng thái</th></tr>
 <tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td>Chính crate <code>ifcnext</code></td><td>—</td><td><span class="badge ok">Đã test</span></td></tr>
@@ -37,19 +37,19 @@ Windows 11 x64:</p>
 <tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi (build sẵn)</td><td><span class="badge ok">Đã test</span></td></tr>
 <tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>Cùng file với Node</td><td>koffi</td><td><span class="badge ok">Đã test</span></td></tr>
 <tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>không có</td><td><span class="badge ok">Đã test</span></td></tr>
-<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>không có</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>Xây trên binding Java</td><td>JDK 22+</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td><a href="sdk-go.html">Go</a></td><td>từ mã nguồn</td><td>cgo</td><td>Toolchain C</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td><a href="sdk-swift.html">Swift</a></td><td>từ mã nguồn</td><td>SwiftPM system library</td><td>—</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (thư viện chuẩn), Ruby 3.1+</td><td>không có</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>Extension FFI, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">Đã viết, chưa chạy</span></td></tr>
-<tr><td>WebAssembly</td><td>—</td><td>Bản build WASI + mã JS kết nối</td><td>—</td><td><span class="badge no">Bị chặn</span>: cần ABI xuất ra một allocator</td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>không có</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>Xây trên binding Java</td><td>JDK 22+</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>từ mã nguồn</td><td>cgo</td><td>Toolchain C</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>từ mã nguồn</td><td>SwiftPM system library</td><td>—</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle (thư viện chuẩn), Ruby 3.1+</td><td>không có</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>Extension FFI, PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge ok">Đã test</span></td></tr>
+<tr><td><a href="web-viewer.html">WebAssembly (trình duyệt)</a></td><td><code>npm install @chuongmep/ifcnext-web</code></td><td>Module riêng, mở file từ bytes</td><td>không có</td><td><span class="badge ok">Đã test</span></td></tr>
 </table></div>
-<div class="callout warn">
-<strong>"Đã viết, chưa chạy" nghĩa đúng như vậy</strong>
-Các binding đó theo cùng đặc tả và đã được review thủ công, nhưng chưa từng được biên dịch hay chạy, vì
-máy test chưa cài toolchain. Hãy coi chúng là bản nháp. Để nâng cấp một binding, cài toolchain rồi chạy
-<code>bindings/test_all.ps1 -Only &lt;language&gt;</code>. Script tự tìm toolchain trên <code>PATH</code> và không cần thiết lập gì khác.
+<div class="callout">
+<strong>Bản nháp</strong>
+Các hướng dẫn Java, Kotlin, Go, Swift, Ruby và PHP được đánh dấu bản nháp vì những binding đó mới hơn. Chúng vượt qua
+cùng các test như những binding khác nhưng được dùng ít hơn. Nếu có gì không chạy,
+hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở một issue</a>.
 </div>
 
 <h2 id="how-every-binding-works">Cách mọi binding hoạt động</h2>
@@ -69,7 +69,7 @@ giải phóng, và <code>{"error":{…}}</code> trở thành exception hoặc gi
 <h2 id="guides-per-language">Hướng dẫn cho từng ngôn ngữ</h2>
 <p>Mỗi ngôn ngữ có hướng dẫn riêng: cài đặt, nạp thư viện, ví dụ đầy đủ kèm kết quả mong đợi, truy vấn,
 stream, lỗi và bảng API. Mọi ví dụ đều làm cùng một việc, nên bạn có thể so sánh các ngôn ngữ từng dòng.
-Ví dụ của các ngôn ngữ đã test được chạy bằng <code>bindings/test_all.ps1 -Examples</code>, và bước kiểm tra site
+Các ví dụ được chạy bằng <code>bindings/test_all.ps1 -Examples</code>, và bước kiểm tra site
 sẽ báo lỗi nếu một trang và file ví dụ của nó khác nhau.</p>
 <div class="cards">
   <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
@@ -94,7 +94,7 @@ sẽ báo lỗi nếu một trang và file ví dụ của nó khác nhau.</p>
 <tr><th>Vấn đề</th><th>Ảnh hưởng</th><th>Trạng thái</th></tr>
 <tr><td>Typedef <code>ifcnext_stream</code> trùng tên với hàm <code>ifcnext_stream()</code>, nên header không biên dịch được dưới dạng C hoặc C++</td><td>C, C++, Swift, Go</td><td><span class="badge ok">Đã sửa</span> chỉ trong header (<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>); ABI nhị phân không đổi</td></tr>
 <tr><td><code>ifcnext_free</code> nhận một struct theo giá trị</td><td>Fiddle của Ruby không truyền được struct theo giá trị, nên phải dựa vào quy ước gọi hàm của nền tảng</td><td><span class="badge wip">Đã lên kế hoạch</span>: thêm <code>ifcnext_free_ptr(ifcnext_bytes*)</code></td></tr>
-<tr><td>WebAssembly cần một allocator được xuất ra và một operation "mở từ bytes"</td><td>WASM</td><td><span class="badge wip">Đã lên kế hoạch</span></td></tr>
+<tr><td>WebAssembly cần một allocator được xuất ra và một operation "mở từ bytes"</td><td>WASM</td><td><span class="badge ok">Đã sửa</span>: module trình duyệt có allocator riêng, và <code>open.stream</code> mở mô hình từ bytes</td></tr>
 </table></div>
 
 <h2 id="packaging">Đóng gói</h2>

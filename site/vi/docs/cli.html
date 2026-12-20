@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="3569f894c705">
+<meta name="ifcnext-source" content="ec4247fe19c5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -234,7 +234,7 @@ các phần tử có cùng hộp bao và thể tích. Khoảng cách tính bằn
 <p>Mỗi bên của phép kiểm tra chọn phần tử theo loại (glob: <code>IfcDuct*</code>), theo <a href="#elements">bộ lọc</a>
 (<code>--a-where 'storey=Level 1'</code>) và, khi có nhiều file, theo mô hình; bên B mặc định giống bên A. Các cặp bị
 bỏ qua khi chúng thuộc về nhau (cửa đi trong bức tường của nó, các bộ phận của một cụm lắp ghép), khi chúng có chung các trường của
-<code>--ignore-same</code>, hoặc, với <code>--cross</code>, khi chúng đến từ cùng một mô hình.</p>
+<code>--ignore-same</code>, hoặc, với <code>--cross</code>, khi chúng đến từ cùng một mô hình. Các phòng của một tầng không phải là bộ phận của một cụm lắp ghép, nên hai phòng chồng nhau vẫn được báo. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy và là lỗi (mã thoát 2): hãy chọn ít phần tử hơn.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
 19 elements, 1460 triangles, meshed in … ms
 

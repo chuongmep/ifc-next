@@ -36,18 +36,21 @@ struct Budget {
     /// Set once a mapped representation is found to map itself (through
     /// any chain of maps): like `exceeded`, the whole representation fails.
     cyclic: bool,
+    /// Set once mapped items are nested too deep: like `cyclic`. Nothing is
+    /// cached then, as the same representation may be whole nearer the top.
+    too_deep: bool,
     /// The mapped representations being built around this one, outermost first.
     maps: Vec<u64>,
 }
 
 impl Budget {
     fn new() -> Budget {
-        Budget { room: TRIANGLES_MAX, exceeded: false, cyclic: false, maps: vec![] }
+        Budget { room: TRIANGLES_MAX, exceeded: false, cyclic: false, too_deep: false, maps: vec![] }
     }
 
     /// Whether an item failing must fail the whole representation.
     fn fatal(&self) -> bool {
-        self.exceeded || self.cyclic
+        self.exceeded || self.cyclic || self.too_deep
     }
 
     /// Take `n` triangles, or fail and mark the budget exceeded.
@@ -171,7 +174,10 @@ impl Kernel<'_> {
                         parent.cyclic = true;
                         return Err(e);
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        parent.too_deep = budget.too_deep;
+                        return Err(e);
+                    }
                 };
                 let triangles = parts.iter().map(Part::triangle_count).sum();
                 let m = Arc::new(MappedRep { parts, triangles, over_budget, warnings: w, shared: OnceLock::new() });
@@ -188,6 +194,7 @@ impl Kernel<'_> {
     #[allow(clippy::too_many_arguments)]
     fn item(&self, id: u64, tf: &Tf, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
+            budget.too_deep = true;
             bail!("mapped item nesting too deep");
         }
         let (ty, a) = self.ent(id)?;
@@ -207,7 +214,8 @@ impl Kernel<'_> {
             // only a product's own items are shared: nested maps are part of their parent's mesh.
             // A representation placed without scaling is cleaned up once for all the products
             // that place it, shared or not: `shape_of` gives each product its copy at the end.
-            if depth == 0 && (self.shared_reps.contains(&rep) || is_rigid(&t)) && m.parts.len() <= SHARED_PARTS_MAX {
+            let key_fits = rep <= u64::MAX >> 16; // a key holds the representation and the part
+            if depth == 0 && key_fits && (self.shared_reps.contains(&rep) || is_rigid(&t)) && m.parts.len() <= SHARED_PARTS_MAX {
                 let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
                 for (i, (p, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
@@ -222,7 +230,7 @@ impl Kernel<'_> {
             }
             return Ok(());
         }
-        let mut m = self.solid(id)?;
+        let mut m = self.solid(id, warnings)?;
         if m.is_empty() {
             return Ok(());
         }

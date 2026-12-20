@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="85ce46f1fb8f">
+<meta name="ifcnext-source" content="89da5c376729">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -123,7 +123,7 @@ WBS 节点。</li>
 <p>没有任务的模型就没有可写出的进度计划。此时可用 <code>--activities elements</code> 为每个构件生成一个作业，
 按建筑和楼层分组，作为 4D 计划的起点：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
-error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by storey
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
 CALENDAR: 1 rows, 13 columns
 PROJECT: 1 rows, 70 columns

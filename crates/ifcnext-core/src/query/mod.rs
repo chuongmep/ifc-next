@@ -18,6 +18,7 @@ pub use coverage::{duplicate_storey_names, host_storeys, HostStorey, SpatialCove
 pub use filter::{wildcard, Filter, Op};
 pub use group::{group, GroupRow};
 pub use index::{Index, Need};
+pub(crate) use index::is_type_object;
 pub use record::{Record, Val, FIELDS};
 
 use crate::{attr, Model, Result};
@@ -31,7 +32,9 @@ pub fn object_types(m: &Model) -> Vec<String> {
         .into_iter()
         .filter(|(t, _)| !t.starts_with("IFCREL") && !NOT_OBJECTS.contains(t) && !t.starts_with("IFCPRE") && !t.ends_with("PROPERTIES"))
         .filter(|(t, _)| {
-            m.by_type(t).next().and_then(|e| e.args().ok()).and_then(|a| a.get(attr::GLOBAL_ID).and_then(|v| v.as_str()).map(|s| s.len() == attr::GLOBAL_ID_LEN)).unwrap_or(false)
+            // the first readable instance decides, unless only its GlobalId is broken
+            let Some(a) = m.by_type(t).find_map(|e| e.args().ok()) else { return false };
+            attr::has_global_id(&a) || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a))))
         })
         .map(|(t, _)| t.to_string())
         .collect()

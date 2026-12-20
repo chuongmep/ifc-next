@@ -99,3 +99,36 @@ fn bspline_with_absurd_multiplicities() {
     // invalid knots: the control polygon is used as is
     assert_eq!(k.shape(100).unwrap().unwrap().triangle_count(), 8);
 }
+
+/// An extrusion whose outline is curve #204, made of the points #210 to #213.
+const SPLINE_PROFILE: &str = "#200=IFCEXTRUDEDAREASOLID(#202,$,#203,1.);
+#202=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#204);
+#203=IFCDIRECTION((0.,0.,1.));
+#210=IFCCARTESIANPOINT((0.,0.));
+#211=IFCCARTESIANPOINT((1.,0.));
+#212=IFCCARTESIANPOINT((0.,1.));
+";
+
+#[test]
+fn bspline_with_fewer_points_than_its_degree_needs() {
+    // 2 points and 5 knots add up for degree 2, but degree 2 needs 3 points
+    let line = "#205=IFCBSPLINECURVEWITHKNOTS(2,(#210,#211),.UNSPECIFIED.,.F.,.F.,(3,2),(0.,1.),.UNSPECIFIED.);\n";
+    let rest = "#204=IFCCOMPOSITECURVE((#206,#207),.F.);
+#206=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#205);
+#207=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#208);
+#208=IFCPOLYLINE((#211,#212,#210));
+";
+    assert_eq!(triangles(&format!("{SPLINE_PROFILE}{line}{rest}")), 8);
+}
+
+#[test]
+fn trimmed_bspline_with_decreasing_knots() {
+    let data = "#204=IFCCOMPOSITECURVE((#206,#207),.F.);
+#206=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#209);
+#207=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#208);
+#208=IFCPOLYLINE((#211,#212,#210));
+#209=IFCTRIMMEDCURVE(#205,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(5.)),.T.,.PARAMETER.);
+#205=IFCBSPLINECURVEWITHKNOTS(1,(#210,#211),.UNSPECIFIED.,.F.,.F.,(2,2),(5.,0.),.UNSPECIFIED.);
+";
+    assert_eq!(triangles(&format!("{SPLINE_PROFILE}{data}")), 8);
+}

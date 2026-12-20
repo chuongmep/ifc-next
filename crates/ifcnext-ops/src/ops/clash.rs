@@ -68,9 +68,10 @@ pub fn model_list(req: &Json) -> OpResult<Vec<(String, String)>> {
 pub fn run_files(req: &Json) -> OpResult<Json> {
     let list = model_list(req)?;
     let tests = tests(req)?;
+    let max_bytes = super::model::max_bytes(req)?;
     let mut opened: Vec<(String, Model)> = vec![];
     for (path, name) in list {
-        opened.push((name, super::model::open_model(&path, None)?));
+        opened.push((name, super::model::open_model(&path, max_bytes)?));
     }
     let models: Vec<(&str, &Model)> = opened.iter().map(|(n, m)| (n.as_str(), m)).collect();
     Ok(ifcnext_clash::run(&models, &tests).to_json())

@@ -86,7 +86,8 @@ pub(crate) use bail;
 #[derive(Clone, Debug)]
 struct Stmt {
     ty: String,
-    args: String,
+    /// Bytes, not text: the file may hold strings that are not UTF-8.
+    args: Vec<u8>,
 }
 
 /// An IFC file opened for editing. See the crate documentation.

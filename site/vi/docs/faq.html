@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d48f23108034">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Câu hỏi thường gặp &amp; xử lý sự cố · Tài liệu ifcnext</title>
 <meta name="description" content="Giải đáp các câu hỏi và vấn đề thường gặp khi dùng ifcnext.">
@@ -24,13 +24,15 @@
 <h2 id="general">Chung</h2>
 <h3 id="is-ifcnext-a-replacement-for-ifcopenshell">ifcnext có thay thế được IfcOpenShell không?</h3>
 <p>Với việc đọc, truy vấn, kiểm tra cấu trúc file và chuyển đổi hình học thì có, và nó được xây dựng cho file rất lớn.
-Nó không thay thế Python API chỉnh sửa, các công cụ BCF/IDS hay kiểm tra luật EXPRESS của IfcOpenShell. Xem <a href="roadmap.html">lộ trình</a>.</p>
+Nó không thay thế Python API chỉnh sửa, các công cụ BCF hay kiểm tra luật EXPRESS của IfcOpenShell. Xem <a href="roadmap.html">lộ trình</a>.</p>
 <h3 id="which-ifc-versions-are-supported">Hỗ trợ những phiên bản IFC nào?</h3>
 <p>Các file STEP IFC2X3, IFC4 và IFC4X3 (<code>.ifc</code>). Bộ đọc không phụ thuộc schema, nên file trộn lẫn entity riêng của
-từng hãng cũng mở được. <code>.ifczip</code> và <code>.ifcxml</code> không được đọc trực tiếp: hãy giải nén <code>.ifczip</code> trước.</p>
+từng hãng cũng mở được. <code>.ifc.gz</code> được đọc trực tiếp. <code>.ifczip</code> và <code>.ifcxml</code> không được đọc trực tiếp: hãy giải nén <code>.ifczip</code> trước.</p>
 <h3 id="does-it-modify-my-files">Nó có sửa file của tôi không?</h3>
-<p>Không. ifcnext mở file IFC ở chế độ chỉ đọc. File duy nhất nó tự ghi là chỉ mục <code>.ifcx</code>, và chỉ khi
-bạn chạy <code>ifcnext index</code>.</p>
+<p>Chỉ khi bạn yêu cầu. Các lệnh đọc mở file ở chế độ chỉ đọc. <code>ifcnext edit FILE SPEC</code> <b>thay thế chính
+file đó</b> khi chạy xong; hãy thêm <code>-o OUT</code> để ghi kết quả ra nơi khác và giữ nguyên bản gốc.
+<code>ifcnext index</code> ghi chỉ mục <code>.ifcx</code> cạnh file. Server không thay đổi mô hình nào trừ khi được
+chạy với <code>--allow-upload</code> hoặc <code>--allow-write</code>, và khi đó mỗi lần upload hoặc sửa thêm một phiên bản mới, giữ lại các bản cũ.</p>
 <h3 id="can-i-use-it-in-a-commercial-closed-source-product">Tôi có thể dùng nó trong sản phẩm thương mại, mã nguồn đóng không?</h3>
 <p>Có, với các điều kiện thông thường của LGPL-3.0-or-later. Dùng các package SDK, vốn nạp ifcnext như một thư viện chia sẻ, là
 được. Những thay đổi bạn làm với chính ifcnext và phân phối phải được chia sẻ theo LGPL. Nếu bạn liên kết tĩnh (các
@@ -49,7 +51,7 @@ cũng phải kèm các thông báo giấy phép. Xem <a href="introduction.html#
 <p>Phần tử không nằm trong tầng nào, trực tiếp hay qua các phần tử cha, ví dụ phần tử gắn trực tiếp vào
 site hoặc building, hoặc phần tử lồng nhau mà phần tử chủ không nằm trong tầng. <code>container</code> cho biết container không gian gần nhất, bất kể kiểu của nó.</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">Làm sao truy vấn một thuộc tính có tên chứa dấu chấm hoặc khoảng trắng?</h3>
-<p>Đặt toàn bộ bộ lọc trong dấu nháy: <code>-w "Identity Data.Type Mark=W1"</code>. Phần trước dấu chấm đầu tiên là bộ thuộc tính, phần còn lại là tên thuộc tính.</p>
+<p>Đặt toàn bộ bộ lọc trong dấu nháy: <code>-w "Identity Data.Type Mark=W1"</code>. Dấu chấm ngăn bộ thuộc tính với tên thuộc tính. Cả hai đều có thể chứa dấu chấm (<code>Acme.Common.IsExternal</code>): tên bộ thuộc tính dài nhất mà phần tử có sẽ được dùng.</p>
 
 <h2 id="performance">Hiệu năng</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">Lệnh đầu tiên trên file lớn chạy chậm, các lệnh sau thì nhanh. Vì sao?</h3>
@@ -66,7 +68,7 @@ Xem <a href="large-models.html#memory-sizing">ước lượng bộ nhớ</a>.</p
 
 <h2 id="geometry">Hình học</h2>
 <h3 id="some-elements-are-missing-from-my-glb">Một số phần tử bị thiếu trong file GLB.</h3>
-<p>Xem dòng tóm tắt: <code>failed</code> đếm các product không dựng được hình học. Chạy với <code>-v</code> để
+<p>Xem dòng tóm tắt: <code>failed</code> đếm các product không dựng được hình học. Chạy với <code>-vv</code> để
 xem là những product nào và vì sao. <code>IfcSpace</code> và <code>IfcOpeningElement</code> bị loại theo mặc định; dùng
 <code>--exclude ""</code> để bao gồm tất cả, hoặc <code>--include IfcSpace</code>. Product chỉ có representation dạng trục hoặc
 footprint thì không có body để xuất.</p>

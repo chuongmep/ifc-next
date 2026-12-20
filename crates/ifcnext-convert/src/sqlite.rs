@@ -28,6 +28,21 @@ const MIN_LOCAL: usize = (PAGE - 12) * 32 / 255 - 23;
 /// plus its 2-byte pointer, after the 12-byte header.
 const INTERIOR_CAP: usize = (PAGE - 12) / (4 + 9 + 2);
 
+/// The page that holds byte 2^30 of the file. SQLite keeps it for its locks:
+/// it stays empty and no page number may point at it.
+const LOCK_PAGE: u32 = (1 << 30) / PAGE as u32 + 1;
+
+/// The number of the page after page `n` (`None` past the last number),
+/// leaving out `lock_page`.
+fn page_after(n: u32, lock_page: u32) -> Option<u32> {
+    let next = n.checked_add(1)?;
+    if next == lock_page {
+        next.checked_add(1)
+    } else {
+        Some(next)
+    }
+}
+
 /// SQLite varint: big-endian groups of 7 bits, the ninth byte holds 8.
 fn varint(mut v: u64, out: &mut Vec<u8>) {
     if v > 0x00ff_ffff_ffff_ffff {
@@ -123,17 +138,25 @@ fn record(values: &[Value], out: &mut Vec<u8>) {
 /// the schema, is written last, at the start).
 struct Pager<'a> {
     out: &'a mut Sink,
-    /// Pages written or reserved (page 1 is reserved from the start).
+    /// The last page written or reserved (page 1 is reserved from the start),
+    /// so the pages of the file, the lock page counted.
     pages: u32,
+    /// [`LOCK_PAGE`] (tests use a small number).
+    lock_page: u32,
     /// Where the next sequential write lands.
     at: u64,
 }
 
 impl Pager<'_> {
+    /// The number the next page gets after page `n`.
+    fn after(&self, n: u32) -> Result<u32> {
+        page_after(n, self.lock_page).ok_or_else(|| Error::limit("the database has more pages than SQLite allows"))
+    }
+
     /// Write a new page; its number.
     fn append(&mut self, data: &[u8]) -> Result<u32> {
         debug_assert_eq!(data.len(), PAGE);
-        self.pages = self.pages.checked_add(1).ok_or_else(|| Error::limit("the database has more pages than SQLite allows"))?;
+        self.pages = self.after(self.pages)?;
         let off = (self.pages as u64 - 1) * PAGE as u64;
         if self.at != off {
             self.out.seek(SeekFrom::Start(off))?;
@@ -224,16 +247,17 @@ fn leaf_cell(pager: &mut Pager, rowid: i64, payload: &[u8]) -> Result<Vec<u8>> {
     varint(rowid as u64, &mut c);
     c.extend_from_slice(&payload[..local]);
     if local < p {
-        // overflow pages: each starts with the next page's number; written last
-        // to first so each knows its successor
+        // overflow pages: each starts with the number the next one will get
         let chunks: Vec<&[u8]> = payload[local..].chunks(PAGE - 4).collect();
-        let first = pager.pages + 1;
+        let first = pager.after(pager.pages)?;
+        let mut number = first;
         for (i, ch) in chunks.iter().enumerate() {
             let mut pg = vec![0u8; PAGE];
-            let next = if i + 1 < chunks.len() { first + i as u32 + 1 } else { 0 };
+            let next = if i + 1 < chunks.len() { pager.after(number)? } else { 0 };
             pg[..4].copy_from_slice(&next.to_be_bytes());
             pg[4..4 + ch.len()].copy_from_slice(ch);
             pager.append(&pg)?;
+            number = next;
         }
         c.extend_from_slice(&first.to_be_bytes());
     }
@@ -364,7 +388,7 @@ fn ident(s: &str) -> String {
 impl<'a> Database<'a> {
     pub fn new(out: &'a mut Sink) -> Database<'a> {
         // page 1 (header and schema) is written last
-        Database { pager: Pager { out, pages: 1, at: 0 }, schema: Vec::new(), cur: None, payload: Vec::new() }
+        Database { pager: Pager { out, pages: 1, lock_page: LOCK_PAGE, at: 0 }, schema: Vec::new(), cur: None, payload: Vec::new() }
     }
 }
 
@@ -517,6 +541,103 @@ fn header(pages: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Page `n` of a database.
+    fn page(file: &[u8], n: u32) -> &[u8] {
+        &file[(n as usize - 1) * PAGE..n as usize * PAGE]
+    }
+
+    fn number(b: &[u8]) -> u32 {
+        u32::from_be_bytes(b[..4].try_into().unwrap())
+    }
+
+    fn read_varint(b: &[u8], at: &mut usize) -> u64 {
+        let mut v = 0;
+        loop {
+            let byte = b[*at];
+            *at += 1;
+            v = v << 7 | (byte & 0x7f) as u64;
+            if byte < 0x80 {
+                return v;
+            }
+        }
+    }
+
+    /// The payloads below page `n`, in order, and every page visited.
+    fn read_tree(file: &[u8], n: u32, payloads: &mut Vec<Vec<u8>>, visited: &mut Vec<u32>) {
+        visited.push(n);
+        let p = page(file, n);
+        let cells = u16::from_be_bytes([p[3], p[4]]) as usize;
+        let header = if p[0] == 0x05 { 12 } else { 8 };
+        for i in 0..cells {
+            let mut at = u16::from_be_bytes([p[header + 2 * i], p[header + 2 * i + 1]]) as usize;
+            if p[0] == 0x05 {
+                read_tree(file, number(&p[at..]), payloads, visited);
+                continue;
+            }
+            assert_eq!(p[0], 0x0D, "page {n} is a table page");
+            let size = read_varint(p, &mut at) as usize;
+            read_varint(p, &mut at); // the rowid
+            if size <= MAX_LOCAL {
+                payloads.push(p[at..at + size].to_vec());
+                continue;
+            }
+            let spilled = MIN_LOCAL + (size - MIN_LOCAL) % (PAGE - 4);
+            let local = if spilled <= MAX_LOCAL { spilled } else { MIN_LOCAL };
+            let mut payload = p[at..at + local].to_vec();
+            let mut next = number(&p[at + local..]);
+            while next != 0 {
+                visited.push(next);
+                let overflow = page(file, next);
+                let take = (size - payload.len()).min(PAGE - 4);
+                payload.extend_from_slice(&overflow[4..4 + take]);
+                next = number(overflow);
+            }
+            assert_eq!(payload.len(), size);
+            payloads.push(payload);
+        }
+        if p[0] == 0x05 {
+            read_tree(file, number(&p[8..]), payloads, visited);
+        }
+    }
+
+    #[test]
+    fn the_lock_page_is_left_out() {
+        // the page of byte 2^30, whatever the tests below use
+        assert_eq!(LOCK_PAGE, 262_145);
+        assert_eq!((page_after(262_143, LOCK_PAGE), page_after(262_144, LOCK_PAGE), page_after(262_146, LOCK_PAGE)), (Some(262_144), Some(262_146), Some(262_147)));
+        assert_eq!(page_after(u32::MAX, LOCK_PAGE), None);
+
+        // one row per leaf, some with overflow pages, and enough leaves for two interior levels
+        let rows: Vec<Vec<u8>> = (0..290usize).map(|i| vec![(i % 255) as u8 + 1; if i % 40 == 3 { 13_000 } else { 3_000 }]).collect();
+        // the lock page in each place a page can have: leaf, overflow, interior, the last, past the end
+        for lock_page in (2..30).chain(270..340) {
+            let mut out = crate::output::Output::memory();
+            let mut sink = out.create(std::path::Path::new("x")).unwrap();
+            let mut pager = Pager { out: &mut sink, pages: 1, lock_page, at: 0 };
+            let mut tree = TableTree::new();
+            for (i, row) in rows.iter().enumerate() {
+                tree.add(&mut pager, i as i64 + 1, row).unwrap();
+            }
+            let root = tree.finish(&mut pager).unwrap();
+            let pages = pager.pages;
+            pager.put(1, &PageBuf::new().page(0x0D, None, 100, &header(pages))).unwrap();
+            out.finish(sink).unwrap();
+            let file = out.into_bytes().unwrap();
+
+            let (mut payloads, mut visited) = (Vec::new(), Vec::new());
+            read_tree(&file, root, &mut payloads, &mut visited);
+            assert!(payloads == rows, "lock page {lock_page}: the rows read back");
+            // every page but the first and the lock page is used once, and the header counts them all
+            visited.sort();
+            let expected: Vec<u32> = (2..=pages).filter(|&n| n != lock_page).collect();
+            assert_eq!(visited, expected, "lock page {lock_page}");
+            assert_eq!((number(&file[28..]), file.len()), (pages, pages as usize * PAGE));
+            if lock_page < pages {
+                assert!(page(&file, lock_page).iter().all(|&b| b == 0), "lock page {lock_page} is empty");
+            }
+        }
+    }
 
     #[test]
     fn varints() {

@@ -37,6 +37,18 @@ pub(crate) struct PsetView<'a> {
 /// Properties of `id` grouped by set: `(set name, [(property, value)])`.
 pub(crate) type PropSets<V> = Vec<(String, Vec<(String, V)>)>;
 
+/// The sets of object `id`: those `index` ([`crate::meta::pset_index`]) lists,
+/// or a type object's own (its HasPropertySets), which no relationship attaches.
+pub(crate) fn sets_of(m: &Model, index: &crate::FxMap<u64, Vec<u64>>, id: u64) -> Vec<u64> {
+    if let Some(sets) = index.get(&id) {
+        return sets.clone();
+    }
+    match m.get(id) {
+        Some(e) if crate::query::is_type_object(e.type_name()) => e.args().ok().and_then(|a| a.get(attr::TYPE_PSETS).map(|v| v.as_refs())).unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
 /// An unknown logical reads as null.
 fn known(v: Value<'_>) -> Value<'_> {
     match v.as_enum() {

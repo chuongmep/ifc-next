@@ -160,18 +160,7 @@ impl<'m> Index<'m> {
         }
         let mut props = Vec::new();
         if self.need.props {
-            // a type object's own sets are its HasPropertySets (they are not
-            // attached by IfcRelDefinesByProperties)
-            let own;
-            let ids = match self.psets.get(&id) {
-                Some(v) => v.as_slice(),
-                None if is_type_object(e.type_name()) => {
-                    own = a.get(attr::TYPE_PSETS).map(|v| v.as_refs()).or_else(|| e.args().ok().and_then(|x| x.get(attr::TYPE_PSETS).map(|v| v.as_refs()))).unwrap_or_default();
-                    own.as_slice()
-                }
-                None => &[],
-            };
-            let sets = crate::pset::merged(self.m, ids, prop_val);
+            let sets = crate::pset::merged(self.m, &crate::pset::sets_of(self.m, &self.psets, id), prop_val);
             for (set, ps) in sets {
                 props.extend(ps.into_iter().map(|(k, v)| (set.clone(), k, v)));
             }
@@ -211,7 +200,7 @@ pub(super) fn is_spatial(upper: &str) -> bool {
 
 /// Type objects (IfcTypeObject and its subtypes): `*TYPE` entities and the
 /// IFC2X3 door and window styles.
-pub(super) fn is_type_object(upper: &str) -> bool {
+pub(crate) fn is_type_object(upper: &str) -> bool {
     matches!(upper, "IFCDOORSTYLE" | "IFCWINDOWSTYLE" | "IFCTYPEOBJECT") || (upper.starts_with("IFC") && upper.ends_with("TYPE"))
 }
 

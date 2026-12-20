@@ -503,11 +503,14 @@ impl Parser<'_> {
         if ops.windows(2).all(|w| w[0] == w[1]) {
             return Ok(balanced(ops.first().copied().unwrap_or(BinOp::Or), items));
         }
+        let mut n = 0;
         let mut it = items.into_iter();
         let mut a = it.next().expect("one operand");
         for (op, b) in ops.into_iter().zip(it) {
+            self.chain(&mut n)?;
             a = bin(op, a, b);
         }
+        self.depth -= n;
         Ok(a)
     }
 

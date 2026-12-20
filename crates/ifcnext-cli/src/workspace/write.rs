@@ -1,15 +1,15 @@
 //! `create` and `edit`: writing a model as a new file of the store.
 
 use super::paths::{client_path, is_ifc, is_model, model_path};
-use super::{model_arg, Workspace};
-use crate::access::{self, Need};
+use super::{model_arg, Session};
+use crate::access::Need;
 use crate::files::{self, Store};
 use ifcnext_ops::{ops, ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::fs;
 use std::path::PathBuf;
 
-impl Workspace {
+impl Session {
     /// `forbidden` unless writes are on; `doing` names the refused action.
     pub(super) fn require_writable(&self, doing: &str) -> OpResult<()> {
         if self.writable {
@@ -26,7 +26,7 @@ impl Workspace {
         let st = self.root.store_for("creating models")?;
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let path = model_path(rel)?;
-        access::check(&path, Need::Write)?;
+        self.caller.check(&path, Need::Write)?;
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
         if !overwrite {
             self.refuse_existing(&path, "pass \"overwrite\": true")?;
@@ -37,8 +37,8 @@ impl Workspace {
                 m.remove(k);
             }
         }
-        let tmp = self.files.temp(st).map_err(|e| self.root.hide(e))?;
-        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.root.hide(e));
+        let tmp = self.files.temp(st).map_err(|e| self.hide(e))?;
+        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.hide(e));
         self.add_written(st, &path, tmp, out, !overwrite)
     }
 
@@ -55,7 +55,8 @@ impl Workspace {
         let received = self.files.received(st, tmp.clone()).inspect_err(|_| {
             let _ = fs::remove_file(&tmp);
         });
-        let meta = self.files.add(st, path, received?, only_new).map_err(|e| self.root.hide(e))?;
+        let received = received.map_err(|e| self.hide(e))?;
+        let meta = self.files.add(st, path, received, only_new).map_err(|e| self.hide(e))?;
         out["path"] = json!(meta.path);
         out["model"] = json!(meta.path);
         out["id"] = json!(meta.id);
@@ -68,7 +69,7 @@ impl Workspace {
     pub(super) fn refuse_existing(&self, path: &str, how: &str) -> OpResult<()> {
         let st = self.root.store_for("writing models")?;
         let plain = !self.root.is_remote() && self.root.resolve(path).is_ok();
-        if plain || self.files.find(st, path)?.is_some() {
+        if plain || self.files.find(st, path).map_err(|e| self.hide(e))?.is_some() {
             return Err(OpError::new(ErrorCode::Exists, format!("{path} exists; {how} to add a new version")));
         }
         Ok(())
@@ -85,12 +86,12 @@ impl Workspace {
         let st = self.root.store_for("editing models")?;
         let rel = model_arg(args)?;
         if !files::is_id(rel) {
-            access::check(rel, Need::Read)?;
+            self.caller.check(rel, Need::Read)?;
         }
-        let (input, path) = match self.files.find(st, rel)? {
+        let (input, path) = match self.files.find(st, rel).map_err(|e| self.hide(e))? {
             Some(m) => {
-                access::check(&m.path, Need::Read)?;
-                (self.files.local(st, &m).map_err(|e| self.root.hide(e))?, m.path)
+                self.caller.check(&m.path, Need::Read)?;
+                (self.files.local(st, &m).map_err(|e| self.hide(e))?, m.path)
             }
             None if self.root.is_remote() => return Err(OpError::new(ErrorCode::BadRequest, format!("{rel}: only models added through the API (an upload, create or edit) can be edited in {}", self.root.display()))),
             None => (self.root.resolve(rel)?, client_path(rel)),
@@ -104,6 +105,8 @@ impl Workspace {
         let (path, only_new) = match args.get("output").and_then(Json::as_str) {
             Some(o) => {
                 let o = model_path(o)?;
+                // first: whether a model out of its scope exists is not the caller's to know
+                self.caller.check(&o, Need::Write)?;
                 let only_new = !args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
                 if only_new {
                     self.refuse_existing(&o, "pass \"overwrite\": true")?;
@@ -112,9 +115,9 @@ impl Workspace {
             }
             None => (path, false),
         };
-        access::check(&path, Need::Write)?;
-        let tmp = self.files.temp(st).map_err(|e| self.root.hide(e))?;
-        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.root.hide(e));
+        self.caller.check(&path, Need::Write)?;
+        let tmp = self.files.temp(st).map_err(|e| self.hide(e))?;
+        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.hide(e));
         self.add_written(st, &path, tmp, out, only_new)
     }
 }

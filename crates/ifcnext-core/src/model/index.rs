@@ -29,7 +29,12 @@ pub(super) fn chunk_bounds(buf: &[u8], start: usize, chunk: usize) -> Vec<usize>
         if p <= *b.last().unwrap() {
             continue;
         }
-        while let Some(off) = finder.find(&buf[p..]) {
+        loop {
+            let Some(off) = finder.find(&buf[p..]) else {
+                // no boundary up to the end of the file: later chunks have none either
+                b.push(buf.len());
+                return b;
+            };
             let hash = p + off + 1;
             let mut q = p + off;
             while q > start && matches!(buf[q - 1], b' ' | b'\t' | b'\r' | b'\n') {
@@ -357,5 +362,14 @@ mod tests {
         for chunk in [1, 8, 20] {
             assert_eq!(dump(&Model::build_chunked(Buf::Owned(src.clone()), chunk).unwrap()), dump(&seq));
         }
+    }
+
+    #[test]
+    fn a_file_without_line_breaks_is_searched_once() {
+        let buf = vec![b' '; 4 << 20];
+        let start = std::time::Instant::now();
+        assert_eq!(chunk_bounds(&buf, 0, 256), [0, buf.len()]);
+        // a search per chunk reads 32 GiB
+        assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
     }
 }

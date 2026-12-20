@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d48f23108034">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FAQ とトラブルシューティング · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext を使うときによくある質問と問題への回答。">
@@ -24,12 +24,13 @@
 <h2 id="general">一般</h2>
 <h3 id="is-ifcnext-a-replacement-for-ifcopenshell">ifcnext は IfcOpenShell の代わりになりますか？</h3>
 <p>読み込み、クエリ、ファイル構造の検証、ジオメトリの変換については、はい。しかも非常に大きなファイル向けに作られています。
-IfcOpenShell の Python 編集 API、BCF/IDS ツール、EXPRESS ルールのチェックの代わりにはなりません。<a href="roadmap.html">ロードマップ</a>を参照してください。</p>
+IfcOpenShell の Python 編集 API、BCF ツール、EXPRESS ルールのチェックの代わりにはなりません。<a href="roadmap.html">ロードマップ</a>を参照してください。</p>
 <h3 id="which-ifc-versions-are-supported">どの IFC バージョンに対応していますか？</h3>
-<p>IFC2X3、IFC4、IFC4X3 の STEP ファイル（<code>.ifc</code>）です。リーダーはスキーマに依存しないため、ベンダー独自のエンティティが混在するファイルも開けます。<code>.ifczip</code> と <code>.ifcxml</code> は直接読めません。<code>.ifczip</code> は先に展開してください。</p>
+<p>IFC2X3、IFC4、IFC4X3 の STEP ファイル（<code>.ifc</code>）です。リーダーはスキーマに依存しないため、ベンダー独自のエンティティが混在するファイルも開けます。<code>.ifc.gz</code> はそのまま読めます。<code>.ifczip</code> と <code>.ifcxml</code> は直接読めません。<code>.ifczip</code> は先に展開してください。</p>
 <h3 id="does-it-modify-my-files">ファイルが変更されることはありますか？</h3>
-<p>いいえ。ifcnext は IFC ファイルを読み取り専用で開きます。自分から書き込むファイルは <code>.ifcx</code> インデックスだけで、それも
-<code>ifcnext index</code> を実行したときだけです。</p>
+<p>指示したときだけです。読み取り系のコマンドはファイルを読み取り専用で開きます。<code>ifcnext edit FILE SPEC</code> は完了すると<b>そのファイルを置き換えます</b>。
+<code>-o OUT</code> を付けると結果を別の場所に書き、元のファイルを残します。<code>ifcnext index</code> はファイルの隣に <code>.ifcx</code> インデックスを書き込みます。
+サーバーは <code>--allow-upload</code> または <code>--allow-write</code> を付けて起動しない限りモデルを変更しません。付けた場合も、アップロードや編集のたびに新しいバージョンを追加し、古いものは残します。</p>
 <h3 id="can-i-use-it-in-a-commercial-closed-source-product">商用のクローズドソース製品で使えますか？</h3>
 <p>はい、通常の LGPL-3.0-or-later の条件のもとで使えます。ifcnext を共有ライブラリとして読み込む SDK パッケージを使うのは問題ありません。ifcnext 自体に加えた変更を配布する場合は、LGPL のもとで公開する必要があります。静的にリンクする場合（Rust クレート、WebAssembly、静的 C ライブラリ）は、ユーザーが変更した ifcnext でプログラムを再リンクできるようにする必要があります。どちらの場合もライセンスの通知文書を同梱してください。詳しくは<a href="introduction.html#licence">ライセンス</a>を参照してください（法的な助言ではありません）。</p>
 
@@ -44,7 +45,7 @@ IfcOpenShell の Python 編集 API、BCF/IDS ツール、EXPRESS ルールのチ
 <h3 id="why-is-storey-empty-for-some-elements">一部の要素で <code>storey</code> が空なのはなぜですか？</h3>
 <p>その要素が、直接にも親を通しても階に含まれていないからです。たとえば敷地や建物に直接付いている要素や、ホストが含まれていない入れ子の要素です。<code>container</code> は、タイプにかかわらず最も近い空間コンテナーを示します。</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">名前にドットや空白を含むプロパティはどうクエリしますか？</h3>
-<p>フィルター全体を引用符で囲みます：<code>-w "Identity Data.Type Mark=W1"</code>。最初のドットより前がプロパティセット、残りがプロパティ名です。</p>
+<p>フィルター全体を引用符で囲みます：<code>-w "Identity Data.Type Mark=W1"</code>。ドットがプロパティセットとプロパティ名を区切ります。どちらの名前にもドットを含められます（<code>Acme.Common.IsExternal</code>）。要素が持つ最も長いセット名が使われます。</p>
 
 <h2 id="performance">パフォーマンス</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">大きなファイルで最初のコマンドは遅く、次からは速いのはなぜですか？</h3>
@@ -61,7 +62,7 @@ IfcOpenShell の Python 編集 API、BCF/IDS ツール、EXPRESS ルールのチ
 
 <h2 id="geometry">ジオメトリ</h2>
 <h3 id="some-elements-are-missing-from-my-glb">GLB に一部の要素がありません。</h3>
-<p>概要の行を確認してください：<code>failed</code> はジオメトリを構築できなかったプロダクトの数です。<code>-v</code> を付けて実行すると、どれがなぜ失敗したかがわかります。<code>IfcSpace</code> と <code>IfcOpeningElement</code> は既定で除外されます。すべてを含めるには
+<p>概要の行を確認してください：<code>failed</code> はジオメトリを構築できなかったプロダクトの数です。<code>-vv</code> を付けて実行すると、どれがなぜ失敗したかがわかります。<code>IfcSpace</code> と <code>IfcOpeningElement</code> は既定で除外されます。すべてを含めるには
 <code>--exclude ""</code> を、あるいは <code>--include IfcSpace</code> を使います。軸やフットプリントの表現しか持たないプロダクトには、書き出す本体がありません。</p>
 <h3 id="the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer">モデルが原点から遠い、またはビューアーで揺れます。</h3>
 <p>ジオリファレンスされたモデルは大きな座標を使い、ビューアーの 32 ビット浮動小数点ではそこで精度が失われます。<code>--center</code> を付けて書き出してください。</p>

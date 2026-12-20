@@ -19,7 +19,7 @@ pub struct EditorObj {
 /// The code of an editor error. `ifcnext_edit::Error` is text only (no
 /// `io::ErrorKind`), so the code is read from its message.
 pub fn op_err(e: ifcnext_edit::Error) -> OpError {
-    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot ") {
+    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create ") || e.0.starts_with("cannot write ") {
         ErrorCode::Io
     } else if e.0.contains("does not exist") || e.0.starts_with("no object") {
         ErrorCode::NotFound

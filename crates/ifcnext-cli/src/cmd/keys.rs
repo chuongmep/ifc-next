@@ -14,8 +14,8 @@ fn print(v: &Json) -> R {
     Ok(ExitCode::SUCCESS)
 }
 
-fn open(root: &Path) -> Result<crate::workspace::Workspace, Fail> {
-    super::serve::open_store(root)
+fn open(root: &Path) -> Result<crate::workspace::Session, Fail> {
+    super::serve::open_store(root).map(crate::workspace::Workspace::local)
 }
 
 pub fn keys(c: KeysCmd) -> R {

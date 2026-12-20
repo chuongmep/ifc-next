@@ -29,6 +29,16 @@ pub fn num(v: &Json, k: &str) -> Result<Option<f64>> {
     }
 }
 
+/// List argument `k`: empty when absent or `null`, an error when it is
+/// anything else but an array.
+pub fn list<'a>(v: &'a Json, k: &str) -> Result<&'a [Json]> {
+    match v.get(k) {
+        None | Some(Json::Null) => Ok(&[]),
+        Some(Json::Array(a)) => Ok(a),
+        Some(_) => Err(Error(format!("{k:?} must be an array"))),
+    }
+}
+
 /// Required number argument `k` of operation `op` (`op needs "k"`).
 pub fn need(v: &Json, k: &str, op: &str) -> Result<f64> {
     num(v, k)?.ok_or_else(|| Error(format!("{op} needs {k:?}")))

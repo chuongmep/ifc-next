@@ -15,7 +15,7 @@
 //!
 //! Attribute positions are those of IFC2X3, IFC4 and IFC4X3 alike.
 
-use ifcnext::{FxMap, Model};
+use ifcnext::{FxMap, FxSet, Model};
 
 /// Relations a rule can follow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -238,9 +238,15 @@ fn pairs(m: &Model, ty: &str, relating: usize, related: usize, mut f: impl FnMut
 }
 
 fn push(map: &mut Multi, k: u64, v: u64) {
-    let e = map.entry(k).or_default();
-    if !e.contains(&v) {
-        e.push(v);
+    map.entry(k).or_default().push(v);
+}
+
+/// Keep the first of each value (all at once: a storey can contain 100 000 elements).
+fn each_once(map: &mut Multi) {
+    let mut seen = FxSet::default();
+    for list in map.values_mut() {
+        seen.clear();
+        list.retain(|v| seen.insert(*v));
     }
 }
 
@@ -329,6 +335,9 @@ impl Graph {
         }
         if need.classes {
             pairs(m, "IFCRELASSOCIATESCLASSIFICATION", 5, 4, |c, o| push(&mut g.classes, o, c));
+        }
+        for map in [&mut g.occurrences, &mut g.openings, &mut g.fillers, &mut g.contains, &mut g.agg_parts, &mut g.nested, &mut g.boundaries, &mut g.groups, &mut g.members, &mut g.ports, &mut g.port_links, &mut g.classes] {
+            each_once(map);
         }
         g
     }

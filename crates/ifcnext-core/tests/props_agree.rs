@@ -58,3 +58,15 @@ fn duplicate_property_names_in_one_set_keep_the_last_value() {
     let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
     assert_eq!(r.to_json(Some(&["props".into()])), r#"{"props":{"S":{"P":2}}}"#);
 }
+
+#[test]
+fn type_objects_list_their_own_sets_both_ways() {
+    let m = model(
+        "#10=IFCWALLTYPE('4aS3BCk291UvhgP2a6eflL',$,'T1',$,$,(#30),$,$,$,.STANDARD.);
+#20=IFCPROPERTYSINGLEVALUE('P',$,IFCINTEGER(1),$);
+#30=IFCPROPERTYSET('0aS3BCk291UvhgP2a6eflL',$,'S',$,(#20));",
+    );
+    let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+    assert_eq!(r.to_json(Some(&["props".into()])), r#"{"props":{"S":{"P":1}}}"#);
+    assert_eq!(meta::properties_json(&m, &meta::pset_index(&m), 10), r#"{"S":{"P":1}}"#);
+}

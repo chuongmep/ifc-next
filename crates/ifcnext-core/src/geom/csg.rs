@@ -56,7 +56,7 @@ struct Split {
 
 impl Split {
     /// Sort `polys` against the plane `n·x = w`.
-    fn new(polys: Vec<Poly>, n: V3, w: f64, eps: f64) -> Split {
+    fn new(polys: impl IntoIterator<Item = Poly>, n: V3, w: f64, eps: f64) -> Split {
         let mut s = Split::default();
         for p in polys {
             s.add(p, n, w, eps);
@@ -165,7 +165,9 @@ impl Bsp {
         let mut stack: Vec<(u32, Vec<Poly>)> = vec![(t.push(&polys[0]), polys)];
         while let Some((id, list)) = stack.pop() {
             let (n, w) = (t.nodes[id as usize].n, t.nodes[id as usize].w);
-            let Split { front: f, back: b, .. } = Split::new(list, n, w, eps);
+            // the first polygon gave the plane: it is done, even where rounding
+            // puts it beside its own plane (far from the origin)
+            let Split { front: f, back: b, .. } = Split::new(list.into_iter().skip(1), n, w, eps);
             if !f.is_empty() {
                 let c = t.push(&f[0]);
                 t.nodes[id as usize].front = c;

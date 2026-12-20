@@ -100,7 +100,8 @@ tables, ready to import into Primavera P6.
 - A task with nested tasks (`IfcRelNests`) is a WBS node. A task without them is an activity, or a
   milestone when `IsMilestone` is set.
 - Times come from `IfcTaskTime` (IFC4, IFC4X3) or `IfcScheduleTimeControl` (IFC2X3): scheduled start,
-  finish and duration, actual start and finish, and completion.
+  finish and duration, actual start and finish, and completion. A finish date without a time is
+  the end of that working day (17:00).
 - `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags. A ratio lag
   (`IfcRatioMeasure`) is that share of the predecessor's duration (0.5 of 16 hours is 8 hours).
 - Durations are work hours on one 5-day, 8-hour calendar (Monday to Friday, 08:00 to 12:00 and
@@ -115,8 +116,8 @@ tables, ready to import into Primavera P6.
   is ignored, as if absent.
 
 A model without tasks is an error, since there is no schedule to write. `activities: "elements"`
-(`--activities elements`) instead makes one activity per element, grouped by building and storey: a
-starting point for a 4D schedule.
+(`--activities elements`) instead makes one activity per element, grouped by building and storey
+(buildings are a level only when there are several): a starting point for a 4D schedule.
 
 ## Geometry
 

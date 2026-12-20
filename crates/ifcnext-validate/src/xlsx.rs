@@ -92,6 +92,12 @@ pub(crate) struct Sheet {
     pub rows: Vec<(usize, Vec<String>)>,
 }
 
+/// Most cells read from a workbook (with the empty ones left of a value).
+const MAX_CELLS: usize = 2_000_000;
+
+/// Most text in the cells: many cells can share one long text.
+const MAX_CELL_TEXT: usize = 256 << 20;
+
 /// The sheets of a workbook, in order.
 pub(crate) fn sheets(b: &[u8]) -> Result<Vec<Sheet>, String> {
     if b.len() > MAX_FILE {
@@ -112,6 +118,7 @@ pub(crate) fn sheets(b: &[u8]) -> Result<Vec<Sheet>, String> {
     let targets: HashMap<&str, &str> = rd.descendants().filter(|n| n.has_tag_name("Relationship")).filter_map(|n| Some((n.attribute("Id")?, n.attribute("Target")?))).collect();
     let wd = roxmltree::Document::parse(&wb).map_err(|e| format!("xl/workbook.xml: {e}"))?;
     let mut out = Vec::new();
+    let (mut cell_count, mut cell_text) = (0, 0);
     for (i, s) in wd.descendants().filter(|n| n.has_tag_name("sheet")).enumerate() {
         let name = s.attribute("name").unwrap_or("Sheet").to_string();
         let rid = s.attributes().find(|a| a.name() == "id").map(|a| a.value());
@@ -139,7 +146,15 @@ pub(crate) fn sheets(b: &[u8]) -> Result<Vec<Sheet>, String> {
                     Some("str") | Some("e") => v.to_string(),
                     _ => number(v),
                 };
+                cell_text += value.len();
+                if cell_text > MAX_CELL_TEXT {
+                    return Err(format!("the cells of the workbook have more than {} MiB of text", MAX_CELL_TEXT >> 20));
+                }
                 if cells.len() <= col {
+                    cell_count += col + 1 - cells.len();
+                    if cell_count > MAX_CELLS {
+                        return Err(format!("the workbook has more than {MAX_CELLS} cells"));
+                    }
                     cells.resize(col + 1, String::new());
                 }
                 cells[col] = value;

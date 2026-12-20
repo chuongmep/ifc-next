@@ -220,6 +220,14 @@ pub fn is_type_name(ty: &str) -> bool {
     (ty.ends_with("TYPE") || ty.ends_with("STYLE") || ty == "IFCTYPEOBJECT") && !ty.starts_with("IFCREL")
 }
 
+/// Whether the upper-case value type `ty` holds whole numbers only.
+pub fn is_integer_type(ty: &str) -> bool {
+    matches!(
+        ty,
+        "IFCINTEGER" | "IFCPOSITIVEINTEGER" | "IFCDAYINMONTHNUMBER" | "IFCMONTHINYEARNUMBER" | "IFCYEARNUMBER" | "IFCTIMESTAMP" | "IFCINTEGERCOUNTRATEMEASURE"
+    )
+}
+
 /// The family of the upper-case entity `ty`. The caller tells what the
 /// entity looks like: `rooted` (its first attribute is a GlobalId) and
 /// `product_like` (an `IfcProduct` layout: ObjectPlacement and Representation

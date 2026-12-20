@@ -127,7 +127,7 @@ to itself, a repeated link and a link that closes a loop are left out.</li>
 <p>A model without tasks has no schedule to write. <code>--activities elements</code> instead makes one activity per
 element, grouped by building and storey, as a starting point for a 4D plan:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
-error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by storey
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
 CALENDAR: 1 rows, 13 columns
 PROJECT: 1 rows, 70 columns

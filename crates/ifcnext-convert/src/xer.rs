@@ -198,6 +198,16 @@ impl DateTime {
         DateTime { days: total.div_euclid(1440), minutes: total.rem_euclid(1440) }
     }
 
+    /// A finish at 00:00 (a date without a time) as 17:00 of that day, which
+    /// [`DateTime::work_hours_to`] counts whole.
+    fn end_of_work_day(self) -> DateTime {
+        if self.minutes == 0 {
+            DateTime { days: self.days, minutes: 1020 }
+        } else {
+            self
+        }
+    }
+
     /// Now (UTC), to the minute.
     fn now() -> DateTime {
         let secs = crate::clock::unix_secs();
@@ -311,7 +321,12 @@ fn ifc_date(m: &Model, v: Option<&Value>) -> Option<DateTime> {
     match m.type_of(id)? {
         "IFCCALENDARDATE" => DateTime::checked(a.get(2)?.as_int()?, a.get(1)?.as_int()?, a.first()?.as_int()?, 0, 0),
         "IFCDATEANDTIME" => {
-            let d = ifc_date(m, a.first())?;
+            // only a calendar date: another IfcDateAndTime here could refer back to this one
+            let date = a.first()?;
+            if m.type_of(date.as_ref()?)? != "IFCCALENDARDATE" {
+                return None;
+            }
+            let d = ifc_date(m, Some(date))?;
             let t = a.get(1).and_then(|v| v.as_ref()).map(|t| args(m, t)).unwrap_or_default();
             let h = t.first().and_then(|v| v.as_int()).unwrap_or(0);
             let mi = t.get(1).and_then(|v| v.as_int()).unwrap_or(0);
@@ -397,7 +412,10 @@ fn read_schedule(m: &Model) -> Schedule {
     let mut schedules: Vec<(String, Vec<u64>)> = Vec::new();
     let mut under: FxMap<u64, ()> = FxMap::default();
     let mut by_control: FxMap<u64, usize> = FxMap::default();
-    for (child, control) in pairs(m, "IFCRELASSIGNSTOCONTROL", 6, 4) {
+    // (IFC2X3 assigns tasks with the subtype IfcRelAssignsTasks, same attributes)
+    let mut assigned = pairs(m, "IFCRELASSIGNSTOCONTROL", 6, 4);
+    assigned.extend(pairs(m, "IFCRELASSIGNSTASKS", 6, 4));
+    for (child, control) in assigned {
         if !matches!(m.type_of(control), Some("IFCWORKSCHEDULE") | Some("IFCWORKPLAN")) || !tasks.contains_key(&child) || parent.contains_key(&child) || under.contains_key(&child) {
             continue;
         }
@@ -444,22 +462,56 @@ fn read_schedule(m: &Model) -> Schedule {
     Schedule { project, schedules, tasks, loose, sequences }
 }
 
-/// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.
-/// Whether `to` can be reached from `from` through `next` (iterative, no recursion).
-fn reaches(next: &FxMap<u64, Vec<u64>>, from: u64, to: u64) -> bool {
-    let mut stack = vec![from];
-    let mut seen: FxMap<u64, ()> = FxMap::default();
-    while let Some(n) = stack.pop() {
-        if n == to {
-            return true;
+/// For each `(predecessor, successor)` link, whether it closes a loop: a
+/// depth-first walk along the links, where a link back to a task still on the
+/// path closes one. Every link is followed once (iterative, no recursion).
+fn links_closing_a_loop(links: &[(u64, u64)]) -> Vec<bool> {
+    let mut successors: FxMap<u64, Vec<(usize, u64)>> = FxMap::default();
+    for (i, &(pred, succ)) in links.iter().enumerate() {
+        successors.entry(pred).or_default().push((i, succ));
+    }
+    let mut closing = vec![false; links.len()];
+    // tasks met so far, and whether they are still on the path
+    let mut on_path: FxMap<u64, bool> = FxMap::default();
+    for &(first, _) in links {
+        if on_path.contains_key(&first) {
+            continue;
         }
-        if seen.insert(n, ()).is_none() {
-            stack.extend(next.get(&n).into_iter().flatten().copied());
+        on_path.insert(first, true);
+        // the path: each task, and how many of its links were followed
+        let mut path = vec![(first, 0)];
+        while let Some((task, followed)) = path.last_mut() {
+            let Some(&(i, succ)) = successors.get(task).and_then(|links| links.get(*followed)) else {
+                on_path.insert(*task, false);
+                path.pop();
+                continue;
+            };
+            *followed += 1;
+            match on_path.get(&succ) {
+                Some(true) => closing[i] = true,
+                Some(false) => {}
+                None => {
+                    on_path.insert(succ, true);
+                    path.push((succ, 0));
+                }
+            }
         }
     }
-    false
+    closing
 }
 
+/// The first `n` from 2 on for which `name(n)` is not used yet. `last` keeps the
+/// `n` given to each repeated `base`, so that many repeats do not start over at 2.
+fn free_suffix(used: &FxMap<String, ()>, last: &mut FxMap<String, usize>, base: &str, name: impl Fn(usize) -> String) -> usize {
+    let mut n = last.get(base).map_or(2, |n| n + 1);
+    while used.contains_key(&name(n)) {
+        n += 1;
+    }
+    last.insert(base.to_string(), n);
+    n
+}
+
+/// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.
 fn completion(r: f64) -> f64 {
     if r <= 1.0 {
         (r * 100.0).clamp(0.0, 100.0)
@@ -573,6 +625,9 @@ struct Builder {
     renamed: usize,
     /// WBS short names written (P6 needs them unique), lower case.
     used_wbs: FxMap<String, ()>,
+    /// The last suffix given to a repeated activity code and WBS short name.
+    last_code_suffix: FxMap<String, usize>,
+    last_wbs_suffix: FxMap<String, usize>,
     /// XER task → its duration in work hours (for ratio lags).
     hours_of: FxMap<u64, f64>,
 }
@@ -585,15 +640,12 @@ impl Builder {
         // at most 20 characters, unique: a repeat becomes `Name-2`, `Name-3`, ...
         let mut code: String = code.chars().take(20).collect();
         if self.used_wbs.contains_key(&code.to_lowercase()) {
-            let mut n = 2;
             let with = |n: usize| {
                 let suffix = format!("-{n}");
                 let base: String = code.chars().take(20 - suffix.len()).collect();
                 format!("{}{suffix}", base.trim_end())
             };
-            while self.used_wbs.contains_key(&with(n).to_lowercase()) {
-                n += 1;
-            }
+            let n = free_suffix(&self.used_wbs, &mut self.last_wbs_suffix, &code.to_lowercase(), |n| with(n).to_lowercase());
             code = with(n);
         }
         self.used_wbs.insert(code.to_lowercase(), ());
@@ -631,16 +683,15 @@ impl Builder {
         // P6 needs unique activity codes
         if self.used_codes.contains_key(&code) {
             let base: String = code.chars().take(34).collect();
-            let mut n = 2;
-            while self.used_codes.contains_key(&format!("{base}-{n}")) {
-                n += 1;
-            }
+            let n = free_suffix(&self.used_codes, &mut self.last_code_suffix, &base, |n| format!("{base}-{n}"));
             code = format!("{base}-{n}");
             self.renamed += 1;
         }
         self.used_codes.insert(code.clone(), ());
         let start = t.start.or(t.actual_start).unwrap_or(self.default_start).to_work_time();
-        let planned = t.finish.filter(|f| *f > start);
+        // a milestone is a moment: its finish stays as given
+        let finish = if t.milestone { t.finish } else { t.finish.map(DateTime::end_of_work_day) };
+        let planned = finish.filter(|f| *f > start);
         let (mut hours, finish) = match (t.hours, planned) {
             (Some(h), _) if t.elapsed => {
                 let f = planned.unwrap_or_else(|| start.plus_hours(h));
@@ -698,7 +749,7 @@ impl Builder {
             ("act_equip_qty", "0".into()),
             ("remain_equip_qty", "0".into()),
             ("act_start_date", d(t.actual_start.or(if done { Some(start) } else { None }))),
-            ("act_end_date", d(t.actual_finish.or(if done { Some(finish) } else { None }))),
+            ("act_end_date", d(t.actual_finish.map(|f| if t.milestone { f } else { f.end_of_work_day() }).or(if done { Some(finish) } else { None }))),
             ("late_start_date", start.xer()),
             ("late_end_date", finish.xer()),
             ("early_start_date", start.xer()),
@@ -749,6 +800,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         codes: 0,
         used_codes: FxMap::default(),
         used_wbs: FxMap::default(),
+        last_code_suffix: FxMap::default(),
+        last_wbs_suffix: FxMap::default(),
         hours_of: FxMap::default(),
         renamed: 0,
     };
@@ -757,7 +810,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         Activities::Tasks => {
             let s = read_schedule(m);
             if s.tasks.is_empty() {
-                return Err(Error::model("the model has no work schedule (no IfcTask): XER needs activities. Set activities to \"elements\" for one activity per element, grouped by storey"));
+                return Err(Error::model("the model has no work schedule (no IfcTask): XER needs activities. Set activities to \"elements\" for one activity per element, grouped by building and storey"));
             }
             // the earliest planned start is where undated activities start
             if let Some(first) = s.tasks.values().filter_map(|t| t.start.or(t.actual_start)).min() {
@@ -775,18 +828,29 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                 place(&mut b, &s, t, root, 0);
             }
             let (mut skipped, mut bad) = (0, 0);
-            // successors written so far, to refuse self links, repeats and loops (P6 rejects them)
-            let mut next: FxMap<u64, Vec<u64>> = FxMap::default();
+            // P6 rejects self links, repeats and loops
+            let mut seen: FxMap<(u64, u64), ()> = FxMap::default();
+            let mut links: Vec<(usize, &Sequence)> = Vec::new();
+            let mut link_tasks: Vec<(u64, u64)> = Vec::new();
             for (k, q) in s.sequences.iter().enumerate() {
                 let (Some(&pt), Some(&st)) = (b.ids.get(&q.pred), b.ids.get(&q.succ)) else {
                     skipped += 1;
                     continue;
                 };
-                if pt == st || next.get(&pt).is_some_and(|v| v.contains(&st)) || reaches(&next, st, pt) {
+                if pt == st || seen.insert((pt, st), ()).is_some() {
                     bad += 1;
                     continue;
                 }
-                next.entry(pt).or_default().push(st);
+                links.push((k, q));
+                link_tasks.push((pt, st));
+            }
+            let closing = links_closing_a_loop(&link_tasks);
+            for (i, &(k, q)) in links.iter().enumerate() {
+                if closing[i] {
+                    bad += 1;
+                    continue;
+                }
+                let (pt, st) = link_tasks[i];
                 let lag = match q.lag {
                     Lag::Hours(h) => h,
                     Lag::Ratio(r) => r * b.hours_of.get(&pt).copied().unwrap_or(0.0),
@@ -818,30 +882,38 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                 limit: None,
             };
             let elements = element_types(m);
-            let mut storeys: Vec<(String, u64)> = Vec::new();
-            let mut list: Vec<(String, Task)> = Vec::new();
+            let building_of = buildings_of_objects(m);
+            let mut list: Vec<(Option<u64>, String, Task)> = Vec::new();
             q.run(m, |r: &Record| {
                 let ty = r.get("type").map(|v| v.to_text()).unwrap_or_default();
                 if !o.types.is_empty() || elements.contains(&ty) {
                     let storey = r.get("storey").map(|v| v.to_text()).filter(|s| !s.is_empty()).unwrap_or_else(|| "No storey".into());
                     let name = r.get("name").map(|v| v.to_text()).filter(|s| !s.is_empty()).or_else(|| r.get("type_name").map(|v| v.to_text())).unwrap_or_default();
                     let label = format!("{} {}", pretty_type(&ty), name).trim().to_string();
-                    list.push((storey, Task { code: r.get("guid").map(|v| v.to_text()).unwrap_or_default(), name: label, ..Task::default() }));
+                    list.push((building_of.get(&r.id).copied(), storey, Task { code: r.get("guid").map(|v| v.to_text()).unwrap_or_default(), name: label, ..Task::default() }));
                 }
                 true
             })?;
             if list.is_empty() {
                 return Err(Error::model("no element matched: XER needs at least one activity"));
             }
-            for (storey, t) in &list {
-                let node = match storeys.iter().find(|s| &s.0 == storey) {
-                    Some(s) => s.1,
-                    None => {
-                        let n = b.wbs_node(Some(root), &short_name(storey), storey, false);
-                        storeys.push((storey.clone(), n));
-                        n
-                    }
+            // a level for the buildings only when the elements are in several
+            let mut buildings: Vec<u64> = list.iter().filter_map(|x| x.0).collect();
+            buildings.sort_unstable();
+            buildings.dedup();
+            let several = buildings.len() > 1;
+            let mut building_nodes: FxMap<u64, u64> = FxMap::default();
+            // by building node (or the root) and storey name
+            let mut storey_nodes: FxMap<(u64, &str), u64> = FxMap::default();
+            for (building, storey, t) in &list {
+                let parent = match building {
+                    Some(id) if several => *building_nodes.entry(*id).or_insert_with(|| {
+                        let name = text(&args(m, *id), 2).unwrap_or_else(|| format!("Building #{id}"));
+                        b.wbs_node(Some(root), &short_name(&name), &name, false)
+                    }),
+                    _ => root,
                 };
+                let node = *storey_nodes.entry((parent, storey.as_str())).or_insert_with(|| b.wbs_node(Some(parent), &short_name(storey), storey, false));
                 b.activity(node, t);
             }
         }
@@ -949,6 +1021,21 @@ fn pretty_type(upper: &str) -> String {
     }
 }
 
+/// The building each object of the spatial tree is in.
+fn buildings_of_objects(m: &Model) -> FxMap<u64, u64> {
+    let mut found = FxMap::default();
+    let tree = m.tree();
+    let mut stack: Vec<(&ifcnext::meta::Node, Option<u64>)> = tree.iter().map(|root| (root, None)).collect();
+    while let Some((node, outer)) = stack.pop() {
+        let building = if node.ty == "IFCBUILDING" { Some(node.id) } else { outer };
+        if let Some(building) = building {
+            found.insert(node.id, building);
+        }
+        stack.extend(node.children.iter().map(|child| (child, building)));
+    }
+    found
+}
+
 /// Entity types that are physical elements: products with a placement that
 /// are not spatial structure, openings, annotations, grids or ports.
 fn element_types(m: &Model) -> Vec<String> {
@@ -1017,6 +1104,15 @@ mod tests {
         let far = mon.plus_work_hours(MAX_HOURS);
         assert!(far > mon && far.is_workday());
         assert_eq!(mon.work_hours_to(DateTime::parse("9999-12-31T17:00").unwrap()) % DAY_HOURS, 0.0);
+    }
+
+    #[test]
+    fn loops_are_cut_once() {
+        // 1 -> 2 -> 3 -> 1 closes a loop, 1 -> 3 and 4 -> 1 do not
+        assert_eq!(links_closing_a_loop(&[(1, 2), (2, 3), (3, 1), (1, 3), (4, 1)]), [false, false, true, false, false]);
+        // two loops through one task
+        assert_eq!(links_closing_a_loop(&[(1, 2), (2, 1), (1, 3), (3, 1)]), [false, true, false, true]);
+        assert!(links_closing_a_loop(&[]).is_empty());
     }
 
     #[test]

@@ -150,7 +150,11 @@ impl Editor {
             }
             put(out, &buf[cur..s])?;
             match self.over.get(&id) {
-                Some(st) => put(out, format!("#{id}={}{};", st.ty, st.args).as_bytes())?,
+                Some(st) => {
+                    put(out, format!("#{id}={}", st.ty).as_bytes())?;
+                    put(out, &st.args)?;
+                    put(out, b";")?;
+                }
                 None => {
                     // a deleted statement takes its line break along
                     if buf.get(e) == Some(&b'\r') && buf.get(e + 1) == Some(&b'\n') {
@@ -173,7 +177,9 @@ impl Editor {
         }
         for id in added {
             let st = &self.over[&id];
-            put(out, format!("#{id}={}{};\n", st.ty, st.args).as_bytes())?;
+            put(out, format!("#{id}={}", st.ty).as_bytes())?;
+            put(out, &st.args)?;
+            put(out, b";\n")?;
         }
         put(out, &buf[end..])?;
         out.flush()?;

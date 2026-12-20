@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2075c9bff8b0">
+<meta name="ifcnext-source" content="8f6f038ab299">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>言語バインディング · ifcnext ドキュメント</title>
 <meta name="description" content="Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby、PHP から ifcnext を使う。">
@@ -27,7 +27,7 @@ ABI</a> をラップしています。それぞれ数百行程度で、新機能
 <p>各バインディングにはスモークテストがあります。<code>bindings/test_all.ps1</code> はライブラリをビルドし、
 ツールチェーンがインストールされているテストをすべて実行します。各テストはサンプルモデルに対して ABI バージョン、<code>version</code>、<code>info</code>、<code>count</code>、
 <code>get</code>、<code>elements</code> ストリーム、2 つのエラーケースを確認します。
-Windows 11 x64 での結果：</p>
+CI が Linux、macOS、Windows ですべて実行します（Swift は Linux と macOS）：</p>
 <div class="table-wrap"><table>
 <tr><th>言語</th><th>インストール</th><th>仕組み</th><th>依存関係</th><th>状況</th></tr>
 <tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td><code>ifcnext</code> クレートそのもの</td><td>—</td><td><span class="badge ok">テスト済み</span></td></tr>
@@ -37,19 +37,18 @@ Windows 11 x64 での結果：</p>
 <tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi（ビルド済み）</td><td><span class="badge ok">テスト済み</span></td></tr>
 <tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>Node と同じファイル</td><td>koffi</td><td><span class="badge ok">テスト済み</span></td></tr>
 <tr><td><a href="sdk-csharp.html">.NET (C#, F#, VB)</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json, net8.0+</td><td>なし</td><td><span class="badge ok">テスト済み</span></td></tr>
-<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>なし</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>Java バインディングの上に構築</td><td>JDK 22+</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td><a href="sdk-go.html">Go</a></td><td>ソースから</td><td>cgo</td><td>C ツールチェーン</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td><a href="sdk-swift.html">Swift</a></td><td>ソースから</td><td>SwiftPM のシステムライブラリ</td><td>—</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle（標準ライブラリ）、Ruby 3.1+</td><td>なし</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer の zip</td><td>FFI 拡張、PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">作成済み、未実行</span></td></tr>
-<tr><td>WebAssembly</td><td>—</td><td>WASI ビルド + JS グルー</td><td>—</td><td><span class="badge no">保留中</span>：ABI にアロケーターのエクスポートが必要</td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API (JDK 22+)</td><td>なし</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>Java バインディングの上に構築</td><td>JDK 22+</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>ソースから</td><td>cgo</td><td>C ツールチェーン</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>ソースから</td><td>SwiftPM のシステムライブラリ</td><td>—</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle（標準ライブラリ）、Ruby 3.1+</td><td>なし</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer の zip</td><td>FFI 拡張、PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge ok">テスト済み</span></td></tr>
+<tr><td><a href="web-viewer.html">WebAssembly（ブラウザー）</a></td><td><code>npm install @chuongmep/ifcnext-web</code></td><td>独自のモジュール。バイト列からファイルを開く</td><td>なし</td><td><span class="badge ok">テスト済み</span></td></tr>
 </table></div>
-<div class="callout warn">
-<strong>「作成済み、未実行」は文字どおりの意味です</strong>
-これらのバインディングは同じ仕様に従い、人の目でレビューされていますが、テストマシンにツールチェーンがなかったため、
-一度もコンパイルも実行もされていません。ドラフトとして扱ってください。昇格させるには、ツールチェーンをインストールして
-<code>bindings/test_all.ps1 -Only &lt;language&gt;</code> を実行します。ツールチェーンは <code>PATH</code> から見つけるので、ほかの設定は不要です。
+<div class="callout">
+<strong>ドラフト</strong>
+Java、Kotlin、Go、Swift、Ruby、PHP のガイドは、バインディングが新しいためドラフトとしています。ほかと同じテストに合格していますが、利用実績はまだ少なめです。動かないことがあれば
+<a href="https://github.com/chuongmep/ifc-next/issues/new/choose">issue を作成</a>してください。
 </div>
 
 <h2 id="how-every-binding-works">バインディングの仕組み</h2>
@@ -69,7 +68,7 @@ Windows 11 x64 での結果：</p>
 <h2 id="guides-per-language">言語別ガイド</h2>
 <p>言語ごとにガイドがあります：セットアップ、ライブラリの読み込み、期待される出力付きの完全な例、クエリ、
 ストリーミング、エラー、API 表です。どの例も同じ処理をするので、言語を 1 行ずつ比較できます。
-テスト済みの言語の例は <code>bindings/test_all.ps1 -Examples</code> で実行され、ページと例のファイルが異なるとサイトのチェックが
+例は <code>bindings/test_all.ps1 -Examples</code> で実行され、ページと例のファイルが異なるとサイトのチェックが
 失敗します。</p>
 <div class="cards">
   <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
@@ -94,7 +93,7 @@ Windows 11 x64 での結果：</p>
 <tr><th>課題</th><th>影響</th><th>状況</th></tr>
 <tr><td>typedef の <code>ifcnext_stream</code> が関数 <code>ifcnext_stream()</code> と衝突し、ヘッダーが C や C++ としてコンパイルできなかった</td><td>C, C++, Swift, Go</td><td><span class="badge ok">修正済み</span> ヘッダーのみの変更（<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>）。バイナリ ABI は変わらない</td></tr>
 <tr><td><code>ifcnext_free</code> が構造体を値渡しで受け取る</td><td>Ruby の Fiddle は構造体を値渡しできないため、プラットフォームの呼び出し規約に依存している</td><td><span class="badge wip">予定</span>：<code>ifcnext_free_ptr(ifcnext_bytes*)</code> を追加</td></tr>
-<tr><td>WebAssembly にはエクスポートされたアロケーターと「バイト列から開く」操作が必要</td><td>WASM</td><td><span class="badge wip">予定</span></td></tr>
+<tr><td>WebAssembly にはエクスポートされたアロケーターと「バイト列から開く」操作が必要</td><td>WASM</td><td><span class="badge ok">修正済み</span>：ブラウザーモジュールは独自のアロケーターを持ち、<code>open.stream</code> がバイト列からモデルを開く</td></tr>
 </table></div>
 
 <h2 id="packaging">パッケージ</h2>

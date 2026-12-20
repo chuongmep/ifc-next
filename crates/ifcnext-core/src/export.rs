@@ -327,8 +327,10 @@ impl GlbWriter {
     /// Append the positions (`f32` VEC3) and indices (`u32`) of `m` to the
     /// binary buffer as two new buffer views.
     fn pack(&mut self, m: &Mesh) -> Packed {
+        // a coordinate beyond f32 becomes its largest value: `inf` is not valid in the JSON bounds
+        let to_f32 = |p: &V3| p.to_f32().map(|x| x.clamp(f32::MIN, f32::MAX));
         let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut l, mut h), p| {
-            let f = p.to_f32();
+            let f = to_f32(p);
             for k in 0..3 {
                 l[k] = l[k].min(f[k]);
                 h[k] = h[k].max(f[k]);
@@ -338,7 +340,7 @@ impl GlbWriter {
         let bin = &mut self.bin;
         let po = bin.len();
         for p in &m.pos {
-            for f in p.to_f32() {
+            for f in to_f32(p) {
                 bin.extend_from_slice(&f.to_le_bytes());
             }
         }

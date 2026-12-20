@@ -48,6 +48,8 @@ add a token (see <a href="#authorization">Authorization</a>). For a team server,
 <div class="table-wrap"><table>
 <tr><th>Endpoint</th><th>Purpose</th><th>Token, if set</th><th>Enabled by</th></tr>
 <tr><td><code>GET /health</code></td><td>Liveness and version, for load balancers</td><td>never</td><td>always</td></tr>
+<tr><td><code>GET /api/v1/openapi.json</code></td><td>The API as an OpenAPI document, for tools and client generators</td><td>never</td><td>always</td></tr>
+<tr><td><code>GET /api/v1/docs</code></td><td>A page to read and try it (Swagger UI, loaded from a CDN)</td><td>never</td><td>always</td></tr>
 <tr><td><code>GET /api/v1/auth/status</code></td><td>Who the caller is: the server's token, a key (its permissions and scopes), or anonymous</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|POST /api/v1/projects</code></td><td>The projects the caller may see; create one (admin)</td><td>yes</td><td>always</td></tr>
 <tr><td><code>GET|PATCH|DELETE /api/v1/projects/{p}</code></td><td>A project, with its <code>model_count</code>; rename or describe it; delete it (<code>?cascade=true</code>: with its models) (admin)</td><td>yes</td><td>always</td></tr>
@@ -283,7 +285,7 @@ them too, with <code>project_id</code>.</p>
  "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
  "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
 <p>When <code>has_more</code> is <code>false</code> there are no more pages. <code>GET /api/v1/models</code> (and the MCP tool
-<code>ifc_list_models</code>) keep their name for the items, <code>models</code>, and list up to 1000 by default.</p>
+<code>ifc_list_models</code>) keep their name for the items, <code>models</code>, and list up to 1000 by default. At most 100,000 objects of a bucket are read: when there are more, the reply has a <code>note</code> that says the list is cut.</p>
 
 <h3 id="rate-limits">Rate limits</h3>
 <p>Each API key may send <code>--rate-limit</code> requests a minute (<code>IFCNEXT_RATE_LIMIT</code>,
@@ -350,7 +352,7 @@ memory.</p>
 <p><code>POST /api/v1/clash</code> takes the tests in a JSON body, like <a href="cli.html#clash">ifcnext clash</a>, and
 answers the clash report. Give <code>"model"</code> for one model (<code>"name"</code> names it in the report), or
 <code>"models"</code> to check several together: paths under the root, or <code>{"path","name"}</code>; each test's
-<code>a</code> and <code>b</code> choose models by name.</p>
+<code>a</code> and <code>b</code> choose models by name. A request takes up to 1000 tests. A test with more than 20 million pairs of elements near each other is not run: <code>errors</code> then has an entry with the id <code>0</code> that says so.</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
 {"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
@@ -455,11 +457,11 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><th>Status</th><th>Code</th><th>Meaning</th><th>Retry?</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>Missing argument, bad filter, malformed body, incomplete upload, invalid file name</td><td>no, fix the request</td></tr>
 <tr><td>401</td><td><code>unauthorized</code></td><td>Token or API key missing, wrong, revoked or expired</td><td>no</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>Path outside the root or with an empty, <code>.</code> or <code>..</code> part, uploads or writes turned off, foreign <code>Host</code> / <code>Origin</code>, a model outside the key's scopes or permissions, managing projects or keys without an admin key</td><td>no</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Path outside the root or with an empty, <code>.</code> or <code>..</code> part, uploads or writes turned off, foreign <code>Host</code> / <code>Origin</code>, a model outside the key's scopes or permissions, managing projects or keys without an admin key, a path in the server's own <code>.ifcnext</code> folder</td><td>no</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>No such model, or no such operation</td><td>no</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Wrong method, for example <code>GET /api/v1/edit</code></td><td>no</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>The target file exists and <code>"overwrite": true</code> was not given</td><td>no</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>The file is in use, or changed since it was opened; a project that still has models cannot be deleted</td><td>yes</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>The file is in use, or changed since it was opened; a project that still has models cannot be deleted, nor one whose models could not all be listed</td><td>yes</td></tr>
 <tr><td>412</td><td><code>precondition_failed</code></td><td>A condition of the request does not hold: <code>If-None-Match: *</code> on a path that is taken</td><td>no</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>Upload or body over the limit, or a model over <code>--max-model-mb</code></td><td>no</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Wrong <code>Content-Type</code></td><td>no</td></tr>

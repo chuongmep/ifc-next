@@ -90,5 +90,5 @@ pub(crate) fn ids_facet(env: &Env, args: &[Expr]) -> EvalResult {
     let id = env.cur()?;
     let Some(src) = env.arg_text(args, 0)? else { return Ok(Value::Null) };
     let check = crate::ids::check::parsed(&src)?;
-    Ok(Value::Bool(crate::ids::check::eval(env.cx, id, &check)))
+    crate::ids::check::evaluate(env.cx, id, &check).map(Value::Bool)
 }

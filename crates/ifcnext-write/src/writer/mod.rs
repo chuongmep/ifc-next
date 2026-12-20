@@ -61,6 +61,8 @@ pub struct Writer<W: Write> {
     styled: HashSet<Id>,
     styles: HashMap<[u64; 4], Id>,
     elements: HashSet<Id>,
+    /// Those of `elements` that are spaces: no openings, and no opening filled.
+    spaces: HashSet<Id>,
     /// element → (container placement, its world placement), for openings
     el_parent: HashMap<Id, (Id, Placement)>,
     /// Appending to an existing file: ids below this one belong to it.
@@ -154,6 +156,7 @@ impl<W: Write> Writer<W> {
             styled: HashSet::new(),
             styles: HashMap::new(),
             elements: HashSet::new(),
+            spaces: HashSet::new(),
             el_parent: HashMap::new(),
             first_id: None,
             openings: HashSet::new(),

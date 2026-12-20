@@ -1,6 +1,6 @@
 //! The served root: a folder, a bucket or container prefix, or a web folder.
 
-use super::paths::check_rel;
+use super::paths::{check_rel, is_own, own_folder};
 use crate::files::Store;
 use crate::remote::{Location, Remote};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
@@ -69,10 +69,14 @@ impl Root {
 
     /// Create the parent folders of `dest` (inside the root) and return the
     /// real parent. Nothing is created unless the deepest existing ancestor is
-    /// inside the root: a link (junction, symlink) out of it is refused first.
+    /// inside the root: a link (junction, symlink) out of it is refused first,
+    /// and so is the server's own folder.
     pub(super) fn make_parent(&self, rel: &str, dest: &Path) -> OpResult<PathBuf> {
         let outside = || OpError::new(ErrorCode::Forbidden, format!("{rel:?} is outside the served folder"));
         let parent = dest.parent().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "bad path"))?;
+        if self.is_own(dest) {
+            return Err(own_folder());
+        }
         let mut existing = parent;
         while fs::symlink_metadata(existing).is_err() {
             existing = existing.parent().ok_or_else(outside)?;
@@ -81,12 +85,20 @@ impl Root {
         if !real.starts_with(&self.folder) {
             return Err(outside());
         }
+        if self.is_own(&real) {
+            return Err(own_folder());
+        }
         fs::create_dir_all(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
         let real_parent = fs::canonicalize(parent).map_err(|e| OpError::io(e.to_string(), &e))?;
         if !real_parent.starts_with(&self.folder) {
             return Err(outside());
         }
         Ok(real_parent)
+    }
+
+    /// Whether `path` (in the served folder) is the server's own folder or in it.
+    fn is_own(&self, path: &Path) -> bool {
+        path.strip_prefix(&self.folder).is_ok_and(is_own)
     }
 
     /// Error messages name files relative to the served folder: clients never
@@ -119,12 +131,17 @@ impl Root {
         s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
     }
 
-    /// A client path (relative to the root) to an existing file inside the root.
+    /// A client path (relative to the root) to an existing file inside the
+    /// root. The server's own folder is as if it were not there.
     pub(super) fn resolve(&self, rel: &str) -> OpResult<PathBuf> {
         let p = self.folder.join(check_rel(rel)?);
-        let real = fs::canonicalize(&p).map_err(|_| OpError::new(ErrorCode::NotFound, format!("no model {rel:?} in the served folder")))?;
+        let missing = || OpError::new(ErrorCode::NotFound, format!("no model {rel:?} in the served folder"));
+        let real = fs::canonicalize(&p).map_err(|_| missing())?;
         if !real.starts_with(&self.folder) {
             return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?} is outside the served folder")));
+        }
+        if self.is_own(&real) {
+            return Err(missing());
         }
         if !real.is_file() {
             return Err(OpError::new(ErrorCode::NotFound, format!("{rel:?} is not a file")));
@@ -145,7 +162,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ifcnext_ws_{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("sub/a.ifc"), "x").unwrap();
-        let ws = Workspace::new(&dir, 2).unwrap();
+        let ws = Workspace::new(&dir, 2).unwrap().local();
         assert!(ws.root.resolve("sub/a.ifc").is_ok());
         assert_eq!(ws.root.resolve("../a.ifc").unwrap_err().code, "forbidden");
         assert_eq!(ws.root.resolve("sub/../../x.ifc").unwrap_err().code, "forbidden");
@@ -159,7 +176,7 @@ mod tests {
         for bad in ["..\\a.ifc", "..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "./sub/a.ifc", "sub/./a.ifc", "sub//a.ifc", "sub\\\\a.ifc", "sub/", "\\a.ifc", "."] {
             assert_eq!(ws.root.resolve(bad).unwrap_err().code, "forbidden", "{bad}");
         }
-        let writable = Workspace::new(&dir, 2).unwrap().with_writes(true);
+        let writable = Workspace::new(&dir, 2).unwrap().with_writes(true).local();
         assert_eq!(writable.upload("..\\..\\x.ifc", &mut &b"ISO-10303-21;END-ISO-10303-21;"[..], 0, None, false).unwrap_err().code, "forbidden");
         assert_eq!(writable.create(&json!({"path": "sub\\..\\..\\x.ifc"})).unwrap_err().code, "forbidden");
         fs::write(dir.join("sub/b.IFC.gz"), "x").unwrap();
@@ -191,7 +208,7 @@ mod tests {
                 let _ = req.respond(r);
             }
         });
-        let ws = Workspace::new(Path::new(&format!("http://{addr}/m/?sig=SECRETSIGNATURE")), 2).unwrap();
+        let ws = Workspace::new(Path::new(&format!("http://{addr}/m/?sig=SECRETSIGNATURE")), 2).unwrap().local();
         assert!(ws.model("sub\\a.ifc").is_ok());
         for bad in ["..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "../x.ifc", "./sub/a.ifc", "sub//a.ifc", "..%2Fx.ifc/..", "/x.ifc"] {
             let e = ws.model(bad).err().unwrap();
@@ -202,7 +219,7 @@ mod tests {
         assert!(!seen.is_empty() && seen.iter().all(|s| s.ends_with(" /m/sub/a.ifc?sig=SECRETSIGNATURE")), "{seen:?}");
         // object storage roots: refused before any request is made
         for root in ["s3://bkt/p", "az://acc/models/p"] {
-            let ws = Workspace::new(Path::new(root), 2).unwrap();
+            let ws = Workspace::new(Path::new(root), 2).unwrap().local();
             for bad in ["..\\other\\x.ifc", "..\\..\\x.ifc", "sub/../../x.ifc"] {
                 assert_eq!(ws.model(bad).err().unwrap().code, "forbidden", "{root} {bad}");
             }

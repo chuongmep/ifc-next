@@ -70,7 +70,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
 | model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
-| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}` |
+| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
 | model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `validate` | call | `{"rules","max_failures"?,"values"?,"ids"?,"only"?,"severity"?,"format"?}`: check the data against rules, see [Validation](#validation) |
@@ -86,7 +86,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
-`max_bytes` (`open`, `open.stream`): the largest model to accept, in bytes. For gzip it counts
+`max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
 bytes are in; for a plain file it is the file size. A larger model fails with `too_large`.
 Absent, `null` or `0`: no limit. Use it for models from untrusted sources.
@@ -360,7 +360,8 @@ Values and conventions:
   written as `IfcBuildingElementProxy` with the class name in `ObjectType`, and a warning.
 - **Properties.** `{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"}}`: strings →
   `IfcLabel` (`IfcText` over 255 chars), booleans → `IfcBoolean`, integers → `IfcInteger`,
-  other numbers → `IfcReal`, `{"type":"IfcLengthMeasure","value":2.5}` for explicit types;
+  other numbers → `IfcReal`, `{"type":"IfcLengthMeasure","value":2.5}` for explicit types
+  (a value that does not fit the type, such as a number for an `IfcLabel`, is an error);
   `null` is skipped. Quantities: `{"Qto_WallBaseQuantities":{"Length":4000,
   "NetVolume":{"type":"volume","value":2.4}}}` (type from the name when omitted:
   `*Area*`, `*Volume*`, `*Count*`, `*Weight*`, else length).
@@ -470,7 +471,8 @@ Values and conventions:
   quantities; `Name` (+ IFC4 `Description`, `Category`) of materials; `Source`,
   `Edition`, `Name` of classifications. Any other attribute is set by its
   0-based index. Values: string, number, boolean, `null` (`$`),
-  `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP.
+  `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP
+  (exactly one complete value). A GlobalId cannot be `null`.
   A number given for a text attribute is written as text (`2.5` → `'2.5'`); numbers
   and booleans are refused for enumerations and GlobalIds, booleans for text.
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
@@ -482,14 +484,16 @@ Values and conventions:
   set is refused, ... are all or nothing. The editor goes on after an error.
 - **Ids of the file in writer operations** (`"type": 14`, `"material": 13`, a `pset`
   `element`) must exist and be of the right kind: a type object, a material
-  (`IfcMaterial`, layer set, ...), an object (not a relationship or a property set).
+  (`IfcMaterial`, layer set, ...), an object (not a relationship, a property set or a type
+  object: `set_property` and `set_quantity` change the sets of a type object).
 - **Property sets in IFC4 lists.** `IfcRelDefinesByProperties` whose
   RelatingPropertyDefinition is a list (`(#1,#2)` or
   `IFCPROPERTYSETDEFINITIONSET((#1,#2))`) are read and edited like single sets.
 - **Properties.** Values as for writers (strings → `IfcLabel`, booleans → `IfcBoolean`,
   integers → `IfcInteger`, numbers → `IfcReal`, `{"type","value"}` for measures). A new
   value keeps the measure type of the old one when it is of the same kind, so
-  `IFCLENGTHMEASURE(200.)` becomes `IFCLENGTHMEASURE(250.)`. `null` removes the
+  `IFCLENGTHMEASURE(200.)` becomes `IFCLENGTHMEASURE(250.)`; a fraction given for an
+  integer is written as `IFCREAL`. The sets of a type object are in its `HasPropertySets`. `null` removes the
   property; a set left empty is removed with its relationship. A missing set is
   created (`IfcPropertySet` + `IfcRelDefinesByProperties`). Only occurrence sets are
   changed. A value that comes from the element's type is overridden by a new

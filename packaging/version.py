@@ -53,6 +53,21 @@ MINOR_VERSIONS = [
         "site/ja/docs/web-viewer.html",
     )
 ]
+# `ifcnext-x = "0.5"` and `ifcnext = { version = "0.5"`: what the docs tell a Rust user to write
+MINOR_VERSIONS += [
+    (rel, re.compile(r'(\bifcnext[a-z-]* = (?:\{ version = )?")(\d+\.\d+)(")'))
+    for rel in (
+        "bindings/README.md",
+        "crates/ifcnext/README.md",
+        "crates/ifcnext/src/lib.rs",
+        "crates/ifcnext-clash/README.md",
+        "crates/ifcnext-core/README.md",
+        "crates/ifcnext-edit/README.md",
+        "crates/ifcnext-write/README.md",
+        "site/tools/gen-sdk.mjs",
+        *(f"site/{lang}docs/{page}.html" for lang in ("", "vi/", "zh/", "ja/") for page in ("create-ifc", "ifc-export", "sdk-rust")),
+    )
+]
 
 
 def minor(version: str) -> str:
@@ -112,9 +127,9 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
     for rel, pat in MINOR_VERSIONS:
         p = root / rel
         if p.exists():
-            m = pat.search(p.read_text(encoding="utf-8"))
+            seen = {m.group(2) for m in pat.finditer(p.read_text(encoding="utf-8"))}
             # compared as MAJOR.MINOR: stands for the full version when they agree
-            found[f"{rel} (short URL)"] = (want if m.group(2) == minor(want) else m.group(2)) if m else "missing"
+            found[f"{rel} (MAJOR.MINOR)"] = want if seen == {minor(want)} else ", ".join(sorted(seen)) or "missing"
     return found
 
 
@@ -181,7 +196,7 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
             out = pat.sub(lambda m: m.group(1) + minor(new) + m.group(3), text)
             if out != text:
                 p.write_text(out, encoding="utf-8", newline="\n")
-                changed.append(f"{rel} (short URL)")
+                changed.append(f"{rel} (MAJOR.MINOR)")
     return changed
 
 

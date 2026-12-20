@@ -157,6 +157,29 @@ pub struct Test {
 /// Clashes a test reports when it gives no `limit`.
 pub const DEFAULT_LIMIT: usize = 10_000;
 
+/// Most tests [`tests_from_json`] takes in one request.
+pub const MAX_TESTS: usize = 1000;
+
+/// Most pairs of elements with boxes that meet that one test looks at (each
+/// takes 16 bytes). Models give far fewer; a clearance of hundreds of metres gives all.
+const MAX_CANDIDATES: usize = 20_000_000;
+
+fn boolean(v: Option<&Json>, default: bool) -> Result<bool, String> {
+    match v {
+        None | Some(Json::Null) => Ok(default),
+        Some(Json::Bool(b)) => Ok(*b),
+        Some(x) => Err(format!("expected true or false, got {x}")),
+    }
+}
+
+fn string<'a>(v: Option<&'a Json>, default: &'a str) -> Result<&'a str, String> {
+    match v {
+        None | Some(Json::Null) => Ok(default),
+        Some(Json::String(s)) => Ok(s),
+        Some(x) => Err(format!("expected text, got {x}")),
+    }
+}
+
 fn strings(v: Option<&Json>) -> Result<Vec<String>, String> {
     match v {
         None | Some(Json::Null) => Ok(vec![]),
@@ -201,7 +224,7 @@ impl Test {
     /// `{"name","kind":"hard|clearance|duplicate","tolerance"?,"a"?,"b"?,
     ///   "ignore"?:{"same"?,"related"?,"same_model"?},"limit"?}`.
     pub fn from_json(v: &Json) -> Result<Test, String> {
-        let kind = match v.get("kind").and_then(Json::as_str).unwrap_or("hard").to_ascii_lowercase().as_str() {
+        let kind = match string(v.get("kind"), "hard").map_err(|e| format!("kind: {e}"))?.to_ascii_lowercase().as_str() {
             "hard" => Kind::Hard,
             "clearance" => Kind::Clearance,
             "duplicate" | "duplicates" => Kind::Duplicate,
@@ -221,19 +244,18 @@ impl Test {
         };
         let mut ignore = Ignore::default();
         if let Some(i) = v.get("ignore").filter(|i| !i.is_null()) {
+            if !i.is_object() {
+                return Err(format!("ignore is an object, got {i}"));
+            }
             ignore.same = strings(i.get("same")).map_err(|e| format!("ignore.same: {e}"))?;
-            if let Some(r) = i.get("related").and_then(Json::as_bool) {
-                ignore.related = r;
-            }
-            if let Some(r) = i.get("same_model").and_then(Json::as_bool) {
-                ignore.same_model = r;
-            }
+            ignore.related = boolean(i.get("related"), ignore.related).map_err(|e| format!("ignore.related: {e}"))?;
+            ignore.same_model = boolean(i.get("same_model"), ignore.same_model).map_err(|e| format!("ignore.same_model: {e}"))?;
         }
         let limit = match v.get("limit") {
             None | Some(Json::Null) => DEFAULT_LIMIT,
             Some(l) => l.as_u64().filter(|l| *l > 0).ok_or_else(|| format!("limit must be a whole number > 0, got {l}"))? as usize,
         };
-        let name = v.get("name").and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| kind.name().into());
+        let name = string(v.get("name"), kind.name()).map_err(|e| format!("name: {e}"))?.to_string();
         Ok(Test { name, kind, tolerance, a, b, ignore, limit })
     }
 
@@ -260,6 +282,7 @@ pub fn tests_from_json(v: &Json) -> Result<Vec<Test>, String> {
     };
     match list {
         Json::Array(a) if a.is_empty() => Err("no tests given".into()),
+        Json::Array(a) if a.len() > MAX_TESTS => Err(format!("{} tests given, at most {MAX_TESTS} fit in one request", a.len())),
         Json::Array(a) => a.iter().enumerate().map(|(i, t)| Test::from_json(t).map_err(|e| format!("test {}: {e}", i + 1))).collect(),
         Json::Object(_) => Ok(vec![Test::from_json(list)?]),
         x => Err(format!("tests are a list of objects, got {x}")),
@@ -324,7 +347,8 @@ pub struct Report {
     pub models: Vec<String>,
     pub items: Vec<Item>,
     pub tests: Vec<TestResult>,
-    /// Elements whose geometry failed: `(model, id, message)`.
+    /// Elements whose geometry failed: `(model, id, message)`. A test that was
+    /// not run because too many elements are near each other is here too, with id 0.
     pub errors: Vec<(usize, u64, String)>,
     pub mesh_ms: f64,
     pub triangles: usize,
@@ -441,7 +465,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     let mut items: Vec<Item> = vec![];
     let mut geos: Vec<Arc<Geo>> = vec![];
     // per item: (test, side) membership, as test * 2 + side
-    let mut member: Vec<Vec<u16>> = vec![];
+    let mut member: Vec<Vec<usize>> = vec![];
     let mut errors = vec![];
     // related pairs and assembly parent, by (model, id)
     let mut related: Related = HashSet::new();
@@ -453,7 +477,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
         let index = Index::new(model, Need::for_fields(Some(fields.iter().copied())));
         let kernel = Kernel::new(model, kernel_settings());
         // which products some test selects, read before any meshing
-        let chosen: Vec<(u64, Record, Vec<u16>)> = kernel
+        let chosen: Vec<(u64, Record, Vec<usize>)> = kernel
             .products()
             .into_par_iter()
             .filter_map(|id| {
@@ -463,17 +487,17 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
                 let mut on = vec![];
                 for (ti, t) in tests.iter().enumerate() {
                     if t.a.matches(mname, ty, &rec) {
-                        on.push((ti * 2) as u16);
+                        on.push(ti * 2);
                     }
                     if t.b.as_ref().is_some_and(|b| b.matches(mname, ty, &rec)) {
-                        on.push((ti * 2 + 1) as u16);
+                        on.push(ti * 2 + 1);
                     }
                 }
                 (!on.is_empty()).then_some((id, rec, on))
             })
             .collect();
         let kept = cache.as_deref();
-        let meshed: Vec<(u64, Record, Vec<u16>, Meshed, bool)> = chosen
+        let meshed: Vec<(u64, Record, Vec<usize>, Meshed, bool)> = chosen
             .into_par_iter()
             .map(|(id, rec, on)| {
                 if let Some(g) = kept.and_then(|c| c.geos.get(&id)) {
@@ -500,7 +524,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
                         ty: model.type_of(id).unwrap_or_default().to_string(),
                         name: text("name").unwrap_or_default(),
                         storey: text("storey").unwrap_or_default(),
-                        same: same_fields.iter().map(|f| text(f)).collect(),
+                        same: same_fields.iter().map(|f| text(f).filter(|v| !v.is_empty())).collect(),
                     });
                     geos.push(g);
                     member.push(on);
@@ -516,15 +540,15 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     let mesh_ms = t0.ms();
     let triangles = geos.iter().map(|g| g.bvh.tris.len()).sum();
 
-    let ctx = Ctx { items: &items, geos: &geos, related: &related, parent: &parent, same_fields: &same_fields };
+    let ctx = Ctx { items: &items, geos: &geos, related: &related, parent: &parent, same_fields: &same_fields, max_candidates: MAX_CANDIDATES };
     let results = tests
         .iter()
         .enumerate()
         .map(|(ti, t)| {
-            let side = |s: u16| -> Vec<usize> { (0..items.len()).filter(|&i| member[i].contains(&s)).collect() };
-            let a = side((ti * 2) as u16);
-            let b = if t.b.is_some() { side((ti * 2 + 1) as u16) } else { a.clone() };
-            ctx.test(t, &a, &b)
+            let side = |s: usize| -> Vec<usize> { (0..items.len()).filter(|&i| member[i].contains(&s)).collect() };
+            let a = side(ti * 2);
+            let b = if t.b.is_some() { side(ti * 2 + 1) } else { a.clone() };
+            ctx.test(t, &a, &b, &mut errors)
         })
         .collect();
     Report { models: models.iter().map(|m| m.0.to_string()).collect(), items, tests: results, errors, mesh_ms, triangles }
@@ -551,6 +575,31 @@ type Meshed = Result<Option<Arc<Geo>>, String>;
 /// Pairs of `(model, STEP id)` that belong together.
 type Related = HashSet<((usize, u64), (usize, u64))>;
 
+/// Spatial structure types (IFC2X3 to IFC4X3): what is aggregated under them,
+/// such as the rooms of a storey, is no assembly.
+const SPATIAL_STRUCTURE: &[&str] = &[
+    "IFCPROJECT",
+    "IFCSITE",
+    "IFCBUILDING",
+    "IFCBUILDINGSTOREY",
+    "IFCSPACE",
+    "IFCSPATIALZONE",
+    "IFCEXTERNALSPATIALELEMENT",
+    "IFCFACILITY",
+    "IFCFACILITYPART",
+    "IFCFACILITYPARTCOMMON",
+    "IFCBRIDGE",
+    "IFCBRIDGEPART",
+    "IFCROAD",
+    "IFCROADPART",
+    "IFCRAILWAY",
+    "IFCRAILWAYPART",
+    "IFCTUNNEL",
+    "IFCTUNNELPART",
+    "IFCMARINEFACILITY",
+    "IFCMARINEPART",
+];
+
 /// Element pairs the model relates: fillings and their hosts, assemblies and their parts.
 fn read_relations(model: &Model, mi: usize, related: &mut Related, parent: &mut HashMap<(usize, u64), u64>) {
     let refs = |e: &ifcnext::Entity, i: usize| -> Vec<u64> { e.args().ok().and_then(|a| a.get(i).map(|v| v.as_refs())).unwrap_or_default() };
@@ -572,8 +621,11 @@ fn read_relations(model: &Model, mi: usize, related: &mut Related, parent: &mut 
     for ty in ["IFCRELAGGREGATES", "IFCRELNESTS"] {
         for e in model.by_type(ty) {
             if let Some(p) = one(&e, 4) {
+                let assembly = !model.type_of(p).is_some_and(|t| SPATIAL_STRUCTURE.contains(&t));
                 for c in refs(&e, 5) {
-                    parent.insert((mi, c), p);
+                    if assembly {
+                        parent.insert((mi, c), p);
+                    }
                     related.insert(key((mi, p), (mi, c)));
                 }
             }
@@ -595,16 +647,23 @@ struct Ctx<'a> {
     related: &'a Related,
     parent: &'a HashMap<(usize, u64), u64>,
     same_fields: &'a [String],
+    /// [`MAX_CANDIDATES`] (tests use a small number).
+    max_candidates: usize,
 }
 
 impl Ctx<'_> {
-    fn test(&self, t: &Test, a: &[usize], b: &[usize]) -> TestResult {
+    /// Run one test. One with too many candidates finds nothing and says so in `errors`.
+    fn test(&self, t: &Test, a: &[usize], b: &[usize], errors: &mut Vec<(usize, u64, String)>) -> TestResult {
         let t0 = Clock::start();
         let pad = match t.kind {
             Kind::Hard => 0.0,
             Kind::Clearance | Kind::Duplicate => t.tolerance,
         };
-        let pairs = self.candidates(a, b, pad);
+        let Some(pairs) = self.candidates(a, b, pad) else {
+            let max = self.max_candidates;
+            errors.push((0, 0, format!("test {:?} was not run: more than {max} pairs of elements are near each other; choose fewer elements in a and b, or a smaller tolerance", t.name)));
+            return TestResult { test: t.clone(), clashes: vec![], candidates: max, checked: 0, dropped: 0, ms: t0.ms() };
+        };
         let candidates = pairs.len();
         let pairs: Vec<(usize, usize)> = pairs.into_iter().filter(|&(i, j)| !self.ignored(t, i, j)).collect();
         let checked = pairs.len();
@@ -617,27 +676,31 @@ impl Ctx<'_> {
 
     /// Pairs `(i, j)`, `i` from `a` and `j` from `b` (or the other way when
     /// both sets hold both), whose boxes grown by `pad` meet: a sweep along x.
-    fn candidates(&self, a: &[usize], b: &[usize], pad: f64) -> Vec<(usize, usize)> {
+    /// `None` when there are more than `max_candidates`.
+    fn candidates(&self, a: &[usize], b: &[usize], pad: f64) -> Option<Vec<(usize, usize)>> {
         let in_a: HashSet<usize> = a.iter().copied().collect();
         let in_b: HashSet<usize> = b.iter().copied().collect();
         let mut all: Vec<usize> = in_a.union(&in_b).copied().collect();
         all.sort_by(|&i, &j| self.geos[i].bb.lo.x.total_cmp(&self.geos[j].bb.lo.x));
         let mut active: Vec<usize> = vec![];
-        let mut out = HashSet::new();
+        // each pair is met once, when its second element is reached
+        let mut out = vec![];
         for &i in &all {
             let gi = &self.geos[i];
             active.retain(|&j| self.geos[j].bb.hi.x + pad >= gi.bb.lo.x);
             for &j in &active {
                 let cross = (in_a.contains(&i) && in_b.contains(&j)) || (in_b.contains(&i) && in_a.contains(&j));
                 if cross && gi.bb.overlaps(&self.geos[j].bb, pad) {
-                    out.insert(key(i, j));
+                    if out.len() == self.max_candidates {
+                        return None;
+                    }
+                    out.push(key(i, j));
                 }
             }
             active.push(i);
         }
-        let mut out: Vec<_> = out.into_iter().collect();
         out.sort_unstable();
-        out
+        Some(out)
     }
 
     fn ignored(&self, t: &Test, i: usize, j: usize) -> bool {
@@ -674,7 +737,8 @@ impl Ctx<'_> {
             Kind::Hard => overlap(a, b).filter(|(d, _)| *d > t.tolerance).map(|(d, r)| Clash { a: i, b: j, distance: -d, point: r.center(), region: r }),
             Kind::Clearance => {
                 // an element inside another is closer than any gap, though its faces are not
-                let inside = (a.closed && b.bb.contains(a.verts[0]) && b.closed && b.bvh.inside(a.verts[0])) || (b.closed && a.bb.contains(b.verts[0]) && a.bvh.inside(b.verts[0]));
+                // (only a closed mesh has an inside)
+                let inside = (b.closed && b.bb.contains(a.verts[0]) && b.bvh.inside(a.verts[0])) || (a.closed && a.bb.contains(b.verts[0]) && a.bvh.inside(b.verts[0]));
                 let near = if inside { None } else { a.bvh.distance(&b.bvh, t.tolerance) };
                 // nothing nearer than the tolerance: apart. Not so with a tolerance of
                 // about 0: `distance` finds nothing below 0, so look for an overlap
@@ -832,4 +896,30 @@ pub fn clash_key(x: &Item, y: &Item) -> String {
     let id = |i: &Item| if i.guid.is_empty() { format!("#{}", i.id) } else { i.guid.clone() };
     let (p, q) = key(id(x), id(y));
     format!("{p}|{q}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ifcnext::math::v3;
+    use ifcnext::mesh::Mesh;
+
+    #[test]
+    fn a_test_with_too_many_candidates_is_refused() {
+        // three boxes that all overlap: three pairs
+        let boxes = [0.0, 0.1, 0.2].map(|x| Arc::new(geo_of(&Mesh::cuboid(v3(x, 0., 0.), v3(x + 1., 1., 1.))).unwrap()));
+        let item = |id: u64| Item { model: 0, id, guid: String::new(), ty: "IFCWALL".into(), name: String::new(), storey: String::new(), same: vec![] };
+        let items = [item(1), item(2), item(3)];
+        let t = Test::from_json(&json!({"name": "all"})).unwrap();
+        let run = |max_candidates: usize| {
+            let ctx = Ctx { items: &items, geos: &boxes, related: &HashSet::new(), parent: &HashMap::new(), same_fields: &[], max_candidates };
+            let mut errors = vec![];
+            let result = ctx.test(&t, &[0, 1, 2], &[0, 1, 2], &mut errors);
+            (result.clashes.len(), result.candidates, errors)
+        };
+        assert_eq!(run(3), (3, 3, vec![]));
+        let (clashes, _, errors) = run(2);
+        assert_eq!((clashes, errors.len()), (0, 1));
+        assert!(errors[0].2.contains("\"all\" was not run: more than 2 pairs"), "{}", errors[0].2);
+    }
 }

@@ -1,10 +1,88 @@
 //! What a request says: its path, query string and body.
 
 use super::limits::Held;
-use crate::httpd::Request;
+use super::reply::ApiError;
+use super::App;
+use crate::workspace::Session;
+use axum::body::{Body, Bytes};
+use axum::extract::{FromRequest, FromRequestParts, Request};
+use axum::http::request::Parts;
+use axum::http::uri::PathAndQuery;
+use axum::http::{HeaderMap, Uri};
+use http_body_util::BodyExt;
 use ifcnext_ops::{args, ErrorCode, OpError};
 use serde_json::{Map, Value as Json};
-use std::io::Read;
+use std::io::{self, Read};
+use std::time::Duration;
+
+/// One read from a client that sends a body.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The value of the first header `name`, if any (text).
+pub(super) fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
+}
+
+/// The decoded path of a request, as download links sign it: `/v1/...`.
+#[derive(Clone)]
+pub(super) struct RoutePath(pub(super) String);
+
+/// The path of `uri` (decoded), and `uri` as the router matches it: the path
+/// of a file or a model, which may hold any number of `/`, is one segment, so
+/// that `/v1/projects/{project}/models/{model}/versions` is a route.
+/// `None` for a target that is no path (`GET example`).
+pub(super) fn route_uri(uri: &Uri) -> Option<(RoutePath, Uri)> {
+    if uri.path().is_empty() {
+        return None;
+    }
+    let path = api_path(&percent_decode(uri.path(), false));
+    let segments = segments(&path);
+    let mut routed: String = segments.iter().map(|s| format!("/{}", percent_encode_segment(s))).collect();
+    if let Some(q) = uri.query() {
+        routed = format!("{routed}?{q}");
+    }
+    let routed = Uri::from(routed.parse::<PathAndQuery>().ok()?);
+    Some((RoutePath(path), routed))
+}
+
+fn segments(path: &str) -> Vec<&str> {
+    if let Some(file) = path.strip_prefix("/v1/files/").filter(|f| !f.is_empty()) {
+        let sub = ["content", "link"].into_iter().find_map(|s| Some((file.strip_suffix(s)?.strip_suffix('/')?, s)));
+        return match sub {
+            Some((file, sub)) => vec!["v1", "files", file, sub],
+            None => vec!["v1", "files", file],
+        };
+    }
+    let path = path.trim_end_matches('/');
+    let Some((project, models)) = path.strip_prefix("/v1/projects/").and_then(|p| p.split_once("/models/")).filter(|(p, _)| !p.contains('/')) else {
+        return path.strip_prefix('/').unwrap_or(path).split('/').collect();
+    };
+    let models = models.trim_start_matches('/');
+    // without an .ifc it is a folder
+    let (model, sub) = models.split_at(model_end(models).unwrap_or(models.len()));
+    let mut out = vec!["v1", "projects", project, "models", model];
+    out.extend(sub.split('/').filter(|s| !s.is_empty()));
+    out
+}
+
+/// Whether `path` names a model (else a folder).
+pub(super) fn is_model_path(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".ifc")
+}
+
+/// Where the model's path ends in `models`: after its `.ifc`; what follows
+/// names what to do with it. `None` when it names no model.
+fn model_end(models: &str) -> Option<usize> {
+    let mut at = 0;
+    for seg in models.split('/') {
+        at += seg.len();
+        if is_model_path(seg) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
 
 /// The route of a request path: the API is under `/api/v1` (and, as in
 /// 0.4 and before, under `/v1`), so a proxy on a domain may send it `/api/*` alone;
@@ -89,47 +167,123 @@ pub(super) fn percent_encode_segment(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// The media type of the body must be one of `allowed` (parameters such as `charset` are ignored).
-pub(super) fn check_content_type(req: &Request<'_>, allowed: &[&str]) -> Result<(), OpError> {
-    let ct = req.header("Content-Type").unwrap_or("");
-    let media = ct.split(';').next().unwrap_or("").trim();
-    if allowed.iter().any(|a| media.eq_ignore_ascii_case(a)) {
+/// The media type of the body must be `application/json` (parameters such as `charset` are ignored).
+fn check_content_type(headers: &HeaderMap) -> Result<(), OpError> {
+    let ct = header(headers, "Content-Type").unwrap_or("");
+    if ct.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") {
         Ok(())
     } else {
-        Err(OpError::new(ErrorCode::UnsupportedMediaType, format!("Content-Type must be {} (got {:?})", allowed.join(" or "), ct)))
+        Err(OpError::new(ErrorCode::UnsupportedMediaType, format!("Content-Type must be application/json (got {ct:?})")))
     }
 }
 
-pub(super) fn read_body(req: &mut Request<'_>, limit: usize) -> Result<(Vec<u8>, Held), OpError> {
-    // refused before a byte is read: the connection then closes instead of skipping it
-    if let Some(n) = req.body_length().filter(|&n| n > limit as u64) {
-        return Err(OpError::new(ErrorCode::TooLarge, format!("request body of {n} bytes is over {limit} bytes")));
+/// `Content-Length`, when the body has one (not chunked).
+pub(super) fn body_length(headers: &HeaderMap) -> Option<u64> {
+    header(headers, "Content-Length")?.parse().ok()
+}
+
+/// The next bytes of a body, `None` at its end.
+async fn next_chunk(body: &mut Body) -> io::Result<Option<Bytes>> {
+    loop {
+        let frame = tokio::time::timeout(READ_TIMEOUT, body.frame()).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the client stopped sending"))?;
+        let Some(frame) = frame else { return Ok(None) };
+        // a frame without data holds trailers, which are ignored
+        if let Ok(data) = frame.map_err(io::Error::other)?.into_data() {
+            return Ok(Some(data));
+        }
     }
-    // the bytes it will hold: its length, or (chunked) as many as it may send
-    let want = req.body_length().map_or(limit, |n| n as usize);
-    let held = Held::take(want)?;
-    let mut body = Vec::new();
-    req.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("cannot read the request body: {e}")))?;
-    if body.len() > limit {
-        return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {limit} bytes")));
+}
+
+/// A body read by blocking code: on a thread of [`super::blocking`] only.
+pub(super) struct BodyReader {
+    body: Body,
+    chunk: Bytes,
+    runtime: tokio::runtime::Handle,
+}
+
+impl BodyReader {
+    pub(super) fn new(body: Body) -> BodyReader {
+        BodyReader { body, chunk: Bytes::new(), runtime: tokio::runtime::Handle::current() }
     }
-    Ok((body, held))
+}
+
+impl Read for BodyReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.chunk.is_empty() {
+            match self.runtime.block_on(next_chunk(&mut self.body))? {
+                Some(c) => self.chunk = c,
+                None => return Ok(0),
+            }
+        }
+        let n = buf.len().min(self.chunk.len());
+        buf[..n].copy_from_slice(&self.chunk.split_to(n));
+        Ok(n)
+    }
+}
+
+/// An `application/json` body of at most `LIMIT` bytes, and its share of the
+/// memory for bodies: keep [`Held`] while the request is answered.
+pub(super) struct JsonBytes<const LIMIT: usize>(pub(super) Vec<u8>, pub(super) Held);
+
+impl<const LIMIT: usize> FromRequest<App> for JsonBytes<LIMIT> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, _: &App) -> Result<Self, ApiError> {
+        check_content_type(req.headers())?;
+        let length = body_length(req.headers());
+        // refused before a byte is read: the connection then closes instead of skipping it
+        if let Some(n) = length.filter(|&n| n > LIMIT as u64) {
+            return Err(OpError::new(ErrorCode::TooLarge, format!("request body of {n} bytes is over {LIMIT} bytes")).into());
+        }
+        // the bytes it will hold: its length, or (chunked) as many as it may send
+        let held = Held::take(length.map_or(LIMIT, |n| n as usize))?;
+        let mut body = req.into_body();
+        let mut out = Vec::new();
+        while let Some(chunk) = next_chunk(&mut body).await.map_err(|e| OpError::new(ErrorCode::BadRequest, format!("cannot read the request body: {e}")))? {
+            if out.len() + chunk.len() > LIMIT {
+                return Err(OpError::new(ErrorCode::TooLarge, format!("request body over {LIMIT} bytes")).into());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(JsonBytes(out, held))
+    }
 }
 
 /// Largest body of a request that changes a project or a key.
 pub(super) const SMALL_BODY_LIMIT: usize = 64 << 10;
 
 /// The JSON object of a request body (none: an empty object).
-pub(super) fn json_body(req: &mut Request<'_>, limit: usize) -> Result<(Map<String, Json>, Held), OpError> {
-    check_content_type(req, &["application/json"])?;
-    let (body, held) = read_body(req, limit)?;
-    if body.iter().all(u8::is_ascii_whitespace) {
-        return Ok((Map::new(), held));
+pub(super) struct JsonBody<const LIMIT: usize>(pub(super) Map<String, Json>, pub(super) Held);
+
+impl<const LIMIT: usize> FromRequest<App> for JsonBody<LIMIT> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, app: &App) -> Result<Self, ApiError> {
+        let JsonBytes(body, held) = JsonBytes::<LIMIT>::from_request(req, app).await?;
+        if body.iter().all(u8::is_ascii_whitespace) {
+            return Ok(JsonBody(Map::new(), held));
+        }
+        match serde_json::from_slice::<Json>(&body) {
+            Ok(Json::Object(m)) => Ok(JsonBody(m, held)),
+            Ok(_) => Err(OpError::new(ErrorCode::BadRequest, "the body must be a JSON object").into()),
+            Err(e) => Err(OpError::new(ErrorCode::BadRequest, format!("body is not JSON: {e}")).into()),
+        }
     }
-    match serde_json::from_slice::<Json>(&body) {
-        Ok(Json::Object(m)) => Ok((m, held)),
-        Ok(_) => Err(OpError::new(ErrorCode::BadRequest, "the body must be a JSON object")),
-        Err(e) => Err(OpError::new(ErrorCode::BadRequest, format!("body is not JSON: {e}"))),
+}
+
+/// The arguments of the query string (see [`query_args`]).
+pub(super) struct Query(pub(super) Map<String, Json>);
+
+impl FromRequestParts<App> for Query {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, _: &App) -> Result<Self, ApiError> {
+        Ok(Query(query_args(parts.uri.query().unwrap_or(""))?))
+    }
+}
+
+/// The workspace as the request's caller sees it (set by [`super::auth`]).
+impl FromRequestParts<App> for Session {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, _: &App) -> Result<Self, ApiError> {
+        parts.extensions.get::<Session>().cloned().ok_or_else(|| OpError::new(ErrorCode::Unauthorized, "not authenticated").into())
     }
 }
 
@@ -150,5 +304,30 @@ mod tests {
         assert_eq!(percent_decode("%41%zz%4", true), "A%zz%4");
         assert_eq!(percent_decode("/api/v1/files/a+b%20c.ifc", false), "/api/v1/files/a+b c.ifc");
         assert_eq!(percent_decode("a+b", true), "a b");
+    }
+
+    #[test]
+    fn paths_of_files_and_models_are_one_segment() {
+        let route = |p: &str| route_uri(&p.parse().unwrap()).map(|(d, u)| (d.0, u.to_string())).unwrap();
+        for (path, routed) in [
+            ("/", "/"),
+            ("/api/health", "/health"),
+            ("/api/v1/count?model=a%20b.ifc", "/v1/count?model=a%20b.ifc"),
+            ("/v1/projects/", "/v1/projects"),
+            ("/api/v1/projects/p", "/v1/projects/p"),
+            ("/api/v1/projects/p/models/", "/v1/projects/p/models"),
+            ("/api/v1/projects/p/models/Block%20A/a.ifc", "/v1/projects/p/models/Block%20A%2Fa.ifc"),
+            ("/api/v1/projects/p/models/A/a.IFC/versions?limit=1", "/v1/projects/p/models/A%2Fa.IFC/versions?limit=1"),
+            ("/api/v1/projects/p/models/A%2Fa.ifc/count", "/v1/projects/p/models/A%2Fa.ifc/count"),
+            ("/api/v1/projects/p/models/a.ifc/x/y", "/v1/projects/p/models/a.ifc/x/y"),
+            ("/api/v1/projects/p/models/A/B", "/v1/projects/p/models/A%2FB"),
+            ("/api/v1/files/p/A/a.ifc", "/v1/files/p%2FA%2Fa.ifc"),
+            ("/api/v1/files/p/a.ifc/content?sig=x", "/v1/files/p%2Fa.ifc/content?sig=x"),
+            ("/api/v1/files/content", "/v1/files/content"),
+            ("/api/v1/files/a+b.ifc/link", "/v1/files/a%2Bb.ifc/link"),
+        ] {
+            assert_eq!(route(path).1, routed, "{path}");
+        }
+        assert_eq!(route("/api/v1/files/A%20B/a.ifc/content").0, "/v1/files/A B/a.ifc/content");
     }
 }

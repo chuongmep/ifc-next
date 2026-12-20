@@ -119,6 +119,17 @@ fn rooted(r: &Record) -> bool {
     matches!(r.get("guid"), Some(Val::Str(s)) if s.len() == 22)
 }
 
+/// An attribute as the STEP file has it: references, also inside lists, are elements.
+fn from_step(v: &ifcnext::Value) -> Value {
+    if let ifcnext::Value::Ref(id) = v {
+        return Value::Elem(*id);
+    }
+    match v.as_list() {
+        Some(items) => Value::list(items.iter().map(from_step).collect()),
+        None => from_val(&Val::from_value(v)),
+    }
+}
+
 /// A record value as a formula value. Lists become lists; a bounded value
 /// becomes the list `(lower, upper)`.
 fn from_val(v: &Val) -> Value {
@@ -143,10 +154,7 @@ fn from_json(j: &serde_json::Value) -> Value {
         J::Null => Value::Null,
         J::Bool(b) => Value::Bool(*b),
         J::Number(n) => n.as_f64().map(Value::Num).unwrap_or(Value::Null),
-        J::String(s) => match s.strip_prefix('#').and_then(|d| d.parse::<u64>().ok()) {
-            Some(id) => Value::Elem(id),
-            None => Value::str(s.as_str()),
-        },
+        J::String(s) => Value::str(s.as_str()),
         J::Array(a) => Value::list(a.iter().map(from_json).collect()),
         J::Object(_) => Value::str(j.to_string()),
     }
@@ -166,21 +174,7 @@ impl Env<'_, '_> {
 
     pub(super) fn raw(&self, id: u64, i: usize) -> EvalResult {
         let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
-        Ok(match a.get(i) {
-            None => Value::Null,
-            Some(v) => match v {
-                ifcnext::Value::Ref(r) => Value::Elem(*r),
-                v if v.as_list().is_some() => {
-                    let refs = v.as_refs();
-                    if !refs.is_empty() && refs.len() == v.as_list().map_or(0, |l| l.len()) {
-                        Value::list(refs.into_iter().map(Value::Elem).collect())
-                    } else {
-                        from_val(&Val::from_value(v))
-                    }
-                }
-                v => from_val(&Val::from_value(v)),
-            },
-        })
+        Ok(a.get(i).map_or(Value::Null, from_step))
     }
 
     /// Read a field of entity `id`.

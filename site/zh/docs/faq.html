@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d48f23108034">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>常见问题与故障排除 · ifcnext 文档</title>
 <meta name="description" content="使用 ifcnext 时常见问题的解答。">
@@ -23,11 +23,13 @@
 
 <h2 id="general">一般问题</h2>
 <h3 id="is-ifcnext-a-replacement-for-ifcopenshell">ifcnext 能替代 IfcOpenShell 吗？</h3>
-<p>在读取、查询、校验文件结构和转换几何方面，可以，而且它专为超大文件而设计。它不能替代 IfcOpenShell 的 Python 编辑 API、BCF/IDS 工具或 EXPRESS 规则检查。参见<a href="roadmap.html">路线图</a>。</p>
+<p>在读取、查询、校验文件结构和转换几何方面，可以，而且它专为超大文件而设计。它不能替代 IfcOpenShell 的 Python 编辑 API、BCF 工具或 EXPRESS 规则检查。参见<a href="roadmap.html">路线图</a>。</p>
 <h3 id="which-ifc-versions-are-supported">支持哪些 IFC 版本？</h3>
-<p>IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（<code>.ifc</code>）。读取器不依赖 schema，因此混有厂商自定义实体的文件也能打开。<code>.ifczip</code> 和 <code>.ifcxml</code> 不能直接读取：请先解压 <code>.ifczip</code>。</p>
+<p>IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（<code>.ifc</code>）。读取器不依赖 schema，因此混有厂商自定义实体的文件也能打开。<code>.ifc.gz</code> 可直接读取。<code>.ifczip</code> 和 <code>.ifcxml</code> 不能直接读取：请先解压 <code>.ifczip</code>。</p>
 <h3 id="does-it-modify-my-files">它会修改我的文件吗？</h3>
-<p>不会。ifcnext 以只读方式打开 IFC 文件。它唯一会自行写入的文件是 <code>.ifcx</code> 索引，而且只在你运行 <code>ifcnext index</code> 时写入。</p>
+<p>只有在你要求时才会。读取类命令以只读方式打开文件。<code>ifcnext edit FILE SPEC</code> 完成后会<b>替换该文件</b>；
+加上 <code>-o OUT</code> 可把结果写到别处并保留原文件。<code>ifcnext index</code> 会在文件旁写入 <code>.ifcx</code> 索引。
+服务器不会改动任何模型，除非启动时带有 <code>--allow-upload</code> 或 <code>--allow-write</code>；此时每次上传或编辑都会添加新版本并保留旧版本。</p>
 <h3 id="can-i-use-it-in-a-commercial-closed-source-product">可以在商业闭源产品中使用它吗？</h3>
 <p>可以，需遵守 LGPL-3.0-or-later 的常规条件。使用以共享库形式加载 ifcnext 的 SDK 包是没问题的。你对 ifcnext 本身所做的修改如果对外分发，必须以 LGPL 共享。如果静态链接（Rust crate、WebAssembly、C 静态库），用户必须能够用修改过的 ifcnext 重新链接你的程序。无论哪种方式，都要附带许可声明。详见<a href="introduction.html#licence">许可</a>（不构成法律建议）。</p>
 
@@ -42,7 +44,7 @@
 <h3 id="why-is-storey-empty-for-some-elements">为什么有些构件的 <code>storey</code> 为空？</h3>
 <p>该构件没有直接或通过其父级包含在某个楼层中，例如直接挂在场地或建筑上的构件，或宿主未被包含的嵌套构件。<code>container</code> 显示最近的空间容器，不论其类型。</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">如何查询名称中带点号或空格的属性？</h3>
-<p>给整个筛选条件加上引号：<code>-w "Identity Data.Type Mark=W1"</code>。第一个点号之前的文本是属性集，其余部分是属性名称。</p>
+<p>给整个筛选条件加上引号：<code>-w "Identity Data.Type Mark=W1"</code>。点号把属性集与属性名称分开。两者本身也可以含有点号（<code>Acme.Common.IsExternal</code>）：使用该构件所具有的最长的属性集名称。</p>
 
 <h2 id="performance">性能</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">在大文件上第一条命令很慢，之后的很快，为什么？</h3>
@@ -58,7 +60,7 @@
 
 <h2 id="geometry">几何</h2>
 <h3 id="some-elements-are-missing-from-my-glb">我的 GLB 中缺少一些构件。</h3>
-<p>查看摘要行：<code>failed</code> 统计的是几何无法构建的产品数。用 <code>-v</code> 运行可以查看是哪些产品及原因。<code>IfcSpace</code> 和 <code>IfcOpeningElement</code> 默认被排除；用
+<p>查看摘要行：<code>failed</code> 统计的是几何无法构建的产品数。用 <code>-vv</code> 运行可以查看是哪些产品及原因。<code>IfcSpace</code> 和 <code>IfcOpeningElement</code> 默认被排除；用
 <code>--exclude ""</code> 包含所有内容，或用 <code>--include IfcSpace</code>。只有轴线或平面轮廓表示的产品没有可导出的实体。</p>
 <h3 id="the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer">模型离原点很远，或在查看器中抖动。</h3>
 <p>地理参考模型使用很大的坐标，查看器中的 32 位浮点数在这种范围内会丢失精度。请用 <code>--center</code> 导出。</p>

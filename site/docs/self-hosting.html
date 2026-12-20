@@ -65,7 +65,7 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <div class="table-wrap"><table>
 <tr><th>Image tag</th><th>Contents</th></tr>
 <tr><td><code>latest</code></td><td>The newest release (the default in <code>compose.yaml</code>)</td></tr>
-<tr><td><code>0.2.0</code>, <code>0.2</code></td><td>A release, or the newest patch of a minor version. Pin one of these in production.</td></tr>
+<tr><td><code>X.Y.Z</code>, <code>X.Y</code></td><td>A release, or the newest patch of a minor version. Pin one of these in production.</td></tr>
 <tr><td><code>edge</code></td><td>The <code>main</code> branch, rebuilt on every commit</td></tr>
 </table></div>
 
@@ -76,7 +76,7 @@ credentials as variables (see <a href="cloud-storage.html#serve">Read from S3, A
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
 <tr><td><code>IFCNEXT_TOKEN</code></td><td>this, or an admin login</td><td>The bearer token clients send (<a href="http-api.html#authorization">Authorization</a>)</td></tr>
 <tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>none</td><td>The admin's username, to log in with <code>POST /api/v1/auth/login</code> (<a href="http-api.html#login">Admin login</a>)</td></tr>
-<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>none</td><td>The admin's password, at least 12 characters</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>none</td><td>The admin's password, at least 12 characters. Logins and download links are signed with <code>.ifcnext/login/secret.json</code> in the store. If the server reports that file as damaged, delete it and start again: everyone logs in again, and the links made before end.</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Image tag</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Port on the host</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Folder with the <code>.ifc</code> files, served as <code>/data</code></td></tr>
@@ -335,8 +335,9 @@ dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
 text. Bind ifcnext to <code>127.0.0.1</code> and let the proxy face the internet: only the proxy should reach
 ifcnext's port. <code>ifcnext serve</code> prints a warning when <code>--bind</code> is not a loopback address. Its
 built-in HTTP server has fixed limits (request line and each header 8 KiB, 100 headers, 30 s to send the head,
-<code>--max-connections</code> open connections) and a <a href="http-api.html#rate-limits">rate limit</a> per API key
-and per address, but no TLS and no limit on how long a client takes: the proxy adds those.</p>
+<code>--max-connections</code> open connections), drops a client that sends nothing of a body for 30 s or takes nothing of a
+reply for 60 s, and has a <a href="http-api.html#rate-limits">rate limit</a> per API key and per address, but no TLS and no
+limit on how long a whole request takes: the proxy adds those.</p>
 <div class="callout warn">
 <strong>Exposing serve beyond localhost</strong>
 Do not put <code>ifcnext serve</code> directly on a public network. Run it behind a reverse proxy such as nginx or Caddy
@@ -419,9 +420,10 @@ root this also keeps clients away from other paths on the host, other buckets an
 under <code>--memory-mb</code> (see <a href="#memory">Memory</a>). Uploads stop at <code>--max-upload-mb</code>
 (default 1024), request bodies held at once at 64 MB (more get <code>503</code>), and one conversion runs at a time.
 Streams are produced in bounded batches, and at most <code>--max-models</code> models are kept open.</li>
-<li><b>One token.</b> Everyone with the token has the same access. For per-user access, put the server behind an
-identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) and use <code>--no-auth</code>. For read-only and
-read-write users, run two servers on the same folder, one of them with <code>--allow-write</code> and its own token.</li>
+<li><b>A key for each.</b> Whoever has the server's token is an admin. Give people and programs
+<a href="http-api.html#api-keys">API keys</a> instead: each may read, write or administer only the projects and folders you
+name, may expire, and is revoked without a restart. Or let an identity-aware proxy (OAuth2 Proxy, Cloudflare Access,
+Tailscale) decide who comes in, and use <code>--no-auth</code>: then everyone it lets in has the same access.</li>
 </ul>
 
 <h2>Large models on a server</h2>

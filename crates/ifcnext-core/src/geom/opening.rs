@@ -95,16 +95,18 @@ impl Kernel<'_> {
 /// triangle in it, the box lies wholly inside the part (a closed solid).
 /// An open surface with no triangle in the box has nothing to trim there.
 fn cut_needed(c: &boxcut::Cutter, m: &Mesh, closed: bool, eps: f64) -> bool {
-    let Some((lo, hi)) = c.bbox else { return false };
-    let ext = hi - lo;
-    let pad = v3(ext.x * 0.01 + eps, ext.y * 0.01 + eps, ext.z * 0.01 + eps);
+    let (Some((lo, hi)), Some((part_lo, part_hi))) = (c.bbox, m.bbox()) else { return false };
+    let (ext, part) = (hi - lo, part_hi - part_lo);
+    // less for a thin part: 1 % of a deep opening would hide a thin layer at its edge
+    let border = |cutter: f64, part: f64| (cutter * 0.01).min(part * 0.25) + eps;
+    let pad = v3(border(ext.x, part.x), border(ext.y, part.y), border(ext.z, part.z));
     let (blo, bhi) = (lo + pad, hi - pad);
     if blo.x >= bhi.x || blo.y >= bhi.y || blo.z >= bhi.z {
         return true; // too thin to tell: cut
     }
     let (centre, half) = ((blo + bhi) * 0.5, (bhi - blo) * 0.5);
     // a cutter that is not its box (an arched window): the faces in the box
-    // must also meet the cutter itself, shrunk by 1 % about its middle
+    // must also meet the cutter itself, shrunk about its middle as its box is
     let mut shrunk: Option<Mesh> = None;
     for t in &m.tri {
         let q = t.map(|i| m.pos[i as usize]);
@@ -120,7 +122,9 @@ fn cut_needed(c: &boxcut::Cutter, m: &Mesh, closed: bool, eps: f64) -> bool {
         }
         let k = shrunk.get_or_insert_with(|| {
             let mid = (lo + hi) * 0.5;
-            Mesh { pos: c.mesh.pos.iter().map(|&p| mid + (p - mid) * 0.98).collect(), tri: c.mesh.tri.clone() }
+            let scale = v3((bhi.x - blo.x) / ext.x, (bhi.y - blo.y) / ext.y, (bhi.z - blo.z) / ext.z);
+            let shrink = |p: V3| mid + v3((p.x - mid.x) * scale.x, (p.y - mid.y) * scale.y, (p.z - mid.z) * scale.z);
+            Mesh { pos: c.mesh.pos.iter().map(|&p| shrink(p)).collect(), tri: c.mesh.tri.clone() }
         });
         if triangle_meets_solid(q, k) {
             return true;
@@ -322,5 +326,13 @@ mod voided_tests {
         assert!(segment_hits_triangle(v3(0.2, 0.2, -1.0), v3(0.2, 0.2, 1.0), p, q, r));
         assert!(!segment_hits_triangle(v3(0.8, 0.8, -1.0), v3(0.8, 0.8, 1.0), p, q, r));
         assert!(!segment_hits_triangle(v3(0.2, 0.2, 0.5), v3(0.2, 0.2, 1.0), p, q, r));
+    }
+
+    #[test]
+    fn a_thin_layer_at_the_edge_of_an_opening_is_cut() {
+        // an opening 0.6 deep and the last 5 mm of the wall as a part of its own
+        let layer = Mesh::cuboid(v3(0.0, 0.595, 0.0), v3(4.0, 0.6, 3.0));
+        let hole = Mesh::cuboid(v3(1.0, 0.0, 1.0), v3(2.0, 0.6, 2.0));
+        assert!(cut_needed(&boxcut::Cutter::new(hole, 1e-5), &layer, true, 1e-5));
     }
 }

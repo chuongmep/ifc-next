@@ -102,16 +102,17 @@ pub struct Record {
 
 impl Record {
     /// Built-in field, or `Pset.Prop` (exact first, then case-insensitive:
-    /// `Name` is `name`).
+    /// `Name` is `name`). Both names may contain dots: the longest set name
+    /// that fits is taken.
     pub fn get(&self, field: &str) -> Option<&Val> {
         if let Some((_, v)) = self.fields.iter().find(|f| f.0 == field).or_else(|| self.fields.iter().find(|f| f.0.eq_ignore_ascii_case(field))) {
             return Some(v);
         }
-        let (ps, p) = field.split_once('.')?;
-        self.props
-            .iter()
-            .find(|x| x.0 == ps && x.1 == p)
-            .or_else(|| self.props.iter().find(|x| x.0.eq_ignore_ascii_case(ps) && x.1.eq_ignore_ascii_case(p)))
+        // (set, property) for every dot of the field, the last one first
+        let splits = || field.rmatch_indices('.').map(|(dot, _)| (&field[..dot], &field[dot + 1..]));
+        splits()
+            .find_map(|(ps, p)| self.props.iter().find(|x| x.0 == ps && x.1 == p))
+            .or_else(|| splits().find_map(|(ps, p)| self.props.iter().find(|x| x.0.eq_ignore_ascii_case(ps) && x.1.eq_ignore_ascii_case(p))))
             .map(|x| &x.2)
     }
 

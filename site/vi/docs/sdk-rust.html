@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="796aac924553">
+<meta name="ifcnext-source" content="f38bfa299953">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Rust SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -26,10 +26,10 @@
 <h2 id="1-install">1. Cài đặt</h2>
 <pre data-lang="sh"><code>cargo add ifcnext</code></pre>
 <p>Một crate không có phụ thuộc native: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học,
-còn <code>ifcnext::write</code> (file mới), <code>ifcnext::edit</code> (file có sẵn) và <code>ifcnext::clash</code>
-(phát hiện va chạm) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc:
-<code>ifcnext = { version = "0.2", default-features = false }</code>. Mỗi phần cũng được phát hành riêng
-(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>), còn công cụ dòng
+còn <code>ifcnext::write</code> (file mới), <code>ifcnext::edit</code> (file có sẵn), <code>ifcnext::clash</code>
+(phát hiện va chạm), <code>ifcnext::convert</code> (định dạng khác) và <code>ifcnext::validate</code> (kiểm tra dữ liệu) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc:
+<code>ifcnext = { version = "0.5", default-features = false }</code>. Mỗi phần cũng được phát hành riêng
+(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>, <code>ifcnext-convert</code>, <code>ifcnext-validate</code>), còn công cụ dòng
 lệnh cài bằng <code>cargo install ifcnext-cli</code>.</p>
 <p>Yêu cầu: Rust 1.88+.</p>
 
