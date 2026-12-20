@@ -4,6 +4,7 @@ use crate::data::TableSink;
 use crate::output::Sink;
 use crate::table::{Cell, Column, Dataset};
 use crate::{Result, Table, TableReport};
+use ifcnext::common::csv_cell;
 use ifcnext::meta::json_str;
 use ifcnext::query::Record;
 use std::io::Write;
@@ -36,17 +37,8 @@ impl<'a> Delimited<'a> {
                     b => self.line.push(b),
                 }
             }
-        } else if s.bytes().any(|b| matches!(b, b',' | b'"' | b'\n' | b'\r')) {
-            self.line.push(b'"');
-            for b in s.bytes() {
-                if b == b'"' {
-                    self.line.push(b'"');
-                }
-                self.line.push(b);
-            }
-            self.line.push(b'"');
         } else {
-            self.line.extend_from_slice(s.as_bytes());
+            self.line.extend_from_slice(csv_cell(s).as_bytes());
         }
     }
 

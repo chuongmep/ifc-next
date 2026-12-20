@@ -1,7 +1,7 @@
 //! IfcProfileDef → 2D outlines (all parameterised shapes, arbitrary,
 //! derived, mirrored, composite and centre-line profiles).
 
-use super::{ArgsExt, Cx, Kernel};
+use super::{ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Tf};
 use crate::tess::{arc, area2, clean_ring, fillet, offset_polyline, P2};
 use crate::{bail, Result};
@@ -173,7 +173,7 @@ impl Profile {
 }
 
 impl Kernel<'_> {
-    pub(crate) fn profile(&self, id: u64, cx: &mut Cx) -> Result<Vec<Profile>> {
+    pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let mut v: Vec<Profile> = self.profile_d(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
         if v.is_empty() {
@@ -182,14 +182,14 @@ impl Kernel<'_> {
         Ok(v)
     }
 
-    fn curve2d(&self, id: u64, cx: &mut Cx) -> Result<Vec<P2>> {
+    fn curve2d(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<P2>> {
         Ok(self.curve(id, cx)?.into_iter().map(|p| [p.x, p.y]).collect())
     }
 
     /// Profiles of `id`, their points counted in `cx` (each use of a nested
     /// profile again): composite profiles that use the level below several
     /// times cannot grow past [`super::POINTS_MAX`]. Nested profiles are memoised.
-    fn profile_d(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Profile>> {
+    fn profile_d(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         if depth > 16 {
             bail!("profile nesting too deep");
         }
@@ -206,23 +206,23 @@ impl Kernel<'_> {
         Ok(v)
     }
 
-    fn profile_uncached(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Profile>> {
+    fn profile_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let (ty, a) = self.ent(id)?;
         let segs = self.settings.segments;
-        let opt = |i: usize| a.fo(i).unwrap_or(0.0).max(0.0);
+        let opt = |i: usize| a.opt_number(i).unwrap_or(0.0).max(0.0);
         let outline = |corners: Vec<(P2, f64)>| fillet(&corners, segs);
         let mut prof = match ty {
             "IFCARBITRARYCLOSEDPROFILEDEF" | "IFCARBITRARYPROFILEDEFWITHVOIDS" => {
-                let mut p = Profile::new(self.curve2d(a.r(2)?, cx)?);
+                let mut p = Profile::new(self.curve2d(a.reference(2)?, cx)?);
                 for h in a.at(3).as_refs() {
                     p.holes.push(self.curve2d(h, cx)?);
                 }
                 return Ok(vec![p]);
             }
-            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.curve2d(a.r(2)?, cx)?, holes: vec![], open: true }]),
+            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.curve2d(a.reference(2)?, cx)?, holes: vec![], open: true }]),
             "IFCCENTERLINEPROFILEDEF" => {
-                let c = self.curve2d(a.r(2)?, cx)?;
-                let t = a.f(3)? / 2.0;
+                let c = self.curve2d(a.reference(2)?, cx)?;
+                let t = a.number(3)? / 2.0;
                 let mut o = offset_polyline(&c, t);
                 o.extend(offset_polyline(&c, -t).into_iter().rev());
                 return Ok(vec![Profile::new(o)]);
@@ -235,7 +235,7 @@ impl Kernel<'_> {
                 return Ok(v);
             }
             "IFCDERIVEDPROFILEDEF" | "IFCMIRROREDPROFILEDEF" => {
-                let mut v = self.profile_d(a.r(2)?, depth + 1, cx)?;
+                let mut v = self.profile_d(a.reference(2)?, depth + 1, cx)?;
                 let mut tf = self.transform_op(a.at(3)).unwrap_or(Tf::IDENTITY);
                 if ty == "IFCMIRROREDPROFILEDEF" {
                     tf = Tf { x: -tf.x, ..tf };
@@ -249,35 +249,35 @@ impl Kernel<'_> {
                 }
                 return Ok(v);
             }
-            "IFCRECTANGLEPROFILEDEF" => Profile::new(rect(a.f(3)?, a.f(4)?)),
-            "IFCROUNDEDRECTANGLEPROFILEDEF" => Profile::new(rounded_rect(a.f(3)?, a.f(4)?, opt(5), segs)),
+            "IFCRECTANGLEPROFILEDEF" => Profile::new(rect(a.number(3)?, a.number(4)?)),
+            "IFCROUNDEDRECTANGLEPROFILEDEF" => Profile::new(rounded_rect(a.number(3)?, a.number(4)?, opt(5), segs)),
             "IFCRECTANGLEHOLLOWPROFILEDEF" => {
-                let (x, y, t) = (a.f(3)?, a.f(4)?, a.f(5)?);
+                let (x, y, t) = (a.number(3)?, a.number(4)?, a.number(5)?);
                 let mut p = Profile::new(rounded_rect(x, y, opt(7), segs));
                 if 2.0 * t < x && 2.0 * t < y {
                     p.holes.push(rounded_rect(x - 2.0 * t, y - 2.0 * t, opt(6), segs));
                 }
                 p
             }
-            "IFCCIRCLEPROFILEDEF" => Profile::new(ellipse(a.f(3)?, a.f(3)?, segs)),
+            "IFCCIRCLEPROFILEDEF" => Profile::new(ellipse(a.number(3)?, a.number(3)?, segs)),
             "IFCCIRCLEHOLLOWPROFILEDEF" => {
-                let (r, t) = (a.f(3)?, a.f(4)?);
+                let (r, t) = (a.number(3)?, a.number(4)?);
                 let mut p = Profile::new(ellipse(r, r, segs));
                 if t < r {
                     p.holes.push(ellipse(r - t, r - t, segs));
                 }
                 p
             }
-            "IFCELLIPSEPROFILEDEF" => Profile::new(ellipse(a.f(3)?, a.f(4)?, segs)),
+            "IFCELLIPSEPROFILEDEF" => Profile::new(ellipse(a.number(3)?, a.number(4)?, segs)),
             "IFCISHAPEPROFILEDEF" | "IFCASYMMETRICISHAPEPROFILEDEF" => {
-                let bw = a.f(3)?;
-                let h = a.f(4)?;
-                let tw = a.f(5)?;
-                let tfb = a.f(6)?;
+                let bw = a.number(3)?;
+                let h = a.number(4)?;
+                let tw = a.number(5)?;
+                let tfb = a.number(6)?;
                 let rb = opt(7);
                 let asym = ty == "IFCASYMMETRICISHAPEPROFILEDEF";
                 let (bt, tft, rt, re) = if asym {
-                    (a.fo(8).unwrap_or(bw), a.fo(9).unwrap_or(tfb), a.fo(10).unwrap_or(rb), 0.0)
+                    (a.opt_number(8).unwrap_or(bw), a.opt_number(9).unwrap_or(tfb), a.opt_number(10).unwrap_or(rb), 0.0)
                 } else {
                     (bw, tfb, rb, opt(8))
                 };
@@ -298,9 +298,9 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCLSHAPEPROFILEDEF" => {
-                let d = a.f(3)?;
-                let w = a.fo(4).unwrap_or(d);
-                let t = a.f(5)?;
+                let d = a.number(3)?;
+                let w = a.opt_number(4).unwrap_or(d);
+                let t = a.number(5)?;
                 let (x, y) = (w / 2.0, d / 2.0);
                 Profile::new(outline(vec![
                     ([-x, -y], 0.0),
@@ -312,7 +312,7 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCTSHAPEPROFILEDEF" => {
-                let (d, b, tw, tf) = (a.f(3)?, a.f(4)?, a.f(5)?, a.f(6)?);
+                let (d, b, tw, tf) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
                 let (x, w, y) = (b / 2.0, tw / 2.0, d / 2.0);
                 Profile::new(outline(vec![
                     ([-w, -y], opt(9)),
@@ -326,7 +326,7 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCUSHAPEPROFILEDEF" => {
-                let (d, b, tw, tf) = (a.f(3)?, a.f(4)?, a.f(5)?, a.f(6)?);
+                let (d, b, tw, tf) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
                 let (x, y) = (b / 2.0, d / 2.0);
                 Profile::new(outline(vec![
                     ([-x, -y], 0.0),
@@ -340,7 +340,7 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCCSHAPEPROFILEDEF" => {
-                let (d, w, t, g) = (a.f(3)?, a.f(4)?, a.f(5)?, a.f(6)?);
+                let (d, w, t, g) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
                 let r = opt(7);
                 let ro = if r > 0.0 { r + t } else { 0.0 };
                 let (x, y) = (w / 2.0, d / 2.0);
@@ -360,7 +360,7 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCZSHAPEPROFILEDEF" => {
-                let (d, b, tw, tf) = (a.f(3)?, a.f(4)?, a.f(5)?, a.f(6)?);
+                let (d, b, tw, tf) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
                 let (w, y) = (tw / 2.0, d / 2.0);
                 Profile::new(outline(vec![
                     ([-w, -y], 0.0),
@@ -374,7 +374,7 @@ impl Kernel<'_> {
                 ]))
             }
             "IFCTRAPEZIUMPROFILEDEF" => {
-                let (bx, tx, y, off) = (a.f(3)?, a.f(4)?, a.f(5)?, a.fo(6).unwrap_or(0.0));
+                let (bx, tx, y, off) = (a.number(3)?, a.number(4)?, a.number(5)?, a.opt_number(6).unwrap_or(0.0));
                 let (b2, y2) = (bx / 2.0, y / 2.0);
                 Profile::new(vec![[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]])
             }

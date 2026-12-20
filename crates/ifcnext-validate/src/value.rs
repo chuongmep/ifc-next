@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 /// A value.
 #[derive(Clone, Debug, PartialEq)]
-pub enum V {
+pub enum Value {
     /// No value.
     Null,
     /// `true` / `false`.
@@ -26,53 +26,56 @@ pub enum V {
     /// Text.
     Str(Arc<str>),
     /// A list (of elements, of names, of numbers).
-    List(Arc<Vec<V>>),
+    List(Arc<Vec<Value>>),
     /// An entity of the model, by STEP id.
     Elem(u64),
 }
 
+/// Short name of [`Value`].
+pub type V = Value;
+
 /// Relative tolerance of `==` between two numbers.
 pub const NUM_EQ_TOL: f64 = 1e-9;
 
-impl V {
+impl Value {
     /// Text value.
-    pub fn str(s: impl Into<Arc<str>>) -> V {
-        V::Str(s.into())
+    pub fn str(s: impl Into<Arc<str>>) -> Value {
+        Value::Str(s.into())
     }
     /// List value.
-    pub fn list(v: Vec<V>) -> V {
-        V::List(Arc::new(v))
+    pub fn list(v: Vec<Value>) -> Value {
+        Value::List(Arc::new(v))
     }
     /// Whether this is `Null`.
     pub fn is_null(&self) -> bool {
-        matches!(self, V::Null)
+        matches!(self, Value::Null)
     }
     /// `Null`, empty text (spaces only included) or an empty list.
     pub fn is_empty(&self) -> bool {
         match self {
-            V::Null => true,
-            V::Str(s) => s.trim().is_empty(),
-            V::List(l) => l.is_empty(),
+            Value::Null => true,
+            Value::Str(s) => s.trim().is_empty(),
+            Value::List(l) => l.is_empty(),
             _ => false,
         }
     }
     /// Name of the kind of value, for messages.
     pub fn kind(&self) -> &'static str {
         match self {
-            V::Null => "null",
-            V::Bool(_) => "true/false",
-            V::Num(_) => "number",
-            V::Str(_) => "text",
-            V::List(_) => "list",
-            V::Elem(_) => "element",
+            Value::Null => "null",
+            Value::Bool(_) => "true/false",
+            Value::Num(_) => "number",
+            Value::Str(_) => "text",
+            Value::List(_) => "list",
+            Value::Elem(_) => "element",
         }
     }
     /// Numeric value: numbers, text that reads as a number, `true` = 1.
     pub fn as_num(&self) -> Option<f64> {
         match self {
-            V::Num(n) => Some(*n),
-            V::Str(s) => parse_num(s),
-            V::Bool(b) => Some(*b as u8 as f64),
+            Value::Num(n) => Some(*n),
+            Value::Str(s) => parse_num(s),
+            Value::Bool(b) => Some(*b as u8 as f64),
             _ => None,
         }
     }
@@ -82,12 +85,12 @@ impl V {
     /// `Ok(None)` is null; `Err` is text that is not a truth value.
     pub fn truth(&self) -> Result<Option<bool>, String> {
         Ok(Some(match self {
-            V::Null => return Ok(None),
-            V::Bool(b) => *b,
-            V::Num(n) => *n != 0.0 && !n.is_nan(),
-            V::Elem(_) => true,
-            V::List(l) => !l.is_empty(),
-            V::Str(s) => match parse_bool(s) {
+            Value::Null => return Ok(None),
+            Value::Bool(b) => *b,
+            Value::Num(n) => *n != 0.0 && !n.is_nan(),
+            Value::Elem(_) => true,
+            Value::List(l) => !l.is_empty(),
+            Value::Str(s) => match parse_bool(s) {
                 Some(b) => b,
                 None => return Err(format!("{:?} is not true or false", &**s)),
             },
@@ -155,17 +158,17 @@ pub fn num_cmp(a: f64, b: f64) -> Option<Ordering> {
     }
 }
 
-impl fmt::Display for V {
+impl fmt::Display for Value {
     /// Plain text: `Null` is empty, lists are `a, b, c`, elements `#id`
     /// (the evaluator renders elements by name, see `Env::text`).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            V::Null => Ok(()),
-            V::Bool(b) => write!(f, "{b}"),
-            V::Num(n) => f.write_str(&num_text(*n)),
-            V::Str(s) => f.write_str(s),
-            V::Elem(id) => write!(f, "#{id}"),
-            V::List(l) => {
+            Value::Null => Ok(()),
+            Value::Bool(b) => write!(f, "{b}"),
+            Value::Num(n) => f.write_str(&num_text(*n)),
+            Value::Str(s) => f.write_str(s),
+            Value::Elem(id) => write!(f, "#{id}"),
+            Value::List(l) => {
                 for (i, v) in l.iter().enumerate() {
                     if i > 0 {
                         f.write_str(", ")?;
@@ -178,20 +181,20 @@ impl fmt::Display for V {
     }
 }
 
-impl V {
+impl Value {
     /// JSON form: numbers, strings, booleans, `null`, arrays; elements as
     /// `"#id"`.
     pub fn to_json(&self) -> serde_json::Value {
         use serde_json::Value as J;
         match self {
-            V::Null => J::Null,
-            V::Bool(b) => J::Bool(*b),
+            Value::Null => J::Null,
+            Value::Bool(b) => J::Bool(*b),
             // whole numbers as integers: 124, not 124.0
-            V::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => J::from(*n as i64),
-            V::Num(n) => serde_json::Number::from_f64(*n).map(J::Number).unwrap_or(J::Null),
-            V::Str(s) => J::String(s.to_string()),
-            V::Elem(id) => J::String(format!("#{id}")),
-            V::List(l) => J::Array(l.iter().map(V::to_json).collect()),
+            Value::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => J::from(*n as i64),
+            Value::Num(n) => serde_json::Number::from_f64(*n).map(J::Number).unwrap_or(J::Null),
+            Value::Str(s) => J::String(s.to_string()),
+            Value::Elem(id) => J::String(format!("#{id}")),
+            Value::List(l) => J::Array(l.iter().map(Value::to_json).collect()),
         }
     }
 }
@@ -219,23 +222,23 @@ pub enum Key {
 impl Key {
     /// The key of `v` (elements by id; the evaluator turns them into names
     /// first where names are wanted).
-    pub fn of(v: &V) -> Key {
+    pub fn of(v: &Value) -> Key {
         Key::make(v, false)
     }
 
     /// The key of `v` with text kept as it is: case and spaces count
     /// (GlobalIds, or `is_unique(x, true)`).
-    pub fn exact(v: &V) -> Key {
+    pub fn exact(v: &Value) -> Key {
         Key::make(v, true)
     }
 
-    fn make(v: &V, exact: bool) -> Key {
+    fn make(v: &Value, exact: bool) -> Key {
         match v {
-            V::Null => Key::Empty,
-            V::Bool(b) => Key::Bool(*b),
-            V::Num(n) => Key::Num(round_sig(*n).to_bits()),
-            V::Str(s) if exact => if s.is_empty() { Key::Empty } else { Key::Text(s.to_string()) },
-            V::Str(s) => {
+            Value::Null => Key::Empty,
+            Value::Bool(b) => Key::Bool(*b),
+            Value::Num(n) => Key::Num(round_sig(*n).to_bits()),
+            Value::Str(s) if exact => if s.is_empty() { Key::Empty } else { Key::Text(s.to_string()) },
+            Value::Str(s) => {
                 let t = s.trim();
                 if t.is_empty() {
                     Key::Empty
@@ -247,8 +250,8 @@ impl Key {
                     Key::Text(t.to_lowercase())
                 }
             }
-            V::Elem(id) => Key::Elem(*id),
-            V::List(l) => Key::List(l.iter().map(|x| Key::make(x, exact)).collect()),
+            Value::Elem(id) => Key::Elem(*id),
+            Value::List(l) => Key::List(l.iter().map(|x| Key::make(x, exact)).collect()),
         }
     }
 }

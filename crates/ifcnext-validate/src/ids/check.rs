@@ -32,7 +32,7 @@
 //!   given; nested parts are part of their host, not the other way round.
 
 use super::schema::{self, Found, Kind, Schema};
-use super::value::{Mv, Val};
+use super::value::{ModelValue, Val};
 use crate::eval::Ctx;
 use ifcnext::{FxMap, Model, Value};
 use serde_json::{json, Map, Value as J};
@@ -302,29 +302,29 @@ impl Index {
 
 /// What a model value is, for a facet.
 #[derive(Debug, Clone, PartialEq)]
-enum St {
+enum ValueState {
     /// `$` or `*`.
     Absent,
     /// `''`, `()` or an unknown logical: there, but never passes.
     Empty,
     /// A value to compare.
-    Is(Mv),
+    Is(ModelValue),
     /// A reference, a list, a select: there, but not a value to compare.
     Other,
 }
 
 /// A typed value of a property: its type (`IFCLABEL`) and value.
 #[derive(Debug, Clone)]
-struct Tv {
+struct TypedValue {
     ty: Option<String>,
-    st: St,
+    st: ValueState,
 }
 
 /// A property's values.
 #[derive(Debug, Clone)]
-enum Pv {
-    List(Vec<Tv>),
-    Bounded { lower: Tv, upper: Tv, set: Tv },
+enum PropertyValue {
+    List(Vec<TypedValue>),
+    Bounded { lower: TypedValue, upper: TypedValue, set: TypedValue },
 }
 
 /// The SI symbol and the project unit type of a measure.
@@ -348,42 +348,42 @@ fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> f64 {
 }
 
 /// A raw value of the model under kind `kind` (`None`: from its own type).
-fn state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> St {
+fn state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> ValueState {
     match v {
-        Value::Null | Value::Derived => St::Absent,
-        Value::List(l) if l.is_empty() => St::Empty,
-        Value::List(_) | Value::Ref(_) | Value::Binary(_) => St::Other,
+        Value::Null | Value::Derived => ValueState::Absent,
+        Value::List(l) if l.is_empty() => ValueState::Empty,
+        Value::List(_) | Value::Ref(_) | Value::Binary(_) => ValueState::Other,
         Value::Typed(t, inner) => {
             if matches!(kind, Some(Kind::Select)) {
-                return St::Other;
+                return ValueState::Other;
             }
             let t = std::str::from_utf8(t).unwrap_or("").to_ascii_uppercase();
             state(cx, inner, None, Some(&t))
         }
-        _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => St::Other,
+        _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => ValueState::Other,
         Value::Str(_) => match v.as_str() {
-            Some(s) if s.is_empty() => St::Empty,
-            Some(s) => St::Is(Mv::Text(s.into_owned())),
-            None => St::Absent,
+            Some(s) if s.is_empty() => ValueState::Empty,
+            Some(s) => ValueState::Is(ModelValue::Text(s.into_owned())),
+            None => ValueState::Absent,
         },
         Value::Enum(_) => {
             let e = v.as_enum().unwrap_or("");
             let logical = matches!(kind, Some(Kind::Boolean | Kind::Logical)) || matches!(ty, Some("IFCBOOLEAN" | "IFCLOGICAL"));
             match (logical, e) {
-                (true, "T" | "TRUE") => St::Is(Mv::Bool(true)),
-                (true, "F" | "FALSE") => St::Is(Mv::Bool(false)),
-                (true, _) => St::Empty,
-                _ => St::Is(Mv::Text(e.to_string())),
+                (true, "T" | "TRUE") => ValueState::Is(ModelValue::Bool(true)),
+                (true, "F" | "FALSE") => ValueState::Is(ModelValue::Bool(false)),
+                (true, _) => ValueState::Empty,
+                _ => ValueState::Is(ModelValue::Text(e.to_string())),
             }
         }
         Value::Int(i) => {
             if matches!(kind, Some(Kind::Real)) || ty.is_some_and(|t| measure_unit(t).is_some()) {
-                St::Is(Mv::Real(to_si(cx, ty, *i as f64)))
+                ValueState::Is(ModelValue::Real(to_si(cx, ty, *i as f64)))
             } else {
-                St::Is(Mv::Int(*i))
+                ValueState::Is(ModelValue::Int(*i))
             }
         }
-        Value::Real(r) => St::Is(Mv::Real(to_si(cx, ty, *r))),
+        Value::Real(r) => ValueState::Is(ModelValue::Real(to_si(cx, ty, *r))),
     }
 }
 
@@ -576,14 +576,14 @@ impl Eval<'_, '_> {
         for (i, a) in attrs {
             let Some(v) = args.get(i) else { continue };
             let st = state(self.cx, v, Some(a.kind), a.ty);
-            if st == St::Absent {
+            if st == ValueState::Absent {
                 continue;
             }
             present = true;
             ok |= match (&st, value) {
-                (St::Empty, _) => false,
+                (ValueState::Empty, _) => false,
                 (_, None) => true,
-                (St::Is(x), Some(val)) => val.matches(x),
+                (ValueState::Is(x), Some(val)) => val.matches(x),
                 _ => false,
             };
         }
@@ -593,13 +593,13 @@ impl Eval<'_, '_> {
     // ------------------------------------------------------------ properties
 
     /// The typed value of one property value.
-    fn tv(&self, v: Option<&Value>) -> Tv {
-        let Some(v) = v else { return Tv { ty: None, st: St::Absent } };
+    fn tv(&self, v: Option<&Value>) -> TypedValue {
+        let Some(v) = v else { return TypedValue { ty: None, st: ValueState::Absent } };
         let ty = v.type_name().map(str::to_ascii_uppercase);
-        Tv { st: state(self.cx, v, None, ty.as_deref()), ty }
+        TypedValue { st: state(self.cx, v, None, ty.as_deref()), ty }
     }
 
-    fn tvs(&self, v: Option<&Value>) -> Vec<Tv> {
+    fn tvs(&self, v: Option<&Value>) -> Vec<TypedValue> {
         match v.and_then(|v| v.as_list()) {
             Some(l) => l.iter().map(|x| self.tv(Some(x))).collect(),
             None => Vec::new(),
@@ -607,23 +607,23 @@ impl Eval<'_, '_> {
     }
 
     /// One property or quantity: its name and values.
-    fn prop(&self, id: u64) -> Option<(String, Pv)> {
+    fn prop(&self, id: u64) -> Option<(String, PropertyValue)> {
         let e = self.m.get(id)?;
         let a = e.args().ok()?;
         let name = a.first()?.as_str()?.into_owned();
-        let quantity = |ty: &str| Pv::List(vec![Tv { st: a.get(3).map(|v| state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(St::Absent), ty: Some(ty.to_string()) }]);
+        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { st: a.get(3).map(|v| state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
         let pv = match e.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => Pv::List(vec![self.tv(a.get(2))]),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => Pv::List(self.tvs(a.get(2))),
-            "IFCPROPERTYTABLEVALUE" => Pv::List(self.tvs(a.get(2)).into_iter().chain(self.tvs(a.get(3))).collect()),
-            "IFCPROPERTYBOUNDEDVALUE" => Pv::Bounded { upper: self.tv(a.get(2)), lower: self.tv(a.get(3)), set: self.tv(a.get(5)) },
-            "IFCPROPERTYREFERENCEVALUE" => Pv::List(vec![Tv { ty: None, st: if a.get(3).is_some_and(|v| !v.is_null()) { St::Other } else { St::Absent } }]),
+            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.tv(a.get(2))]),
+            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.tvs(a.get(2))),
+            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.tvs(a.get(2)).into_iter().chain(self.tvs(a.get(3))).collect()),
+            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.tv(a.get(2)), lower: self.tv(a.get(3)), set: self.tv(a.get(5)) },
+            "IFCPROPERTYREFERENCEVALUE" => PropertyValue::List(vec![TypedValue { ty: None, st: if a.get(3).is_some_and(|v| !v.is_null()) { ValueState::Other } else { ValueState::Absent } }]),
             "IFCQUANTITYLENGTH" => quantity("IFCLENGTHMEASURE"),
             "IFCQUANTITYAREA" => quantity("IFCAREAMEASURE"),
             "IFCQUANTITYVOLUME" => quantity("IFCVOLUMEMEASURE"),
             "IFCQUANTITYCOUNT" => {
-                let st = a.get(3).map(|v| state(self.cx, v, None, None)).unwrap_or(St::Absent);
-                Pv::List(vec![Tv { ty: Some("IFCCOUNTMEASURE".into()), st }])
+                let st = a.get(3).map(|v| state(self.cx, v, None, None)).unwrap_or(ValueState::Absent);
+                PropertyValue::List(vec![TypedValue { ty: Some("IFCCOUNTMEASURE".into()), st }])
             }
             "IFCQUANTITYWEIGHT" => quantity("IFCMASSMEASURE"),
             "IFCQUANTITYTIME" => quantity("IFCTIMEMEASURE"),
@@ -634,13 +634,13 @@ impl Eval<'_, '_> {
     }
 
     /// One property definition: its set name and properties.
-    fn pset(&self, id: u64) -> Option<(String, Vec<(String, Pv)>)> {
+    fn pset(&self, id: u64) -> Option<(String, Vec<(String, PropertyValue)>)> {
         let e = self.m.get(id)?;
         let a = e.args().ok()?;
         let ty = e.type_name();
         let props = |name_at: usize, list_at: usize| {
             let name = a.get(name_at).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-            let props: Vec<(String, Pv)> = refs(&a, list_at).into_iter().filter_map(|p| self.prop(p)).collect();
+            let props: Vec<(String, PropertyValue)> = refs(&a, list_at).into_iter().filter_map(|p| self.prop(p)).collect();
             Some((name, props))
         };
         match ty {
@@ -663,7 +663,7 @@ impl Eval<'_, '_> {
                         continue;
                     }
                     let Some(v) = a.get(i) else { continue };
-                    out.push((at.name.to_string(), Pv::List(vec![Tv { ty: at.ty.map(str::to_string), st: state(self.cx, v, Some(at.kind), at.ty) }])));
+                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.ty.map(str::to_string), st: state(self.cx, v, Some(at.kind), at.ty) }])));
                 }
                 Some((name, out))
             }
@@ -672,7 +672,7 @@ impl Eval<'_, '_> {
 
     /// Every property of an element: `(set, property, values)`, the
     /// occurrence's over its type's.
-    fn properties(&self, id: u64) -> (Vec<String>, Vec<(String, String, Pv)>) {
+    fn properties(&self, id: u64) -> (Vec<String>, Vec<(String, String, PropertyValue)>) {
         let mut defs: Vec<u64> = Vec::new();
         if let Some(&t) = self.ix.type_of.get(&id) {
             if let Some(Value::List(l)) = self.arg_named(t, "HasPropertySets").as_ref() {
@@ -686,7 +686,7 @@ impl Eval<'_, '_> {
         }
         defs.extend(self.ix.material_psets.get(&id).into_iter().flatten());
         defs.extend(self.ix.psets.get(&id).into_iter().flatten());
-        let mut out: Vec<(String, String, Pv)> = Vec::new();
+        let mut out: Vec<(String, String, PropertyValue)> = Vec::new();
         let mut sets: Vec<String> = Vec::new();
         for d in defs {
             let Some((set, props)) = self.pset(d) else { continue };
@@ -715,38 +715,38 @@ impl Eval<'_, '_> {
                 continue;
             }
             let pv = pv.clone();
-            let of_type = |t: &Tv| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
-            let has = |t: &Tv| matches!(t.st, St::Is(_) | St::Other);
+            let of_type = |t: &TypedValue| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
+            let has = |t: &TypedValue| matches!(t.st, ValueState::Is(_) | ValueState::Other);
             match pv {
-                Pv::List(vals) => {
-                    if !vals.iter().any(|t| !matches!(t.st, St::Absent | St::Empty)) {
+                PropertyValue::List(vals) => {
+                    if !vals.iter().any(|t| !matches!(t.st, ValueState::Absent | ValueState::Empty)) {
                         continue;
                     }
                     present = true;
                     sets_with.push(s);
-                    let typed: Vec<&Tv> = vals.iter().filter(|t| has(t) && of_type(t)).collect();
+                    let typed: Vec<&TypedValue> = vals.iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
-                            Some(v) if v.is_range() => typed.iter().all(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => typed.iter().all(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
+                            Some(v) => typed.iter().any(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
                         };
                     all &= pass;
                 }
-                Pv::Bounded { lower, upper, set } => {
+                PropertyValue::Bounded { lower, upper, set } => {
                     let vals = [&lower, &upper, &set];
                     if !vals.iter().any(|t| has(t)) {
                         continue;
                     }
                     present = true;
                     sets_with.push(s);
-                    let typed: Vec<&Tv> = vals.into_iter().filter(|t| has(t) && of_type(t)).collect();
+                    let typed: Vec<&TypedValue> = vals.into_iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
                             // a range: both bounds given, and within it
-                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
+                            Some(v) => typed.iter().any(|t| matches!(&t.st, ValueState::Is(x) if v.matches(x))),
                         };
                     all &= pass;
                 }

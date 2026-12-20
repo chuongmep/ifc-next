@@ -1,7 +1,7 @@
 //! The result of a run: per rule, counts and the failing elements.
 
 use crate::rule::{Rule, Severity};
-use crate::value::V;
+use crate::value::Value;
 use serde_json::{json, Value as J};
 
 /// The result of one check on one element.
@@ -73,7 +73,7 @@ pub struct Failure {
     /// The rule's message for this element, or the error.
     pub message: String,
     /// The fields the check reads, with this element's values.
-    pub values: Vec<(String, V)>,
+    pub values: Vec<(String, Value)>,
 }
 
 impl Failure {
@@ -333,10 +333,7 @@ impl Report {
 /// A CSV cell: quoted when needed, and with a `'` before a leading `=`, `+`,
 /// `-` or `@` (a spreadsheet would run it as a formula) unless it is a number.
 pub fn csv_cell(s: &str) -> String {
-    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) && crate::value::parse_num(s).is_none() { format!("'{s}") } else { s.to_string() };
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s
-    }
+    let formula = s.starts_with(['=', '+', '-', '@', '\t', '\r']) && crate::value::parse_num(s).is_none();
+    let text = if formula { format!("'{s}") } else { s.to_string() };
+    ifcnext::common::csv_cell(&text).into_owned()
 }

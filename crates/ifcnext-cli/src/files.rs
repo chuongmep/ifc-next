@@ -28,6 +28,7 @@
 //! cache folder before they are opened (mapped, as a local file is): a file
 //! never changes, so a cached copy is never stale.
 
+use crate::hex;
 use crate::remote::{Body, Location, Remote};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
@@ -365,7 +366,7 @@ impl Files {
                 _ => {
                     let mut w = f.finish().map_err(io)?;
                     w.flush().map_err(io)?;
-                    Ok((n, hex(&hash.finalize()), w.n, hex(&w.hash.finalize())))
+                    Ok((n, hex::encode(&hash.finalize()), w.n, hex::encode(&w.hash.finalize())))
                 }
             }
         })();
@@ -503,7 +504,7 @@ impl Files {
             std::io::copy(&mut body, &mut f).map_err(io)?;
             f.flush().map_err(io)?;
             drop(f.inner);
-            if f.n != m.bytes || hex(&f.hash.finalize()) != m.sha256 {
+            if f.n != m.bytes || hex::encode(&f.hash.finalize()) != m.sha256 {
                 return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
             }
             match fs::rename(&tmp, &path) {
@@ -656,7 +657,7 @@ pub fn new_id() -> String {
     b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
     b[6] = 0x70 | (b[6] & 0x0f);
     b[8] = 0x80 | (b[8] & 0x3f);
-    let h = hex(&b);
+    let h = hex::encode(&b);
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
@@ -674,10 +675,6 @@ fn is_step(head: &[u8]) -> bool {
 
 fn not_ifc() -> OpError {
     OpError::new(ErrorCode::BadRequest, "not an IFC file: the body must start with ISO-10303-21; (a STEP file); nothing was stored")
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -797,7 +794,7 @@ mod tests {
                 let (code, out) = match req.method().as_str() {
                     "PUT" => {
                         let sha = req.headers().iter().find(|h| h.field.equiv("x-amz-content-sha256")).map(|h| h.value.to_string()).unwrap_or_default();
-                        if sha != hex(&Sha256::digest(&body)) {
+                        if sha != hex::encode(&Sha256::digest(&body)) {
                             (400, b"<Error><Code>XAmzContentSHA256Mismatch</Code></Error>".to_vec())
                         } else {
                             objects.insert(key, body);
@@ -890,7 +887,7 @@ mod tests {
         // a file of an older server: `<id>.ifc`, no encoding
         let id = new_id();
         fs::write(root.join(DIR).join(format!("{id}.ifc")), IFC).unwrap();
-        let old = json!({"id": id, "path": "old.ifc", "version": 1, "bytes": IFC.len(), "sha256": hex(&Sha256::digest(IFC)), "created": "2026-01-01T00:00:00Z"});
+        let old = json!({"id": id, "path": "old.ifc", "version": 1, "bytes": IFC.len(), "sha256": hex::encode(&Sha256::digest(IFC)), "created": "2026-01-01T00:00:00Z"});
         fs::write(root.join(DIR).join(format!("{id}.json")), old.to_string()).unwrap();
         files.refresh(st, true).unwrap();
         let m = files.find(st, "old.ifc").unwrap().unwrap();

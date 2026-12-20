@@ -13,6 +13,7 @@
 //! and changing the password ends every token at once.
 
 use crate::files::Store;
+use crate::hex;
 use crate::registry::Registry;
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::json;
@@ -61,7 +62,7 @@ impl Admin {
         let exp = now() + SESSION_SECS;
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).expect("the system's random source");
-        let body = format!("{exp}_{}", hex(&nonce));
+        let body = format!("{exp}_{}", hex::encode(&nonce));
         (format!("{TOKEN_PREFIX}{body}_{}", self.sign(&body)), crate::remote::utc_after(SESSION_SECS))
     }
 
@@ -76,7 +77,7 @@ impl Admin {
     fn sign(&self, body: &str) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("any key length");
         mac.update(body.as_bytes());
-        hex(&mac.finalize().into_bytes())
+        hex::encode(&mac.finalize().into_bytes())
     }
 }
 
@@ -104,7 +105,7 @@ impl Links {
     pub fn sign(&self, path: &str, expires: u64) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("any key length");
         mac.update(format!("{path}\n{expires}").as_bytes());
-        hex(&mac.finalize().into_bytes())
+        hex::encode(&mac.finalize().into_bytes())
     }
 
     /// Whether `sig` signs `path` until `expires`, and that is still ahead.
@@ -171,7 +172,7 @@ pub fn store_secret(st: Option<Store>) -> Vec<u8> {
         return s;
     }
     let made = fresh();
-    if reg.put(st, "secret", &json!({"secret": hex(&made)})).is_err() {
+    if reg.put(st, "secret", &json!({"secret": hex::encode(&made)})).is_err() {
         log::info!(target: "ifcnext::http", "the store is read-only: access tokens and download links end when the server stops");
         return made;
     }
@@ -186,10 +187,6 @@ fn read_secret(st: Store) -> Option<Vec<u8>> {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {

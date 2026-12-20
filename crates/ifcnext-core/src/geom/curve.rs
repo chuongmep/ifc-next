@@ -1,7 +1,7 @@
 //! Curve discretisation: polylines, indexed poly curves (with arcs),
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
-use super::{index1, tol, v3_from, ArgsExt, Cx, Kernel};
+use super::{tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Tf, V3};
 use crate::tess::{offset_polyline, segments_for};
 use crate::{bail, Result, Value};
@@ -272,16 +272,16 @@ impl Kernel<'_> {
         let tf = self.placement(a.at(0))?;
         Ok(match ty {
             "IFCCIRCLE" => {
-                let r = a.f(1)?;
+                let r = a.number(1)?;
                 Conic { tf, rx: r, ry: r }
             }
-            "IFCELLIPSE" => Conic { tf, rx: a.f(1)?, ry: a.f(2)? },
+            "IFCELLIPSE" => Conic { tf, rx: a.number(1)?, ry: a.number(2)? },
             _ => bail!("{ty} is not a conic"),
         })
     }
 
     /// Discretise a curve to a polyline (2D curves get z = 0).
-    pub(crate) fn curve(&self, id: u64, cx: &mut Cx) -> Result<Vec<V3>> {
+    pub(crate) fn curve(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<V3>> {
         self.curve_d(id, 0, cx)
     }
 
@@ -301,7 +301,7 @@ impl Kernel<'_> {
     /// Points of curve `id`, counted in `cx` (each use of a nested curve
     /// again): a few composite curves that use the level below several
     /// times cannot grow past [`super::POINTS_MAX`]. Nested curves are memoised.
-    fn curve_d(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<V3>> {
+    fn curve_d(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         if depth > 32 {
             bail!("curve nesting too deep");
         }
@@ -318,7 +318,7 @@ impl Kernel<'_> {
         Ok(p)
     }
 
-    fn curve_uncached(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<V3>> {
+    fn curve_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let segs = self.settings.segments;
         let (ty, a) = self.ent(id)?;
         Ok(match ty {
@@ -330,10 +330,10 @@ impl Kernel<'_> {
                 out
             }
             "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.ent(a.r(0)?)?;
+                let (_, pl) = self.ent(a.reference(0)?)?;
                 let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 let get = |i: i64| -> Result<V3> {
-                    match index1(i).and_then(|k| pts.get(k)) {
+                    match zero_based(i).and_then(|k| pts.get(k)) {
                         Some(p) => Ok(*p),
                         None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
                     }
@@ -363,7 +363,7 @@ impl Kernel<'_> {
                     if !sty.ends_with("COMPOSITECURVESEGMENT") {
                         bail!("unsupported composite segment {sty}");
                     }
-                    let mut p = self.curve_d(sa.r(2)?, depth + 1, cx)?;
+                    let mut p = self.curve_d(sa.reference(2)?, depth + 1, cx)?;
                     if sa.at(1).as_bool() == Some(false) {
                         p.reverse();
                     }
@@ -380,12 +380,12 @@ impl Kernel<'_> {
             "IFCTRIMMEDCURVE" => {
                 // a trimmed curve of a trimmed curve (Revit) is parametrised
                 // like the innermost basis curve
-                let mut basis = a.r(0)?;
+                let mut basis = a.reference(0)?;
                 for _ in 0..8 {
                     if self.model.type_of(basis) != Some("IFCTRIMMEDCURVE") {
                         break;
                     }
-                    basis = self.ent(basis)?.1.r(0)?;
+                    basis = self.ent(basis)?.1.reference(0)?;
                 }
                 let (p1, t1) = self.trim(a.at(1));
                 let (p2, t2) = self.trim(a.at(2));
@@ -410,8 +410,8 @@ impl Kernel<'_> {
                     }
                     "IFCLINE" => {
                         let o = self.point(ba.at(0))?;
-                        let (_, va) = self.ent(ba.r(1)?)?;
-                        let d = self.direction(va.at(0)).unwrap_or(V3::X) * va.fo(1).unwrap_or(1.0);
+                        let (_, va) = self.ent(ba.reference(1)?)?;
+                        let d = self.direction(va.at(0)).unwrap_or(V3::X) * va.opt_number(1).unwrap_or(1.0);
                         let at = |s: &Trim| match s {
                             Trim::Param(t) => o + d * *t,
                             Trim::Point(p) => *p,
@@ -451,8 +451,8 @@ impl Kernel<'_> {
             }
             "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None)?,
             "IFCOFFSETCURVE2D" => {
-                let base = self.curve_d(a.r(0)?, depth + 1, cx)?;
-                let d = a.f(1)?;
+                let base = self.curve_d(a.reference(0)?, depth + 1, cx)?;
+                let d = a.number(1)?;
                 let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
                 offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect()
             }
@@ -467,7 +467,7 @@ impl Kernel<'_> {
     /// takes its unit of parameter), an IfcIndexedPolyCurve one per line
     /// and per arc segment. Other curves fall back to their discretised
     /// points.
-    fn pieces(&self, id: u64, depth: usize, cx: &mut Cx) -> Result<Vec<Piece>> {
+    fn pieces(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Piece>> {
         let (ty, a) = self.ent(id)?;
         let lines = |pts: &[V3]| pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect::<Vec<_>>();
         Ok(match ty {
@@ -477,11 +477,11 @@ impl Kernel<'_> {
                 lines(&pts)
             }
             "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.ent(a.r(0)?)?;
+                let (_, pl) = self.ent(a.reference(0)?)?;
                 let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 cx.add_points(pts.len())?;
                 let get = |i: i64| -> Result<V3> {
-                    match index1(i).and_then(|k| pts.get(k)) {
+                    match zero_based(i).and_then(|k| pts.get(k)) {
                         Some(p) => Ok(*p),
                         None => bail!("index {i} out of range in IfcIndexedPolyCurve"),
                     }
@@ -537,7 +537,7 @@ impl Kernel<'_> {
     /// ellipses, where they are angles exactly as in IfcTrimmedCurve; other
     /// curve types are swept whole. A full conic comes back closed (first
     /// point repeated at the end).
-    pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>, cx: &mut Cx) -> Result<Vec<V3>> {
+    pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>, cx: &mut ItemContext) -> Result<Vec<V3>> {
         if !matches!(self.model.type_of(id), Some("IFCCIRCLE" | "IFCELLIPSE")) {
             return self.curve(id, cx);
         }
@@ -575,7 +575,7 @@ impl Kernel<'_> {
     }
 
     /// Points along a brep edge from `p0` to `p1` on curve geometry `geom`.
-    pub(crate) fn edge_points(&self, geom: Option<u64>, p0: V3, p1: V3, same_sense: bool, cx: &mut Cx) -> Result<Vec<V3>> {
+    pub(crate) fn edge_points(&self, geom: Option<u64>, p0: V3, p1: V3, same_sense: bool, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let Some(g) = geom else { return Ok(vec![p0, p1]) };
         let ty = self.model.type_of(g).unwrap_or("");
         match ty {

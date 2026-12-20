@@ -44,8 +44,8 @@ use ifcnext::math::V3;
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
-use ifcnext_ops::ops::model::ModelObj;
-use ifcnext_ops::{ErrorCode, Object, OpError};
+use ifcnext_ops::ops::model::{elements_array, ModelObj, OpKind, MODEL_OPS};
+use ifcnext_ops::{ErrorCode, OpError, Out};
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
@@ -224,6 +224,30 @@ pub fn init_logging() {
     });
 }
 
+/// Runs a model operation in one reply.
+type Run = fn(&ModelObj, &Json) -> Result<Out, OpError>;
+
+/// The rows of the shared table the module answers, picked at compile time:
+/// what only the others need (`convert` with its files, the worker threads of
+/// the streams) is not linked.
+static MODULE_OPS: [Option<(&str, Run)>; MODEL_OPS.len()] = {
+    let mut ops: [Option<(&str, Run)>; MODEL_OPS.len()] = [None; MODEL_OPS.len()];
+    let mut i = 0;
+    while i < ops.len() {
+        let op = MODEL_OPS[i];
+        if op.in_browser {
+            let run: Run = match op.kind {
+                OpKind::Reply(run) => run,
+                // `elements`, the only stream here: one array instead
+                OpKind::Stream(_) => |o, req| elements_array(&o.model, req).map(Out::raw),
+            };
+            ops[i] = Some((op.name, run));
+        }
+        i += 1;
+    }
+    ops
+};
+
 /// An open model and what the browser asks of it.
 pub struct Doc {
     // `stream` borrows the model in `obj`: it is declared (so dropped) first,
@@ -315,9 +339,13 @@ impl Doc {
     /// `units` (see [`Doc::units`]).
     pub fn call(&mut self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
-        if op == "elements" {
-            return ifcnext_ops::ops::model::elements_array(&self.obj.model, req);
+        if op == "clash_prepare" {
+            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
+            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
         }
+        let Some((_, run)) = MODULE_OPS.iter().flatten().find(|(name, _)| *name == op) else {
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
+        };
         if op == "units" {
             return self.units(req);
         }
@@ -326,22 +354,10 @@ impl Doc {
             let tests = ifcnext_ops::ops::clash::tests(req)?;
             return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
         }
-        if op == "validate" || op == "evaluate" {
-            if req.get("rules_file").is_some() {
-                return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
-            }
-            let m = &self.obj.model;
-            let v = if op == "validate" { ifcnext_ops::ops::validate::run(m, req)? } else { ifcnext_ops::ops::validate::evaluate(m, req)? };
-            return Ok(v.to_string());
+        if (op == "validate" || op == "evaluate") && req.get("rules_file").is_some() {
+            return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
         }
-        if op == "clash_prepare" {
-            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
-            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
-        }
-        if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
-        }
-        let out = self.obj.call(op, req, &[])?;
+        let out = run(&self.obj, req)?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
 }
@@ -685,6 +701,7 @@ mod exports {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ifcnext_ops::Object;
 
     fn sample() -> Model {
         let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
@@ -826,5 +843,47 @@ mod tests {
         let walls: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": "IfcWall"})).unwrap()).unwrap();
         assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");
         assert_eq!(d.call(&json!({"op": "count", "types": {"x": 1}})).unwrap_err().code, "bad_request");
+    }
+
+    /// Model operations [`Doc::call`] refuses. Remove an entry when the module gets it.
+    /// (`convert` has its own call, [`Doc::convert`].)
+    const NOT_IN_MODULE: &[&str] = &["props", "fields", "entities", "convert"];
+
+    /// The answers are those of the shared operations, as HTTP, MCP and the CLI give them
+    /// (`ifcnext-cli/tests/contract.rs`); an operation that is in neither list fails here.
+    #[test]
+    fn answers_as_the_operations() {
+        let mut d = Doc::new(sample());
+        let m = ModelObj { path: String::new(), model: sample() };
+        for listed in ifcnext_ops::ops::model::OPS {
+            let op = listed.trim_end_matches(" (stream)");
+            let mut req = json!({
+                "op": op, "ids": [100, 99999], "types": ["IfcWall", "IfcSlab"], "by": ["storey"], "formula": "[Name]",
+                "fields": ["Qto_WallBaseQuantities.Length"], "rules": [{"id": "R", "types": "IfcWall", "check": "[Tag] is not null"}],
+            });
+            if op == "clash" {
+                req = json!({"op": op, "name": "model", "tests": [{"kind": "hard"}]});
+            }
+            let got = d.call(&req);
+            if NOT_IN_MODULE.contains(&op) {
+                assert_eq!(got.unwrap_err().code, "bad_request", "{op}");
+                continue;
+            }
+            let mut got: Json = serde_json::from_str(&got.unwrap_or_else(|e| panic!("{op}: {}", e.message))).unwrap();
+            let mut want: Json = match op {
+                "elements" => serde_json::from_str(&ifcnext_ops::ops::model::elements_array(&m.model, &req).unwrap()).unwrap(),
+                _ => serde_json::from_slice(&m.call(op, &req, &[]).unwrap().json).unwrap(),
+            };
+            // run times differ from run to run
+            for v in [&mut got, &mut want] {
+                if let Some(o) = v.as_object_mut() {
+                    o.retain(|k, _| k != "ms" && k != "mesh_ms");
+                }
+                for t in v.get_mut("tests").and_then(Json::as_array_mut).into_iter().flatten() {
+                    t.as_object_mut().unwrap().remove("ms");
+                }
+            }
+            assert_eq!(got, want, "{op}");
+        }
     }
 }
