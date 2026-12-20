@@ -201,7 +201,9 @@ ENDSEC;\nEND-ISO-10303-21;\n";
 
 #[test]
 fn save_in_place_is_atomic_and_continues() {
-    let src = sample("inplace.ifc", "IFC4");
+    // a folder of its own: the other tests write their temporary files in the shared one
+    std::fs::create_dir_all(tmp("inplace_dir")).unwrap();
+    let src = sample("inplace_dir/inplace.ifc", "IFC4");
     let m0 = Model::open(&src).unwrap();
     let w2 = by_name(&m0, "IFCWALL", "W2");
     let n0 = m0.len();
