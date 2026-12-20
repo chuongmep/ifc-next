@@ -151,7 +151,7 @@ pub enum Expr {
     /// Aggregate number `.0` of the formula.
     Agg(usize),
     /// A part that does not depend on the element checked, such as
-    /// `count(elements('IfcSpace'))`: computed once per run (see [`cache_element_independent_parts`]).
+    /// `count(elements('IfcSpace'))`: computed once per run (see `cache_element_independent_parts`).
     Once(Box<Expr>),
 }
 
@@ -596,7 +596,7 @@ fn cache_element_independent_parts(c: &mut Expr) {
     }
 }
 
-/// [`cache_element_independent_parts`] of the tests in `c` that are evaluated once per item of a list.
+/// `cache_element_independent_parts` of the tests in `c` that are evaluated once per item of a list.
 fn cache_parts_of_item_tests(c: &mut Expr) {
     let per_item = match c {
         Expr::PerItem(_, args) => 1..args.len(),

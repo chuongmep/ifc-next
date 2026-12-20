@@ -445,7 +445,7 @@ pub fn triangulate_face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
     out.tri.extend(tris.into_iter().map(|t| [t[0] + b, t[1] + b, t[2] + b]));
 }
 
-/// [`face`] without holes over points that are already in a mesh: `ring`
+/// [`triangulate_face`] without holes over points that are already in a mesh: `ring`
 /// indexes `pos`, and the triangles (indices into `pos`) go to `tris`. No
 /// vertex is added, so faces that share points share vertices.
 pub fn triangulate_indexed_face(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {

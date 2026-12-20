@@ -117,7 +117,7 @@ impl<W: Write> Writer<W> {
     }
 
     /// Add a triangle mesh; returns the geometry item to pass in
-    /// [`ElementDef::items`]. An item may be shared by several elements.
+    /// [`ElementDef::items`](crate::ElementDef::items). An item may be shared by several elements.
     pub fn add_mesh(&mut self, m: &Mesh) -> Result<Id> {
         self.check_mesh(m)?;
         let mesh = UsedMesh::new(m);
