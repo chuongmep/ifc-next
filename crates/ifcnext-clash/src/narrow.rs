@@ -1,0 +1,152 @@
+//! The check of one pair of elements on their triangles.
+
+use crate::bvh::CONTACT;
+use crate::cache::ElementGeometry;
+use crate::geo::{triangle_crossings, Aabb};
+use crate::rules::Kind;
+use ifcnext::math::V3;
+
+/// Where two elements clash: the distance, point and region of a [`crate::Clash`].
+pub(crate) struct Contact {
+    pub(crate) distance: f64,
+    pub(crate) point: V3,
+    pub(crate) region: Aabb,
+}
+
+impl Contact {
+    /// An overlap `depth` deep.
+    fn overlapping(depth: f64, region: Aabb) -> Contact {
+        Contact { distance: -depth, point: region.center(), region }
+    }
+}
+
+/// The clash of two elements as a test of this kind sees it, if any.
+pub(crate) fn find_contact(a: &ElementGeometry, b: &ElementGeometry, kind: Kind, tolerance: f64) -> Option<Contact> {
+    match kind {
+        Kind::Duplicate => is_duplicate(a, b, tolerance).then(|| Contact { distance: 0.0, point: a.bounds.center(), region: a.bounds }),
+        Kind::Hard => overlap_deeper_than(a, b, tolerance),
+        Kind::Clearance => find_too_close(a, b, tolerance),
+    }
+}
+
+fn overlap_deeper_than(a: &ElementGeometry, b: &ElementGeometry, tolerance: f64) -> Option<Contact> {
+    overlap(a, b).filter(|(depth, _)| *depth > tolerance).map(|(depth, region)| Contact::overlapping(depth, region))
+}
+
+/// Elements that overlap, touch or leave a gap smaller than `tolerance`.
+fn find_too_close(a: &ElementGeometry, b: &ElementGeometry, tolerance: f64) -> Option<Contact> {
+    // an element inside another is closer than any gap, though its faces are not
+    let nearest = if has_vertex_inside(a, b) || has_vertex_inside(b, a) {
+        None
+    } else {
+        let nearest = a.bvh.distance(&b.bvh, tolerance);
+        // nothing nearer than the tolerance: apart. Not so with a tolerance of
+        // about 0: `distance` finds nothing below 0, so look for an overlap
+        if nearest.is_none() && tolerance > CONTACT {
+            return None;
+        }
+        nearest
+    };
+    if let Some((distance, p, q)) = nearest.filter(|(distance, _, _)| *distance > CONTACT) {
+        return Some(Contact { distance, point: (p + q) * 0.5, region: Aabb::of(&[p, q]) });
+    }
+    // touching or overlapping: report the overlap, if any, like a hard clash
+    overlap_deeper_than(a, b, 1e-6).or_else(|| nearest.map(|(_, p, _)| Contact { distance: 0.0, point: p, region: Aabb::of(&[p]) }))
+}
+
+/// Whether the first vertex of `inner` is inside `outer` (only a closed mesh has an inside).
+fn has_vertex_inside(inner: &ElementGeometry, outer: &ElementGeometry) -> bool {
+    let vertex = inner.vertices[0];
+    outer.closed && outer.bounds.contains(vertex) && outer.bvh.inside(vertex)
+}
+
+/// How deep two elements overlap, and the region where they do; `None`
+/// when they do not (touching faces give a depth of about 0).
+///
+/// The overlap is sampled by the points where the triangles of one cross
+/// the other and by the vertices of each that lie inside the other (closed
+/// meshes only). The depth is the overlap's thinnest extent over the normals
+/// of the crossing faces and the three axes: the distance one element would
+/// have to move to clear the other. A pipe through a wall gives the wall's
+/// thickness, a beam pushed into a column how far it goes in, a roof cutting
+/// a wall on a slope the roof's thickness, not the length of the cut.
+fn overlap(a: &ElementGeometry, b: &ElementGeometry) -> Option<(f64, Aabb)> {
+    if !a.bounds.overlaps(&b.bounds, 0.0) {
+        return None;
+    }
+    // each thread keeps its sample buffer: in the browser every large allocation
+    // takes the allocator's one lock, which threads checking pairs would queue on
+    thread_local!(static PTS: std::cell::RefCell<Vec<V3>> = const { std::cell::RefCell::new(Vec::new()) });
+    PTS.with(|pts| {
+        let mut pts = pts.borrow_mut();
+        pts.clear();
+        let r = sample_overlap(a, b, &mut pts);
+        if pts.capacity() > 1 << 16 {
+            *pts = Vec::new();
+        }
+        r
+    })
+}
+
+fn sample_overlap(a: &ElementGeometry, b: &ElementGeometry, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
+    let mut normals: Vec<V3> = vec![V3::X, V3::Y, V3::Z];
+    a.bvh.pairs(&b.bvh, 0.0, |i, j| {
+        let (t, u) = (&a.bvh.tris[i], &b.bvh.tris[j]);
+        if triangle_crossings(t, u, pts) && normals.len() < 64 {
+            for tri in [t, u] {
+                if let Some(n) = (tri[1] - tri[0]).cross(tri[2] - tri[0]).norm() {
+                    if !normals.iter().any(|m| m.dot(n).abs() > 0.9995) {
+                        normals.push(n);
+                    }
+                }
+            }
+        }
+        pts.len() < 50_000
+    });
+    let common = a.bounds.intersect(&b.bounds, 0.0);
+    let crossed = !pts.is_empty();
+    for (from, into) in [(a, b), (b, a)] {
+        if !into.closed {
+            continue;
+        }
+        if !crossed {
+            // no faces cross: the elements are apart, or one lies wholly inside
+            // the other, which one of its vertices tells
+            let Some(&v) = from.vertices.iter().find(|&&v| common.contains(v)) else { continue };
+            if !into.bvh.inside(v) {
+                continue;
+            }
+            let step = (from.vertices.len() / 256).max(1);
+            pts.extend(from.vertices.iter().step_by(step).copied());
+            continue;
+        }
+        // the vertices of each inside the other give the depth where faces cross:
+        // a budget of inside tests per element, spread over its vertices in the overlap
+        let inner = || from.vertices.iter().copied().filter(|&v| common.contains(v));
+        let step = (inner().count() / 256).max(1);
+        pts.extend(inner().step_by(step).filter(|&v| into.bvh.inside(v)));
+    }
+    if pts.is_empty() {
+        return None;
+    }
+    let depth = normals.iter().map(|n| extent_along(pts, *n)).fold(f64::INFINITY, f64::min);
+    Some((depth, Aabb::of(pts)))
+}
+
+/// How far the points reach along `direction`.
+fn extent_along(points: &[V3], direction: V3) -> f64 {
+    let (lo, hi) = points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+        let d = p.dot(direction);
+        (lo.min(d), hi.max(d))
+    });
+    hi - lo
+}
+
+fn is_duplicate(a: &ElementGeometry, b: &ElementGeometry, tol: f64) -> bool {
+    let close = |p: V3, q: V3| (p.x - q.x).abs() <= tol && (p.y - q.y).abs() <= tol && (p.z - q.z).abs() <= tol;
+    if !close(a.bounds.lo, b.bounds.lo) || !close(a.bounds.hi, b.bounds.hi) {
+        return false;
+    }
+    let (va, vb) = (a.volume, b.volume);
+    (va - vb).abs() <= 0.01 * va.max(vb) + 1e-9
+}

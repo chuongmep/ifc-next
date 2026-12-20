@@ -9,7 +9,7 @@ pub const OPTION_KEYS: &[&str] = &[
     "format", "overwrite", "types", "where", "tables", "wide", "select", "properties", "source", "exclude", "openings", "segments", "y_up", "center", "split_mb", "embed", "activities", "duckdb",
 ];
 
-fn bad(key: &str, what: &str) -> Error {
+fn wrong_type(key: &str, what: &str) -> Error {
     Error::option(format!("{key:?} must be {what}"))
 }
 
@@ -20,8 +20,8 @@ fn list(req: &Map<String, Json>, key: &str) -> Result<Option<Vec<String>>> {
         None | Some(Json::Null) => Ok(None),
         Some(Json::String(s)) if key == "where" => Ok(Some(vec![s.clone()])),
         Some(Json::String(s)) => Ok(Some(s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())),
-        Some(Json::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| bad(key, "a list of strings"))).collect::<Result<Vec<_>>>().map(Some),
-        Some(_) => Err(bad(key, "a list of strings (or one comma-separated string)")),
+        Some(Json::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| wrong_type(key, "a list of strings"))).collect::<Result<Vec<_>>>().map(Some),
+        Some(_) => Err(wrong_type(key, "a list of strings (or one comma-separated string)")),
     }
 }
 
@@ -29,7 +29,7 @@ fn boolean(req: &Map<String, Json>, key: &str) -> Result<Option<bool>> {
     match req.get(key) {
         None | Some(Json::Null) => Ok(None),
         Some(Json::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(key, "true or false")),
+        Some(_) => Err(wrong_type(key, "true or false")),
     }
 }
 
@@ -37,7 +37,7 @@ fn string(req: &Map<String, Json>, key: &str) -> Result<Option<String>> {
     match req.get(key) {
         None | Some(Json::Null) => Ok(None),
         Some(Json::String(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(bad(key, "a string")),
+        Some(_) => Err(wrong_type(key, "a string")),
     }
 }
 
@@ -80,12 +80,12 @@ impl Options {
         o.exclude = list(r, "exclude")?;
         o.openings = boolean(r, "openings")?.unwrap_or(true);
         if let Some(v) = r.get("segments").filter(|v| !v.is_null()) {
-            o.segments = v.as_u64().filter(|n| (3..=1024).contains(n)).ok_or_else(|| bad("segments", "an integer from 3 to 1024"))? as usize;
+            o.segments = v.as_u64().filter(|n| (3..=1024).contains(n)).ok_or_else(|| wrong_type("segments", "an integer from 3 to 1024"))? as usize;
         }
         o.y_up = boolean(r, "y_up")?;
         o.center = boolean(r, "center")?.unwrap_or(false);
         if let Some(v) = r.get("split_mb").filter(|v| !v.is_null()) {
-            let mb = v.as_u64().filter(|n| *n > 0 && *n <= 4095).ok_or_else(|| bad("split_mb", "an integer from 1 to 4095"))?;
+            let mb = v.as_u64().filter(|n| *n > 0 && *n <= 4095).ok_or_else(|| wrong_type("split_mb", "an integer from 1 to 4095"))?;
             o.split_bytes = Some((mb as usize) << 20);
         }
         o.embed = boolean(r, "embed")?.unwrap_or(false);
@@ -93,7 +93,7 @@ impl Options {
             o.activities = match a.to_ascii_lowercase().as_str() {
                 "tasks" => Activities::Tasks,
                 "elements" => Activities::Elements,
-                _ => return Err(bad("activities", "\"tasks\" or \"elements\"")),
+                _ => return Err(wrong_type("activities", "\"tasks\" or \"elements\"")),
             };
         }
         o.duckdb = string(r, "duckdb")?.map(Into::into);

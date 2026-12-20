@@ -29,20 +29,20 @@ pub(crate) fn write(ds: &Dataset, tables: &[Table], o: &Options, out: &mut Outpu
     let main = out.main().to_path_buf();
     let mut sql = String::new();
     for &t in tables {
-        let scratch = out.scratch(&format!("{}.parquet", t.name()));
+        let scratch = out.scratch_path(&format!("{}.parquet", t.name()));
         let f = std::fs::File::create(&scratch).map_err(|e| crate::output::io_err(&scratch, e))?;
         let mut sink = Sink::File(std::io::BufWriter::with_capacity(1 << 20, f));
         {
             let mut w: Box<dyn TableSink + '_> = Box::new(ParquetSink::new(&mut sink));
             feed(ds, &[t], w.as_mut(), report)?;
-            w.close()?;
+            w.finish_file()?;
         }
         if let Sink::File(mut f) = sink {
             std::io::Write::flush(&mut f).map_err(|e| crate::output::io_err(&scratch, e))?;
         }
         sql.push_str(&format!("CREATE TABLE \"{}\" AS SELECT * FROM read_parquet({});\n", t.name(), sql_path(&scratch)));
     }
-    let db = out.external(&main)?;
+    let db = out.create_external(&main)?;
     run(&program(o), &db, &sql)
 }
 

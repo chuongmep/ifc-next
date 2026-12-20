@@ -325,6 +325,28 @@ impl<'a> ParquetSink<'a> {
     fn footer(&self) -> Vec<u8> {
         let mut t = Thrift::default();
         t.i32(1, 1); // version
+        self.write_schema(&mut t);
+        t.i64(3, self.total_rows as i64);
+        self.write_row_groups(&mut t);
+        let mut kv = vec![("ifcnext.table".to_string(), self.table.clone())];
+        if !self.units.is_empty() {
+            let body: Vec<String> = self.units.iter().map(|(k, v)| format!("{}:{}", json_str(k), json_str(v))).collect();
+            kv.push(("ifcnext.units".to_string(), format!("{{{}}}", body.join(","))));
+        }
+        t.list(5, T_STRUCT, kv.len());
+        for (k, v) in &kv {
+            t.begin(None);
+            t.bytes(1, k.as_bytes());
+            t.bytes(2, v.as_bytes());
+            t.end();
+        }
+        t.bytes(6, format!("ifcnext-convert version {}", env!("CARGO_PKG_VERSION")).as_bytes());
+        t.buf.push(0);
+        t.buf
+    }
+
+    /// The root of the schema, then each column.
+    fn write_schema(&self, t: &mut Thrift) {
         t.list(2, T_STRUCT, self.columns.len() + 1);
         t.begin(None);
         t.bytes(4, b"schema");
@@ -344,7 +366,9 @@ impl<'a> ParquetSink<'a> {
             }
             t.end();
         }
-        t.i64(3, self.total_rows as i64);
+    }
+
+    fn write_row_groups(&self, t: &mut Thrift) {
         t.list(4, T_STRUCT, self.groups.len());
         for g in &self.groups {
             t.begin(None);
@@ -368,26 +392,11 @@ impl<'a> ParquetSink<'a> {
             t.i64(3, g.rows);
             t.end();
         }
-        let mut kv = vec![("ifcnext.table".to_string(), self.table.clone())];
-        if !self.units.is_empty() {
-            let body: Vec<String> = self.units.iter().map(|(k, v)| format!("{}:{}", json_str(k), json_str(v))).collect();
-            kv.push(("ifcnext.units".to_string(), format!("{{{}}}", body.join(","))));
-        }
-        t.list(5, T_STRUCT, kv.len());
-        for (k, v) in &kv {
-            t.begin(None);
-            t.bytes(1, k.as_bytes());
-            t.bytes(2, v.as_bytes());
-            t.end();
-        }
-        t.bytes(6, format!("ifcnext-convert version {}", env!("CARGO_PKG_VERSION")).as_bytes());
-        t.buf.push(0);
-        t.buf
     }
 }
 
 impl TableSink for ParquetSink<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
         if self.started {
             return Err(Error::option("a Parquet file holds one table"));
         }
@@ -414,12 +423,12 @@ impl TableSink for ParquetSink<'_> {
         Ok(())
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         self.flush_group()?;
         Ok(vec![TableReport { name: self.table.clone(), rows: self.total_rows, columns: self.columns.len() }])
     }
 
-    fn close(mut self: Box<Self>) -> Result<Vec<String>> {
+    fn finish_file(mut self: Box<Self>) -> Result<Vec<String>> {
         let f = self.footer();
         let n = u32::try_from(f.len()).map_err(|_| Error::limit("the Parquet footer passed 4 GiB"))?;
         self.write(&f)?;
