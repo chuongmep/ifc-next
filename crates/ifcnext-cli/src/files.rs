@@ -58,6 +58,10 @@ const BUFFER: usize = 1 << 20;
 const LEVEL: u32 = 6;
 /// Where files of a local store are unpacked when no cache folder is set.
 const UNPACKED: &str = ".ifcnext/cache";
+/// The first bytes of a gzip file.
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+/// Bytes kept from the start of an upload to check that it starts like an IFC file.
+const HEAD: usize = 64;
 /// Bytes kept from the end of an upload to check that it ends like an IFC file.
 const TAIL: usize = 256;
 
@@ -310,65 +314,9 @@ impl Files {
             return Err(OpError::new(ErrorCode::TooLarge, format!("upload of {len} bytes is larger than {max} bytes")));
         }
         let tmp = self.temp(st)?.with_extension("ifc.gz");
-        let res = (|| -> OpResult<(u64, String, u64, String)> {
-            let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
-            let sent = Cell::new(0u64);
-            let mut wire = std::io::BufReader::with_capacity(BUFFER, Counted { inner: body, n: &sent });
-            let packed = wire.fill_buf().map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?.starts_with(&[0x1f, 0x8b]);
-            let mut src: Box<dyn Read + '_> = if packed { Box::new(flate2::read::MultiGzDecoder::new(wire)) } else { Box::new(wire) };
-            let file = fs::File::create(&tmp).map_err(io)?;
-            let mut f = flate2::write::GzEncoder::new(Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, file), hash: Sha256::new(), n: 0 }, flate2::Compression::new(LEVEL));
-            let mut buf = vec![0u8; BUFFER];
-            let (mut n, mut hash, mut head, mut tail) = (0u64, Sha256::new(), Vec::new(), Vec::new());
-            loop {
-                let k = src.read(&mut buf).map_err(|e| {
-                    let what = if packed { "upload interrupted or not gzip" } else { "upload interrupted" };
-                    OpError::new(ErrorCode::BadRequest, format!("{what} ({e}); nothing was stored"))
-                })?;
-                if k == 0 {
-                    break;
-                }
-                n += k as u64;
-                if max > 0 && (n > max || sent.get() > max) {
-                    return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes{}", if packed { " once unpacked" } else { "" })));
-                }
-                if head.len() < 64 {
-                    head.extend_from_slice(&buf[..k.min(64)]);
-                    if head.len() >= 64 && !is_step(&head) {
-                        return Err(not_ifc());
-                    }
-                }
-                hash.update(&buf[..k]);
-                f.write_all(&buf[..k]).map_err(io)?;
-                tail.extend_from_slice(&buf[..k]);
-                if tail.len() > TAIL {
-                    tail.drain(..tail.len() - TAIL);
-                }
-            }
-            if !is_step(&head) {
-                return Err(not_ifc());
-            }
-            drop(src);
-            let got = sent.get();
-            match expected {
-                Some(len) if got != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {got} of {len} bytes; nothing was stored"))),
-                None if !tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
-                    Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
-                }
-                _ => {
-                    let mut w = f.finish().map_err(io)?;
-                    w.flush().map_err(io)?;
-                    Ok((n, hex::encode(&hash.finalize()), w.n, hex::encode(&w.hash.finalize())))
-                }
-            }
-        })();
-        match res {
-            Ok((bytes, sha256, stored, stored_sha256)) => Ok(Received { tmp, bytes, sha256, stored, stored_sha256 }),
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                Err(e)
-            }
-        }
+        pack_upload(body, &tmp, max, expected).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })
     }
 
     /// Take a file written here (by `create`, `edit`) as a [`Received`]:
@@ -400,19 +348,7 @@ impl Files {
             }
             Store::Remote(_, client) => client.put(&st.location_of(&bytes_at)?, &Body::File { path: &r.tmp, bytes: r.stored, sha256: &r.stored_sha256 })?,
         }
-        let recorded = (|| {
-            let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
-            self.refresh(st, false)?;
-            let versions = self.versions(path);
-            if only_new && !versions.is_empty() {
-                return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
-            }
-            let version = versions.last().map_or(1, |m| m.version + 1);
-            let meta = FileRecord { id: id.clone(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
-            RECORDS.write(st, &id, &meta.to_json(), IfExists::Replace)?;
-            self.lock().by_id.insert(id.clone(), meta.clone());
-            Ok(meta)
-        })();
+        let recorded = self.record_version(st, path, &id, r, only_new);
         match (&recorded, st) {
             // no .json: the bytes would be kept, unlisted, for ever
             (Err(_), Store::Local(root)) => {
@@ -425,6 +361,21 @@ impl Files {
             (Ok(_), _) => {}
         }
         recorded
+    }
+
+    /// Write the `.json` of the file `id`, whose bytes are stored, as the next version of `path`.
+    fn record_version(&self, st: Store, path: &str, id: &str, r: &Received, only_new: bool) -> OpResult<FileRecord> {
+        let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
+        self.refresh(st, false)?;
+        let versions = self.versions(path);
+        if only_new && !versions.is_empty() {
+            return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
+        }
+        let version = versions.last().map_or(1, |m| m.version + 1);
+        let record = FileRecord { id: id.to_string(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
+        RECORDS.write(st, id, &record.to_json(), IfExists::Replace)?;
+        self.lock().by_id.insert(id.to_string(), record.clone());
+        Ok(record)
     }
 
     /// Delete a file: its `.json` first (then it is gone), then its bytes.
@@ -475,30 +426,7 @@ impl Files {
         }
         // on the filesystem of `path`: a cache folder may be another disk or volume than the store
         let tmp = self.unpack_temp(st)?;
-        let copied = (|| -> OpResult<()> {
-            let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
-            let raw: Box<dyn Read> = match st {
-                Store::Local(root) => Box::new(fs::File::open(root.join(m.stored_path())).map_err(io)?),
-                Store::Remote(_, client) => client.open(&st.location_of(&m.stored_path())?)?,
-            };
-            let mut body: Box<dyn Read> = if m.stored.is_some() { Box::new(flate2::read::MultiGzDecoder::new(std::io::BufReader::with_capacity(BUFFER, raw))) } else { raw };
-            let mut f = Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, fs::File::create(&tmp).map_err(io)?), hash: Sha256::new(), n: 0 };
-            std::io::copy(&mut body, &mut f).map_err(io)?;
-            f.flush().map_err(io)?;
-            drop(f.inner);
-            if f.n != m.bytes || hex::encode(&f.hash.finalize()) != m.sha256 {
-                return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
-            }
-            match fs::rename(&tmp, &path) {
-                // another request fetched it first (on Windows its copy may be open)
-                Err(_) if path.is_file() => {
-                    let _ = fs::remove_file(&tmp);
-                    Ok(())
-                }
-                r => r.map_err(|e| OpError::io(e.to_string(), &e)),
-            }
-        })();
-        if let Err(e) = copied {
+        if let Err(e) = unpack(st, m, &tmp, &path) {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -506,8 +434,6 @@ impl Files {
         Ok(path)
     }
 
-    /// Where files are unpacked to be opened: the cache folder, or, for a
-    /// local store without one, a folder of the store.
     /// A temporary file next to the unpacked copies, so it can be renamed to
     /// one: in the cache folder when there is one (`--cache-dir` for a local
     /// folder too, often another volume: a rename across them fails).
@@ -520,6 +446,8 @@ impl Files {
         Ok(dir.join(format!("{}.ifc", new_id())))
     }
 
+    /// Where files are unpacked to be opened: the cache folder, or, for a
+    /// local store without one, a folder of the store.
     fn unpacked_dir(&self, st: Store) -> OpResult<PathBuf> {
         match (st, &self.cache) {
             (Store::Local(root), None) => {
@@ -595,6 +523,104 @@ impl Files {
                 total -= len;
             }
         }
+    }
+}
+
+/// Write an upload, checked and hashed, compressed to `tmp` (see [`Files::receive`]).
+fn pack_upload(body: &mut dyn Read, tmp: &Path, max: u64, expected: Option<u64>) -> OpResult<Received> {
+    let io = |e: std::io::Error| OpError::io(e.to_string(), &e);
+    let sent = Cell::new(0u64);
+    let mut wire = std::io::BufReader::with_capacity(BUFFER, Counted { inner: body, n: &sent });
+    let packed = wire.fill_buf().map_err(|e| OpError::new(ErrorCode::BadRequest, format!("upload interrupted ({e}); nothing was stored")))?.starts_with(&GZIP_MAGIC);
+    let mut src: Box<dyn Read + '_> = if packed { Box::new(flate2::read::MultiGzDecoder::new(wire)) } else { Box::new(wire) };
+    let file = fs::File::create(tmp).map_err(io)?;
+    let mut packer = flate2::write::GzEncoder::new(Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, file), hash: Sha256::new(), n: 0 }, flate2::Compression::new(LEVEL));
+    let mut buf = vec![0u8; BUFFER];
+    let (mut bytes, mut hash, mut ends) = (0u64, Sha256::new(), Ends::default());
+    loop {
+        let k = src.read(&mut buf).map_err(|e| {
+            let what = if packed { "upload interrupted or not gzip" } else { "upload interrupted" };
+            OpError::new(ErrorCode::BadRequest, format!("{what} ({e}); nothing was stored"))
+        })?;
+        if k == 0 {
+            break;
+        }
+        bytes += k as u64;
+        if max > 0 && (bytes > max || sent.get() > max) {
+            return Err(OpError::new(ErrorCode::TooLarge, format!("upload larger than {max} bytes{}", if packed { " once unpacked" } else { "" })));
+        }
+        ends.add(&buf[..k])?;
+        hash.update(&buf[..k]);
+        packer.write_all(&buf[..k]).map_err(io)?;
+    }
+    drop(src);
+    ends.check(sent.get(), expected)?;
+    let mut w = packer.finish().map_err(io)?;
+    w.flush().map_err(io)?;
+    Ok(Received { tmp: tmp.to_path_buf(), bytes, sha256: hex::encode(&hash.finalize()), stored: w.n, stored_sha256: hex::encode(&w.hash.finalize()) })
+}
+
+/// The first and last bytes of an upload, which tell a whole IFC file.
+#[derive(Default)]
+struct Ends {
+    head: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+impl Ends {
+    /// The next bytes: refused as soon as the upload does not start like an IFC file.
+    fn add(&mut self, bytes: &[u8]) -> OpResult<()> {
+        if self.head.len() < HEAD {
+            self.head.extend_from_slice(&bytes[..bytes.len().min(HEAD)]);
+            if self.head.len() >= HEAD && !is_step(&self.head) {
+                return Err(not_ifc());
+            }
+        }
+        self.tail.extend_from_slice(bytes);
+        if self.tail.len() > TAIL {
+            self.tail.drain(..self.tail.len() - TAIL);
+        }
+        Ok(())
+    }
+
+    /// Whether the upload is whole: an IFC file, of the `expected` bytes as
+    /// sent (it sent `sent`), or without a length, ending like one.
+    fn check(&self, sent: u64, expected: Option<u64>) -> OpResult<()> {
+        if !is_step(&self.head) {
+            return Err(not_ifc());
+        }
+        match expected {
+            Some(len) if sent != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {sent} of {len} bytes; nothing was stored"))),
+            None if !self.tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
+                Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Fetch and unpack the bytes of `m` into `tmp`, check them, and rename it to `path`.
+fn unpack(st: Store, m: &FileRecord, tmp: &Path, path: &Path) -> OpResult<()> {
+    let io = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{}: {e}", m.path));
+    let raw: Box<dyn Read> = match st {
+        Store::Local(root) => Box::new(fs::File::open(root.join(m.stored_path())).map_err(io)?),
+        Store::Remote(_, client) => client.open(&st.location_of(&m.stored_path())?)?,
+    };
+    let mut body: Box<dyn Read> = if m.stored.is_some() { Box::new(flate2::read::MultiGzDecoder::new(std::io::BufReader::with_capacity(BUFFER, raw))) } else { raw };
+    let mut f = Hashed { inner: std::io::BufWriter::with_capacity(BUFFER, fs::File::create(tmp).map_err(io)?), hash: Sha256::new(), n: 0 };
+    std::io::copy(&mut body, &mut f).map_err(io)?;
+    f.flush().map_err(io)?;
+    drop(f.inner);
+    if f.n != m.bytes || hex::encode(&f.hash.finalize()) != m.sha256 {
+        return Err(OpError::new(ErrorCode::Io, format!("{}: the stored bytes do not match its sha256 (damaged in the store?)", m.path)));
+    }
+    match fs::rename(tmp, path) {
+        // another request fetched it first (on Windows its copy may be open)
+        Err(_) if path.is_file() => {
+            let _ = fs::remove_file(tmp);
+            Ok(())
+        }
+        r => r.map_err(|e| OpError::io(e.to_string(), &e)),
     }
 }
 
@@ -809,7 +835,7 @@ mod tests {
         (addr, objects)
     }
 
-    fn unpack(b: &[u8]) -> Vec<u8> {
+    fn gunzip(b: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         flate2::read::MultiGzDecoder::new(b).read_to_end(&mut out).unwrap();
         out
@@ -844,14 +870,14 @@ mod tests {
         for m in [&plain, &packed] {
             assert_eq!((m.bytes, m.sha256.as_str()), (big.len() as u64, plain.sha256.as_str()), "the IFC file's size and hash");
             assert!(m.stored.unwrap() * 10 < m.bytes, "compressed: {:?} of {}", m.stored, m.bytes);
-            assert_eq!(unpack(&fs::read(root.join(m.stored_path())).unwrap()), big);
+            assert_eq!(gunzip(&fs::read(root.join(m.stored_path())).unwrap()), big);
             let local = files.unpacked_file(st, m).unwrap();
             assert!(local.starts_with(root.join(UNPACKED)), "{}", local.display());
             assert_eq!(fs::read(&local).unwrap(), big);
             let (mut r, gz) = files.content(st, m, true).unwrap();
             let mut b = Vec::new();
             r.read_to_end(&mut b).unwrap();
-            assert!(gz && unpack(&b) == big);
+            assert!(gz && gunzip(&b) == big);
             let (mut r, gz) = files.content(st, m, false).unwrap();
             b.clear();
             r.read_to_end(&mut b).unwrap();
@@ -903,7 +929,7 @@ mod tests {
         {
             let objects = objects.lock().unwrap();
             assert_eq!(objects.len(), 4, "two .ifc.gz, two .json: {:?}", objects.keys().collect::<Vec<_>>());
-            assert_eq!(unpack(&objects[&format!("bkt/team/{DIR}/{}.ifc.gz", v1.id)]), IFC);
+            assert_eq!(gunzip(&objects[&format!("bkt/team/{DIR}/{}.ifc.gz", v1.id)]), IFC);
             let meta: Json = serde_json::from_slice(&objects[&format!("bkt/team/{DIR}/{}.json", v2.id)]).unwrap();
             assert_eq!((meta["path"].as_str(), meta["version"].as_u64(), meta["encoding"].as_str()), (Some("A/ARC.ifc"), Some(2), Some("gzip")));
         }
