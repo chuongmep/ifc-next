@@ -224,6 +224,7 @@ impl<W: Write> Writer<W> {
                 Some(st) => st.spaces.push(id),
                 None => self.building_spaces.push(id),
             }
+            self.spaces.insert(id);
             self.summary.spaces += 1;
             id
         } else {
@@ -267,12 +268,20 @@ impl<W: Write> Writer<W> {
         Ok(id)
     }
 
+    fn check_not_space(&self, id: Id) -> Result<()> {
+        if self.spaces.contains(&id) {
+            bail!("#{id} is a space: only elements can have openings or fill them");
+        }
+        Ok(())
+    }
+
     /// Cut an opening into `host` (an element added to this writer):
     /// `IfcOpeningElement` + `IfcRelVoidsElement`. Returns the opening id.
     pub fn add_opening(&mut self, host: Id, o: &OpeningDef) -> Result<Id> {
         let Some(&(parent_pl, frame)) = self.el_parent.get(&host) else {
             bail!("#{host} is not an element added to this writer")
         };
+        self.check_not_space(host)?;
         if o.items.is_empty() {
             bail!("an opening needs geometry (the solid to cut)");
         }
@@ -302,6 +311,7 @@ impl<W: Write> Writer<W> {
             if !self.el_parent.contains_key(&host) {
                 bail!("#{host} is not an element added to this writer");
             }
+            self.check_not_space(host)?;
         }
         self.item_kinds(items)?;
         match host.and_then(|h| self.el_parent.get(&h)) {
@@ -315,7 +325,7 @@ impl<W: Write> Writer<W> {
     /// be filled with).
     #[cfg(feature = "json")]
     pub(crate) fn is_element(&self, id: Id) -> bool {
-        self.elements.contains(&id)
+        self.elements.contains(&id) && !self.spaces.contains(&id)
     }
 
     /// Fill an opening with an element (a door or window): `IfcRelFillsElement`.
@@ -326,6 +336,7 @@ impl<W: Write> Writer<W> {
         if !self.elements.contains(&element) {
             bail!("#{element} is not an element added to this writer");
         }
+        self.check_not_space(element)?;
         self.rel("IFCRELFILLSELEMENT", format!("#{opening}"), format!("#{element}"))
     }
 }

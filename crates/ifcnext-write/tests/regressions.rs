@@ -150,3 +150,130 @@ fn create_keeps_the_old_file_until_finish() {
     assert!(Writer::create(dir.join("missing").join("x.ifc"), Options::default()).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_space_has_no_openings_and_fills_none() {
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    s.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+    let solid = json!([{"profile": {"type": "rectangle", "x": 1, "y": 1}, "depth": 1}]);
+    let space = s.call("space", &json!({"rect": [0, 0, 4, 4], "height": 3}), &[]).unwrap()["id"].as_u64().unwrap();
+    let wall = json!({"start": [0, 0], "end": [4, 0], "thickness": 0.2, "height": 3});
+    let host = s.call("wall", &wall, &[]).unwrap()["id"].as_u64().unwrap();
+    for (op, req) in [
+        ("opening", json!({"host": space, "extrusions": solid})),
+        ("opening", json!({"host": host, "extrusions": solid, "fill": space})),
+        ("opening", json!({"host": host, "extrusions": solid, "fill": {"class": "IfcSpace"}})),
+        ("element", json!({"class": "IfcSpace", "extrusions": solid, "openings": [{"extrusions": solid}]})),
+    ] {
+        assert!(s.call(op, &req, &[]).is_err(), "{op} {req}");
+    }
+    assert_eq!(s.failed(), None, "refused before anything was written");
+    // a property set on a space is fine
+    s.call("pset", &json!({"element": space, "name": "P", "properties": {"A": 1}}), &[]).unwrap();
+    s.call("finish", &json!({}), &[]).unwrap();
+    drop(s);
+    let text = String::from_utf8(buf).unwrap();
+    assert!(!text.contains("IFCRELVOIDSELEMENT") && !text.contains("IFCRELFILLSELEMENT"));
+}
+
+#[test]
+fn a_list_argument_that_is_not_a_list_is_refused() {
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    s.call("storey", &json!({"name": "L1"}), &[]).unwrap();
+    let with = |base: &serde_json::Value, key: &str, value: serde_json::Value| {
+        let mut req = base.clone();
+        req[key] = value;
+        req
+    };
+    let wall = json!({"start": [0, 0], "end": [4, 0], "thickness": 0.2, "height": 3});
+    let element = json!({"class": "IfcWall"});
+    let polygon = |holes: serde_json::Value| json!({"profile": {"type": "polygon", "points": [[0, 0], [1, 0], [0, 1]], "holes": holes}, "depth": 1});
+    for (op, req) in [
+        ("wall", with(&wall, "openings", json!({"offset": 1, "width": 1, "height": 2}))),
+        ("wall", with(&wall, "extrusions", json!({}))),
+        ("wall", with(&wall, "psets", json!("Pset_WallCommon"))),
+        ("wall", with(&wall, "quantities", json!([]))),
+        ("element", with(&element, "meshes", json!({}))),
+        ("element", with(&element, "extrusions", json!("x"))),
+        ("extrusion", polygon(json!({"points": []}))),
+    ] {
+        let e = s.call(op, &req, &[]).unwrap_err();
+        assert!(e.0.contains("must be an"), "{op} {req}: {e}");
+    }
+    assert_eq!(s.failed(), None);
+    s.call("wall", &with(&wall, "openings", json!(null)), &[]).unwrap();
+    s.call("extrusion", &polygon(json!(null)), &[]).unwrap();
+    s.call("finish", &json!({}), &[]).unwrap();
+}
+
+#[test]
+fn a_typed_value_must_fit_its_type() {
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    for (ty, value) in [
+        ("IfcLengthMeasure", json!("2.5")),
+        ("IfcLengthMeasure", json!(true)),
+        ("IfcInteger", json!("2")),
+        ("IfcLabel", json!(5)),
+        ("IfcText", json!(true)),
+        ("IfcBoolean", json!(1)),
+        ("LogicaL", json!("UNKNOWN")),
+    ] {
+        let e = s.call("pset", &json!({"element": "building", "name": "P", "properties": {"A": {"type": ty, "value": value}}}), &[]).unwrap_err();
+        assert!(e.0.contains("needs"), "{ty} {value}: {e}");
+    }
+    assert_eq!(s.failed(), None);
+    let good = json!({
+        "A": {"type": "IfcLengthMeasure", "value": 2}, "B": {"type": "IfcDescriptiveMeasure", "value": "x"}, "C": {"type": "IfcLogical", "value": true},
+        "D": {"type": "IfcSomethingElse", "value": "y"}, "E": {"type": "IfcCountMeasure", "value": 3},
+    });
+    s.call("pset", &json!({"element": "building", "name": "P", "properties": good}), &[]).unwrap();
+    s.call("finish", &json!({}), &[]).unwrap();
+    drop(s);
+    let text = String::from_utf8(buf).unwrap();
+    for value in ["IFCLENGTHMEASURE(2.)", "IFCDESCRIPTIVEMEASURE('x')", "IFCLOGICAL(.T.)", "IFCSOMETHINGELSE('y')", "IFCCOUNTMEASURE(3.)"] {
+        assert!(text.contains(value), "{value}");
+    }
+}
+
+#[test]
+fn a_storey_without_a_name_is_always_a_new_one() {
+    let mut buf = Vec::new();
+    let mut s = session(&mut buf);
+    let first = s.call("storey", &json!({"name": "Level 2"}), &[]).unwrap();
+    let second = s.call("storey", &json!({}), &[]).unwrap();
+    assert!(second.get("existing").is_none() && first["id"] != second["id"], "{second}");
+    s.call("finish", &json!({}), &[]).unwrap();
+    drop(s);
+    assert!(String::from_utf8(buf).unwrap().contains("'Level 3'"));
+}
+
+/// A disk that is full after this many bytes.
+struct FullDisk(usize);
+
+impl std::io::Write for FullDisk {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.0 {
+            return Err(std::io::Error::other("no space left"));
+        }
+        self.0 -= bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_write_error_in_an_operation_is_told_from_a_refused_request() {
+    use ifcnext_write::json::build;
+    // more than the writer buffers, so that the disk fails inside the operation
+    let long = "x".repeat(3 << 20);
+    let spec = json!({"ops": [{"op": "storey", "name": "L1"}, {"op": "material", "name": long}]});
+    let e = build(FullDisk(100), &spec).unwrap_err();
+    assert!(e.0.starts_with("io: ops[1] (material): "), "{e}");
+    let e = build(FullDisk(100), &json!({"ops": [{"op": "wall"}]})).unwrap_err();
+    assert!(e.0.starts_with("ops[0] (wall): "), "{e}");
+}

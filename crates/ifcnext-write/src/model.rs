@@ -162,6 +162,15 @@ impl PropValue {
             PropValue::Typed(_, v) => v.raw(integer),
         }
     }
+    /// What kind of value this is, as [`expected_value`] names them.
+    fn kind_name(&self) -> &'static str {
+        match self {
+            PropValue::Label(_) | PropValue::Text(_) => "a string",
+            PropValue::Bool(_) => "true or false",
+            PropValue::Integer(_) | PropValue::Real(_) => "a number",
+            PropValue::Typed(_, v) => v.kind_name(),
+        }
+    }
     /// The value as a STEP parameter, e.g. `IFCLABEL('x')`.
     pub fn to_step(&self) -> Result<String> {
         Ok(match self {
@@ -176,13 +185,28 @@ impl PropValue {
                 }
                 let u = t.to_ascii_uppercase();
                 let u = if u.starts_with("IFC") { u } else { format!("IFC{u}") };
-                let integer = matches!(
-                    u.as_str(),
-                    "IFCINTEGER" | "IFCPOSITIVEINTEGER" | "IFCDAYINMONTHNUMBER" | "IFCMONTHINYEARNUMBER" | "IFCYEARNUMBER" | "IFCTIMESTAMP" | "IFCINTEGERCOUNTRATEMEASURE"
-                );
-                format!("{u}({})", v.raw(integer))
+                if let Some(expected) = expected_value(&u) {
+                    if v.kind_name() != expected {
+                        bail!("{t} needs {expected}, not {}", v.raw(false));
+                    }
+                }
+                format!("{u}({})", v.raw(crate::schema::is_integer_type(&u)))
             }
         })
+    }
+}
+
+/// The kind of value the upper-case IFC type `ty` holds; `None` for a type
+/// not known here, whose value is written as given.
+fn expected_value(ty: &str) -> Option<&'static str> {
+    match ty {
+        "IFCLABEL" | "IFCTEXT" | "IFCIDENTIFIER" | "IFCDATE" | "IFCTIME" | "IFCDATETIME" | "IFCDURATION" | "IFCDESCRIPTIVEMEASURE" | "IFCURIREFERENCE" | "IFCGLOBALLYUNIQUEID" => Some("a string"),
+        "IFCBOOLEAN" | "IFCLOGICAL" => Some("true or false"),
+        "IFCREAL" | "IFCPARAMETERVALUE" => Some("a number"),
+        // a list of integers
+        "IFCCOMPOUNDPLANEANGLEMEASURE" => None,
+        _ if crate::schema::is_integer_type(ty) || ty.ends_with("MEASURE") => Some("a number"),
+        _ => None,
     }
 }
 
