@@ -66,6 +66,40 @@ struct Pending {
     done: bool,
 }
 
+/// A file moved into place, and the old file that was moved aside for it.
+struct MovedFile {
+    target: PathBuf,
+    backup: Option<PathBuf>,
+}
+
+impl MovedFile {
+    /// Remove the new file and restore the old one.
+    fn take_back(self) {
+        let _ = std::fs::remove_file(&self.target);
+        if let Some(backup) = self.backup {
+            let _ = std::fs::rename(&backup, &self.target);
+        }
+    }
+}
+
+/// Move `tmp` to `target`. With `overwrite` an old file is first moved aside:
+/// its new path is returned, and it is moved back when the move fails.
+fn move_into_place(tmp: &Path, target: &Path, overwrite: bool) -> io::Result<Option<PathBuf>> {
+    let mut backup = None;
+    if overwrite && target.exists() {
+        let aside = atomic::temp_path(target);
+        std::fs::rename(target, &aside)?;
+        backup = Some(aside);
+    }
+    if let Err(e) = atomic::persist(tmp, target, overwrite) {
+        if let Some(aside) = &backup {
+            let _ = std::fs::rename(aside, target);
+        }
+        return Err(e);
+    }
+    Ok(backup)
+}
+
 /// The outputs of one conversion.
 pub(crate) struct Output {
     main: PathBuf,
@@ -199,47 +233,21 @@ impl Output {
         // sidecars first, the main file last
         let mut order: Vec<usize> = (0..self.pending.len()).collect();
         order.sort_by_key(|&i| self.pending[i].target == self.main);
-        // (target, the old file moved aside)
-        let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+        let mut moved: Vec<MovedFile> = Vec::new();
         for i in order {
             let (tmp, target) = (std::mem::take(&mut self.pending[i].tmp), self.pending[i].target.clone());
             bytes += std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            let res = (|| {
-                let backup = if self.overwrite && target.exists() {
-                    let b = atomic::temp_path(&target);
-                    std::fs::rename(&target, &b)?;
-                    Some(b)
-                } else {
-                    None
-                };
-                match atomic::persist(&tmp, &target, self.overwrite) {
-                    Ok(()) => Ok(backup),
-                    Err(e) => {
-                        if let Some(b) = &backup {
-                            let _ = std::fs::rename(b, &target);
-                        }
-                        Err(e)
-                    }
-                }
-            })();
-            match res {
-                Ok(backup) => moved.push((target, backup)),
+            match move_into_place(&tmp, &target, self.overwrite) {
+                Ok(backup) => moved.push(MovedFile { target, backup }),
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    for (t, b) in moved.into_iter().rev() {
-                        let _ = std::fs::remove_file(&t);
-                        if let Some(b) = b {
-                            let _ = std::fs::rename(&b, &t);
-                        }
-                    }
+                    moved.into_iter().rev().for_each(MovedFile::take_back);
                     return Err(io_err(&target, e));
                 }
             }
         }
-        for (_, b) in &moved {
-            if let Some(b) = b {
-                let _ = std::fs::remove_file(b);
-            }
+        for backup in moved.iter().filter_map(|f| f.backup.as_ref()) {
+            let _ = std::fs::remove_file(backup);
         }
         for p in &self.old_files {
             if p.is_file() {
