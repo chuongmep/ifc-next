@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2514366a2fa9">
+<meta name="ifcnext-source" content="bd7f6c1b7b7d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>路线图与限制 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 尚未覆盖的内容、已知限制，以及下一步计划。">
@@ -34,12 +34,20 @@
   <li><a href="http-api.html">HTTP API</a> 和 <a href="mcp.html">MCP 服务器</a>（<code>ifcnext serve</code>、<code>ifcnext mcp</code>），已完成端到端测试，并用官方 MCP Python SDK 测试</li>
 </ul>
 
+<h2 id="shipped-since">此后已发布</h2>
+<ul class="checks">
+  <li>编辑任意大小的已有文件（<code>ifcnext edit</code>），以及从 JSON 列表创建模型（<code>ifcnext create</code>）</li>
+  <li><a href="convert.html">转换</a>为表格（CSV、Excel、SQLite、Parquet、DuckDB）、Primavera P6 进度计划、glTF 和 USD</li>
+  <li>用你自己的规则或 IDS 1.0 文件进行<a href="validate.html">数据检查</a>，以及碰撞检测</li>
+  <li><a href="http-api.html">服务器</a>：项目、API 密钥、每个文件的版本、以存储桶作为存储、OpenAPI 文档，以及 amd64 和 arm64 的 Docker 镜像</li>
+  <li>WebAssembly 包和 <a href="web-viewer.html">Web 查看器</a></li>
+  <li>Java、Kotlin、Go、Swift、Ruby 和 PHP 绑定与其他绑定一样在 CI 中运行</li>
+</ul>
+
 <h2 id="in-progress">进行中</h2>
 <div class="table-wrap"><table>
 <tr><th>项目</th><th>状态</th></tr>
 <tr><td>Revit、ArchiCAD、Blender、SketchUp、Rhino 和 Tekla 的导出器</td><td><span class="badge wip">已编写；尚未在宿主应用中运行</span></td></tr>
-<tr><td>Docker 镜像（<code>Dockerfile</code>、<code>compose.yaml</code>）</td><td id="docker-status"><span class="badge wip">CI 为 amd64 和 arm64 构建并冒烟测试，发布到 <code>ghcr.io/chuongmep/ifc-next</code>；首个发布版本尚待完成</span></td></tr>
-<tr><td>在 CI 中运行 Java、Kotlin、Go、Swift、Ruby 和 PHP 绑定</td><td><span class="badge wip">工作流已编写，尚未运行</span></td></tr>
 <tr><td>上游长期存在的几何问题，每个都附回归测试</td><td><span class="badge wip">进行中</span></td></tr>
 </table></div>
 
@@ -47,21 +55,17 @@
 <ol>
   <li><b>更多包仓库。</b>已发布到 PyPI、npm、NuGet、crates.io、RubyGems、GHCR，并提供 Go 模块标签和命令行压缩包。后续计划：Maven Central、Packagist、SwiftPM 二进制目标，以及命令行工具的包管理器（Homebrew、winget）。参见 <a href="releasing.html">CI/CD 与发布</a>。</li>
   <li><b>外存几何。</b>按需解析定位，使 <code>convert</code> 像查询一样可扩展。</li>
-  <li><b>ABI 扩展。</b>为无法按值传递结构体的 FFI 系统提供 <code>ifcnext_free_ptr</code>；为 WebAssembly 提供分配器导出和从字节打开；通过 ABI 提供几何操作（以二进制缓冲区传递网格）以及 <code>tree</code> / <code>props</code> 操作。</li>
-  <li><b>列式输出。</b>将构件记录导出为 Arrow / Parquet，供数据湖使用。</li>
+  <li><b>ABI 扩展。</b>为无法按值传递结构体的 FFI 系统提供 <code>ifcnext_free_ptr</code>；为 WASI 提供分配器导出；提供几何操作（以二进制缓冲区传递网格）。</li>
   <li><b>超过 36 GB 的实测。</b>在磁盘足够的机器上进行 100+ GB 的测试。</li>
 </ol>
 
 <h2 id="not-covered-compared-with-ifcopenshell">尚未覆盖的内容（与 IfcOpenShell 相比）</h2>
 <div class="table-wrap"><table>
 <tr><th>领域</th><th>说明</th></tr>
-<tr><td>Python 编辑 API（<code>ifcopenshell.api</code>）</td><td>ifcnext 负责读取和导出，不会原地编辑模型。</td></tr>
-<tr><td>EXPRESS 规则和 where 规则校验</td><td><code>validate</code> 只检查文件结构：语法、id 和引用</td></tr>
-<tr><td>BCF 和 IDS</td><td>暂无计划</td></tr>
-<tr><td>SVG、Collada、STEP、IGES 和 HDF5 输出</td><td>仅支持 GLB、OBJ 和 STL</td></tr>
-<tr><td>圆柱面以外的非平面曲面</td><td>B 样条及其他曲面退化为平面三角化</td></tr>
-<tr><td><code>IfcGridPlacement</code></td><td>不支持</td></tr>
-<tr><td>IFC4.3 路线几何</td><td>不支持 <code>IfcCurveSegment</code> 和分段截面实体</td></tr>
+<tr><td>Python 编辑 API（<code>ifcopenshell.api</code>）</td><td>编辑功能涵盖属性、属性集和工程量集，以及删除构件和添加建筑构件。它不会移动已有几何或改变其形状。</td></tr>
+<tr><td>EXPRESS 规则和 where 规则校验</td><td><code>validate</code> 检查语法、id 和引用，以及你自己的规则或 IDS 文件，不检查 EXPRESS 规则</td></tr>
+<tr><td>BCF</td><td>暂无计划</td></tr>
+<tr><td>SVG、Collada、STEP、IGES 和 HDF5 输出</td><td>3D 输出为 GLB、glTF、OBJ、STL 和 USD</td></tr>
 <tr><td><code>IfcIndexedColourMap</code></td><td>忽略逐面颜色；使用构件颜色</td></tr>
 </table></div>
 

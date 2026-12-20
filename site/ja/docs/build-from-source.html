@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8b00e3118637">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ソースからビルド · ifcnext ドキュメント</title>
 <meta name="description" content="コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。">
@@ -32,7 +32,7 @@
 <h2 id="requirements">必要なもの</h2>
 <div class="table-wrap"><table>
 <tr><th>コンポーネント</th><th>バージョン</th><th>備考</th></tr>
-<tr><td>Rust ツールチェーン</td><td>1.87 以降</td><td><a href="https://rustup.rs">rustup</a> でインストールします。stable チャンネル。</td></tr>
+<tr><td>Rust ツールチェーン</td><td>1.88 以降</td><td><a href="https://rustup.rs">rustup</a> でインストールします。stable チャンネル。</td></tr>
 <tr><td>C コンパイラー / リンカー</td><td>プラットフォームの既定</td><td>Windows では MSVC Build Tools、Linux では <code>cc</code>、macOS では Xcode CLT。いずれにせよ Rust に必要です。</td></tr>
 <tr><td>ディスク</td><td>約 1.5 GB</td><td><code>target/</code> ビルドディレクトリ用</td></tr>
 <tr><td>その他</td><td>—</td><td>OpenCASCADE、CGAL、Boost、Python は不要です。コード生成の手順もありません。</td></tr>
@@ -68,7 +68,7 @@ $ cargo build --release
 
 <h2 id="native-library">ネイティブライブラリ</h2>
 <p>どのバインディングも同じネイティブライブラリを読み込みます。このリポジトリから stable の Rust
-ツールチェーン（1.87+）でビルドします:</p>
+ツールチェーン（1.88+）でビルドします:</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>OS</th><th>ライブラリ</th><th>インポートライブラリ / リンク名</th></tr>
@@ -320,10 +320,10 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>バインディングのソース: bindings/go（モジュール <code>github.com/chuongmep/ifc-next/bindings/go</code>）。先にネイティブライブラリをビルドしてください（上記）。</p>
 <h3 id="use-the-binding-from-the-repository">リポジトリのバインディングを使う</h3>
-<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.5.0</code>）:</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.5.0</code></pre>
+<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.6.0</code>）:</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
 <p>モジュールには C ヘッダー（<code>ifcnext.h</code>）は含まれますが、ネイティブライブラリは含まれません。<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> から
-<code>ifcnext-c-0.5.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定してください
+<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定してください
 （<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>）。</p>
 <h3 id="how-the-library-is-found">ライブラリの検索方法</h3>
 <p>このバインディングはビルド時にライブラリをリンクする（<code>-lifcnext</code>）ため、
@@ -348,7 +348,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <p>バインディングのソース: bindings/swift（<code>Ifcnext</code> ライブラリプロダクトを持つパッケージ）。先にネイティブライブラリをビルドしてください（上記）。</p>
 <h3 id="use-the-binding-from-the-repository">リポジトリのバインディングを使う</h3>
 <p>SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし
-（<code>git clone --depth 1 --branch v0.5.0 https://github.com/chuongmep/ifc-next</code>、または
+（<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>、または
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> のソースアーカイブ）、<code>Package.swift</code> で <code>bindings/swift</code> をローカル依存として追加します:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:

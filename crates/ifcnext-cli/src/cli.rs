@@ -12,13 +12,17 @@ const REMOTE_HELP: &str = "Models: a FILE is a path, `-` (standard input), a .if
 or a location read straight into memory (no copy on disk):
   https://host/path/model.ifc        a web server, a presigned S3 or SAS Azure URL
   s3://bucket/key.ifc.gz             AWS S3, or an S3-compatible store (R2, MinIO)
+  gs://bucket/key.ifc                Google Cloud Storage
   az://account/container/blob.ifc    Azure Blob Storage
 Credentials come from the environment (none: anonymous access):
   S3     AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_REGION,
          AWS_ENDPOINT_URL (R2: https://<account>.r2.cloudflarestorage.com)
+  GCS    GCS_HMAC_ACCESS_ID, GCS_HMAC_SECRET (an HMAC key of a service account)
   Azure  AZURE_STORAGE_SAS_TOKEN, or AZURE_STORAGE_KEY (the account key)
 `serve --root` and `mcp --root` take the same locations (a bucket prefix or
-container folder), served read-only.
+container folder); uploads and writes go to them too. `serve --config
+ifcnext.toml` serves several environments, each with its own store and
+credentials (see ifcnext.example.toml).
 
 Something wrong? `ifcnext doctor [FILE]` prints a report to attach to a bug
 report; -v / -vv (or --log-level, IFCNEXT_LOG) print what ifcnext does on
@@ -58,6 +62,80 @@ pub enum Format {
     Json,
     Ndjson,
     Csv,
+}
+
+#[derive(Subcommand)]
+pub enum KeysCmd {
+    /// Make a key: prints it once (`ifk_...`)
+    Create {
+        /// The store: a folder, or s3://, gs://, az:// (credentials from the environment)
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// Who or what uses it (e.g. "ci", "Anna, structural")
+        #[arg(long)]
+        name: String,
+        /// read, write (with read), admin (everything, projects and keys too); comma separated
+        #[arg(long, value_delimiter = ',', default_value = "read")]
+        permissions: Vec<String>,
+        /// full_access, project:ID or project:ID/FOLDER (repeat, or comma separated)
+        #[arg(long = "scope", value_delimiter = ',', default_value = "full_access")]
+        scopes: Vec<String>,
+        /// Stops working after this many days (default: never)
+        #[arg(long)]
+        expires_in_days: Option<u64>,
+        /// Its own requests per minute, instead of the server's --rate-limit
+        #[arg(long)]
+        rate_limit: Option<u32>,
+    },
+    /// The keys (never their secrets)
+    List {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+    },
+    /// Stop a key from working
+    Revoke {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// The key's id (`ifcnext keys list`)
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ProjectsCmd {
+    /// Make a project: its models are the paths that start with ID/
+    Create {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// Lower case letters, digits, - and _ (e.g. hospital)
+        id: String,
+        /// A name to show (default: the id)
+        #[arg(long)]
+        name: Option<String>,
+        /// What it is
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// The projects
+    List {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+    },
+    /// Delete a project that has no models (--cascade: its models too)
+    Delete {
+        /// The store: a folder, or s3://, gs://, az://
+        #[arg(long, env = "IFCNEXT_ROOT")]
+        root: PathBuf,
+        /// The project's id
+        id: String,
+        /// Also delete every model of it (every version)
+        #[arg(long)]
+        cascade: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -177,9 +255,9 @@ pub enum Cmd {
     },
     /// Serve an HTTP API (and MCP at /mcp) over the IFC files in a folder
     ///
-    /// GET /v1/models lists the models; GET or POST /v1/{op} runs an operation
+    /// GET /api/v1/models lists the models; GET or POST /api/v1/{op} runs an operation
     /// (info, count, group, units, get, elements, entities) on `model=<path>`;
-    /// elements and entities stream NDJSON; GET /v1/convert?model=..&format=..
+    /// elements and entities stream NDJSON; GET /api/v1/convert?model=..&format=..
     /// downloads the model as CSV, Excel, Parquet, GLB, ... Binding to a non-local address
     /// needs --token (or IFCNEXT_TOKEN) unless --no-auth is given.
     ///
@@ -200,26 +278,18 @@ pub enum Cmd {
     /// ifc_edit, which edits a model in place or into a new file, and
     /// ifc_convert, which writes a model as tables, a schedule or 3D. Without
     /// --allow-write the folder is never changed.
-    Mcp {
-        /// Folder whose IFC files are served (nothing outside it can be read):
-        /// a local folder, or s3://, az://, https:// (read-only)
-        #[arg(long, default_value = ".")]
-        root: PathBuf,
-        /// Models kept open in memory
-        #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
-        max_models: usize,
-        /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
-        /// (off by default: text inside a model could steer an agent)
-        #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
-        allow_write: bool,
-        /// Accepted for compatibility (writes are off unless --allow-write); wins over --allow-write
-        #[arg(long, hide = true)]
-        read_only: bool,
-        /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
-        /// model from s3://, az://, https://); 0 = no limit
-        #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
-        max_model_mb: u64,
-    },
+    Mcp(McpArgs),
+    /// API keys of a store (what `ifcnext serve` accepts besides its token)
+    ///
+    /// A key has permissions (read, write, admin) over scopes (full_access,
+    /// project:ID, project:ID/FOLDER). The store keeps a hash: the key is
+    /// printed once, when it is made. Servers on the store see a change
+    /// within seconds, without a restart.
+    #[command(subcommand)]
+    Keys(KeysCmd),
+    /// Projects of a store: named groups of models (`<id>/...`)
+    #[command(subcommand)]
+    Projects(ProjectsCmd),
     /// Describe all commands, fields, filters, formats and exit codes as JSON
     Describe,
     /// Print a report to attach to a bug report: version, platform, log settings, recent log records
@@ -359,7 +429,7 @@ pub struct ConvertArgs {
     /// Geometry: do not subtract openings
     #[arg(long)]
     pub no_openings: bool,
-    /// Geometry: segments per full circle
+    /// Geometry: fewest segments per full circle (large radii get more, to stay within 1 mm)
     #[arg(long, default_value_t = 24)]
     pub segments: usize,
     /// Geometry: Y-up output (default for .glb and .gltf)
@@ -415,26 +485,98 @@ const _: () = assert!(DEFAULT_MAX_UPLOAD_MB > 0, "the default upload limit must 
 /// `--max-model-mb` when not given: the largest model `serve` and `mcp` hold
 /// in memory (a gzip file once unpacked, or a model from a remote root).
 pub const DEFAULT_MAX_MODEL_MB: u64 = 4096;
+
+/// `--memory-mb`: MB, or `auto` or empty (the default: `compose.yaml` passes
+/// `IFCNEXT_MEMORY_MB` empty when `.env` does not set it).
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryMb(pub Option<u64>);
+
+fn memory_mb(s: &str) -> Result<MemoryMb, String> {
+    match s.trim() {
+        "" | "auto" => Ok(MemoryMb(None)),
+        n => n.parse().map(|n| MemoryMb(Some(n))).map_err(|_| format!("{n:?}: a number of MB, 0 (no limit) or auto")),
+    }
+}
 const _: () = assert!(DEFAULT_MAX_MODEL_MB > 0, "the default model limit must not be 0 (no limit)");
 
 /// `--max-connections` when not given.
 pub const DEFAULT_MAX_CONNECTIONS: u64 = 512;
+pub const DEFAULT_RATE_LIMIT: u32 = 1000;
+pub const DEFAULT_RATE_LIMIT_ANONYMOUS: u32 = 100;
+
+/// `--cache-max-mb` when not given: 10 GiB of models copied from object storage.
+pub const DEFAULT_CACHE_MAX_MB: u64 = 10 << 10;
+
+// `ifcnext mcp` (help: on `Cmd::Mcp`)
+#[derive(Args)]
+pub struct McpArgs {
+    /// Folder whose IFC files are served (nothing outside it can be read):
+    /// a local folder, or s3://, az://, https:// (read-only)
+    #[arg(long, default_value = ".")]
+    pub root: PathBuf,
+    /// Models kept open in memory
+    #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
+    pub max_models: usize,
+    /// Offer ifc_create, ifc_edit and ifc_convert, which write files in the folder
+    /// (off by default: text inside a model could steer an agent)
+    #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
+    pub allow_write: bool,
+    /// Accepted for compatibility (writes are off unless --allow-write); wins over --allow-write
+    #[arg(long, hide = true)]
+    pub read_only: bool,
+    /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
+    /// model from s3://, az://, https://), at most half of --memory-mb; 0 = no limit but that
+    #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
+    pub max_model_mb: u64,
+    /// Memory the open models may take, in MB (default: 40% of the
+    /// machine's or container's memory; 0 = no limit)
+    #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
+    pub memory_mb: Option<MemoryMb>,
+}
 
 // `ifcnext serve` (help: on `Cmd::Serve`)
 #[derive(Args)]
 pub struct ServeArgs {
+    /// Environments to serve from a file (see `ifcnext.example.toml`): each
+    /// `[env.NAME]` is a server with its own port, store, token and storage
+    /// credentials. With it, the settings come from the file, not from the
+    /// flags below
+    #[arg(long, env = "IFCNEXT_CONFIG")]
+    pub config: Option<PathBuf>,
+    /// The environments of --config to serve, comma separated (default: all)
+    #[arg(long, env = "IFCNEXT_ENV", value_delimiter = ',', requires = "config")]
+    pub env: Vec<String>,
+    /// Check the settings and that every store can be read (a bucket that
+    /// exists, credentials that work), print them, and exit
+    #[arg(long)]
+    pub check: bool,
     /// Folder whose IFC files are served (nothing outside it can be read):
-    /// a local folder, or s3://bucket/prefix, az://account/container/prefix,
-    /// https://host/folder (read-only; credentials from the environment, see
-    /// `ifcnext --help`)
-    #[arg(long, default_value = ".")]
+    /// a local folder, or s3://bucket/prefix, gs://bucket/prefix,
+    /// az://account/container/prefix (credentials from the environment, see
+    /// `ifcnext --help`), or https://host/folder (read-only)
+    #[arg(long, env = "IFCNEXT_ROOT", default_value = ".")]
     pub root: PathBuf,
-    /// Address to listen on (use 0.0.0.0:8080 to accept other machines)
-    #[arg(long, default_value = "127.0.0.1:8080")]
-    pub bind: String,
-    /// Require `Authorization: Bearer <token>` on /v1 and /mcp
+    /// Address to listen on (use 0.0.0.0:8080 to accept other machines).
+    /// Default: 127.0.0.1:8080, or 0.0.0.0:$PORT when PORT is set (Render,
+    /// Railway, Cloud Run, Heroku)
+    #[arg(long, env = "IFCNEXT_BIND")]
+    pub bind: Option<String>,
+    /// Folder where models from object storage are copied before they are
+    /// opened (default: the user cache folder, LOCALAPPDATA/ifcnext/cache or ~/.cache/ifcnext)
+    #[arg(long, env = "IFCNEXT_CACHE_DIR")]
+    pub cache_dir: Option<PathBuf>,
+    /// Most MB kept in --cache-dir (the least recently used go first); 0 = no limit
+    #[arg(long, env = "IFCNEXT_CACHE_MAX_MB", default_value_t = DEFAULT_CACHE_MAX_MB)]
+    pub cache_max_mb: u64,
+    /// Require `Authorization: Bearer <token>` on /api/v1 and /mcp
     #[arg(long, env = "IFCNEXT_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
+    /// The admin's username: POST /api/v1/auth/login with it and --admin-password gives an access token (12 hours)
+    #[arg(long, env = "IFCNEXT_ADMIN_USER", requires = "admin_password")]
+    pub admin_user: Option<String>,
+    /// The admin's password (at least 12 characters on a non-local --bind); set it in the environment, not on the command line
+    #[arg(long, env = "IFCNEXT_ADMIN_PASSWORD", hide_env_values = true, requires = "admin_user")]
+    pub admin_password: Option<String>,
     /// Allow a non-local --bind without a token (only behind your own auth proxy)
     #[arg(long)]
     pub no_auth: bool,
@@ -442,29 +584,41 @@ pub struct ServeArgs {
     /// (e.g. https://app.example.com); `*` (any origin) needs --token
     #[arg(long, env = "IFCNEXT_CORS")]
     pub cors: Option<String>,
-    /// Accept PUT /v1/files/{path} uploads into the folder
+    /// Accept PUT /api/v1/files/{path} uploads (each a new version, under an id)
+    /// and DELETE /api/v1/files/{id|path}
     #[arg(long, env = "IFCNEXT_ALLOW_UPLOAD")]
     pub allow_upload: bool,
     /// Largest upload in MB; 0 = no limit
     #[arg(long, env = "IFCNEXT_MAX_UPLOAD_MB", default_value_t = DEFAULT_MAX_UPLOAD_MB)]
     pub max_upload_mb: u64,
     /// Largest model held in memory in MB (a .ifc.gz once unpacked, or a
-    /// model from s3://, az://, https://); 0 = no limit. Plain local files
-    /// are mapped and not limited
+    /// model from s3://, az://, https://), at most half of --memory-mb;
+    /// 0 = no limit but that. Plain local files are mapped and not limited
     #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB)]
     pub max_model_mb: u64,
     /// Models kept open in memory
     #[arg(long, env = "IFCNEXT_MAX_MODELS", default_value_t = 16)]
     pub max_models: usize,
+    /// Memory the open models may take, in MB, shared by the environments
+    /// (default: 40% of the machine's or container's memory; 0 = no limit).
+    /// The least recently used models close to make room
+    #[arg(long, env = "IFCNEXT_MEMORY_MB", value_parser = memory_mb)]
+    pub memory_mb: Option<MemoryMb>,
     /// Do not serve MCP at /mcp
     #[arg(long)]
     pub no_mcp: bool,
-    /// Allow POST /v1/create, POST /v1/edit, POST /v1/convert with an output and the MCP tools ifc_create, ifc_edit and ifc_convert to write files in the folder
+    /// Allow POST /api/v1/create, POST /api/v1/edit (each writes a new version), POST /api/v1/convert with an output (local folders only) and the MCP tools ifc_create, ifc_edit and ifc_convert
     #[arg(long, env = "IFCNEXT_ALLOW_WRITE")]
     pub allow_write: bool,
     /// Connections served at once; more are answered 503
     #[arg(long, env = "IFCNEXT_MAX_CONNECTIONS", default_value_t = DEFAULT_MAX_CONNECTIONS, value_parser = clap::value_parser!(u64).range(1..=65536))]
     pub max_connections: u64,
+    /// Requests per minute per API key (a key may have its own); 0: no limit. The server's own token is not limited
+    #[arg(long, env = "IFCNEXT_RATE_LIMIT", default_value_t = DEFAULT_RATE_LIMIT, value_parser = clap::value_parser!(u32).range(0..=1_000_000))]
+    pub rate_limit: u32,
+    /// Requests per minute per client address without an API key, and for wrong credentials; 0: no limit
+    #[arg(long, env = "IFCNEXT_RATE_LIMIT_ANONYMOUS", default_value_t = DEFAULT_RATE_LIMIT_ANONYMOUS, value_parser = clap::value_parser!(u32).range(0..=1_000_000))]
+    pub rate_limit_anonymous: u32,
 }
 
 #[cfg(test)]

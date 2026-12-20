@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="dc3ef6b8495e">
+<meta name="ifcnext-source" content="ac34a78e916b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>参与贡献 · ifcnext 文档</title>
 <meta name="description" content="如何构建、测试并为 ifcnext 做贡献：开发环境、质量标准、代码位置，以及如何更新本文档。">
@@ -24,8 +24,7 @@
 <h2 id="development-setup">开发环境</h2>
 <pre data-lang="sh"><code>$ cargo build --workspace
 $ cargo test --workspace                       # unit, integration, CLI and C ABI tests
-$ cargo clippy --workspace --all-targets -- -D warnings
-$ cargo fmt --all</code></pre>
+$ cargo clippy --workspace --all-targets -- -D warnings</code></pre>
 <p>其他实用命令：</p>
 <pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
 $ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
@@ -39,7 +38,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   <li><b>性能改动</b>要附带 <code>bench/measure.ps1</code> 或 <code>bench/scale.ps1</code> 的前后对比数据，并证明输出没有变化（例如转换后文件的 SHA-256 哈希一致）。</li>
   <li><b>新的 CLI 选项</b>会自动出现在 <code>ifcnext describe</code> 中。请在
   <code>crates/ifcnext-cli/tests/cli.rs</code> 中添加 CLI 测试，并在本网站上为该选项编写文档。</li>
-  <li><b>新的 ABI 操作</b>添加在 <code>crates/ifcnext-ffi/src/ops/</code> 中，列入 <code>docs/ABI.md</code>，并由 ABI 往返测试覆盖。8 个 C 函数保持稳定（参见<a href="c-abi.html#compatibility">兼容性</a>）。</li>
+  <li><b>新的 ABI 操作</b>添加在 <code>crates/ifcnext-ops/src/ops/</code> 中，列入 <code>docs/ABI.md</code>，并由 ABI 往返测试覆盖。8 个 C 函数保持稳定（参见<a href="c-abi.html#compatibility">兼容性</a>）。模型操作是 <code>MODEL_OPS</code> 中的一行：所有前端都读取这张表，并有测试要求它在 HTTP 文档中有对应的一行。</li>
   <li><b>绑定</b>必须在真实工具链上通过 <code>bindings/test_all.ps1</code>（报告 PASS），才能称为“已测试”。</li>
   <li>Clippy 在 <code>-D warnings</code> 下无警告。</li>
 </ul>
@@ -47,13 +46,18 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2 id="where-things-live">代码位置</h2>
 <div class="table-wrap"><table>
 <tr><th>要修改……</th><th>编辑</th></tr>
-<tr><td>解析、索引、保存的索引格式</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
-<tr><td>构件记录、筛选、分组</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>解析、索引、保存的索引格式</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model/</code></td></tr>
+<tr><td>构件记录、筛选、分组</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>某种表示类型的几何</td><td><code>crates/ifcnext-core/src/geom/</code>（<code>solid.rs</code>、<code>profile.rs</code>、<code>curve.rs</code>、<code>csg.rs</code>）</td></tr>
 <tr><td>三角化与网格修复</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
-<tr><td>输出格式</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
-<tr><td>CLI 命令与错误约定</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>ABI 操作</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>输出格式：网格；其他所有格式</td><td><code>crates/ifcnext-core/src/export.rs</code>; <code>crates/ifcnext-convert/src/</code></td></tr>
+<tr><td>创建、编辑、碰撞、转换、检查</td><td><code>crates/ifcnext-write/src/</code>, <code>crates/ifcnext-edit/src/</code>, <code>crates/ifcnext-clash/src/</code>, <code>crates/ifcnext-convert/src/</code>, <code>crates/ifcnext-validate/src/</code></td></tr>
+<tr><td>CLI 命令及其选项</td><td><code>crates/ifcnext-cli/src/cli.rs</code>, <code>cmd/</code></td></tr>
+<tr><td>CLI 的错误约定</td><td><code>crates/ifcnext-cli/src/error.rs</code></td></tr>
+<tr><td>一个 HTTP 端点</td><td><code>crates/ifcnext-cli/src/http/routes/</code>, <code>openapi.rs</code></td></tr>
+<tr><td>一个 MCP 工具</td><td><code>crates/ifcnext-cli/src/mcp.rs</code></td></tr>
+<tr><td>所提供的文件夹：模型、上传、已打开的模型</td><td><code>crates/ifcnext-cli/src/workspace/</code></td></tr>
+<tr><td>一个操作（C ABI、SDK、HTTP、MCP）</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>某个语言绑定</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>某个应用导出器</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>本网站</td><td><code>site/</code>（见下文）</td></tr>
@@ -71,7 +75,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2 id="reporting-a-bug">报告问题</h2>
 <ol class="steps">
 <li>用 <code>-f json</code> 运行出错的命令，保留完整输出和退出码。</li>
-<li>对于几何问题，运行 <code>cargo run --release --example audit -- file.ifc</code> 并记下受影响的 id（<code>convert</code> 加 <code>-v</code> 也会列出它们）。</li>
+<li>对于几何问题，运行 <code>cargo run --release --example audit -- file.ifc</code> 并记下受影响的 id（<code>convert</code> 加 <code>-vv</code> 也会列出它们）。</li>
 <li>尽可能缩减文件：<code>ifcnext query file.ifc '#id'</code> 会显示相关的实体。</li>
 <li>附上 ifcnext 版本（<code>ifcnext --version</code>）、操作系统，以及导出该文件的应用程序。</li>
 </ol>
@@ -94,7 +98,7 @@ IFCPROJECT #1 "Demo École"
 …&lt;/code&gt;&lt;/pre&gt;</code></pre>
 <pre data-lang="sh"><code>$ cargo build --release
 $ node site/tools/check.mjs
-# 22 pages, 21 in sidebar, … search entries, … examples run
+# … pages, … in sidebar, … search entries, … examples run
 # OK</code></pre>
 
 <h2 id="generated-and-copied-files">生成文件与复制文件</h2>

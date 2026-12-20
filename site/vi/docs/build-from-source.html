@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8b00e3118637">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Build từ mã nguồn · Tài liệu ifcnext</title>
 <meta name="description" content="Dành cho người đóng góp: build công cụ dòng lệnh và thư viện native của ifcnext từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout.">
@@ -32,7 +32,7 @@ Bạn không cần làm gì ở trang này. Hãy cài công cụ dòng lệnh ho
 <h2 id="requirements">Yêu cầu</h2>
 <div class="table-wrap"><table>
 <tr><th>Thành phần</th><th>Phiên bản</th><th>Ghi chú</th></tr>
-<tr><td>Rust toolchain</td><td>1.87 trở lên</td><td>Cài bằng <a href="https://rustup.rs">rustup</a>. Kênh stable.</td></tr>
+<tr><td>Rust toolchain</td><td>1.88 trở lên</td><td>Cài bằng <a href="https://rustup.rs">rustup</a>. Kênh stable.</td></tr>
 <tr><td>Trình biên dịch C / linker</td><td>Mặc định của nền tảng</td><td>MSVC Build Tools trên Windows, <code>cc</code> trên Linux, Xcode CLT trên macOS. Đằng nào Rust cũng cần.</td></tr>
 <tr><td>Ổ đĩa</td><td>~1.5 GB</td><td>Cho thư mục build <code>target/</code></td></tr>
 <tr><td>Mọi thứ khác</td><td>—</td><td>Không cần OpenCASCADE, CGAL, Boost hay Python. Không có bước sinh code.</td></tr>
@@ -68,7 +68,7 @@ $ cargo build --release
 
 <h2 id="native-library">Thư viện native</h2>
 <p>Mọi binding đều nạp cùng một thư viện native, build từ repository này bằng Rust toolchain
-stable (1.87+):</p>
+stable (1.88+):</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>Hệ điều hành</th><th>Thư viện</th><th>Import library / tên link</th></tr>
@@ -321,10 +321,10 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>Mã nguồn binding: bindings/go (module <code>github.com/chuongmep/ifc-next/bindings/go</code>). Hãy build thư viện native trước (xem ở trên).</p>
 <h3 id="use-the-binding-from-the-repository">Dùng binding từ repository</h3>
-<p>Mỗi bản release đều gắn tag cho module (<code>bindings/go/v0.5.0</code>):</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.5.0</code></pre>
+<p>Mỗi bản release đều gắn tag cho module (<code>bindings/go/v0.6.0</code>):</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
 <p>Module có kèm C header (<code>ifcnext.h</code>) nhưng không kèm thư viện native: hãy giải nén
-<code>ifcnext-c-0.5.0-&lt;platform&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> và trỏ cgo tới thư mục <code>lib/</code> của nó
+<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> và trỏ cgo tới thư mục <code>lib/</code> của nó
 (<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>), như trong ví dụ dưới đây.</p>
 <h3 id="how-the-library-is-found">Cách tìm thư viện</h3>
 <p>Binding này link thư viện lúc build (<code>-lifcnext</code>), nên không có
@@ -349,7 +349,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <p>Mã nguồn binding: bindings/swift (package có library product <code>Ifcnext</code>). Hãy build thư viện native trước (xem ở trên).</p>
 <h3 id="use-the-binding-from-the-repository">Dùng binding từ repository</h3>
 <p>SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của bản release
-(<code>git clone --depth 1 --branch v0.5.0 https://github.com/chuongmep/ifc-next</code>, hoặc file nén mã nguồn trên
+(<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>, hoặc file nén mã nguồn trên
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) và thêm <code>bindings/swift</code> làm dependency cục bộ trong <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:

@@ -6,10 +6,21 @@
 //! * [`material_ids`] / [`material_names`]: the `IfcMaterial`s behind a
 //!   material selection (layer sets, profile sets, constituent sets, lists
 //!   and their usages), used for colours (geometry) and the `material`
-//!   record field (queries).
+//!   record field (queries);
+//! * [`csv_cell`]: the quoting of a CSV field, for every table written as CSV.
 
 use crate::meta::{json_str, value_json};
 use crate::{attr, Model, Value};
+use std::borrow::Cow;
+
+/// A CSV field (RFC 4180): quoted when it holds a comma, a quote or a line break.
+pub fn csv_cell(s: &str) -> Cow<'_, str> {
+    if s.contains([',', '"', '\n', '\r']) {
+        Cow::Owned(format!("\"{}\"", s.replace('"', "\"\"")))
+    } else {
+        Cow::Borrowed(s)
+    }
+}
 
 /// One entity as a JSON record: `{"id":1,"type":"IFCWALL","args":[...]}`
 /// (references are `"#12"` strings, see [`crate::meta::value_json`]).
@@ -45,7 +56,7 @@ pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
 pub fn material_names(m: &Model, id: u64) -> Vec<String> {
     material_ids(m, id)
         .into_iter()
-        .filter_map(|mid| m.get(mid)?.args().ok()?.get(attr::MATERIAL_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()))
+        .filter_map(|mid| attr::text(&m.get(mid)?.args().ok()?, attr::MATERIAL_NAME))
         .collect()
 }
 

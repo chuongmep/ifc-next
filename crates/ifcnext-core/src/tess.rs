@@ -8,7 +8,7 @@ use crate::mesh::Mesh;
 pub type P2 = [f64; 2];
 
 /// Twice the signed area (positive = counter-clockwise).
-pub fn area2(p: &[P2]) -> f64 {
+pub fn twice_signed_area(p: &[P2]) -> f64 {
     let n = p.len();
     (0..n).map(|i| {
         let (a, b) = (p[i], p[(i + 1) % n]);
@@ -101,6 +101,12 @@ fn seg_touch(a: P2, b: P2, p: P2, q: P2) -> bool {
         || (a == q && b == p)
 }
 
+/// Whether the ring of `n` points `p(0..n)` turns left at every corner.
+#[inline]
+fn is_convex(n: usize, p: impl Fn(usize) -> P2) -> bool {
+    (0..n).all(|i| cross(p(i), p((i + 1) % n), p((i + 2) % n)) > 0.0)
+}
+
 /// Triangulate a polygon with holes. Points are indexed as `outer ++ holes`
 /// (concatenated in order). Orientation of the input rings is normalised
 /// internally; output triangles are counter-clockwise.
@@ -111,7 +117,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
     }
     let mut pts: Vec<P2> = outer.to_vec();
     let mut ring: Vec<u32> = (0..n as u32).collect();
-    if area2(outer) < 0.0 {
+    if twice_signed_area(outer) < 0.0 {
         ring.reverse();
     }
     // fast path: convex outline without holes -> fan
@@ -119,8 +125,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
         if n == 3 {
             return vec![[ring[0], ring[1], ring[2]]];
         }
-        let convex = (0..n).all(|i| cross(pts[ring[i] as usize], pts[ring[(i + 1) % n] as usize], pts[ring[(i + 2) % n] as usize]) > 0.0);
-        if convex {
+        if is_convex(n, |i| pts[ring[i] as usize]) {
             return (1..n - 1).map(|i| [ring[0], ring[i], ring[i + 1]]).collect();
         }
     }
@@ -130,7 +135,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
         let base = pts.len() as u32;
         pts.extend_from_slice(h);
         let mut idx: Vec<u32> = (0..h.len() as u32).map(|i| base + i).collect();
-        if area2(h) > 0.0 {
+        if twice_signed_area(h) > 0.0 {
             idx.reverse();
         }
         let right = (0..idx.len()).max_by(|&a, &b| pts[idx[a] as usize][0].total_cmp(&pts[idx[b] as usize][0])).unwrap();
@@ -281,14 +286,62 @@ pub fn arc(c: P2, r: f64, a0: f64, a1: f64, segs: usize) -> Vec<P2> {
 
 /// Number of segments for an arc sweeping `angle` radians.
 pub fn segments_for(angle: f64, segs: usize) -> usize {
-    ((angle.abs() / std::f64::consts::TAU * segs as f64).ceil() as usize).clamp(1, 4096)
+    // an exact quarter must not get one more for a rounding error in its angle
+    ((angle.abs() / std::f64::consts::TAU * segs as f64 - 1e-6).ceil() as usize).clamp(1, 4096)
+}
+
+/// How finely circles are divided: at least `min` segments for a full one,
+/// more where the radius is so large that a chord would be further than
+/// `chord` from its arc.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sampling {
+    /// Fewest segments of a full circle.
+    pub min: usize,
+    /// Largest distance between a chord and its arc, in the unit of the radii. 0: no limit.
+    pub chord: f64,
+}
+
+impl Sampling {
+    /// Most segments of a full circle the chord limit asks for (`min` may be
+    /// higher): a radius in the wrong unit cannot multiply the mesh without
+    /// bound. At 1 mm it is reached at a radius of 212 m.
+    pub const MAX: usize = 1024;
+
+    /// The same number of segments whatever the radius.
+    pub fn fixed(min: usize) -> Sampling {
+        Sampling { min, chord: 0.0 }
+    }
+
+    /// Segments of a full circle of radius `r`.
+    pub fn at(&self, r: f64) -> usize {
+        // a radius below the limit itself needs no more than `min` (NaN neither)
+        if !(self.chord > 0.0 && r > self.chord) {
+            return self.min;
+        }
+        // the chord of an angle 2a is r (1 - cos a) = 2 r sin²(a/2) from its arc
+        let half = 2.0 * (self.chord / (2.0 * r)).sqrt().asin();
+        let n = ((std::f64::consts::PI / half).ceil() as usize).min(Sampling::MAX);
+        // a multiple of 4 has points on both axes: the circle keeps its bounding box
+        self.min.max(n.next_multiple_of(4))
+    }
 }
 
 /// Polygon outline with rounded corners: each corner `(point, radius)`.
 /// Works for convex and concave corners; radius 0 keeps a sharp corner.
-pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
+pub fn fillet(corners: &[(P2, f64)], segs: Sampling) -> Vec<P2> {
     let n = corners.len();
     let mut out = Vec::with_capacity(n * 4);
+    // how much of both its edges the arc of corner `i` takes, if there is room
+    let wanted = |i: usize| {
+        let (p, r) = corners[i];
+        let (a, b) = (corners[(i + n - 1) % n].0, corners[(i + 1) % n].0);
+        let (u, w) = ([a[0] - p[0], a[1] - p[1]], [b[0] - p[0], b[1] - p[1]]);
+        let l = u[0].hypot(u[1]) * w[0].hypot(w[1]);
+        if r <= 0.0 || l < 1e-24 {
+            return 0.0;
+        }
+        r / (((u[0] * w[0] + u[1] * w[1]) / l).clamp(-1.0, 1.0).acos() / 2.0).tan().max(1e-12)
+    };
     for i in 0..n {
         let (p, r) = corners[i];
         let a = corners[(i + n - 1) % n].0;
@@ -305,7 +358,9 @@ pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
             out.push(p);
             continue;
         }
-        let t = (r / (theta / 2.0).tan()).min(lu * 0.5).min(lw * 0.5);
+        // half of an edge is always this corner's, and what the other corner leaves of it
+        let room = |l: f64, other: usize| (l * 0.5).max(l - wanted(other));
+        let t = (r / (theta / 2.0).tan()).min(room(lu, (i + n - 1) % n)).min(room(lw, (i + 1) % n));
         let r = t * (theta / 2.0).tan();
         let bis = [u[0] + w[0], u[1] + w[1]];
         let bl = bis[0].hypot(bis[1]);
@@ -316,7 +371,7 @@ pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
         let a0 = (s[1] - c[1]).atan2(s[0] - c[0]);
         // take the short way round
         let a1 = crate::math::unwrap_angle((e[1] - c[1]).atan2(e[0] - c[0]), a0);
-        out.extend(arc(c, r, a0, a1, segs));
+        out.extend(arc(c, r, a0, a1, segs.at(r)));
     }
     out
 }
@@ -410,7 +465,7 @@ pub fn offset_polyline(p: &[P2], d: f64) -> Vec<P2> {
 }
 
 /// Newell normal (not normalised) of a 3D polygon.
-pub fn newell(p: &[V3]) -> V3 {
+pub fn polygon_normal(p: &[V3]) -> V3 {
     let n = p.len();
     let mut r = V3::ZERO;
     for i in 0..n {
@@ -422,7 +477,7 @@ pub fn newell(p: &[V3]) -> V3 {
 
 /// Triangulate a planar 3D face (outer loop + holes) into `out`. The face
 /// orientation follows the outer loop's winding.
-pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
+pub fn triangulate_face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
     if outer.len() < 3 {
         return;
     }
@@ -432,7 +487,7 @@ pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
         out.tri.push([b, b + 1, b + 2]);
         return;
     }
-    let Some(n) = newell(outer).norm() else { return };
+    let Some(n) = polygon_normal(outer).normalized() else { return };
     let u = n.any_perp();
     let v = n.cross(u);
     let proj = |p: &V3| [p.dot(u), p.dot(v)];
@@ -445,10 +500,10 @@ pub fn face(outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) {
     out.tri.extend(tris.into_iter().map(|t| [t[0] + b, t[1] + b, t[2] + b]));
 }
 
-/// [`face`] without holes over points that are already in a mesh: `ring`
+/// [`triangulate_face`] without holes over points that are already in a mesh: `ring`
 /// indexes `pos`, and the triangles (indices into `pos`) go to `tris`. No
 /// vertex is added, so faces that share points share vertices.
-pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
+pub fn triangulate_indexed_face(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
     if ring.len() < 3 {
         return;
     }
@@ -456,12 +511,30 @@ pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
         tris.push([ring[0], ring[1], ring[2]]);
         return;
     }
-    let outer: Vec<V3> = ring.iter().map(|&i| pos[i as usize]).collect();
-    let Some(n) = newell(&outer).norm() else { return };
+    // nearly every face has few corners: no allocation for those
+    const FEW: usize = 16;
+    let len = ring.len();
+    let (mut few3, mut few2, mut many3, mut many2) = ([V3::ZERO; FEW], [[0.0; 2]; FEW], Vec::new(), Vec::new());
+    let (outer, o2): (&mut [V3], &mut [P2]) = if len <= FEW {
+        (&mut few3[..len], &mut few2[..len])
+    } else {
+        many3.resize(len, V3::ZERO);
+        many2.resize(len, [0.0; 2]);
+        (&mut many3, &mut many2)
+    };
+    ring.iter().zip(outer.iter_mut()).for_each(|(&i, p)| *p = pos[i as usize]);
+    let Some(n) = polygon_normal(outer).normalized() else { return };
     let u = n.any_perp();
     let v = n.cross(u);
-    let o2: Vec<P2> = outer.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
-    tris.extend(triangulate(&o2, &[]).into_iter().map(|t| [ring[t[0] as usize], ring[t[1] as usize], ring[t[2] as usize]]));
+    outer.iter().zip(o2.iter_mut()).for_each(|(p, q)| *q = [p.dot(u), p.dot(v)]);
+    // what `triangulate` does with a convex outline
+    let reversed = twice_signed_area(o2) < 0.0;
+    let at = |i: usize| if reversed { len - 1 - i } else { i };
+    if is_convex(len, |i| o2[at(i)]) {
+        tris.extend((1..len - 1).map(|i| [ring[at(0)], ring[at(i)], ring[at(i + 1)]]));
+        return;
+    }
+    tris.extend(triangulate(o2, &[]).into_iter().map(|t| [ring[t[0] as usize], ring[t[1] as usize], ring[t[2] as usize]]));
 }
 
 #[cfg(test)]
@@ -505,7 +578,7 @@ mod tests {
         let mut all = outer.clone();
         all.extend(&hole);
         let t = triangulate(&outer, std::slice::from_ref(&hole));
-        let expect = (area2(&outer) - area2(&hole)) / 2.0;
+        let expect = (twice_signed_area(&outer) - twice_signed_area(&hole)) / 2.0;
         assert!((tri_area(&all, &t) - expect).abs() < 1e-9);
     }
 
@@ -520,16 +593,35 @@ mod tests {
     }
 
     #[test]
+    fn chord_limit() {
+        let s = Sampling { min: 24, chord: 0.001 };
+        // small circles keep the minimum, large ones stay within the limit, just
+        assert_eq!(s.at(0.1), 24);
+        for r in [0.2, 1.0, 5.0, 50.0, 200.0] {
+            let gap = |n: usize| r * (1.0 - (std::f64::consts::PI / n as f64).cos());
+            let n = s.at(r);
+            assert!(n > 24 && n.is_multiple_of(4) && gap(n) <= 0.001 + 1e-12 && gap(n - 4) > 0.001, "r {r}: {n}");
+        }
+        // bounded, and `min` is never reduced
+        assert_eq!(s.at(1e12), Sampling::MAX);
+        assert_eq!(Sampling { min: 2000, ..s }.at(1e12), 2000);
+        for r in [0.0, -1.0, 1e-9, f64::NAN] {
+            assert_eq!(s.at(r), 24, "{r}");
+        }
+        assert_eq!(Sampling::fixed(12).at(1e6), 12);
+    }
+
+    #[test]
     fn fillets() {
         // rounded square r=1 of side 4: area = 16 - (4 - pi)
         let sq = [([0., 0.], 1.0), ([4., 0.], 1.0), ([4., 4.], 1.0), ([0., 4.], 1.0)];
-        let f = fillet(&sq, 256);
-        let a = area2(&f) / 2.0;
+        let f = fillet(&sq, Sampling::fixed(256));
+        let a = twice_signed_area(&f) / 2.0;
         assert!((a - (16.0 - (4.0 - std::f64::consts::PI))).abs() < 1e-3, "{a}");
         // concave corner (L shape inner corner) is rounded the other way
         let l = [([0., 0.], 0.), ([3., 0.], 0.), ([3., 1.], 0.), ([1., 1.], 0.5), ([1., 3.], 0.), ([0., 3.], 0.)];
-        let fl = fillet(&l, 256);
-        let al = area2(&fl) / 2.0;
+        let fl = fillet(&l, Sampling::fixed(256));
+        let al = twice_signed_area(&fl) / 2.0;
         assert!((al - (5.0 + 0.25 - std::f64::consts::PI * 0.0625)).abs() < 1e-3, "{al}");
     }
 
@@ -555,7 +647,7 @@ mod tests {
     fn face_3d() {
         let mut m = Mesh::default();
         let q = [v3(0., 0., 1.), v3(0., 2., 1.), v3(0., 2., 3.), v3(0., 0., 3.)];
-        face(&q, &[], &mut m);
+        triangulate_face(&q, &[], &mut m);
         assert_eq!(m.tri.len(), 2);
         assert!((m.area() - 4.0).abs() < 1e-12);
         let n = m.tri_normal(&m.tri[0]);
@@ -566,7 +658,7 @@ mod tests {
     fn check_area(o: &[P2], h: &[Vec<P2>]) {
         let mut pts = o.to_vec();
         h.iter().for_each(|r| pts.extend_from_slice(r));
-        let want = area2(o).abs() / 2.0 - h.iter().map(|r| area2(r).abs() / 2.0).sum::<f64>();
+        let want = twice_signed_area(o).abs() / 2.0 - h.iter().map(|r| twice_signed_area(r).abs() / 2.0).sum::<f64>();
         let got = tri_area(&pts, &triangulate(o, h));
         assert!((got - want).abs() <= 1e-9 * want, "got {got} want {want}");
     }

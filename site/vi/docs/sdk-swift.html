@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5f32c814a47e">
+<meta name="ifcnext-source" content="7ab85f53718e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Swift SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -29,7 +29,7 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 
 <h2 id="1-install">1. Cài đặt</h2>
 <p>SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của release
-(<code>git clone --depth 1 --branch v0.5.0 https://github.com/chuongmep/ifc-next</code>, hoặc gói mã nguồn trên
+(<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>, hoặc gói mã nguồn trên
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a>) rồi thêm <code>bindings/swift</code> làm phụ thuộc cục bộ trong <code>Package.swift</code>:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
@@ -80,12 +80,12 @@ do {
 <h3 id="run-it">Chạy ví dụ</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.5.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.5.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.6.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc</code></pre>
 </div>

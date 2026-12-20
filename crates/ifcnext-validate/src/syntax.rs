@@ -26,7 +26,7 @@
 //! expressions are written as they are (`'^D-\d{3}$'`); only `\'` / `\"`
 //! (the quote of the string) and a doubled quote (`''`) stand for the quote.
 
-use crate::value::{parse_num, V};
+use crate::value::{parse_num, Value};
 use std::fmt;
 
 /// A position in the source: byte offsets `start..end`.
@@ -152,131 +152,146 @@ const MAX_TREE_DEPTH: usize = MAX_DEPTH + 32;
 pub const MAX_LEN: usize = 64 * 1024;
 
 fn lex(src: &str) -> Result<Vec<(Tok, Span)>, SyntaxError> {
-    let b = src.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c.is_ascii_whitespace() {
-            i += 1;
+    let mut lexer = Lexer { src, bytes: src.as_bytes(), pos: 0, toks: Vec::new() };
+    while let Some(&first) = lexer.bytes.get(lexer.pos) {
+        if first.is_ascii_whitespace() {
+            lexer.pos += 1;
             continue;
         }
-        let start = i;
-        match c {
-            b'(' => {
-                out.push((Tok::LParen, Span::new(i, i + 1)));
-                i += 1;
+        let start = lexer.pos;
+        let tok = lexer.token(first)?;
+        lexer.toks.push((tok, lexer.span_from(start)));
+    }
+    lexer.toks.push((Tok::End, lexer.span_from(src.len())));
+    Ok(lexer.toks)
+}
+
+struct Lexer<'s> {
+    src: &'s str,
+    bytes: &'s [u8],
+    pos: usize,
+    toks: Vec<(Tok, Span)>,
+}
+
+impl Lexer<'_> {
+    /// The token at `pos`, whose first byte is `first`; `pos` moves past it.
+    fn token(&mut self, first: u8) -> Result<Tok, SyntaxError> {
+        match first {
+            b'(' => Ok(self.single(Tok::LParen)),
+            b')' => Ok(self.single(Tok::RParen)),
+            // `;` separates arguments in Excel / Revit locales that use `,` for decimals
+            b',' | b';' => Ok(self.single(Tok::Comma)),
+            b'[' => self.field(),
+            b'\'' | b'"' => self.text(first),
+            b'0'..=b'9' => self.number(),
+            b'.' if self.is_fraction() => self.number(),
+            b'.' => Ok(self.single(Tok::Dot)),
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => Ok(self.name()),
+            _ => self.operator(),
+        }
+    }
+
+    fn span_from(&self, start: usize) -> Span {
+        Span::new(start, self.pos)
+    }
+
+    /// The byte after the one at `pos`.
+    fn second(&self) -> Option<u8> {
+        self.bytes.get(self.pos + 1).copied()
+    }
+
+    fn single(&mut self, tok: Tok) -> Tok {
+        self.pos += 1;
+        tok
+    }
+
+    /// `[name]`, where `]]` is a literal `]`.
+    fn field(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let mut name = String::new();
+        self.pos += 1;
+        loop {
+            let Some(ch) = self.src[self.pos..].chars().next() else {
+                return Err(SyntaxError::new("unclosed \"[\": a field name ends with \"]\"", self.span_from(start)));
+            };
+            if ch == ']' && self.second() != Some(b']') {
+                self.pos += 1;
+                break;
             }
-            b')' => {
-                out.push((Tok::RParen, Span::new(i, i + 1)));
-                i += 1;
+            name.push(ch);
+            self.pos += if ch == ']' { 2 } else { ch.len_utf8() };
+        }
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(SyntaxError::new("empty field name \"[]\"", self.span_from(start)));
+        }
+        Ok(Tok::Field(name))
+    }
+
+    /// Text in `quote`s; a doubled quote or one after a backslash is a quote in the text.
+    fn text(&mut self, quote: u8) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let mut text = String::new();
+        self.pos += 1;
+        loop {
+            let Some(ch) = self.src[self.pos..].chars().next() else {
+                return Err(SyntaxError::new("unclosed text: add the closing quote", self.span_from(start)));
+            };
+            let second = self.second();
+            if ch == char::from(quote) && second != Some(quote) {
+                self.pos += 1;
+                return Ok(Tok::Str(text));
             }
-            b',' | b';' => {
-                // `;` separates arguments in Excel / Revit locales that use `,` for decimals
-                out.push((Tok::Comma, Span::new(i, i + 1)));
-                i += 1;
-            }
-            b'[' => {
-                let mut name = String::new();
-                i += 1;
-                while let Some(rest) = src.get(i..) {
-                    let Some(ch) = rest.chars().next() else {
-                        return Err(SyntaxError::new("unclosed \"[\": a field name ends with \"]\"", Span::new(start, b.len())));
-                    };
-                    if ch == ']' {
-                        if b.get(i + 1) == Some(&b']') {
-                            name.push(']');
-                            i += 2;
-                            continue;
-                        }
-                        i += 1;
-                        break;
-                    }
-                    name.push(ch);
-                    i += ch.len_utf8();
-                }
-                let name = name.trim().to_string();
-                if name.is_empty() {
-                    return Err(SyntaxError::new("empty field name \"[]\"", Span::new(start, i)));
-                }
-                out.push((Tok::Field(name), Span::new(start, i)));
-            }
-            b'\'' | b'"' => {
-                let q = c;
-                let mut s = String::new();
-                i += 1;
-                loop {
-                    let Some(&d) = b.get(i) else {
-                        return Err(SyntaxError::new("unclosed text: add the closing quote", Span::new(start, b.len())));
-                    };
-                    if d == q {
-                        if b.get(i + 1) == Some(&q) {
-                            s.push(q as char);
-                            i += 2;
-                            continue;
-                        }
-                        i += 1;
-                        break;
-                    }
-                    if d == b'\\' && b.get(i + 1) == Some(&q) {
-                        s.push(q as char);
-                        i += 2;
-                        continue;
-                    }
-                    if d == b'\\' && b.get(i + 1) == Some(&b'\\') {
-                        s.push_str("\\\\");
-                        i += 2;
-                        continue;
-                    }
-                    let ch = src[i..].chars().next().unwrap_or('\u{FFFD}');
-                    s.push(ch);
-                    i += ch.len_utf8();
-                }
-                out.push((Tok::Str(s), Span::new(start, i)));
-            }
-            b'0'..=b'9' => {
-                i = number_end(b, i);
-                let text = &src[start..i];
-                let n = parse_num(text).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), Span::new(start, i)))?;
-                out.push((Tok::Num(n), Span::new(start, i)));
-            }
-            b'.' if b.get(i + 1).is_some_and(u8::is_ascii_digit) && !matches!(out.last(), Some((Tok::Field(_) | Tok::RParen | Tok::Ident(_), _))) => {
-                i = number_end(b, i);
-                let text = &src[start..i];
-                let n = parse_num(text).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), Span::new(start, i)))?;
-                out.push((Tok::Num(n), Span::new(start, i)));
-            }
-            b'.' => {
-                out.push((Tok::Dot, Span::new(i, i + 1)));
-                i += 1;
-            }
-            c if c.is_ascii_alphabetic() || c == b'_' => {
-                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                    i += 1;
-                }
-                out.push((Tok::Ident(src[start..i].to_string()), Span::new(start, i)));
-            }
-            _ => {
-                let rest = &src[i..];
-                let Some(op) = OPS.iter().find(|o| rest.starts_with(**o)) else {
-                    let ch = rest.chars().next().unwrap_or('?');
-                    return Err(SyntaxError::new(format!("unexpected character {ch:?}"), Span::new(i, i + ch.len_utf8())));
-                };
-                let op: &'static str = match *op {
-                    "≤" => "<=",
-                    "≥" => ">=",
-                    "≠" | "<>" => "!=",
-                    "=" => "==",
-                    o => o,
-                };
-                let len = OPS.iter().find(|o| rest.starts_with(**o)).map_or(1, |o| o.len());
-                out.push((Tok::Op(op), Span::new(i, i + len)));
-                i += len;
+            if (ch == char::from(quote) || ch == '\\') && second == Some(quote) {
+                text.push(char::from(quote));
+                self.pos += 2;
+            } else if ch == '\\' && second == Some(b'\\') {
+                // a pair is kept, so that its second backslash does not escape a quote
+                text.push_str("\\\\");
+                self.pos += 2;
+            } else {
+                text.push(ch);
+                self.pos += ch.len_utf8();
             }
         }
     }
-    out.push((Tok::End, Span::new(b.len(), b.len())));
-    Ok(out)
+
+    /// Whether the `.` at `pos` starts a number (`.5`) and not a field (`[Type].5`).
+    fn is_fraction(&self) -> bool {
+        let after_value = matches!(self.toks.last(), Some((Tok::Field(_) | Tok::RParen | Tok::Ident(_), _)));
+        !after_value && self.second().is_some_and(|b| b.is_ascii_digit())
+    }
+
+    fn number(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        self.pos = number_end(self.bytes, start);
+        let text = &self.src[start..self.pos];
+        parse_num(text).map(Tok::Num).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), self.span_from(start)))
+    }
+
+    fn name(&mut self) -> Tok {
+        let rest = &self.src[self.pos..];
+        let len = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+        self.pos += len;
+        Tok::Ident(rest[..len].to_string())
+    }
+
+    fn operator(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let rest = &self.src[start..];
+        let Some(op) = OPS.iter().find(|o| rest.starts_with(**o)) else {
+            let ch = rest.chars().next().unwrap_or('?');
+            return Err(SyntaxError::new(format!("unexpected character {ch:?}"), Span::new(start, start + ch.len_utf8())));
+        };
+        self.pos += op.len();
+        Ok(Tok::Op(match *op {
+            "≤" => "<=",
+            "≥" => ">=",
+            "≠" | "<>" => "!=",
+            "=" => "==",
+            op => op,
+        }))
+    }
 }
 
 /// End of a number starting at `i`: digits, one fraction, an exponent.
@@ -346,16 +361,16 @@ pub enum UnOp {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     /// The expression.
-    pub ex: Ex,
+    pub ex: NodeKind,
     /// Where it is written.
     pub span: Span,
 }
 
 /// Expressions.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Ex {
+pub enum NodeKind {
     /// A number, text, `true`, `false` or `null`.
-    Lit(V),
+    Lit(Value),
     /// `[name]`.
     Field(String),
     /// `base.[name]` / `base[name]`.
@@ -416,7 +431,7 @@ pub fn parse(src: &str) -> Result<Node, SyntaxError> {
     Ok(n)
 }
 
-fn kw(t: &Tok, word: &str) -> bool {
+fn is_keyword(t: &Tok, word: &str) -> bool {
     matches!(t, Tok::Ident(i) if i.eq_ignore_ascii_case(word))
 }
 
@@ -437,8 +452,8 @@ impl Parser<'_> {
         }
         t
     }
-    fn is_kw(&self, word: &str) -> bool {
-        kw(self.peek(), word)
+    fn at_keyword(&self, word: &str) -> bool {
+        is_keyword(self.peek(), word)
     }
     fn deeper(&mut self) -> Result<(), SyntaxError> {
         self.depth += 1;
@@ -471,7 +486,7 @@ impl Parser<'_> {
 
     fn implies(&mut self) -> Result<Node, SyntaxError> {
         let a = self.or()?;
-        if self.is_kw("implies") {
+        if self.at_keyword("implies") {
             self.next();
             self.deeper()?;
             let b = self.implies()?;
@@ -485,9 +500,9 @@ impl Parser<'_> {
         let mut items = vec![self.and()?];
         let mut ops = Vec::new();
         loop {
-            let op = if self.is_kw("or") || matches!(self.peek(), Tok::Op("||")) {
+            let op = if self.at_keyword("or") || matches!(self.peek(), Tok::Op("||")) {
                 BinOp::Or
-            } else if self.is_kw("xor") {
+            } else if self.at_keyword("xor") {
                 BinOp::Xor
             } else {
                 break;
@@ -500,17 +515,20 @@ impl Parser<'_> {
         if ops.windows(2).all(|w| w[0] == w[1]) {
             return Ok(balanced(ops.first().copied().unwrap_or(BinOp::Or), items));
         }
+        let mut n = 0;
         let mut it = items.into_iter();
         let mut a = it.next().expect("one operand");
         for (op, b) in ops.into_iter().zip(it) {
+            self.chain(&mut n)?;
             a = bin(op, a, b);
         }
+        self.depth -= n;
         Ok(a)
     }
 
     fn and(&mut self) -> Result<Node, SyntaxError> {
         let mut items = vec![self.not()?];
-        while self.is_kw("and") || matches!(self.peek(), Tok::Op("&&")) {
+        while self.at_keyword("and") || matches!(self.peek(), Tok::Op("&&")) {
             self.next();
             items.push(self.not()?);
         }
@@ -519,80 +537,88 @@ impl Parser<'_> {
 
     fn not(&mut self) -> Result<Node, SyntaxError> {
         // `not(x)` stays a call so that `NOT(a, b)` style errors name the function
-        if self.is_kw("not") && !matches!(self.peek_at(1), Tok::LParen) {
+        if self.at_keyword("not") && !matches!(self.peek_at(1), Tok::LParen) {
             let s = self.next().1;
             self.deeper()?;
             let x = self.not()?;
             self.depth -= 1;
             let span = s.to(x.span);
-            return Ok(Node { ex: Ex::Un(UnOp::Not, Box::new(x)), span });
+            return Ok(Node { ex: NodeKind::Un(UnOp::Not, Box::new(x)), span });
         }
         self.cmp()
     }
 
     fn cmp(&mut self) -> Result<Node, SyntaxError> {
         let a = self.concat()?;
-        let op = match self.peek() {
-            Tok::Op("==") => Some(BinOp::Eq),
-            Tok::Op("!=") => Some(BinOp::Ne),
-            Tok::Op("<") => Some(BinOp::Lt),
-            Tok::Op("<=") => Some(BinOp::Le),
-            Tok::Op(">") => Some(BinOp::Gt),
-            Tok::Op(">=") => Some(BinOp::Ge),
-            Tok::Op("=~") => Some(BinOp::Match),
-            Tok::Op("!~") => Some(BinOp::NotMatch),
-            _ => None,
-        };
-        if let Some(op) = op {
+        if let Some(op) = self.comparison_operator() {
             self.next();
             let b = self.concat()?;
             self.no_chain()?;
             return Ok(bin(op, a, b));
         }
         // `not in`, `not between`
-        let negated = self.is_kw("not") && (kw(self.peek_at(1), "in") || kw(self.peek_at(1), "between"));
+        let negated = self.at_keyword("not") && (is_keyword(self.peek_at(1), "in") || is_keyword(self.peek_at(1), "between"));
         if negated {
             self.next();
         }
-        if self.is_kw("in") {
+        if self.at_keyword("in") {
             self.next();
             let b = self.concat()?;
             let span = a.span.to(b.span);
-            return Ok(Node { ex: Ex::In(Box::new(a), Box::new(b), negated), span });
+            return Ok(Node { ex: NodeKind::In(Box::new(a), Box::new(b), negated), span });
         }
-        if self.is_kw("between") {
-            self.next();
-            let lo = self.concat()?;
-            if !self.is_kw("and") {
-                let (t, s) = self.toks[self.pos].clone();
-                return Err(SyntaxError::new(format!("expected \"and\" in \"between ... and ...\", found {}", t.describe()), s));
-            }
-            self.next();
-            let hi = self.concat()?;
-            let span = a.span.to(hi.span);
-            return Ok(Node { ex: Ex::Between(Box::new(a), Box::new(lo), Box::new(hi), negated), span });
+        if self.at_keyword("between") {
+            return self.between(a, negated);
         }
-        if self.is_kw("is") {
-            let s = self.next().1;
-            let negated = if self.is_kw("not") {
-                self.next();
-                true
-            } else {
-                false
-            };
-            let empty = if self.is_kw("null") {
-                false
-            } else if self.is_kw("empty") {
-                true
-            } else {
-                let (t, s2) = self.toks[self.pos].clone();
-                return Err(SyntaxError::new(format!("expected \"null\" or \"empty\" after \"is\", found {}", t.describe()), s.to(s2)));
-            };
-            let e = self.next().1;
-            let span = a.span.to(e);
-            return Ok(Node { ex: Ex::Is { x: Box::new(a), empty, negated }, span });
+        if self.at_keyword("is") {
+            return self.is(a);
         }
         Ok(a)
+    }
+
+    fn comparison_operator(&self) -> Option<BinOp> {
+        Some(match self.peek() {
+            Tok::Op("==") => BinOp::Eq,
+            Tok::Op("!=") => BinOp::Ne,
+            Tok::Op("<") => BinOp::Lt,
+            Tok::Op("<=") => BinOp::Le,
+            Tok::Op(">") => BinOp::Gt,
+            Tok::Op(">=") => BinOp::Ge,
+            Tok::Op("=~") => BinOp::Match,
+            Tok::Op("!~") => BinOp::NotMatch,
+            _ => return None,
+        })
+    }
+
+    /// `between lo and hi` after `x`.
+    fn between(&mut self, x: Node, negated: bool) -> Result<Node, SyntaxError> {
+        self.next();
+        let lo = self.concat()?;
+        if !self.at_keyword("and") {
+            let (t, s) = self.toks[self.pos].clone();
+            return Err(SyntaxError::new(format!("expected \"and\" in \"between ... and ...\", found {}", t.describe()), s));
+        }
+        self.next();
+        let hi = self.concat()?;
+        let span = x.span.to(hi.span);
+        Ok(Node { ex: NodeKind::Between(Box::new(x), Box::new(lo), Box::new(hi), negated), span })
+    }
+
+    /// `is [not] null` or `is [not] empty` after `x`.
+    fn is(&mut self, x: Node) -> Result<Node, SyntaxError> {
+        let is_span = self.next().1;
+        let negated = self.at_keyword("not");
+        if negated {
+            self.next();
+        }
+        let empty = self.at_keyword("empty");
+        let (t, s) = self.toks[self.pos].clone();
+        if !empty && !is_keyword(&t, "null") {
+            return Err(SyntaxError::new(format!("expected \"null\" or \"empty\" after \"is\", found {}", t.describe()), is_span.to(s)));
+        }
+        self.next();
+        let span = x.span.to(s);
+        Ok(Node { ex: NodeKind::Is { x: Box::new(x), empty, negated }, span })
     }
 
     /// `a < b < c` is a mistake in most languages: say so.
@@ -664,7 +690,7 @@ impl Parser<'_> {
             let x = self.unary()?;
             self.depth -= 1;
             let span = s.to(x.span);
-            return Ok(Node { ex: Ex::Un(op, Box::new(x)), span });
+            return Ok(Node { ex: NodeKind::Un(op, Box::new(x)), span });
         }
         self.pow()
     }
@@ -694,14 +720,14 @@ impl Parser<'_> {
                         return Err(SyntaxError::new(format!("expected a [field] after \".\", found {}", t.describe()), s));
                     };
                     let span = a.span.to(s);
-                    a = Node { ex: Ex::Path(Box::new(a), name), span };
+                    a = Node { ex: NodeKind::Path(Box::new(a), name), span };
                 }
                 // `[Type][Mark]`, the spreadsheet-style chain
-                Tok::Field(name) if matches!(a.ex, Ex::Field(_) | Ex::Path(..) | Ex::It | Ex::Outer) => {
+                Tok::Field(name) if matches!(a.ex, NodeKind::Field(_) | NodeKind::Path(..) | NodeKind::It | NodeKind::Outer) => {
                     let s = self.next().1;
                     self.chain(&mut n)?;
                     let span = a.span.to(s);
-                    a = Node { ex: Ex::Path(Box::new(a), name), span };
+                    a = Node { ex: NodeKind::Path(Box::new(a), name), span };
                 }
                 _ => {
                     self.depth -= n;
@@ -713,70 +739,73 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Result<Node, SyntaxError> {
         let (t, s) = self.next();
-        let lit = |v: V| Ok(Node { ex: Ex::Lit(v), span: s });
-        match t {
-            Tok::Num(n) => lit(V::Num(n)),
-            Tok::Str(x) => lit(V::str(x)),
-            Tok::Field(f) => Ok(Node { ex: Ex::Field(f), span: s }),
-            Tok::LParen => {
-                if matches!(self.peek(), Tok::RParen) {
-                    let e = self.next().1;
-                    return Ok(Node { ex: Ex::List(Vec::new()), span: s.to(e) });
-                }
-                let first = self.expr()?;
-                if matches!(self.peek(), Tok::Comma) {
-                    let mut items = vec![first];
-                    while matches!(self.peek(), Tok::Comma) {
-                        self.next();
-                        if matches!(self.peek(), Tok::RParen) {
-                            break; // trailing comma
-                        }
-                        items.push(self.expr()?);
-                    }
-                    let e = self.expect(Tok::RParen, "\")\" to close the list")?;
-                    return Ok(Node { ex: Ex::List(items), span: s.to(e) });
-                }
-                let e = self.expect(Tok::RParen, "\")\"")?;
-                Ok(Node { ex: first.ex, span: s.to(e) })
-            }
-            Tok::Ident(name) => {
-                if matches!(self.peek(), Tok::LParen) {
-                    self.next();
-                    let mut args = Vec::new();
-                    if !matches!(self.peek(), Tok::RParen) {
-                        loop {
-                            args.push(self.expr()?);
-                            if matches!(self.peek(), Tok::Comma) {
-                                self.next();
-                                continue;
-                            }
-                            break;
-                        }
-                    }
-                    let e = self.expect(Tok::RParen, &format!("\",\" or \")\" in the call of {name}"))?;
-                    return Ok(Node { ex: Ex::Call(name, args), span: s.to(e) });
-                }
-                match name.to_ascii_lowercase().as_str() {
-                    "true" => lit(V::Bool(true)),
-                    "false" => lit(V::Bool(false)),
-                    "null" | "nothing" => lit(V::Null),
-                    "it" => Ok(Node { ex: Ex::It, span: s }),
-                    "outer" => Ok(Node { ex: Ex::Outer, span: s }),
-                    "pi" => lit(V::Num(std::f64::consts::PI)),
-                    _ => Err(SyntaxError::new(
+        let ex = match t {
+            Tok::Num(n) => NodeKind::Lit(Value::Num(n)),
+            Tok::Str(x) => NodeKind::Lit(Value::str(x)),
+            Tok::Field(f) => NodeKind::Field(f),
+            Tok::LParen => return self.parenthesized(s),
+            Tok::Ident(name) if matches!(self.peek(), Tok::LParen) => return self.call(name, s),
+            Tok::Ident(name) => match name.to_ascii_lowercase().as_str() {
+                "true" => NodeKind::Lit(Value::Bool(true)),
+                "false" => NodeKind::Lit(Value::Bool(false)),
+                "null" | "nothing" => NodeKind::Lit(Value::Null),
+                "it" => NodeKind::It,
+                "outer" => NodeKind::Outer,
+                "pi" => NodeKind::Lit(Value::Num(std::f64::consts::PI)),
+                _ => {
+                    return Err(SyntaxError::new(
                         format!("unknown name {name:?}: write fields in brackets ([{name}]), text in quotes ('{name}'), functions with parentheses ({name}(...))"),
                         s,
-                    )),
+                    ))
                 }
-            }
-            t => Err(SyntaxError::new(format!("expected a value, found {}", t.describe()), s)),
+            },
+            t => return Err(SyntaxError::new(format!("expected a value, found {}", t.describe()), s)),
+        };
+        Ok(Node { ex, span: s })
+    }
+
+    /// `(x)`, or the list `(a, b, c)`, after its `(` at `open`.
+    fn parenthesized(&mut self, open: Span) -> Result<Node, SyntaxError> {
+        if matches!(self.peek(), Tok::RParen) {
+            let close = self.next().1;
+            return Ok(Node { ex: NodeKind::List(Vec::new()), span: open.to(close) });
         }
+        let first = self.expr()?;
+        if !matches!(self.peek(), Tok::Comma) {
+            let close = self.expect(Tok::RParen, "\")\"")?;
+            return Ok(Node { ex: first.ex, span: open.to(close) });
+        }
+        let mut items = vec![first];
+        while matches!(self.peek(), Tok::Comma) {
+            self.next();
+            if matches!(self.peek(), Tok::RParen) {
+                break; // trailing comma
+            }
+            items.push(self.expr()?);
+        }
+        let close = self.expect(Tok::RParen, "\")\" to close the list")?;
+        Ok(Node { ex: NodeKind::List(items), span: open.to(close) })
+    }
+
+    /// The arguments of a call of `name`, which is at `start`.
+    fn call(&mut self, name: String, start: Span) -> Result<Node, SyntaxError> {
+        self.next();
+        let mut args = Vec::new();
+        if !matches!(self.peek(), Tok::RParen) {
+            args.push(self.expr()?);
+            while matches!(self.peek(), Tok::Comma) {
+                self.next();
+                args.push(self.expr()?);
+            }
+        }
+        let close = self.expect(Tok::RParen, &format!("\",\" or \")\" in the call of {name}"))?;
+        Ok(Node { ex: NodeKind::Call(name, args), span: start.to(close) })
     }
 }
 
 fn bin(op: BinOp, a: Node, b: Node) -> Node {
     let span = a.span.to(b.span);
-    Node { ex: Ex::Bin(op, Box::new(a), Box::new(b)), span }
+    Node { ex: NodeKind::Bin(op, Box::new(a), Box::new(b)), span }
 }
 
 /// A chain of an associative operator (`and`, `or`, `xor`, `&`) as a balanced
@@ -798,12 +827,12 @@ fn tree_depth(root: &Node) -> usize {
     while let Some((n, d)) = stack.pop() {
         max = max.max(d);
         let kids: Vec<&Node> = match &n.ex {
-            Ex::Lit(_) | Ex::Field(_) | Ex::It | Ex::Outer => Vec::new(),
-            Ex::Path(b, _) | Ex::Un(_, b) => vec![b],
-            Ex::Call(_, args) | Ex::List(args) => args.iter().collect(),
-            Ex::Bin(_, a, b) | Ex::In(a, b, _) => vec![a, b],
-            Ex::Between(a, b, c, _) => vec![a, b, c],
-            Ex::Is { x, .. } => vec![x],
+            NodeKind::Lit(_) | NodeKind::Field(_) | NodeKind::It | NodeKind::Outer => Vec::new(),
+            NodeKind::Path(b, _) | NodeKind::Un(_, b) => vec![b],
+            NodeKind::Call(_, args) | NodeKind::List(args) => args.iter().collect(),
+            NodeKind::Bin(_, a, b) | NodeKind::In(a, b, _) => vec![a, b],
+            NodeKind::Between(a, b, c, _) => vec![a, b, c],
+            NodeKind::Is { x, .. } => vec![x],
         };
         stack.extend(kids.into_iter().map(|k| (k, d + 1)));
     }
@@ -813,26 +842,27 @@ fn tree_depth(root: &Node) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::V;
 
     /// The tree as compact text, to check the shape of a parse.
     fn show(n: &Node) -> String {
         match &n.ex {
-            Ex::Lit(v) => match v {
+            NodeKind::Lit(v) => match v {
                 V::Str(s) => format!("'{s}'"),
                 V::Null => "null".into(),
                 v => v.to_string(),
             },
-            Ex::Field(f) => format!("[{f}]"),
-            Ex::Path(b, f) => format!("{}.[{f}]", show(b)),
-            Ex::It => "it".into(),
-            Ex::Outer => "outer".into(),
-            Ex::Call(f, a) => format!("{f}({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
-            Ex::List(a) => format!("({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
-            Ex::Un(o, x) => format!("({o:?} {})", show(x)),
-            Ex::Bin(o, a, b) => format!("({} {o:?} {})", show(a), show(b)),
-            Ex::In(a, b, n) => format!("({} {}in {})", show(a), if *n { "not " } else { "" }, show(b)),
-            Ex::Between(a, l, h, n) => format!("({} {}between {} {})", show(a), if *n { "not " } else { "" }, show(l), show(h)),
-            Ex::Is { x, empty, negated } => format!("({} is {}{})", show(x), if *negated { "not " } else { "" }, if *empty { "empty" } else { "null" }),
+            NodeKind::Field(f) => format!("[{f}]"),
+            NodeKind::Path(b, f) => format!("{}.[{f}]", show(b)),
+            NodeKind::It => "it".into(),
+            NodeKind::Outer => "outer".into(),
+            NodeKind::Call(f, a) => format!("{f}({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
+            NodeKind::List(a) => format!("({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
+            NodeKind::Un(o, x) => format!("({o:?} {})", show(x)),
+            NodeKind::Bin(o, a, b) => format!("({} {o:?} {})", show(a), show(b)),
+            NodeKind::In(a, b, n) => format!("({} {}in {})", show(a), if *n { "not " } else { "" }, show(b)),
+            NodeKind::Between(a, l, h, n) => format!("({} {}between {} {})", show(a), if *n { "not " } else { "" }, show(l), show(h)),
+            NodeKind::Is { x, empty, negated } => format!("({} is {}{})", show(x), if *negated { "not " } else { "" }, if *empty { "empty" } else { "null" }),
         }
     }
     fn p(s: &str) -> String {

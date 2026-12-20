@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::{in_use, Workspace};
+use crate::workspace::{explain_write_error, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -25,13 +25,17 @@ Start with ifc_list_models, then ifc_info for the schema and the entity types. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it in place or to a new file; find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
+`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. \
+Storey and container come from the model's containment relationships, not from geometry: an element the model does not place on a storey has none and matches no storey filter. \
+So when a count or group filters or groups by storey / container, its reply carries `spatial` (candidates, unassigned) and `warnings`: \
+report a count together with its unassigned remainder and the warnings, and do not present it as complete while `unassigned` or `host_mismatch` (doors, windows, ... on another storey than the wall whose opening they fill) is above 0. \
+Any ifc_info, ifc_count or ifc_group reply can carry `warnings`, for example when the file is cut off (no END-ISO-10303-21; trailer): pass them on with the answer. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves the result as a new version of the model (or of `output`); every model has an id (in ifc_list_models), and a model can be named by its path (its latest version) or its id (one version); find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
 
 /// What ifc_convert does (the tool description).
 const CONVERT_HELP: &str = "Convert a model in the served folder to another format, written to `output` (relative to the served folder; the extension gives the format). Tables: .csv .tsv .json .ndjson .xlsx (Excel) .sqlite .parquet .duckdb hold the tables `elements` (one row per object: id, type, guid, name, storey, type_name, material, ...; with `wide` also one column per Pset.Property), `properties` (one row per property value: element_id, pset, name, value, number, unit), `tree` (spatial structure) and `model` (schema, units, project). Schedule: .xer (Primavera P6) from the model's IfcTasks, or with activities=\"elements\" one activity per element. 3D: .obj .stl .glb .gltf .usda. `types` and `where` choose the objects, as in ifc_elements. The reply lists the files, the rows of each table (or products and triangles) and any warnings. Existing files are kept unless overwrite=true.";
 
 /// How to write `ops` for ifc_edit (the tool description).
-const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save it: in place (atomically) or to `output`. Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
+const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a list of operations, run in order, then save the result as a new version of the model, or of `output` (the model edited stays as it was). Nothing is written if an operation fails. Objects are named by `id` (the #number from ifc_elements) or GlobalId. Ops: {op:\"set_attribute\",id,attribute:\"Name\"|\"Description\"|\"ObjectType\"|\"Tag\"|\"LongName\"|\"PredefinedType\"|\"Elevation\"|index,value} or {op:\"set_attribute\",id,attributes:{Name:..,Tag:..}} | {op:\"set_property\",element,pset,name,value} or {..,pset,properties:{Prop:value}} (updates the value, adds it to the set, or creates the set; null removes it; a set shared with other objects is copied so only this one changes) | {op:\"set_quantity\",element,qto,name,value,kind? length|area|volume|count|weight|time} or {..,qto,quantities:{Name:value}} | {op:\"delete_element\",ids:[..]} (also deletes its openings, the doors/windows in them and its parts; relationships are cleaned) | the ifc_create element ops (wall, slab, space, column, beam, box, element, storey, material, type, opening, pset) to add elements: `storey` names an existing storey, coordinates and heights are in the model's length unit and local to that storey; existing materials and types can be used by name. Example: [{op:\"set_property\",element:123,pset:\"Pset_WallCommon\",name:\"FireRating\",value:\"REI60\"},{op:\"delete_element\",ids:[456]},{op:\"wall\",storey:\"Level 1\",start:[0,0],end:[5,0],thickness:0.2,height:3}]";
 
 /// How to write `tests` for ifc_clash (the tool description).
 const CLASH_HELP: &str = "Clash detection in one model (`model`) or between several checked together (`models`: paths, or {path, name} to name them; a model's name is its file name without .ifc). Each test: {name?, kind: \"hard\" (solids overlap; tolerance = the overlap ignored, default 0.001 m) | \"clearance\" (closer than tolerance metres, overlaps included; default 0.05) | \"duplicate\" (same box and volume), a?: {models?, types?, where?} (default: every element), b?: {..} (default: same as a), ignore?: {same?: [fields, e.g. \"storey\", \"type\"], related?: bool (default true: a door and its wall...), same_model?: bool}, limit?}. Distances are metres: negative = overlap depth, positive = gap. Each clash has both elements (model, id, guid, type, name, storey), distance, point, box and a stable key. Every clash is counted (`count`), only the first `limit` per test are listed (`listed`). Example: tests=[{name:\"walls x beams\",kind:\"hard\",a:{types:[\"IfcWall*\"]},b:{types:[\"IfcBeam\"]}},{kind:\"clearance\",tolerance:0.05,a:{types:[\"IfcPipe*\",\"IfcDuct*\"]},b:{types:[\"IfcBeam\",\"IfcColumn\"]}}]";
@@ -42,8 +46,10 @@ const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a li
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
 
-fn tools(writable: bool) -> Json {
-    let model = json!({"type": "string", "description": "Model path, as listed by ifc_list_models"});
+/// The tools; with `writable` those that write files too.
+#[expect(clippy::too_many_lines, reason = "a list of tools, no logic")]
+pub fn tools(writable: bool) -> Json {
+    let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
     let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes, subtypes included, globs allowed (e.g. [\"IfcWall\", \"IfcDoor*\"]). Omit for all elements."});
     let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
     let fields = ifcnext::query::FIELDS.join(", ");
@@ -51,7 +57,7 @@ fn tools(writable: bool) -> Json {
         {
             "name": "ifc_list_models",
             "title": "List IFC models",
-            "description": "List the IFC files that can be queried, with size and whether a saved index makes them open instantly.",
+            "description": "List the IFC models that can be queried: path, size, and for files written through the server (uploads, creates, edits) their id and version.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
@@ -65,14 +71,14 @@ fn tools(writable: bool) -> Json {
         {
             "name": "ifc_count",
             "title": "Count elements",
-            "description": "Count the elements that match the types and filters.",
+            "description": "Count the elements that match the types and filters. With a storey or container filter the reply also has `spatial` {fields, candidates (elements passing the other filters), unassigned (those without a storey / container, which no such filter can match), duplicate_storeys, and for storey filters host_mismatch / host_mismatches: elements filling an opening of a host on another storey} and `warnings`. `warnings` also says when the file looks cut off.",
             "inputSchema": {"type": "object", "properties": {"model": model, "types": types, "where": filters}, "required": ["model"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
             "name": "ifc_group",
             "title": "Group and sum",
-            "description": "Group matching elements by one or more fields and count them; optionally sum numeric properties or quantities per group (e.g. by=[\"storey\"], sum=[\"Qto_WallBaseQuantities.NetVolume\"]).",
+            "description": "Group matching elements by one or more fields and count them; optionally sum numeric properties or quantities per group (e.g. by=[\"storey\"], sum=[\"Qto_WallBaseQuantities.NetVolume\"]). Elements without a storey / container form the group with an empty key; grouping by those fields adds `warnings` about them and about storey names several storeys share.",
             "inputSchema": {"type": "object", "properties": {
                 "model": model, "types": types, "where": filters,
                 "by": {"type": "array", "items": {"type": "string"}, "description": format!("Fields to group by: {fields}, or Pset.Property")},
@@ -164,7 +170,7 @@ fn tools(writable: bool) -> Json {
                 "units": {"type": "string", "enum": ["m", "cm", "mm", "ft", "in"], "description": "Length unit of the numbers in ops (default m)"},
                 "project": {"type": "string"}, "site": {"type": "string"}, "building": {"type": "string"},
                 "author": {"type": "string"}, "organization": {"type": "string"},
-                "overwrite": {"type": "boolean", "description": "Replace an existing file (default false)"},
+                "overwrite": {"type": "boolean", "description": "When the path names a model already, add a new version of it (default false: refused)"},
             }, "required": ["path", "ops"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
         }));
@@ -175,8 +181,8 @@ fn tools(writable: bool) -> Json {
             "inputSchema": {"type": "object", "properties": {
                 "model": model,
                 "ops": {"type": "array", "items": op, "description": "Operations, in order"},
-                "output": {"type": "string", "description": "Save to this new file (relative to the served folder, ending in .ifc) instead of replacing the model"},
-                "overwrite": {"type": "boolean", "description": "Let `output` replace an existing file (default false)"},
+                "output": {"type": "string", "description": "Save as this model path (ending in .ifc) instead of a new version of the model edited"},
+                "overwrite": {"type": "boolean", "description": "When `output` names a model already, add a new version of it (default false: refused)"},
             }, "required": ["model", "ops"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
         }));
@@ -194,12 +200,12 @@ fn tools(writable: bool) -> Json {
                 "wide": {"type": "boolean", "description": "Data formats: one column per property in elements (default true for csv, tsv, xlsx, parquet)"},
                 "select": strings("Data formats: the columns of elements, in order (fields and Pset.Property names)"),
                 "properties": {"type": "boolean", "description": "Data formats: include property and quantity values (default true)"},
-                "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by storey"},
+                "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by building and storey"},
                 "exclude": strings("Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)"),
                 "openings": {"type": "boolean", "description": "Geometry: subtract openings (default true)"},
                 "y_up": {"type": "boolean", "description": "Geometry: Y-up (default for glb and gltf)"},
                 "center": {"type": "boolean", "description": "Geometry: move the model's centre to the origin"},
-                "segments": {"type": "integer", "minimum": 3, "maximum": 1024, "description": "Geometry: segments per full circle (default 24)"},
+                "segments": {"type": "integer", "minimum": 3, "maximum": 1024, "description": "Geometry: fewest segments per full circle (default 24); large radii get more, to stay within 1 mm of the arc"},
                 "split_mb": {"type": "integer", "minimum": 1, "maximum": 4095, "description": "GLB: start a new part file after this many MB of geometry"},
                 "embed": {"type": "boolean", "description": "glTF: put the buffer in the .gltf file (default false: a .bin next to it)"},
                 "source": {"type": "string", "description": "Data formats: the source file name written in the model table"},
@@ -213,7 +219,7 @@ fn tools(writable: bool) -> Json {
 }
 
 /// Run a tool; Ok is the structured result, Err a tool error (reported with isError).
-fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
+fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
     let req = |op: &str| {
         let mut m = args.clone();
         m.insert("op".into(), json!(op));
@@ -226,7 +232,7 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
         "ifc_group" => ws.call("group", &req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_clash" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(CLASH_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, CLASH_LIMIT);
             let mut r = req("clash");
             r.as_object_mut().expect("object").remove("limit");
             // a test without its own limit lists `limit` clashes; the counts stay complete
@@ -245,19 +251,19 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
             ws.call("validate", &r)
         }
         "ifc_evaluate" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+            let limit = limit_arg(args, DEFAULT_LIMIT);
             let mut r = req("evaluate");
             r["limit"] = json!(limit);
             ws.call("evaluate", &r)
         }
         "ifc_validate_check" => ws.call("validate_check", &req("validate_check")),
         "ifc_create" if ws.is_writable() => {
-            let r = ws.call("create", &req("create")).map_err(in_use)?;
+            let r = ws.call("create", &req("create")).map_err(explain_write_error)?;
             // the per-op replies are ids an agent does not need; keep the answer small
             Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
         }
         "ifc_edit" if ws.is_writable() => {
-            let r = ws.call("edit", &req("edit")).map_err(in_use)?;
+            let r = ws.call("edit", &req("edit")).map_err(explain_write_error)?;
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
         "ifc_convert" if ws.is_writable() => {
@@ -266,21 +272,28 @@ fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Jso
             }
             ws.call("convert", &req("convert"))
         }
-        "ifc_elements" => {
-            let limit = args.get("limit").and_then(Json::as_u64).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-            let mut r = req("elements");
-            r["limit"] = json!(limit + 1); // one more, to know whether there are more
-            let mut records = Vec::new();
-            for rec in ws.stream("elements", &r)? {
-                let out = rec?;
-                records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
-            }
-            let truncated = records.len() as u64 > limit;
-            records.truncate(limit as usize);
-            Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
-        }
+        "ifc_elements" => list_elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
+}
+
+/// How many results the tool may list: its argument `limit`, else `default`.
+fn limit_arg(args: &Map<String, Json>, default: u64) -> u64 {
+    args.get("limit").and_then(Json::as_u64).unwrap_or(default).clamp(1, MAX_LIMIT)
+}
+
+/// `ifc_elements`: the records of `req`, and whether there are more.
+fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
+    let limit = req.as_object().map_or(DEFAULT_LIMIT, |args| limit_arg(args, DEFAULT_LIMIT));
+    req["limit"] = json!(limit + 1); // one more, to know whether there are more
+    let mut records = Vec::new();
+    for rec in ws.stream("elements", &req)? {
+        let out = rec?;
+        records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
+    }
+    let truncated = records.len() as u64 > limit;
+    records.truncate(limit as usize);
+    Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
 }
 
 fn reply(id: &Json, result: Json) -> Json {
@@ -292,7 +305,7 @@ fn rpc_error(id: &Json, code: i64, message: impl Into<String>) -> Json {
 }
 
 /// One JSON-RPC message; None for notifications and client responses (no reply).
-pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
+pub fn handle(ws: &Session, msg: &Json) -> Option<Json> {
     let Some(obj) = msg.as_object() else {
         return Some(rpc_error(&Json::Null, -32600, "invalid request: a JSON-RPC message must be an object"));
     };
@@ -344,7 +357,7 @@ pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
 }
 
 /// A message or a batch, as bytes; returns the reply text (None: nothing to send).
-pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
+pub fn handle_bytes(ws: &Session, body: &[u8]) -> Option<String> {
     let msg: Json = match serde_json::from_slice(body) {
         Ok(m) => m,
         Err(e) => return Some(rpc_error(&Json::Null, -32700, format!("parse error: {e}")).to_string()),
@@ -360,19 +373,23 @@ pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
 }
 
 /// stdio transport: one JSON-RPC message per line on stdin, replies on stdout.
-pub fn run_stdio(ws: &Workspace) -> io::Result<()> {
+pub fn run_stdio(ws: &Session) -> io::Result<()> {
     eprintln!("ifcnext {} MCP server on stdio, serving {}", env!("CARGO_PKG_VERSION"), ws.root_display());
-    let stdin = io::stdin();
+    let mut stdin = io::stdin().lock();
     let mut out = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // bytes, not text: a line that is not UTF-8 is a parse error, not the end
+        if stdin.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(r) = handle_bytes(ws, line.as_bytes()) {
+        if let Some(r) = handle_bytes(ws, &line) {
             writeln!(out, "{r}")?;
             out.flush()?;
         }
     }
-    Ok(())
 }

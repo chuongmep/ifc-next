@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="40b844f616fe">
+<meta name="ifcnext-source" content="b5b46d2bf730">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>查询构件 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。">
@@ -107,6 +107,40 @@ IFCWALL	1</code></pre>
 {
   "count": 2
 }</code></pre>
+
+<h3 id="storey-coverage">按楼层计数：模型没有说出的部分</h3>
+<p><code>storey</code> 和 <code>container</code> 来自模型的关系
+（<code>IfcRelContainedInSpatialStructure</code>、<code>IfcRelAggregates</code>、<code>IfcRelNests</code>），从不来自几何。
+模型没有放到任何楼层的门没有 <code>storey</code>，因此 <code>storey=Level 3</code> 匹配不到它，计数会悄无声息地漏掉它。
+只填充墙上洞口的门（<code>IfcRelFillsElement</code>）以及位于无名楼层上的构件也是如此。</p>
+<p>因此，带 <code>storey</code> 或 <code>container</code> 过滤器的计数或分组还会报告其背后的数据：
+<code>candidates</code>（通过其他过滤器的空间和构件；项目、场地、建筑、楼层、类型对象和洞口不计入，因为空间结构不需要包含它们）、
+其中 <code>unassigned</code>（未分配）的数量，以及 <code>duplicate_storeys</code>（多个楼层共用的名称，楼层过滤器会把它们一起匹配；也包括无名楼层）。
+楼层过滤器还会把每个填充洞口的门、窗或其他构件与洞口所在的构件（宿主）对照：
+<code>host_mismatch</code> 统计与宿主不在同一楼层的构件，或宿主在楼层上而自身不在任何楼层的构件，
+<code>host_mismatches</code> 列出前 20 个及两者的楼层。墙在 Level 3、导出程序却把门放在 Level 2 的情况会出现在这里；不读取几何。
+<code>warnings</code> 用文字说明这些内容；CLI 把它们输出到 stderr。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}</code></pre>
+<p>把结果读作“2 个中的 2 个”：每个可以位于楼层上的构件都在某个楼层上。如果 <code>unassigned</code> 是 17，
+诚实的回答是“2 个，另有 17 个构件不在任何楼层上”。<code>-w '!storey?'</code> 可以列出它们。
+按 <code>storey</code> 分组时，它们位于键为空的那一行，并且有这类构件时会附带警告。</p>
+<p>在完整语句之后被截断的文件（仍在复制、写入或下载）可以无错误地打开，但只包含模型的一部分。
+文件不以 <code>END-ISO-10303-21;</code> 结尾时，<code>info</code>、<code>count</code> 和 <code>group</code> 的结果会带有警告，
+说明文件可能被截断、计数可能偏少。</p>
 
 <h3 id="fast-paths">快速路径</h3>
 <p>有些查询完全不需要访问对象本身：</p>

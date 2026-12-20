@@ -42,8 +42,8 @@ I, L, T, U, C, Z, trapezium, with fillets); arbitrary profiles (with voids,
 open, centre-line), derived, mirrored and composite profiles. Curves:
 polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse,
 line, polyline), conics, rational B-splines, offset curves. Solids: faceted
-and advanced breps (planar faces, plus cylindrical faces triangulated in
-parameter space), triangulated and polygonal face sets (incl. `PnIndex` and
+and advanced breps (faces on planes, cylinders, spheres, tori, B-spline surfaces,
+surfaces of revolution and of extrusion, triangulated in parameter space), triangulated and polygonal face sets (incl. `PnIndex` and
 faces with voids), shell- and face-based surface models, CSG primitives,
 `IfcBooleanResult`/`IfcBooleanClippingResult` (union, difference,
 intersection), plain, boxed and polygonal-bounded half spaces, mapped items
@@ -66,6 +66,10 @@ supported.
 | Degree values in radian models (trims, revolve angles) | Detected and converted |
 | Composite segments stored backwards | Re-oriented to connect |
 | Opening not closed / degenerate | Skipped with a warning instead of corrupting the host |
+| Opening written for an element made of parts (`IfcRelAggregates`) | Also cut out of the parts, at any depth, except the doors and windows that fill it |
+| Boolean operand that cannot be built | Left out with a warning; the product is kept. Fails instead where leaving it out would cut too much, or in an intersection |
+| Product whose whole body cannot be built | Reported as an error, not dropped |
+| Arcs of large radius | Divided so that no chord is over 1 mm from the arc, with at least `segments` (24) per circle |
 | T-junctions after booleans | Repaired, so results are watertight |
 | Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
 | Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |
@@ -101,10 +105,7 @@ The following parts of IfcOpenShell have no equivalent here:
 * the EXPRESS rule and where-rule validator
 * BCF (IDS 1.0 files are checked by `ifcnext validate --rules FILE.ids`)
 * SVG, Collada, STEP, IGES and HDF5 output
-* B-spline and other non-planar surfaces except cylinders (these fall back to
-  planar triangulation)
-* `IfcGridPlacement`
-* IFC4.3 alignment geometry (`IfcCurveSegment`, sectioned solids)
+* `IfcPcurve` on a surface of revolution or extrusion
 * `IfcIndexedColourMap`
 
 The BSP booleans are exact for typical walls and openings. For very complex

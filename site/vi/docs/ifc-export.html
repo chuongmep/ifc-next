@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5ff92a0d06c4">
+<meta name="ifcnext-source" content="001b504e3052">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Xuất IFC từ mọi ứng dụng · Tài liệu ifcnext</title>
 <meta name="description" content="Bộ ghi IFC của ifcnext và các exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino, Tekla và mọi nguồn glTF/OBJ.">
@@ -65,7 +65,7 @@ cửa đi, cửa sổ, sàn, phòng), xem <a href="create-ifc.html">Tạo file I
 </table></div>
 
 <h2 id="using-the-writer-from-rust">Dùng bộ ghi từ Rust</h2>
-<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.2"
+<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&amp;StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

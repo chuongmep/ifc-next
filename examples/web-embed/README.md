@@ -9,7 +9,7 @@ WebAssembly; nothing is uploaded or converted.
 ![The walls and the slab isolated, and the elements counted by type](screenshot-isolate.jpg)
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"></script>
 
 <!-- 1. opens on its own -->
 <div data-ifcnext="apartment.ifc" style="height: 360px"></div>
@@ -51,8 +51,8 @@ the engine (`.wasm`) and three.js come from jsDelivr.
 - **Models on another domain**: the server of the `.ifc` must send
   `Access-Control-Allow-Origin` (CORS), as for any `fetch`. A `File` from an
   `<input type=file>` or a drop works too: `IfcNext.create("#viewer", { src: file })`.
-- **Version**: `@0.5` takes every 0.5.x bug fix; the script then loads the rest of
-  the package from that same release. Pin `@0.5.0` to never change.
+- **Version**: `@0.6` takes every 0.6.x bug fix; the script then loads the rest of
+  the package from that same release. Pin `@0.6.0` to never change.
 - **Your own copy** instead of jsDelivr: `npm install @chuongmep/ifcnext-web` and serve
   `node_modules/@chuongmep/ifcnext-web/` (the whole folder: the script finds the
   viewer, the workers and the `.wasm` files next to itself), then

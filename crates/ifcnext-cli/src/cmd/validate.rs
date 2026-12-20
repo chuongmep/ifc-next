@@ -3,7 +3,7 @@
 
 use super::Ctx;
 use crate::cli::{Format, ValidateArgs};
-use crate::error::{Fail, R};
+use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::{Model, Value};
 use rayon::prelude::*;
@@ -24,7 +24,7 @@ fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
 }
 
 /// Syntax, duplicate ids and dangling references.
-fn syntax(cx: &Ctx, file: &Path, max: usize) -> R {
+fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let mut problems: Vec<(u64, String)> = m
         .par_iter()
@@ -83,7 +83,7 @@ fn rule_file(p: &std::path::Path) -> Result<RuleSet, Fail> {
 const RULES_HELP: &str = "see https://ifcnext.org/docs/validate and the samples in examples/validate";
 
 /// Compile rule files without a model: every mistake, or what each set holds.
-fn lint(cx: &Ctx, a: &ValidateArgs) -> R {
+fn lint(cx: &Ctx, a: &ValidateArgs) -> CommandResult {
     let mut out = Out::new(cx.fmt);
     let mut docs = Vec::new();
     for p in &a.rules {
@@ -106,7 +106,7 @@ fn lint(cx: &Ctx, a: &ValidateArgs) -> R {
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
+pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     if let Some(src) = &a.check {
         return check(cx, src);
     }
@@ -121,15 +121,7 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
         return syntax(cx, file, a.max);
     }
     // the rule sets first: a mistake in them is reported before the model is read
-    let mut sets: Vec<(String, RuleSet)> = vec![];
-    for p in &a.rules {
-        sets.push((p.display().to_string(), rule_file(p)?));
-    }
-    if !a.rule.is_empty() {
-        let mut set = RuleSet::parse(&a.rule.join("\n")).map_err(|e| Fail::input(format!("--rule:\n{e}")))?;
-        set.name = "command line".into();
-        sets.push(("--rule".into(), set));
-    }
+    let sets = rule_sets(&a)?;
     let o = Options {
         max_failures: Some(a.max),
         no_values: a.no_values,
@@ -138,56 +130,82 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> R {
         min_severity: a.severity.as_deref().and_then(Severity::parse),
     };
     let (m, _) = cx.load(file)?;
-    let reports: Vec<(String, Report)> = sets.iter().map(|(src, s)| (src.clone(), ifcnext_validate::validate(&m, s, &o))).collect();
-    let ok = reports.iter().all(|(_, r)| r.ok());
-    let mut out = Out::new(cx.fmt);
-    match cx.fmt {
+    let reports: Vec<SourceReport> = sets.into_iter().map(|(source, set)| SourceReport { source, report: ifcnext_validate::validate(&m, &set, &o) }).collect();
+    print_reports(cx.fmt, &reports, a.max)?;
+    Ok(if reports.iter().all(|r| r.report.ok()) { ExitCode::SUCCESS } else { ExitCode::from(1) })
+}
+
+/// The rule sets of `--rules` and `--rule`, each with where it is from.
+fn rule_sets(a: &ValidateArgs) -> Result<Vec<(String, RuleSet)>, Fail> {
+    let mut sets = vec![];
+    for p in &a.rules {
+        sets.push((p.display().to_string(), rule_file(p)?));
+    }
+    if !a.rule.is_empty() {
+        let mut set = RuleSet::parse(&a.rule.join("\n")).map_err(|e| Fail::input(format!("--rule:\n{e}")))?;
+        set.name = "command line".into();
+        sets.push(("--rule".into(), set));
+    }
+    Ok(sets)
+}
+
+/// The report of one rule set, and where the set is from.
+struct SourceReport {
+    source: String,
+    report: Report,
+}
+
+fn print_reports(fmt: Format, reports: &[SourceReport], max: usize) -> std::io::Result<()> {
+    let mut out = Out::new(fmt);
+    match fmt {
         Format::Text => {
-            for (i, (_, r)) in reports.iter().enumerate() {
+            for (i, SourceReport { report, .. }) in reports.iter().enumerate() {
                 if reports.len() > 1 {
-                    out.line(&format!("{}== {}", if i > 0 { "\n" } else { "" }, r.name))?;
+                    out.line(&format!("{}== {}", if i > 0 { "\n" } else { "" }, report.name))?;
                 }
-                out.w.write_all(r.to_text(a.max).as_bytes())?;
+                out.w.write_all(report.to_text(max).as_bytes())?;
             }
         }
         Format::Json => {
-            if let [(_, r)] = reports.as_slice() {
-                out.doc(&r.to_json())?;
+            if let [only] = reports {
+                out.doc(&only.report.to_json())?;
             } else {
-                out.doc(&json!({"ok": ok, "reports": reports.iter().map(|(src, r)| {
-                    let mut j = r.to_json();
-                    j["source"] = src.as_str().into();
-                    j
-                }).collect::<Vec<_>>()}))?;
+                let ok = reports.iter().all(|r| r.report.ok());
+                let reports: Vec<_> = reports
+                    .iter()
+                    .map(|r| {
+                        let mut j = r.report.to_json();
+                        j["source"] = r.source.as_str().into();
+                        j
+                    })
+                    .collect();
+                out.doc(&json!({"ok": ok, "reports": reports}))?;
             }
         }
         Format::Csv => {
-            for (i, (_, r)) in reports.iter().enumerate() {
-                let csv = r.to_csv();
+            for (i, SourceReport { report, .. }) in reports.iter().enumerate() {
+                let csv = report.to_csv();
                 // one header for all the sets
                 let body = if i == 0 { csv.as_str() } else { csv.split_once('\n').map_or("", |x| x.1) };
                 out.w.write_all(body.as_bytes())?;
             }
         }
         Format::Ndjson => {
-            for (_, r) in &reports {
-                for rr in &r.rules {
-                    for f in &rr.failures {
-                        let mut j = f.to_json();
-                        j["rule"] = rr.id.as_str().into();
-                        j["severity"] = rr.severity.name().into();
-                        out.line(&j.to_string())?;
-                    }
+            for rule in reports.iter().flat_map(|r| &r.report.rules) {
+                for failure in &rule.failures {
+                    let mut j = failure.to_json();
+                    j["rule"] = rule.id.as_str().into();
+                    j["severity"] = rule.severity.name().into();
+                    out.line(&j.to_string())?;
                 }
             }
         }
     }
-    out.w.flush()?;
-    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::from(1) })
+    out.w.flush()
 }
 
 /// `--check`: compile only.
-fn check(cx: &Ctx, src: &str) -> R {
+fn check(cx: &Ctx, src: &str) -> CommandResult {
     let mut out = Out::new(cx.fmt);
     match ifcnext_validate::check_formula(src) {
         Ok(fields) => {
@@ -210,7 +228,7 @@ fn check(cx: &Ctx, src: &str) -> R {
 }
 
 /// `--eval`: a formula's value on each element.
-fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> R {
+fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> CommandResult {
     let f = Formula::compile(src).map_err(|e| Fail::input(e.render(src)))?;
     let filters = a.r#where.iter().map(|w| ifcnext::query::Filter::parse(w).map_err(|e| Fail::input(e.0))).collect::<Result<Vec<_>, _>>()?;
     let (m, _) = cx.load(file)?;

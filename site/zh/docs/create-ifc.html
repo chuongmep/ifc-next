@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="68f0eb786cde">
+<meta name="ifcnext-source" content="201347fa8439">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>创建 IFC 文件 · ifcnext 文档</title>
 <meta name="description" content="用任意语言、CLI 或 AI 智能体（MCP）编写包含墙、门、窗、楼板、空间、柱、梁和家具的全新 IFC 模型。">
@@ -30,7 +30,7 @@ IFC4 或 IFC2X3 文件。洞口是真正切割墙体的 <code>IfcOpeningElement<
   <li><strong>CLI</strong>：<code>ifcnext create spec.json -o out.ifc</code>。</li>
   <li><strong>AI 智能体</strong>：MCP 工具 <code>ifc_create</code>（见 <a href="mcp.html">MCP 服务器</a>），你可以让
     Claude 生成“一套带卧室的 6 × 4 m 公寓”，直接得到文件。</li>
-  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> 上的 <code>POST /v1/create</code>。</li>
+  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> 上的 <code>POST /api/v1/create</code>。</li>
 </ul>
 
 <h2 id="a-small-flat-in-one-command">一条命令生成一套小公寓</h2>
@@ -183,7 +183,7 @@ for (int i = 0; i &lt; 4; i++) {
 ifcnext_close(w);</code></pre>
 </div>
 <div class="panel" data-tab="Rust">
-<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.6"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [
@@ -325,7 +325,7 @@ id：<code>{"id", "guid", "openings": [{"id", "fill"}]}</code>。</p>
 <em>“创建 designs/flat.ifc：一套 6 × 4 m、层高 3 m 的公寓，南侧设入户门，东侧是带窗的卧室”</em>这样的提示，
 就能生成一个文件，智能体可立即用 <code>ifc_count</code> 或
 <code>ifc_elements</code> 检查。路径必须位于 <code>--root</code> 之内，并以 <code>.ifc</code> 结尾。使用
-<code>ifcnext serve</code> 时，只有加上 <code>--allow-write</code> 才会提供该工具和 <code>POST /v1/create</code>。</p>
+<code>ifcnext serve</code> 时，只有加上 <code>--allow-write</code> 才会提供该工具和 <code>POST /api/v1/create</code>。</p>
 
 <h2 id="lower-level">更底层的用法</h2>
 <p>对于已经有几何的导出器（Revit、Blender、glTF），可使用带 <code>mesh</code> 或 <code>extrusions</code> 的

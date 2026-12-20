@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5ff92a0d06c4">
+<meta name="ifcnext-source" content="001b504e3052">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>あらゆるアプリから IFC を書き出す · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。">
@@ -58,7 +58,7 @@
 </table></div>
 
 <h2 id="using-the-writer-from-rust">Rust からライターを使う</h2>
-<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.2"
+<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&amp;StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

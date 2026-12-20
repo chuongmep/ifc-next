@@ -2,7 +2,7 @@
 
 use super::Ctx;
 use crate::cli::Format;
-use crate::error::{op_fail, Fail, R};
+use crate::error::{op_fail, CommandResult, Fail};
 use crate::output::Out;
 use serde_json::Value as Json;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ fn read_spec(path: &Path) -> Result<Json, Fail> {
     serde_json::from_str(&text).map_err(|e| Fail::input(format!("{}: not JSON: {e}", path.display())))
 }
 
-pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
+pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> CommandResult {
     let spec = read_spec(spec_path)?;
     let spec = if spec.is_array() { serde_json::json!({ "ops": spec }) } else { spec };
     if !file.is_file() {
@@ -49,7 +49,7 @@ pub fn edit(cx: &Ctx, file: &Path, spec_path: &Path, output: Option<PathBuf>, ov
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> R {
+pub fn create(cx: &Ctx, spec_path: &Path, output: Option<PathBuf>, overwrite: bool) -> CommandResult {
     let spec = read_spec(spec_path)?;
     let out = match (output, spec.get("path").and_then(Json::as_str)) {
         (Some(o), _) => o,

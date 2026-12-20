@@ -1,0 +1,187 @@
+//! Element queries for agents and data pipelines.
+//!
+//! Every IFC object (an entity with a GlobalId that is not a relationship or
+//! a property definition) becomes a flat [`Record`]: built-in fields
+//! (`id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`,
+//! `storey`, `container`, `type_name`, `material`) plus every property and
+//! quantity as `Pset.Property`. Records can be filtered (`--where`),
+//! projected (`--select`) and grouped, and are produced in parallel
+//! batches so memory stays bounded on huge files.
+
+mod coverage;
+mod filter;
+mod group;
+mod index;
+mod record;
+
+pub use coverage::{duplicate_storey_names, storey_mismatches, StoreyMismatch, SpatialCoverage};
+pub use filter::{wildcard, Filter, FilterOp};
+pub use group::{group, GroupRow};
+pub use index::{RecordBuilder, NeededFields};
+pub(crate) use index::is_type_object;
+pub use record::{Record, FieldValue, FIELDS};
+
+use crate::{attr, Model, Result};
+use rayon::prelude::*;
+
+/// Entity types whose instances are objects: rooted (GlobalId first) and not
+/// relationships or property definitions.
+pub fn object_types(m: &Model) -> Vec<String> {
+    const NOT_OBJECTS: &[&str] = &["IFCPROPERTYSET", "IFCELEMENTQUANTITY", "IFCPROPERTYSETTEMPLATE", "IFCPROPERTYTEMPLATE", "IFCSIMPLEPROPERTYTEMPLATE", "IFCCOMPLEXPROPERTYTEMPLATE"];
+    m.type_counts()
+        .into_iter()
+        .filter(|(t, _)| !t.starts_with("IFCREL") && !NOT_OBJECTS.contains(t) && !t.starts_with("IFCPRE") && !t.ends_with("PROPERTIES"))
+        .filter(|(t, _)| {
+            // the first readable instance decides, unless only its GlobalId is broken
+            let Some(a) = m.by_type(t).find_map(|e| e.args().ok()) else { return false };
+            attr::has_global_id(&a) || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a))))
+        })
+        .map(|(t, _)| t.to_string())
+        .collect()
+}
+
+/// A query over objects.
+#[derive(Clone, Debug, Default)]
+pub struct Query {
+    /// Type globs, case-insensitive (`IfcWall*`); empty = all object types.
+    pub types: Vec<String>,
+    /// Filters that every record must pass.
+    pub filters: Vec<Filter>,
+    /// Output fields (`None` = full records).
+    pub select: Option<Vec<String>>,
+    /// Maximum number of records (`None` = no limit).
+    pub limit: Option<usize>,
+}
+
+impl Query {
+    /// Fields that records must carry for filters and output.
+    pub fn need(&self) -> NeededFields {
+        match &self.select {
+            None => NeededFields::all(),
+            Some(sel) => NeededFields::for_fields(Some(sel.iter().map(String::as_str).chain(self.filters.iter().map(|f| f.field.as_str())))),
+        }
+    }
+
+    /// Matching type names in the model.
+    pub fn resolve_types(&self, m: &Model) -> Vec<String> {
+        if self.types.is_empty() {
+            return object_types(m);
+        }
+        let pats: Vec<String> = self.types.iter().map(|t| t.to_ascii_uppercase()).collect();
+        let all: Vec<&str> = m.type_counts().into_iter().map(|x| x.0).collect();
+        let mut out: Vec<String> = all.into_iter().filter(|t| pats.iter().any(|p| wildcard(t, p))).map(str::to_string).collect();
+        out.sort();
+        out
+    }
+
+    /// Number of matches; answered from the index alone when there are no
+    /// filters.
+    pub fn count(&self, m: &Model) -> Result<usize> {
+        if self.filters.is_empty() {
+            let n: usize = self.resolve_types(m).iter().map(|t| m.count_of(t)).sum();
+            return Ok(self.limit.map_or(n, |l| n.min(l)));
+        }
+        let mut q = self.clone();
+        q.select = Some(vec!["id".into()]);
+        q.run(m, |_| true)
+    }
+
+    /// Stream matching records in id order to `sink` (return `false` to
+    /// stop). Records are built in parallel batches. Returns the number of
+    /// records passed to `sink`.
+    pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
+        let ix = RecordBuilder::new(m, self.need());
+        let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+        ids.par_sort_unstable();
+        const BATCH: usize = 1 << 16;
+        let mut n = 0;
+        for chunk in ids.chunks(BATCH) {
+            let recs: Vec<Record> = chunk
+                .par_iter()
+                .filter_map(|&id| {
+                    let e = m.get(id)?;
+                    let r = ix.record(&e);
+                    self.filters.iter().all(|f| f.matches(&r)).then_some(r)
+                })
+                .collect();
+            for r in &recs {
+                if self.limit.is_some_and(|l| n >= l) {
+                    return Ok(n);
+                }
+                n += 1;
+                if !sink(r) {
+                    return Ok(n);
+                }
+            }
+        }
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(super) fn model() -> Model {
+        let data = r#"
+#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);
+#2=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);
+#3=IFCBUILDINGSTOREY('2aS3BCk291UvhgP2a6eflL',$,'Level 2',$,$,$,$,$,.ELEMENT.,3000.);
+#4=IFCRELAGGREGATES('3aS3BCk291UvhgP2a6eflL',$,$,$,#1,(#2,#3));
+#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,'T-10',.STANDARD.);
+#11=IFCWALL('5aS3BCk291UvhgP2a6eflL',$,'W2',$,$,$,$,$,$);
+#12=IFCDOOR('6aS3BCk291UvhgP2a6eflL',$,'D1',$,$,$,$,$,2100.,900.,$,$,$);
+#13=IFCRELCONTAINEDINSPATIALSTRUCTURE('7aS3BCk291UvhgP2a6eflL',$,$,$,(#10,#12),#2);
+#14=IFCRELCONTAINEDINSPATIALSTRUCTURE('8aS3BCk291UvhgP2a6eflL',$,$,$,(#11),#3);
+#20=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
+#21=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('EI30'),$);
+#22=IFCPROPERTYSET('9aS3BCk291UvhgP2a6eflL',$,'Pset_WallCommon',$,(#20,#21));
+#23=IFCRELDEFINESBYPROPERTIES('AaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#22);
+#24=IFCQUANTITYLENGTH('Width',$,$,200.,$);
+#25=IFCQUANTITYVOLUME('NetVolume',$,$,2.5,$);
+#26=IFCELEMENTQUANTITY('BaS3BCk291UvhgP2a6eflL',$,'Qto_WallBaseQuantities',$,$,(#24,#25));
+#27=IFCRELDEFINESBYPROPERTIES('CaS3BCk291UvhgP2a6eflL',$,$,$,(#10,#11),#26);
+#30=IFCWALLTYPE('DaS3BCk291UvhgP2a6eflL',$,'Basic 200',$,$,$,$,$,$,.STANDARD.);
+#31=IFCRELDEFINESBYTYPE('EaS3BCk291UvhgP2a6eflL',$,$,$,(#10,#11),#30);
+#40=IFCMATERIAL('Concrete',$,$);
+#41=IFCMATERIAL('Plaster',$,$);
+#42=IFCMATERIALLAYER(#40,180.,$,$,$,$,$);
+#43=IFCMATERIALLAYER(#41,20.,$,$,$,$,$);
+#44=IFCMATERIALLAYERSET((#42,#43),'Wall 200',$);
+#45=IFCRELASSOCIATESMATERIAL('FaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#44);
+"#;
+        let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
+        Model::from_bytes(f.into_bytes()).unwrap()
+    }
+
+    pub(super) fn ids(m: &Model, q: &Query) -> Vec<u64> {
+        let mut v = vec![];
+        q.run(m, |r| {
+            v.push(r.id);
+            true
+        })
+        .unwrap();
+        v
+    }
+
+    #[test]
+    fn fast_paths_match_full_scans() {
+        let m = model();
+        let q = Query { types: vec!["IfcW*".into()], ..Query::default() };
+        let mut slow = 0;
+        q.run(&m, |_| {
+            slow += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(q.count(&m).unwrap(), slow);
+        let filtered = Query { filters: vec![Filter::parse("name=W1").unwrap()], ..q.clone() };
+        assert_eq!(filtered.count(&m).unwrap(), 1);
+        let fast = group(&m, &Query::default(), &["type".into()], &[]).unwrap();
+        let full = group(&m, &Query::default(), &["type".into()], &["id".into()]).unwrap();
+        assert_eq!(fast.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>(), full.iter().map(|r| (r.0.clone(), r.1)).collect::<Vec<_>>());
+        // id/type-only records skip attribute decoding
+        let ix = RecordBuilder::new(&m, NeededFields::for_fields(Some(["id", "type"])));
+        assert_eq!(ix.record(&m.get(10).unwrap()).get("name"), Some(&FieldValue::Null));
+    }
+}

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="fc18796458d5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -78,6 +78,8 @@ error: unknown function "lenn" (did you mean "len"?)
   lenn([Name]) &gt; 2
   ^^^^</code></pre>
 
+<p>値の型が違うキー（<code>"scope": ["model"]</code>）も誤りです。1 つのルールに同じキーの 2 つの名前を書くことも誤りです：<code>check</code> と <code>formula</code>、<code>if</code> と <code>when</code>、<code>severity</code> と <code>level</code>。</p>
+
 <h2 id="checks">式を使わないチェック</h2>
 <p>ルールは、スプレッドシートのように名前付きの条件として書くこともできます。1 行に 1 つの条件を並べた表
 （CSV、タブ区切り、または小数点にカンマを使うロケールで Excel が保存する <code>;</code> 区切り）か、JSON オブジェクトとして書きます。
@@ -100,7 +102,7 @@ Unit、Tolerance、Message、Tags、Enabled で、順序は問いません。</p
 <div class="table-wrap"><table>
 <tr><th>Predicate</th><th>値</th></tr>
 <tr><td><code>exists</code>、<code>not exists</code></td><td>なし</td></tr>
-<tr><td><code>equals</code>、<code>not equals</code></td><td>数値、テキスト、または true/false（テキストは大文字小文字を区別せずに比較）</td></tr>
+<tr><td><code>equals</code>、<code>not equals</code></td><td>数値、テキスト、または true/false（テキストは大文字小文字を区別せずに比較）。<code>30 min</code> はそのテキストを持つラベルにも一致します</td></tr>
 <tr><td><code>greater than</code>、<code>at least</code>、<code>less than</code>、<code>at most</code></td><td>数値（単位付き可）</td></tr>
 <tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
 <tr><td><code>in list</code>、<code>not in list</code></td><td><code>A; B; C</code></td></tr>
@@ -297,7 +299,7 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 
 <h3 id="over-http-and-mcp">HTTP と MCP で</h3>
 <p><code>ifcnext serve</code> は <code>{"model", "rules"}</code>（または提供フォルダー内のルールセットを指す <code>"rules_file"</code>）で
-<code>POST /v1/validate</code> に応答し、<code>POST /v1/evaluate</code> と <code>POST /v1/validate_check</code> にも応答します
+<code>POST /api/v1/validate</code> に応答し、<code>POST /api/v1/evaluate</code> と <code>POST /api/v1/validate_check</code> にも応答します
 （<a href="http-api.html">HTTP API</a> を参照）。AI エージェントはツール <code>ifc_validate</code>、<code>ifc_evaluate</code>、
 <code>ifc_validate_check</code> を使えるので（<a href="mcp.html">MCP サーバー</a>を参照）、アシスタントがルールを書き、いくつかの
 要素で試し、モデル全体で実行できます。</p>
@@ -312,6 +314,7 @@ const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   //
 一度だけ構築されます。エンジンはルールに必要なものだけを読み（プロパティはルールが読むときだけ、リレーショングラフは
 使われるリレーションだけ）、要素を並列にチェックします。Revit の MEP サンプル（376 000 エンティティ、
 13 700 要素）では、モデルを開いた後、8 つの Revit エクスポートルールが約 0.2 秒で実行されます。</p>
+<p>ルールセットがメモリを使い切らないように、次の上限があります：ルール 10,000 個、数式が作るテキスト 1 MiB、リスト 64 MiB、正規表現 1 つにつき 8 MiB、ルールセット全体の正規表現で約 1 GiB、ワークブックは 2,000,000 セルとテキスト 256 MiB。上限を超えるとエラーになります。</p>
 
 <h2 id="ids">IDS ファイル</h2>
 <p>buildingSMART の <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="68f0eb786cde">
+<meta name="ifcnext-source" content="201347fa8439">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IFC ファイルの作成 · ifcnext ドキュメント</title>
 <meta name="description" content="壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。">
@@ -31,7 +31,7 @@ IFC4 または IFC2X3 ファイルを書き出します。開口は壁を切り�
   <li><strong>CLI</strong>：<code>ifcnext create spec.json -o out.ifc</code>。</li>
   <li><strong>AI エージェント</strong>：MCP ツール <code>ifc_create</code>（<a href="mcp.html">MCP サーバー</a>を参照）。Claude に
     「寝室のある 6 × 4 m の住戸」と頼めばファイルが得られます。</li>
-  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> 上の <code>POST /v1/create</code>。</li>
+  <li><strong>HTTP</strong>：<code>ifcnext serve --allow-write</code> 上の <code>POST /api/v1/create</code>。</li>
 </ul>
 
 <h2 id="a-small-flat-in-one-command">コマンド 1 つで小さな住戸を作る</h2>
@@ -185,7 +185,7 @@ for (int i = 0; i &lt; 4; i++) {
 ifcnext_close(w);</code></pre>
 </div>
 <div class="panel" data-tab="Rust">
-<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.6"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [
@@ -329,7 +329,7 @@ ID が列挙されます：<code>{"id", "guid", "openings": [{"id", "fill"}]}</c
 <em>「designs/flat.ifc を作成して。6 × 4 m、高さ 3 m の住戸で、南側に玄関ドア、東側に窓付きの寝室」</em>のようなプロンプトから
 ファイルが生成され、エージェントはすぐに <code>ifc_count</code> や
 <code>ifc_elements</code> で確認できます。パスは <code>--root</code> の内側に限られ、<code>.ifc</code> で終わる必要があります。
-<code>ifcnext serve</code> では、このツールと <code>POST /v1/create</code> は <code>--allow-write</code> を付けたときだけ有効です。</p>
+<code>ifcnext serve</code> では、このツールと <code>POST /api/v1/create</code> は <code>--allow-write</code> を付けたときだけ有効です。</p>
 
 <h2 id="lower-level">低レベル API</h2>
 <p>すでにジオメトリを持つエクスポーター（Revit、Blender、glTF）では、<code>mesh</code> または

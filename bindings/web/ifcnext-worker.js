@@ -621,7 +621,11 @@ async function keyOf(source, stream) {
     else if (typeof source === "string") {
       const head = await fetch(source, { method: "HEAD" }).catch(() => null);
       const tag = head?.ok && (head.headers.get("etag") || head.headers.get("last-modified"));
-      if (tag) id = `url|${new URL(source, location.href).href}|${tag}|${head.headers.get("content-length")}`;
+      // a signed download link changes with every link: the version is the tag, not the signature
+      const u = new URL(source, location.href);
+      u.searchParams.delete("sig");
+      u.searchParams.delete("expires");
+      if (tag) id = `url|${u.href}|${tag}|${head.headers.get("content-length")}`;
       else blob = await download(source);
     }
     if (!id) {

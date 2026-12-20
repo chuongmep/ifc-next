@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -21,7 +21,7 @@ viewer and three.js, then opens every element with `data-ifcnext`):
 ```
 
 With ES modules, use an import map instead:
-`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.5.0/ifcnext-viewer.js"`
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6.0/ifcnext-viewer.js"`
 and `"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"`.
 The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
 `/worker`, `/three` and `/embed`.
@@ -260,7 +260,9 @@ How it stays fast at any size:
   reads the manifest (a few ms) and then only the tiles in view: the IFC is not
   read again.
 - **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
-  (ETag or Last-Modified, and length), so a cached model is not downloaded. A
+  (ETag or Last-Modified, and length), so a cached model is not downloaded.
+  The `expires` and `sig` of a signed link of `ifcnext serve` are left out
+  of the key: a new link to the same version finds the cache. A
   URL is converted while it downloads (`openStream`), and its bytes are
   written to the cache as they arrive, for properties later.
 - **Gzip on the way.** A `.ifc.gz` (told by its first bytes, not by its name:

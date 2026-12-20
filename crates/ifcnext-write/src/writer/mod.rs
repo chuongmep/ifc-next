@@ -8,7 +8,7 @@ mod products;
 mod props;
 mod rels;
 
-use crate::{atomic, guid, layout, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
+use crate::{atomic, guid, layout, step, Base, Error, ErrorKind, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -39,16 +39,17 @@ pub struct Writer<W: Write> {
     opts: Options,
     next: Id,
     counter: u64,
-    oh: Id,
-    body: Id,
-    wcs: Id,
-    p2d: Id,
+    /// The `IfcOwnerHistory` of new entities.
+    owner_history: Id,
+    body_context: Id,
+    origin_placement_3d: Id,
+    origin_placement_2d: Id,
     dir_x: Id,
     dir_z: Id,
     pub(crate) project: Id,
     pub(crate) site: Id,
     pub(crate) building: Id,
-    building_pl: Id,
+    building_placement: Id,
     building_frame: Placement,
     storeys: Vec<Storey>,
     building_elements: Vec<Id>,
@@ -61,10 +62,12 @@ pub struct Writer<W: Write> {
     styled: HashSet<Id>,
     styles: HashMap<[u64; 4], Id>,
     elements: HashSet<Id>,
+    /// Those of `elements` that are spaces: no openings, and no opening filled.
+    spaces: HashSet<Id>,
     /// element → (container placement, its world placement), for openings
-    el_parent: HashMap<Id, (Id, Placement)>,
+    element_containers: HashMap<Id, (Id, Placement)>,
     /// Appending to an existing file: ids below this one belong to it.
-    first_id: Option<Id>,
+    append_from: Option<Id>,
     openings: HashSet<Id>,
     warned: HashSet<String>,
     last_guid: String,
@@ -112,7 +115,7 @@ impl Writer<File> {
             opts.file_name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
         let tmp = atomic::TempFile::new(p);
-        let f = File::create(tmp.path()).map_err(|e| Error(format!("cannot create {}: {e}", p.display())))?;
+        let f = File::create(tmp.path()).map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", p.display())))?;
         let mut w = Writer::new_raw(f, opts);
         w.commit = Some((tmp, p.to_path_buf()));
         w.start()?;
@@ -134,16 +137,16 @@ impl<W: Write> Writer<W> {
             opts,
             next: 1,
             counter: 0,
-            oh: 0,
-            body: 0,
-            wcs: 0,
-            p2d: 0,
+            owner_history: 0,
+            body_context: 0,
+            origin_placement_3d: 0,
+            origin_placement_2d: 0,
             dir_x: 0,
             dir_z: 0,
             project: 0,
             site: 0,
             building: 0,
-            building_pl: 0,
+            building_placement: 0,
             building_frame: Placement::default(),
             storeys: Vec::new(),
             building_elements: Vec::new(),
@@ -154,8 +157,9 @@ impl<W: Write> Writer<W> {
             styled: HashSet::new(),
             styles: HashMap::new(),
             elements: HashSet::new(),
-            el_parent: HashMap::new(),
-            first_id: None,
+            spaces: HashSet::new(),
+            element_containers: HashMap::new(),
+            append_from: None,
             openings: HashSet::new(),
             warned: HashSet::new(),
             last_guid: String::new(),
@@ -180,18 +184,18 @@ impl<W: Write> Writer<W> {
     pub fn append(out: W, opts: Options, base: &Base) -> Result<Writer<W>> {
         let mut w = Writer::new_raw(out, opts);
         w.next = base.next_id.max(1);
-        w.first_id = Some(w.next);
+        w.append_from = Some(w.next);
         w.project = base.project;
         w.site = base.site.unwrap_or(0);
         w.building = base.building.unwrap_or(0);
-        w.building_pl = base.building_placement.unwrap_or(0);
-        w.body = base.body_context;
+        w.building_placement = base.building_placement.unwrap_or(0);
+        w.body_context = base.body_context;
         for s in &base.storeys {
             w.storeys.push(Storey { id: s.id, placement: s.placement, frame: Placement::default(), elements: vec![], spaces: vec![], existing: true });
         }
         match base.owner_history {
-            Some(oh) => w.oh = oh,
-            None => w.owner_history(w.opts.timestamp.unwrap_or_else(now))?,
+            Some(id) => w.owner_history = id,
+            None => w.write_owner_history(w.opts.timestamp.unwrap_or_else(now))?,
         }
         w.shared_geometry()?;
         Ok(w)
@@ -200,11 +204,11 @@ impl<W: Write> Writer<W> {
     /// Whether `id` belongs to the file this writer appends to; an error when
     /// it does but cannot be used as `role` (see [`Writer::set_external_check`]).
     fn external(&self, id: Id, role: Role) -> Result<bool> {
-        if !self.first_id.is_some_and(|f| id < f && id > 0) {
+        if !self.append_from.is_some_and(|f| id < f && id > 0) {
             return Ok(false);
         }
         if let Some(check) = &self.external_check {
-            check(id, role).map_err(Error)?;
+            check(id, role).map_err(Error::refused)?;
         }
         Ok(true)
     }
@@ -233,7 +237,7 @@ impl<W: Write> Writer<W> {
     }
 
     /// Write `#id=body;` and return the id.
-    fn e(&mut self, body: &str) -> Result<Id> {
+    fn write_entity(&mut self, body: &str) -> Result<Id> {
         let id = self.next;
         self.next += 1;
         writeln!(self.w, "#{id}={body};")?;
@@ -306,78 +310,104 @@ impl<W: Write> Writer<W> {
         }
     }
 
+    /// Write what every new file starts with.
     fn start(&mut self) -> Result<()> {
-        let ts = self.opts.timestamp.unwrap_or_else(now);
-        let o = self.opts.clone();
+        let time = self.opts.timestamp.unwrap_or_else(now);
+        self.write_header(time)?;
+        self.write_owner_history(time)?;
+        let units = self.write_units()?;
+        self.shared_geometry()?;
+        let context = self.write_contexts()?;
+        self.write_project_structure(units, context)
+    }
+
+    fn write_header(&mut self, time: i64) -> Result<()> {
+        let o = &self.opts;
         let view = if self.ifc4() { "ReferenceView_V1.2" } else { "CoordinationView_V2.0" };
-        let pre = format!("ifcnext-write {}", env!("CARGO_PKG_VERSION"));
+        let preprocessor = format!("ifcnext-write {}", env!("CARGO_PKG_VERSION"));
         write!(
             self.w,
             "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [{view}]'),'2;1');\nFILE_NAME({},{},({}),({}),{},{},'');\nFILE_SCHEMA(('{}'));\nENDSEC;\nDATA;\n",
             step::string(&o.file_name),
-            step::string(&step::timestamp(ts)),
+            step::string(&step::timestamp(time)),
             step::string(&o.author),
             step::string(&o.organization),
-            step::string(&pre),
+            step::string(&preprocessor),
             step::string(format!("{} {}", o.application, o.application_version).trim()),
             o.schema.name(),
         )?;
-        self.owner_history(ts)?;
-        // units
-        let mut units = vec![];
-        let (prefix, conv) = match o.length_unit {
+        Ok(())
+    }
+
+    /// The units of the project; returns the `IfcUnitAssignment`.
+    fn write_units(&mut self) -> Result<Id> {
+        let (prefix, conversion) = match self.opts.length_unit {
             LengthUnit::Metre => ("$", None),
             LengthUnit::Centimetre => (".CENTI.", None),
             LengthUnit::Millimetre => (".MILLI.", None),
             LengthUnit::Foot => ("$", Some(("FOOT", 0.3048))),
             LengthUnit::Inch => ("$", Some(("INCH", 0.0254))),
         };
-        let si_len = self.e(&format!("IFCSIUNIT(*,.LENGTHUNIT.,{prefix},.METRE.)"))?;
-        match conv {
-            None => units.push(si_len),
-            Some((name, f)) => {
-                let dims = self.e("IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0)")?;
-                let mwu = self.e(&format!("IFCMEASUREWITHUNIT(IFCLENGTHMEASURE({}),#{si_len})", step::real(f)))?;
-                units.push(self.e(&format!("IFCCONVERSIONBASEDUNIT(#{dims},.LENGTHUNIT.,'{name}',#{mwu})"))?);
+        let si_length = self.write_entity(&format!("IFCSIUNIT(*,.LENGTHUNIT.,{prefix},.METRE.)"))?;
+        let length = match conversion {
+            None => si_length,
+            Some((name, metres)) => {
+                let dimensions = self.write_entity("IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0)")?;
+                let factor = self.write_entity(&format!("IFCMEASUREWITHUNIT(IFCLENGTHMEASURE({}),#{si_length})", step::real(metres)))?;
+                self.write_entity(&format!("IFCCONVERSIONBASEDUNIT(#{dimensions},.LENGTHUNIT.,'{name}',#{factor})"))?
             }
+        };
+        let mut units = vec![length];
+        for unit in [".AREAUNIT.,$,.SQUARE_METRE.", ".VOLUMEUNIT.,$,.CUBIC_METRE.", ".PLANEANGLEUNIT.,$,.RADIAN.", ".MASSUNIT.,.KILO.,.GRAM.", ".TIMEUNIT.,$,.SECOND."] {
+            units.push(self.write_entity(&format!("IFCSIUNIT(*,{unit})"))?);
         }
-        units.push(self.e("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")?);
-        units.push(self.e("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)")?);
-        units.push(self.e("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)")?);
-        units.push(self.e("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)")?);
-        units.push(self.e("IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.)")?);
-        let ua = self.e(&format!("IFCUNITASSIGNMENT({})", step::refs(&units)))?;
-        self.shared_geometry()?;
-        let north = self.e("IFCDIRECTION((0.,1.))")?;
-        let precision = 1e-5 / o.length_unit.metres();
-        let ctx = self.e(&format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,{},#{},#{north})", step::real(precision), self.wcs))?;
-        self.body = self.e(&format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{ctx},$,.MODEL_VIEW.,$)"))?;
-        // project, site, building
-        let key = o.project_key.clone();
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/project")).as_deref())?;
-        self.project = self.e(&format!("IFCPROJECT('{g}',#{},{},$,$,$,$,(#{ctx}),#{ua})", self.oh, step::string(&o.project)))?;
-        let site_pl = self.e(&format!("IFCLOCALPLACEMENT($,#{})", self.wcs))?;
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/site")).as_deref())?;
-        self.site = self.e(&format!("IFCSITE('{g}',#{},{},$,$,#{site_pl},$,$,.ELEMENT.,$,$,$,$,$)", self.oh, step::string(&o.site)))?;
-        self.building_pl = self.e(&format!("IFCLOCALPLACEMENT(#{site_pl},#{})", self.wcs))?;
-        let g = self.guid_for(None, key.as_deref().map(|k| format!("{k}/building")).as_deref())?;
-        self.building = self.e(&format!("IFCBUILDING('{g}',#{},{},$,$,#{},$,$,.ELEMENT.,$,$,$)", self.oh, step::string(&o.building), self.building_pl))?;
+        self.write_entity(&format!("IFCUNITASSIGNMENT({})", step::refs(&units)))
+    }
+
+    /// The 'Model' context, which is returned, and its 'Body' sub-context.
+    fn write_contexts(&mut self) -> Result<Id> {
+        let north = self.write_entity("IFCDIRECTION((0.,1.))")?;
+        let precision = 1e-5 / self.opts.length_unit.metres();
+        let context = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,{},#{},#{north})", step::real(precision), self.origin_placement_3d))?;
+        self.body_context = self.write_entity(&format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{context},$,.MODEL_VIEW.,$)"))?;
+        Ok(context)
+    }
+
+    /// Project, site and building.
+    fn write_project_structure(&mut self, units: Id, context: Id) -> Result<()> {
+        let (history, origin) = (self.owner_history, self.origin_placement_3d);
+        let guid = self.structure_guid("project")?;
+        self.project = self.write_entity(&format!("IFCPROJECT('{guid}',#{history},{},$,$,$,$,(#{context}),#{units})", step::string(&self.opts.project)))?;
+        let site_placement = self.write_entity(&format!("IFCLOCALPLACEMENT($,#{origin})"))?;
+        let guid = self.structure_guid("site")?;
+        self.site = self.write_entity(&format!("IFCSITE('{guid}',#{history},{},$,$,#{site_placement},$,$,.ELEMENT.,$,$,$,$,$)", step::string(&self.opts.site)))?;
+        self.building_placement = self.write_entity(&format!("IFCLOCALPLACEMENT(#{site_placement},#{origin})"))?;
+        let guid = self.structure_guid("building")?;
+        let name = step::string(&self.opts.building);
+        self.building = self.write_entity(&format!("IFCBUILDING('{guid}',#{history},{name},$,$,#{},$,$,.ELEMENT.,$,$,$)", self.building_placement))?;
         Ok(())
+    }
+
+    /// GlobalId of the project, site or building (`part`): from the project
+    /// key, when there is one.
+    fn structure_guid(&mut self, part: &str) -> Result<String> {
+        let key = self.opts.project_key.as_ref().map(|key| format!("{key}/{part}"));
+        self.guid_for(None, key.as_deref())
     }
 
     /// Shared origin, axes and 2D placement used by geometry.
     fn shared_geometry(&mut self) -> Result<()> {
-        let origin = self.e("IFCCARTESIANPOINT((0.,0.,0.))")?;
-        self.dir_z = self.e("IFCDIRECTION((0.,0.,1.))")?;
-        self.dir_x = self.e("IFCDIRECTION((1.,0.,0.))")?;
-        self.wcs = self.e(&format!("IFCAXIS2PLACEMENT3D(#{origin},#{},#{})", self.dir_z, self.dir_x))?;
-        let o2 = self.e("IFCCARTESIANPOINT((0.,0.))")?;
-        self.p2d = self.e(&format!("IFCAXIS2PLACEMENT2D(#{o2},$)"))?;
+        let origin = self.write_entity("IFCCARTESIANPOINT((0.,0.,0.))")?;
+        self.dir_z = self.write_entity("IFCDIRECTION((0.,0.,1.))")?;
+        self.dir_x = self.write_entity("IFCDIRECTION((1.,0.,0.))")?;
+        self.origin_placement_3d = self.write_entity(&format!("IFCAXIS2PLACEMENT3D(#{origin},#{},#{})", self.dir_z, self.dir_x))?;
+        let o2 = self.write_entity("IFCCARTESIANPOINT((0.,0.))")?;
+        self.origin_placement_2d = self.write_entity(&format!("IFCAXIS2PLACEMENT2D(#{o2},$)"))?;
         Ok(())
     }
 
     /// Owner history (mandatory in IFC2X3).
-    fn owner_history(&mut self, ts: i64) -> Result<()> {
+    fn write_owner_history(&mut self, ts: i64) -> Result<()> {
         let o = self.opts.clone();
         let identifier = o.application.replace(' ', "");
         let owner = layout::Owner {
@@ -389,7 +419,7 @@ impl<W: Write> Writer<W> {
             change: "ADDED",
             time: ts,
         };
-        self.oh = layout::owner_history(&owner, |ent, args| self.e(&format!("{ent}{args}")))?;
+        self.owner_history = layout::owner_history(&owner, |ent, args| self.write_entity(&format!("{ent}{args}")))?;
         Ok(())
     }
 
@@ -406,13 +436,13 @@ impl<W: Write> Writer<W> {
     /// The summary so far (entities counts only what this writer added).
     pub fn summary(&self) -> Summary {
         let mut s = self.summary.clone();
-        s.entities = self.next - self.first_id.unwrap_or(1);
+        s.entities = self.next - self.append_from.unwrap_or(1);
         s
     }
 
     /// The `IfcOwnerHistory` of new entities.
     pub fn owner_history_id(&self) -> Id {
-        self.oh
+        self.owner_history
     }
 
     /// Next id this writer will use.
@@ -422,11 +452,11 @@ impl<W: Write> Writer<W> {
 
     /// Write the relationships, close the file and return the summary.
     pub fn finish(mut self) -> Result<Summary> {
-        self.finish_rels()?;
+        self.write_relationships()?;
         write!(self.w, "ENDSEC;\nEND-ISO-10303-21;\n")?;
         self.w.flush()?;
         if let Some((tmp, target)) = self.commit.take() {
-            atomic::commit(tmp.path(), &target).map_err(|e| Error(format!("cannot write {}: {e}", target.display())))?;
+            atomic::commit(tmp.path(), &target).map_err(|e| Error::new(ErrorKind::Io, format!("cannot write {}: {e}", target.display())))?;
         }
         let mut s = std::mem::take(&mut self.summary);
         s.entities = self.next - 1;

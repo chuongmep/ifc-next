@@ -35,6 +35,10 @@ automated test.</p>
 <tr><td>Degree values in radian models (trims, revolve angles)</td><td>Detects and converts them</td></tr>
 <tr><td>Composite curve segments stored backwards</td><td>Re-orients segments so they connect</td></tr>
 <tr><td>Openings that are not closed or are degenerate</td><td>Skips them with a warning instead of corrupting the host element</td></tr>
+<tr><td>Openings written for an element that is made of parts (<code>IfcRelAggregates</code>)</td><td>Also cuts them out of the parts, at any depth, except the doors and windows that fill them</td></tr>
+<tr><td>A boolean operand that cannot be built</td><td>Leaves it out with a warning and keeps the product. Where that would cut too much, the cutter it belongs to is left out; an intersection fails</td></tr>
+<tr><td>A product whose whole body cannot be built</td><td>Reports an error instead of dropping the product</td></tr>
+<tr><td>Arcs of large radius (curved walls)</td><td>Divides them so that no chord is over 1 mm from the arc</td></tr>
 <tr><td>T-junctions after booleans, and needle triangles</td><td>Repairs them, so results are watertight</td></tr>
 <tr><td>Polygons with holes touching along shared lines; vertices lying exactly on an edge</td><td>Tolerance-aware ear clipping that neither over-triangulates nor drops faces</td></tr>
 <tr><td>Large coordinates (georeferenced models)</td><td>Runs booleans in object space; <code>--center</code> on export</td></tr>

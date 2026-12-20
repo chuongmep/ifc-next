@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="75f7ed590f07">
+<meta name="ifcnext-source" content="091a3c7f869a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -125,7 +125,7 @@ WBS ノードになります。</li>
 <p>タスクのないモデルには書き出すスケジュールがありません。その場合は <code>--activities elements</code> を指定すると、要素ごとに
 1 つのアクティビティを作り、建物と階でグループ化します。4D 計画の出発点として使えます：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
-error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by storey
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
 CALENDAR: 1 rows, 13 columns
 PROJECT: 1 rows, 70 columns
@@ -150,7 +150,7 @@ TASKPRED: 0 rows, 11 columns
 <code>--y-up</code> / <code>--z-up</code> で軸を変更でき、<code>--center</code> はジオリファレンス済みモデルを
 原点に移動します。すべてのジオメトリオプションと IFC ジオメトリの対応範囲は<a href="geometry.html">ジオメトリ</a>にあります。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …</code></pre>
 
 <h2 id="options">オプション</h2>
@@ -167,7 +167,7 @@ TASKPRED: 0 rows, 11 columns
 <tr><td><code>--activities</code></td><td><code>activities</code></td><td><code>tasks</code></td><td>XER：モデルのタスク、または要素ごとに 1 アクティビティ</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>exclude</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>3D：省くクラス</td></tr>
 <tr><td><code>--no-openings</code></td><td><code>openings</code></td><td><code>true</code></td><td>3D：開口をホストから差し引く</td></tr>
-<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D：円 1 周あたりの分割数</td></tr>
+<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D：円 1 周あたりの最小分割数。半径が大きいほど細かく分割し、誤差を 1 mm 以内に保つ</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td><code>y_up</code></td><td>glTF と GLB は Y-up</td><td>3D：上方向の軸</td></tr>
 <tr><td><code>--center</code></td><td><code>center</code></td><td>オフ</td><td>3D：モデルの中心を原点に移動</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB：このサイズを超えたら新しい <code>.partN.glb</code> を開始（GLB の上限は 4 GiB）</td></tr>
@@ -243,8 +243,8 @@ let (data, _) = convert_bytes(&amp;m, &amp;Options { format: Some(Format::Parque
 つまり OBJ（2 ファイル）と DuckDB 以外のすべてです。メモリ上では GLB は分割されず、glTF はバッファーを埋め込みます。</p>
 
 <h3 id="over-http-and-mcp">HTTP と MCP から</h3>
-<p><code>ifcnext serve</code> は <code>GET /v1/convert?model=…&amp;format=…</code> に変換したファイルをダウンロードとして返し、
-<code>--allow-write</code> を指定すると、<code>output</code> パス付きの <code>POST /v1/convert</code> で提供フォルダーに書き込みます
+<p><code>ifcnext serve</code> は <code>GET /api/v1/convert?model=…&amp;format=…</code> に変換したファイルをダウンロードとして返し、
+<code>--allow-write</code> を指定すると、<code>output</code> パス付きの <code>POST /api/v1/convert</code> で提供フォルダーに書き込みます
 （<a href="http-api.html#convert">HTTP API</a>を参照）。書き込みが許可されていれば、AI エージェントは <code>ifc_convert</code> ツールを使えます
 （<a href="mcp.html">MCP サーバー</a>を参照）。</p>
 

@@ -23,13 +23,13 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext-core = "0.2"
+ifcnext-core = "0.6"
 ```
 
-Rust 1.87 or newer.
+Rust 1.88 or newer.
 
 ```rust
-use ifcnext_core::query::{group, Query, Val};
+use ifcnext_core::query::{group, Query, FieldValue};
 use ifcnext_core::Model;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     q.run(&m, |r| {
-        let text = |f: &str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;

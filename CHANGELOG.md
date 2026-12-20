@@ -8,11 +8,311 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+### Added
+
+- Geometry of roads and railways (IFC4.3). `IfcCurveSegment` on lines, circles, clothoids, polynomial
+  curves and the polynomial, sine and cosine spirals; `IfcGradientCurve`,
+  `IfcSegmentedReferenceCurve` (cant) and `IfcOffsetCurveByDistances`;
+  `IfcSectionedSolidHorizontal`, `IfcSectionedSurface` (points matched by their tags),
+  `IfcDirectrixDerivedReferenceSweptAreaSolid`, and sweeps that start and end at a length. An
+  `IfcLinearPlacement` without a stored `CartesianPosition` is computed from its curve: it was at the
+  origin.
+- `IfcSectionedSpine`, `IfcOffsetCurve3D`, `IfcPcurve`, `IfcOpenCrossProfileDef` and the IFC2X3 crane
+  rail profiles (`IfcCraneRailAShapeProfileDef`, `IfcCraneRailFShapeProfileDef`). Products made of
+  them were reported as errors and left out.
+- `GET /api/v1/openapi.json`: the HTTP API as an OpenAPI 3.1 document, made from the server's own
+  table of operations, and `GET /api/v1/docs`: a page to read and try it (Swagger UI from a CDN,
+  pinned by hash). Neither needs credentials. `HEAD` works on every `GET` endpoint.
+- Counts and groups by storey say what they cannot see. A `count` or `group` with a `storey` or
+  `container` filter (CLI `elements --count` / `-g`, HTTP `/api/v1/count`, MCP `ifc_count` /
+  `ifc_group`, the C ABI and the SDKs) also returns `spatial`: `candidates` (the spaces and
+  elements that pass the other filters), `unassigned` (those the model puts on no storey, for
+  example a door that only fills an opening, which no storey filter can match) and
+  `duplicate_storeys` (names several storeys share, and unnamed storeys). A storey filter also
+  returns `host_mismatch` / `host_mismatches`: doors, windows and other elements that fill an
+  opening but are on another storey than the element the opening is in, or on none while it is on
+  one (a door exported on Level 2 in a Level 3 wall). It also returns
+  `warnings` that say the same in words. Grouping by `storey` adds the warnings when there is
+  something to say. The CLI prints them on stderr. The MCP server tells agents to report a count
+  together with its unassigned remainder. See
+  [Counts by storey](https://ifcnext.org/docs/querying.html#storey-coverage).
+- `info`, `count` and `group` warn when a file does not end with `END-ISO-10303-21;`. A file
+  cut off after a whole statement (still being copied, written or downloaded) opens without an
+  error but holds only part of the model, so its counts are short.
+- For viewers: `GET .../link` (`/api/v1/files/{id|path}/link`, `/api/v1/projects/{p}/models/{path}/link`)
+  answers a signed URL of one version that needs no header, for 15 minutes (`expires_in`, up to a
+  day), so a browser viewer can open a model of a protected server. Downloads (`.../content`) answer
+  `HEAD`, `Content-Length`, `ETag`, `Last-Modified` and `Cache-Control`, `304` for `If-None-Match`, and
+  `206` for a `Range`; the web viewer's cache keeps a model between links. A `convert` download has an
+  `ETag` too: asked again for the same version it answers `304` without converting.
+- `props` (every property and quantity set of objects, by `ids` or `types`/`where`) and `fields`
+  (the fields and `Pset.Property` names there are to select and filter) over HTTP.
+- Admin login for `ifcnext serve`: set `IFCNEXT_ADMIN_USER` and `IFCNEXT_ADMIN_PASSWORD` (or
+  `admin_user` and `admin_password` in `ifcnext.toml`), and `POST /api/v1/auth/login` with them gives
+  an access token for 12 hours, with the rights of the server's token. The admin gives members API
+  keys. Ten login attempts a minute per address; a password of at least 12 characters off the
+  loopback. In `compose.yaml` the token is no longer required when an admin login is set.
+- `GET /api/v1/tree?model=...` (and `/api/v1/projects/{p}/models/{path}/tree`): the spatial
+  structure of a model over HTTP, as `ifcnext tree` prints it: one root per project, then site,
+  buildings, storeys, spaces and the elements each contains.
+- Projects and API keys for `ifcnext serve`. A project (`POST /api/v1/projects`, or
+  `ifcnext projects create`) groups the models whose path starts with its id, with its own routes:
+  `/api/v1/projects/{p}/models[/{folder}]` lists them, `PUT|GET|DELETE /api/v1/projects/{p}/models/{path}`
+  uploads, reads and deletes a model (`?version=N`), and `/api/v1/projects/{p}/models/{path}/{op}`
+  runs any operation on it; `DELETE /api/v1/projects/{p}?cascade=true` deletes it with its models. An
+  API key (`POST /api/v1/auth/api-keys`, or `ifcnext keys create`, sent as `X-API-Key` or
+  `Authorization: Bearer`) has permissions (`read`, `write`, `admin`) over scopes (`full_access`,
+  `project:hospital`, `project:hospital/Block A`), and may expire (`expires_in_days`). It is shown
+  once: the store keeps its SHA-256 in `.ifcnext/keys`, so every server on the store accepts it, and
+  `DELETE /api/v1/auth/api-keys/{key_id}` revokes it without a restart. Scopes are checked on every
+  model a request reads or writes, by path or id, over REST and MCP; `GET /api/v1/models` and
+  `GET /api/v1/projects` list only what the key may read; `GET /api/v1/auth/status` shows the caller. The
+  server's token stays the admin.
+- Rate limits: `--rate-limit` (`IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; 1000
+  requests a minute, `0` turns it off) per API key, and a key may have its own;
+  `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`; 100) per client address without a key
+  and for wrong credentials. Replies carry `RateLimit-Limit`, `RateLimit-Remaining` and
+  `RateLimit-Reset`; over the limit, `429 rate_limited` with `Retry-After`.
+- One list shape for projects, models, versions and keys: `limit` (100, at most 1000), `offset`,
+  `search`, `sort_by`, `order`, `fields`, answered as `{"data", "pagination": {"total", "limit",
+  "offset", "returned", "has_more", "next_offset"}, "filters_applied"}`. Models also take `under`,
+  `created_after` and `created_before`; records of stored files add `name`, `created_at` and
+  `stored_bytes`.
+- Self-hosting: `ifcnext serve --config ifcnext.toml` serves several environments (dev, staging,
+  prod) from one file, each on its own port with its own store, token and storage credentials, so
+  one machine runs them all and `--env prod` runs one per machine with the same file. Secrets are
+  written as `{ env = "NAME" }` or `{ file = "path" }`, so the file can be committed. `--check`
+  opens every store, checks the settings and exits. See `ifcnext.example.toml`.
+- Uploads, `create` and `edit` keep every file under a UUIDv7 id in `.ifcnext/files` of the store
+  with a record (path, version, size, sha256, time). A path written again adds a version; `model=`
+  takes a path (its latest version) or an id (that version). New endpoints:
+  `GET /api/v1/files/{path or id}` (records), `GET /api/v1/files/{path or id}/content` (download) and
+  `DELETE /api/v1/files/{path or id}`; `If-None-Match: *` refuses a path that is taken (`412 precondition_failed`).
+- Uploads and writes to S3, Google Cloud Storage (`gs://`, new, with an HMAC key) and Azure Blob
+  Storage, not only to folders. Files the server stored in a bucket are read from a disk cache (`--cache-dir`,
+  `--cache-max-mb`, 10 GiB), memory-mapped like local files.
+- HTTPS on your own domain: `deploy/Caddyfile` and `docker compose --profile https up -d` with
+  `IFCNEXT_DOMAIN`. `compose.yaml` takes a bucket (`IFCNEXT_STORE`) and its credentials from `.env`.
+- Files are stored compressed: uploads, `create` and `edit` keep `<id>.ifc.gz` (an IFC file packs
+  to a fifth or less of its size, and the store costs that much less). An upload may be sent plain
+  or as gzip. The record adds `"encoding": "gzip"` and `stored_bytes`; `bytes` and `sha256` stay
+  those of the IFC file. A file is unpacked once to the cache folder to be opened (and checked
+  against its `sha256`), and `GET /api/v1/files/{path or id}/content` sends it compressed
+  (`Content-Encoding: gzip`) to clients that accept it. Files stored plain by an earlier version
+  are still read.
+- A memory limit for the open models: `--memory-mb`, `IFCNEXT_MEMORY_MB` or `memory_mb` in
+  `ifcnext.toml` (`[defaults]` for the whole server, `[env.x]` for one environment). By default 40%
+  of the machine's memory or of the container's limit, so a 2 GB machine needs no settings. The
+  least recently used models close to make room; `GET /health` shows `memory_mb` (what the models
+  take, and the limit).
+- Any S3-compatible store with an `AWS_ENDPOINT_URL` (Cloudflare R2, MinIO, Ceph, Garage, Backblaze
+  B2, Wasabi, a server of your own), and `AWS_S3_ADDRESSING_STYLE=virtual` for stores that want
+  `bucket.host` (Alibaba OSS, Tencent COS).
+- Docs: "Storage providers" in Self-hosting, step by step for a folder, Amazon S3, Cloudflare R2,
+  MinIO, Garage and Ceph on your own server, Backblaze B2, Wasabi, DigitalOcean, Hetzner, Scaleway,
+  OVHcloud, Tencent COS, Alibaba OSS, Google Cloud Storage and Azure: what to create at the
+  provider, and what to set. `.env.example` has a block for each, with the same steps.
+- `serve` reads `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (Render, Railway, Cloud Run, Heroku), and
+  checks the store at start-up: a missing bucket or wrong credentials stop it before a port opens.
+- Rust: `ifcnext_write::calendar` (calendar dates in UTC from Unix time) and
+  `ifcnext_core::common::csv_cell` (the quoting of a CSV field), which the other crates now share.
+- Rust: `ifcnext_ops::ops::model::{MODEL_OPS, model_op}`, the table of the operations on an open model,
+  which the C ABI, the HTTP API and the browser module read.
+- Rust: `ifcnext_validate` has full names for its types: `Value`, `syntax::NodeKind`, `compile::{Expr, BuiltinField,
+  Function}`, and for the variants of `Expr`. `V` still works, as an alias of `Value`.
+
 ### Changed
 
+- Geometry is built faster, with the same result: on 20 threads the shapes of
+  two Revit models are built 1.2 and 1.4 times as fast (Snowdon 201 ms -> 139 ms), of a model of plain
+  extrusions 1.1 times as fast; on one thread 1.4, 1.5 and 1.2 times.
+  Meshes are welded once instead of twice, their edges are looked up in a table sorted by vertex
+  instead of a hash map, and faces and coordinates are read in one pass over their text.
+- Rust: names that said too little are longer, and errors of the writer and the editor have a kind.
+  **Code that uses them has to change:**
+  - `ifcnext::types` is new (`is_spatial`, `is_opening`, `is_physical`); `ifcnext_clash::NOT_ELEMENTS`
+    is gone, ask `!types::is_physical(type)`.
+  - `write::Error` and `edit::Error` are one type with `kind` (`Refused`, `NotFound`, `Exists`,
+    `Conflict`, `Io`) and `message`, as `convert::Error` has; they were a text (`e.0`, now
+    `e.message`). `e.is_io()` is `e.kind == ErrorKind::Io`.
+  - `query`: `Val` is `FieldValue`, `Index` is `RecordBuilder`, `Need` is `NeededFields`, `Op` is
+    `FilterOp`, `host_storeys` and `HostStorey` are `storey_mismatches` and `StoreyMismatch`.
+  - `math`: `Tf` is `Transform` and its `vec` is `direction`; `V3::norm` is `normalized`.
+  - `geom`: `Op` is `BooleanOp`, `Settings::instancing` is `min_uses_to_share` (the browser module's
+    option is still `instancing`).
+  - `Mesh::vertex` is `add_vertex`; in `tess`, `area2` is `twice_signed_area`, `newell` is
+    `polygon_normal`, `face` and `face_indexed` are `triangulate_face` and
+    `triangulate_indexed_face`.
+  - `write::args`: `str`, `string`, `num`, `need`, `req` and `req_str` are `optional_str`,
+    `optional_string`, `optional_number`, `required_number`, `required` and `required_str`;
+    `write::layout::rel` is `relationship`.
+  - `edit`: `Editor::raw` is `type_and_args`; `raw::as_ref` and `raw::refs` are `reference_of` and
+    `each_reference`.
+- `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
+  the limits on connections, request heads and slow clients. What a client can notice: header names
+  arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a
+  `405` has an `Allow` header; the connection ends after a chunked request body; a request with both
+  `Content-Length` and `Transfer-Encoding` is read as chunked instead of refused; a malformed
+  request head is answered without a body. `GET /api/v1/auth/login` no longer counts as a login
+  attempt. A refused upload of up to 8 MB still gets its answer.
+- `validate` reads a `rules_file` with the caller's rights, as it opens a model: an API key reads
+  rules only in its scopes, and no caller reads one from a hidden folder such as `.ifcnext`.
 - The documentation lives at [ifcnext.org](https://ifcnext.org/). Links in the README, the
   package metadata (PyPI, npm), the CLI's help text and the docs pages point there now;
   `ifc-next.pages.dev` still serves the same site.
+- The HTTP API of `ifcnext serve` is under `/api/v1` (`/api/v1/models`, `/api/v1/count`, ...),
+  so a domain's proxy can send `/api/*` to ifcnext and the rest to a website; `/api/health` and
+  `/api/mcp` answer as `/health` and `/mcp`. The `/v1/...` paths keep working.
+- `ifcnext serve` limits each API key to 1000 requests a minute and each address without a key to
+  100 by default (`0` turns a limit off; the server's token is not limited), and `GET /api/v1/models`
+  answers at most 1000 models a page (its reply adds `pagination`: follow `next_offset`).
+- Uploads, `create` and `edit` no longer replace files in the folder: the result is a new version
+  under `.ifcnext/files`, and an edit no longer needs `"overwrite": true` to save over the model it
+  edits. Files already in the folder are still served and edited by path (an edit of one is saved
+  as version 1 of its path; the file stays). An upload must be an IFC file (`ISO-10303-21;`); its
+  `Content-Type` is no longer checked.
+- Behind a reverse proxy, a server on `127.0.0.1` with a token accepts the proxy's `Host` (the
+  localhost `Host` check is for servers without a token). An environment of `ifcnext.toml` needs a
+  token wherever it listens, or `no_auth = true`.
+- A `.ifc.gz` and a model from a bucket or a web server are unpacked to the cache folder and
+  memory-mapped instead of being held in memory, so they take about 16 bytes per entity, as a
+  plain file does. `--max-model-mb` now limits the unpacked file.
+- The default cache folder is the user's own (`%LOCALAPPDATA%\ifcnext\cache`,
+  `$XDG_CACHE_HOME/ifcnext` or `~/.cache/ifcnext`) instead of a shared folder in the system's
+  temporary folder, where another user could put files.
+- Request bodies held at once are limited to 64 MB (more get `503 busy`), and conversions run one
+  at a time.
+- Models read over the network honour `NO_PROXY`, and a proxy from `HTTPS_PROXY` / `HTTP_PROXY` is asked
+  to `CONNECT` for `http://` addresses too, not only for `https://` ones.
+- Building from source needs Rust 1.88 or newer (it was 1.87).
+- A rule key with a value of the wrong type (`"name": 5`, `"scope": ["model"]`) is an error; it was
+  ignored. So are two names of one key in a rule (`check` and `formula`, `if` and `when`,
+  `severity` and `level`). **A rule file that loaded before may now be refused.**
+- Rules have limits on the lists, regular expressions and workbooks they use: over one, the result
+  is an error. `convert()` knows `ac`, `yd2` and `yd3`.
+- Clash detection takes at most 1000 tests a request. A test with more than 20 million pairs of
+  elements near each other is not run: the report's `errors` say so (id 0), and `ifcnext clash`
+  exits with code 2. A `kind`, `name` or `ignore` of the wrong type is an error.
+- The writer and the editor refuse values they dropped or wrote wrongly before: `openings`,
+  `meshes`, `extrusions`, `holes`, `psets` and `quantities` of the wrong JSON type, a typed value
+  that does not fit its type (`{"type": "IfcLabel", "value": 5}`), a GlobalId set to `null`,
+  property sets on entities that cannot have them, openings in a space, and a raw `{"step"}` that
+  is not exactly one value.
+- `ifcnext write` refuses a glTF file in which a node has more than one parent, as glTF itself
+  does.
+- `validate` and `clash` on files accept `max_bytes`. In the browser module, geometry options that
+  are not a JSON object and a clash model without a handle are errors.
+
+### Security
+
+- `convert` with an `output` could write into the server's own `.ifcnext` folder: an API key with
+  write access to every project could replace the stored API keys. No operation writes or opens
+  models there now.
+- An API key revoked while the server was reading its keys worked again for a few seconds.
+- Some errors showed the server's folders (a damaged or too large `.ifc.gz`, the cache folder) or a
+  bucket's own error message, and `edit` told a key whether a model outside its scopes exists.
+- Files and requests made to do harm could stop the server or take all its memory: a date that
+  refers to itself (XER), styles that contain themselves, B-splines of an absurd degree, sweeps and
+  repeated shells past the triangle limit, and formulas that build very long texts or lists.
+
+### Fixed
+
+- Curved geometry with a large radius was too coarse: every circle had 24 segments, which is 43 mm
+  off at a radius of 5 m, and a thin curved wall lost up to 28 % of its volume. Arcs, circles,
+  ellipses, fillets and revolved solids now stay within 1 mm (`Settings::chord_tolerance` in Rust),
+  up to 1024 segments per circle. `segments` is the fewest a circle gets.
+- Faces of advanced breps on spheres, tori, B-spline surfaces and surfaces of revolution or extrusion
+  were flat between their edges, and a solid with no other edges (a sphere, a torus) vanished. They
+  now follow the surface within 1 mm. Such surfaces are also drawn as items of their own.
+- Booleans of round solids: an operand that is a union of several cylinders was left out, and a chain
+  of them could leave a result open after half a minute. Large operands are now cut only where they
+  meet, which takes milliseconds.
+- `IfcGridPlacement` is read: products placed on the axes of a grid were at the origin.
+- B-spline curves are divided finely enough to stay within 1 mm, and keep their corners.
+- I, L, T and U sections have the slope and the edge radii of their flanges, and a C section keeps its
+  outer radius when its lip is short. The ends of a swept solid are square to its curve.
+- An opening in an element made of parts (`IfcRelAggregates`) is cut out of the parts too.
+- One operand of a boolean that could not be built (a cutter of zero depth, say) no longer loses the
+  whole product: it is left out with a warning.
+- A product whose whole body cannot be built is reported as an error. It was dropped in silence.
+- Checking whether a wall already has an opening cut out of it, as Revit exports do, no longer tests
+  every edge of the wall against every face of the opening.
+- The synthetic benchmark model (`cargo run --example gen`) was not valid STEP: its slabs had an
+  inline `IFCDIRECTION`. `bench/COMPARISON.md` blamed IFClite for the slabs it did not mesh.
+- Requests that asked at once for a model not open yet each opened their own copy: eight requests
+  for a 150 MB `.ifc.gz` took 1.8 GB. They now share one.
+- An unknown id in `model=` read the store's whole listing every time (many LIST calls in a
+  bucket); it is read again at most every 0.5 s (local) or 5 s (bucket).
+- A slow upload to a bucket held up every other upload; the bytes are now sent before the version
+  is taken.
+- Two uploads with `If-None-Match: *` at once could both be stored; and a file whose record could
+  not be written left its bytes behind.
+- A store of more than 100,000 files hid its newest files; a stalled upload to a bucket waited for
+  ever (writes now time out); an upload larger than a bucket takes was received in full before it
+  was refused.
+- Two requests fetching one file from a bucket at once could fail on Windows; the clean-up at
+  start-up deleted uploads other servers sharing the cache were receiving.
+- A panic in one environment of `serve --config` left the others running with no error; the
+  server now stops. A model opened again after its file changed closed another model.
+- `compose.yaml` did not pass `AWS_SESSION_TOKEN` and `AZURE_STORAGE_BLOB_ENDPOINT` from `.env` to
+  the server. `--memory-mb` takes `auto` (or an empty `IFCNEXT_MEMORY_MB`) for the default.
+- Editing changed bytes nobody asked to change: text that is not UTF-8 (Latin-1) in an edited
+  entity was replaced, and comments were lost. Every other byte now stays, and a comment no longer
+  shifts the attributes after it.
+- The editor sets properties and quantities of a type object in its `HasPropertySets`, writes a
+  fraction into an integer property as a real instead of rounding it, creates nothing when a
+  quantity is removed from a set that is not there, and keeps the placement and shape that an
+  IFC4X3 `IfcLinearElement` uses when another element is deleted.
+- The writer gives an unnamed storey a name not in use. A full disk during `create` is reported as
+  `io`, a refused `delete_element` as `bad_request`.
+- A SQLite file larger than 1 GiB was malformed.
+- XER: tasks of an IFC2X3 model are under their work schedule; a finish without a time is 17:00,
+  not 00:00; storeys with the same name in two buildings are no longer merged; large schedules with
+  repeated codes convert faster.
+- STEP ids above 2^53 are exact in the `id` column of tables (JSON and NDJSON still round them).
+- A clash test that names no types, and XER activities made from elements, agree on what an element
+  is: bridges, roads, railways, tunnels, marine facilities and their parts, ports and voiding
+  features are not (clash took them as elements; XER took `IfcFacilityPartCommon` and
+  `IfcVoidingFeature`). Name a type to check it all the same.
+- `edit` with several operations answers `not_found` for an object that is not there (it was
+  `bad_request`), an attribute index past the end is `bad_request` (it was `not_found`), and a file
+  that cannot be created or written is `io` in the writer too.
+- Clash detection left out two rooms of one storey that overlap (as parts of one assembly), missed
+  clearance clashes next to a mesh that is not closed, took two empty values of `ignore.same` as
+  equal, and mixed up selections past 32,768 tests.
+- Cutting a small solid far from the origin could run for ever; thin layers at the edge of an
+  opening are cut; placement chains longer than 64 are followed to the top; a B-spline trimmed by a
+  parameter and a point uses its knots; a mapped representation met first deep inside another no
+  longer comes out empty elsewhere (a product with maps nested more than 16 deep now reports an
+  error).
+- A solid that could not be subtracted, and a tapered solid whose end profile cannot be used, now
+  give a warning.
+- GLB files stay valid when a coordinate is beyond the range of a 32-bit number.
+- One entity with a broken GlobalId hid every entity of its type from queries and geometry.
+- Filters, selected fields and units find property sets with dots in their names
+  (`Acme.Common.IsExternal`), `props` lists the property sets of type objects, and an infinite
+  value no longer equals every number.
+- Files without line breaks open faster, and a saved index that lists an entity twice is made
+  again.
+- Rules: `round_up()` of a whole number no longer gives the next one; a result too large for a
+  number is an error (it equalled every number); `equals`, `not equals` and `in list` with a value
+  such as `30 min` also match a label with that text; `is_date()` accepts `-05:00` time zones and
+  refuses other text after the time; the text `#12` in a list stays text; a key with non-ASCII
+  letters or a very long mix of `or` and `xor` gives an error instead of stopping the program.
+- IDS: a measure in a project unit that cannot be converted is an error instead of being compared
+  as SI; acres, days, square yards and cubic yards are converted. Files with long enumerations
+  load.
+- `rules_file` over HTTP and MCP takes every format of rules, including `.xlsx`.
+- `serve`: a store that could not be read for a moment made the server replace its signing secret,
+  which ended every login (it now stops with an error at start-up); conversions that wait no longer
+  hold up other requests; the server's own files no longer count towards the 100,000 objects of a
+  bucket, a cut list has a `note`, and a project whose list is cut is not deleted as empty; a
+  second server on the same cache folder no longer deletes a model being unpacked; a disk error on
+  Linux is no longer reported as "file is in use"; the rate limiter holds with more than 10,000
+  callers.
+- `ifcnext mcp` answers a line that is not UTF-8 with a parse error instead of ending.
 
 ## [0.5.0] - 2026-12-14
 

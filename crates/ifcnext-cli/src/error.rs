@@ -69,7 +69,7 @@ impl From<std::io::Error> for Fail {
 }
 
 /// The result of a command.
-pub type R = Result<ExitCode, Fail>;
+pub type CommandResult = Result<ExitCode, Fail>;
 
 /// A shared operation's error as a CLI failure (bad requests are bad input).
 pub fn op_fail(e: OpError) -> Fail {

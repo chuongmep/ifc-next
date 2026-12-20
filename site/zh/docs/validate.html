@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="fc18796458d5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>校验：用规则检查数据 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -77,6 +77,8 @@ error: unknown function "lenn" (did you mean "len"?)
   lenn([Name]) &gt; 2
   ^^^^</code></pre>
 
+<p>值类型不对的键（<code>"scope": ["model"]</code>）也是错误，在一条规则中同时给出同一个键的两个名称也是错误：<code>check</code> 与 <code>formula</code>、<code>if</code> 与 <code>when</code>、<code>severity</code> 与 <code>level</code>。</p>
+
 <h2 id="checks">不用公式的检查</h2>
 <p>规则也可以像电子表格那样，写成带名称的条件：写成一张表，每行一个条件
 （CSV、制表符分隔，或在使用小数逗号的区域设置中 Excel 保存的 <code>;</code> 分隔），或写成 JSON 对象。
@@ -99,7 +101,7 @@ Unit、Tolerance、Message、Tags 和 Enabled；顺序无关紧要。</p>
 <div class="table-wrap"><table>
 <tr><th>Predicate</th><th>值</th></tr>
 <tr><td><code>exists</code>、<code>not exists</code></td><td>无</td></tr>
-<tr><td><code>equals</code>、<code>not equals</code></td><td>数字、文本或 true/false（文本比较不区分大小写）</td></tr>
+<tr><td><code>equals</code>、<code>not equals</code></td><td>数字、文本或 true/false（文本比较不区分大小写）；<code>30 min</code> 也匹配内容为该文本的标签</td></tr>
 <tr><td><code>greater than</code>、<code>at least</code>、<code>less than</code>、<code>at most</code></td><td>数字，可带单位</td></tr>
 <tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
 <tr><td><code>in list</code>、<code>not in list</code></td><td><code>A; B; C</code></td></tr>
@@ -295,8 +297,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">SDK 指南</a>）；报告在各处都是相同的 JSON。</p>
 
 <h3 id="over-http-and-mcp">通过 HTTP 和 MCP</h3>
-<p><code>ifcnext serve</code> 响应 <code>POST /v1/validate</code>，参数为 <code>{"model", "rules"}</code>（或 <code>"rules_file"</code>，即
-所服务文件夹中的规则集），以及 <code>POST /v1/evaluate</code> 和 <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> 响应 <code>POST /api/v1/validate</code>，参数为 <code>{"model", "rules"}</code>（或 <code>"rules_file"</code>，即
+所服务文件夹中的规则集），以及 <code>POST /api/v1/evaluate</code> 和 <code>POST /api/v1/validate_check</code>
 （见 <a href="http-api.html">HTTP API</a>）。AI 智能体可以使用工具 <code>ifc_validate</code>、<code>ifc_evaluate</code> 和
 <code>ifc_validate_check</code>（见 <a href="mcp.html">MCP 服务器</a>），因此助手可以编写规则，先在几个构件上试用，
 再在整个模型上运行。</p>
@@ -310,6 +312,7 @@ const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   //
 <p>规则只编译一次：名称被解析为字段、属性和关系，常量正则表达式在整个运行中只构建一次。引擎只读取规则需要的内容
 （只有规则读取属性时才读属性，关系图只包含用到的关系），并并行检查构件。在 Revit 的 MEP 示例（376 000 个实体、
 13 700 个构件）上，打开模型后八条 Revit 导出规则约 0.2 秒即可运行完毕。</p>
+<p>以下限制可防止规则集耗尽内存：规则 10,000 条，公式生成的文本 1 MiB，列表 64 MiB，单个正则表达式 8 MiB，一个规则集的全部正则表达式约 1 GiB，工作簿 2,000,000 个单元格和 256 MiB 文本。超出限制时结果为错误。</p>
 
 <h2 id="ids">IDS 文件</h2>
 <p>buildingSMART 的 <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information

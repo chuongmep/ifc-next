@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="361644962b48">
+<meta name="ifcnext-source" content="fc18796458d5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
 <meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -78,6 +78,8 @@ error: unknown function "lenn" (did you mean "len"?)
   lenn([Name]) &gt; 2
   ^^^^</code></pre>
 
+<p>Một khóa có giá trị sai kiểu (<code>"scope": ["model"]</code>) cũng là lỗi, và hai tên của cùng một khóa trong một quy tắc cũng vậy: <code>check</code> và <code>formula</code>, <code>if</code> và <code>when</code>, <code>severity</code> và <code>level</code>.</p>
+
 <h2 id="checks">Kiểm tra không cần công thức</h2>
 <p>Một quy tắc cũng có thể viết thành các điều kiện có tên, như cách làm trong bảng tính: dưới dạng một bảng, mỗi dòng một điều kiện
 (CSV, phân cách bằng tab, hoặc phân cách bằng <code>;</code> như Excel lưu ở các vùng dùng dấu phẩy thập phân), hoặc dưới dạng các đối tượng JSON.
@@ -100,7 +102,7 @@ Unit, Tolerance, Message, Tags và Enabled; thứ tự của chúng không quan 
 <div class="table-wrap"><table>
 <tr><th>Predicate</th><th>Giá trị</th></tr>
 <tr><td><code>exists</code>, <code>not exists</code></td><td>không có</td></tr>
-<tr><td><code>equals</code>, <code>not equals</code></td><td>một số, văn bản hoặc true/false (văn bản so sánh không phân biệt hoa thường)</td></tr>
+<tr><td><code>equals</code>, <code>not equals</code></td><td>một số, văn bản hoặc true/false (văn bản so sánh không phân biệt hoa thường); <code>30 min</code> cũng khớp với nhãn có đúng chữ đó</td></tr>
 <tr><td><code>greater than</code>, <code>at least</code>, <code>less than</code>, <code>at most</code></td><td>một số, kèm đơn vị</td></tr>
 <tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
 <tr><td><code>in list</code>, <code>not in list</code></td><td><code>A; B; C</code></td></tr>
@@ -297,8 +299,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">hướng dẫn SDK</a>); báo cáo là cùng một JSON ở mọi nơi.</p>
 
 <h3 id="over-http-and-mcp">Qua HTTP và MCP</h3>
-<p><code>ifcnext serve</code> trả lời <code>POST /v1/validate</code> với <code>{"model", "rules"}</code> (hoặc <code>"rules_file"</code>, một
-bộ quy tắc trong thư mục được phục vụ), <code>POST /v1/evaluate</code> và <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> trả lời <code>POST /api/v1/validate</code> với <code>{"model", "rules"}</code> (hoặc <code>"rules_file"</code>, một
+bộ quy tắc trong thư mục được phục vụ), <code>POST /api/v1/evaluate</code> và <code>POST /api/v1/validate_check</code>
 (xem <a href="http-api.html">HTTP API</a>). AI agent có các công cụ <code>ifc_validate</code>, <code>ifc_evaluate</code> và
 <code>ifc_validate_check</code> (xem <a href="mcp.html">MCP server</a>), nên một trợ lý có thể viết quy tắc, thử trên vài
 phần tử rồi chạy trên cả mô hình.</p>
@@ -313,6 +315,7 @@ const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   //
 được dựng một lần cho cả lượt chạy. Engine chỉ đọc những gì quy tắc cần (property chỉ khi một quy tắc đọc property, đồ thị
 quan hệ chỉ cho các quan hệ được dùng) và kiểm tra các phần tử song song. Trên mẫu MEP của Revit (376 000 entity,
 13 700 phần tử) tám quy tắc xuất Revit chạy trong khoảng 0,2 s sau khi mở mô hình.</p>
+<p>Các giới hạn giữ cho một bộ quy tắc không dùng hết bộ nhớ: 10.000 quy tắc, 1 MiB cho văn bản mà một công thức tạo ra, 64 MiB cho một danh sách, 8 MiB cho một biểu thức chính quy và khoảng 1 GiB cho mọi biểu thức của một bộ quy tắc, và 2.000.000 ô với 256 MiB văn bản cho một workbook. Vượt giới hạn thì kết quả là lỗi.</p>
 
 <h2 id="ids">File IDS</h2>
 <p>Một <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information

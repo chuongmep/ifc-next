@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b6adb794368d">
+<meta name="ifcnext-source" content="695ceb506ac7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>アーキテクチャ · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の構成：クレート、解析、インデックス、クエリ、ジオメトリカーネル、エクスポーター、C ABI と、主要な設計判断。">
@@ -25,10 +25,16 @@
 <div class="table-wrap"><table>
 <tr><th>パス</th><th>内容</th></tr>
 <tr><td><code>crates/ifcnext-core</code></td><td>ライブラリ本体：STEP パーサー、インデックス、モデル、クエリ、メタデータ、単位、ジオメトリカーネル、エクスポーター</td></tr>
-<tr><td><code>crates/ifcnext</code></td><td>Rust ユーザーが追加するクレート：<code>ifcnext-core</code> を再エクスポートし、<code>ifcnext-write</code>、<code>-edit</code>、<code>-clash</code> をモジュールとして含む</td></tr>
-<tr><td><code>crates/ifcnext-cli</code></td><td><code>ifcnext</code> バイナリ：引数の解析、出力形式、エラーの約束事、<code>describe</code></td></tr>
-<tr><td><code>crates/ifcnext-ffi</code></td><td>C ABI：8 つの関数、操作レジストリ（<code>src/ops/</code>）、ヘッダー <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext</code></td><td>Rust ユーザーが追加するクレート：<code>ifcnext-core</code> を再エクスポートし、<code>ifcnext-write</code>、<code>-edit</code>、<code>-clash</code>、<code>-convert</code>、<code>-validate</code> をモジュールとして含む</td></tr>
 <tr><td><code>crates/ifcnext-write</code></td><td>ストリーミング IFC ライター <span class="tag">ベータ</span></td></tr>
+<tr><td><code>crates/ifcnext-edit</code></td><td>既存ファイルの編集：変更はマップした元ファイルに重ねる層として保持</td></tr>
+<tr><td><code>crates/ifcnext-clash</code></td><td>干渉チェック</td></tr>
+<tr><td><code>crates/ifcnext-convert</code></td><td>モデルを表、工程表、3D ファイルに変換</td></tr>
+<tr><td><code>crates/ifcnext-validate</code></td><td>ルールに基づくデータチェックと IDS</td></tr>
+<tr><td><code>crates/ifcnext-ops</code></td><td>操作セット：すべての機能は名前付きの JSON 操作で、C ABI、ブラウザーモジュール、HTTP API、MCP サーバーが共有する 1 つの表にある</td></tr>
+<tr><td><code>crates/ifcnext-ffi</code></td><td>C ABI：<code>ifcnext-ops</code> の上の 8 つの関数、ヘッダー <code>include/ifcnext.h</code></td></tr>
+<tr><td><code>crates/ifcnext-wasm</code></td><td>Web パッケージの WebAssembly モジュール</td></tr>
+<tr><td><code>crates/ifcnext-cli</code></td><td><code>ifcnext</code> バイナリ：コマンド（<code>cmd/</code>）、出力形式、エラーの約束事、HTTP API（<code>http/</code>）、MCP サーバー（<code>mcp.rs</code>）</td></tr>
 <tr><td><code>bindings/</code></td><td>言語ごとに 1 フォルダーと <code>test_all.ps1</code></td></tr>
 <tr><td><code>bench/</code></td><td>スケーリングのベンチマークと結果</td></tr>
 <tr><td><code>docs/</code>, <code>site/</code></td><td>Markdown のリファレンスとこのウェブサイト</td></tr>
@@ -38,10 +44,10 @@
 <div class="table-wrap"><table>
 <tr><th>モジュール</th><th>役割</th></tr>
 <tr><td><code>step.rs</code></td><td>ゼロコピーの STEP トークナイザー：文のスキャン（<code>memchr</code>）、ファイルバッファーを借用する値への引数のデコード、文字列のデコード（<code>\X2\</code>、<code>\X\</code>、<code>\S\</code>）</td></tr>
-<tr><td><code>model.rs</code></td><td>メモリマップされたファイル、並列インデックスビルダー、密・疎の id テーブル、タイプごとの位置、保存済みインデックス（<code>.ifcx</code>）</td></tr>
-<tr><td><code>query.rs</code></td><td>要素レコード、フィルター言語、select/group/sum、インデックスを使う高速パス</td></tr>
+<tr><td><code>model/</code></td><td>メモリマップされたファイル、並列インデックスビルダー、密・疎の id テーブル、タイプごとの位置、保存済みインデックス（<code>.ifcx</code>）</td></tr>
+<tr><td><code>query/</code></td><td>要素レコード、フィルター言語、select/group/sum、インデックスを使う高速パス</td></tr>
 <tr><td><code>meta.rs</code></td><td>ヘッダー、単位、空間ツリー、プロパティセット</td></tr>
-<tr><td><code>geom/</code></td><td>ジオメトリカーネル：配置、プロファイル（<code>profile.rs</code>）、曲線（<code>curve.rs</code>）、ソリッドと B-rep（<code>solid.rs</code>）、ブーリアン演算（<code>csg.rs</code>）</td></tr>
+<tr><td><code>geom/</code></td><td>ジオメトリカーネル：配置（<code>placement.rs</code>）、プロファイル（<code>profile.rs</code>）、曲線（<code>curve.rs</code>）、ソリッドと B-rep（<code>solid.rs</code>）、ブーリアン演算（<code>csg.rs</code>）、開口（<code>opening.rs</code>）、色（<code>style.rs</code>）</td></tr>
 <tr><td><code>tess.rs</code>, <code>mesh.rs</code></td><td>ポリゴンの三角形分割（穴付きの耳切り法）、メッシュの溶接、向きの統一、T 字接合の修復</td></tr>
 <tr><td><code>export.rs</code></td><td>ストリーミングの OBJ、STL、GLB ライター</td></tr>
 <tr><td><code>math.rs</code></td><td>ベクトル、変換、カーネルに必要な小さな線形代数</td></tr>
@@ -62,7 +68,7 @@
 <p><code>ifcnext index</code> は同じテーブルを <code>&lt;file&gt;.ifcx</code> に書き出します：マジックナンバー、形式のバージョン、IFC ファイルの長さと更新日時、8 バイト境界に揃えたセクションです。開くときはインデックスをメモリマップし、所有する <code>Vec</code> かマップされたスライスのどちらかである <code>Store&lt;T&gt;</code> 抽象を通して直接使います。36 GB のモデルが 0.07 s、ほぼメモリを使わずに開けるのはこのためです。一時ファイルに書き込んでからリネームするので、書き込みはアトミックです。</p>
 
 <h2 id="queries">クエリ</h2>
-<p>クエリは、選択されたフィールドとフィルターから <code>Need</code> セット（属性、プロパティ、空間、タイプ、材料）を計算します。そして必要なリレーションのマップだけを作り（たとえば <code>storey</code> には
+<p>クエリは、選択されたフィールドとフィルターから <code>NeededFields</code> セット（属性、プロパティ、空間、タイプ、材料）を計算します。そして必要なリレーションのマップだけを作り（たとえば <code>storey</code> には
 <code>IfcRelContainedInSpatialStructure</code>）、65,536 件ずつのバッチでレコードを、途中で止められるシンクへストリーミングします。フィルターなしの <code>count</code> と <code>group by type</code> は、エンティティを 1 つも読まずにタイプごとのインデックスから答えます。</p>
 
 <h2 id="geometry-pipeline">ジオメトリのパイプライン</h2>
@@ -75,7 +81,19 @@
 <p>プロダクトは rayon で並列にメッシュ化されます。各プロダクトは独立しており、1 つのプロダクトでのエラーやパニックは捕捉されて数えられ、変換は続行されます。ブーリアン演算は要素のローカル座標系で行われるため、数百万メートル規模のジオリファレンス座標でも浮動小数点の精度が失われません。</p>
 
 <h2 id="the-abi-layer">ABI 層</h2>
-<p><code>ifcnext-ffi</code> は、<code>describe</code>、<code>call</code>、<code>stream</code> を持つ <code>Object</code> トレイトの背後にオブジェクト（モデル、ライター）を実装しています。エクスポートされる各関数はガードで包まれ、パニックを捕捉してステータス <code>-2</code> に変換します。ストリームは自分のオブジェクトの <code>Arc</code> を保持するため、ストリームの読み取り中でもモデルを閉じられます。ストリーミング操作は上限付きのチャネルでつながったワーカースレッドで実行されるため、呼び出し側が反復する間もメモリ使用量は一定の範囲に収まります。</p>
+<p><code>ifcnext-ops</code> は、<code>describe</code>、<code>call</code>、<code>stream</code> を持つ <code>Object</code> トレイトの背後にオブジェクト（モデル、ライター、エディター）を実装し、<code>ifcnext-ffi</code> がそれらを 8 つの C 関数で公開します。エクスポートされる各関数はガードで包まれ、パニックを捕捉してステータス <code>-2</code> に変換します。ストリームは自分のオブジェクトの <code>Arc</code> を保持するため、ストリームの読み取り中でもモデルを閉じられます。ストリーミング操作は上限付きのチャネルでつながったワーカースレッドで実行されるため、呼び出し側が反復する間もメモリ使用量は一定の範囲に収まります。</p>
+
+<h2 id="the-server">サーバー</h2>
+<p><code>ifcnext serve</code> は hyper と tokio の上の <a href="https://github.com/tokio-rs/axum">axum</a> で動き、コードは
+<code>crates/ifcnext-cli/src/http/</code> にあります。リクエストは次の順に処理されます：</p>
+<ol class="steps">
+<li><b>接続</b>（<code>conn.rs</code>）。同時に <code>--max-connections</code> 個まで。リクエストのヘッダー部分の大きさと、動きのないクライアントにも上限があります。すべてトークンの確認より前に行われます。</li>
+<li><b>チェック</b>（<code>checks.rs</code>、<code>limits.rs</code>）。<code>Host</code>、<code>Origin</code>、CORS、次に呼び出し元の確認、最後にレート制限。</li>
+<li><b>ルート</b>（<code>routes/</code>）。エンドポイントのグループごとに 1 モジュール。ハンドラーは非同期で待つだけです。ストアの読み取りやモデルの処理はブロッキングスレッドで行い、モデルを処理するリクエストは同時に <code>-j</code> 個までです。</li>
+<li><b>セッション</b>（<code>workspace/</code>）。公開するフォルダーまたはバケットと呼び出し元の組です。モデルへのアクセスは必ずここを通るため、API キーのスコープは HTTP でも MCP でも 1 か所で確認されます。</li>
+<li><b>操作</b>（<code>ifcnext-ops</code>）。C ABI が呼ぶものと同じ関数です。</li>
+</ol>
+<p><a href="http-api.html#endpoints">OpenAPI 文書</a>はサーバー自身の表から作られ、テストがその中のすべてのメソッドとパスをルーターに問い合わせます。</p>
 
 <h2 id="key-decisions">主要な設計判断</h2>
 <div class="table-wrap"><table>
@@ -84,7 +102,7 @@
 <tr><td>読み込みではなくメモリマップ</td><td>ファイルサイズの上限は RAM ではなくディスクで決まる</td><td>初回スキャンの性能は OS のページキャッシュとディスク速度に依存する</td></tr>
 <tr><td>オフセットとタイプを 1 つの <code>u64</code> に詰める</td><td>インデックスはエンティティあたり約 12 バイト</td><td>ファイルサイズの上限は 1 TiB、タイプ名は 16 M まで</td></tr>
 <tr><td>固定した ABI の上での JSON 操作</td><td>バインディングは一度書けば済み、機能を追加しても壊れない</td><td>呼び出しごとに JSON エンコードのコストがかかる。大量データはバイナリのサイドバッファーを使う</td></tr>
-<tr><td>独自の BSP ブーリアン演算とテッセレーション</td><td>OpenCASCADE が不要。壁と開口に対して決定的かつ高速</td><td>非常に複雑なオペランドでは OpenCASCADE より三角形が多くなることがある。円柱以外の非平面は近似される</td></tr>
+<tr><td>独自の BSP ブーリアン演算とテッセレーション</td><td>OpenCASCADE が不要。壁と開口に対して決定的かつ高速</td><td>非常に複雑なオペランドでは OpenCASCADE より三角形が多くなることがある。曲面は 1 mm 以内で近似される</td></tr>
 <tr><td>レコードのフィールドを遅延評価</td><td>巨大なファイルでも件数や絞り込んだ select は高速なまま</td><td>プロパティを必要とする最初のクエリが、プロパティインデックスの構築コストを負担する</td></tr>
 </table></div>
 </main>

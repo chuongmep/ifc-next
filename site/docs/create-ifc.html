@@ -30,7 +30,7 @@ columns, beams, furniture) and ifcnext writes a valid IFC4 or IFC2X3 file. Openi
   <li><strong>CLI</strong>: <code>ifcnext create spec.json -o out.ifc</code>.</li>
   <li><strong>AI agents</strong>: the MCP tool <code>ifc_create</code> (see <a href="mcp.html">MCP server</a>), so you can
     ask Claude for "a 6 × 4 m flat with a bedroom" and get a file.</li>
-  <li><strong>HTTP</strong>: <code>POST /v1/create</code> on <code>ifcnext serve --allow-write</code>.</li>
+  <li><strong>HTTP</strong>: <code>POST /api/v1/create</code> on <code>ifcnext serve --allow-write</code>.</li>
 </ul>
 
 <h2>A small flat in one command</h2>
@@ -185,7 +185,7 @@ for (int i = 0; i &lt; 4; i++) {
 ifcnext_close(w);</code></pre>
 </div>
 <div class="panel" data-tab="Rust">
-<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.2"
+<pre data-lang="rust"><code>// Cargo.toml: ifcnext = "0.6"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [
@@ -330,7 +330,7 @@ you pass <code>overwrite</code>.</p>
 as <em>"Create designs/flat.ifc: a 6 × 4 m flat, 3 m high, entrance door on the south side, a bedroom on the east
 with a window"</em> produces a file the agent can immediately check with <code>ifc_count</code> or
 <code>ifc_elements</code>. Paths stay inside <code>--root</code> and must end in <code>.ifc</code>. With
-<code>ifcnext serve</code>, the tool and <code>POST /v1/create</code> exist only with <code>--allow-write</code>.</p>
+<code>ifcnext serve</code>, the tool and <code>POST /api/v1/create</code> exist only with <code>--allow-write</code>.</p>
 
 <h2>Lower level</h2>
 <p>For exporters that already have geometry (Revit, Blender, glTF), use <code>element</code> with

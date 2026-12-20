@@ -32,8 +32,9 @@
 //!   given; nested parts are part of their host, not the other way round.
 
 use super::schema::{self, Found, Kind, Schema};
-use super::value::{Mv, Val};
+use super::value::{ModelValue, Val};
 use crate::eval::Ctx;
+use crate::graph::{each_once, push, refs, Graph, GraphNeed, Multi, Relationship};
 use ifcnext::{FxMap, Model, Value};
 use serde_json::{json, Map, Value as J};
 use std::cell::RefCell;
@@ -83,7 +84,7 @@ pub struct Check {
 /// The IDS relations of partOf.
 pub const RELATIONS: &[&str] = &["IFCRELAGGREGATES", "IFCRELASSIGNSTOGROUP", "IFCRELCONTAINEDINSPATIALSTRUCTURE", "IFCRELNESTS", "IFCRELVOIDSELEMENT IFCRELFILLSELEMENT", "IFCRELVOIDSELEMENT", "IFCRELFILLSELEMENT"];
 
-fn opt(j: &J, k: &str) -> Result<Option<Val>, String> {
+fn optional_value(j: &J, k: &str) -> Result<Option<Val>, String> {
     j.get(k).filter(|x| !x.is_null()).map(Val::from_json).transpose()
 }
 
@@ -92,7 +93,7 @@ fn entity_json(e: &EntitySpec) -> J {
 }
 
 fn entity_from(j: &J) -> Result<EntitySpec, String> {
-    Ok(EntitySpec { name: Val::from_json(j.get("name").ok_or("an entity without name")?)?, predefined: opt(j, "predefinedType")? })
+    Ok(EntitySpec { name: Val::from_json(j.get("name").ok_or("an entity without name")?)?, predefined: optional_value(j, "predefinedType")? })
 }
 
 impl Check {
@@ -153,10 +154,10 @@ impl Check {
         let req = |k: &str| -> Result<Val, String> { Val::from_json(j.get(k).ok_or_else(|| format!("missing {k}"))?) };
         let facet = match j.get("facet").and_then(J::as_str).unwrap_or("") {
             "entity" => Facet::Entity(entity_from(j)?),
-            "attribute" => Facet::Attribute { name: req("name")?, value: opt(j, "value")? },
-            "property" => Facet::Property { set: req("propertySet")?, name: req("baseName")?, data_type: j.get("dataType").and_then(J::as_str).map(str::to_ascii_uppercase), value: opt(j, "value")? },
-            "classification" => Facet::Classification { system: opt(j, "system")?, value: opt(j, "value")? },
-            "material" => Facet::Material { value: opt(j, "value")? },
+            "attribute" => Facet::Attribute { name: req("name")?, value: optional_value(j, "value")? },
+            "property" => Facet::Property { set: req("propertySet")?, name: req("baseName")?, data_type: j.get("dataType").and_then(J::as_str).map(str::to_ascii_uppercase), value: optional_value(j, "value")? },
+            "classification" => Facet::Classification { system: optional_value(j, "system")?, value: optional_value(j, "value")? },
+            "material" => Facet::Material { value: optional_value(j, "value")? },
             "partOf" => {
                 let relation = j.get("relation").and_then(J::as_str).map(str::to_ascii_uppercase).filter(|r| !r.is_empty());
                 if let Some(r) = &relation {
@@ -185,7 +186,8 @@ pub fn parsed(src: &str) -> Result<Arc<Check>, String> {
     let c = Arc::new(Check::from_json(&j)?);
     PARSED.with(|p| {
         let mut p = p.borrow_mut();
-        if p.len() > 4096 {
+        // the patterns of one facet can be several MiB
+        if p.len() >= 256 {
             p.clear();
         }
         p.insert(src.to_string(), c.clone());
@@ -195,140 +197,110 @@ pub fn parsed(src: &str) -> Result<Arc<Check>, String> {
 
 // ------------------------------------------------------------------ index
 
-type Multi = FxMap<u64, Vec<u64>>;
-
 /// The relationships the facets follow, read once per run.
 #[derive(Default)]
 pub struct Index {
-    type_of: FxMap<u64, u64>,
+    /// From a part to its whole only.
+    graph: Graph,
+    /// Property sets of occurrences.
     psets: Multi,
     material_psets: Multi,
-    material: FxMap<u64, u64>,
-    classes: Multi,
-    aggregate: FxMap<u64, u64>,
-    nest: FxMap<u64, u64>,
-    contained: FxMap<u64, u64>,
-    groups: Multi,
-    void_host: FxMap<u64, u64>,
-    filled: FxMap<u64, u64>,
-}
-
-fn refs(a: &[Value], i: usize) -> Vec<u64> {
-    match a.get(i) {
-        Some(v) if v.as_list().is_some() => v.as_refs(),
-        Some(v) => v.as_ref().into_iter().collect(),
-        None => Vec::new(),
-    }
-}
-
-fn push(m: &mut Multi, k: u64, v: u64) {
-    let e = m.entry(k).or_default();
-    if !e.contains(&v) {
-        e.push(v);
-    }
+    /// IFC4: classifications of resources without a GlobalId (materials, ...).
+    resource_classes: Multi,
 }
 
 impl Index {
     pub fn build(m: &Model) -> Index {
-        let mut ix = Index::default();
-        let each = |ty: &str, a: usize, b: usize, f: &mut dyn FnMut(u64, u64)| {
-            for e in m.by_type(ty) {
-                let Ok(args) = e.args() else { continue };
-                for x in refs(&args, a) {
-                    for y in refs(&args, b) {
-                        if x != y {
-                            f(x, y);
-                        }
-                    }
-                }
-            }
-        };
-        each("IFCRELDEFINESBYTYPE", 4, 5, &mut |o, t| {
-            ix.type_of.entry(o).or_insert(t);
-        });
-        each("IFCRELDEFINESBYPROPERTIES", 4, 5, &mut |o, p| push(&mut ix.psets, o, p));
-        each("IFCRELASSOCIATESMATERIAL", 4, 5, &mut |o, s| {
-            ix.material.entry(o).or_insert(s);
-        });
-        each("IFCRELASSOCIATESCLASSIFICATION", 4, 5, &mut |o, c| push(&mut ix.classes, o, c));
-        // IFC4: classifications of resources without a GlobalId (materials, ...)
-        each("IFCEXTERNALREFERENCERELATIONSHIP", 3, 2, &mut |o, c| {
-            if matches!(m.type_of(c), Some("IFCCLASSIFICATIONREFERENCE" | "IFCCLASSIFICATION")) {
-                push(&mut ix.classes, o, c)
+        let need = GraphNeed { types: true, openings: true, spatial: true, groups: true, materials: true, classes: true, ..GraphNeed::default() };
+        let mut index = Index { graph: Graph::build_upward(m, need), material_psets: material_psets(m), ..Index::default() };
+        Relationship::new("IFCRELDEFINESBYPROPERTIES", 5, 4).each_pair(m, |set, object| push(&mut index.psets, object, set));
+        Relationship::new("IFCEXTERNALREFERENCERELATIONSHIP", 2, 3).each_pair(m, |class, resource| {
+            if matches!(m.type_of(class), Some("IFCCLASSIFICATIONREFERENCE" | "IFCCLASSIFICATION")) {
+                push(&mut index.resource_classes, resource, class);
             }
         });
-        each("IFCRELAGGREGATES", 5, 4, &mut |p, w| {
-            ix.aggregate.entry(p).or_insert(w);
-        });
-        each("IFCRELNESTS", 5, 4, &mut |p, w| {
-            ix.nest.entry(p).or_insert(w);
-        });
-        each("IFCRELCONTAINEDINSPATIALSTRUCTURE", 4, 5, &mut |e, s| {
-            ix.contained.entry(e).or_insert(s);
-        });
-        for ty in ["IFCRELASSIGNSTOGROUP", "IFCRELASSIGNSTOGROUPBYFACTOR"] {
-            each(ty, 4, 6, &mut |o, g| push(&mut ix.groups, o, g));
-        }
-        each("IFCRELVOIDSELEMENT", 5, 4, &mut |o, h| {
-            ix.void_host.entry(o).or_insert(h);
-        });
-        each("IFCRELFILLSELEMENT", 5, 4, &mut |e, o| {
-            ix.filled.entry(e).or_insert(o);
-        });
-        // properties of materials: IFC4 IfcMaterialProperties(Name, Description, Properties, Material),
-        // IFC2X3 IfcMaterialProperties subtypes (Material first)
-        let sch = schema::of(&m.schema());
-        for t in m.type_names() {
-            let at = if sch.is_a(t, "IFCEXTENDEDPROPERTIES") || t == "IFCMATERIALPROPERTIES" && sch.position(t, "Material") == Some(3) {
-                sch.position(t, "Material")
-            } else if sch.is_a(t, "IFCMATERIALPROPERTIES") {
-                Some(0)
-            } else {
-                None
-            };
-            let Some(at) = at else { continue };
-            for e in m.by_type(t) {
-                let Ok(a) = e.args() else { continue };
-                for mat in refs(&a, at) {
-                    push(&mut ix.material_psets, mat, e.id());
-                }
-            }
-        }
-        ix
+        each_once(&mut index.psets);
+        each_once(&mut index.resource_classes);
+        index
     }
+
+    fn type_of(&self, id: u64) -> Option<u64> {
+        self.graph.type_of.get(&id).copied()
+    }
+
+    /// Classifications of `id` itself, not of its type.
+    fn classes(&self, id: u64) -> impl Iterator<Item = u64> + '_ {
+        [&self.graph.classes, &self.resource_classes].into_iter().filter_map(move |map| map.get(&id)).flatten().copied()
+    }
+}
+
+/// The properties of each material: IFC4 IfcMaterialProperties(Name, Description,
+/// Properties, Material), IFC2X3 IfcMaterialProperties subtypes (Material first).
+fn material_psets(m: &Model) -> Multi {
+    let schema = schema::of(&m.schema());
+    let mut psets = Multi::default();
+    for ty in m.type_names() {
+        let material_at = schema.position(ty, "Material");
+        let at = if schema.is_a(ty, "IFCEXTENDEDPROPERTIES") || ty == "IFCMATERIALPROPERTIES" && material_at == Some(3) {
+            material_at
+        } else if schema.is_a(ty, "IFCMATERIALPROPERTIES") {
+            Some(0)
+        } else {
+            None
+        };
+        let Some(at) = at else { continue };
+        for e in m.by_type(ty) {
+            let Ok(args) = e.args() else { continue };
+            for material in refs(&args, at) {
+                push(&mut psets, material, e.id());
+            }
+        }
+    }
+    each_once(&mut psets);
+    psets
 }
 
 // ------------------------------------------------------------------ values
 
 /// What a model value is, for a facet.
 #[derive(Debug, Clone, PartialEq)]
-enum St {
+enum ValueState {
     /// `$` or `*`.
     Absent,
     /// `''`, `()` or an unknown logical: there, but never passes.
     Empty,
     /// A value to compare.
-    Is(Mv),
+    Is(ModelValue),
     /// A reference, a list, a select: there, but not a value to compare.
     Other,
+    /// A measure in a project unit that cannot be converted to SI: why.
+    UnknownUnit(String),
 }
 
 /// A typed value of a property: its type (`IFCLABEL`) and value.
 #[derive(Debug, Clone)]
-struct Tv {
+struct TypedValue {
     ty: Option<String>,
-    st: St,
+    state: ValueState,
 }
 
 /// A property's values.
 #[derive(Debug, Clone)]
-enum Pv {
-    List(Vec<Tv>),
-    Bounded { lower: Tv, upper: Tv, set: Tv },
+enum PropertyValue {
+    List(Vec<TypedValue>),
+    Bounded { lower: TypedValue, upper: TypedValue, set: TypedValue },
 }
 
-/// The SI symbol and the project unit type of a measure.
-fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
+/// A property of an element.
+struct Property {
+    set: String,
+    name: String,
+    value: PropertyValue,
+}
+
+/// The SI symbol and the project unit type of a measure, for those whose
+/// project unit can differ from SI (lengths in mm, angles in degrees, ...).
+pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
     Some(match ty {
         "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => ("m", "LENGTHUNIT"),
         "IFCAREAMEASURE" => ("m2", "AREAUNIT"),
@@ -341,57 +313,68 @@ fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// A value of measure `ty` in the project's unit, in SI units.
-fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> f64 {
-    let Some((si, unit_type)) = ty.and_then(measure_unit) else { return x };
-    let Some(from) = cx.units.symbol(unit_type) else { return x };
-    crate::units::convert(x, from, si).unwrap_or(x)
+fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> ValueState {
+    let real = |x: f64| ValueState::Is(ModelValue::Real(x));
+    let Some((si, unit_type)) = ty.and_then(measure_unit) else { return real(x) };
+    let Some(from) = cx.units.symbol(unit_type) else { return real(x) };
+    // the symbol of IfcSIUnit days is `d`
+    let from = if from == "d" { "day" } else { from };
+    match crate::units::convert(x, from, si) {
+        Ok(x) => real(x),
+        Err(e) => ValueState::UnknownUnit(format!("the project's {unit_type} cannot be converted to {si}: {e}")),
+    }
 }
 
 /// A raw value of the model under kind `kind` (`None`: from its own type).
-fn state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> St {
+fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> ValueState {
     match v {
-        Value::Null | Value::Derived => St::Absent,
-        Value::List(l) if l.is_empty() => St::Empty,
-        Value::List(_) | Value::Ref(_) | Value::Binary(_) => St::Other,
+        Value::Null | Value::Derived => ValueState::Absent,
+        Value::List(l) if l.is_empty() => ValueState::Empty,
+        Value::List(_) | Value::Ref(_) | Value::Binary(_) => ValueState::Other,
         Value::Typed(t, inner) => {
             if matches!(kind, Some(Kind::Select)) {
-                return St::Other;
+                return ValueState::Other;
             }
             let t = std::str::from_utf8(t).unwrap_or("").to_ascii_uppercase();
-            state(cx, inner, None, Some(&t))
+            value_state(cx, inner, None, Some(&t))
         }
-        _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => St::Other,
+        _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => ValueState::Other,
         Value::Str(_) => match v.as_str() {
-            Some(s) if s.is_empty() => St::Empty,
-            Some(s) => St::Is(Mv::Text(s.into_owned())),
-            None => St::Absent,
+            Some(s) if s.is_empty() => ValueState::Empty,
+            Some(s) => ValueState::Is(ModelValue::Text(s.into_owned())),
+            None => ValueState::Absent,
         },
         Value::Enum(_) => {
             let e = v.as_enum().unwrap_or("");
             let logical = matches!(kind, Some(Kind::Boolean | Kind::Logical)) || matches!(ty, Some("IFCBOOLEAN" | "IFCLOGICAL"));
             match (logical, e) {
-                (true, "T" | "TRUE") => St::Is(Mv::Bool(true)),
-                (true, "F" | "FALSE") => St::Is(Mv::Bool(false)),
-                (true, _) => St::Empty,
-                _ => St::Is(Mv::Text(e.to_string())),
+                (true, "T" | "TRUE") => ValueState::Is(ModelValue::Bool(true)),
+                (true, "F" | "FALSE") => ValueState::Is(ModelValue::Bool(false)),
+                (true, _) => ValueState::Empty,
+                _ => ValueState::Is(ModelValue::Text(e.to_string())),
             }
         }
         Value::Int(i) => {
             if matches!(kind, Some(Kind::Real)) || ty.is_some_and(|t| measure_unit(t).is_some()) {
-                St::Is(Mv::Real(to_si(cx, ty, *i as f64)))
+                to_si(cx, ty, *i as f64)
             } else {
-                St::Is(Mv::Int(*i))
+                ValueState::Is(ModelValue::Int(*i))
             }
         }
-        Value::Real(r) => St::Is(Mv::Real(to_si(cx, ty, *r))),
+        Value::Real(r) => to_si(cx, ty, *r),
     }
 }
 
 // ------------------------------------------------------------------ check
 
-/// Evaluate `c` on element `id`.
+/// Evaluate `c` on element `id`: false also when it cannot be checked (see [`evaluate`]).
 pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
-    let e = Eval { cx, m: cx.m, sch: schema::of(&cx.schema), ix: cx.ids_index() };
+    evaluate(cx, id, c).unwrap_or(false)
+}
+
+/// Evaluate `c` on element `id`; an error when a value to compare is in an unknown unit.
+pub fn evaluate(cx: &Ctx, id: u64, c: &Check) -> Result<bool, String> {
+    let e = Eval { cx, model: cx.model, schema: schema::of(&cx.schema), index: cx.ids_index(), unknown_unit: RefCell::new(None) };
     let (present, ok) = match &c.facet {
         Facet::Entity(s) => {
             let ok = e.entity(id, s);
@@ -400,7 +383,7 @@ pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
         Facet::Attribute { name, value } => match e.attribute(id, name, value.as_ref()) {
             Some(x) => x,
             // an attribute the schema does not have, or cannot check: always fails
-            None => return false,
+            None => return Ok(false),
         },
         Facet::Property { set, name, data_type, value } => e.property(id, set, name, data_type.as_deref(), value.as_ref()),
         Facet::Classification { system, value } => e.classification(id, system.as_ref(), value.as_ref()),
@@ -413,19 +396,24 @@ pub fn eval(cx: &Ctx, id: u64, c: &Check) -> bool {
         Facet::Property { value, data_type, .. } => value.is_some() || data_type.is_some(),
         Facet::Classification { system, value } => system.is_some() || value.is_some(),
     };
-    match c.card {
+    if let (false, Some(why)) = (ok, e.unknown_unit.take()) {
+        return Err(why);
+    }
+    Ok(match c.card {
         Card::Required => ok,
         Card::Optional => !present || ok,
         Card::Prohibited if has_value => !ok,
         Card::Prohibited => !present,
-    }
+    })
 }
 
 struct Eval<'a, 'm> {
     cx: &'a Ctx<'m>,
-    m: &'m Model,
-    sch: &'static Schema,
-    ix: &'a Index,
+    model: &'m Model,
+    schema: &'static Schema,
+    index: &'a Index,
+    /// Why a value could not be compared.
+    unknown_unit: RefCell<Option<String>>,
 }
 
 /// IFC2X3 occurrence and type of the IFC4 classes the IDS names (the IDS
@@ -499,13 +487,25 @@ pub fn occurrence_2x3(name: &str) -> Option<&'static str> {
 const MAX_DEPTH: usize = 64;
 
 impl Eval<'_, '_> {
+    /// Whether the value `state` is one that `wanted` allows.
+    fn matches(&self, state: &ValueState, wanted: &Val) -> bool {
+        match state {
+            ValueState::Is(x) => wanted.matches(x),
+            ValueState::UnknownUnit(why) => {
+                *self.unknown_unit.borrow_mut() = Some(why.clone());
+                false
+            }
+            _ => false,
+        }
+    }
+
     fn ty(&self, id: u64) -> &str {
-        self.m.type_of(id).unwrap_or("")
+        self.model.type_of(id).unwrap_or("")
     }
 
     fn arg_named(&self, id: u64, name: &str) -> Option<Value<'_>> {
-        let i = self.sch.position(self.ty(id), name)?;
-        self.m.args(id).ok()?.into_iter().nth(i)
+        let i = self.schema.position(self.ty(id), name)?;
+        self.model.args(id).ok()?.into_iter().nth(i)
     }
 
     fn text_named(&self, id: u64, name: &str) -> Option<String> {
@@ -513,7 +513,7 @@ impl Eval<'_, '_> {
     }
 
     fn is_type_object(&self, id: u64) -> bool {
-        self.sch.is_a(self.ty(id), "IFCTYPEOBJECT")
+        self.schema.is_a(self.ty(id), "IFCTYPEOBJECT")
     }
 
     /// The predefined types an element matches: its own (and the user-defined
@@ -529,8 +529,8 @@ impl Eval<'_, '_> {
             }
             Some(p) if p != "NOTDEFINED" => vec![p.to_string()],
             _ => {
-                let inherited = match self.ix.type_of.get(&id) {
-                    Some(&t) if depth < 2 && !self.is_type_object(id) => self.predefined(t, depth + 1),
+                let inherited = match self.index.type_of(id) {
+                    Some(t) if depth < 2 && !self.is_type_object(id) => self.predefined(t, depth + 1),
                     _ => Vec::new(),
                 };
                 if inherited.is_empty() {
@@ -547,8 +547,8 @@ impl Eval<'_, '_> {
         let mut ok = s.name.matches_name(ty);
         if !ok && self.cx.schema.to_ascii_uppercase().starts_with("IFC2X3") {
             // IFC4 names of IFC2X3 occurrences typed by a type object
-            let typ = self.ix.type_of.get(&id).map(|t| self.ty(*t)).unwrap_or("");
-            ok = MAP_2X3.iter().any(|(n, occ, t)| *occ == ty && *t == typ && s.name.matches_name(n));
+            let type_class = self.index.type_of(id).map(|t| self.ty(t)).unwrap_or("");
+            ok = MAP_2X3.iter().any(|(n, occ, t)| *occ == ty && *t == type_class && s.name.matches_name(n));
         }
         if !ok {
             return false;
@@ -564,27 +564,26 @@ impl Eval<'_, '_> {
     fn attribute(&self, id: u64, name: &Val, value: Option<&Val>) -> Option<(bool, bool)> {
         let ty = self.ty(id);
         let attrs: Vec<(usize, schema::Attr)> = match name.simple() {
-            Some(n) => match self.sch.find(ty, n) {
+            Some(n) => match self.schema.find(ty, n) {
                 Some(Found::Explicit(i, a)) => vec![(i, a)],
                 _ => return None,
             },
-            None => self.sch.attributes(ty).into_iter().filter(|(_, a)| name.matches_name(a.name)).collect(),
+            None => self.schema.attributes(ty).into_iter().filter(|(_, a)| name.matches_name(a.name)).collect(),
         };
-        let args = self.m.args(id).unwrap_or_default();
+        let args = self.model.args(id).unwrap_or_default();
         let mut present = false;
         let mut ok = false;
         for (i, a) in attrs {
             let Some(v) = args.get(i) else { continue };
-            let st = state(self.cx, v, Some(a.kind), a.ty);
-            if st == St::Absent {
+            let state = value_state(self.cx, v, Some(a.kind), a.ty);
+            if state == ValueState::Absent {
                 continue;
             }
             present = true;
-            ok |= match (&st, value) {
-                (St::Empty, _) => false,
+            ok |= match (&state, value) {
+                (ValueState::Empty, _) => false,
                 (_, None) => true,
-                (St::Is(x), Some(val)) => val.matches(x),
-                _ => false,
+                (state, Some(val)) => self.matches(state, val),
             };
         }
         Some((present, ok))
@@ -593,37 +592,37 @@ impl Eval<'_, '_> {
     // ------------------------------------------------------------ properties
 
     /// The typed value of one property value.
-    fn tv(&self, v: Option<&Value>) -> Tv {
-        let Some(v) = v else { return Tv { ty: None, st: St::Absent } };
+    fn typed_value(&self, v: Option<&Value>) -> TypedValue {
+        let Some(v) = v else { return TypedValue { ty: None, state: ValueState::Absent } };
         let ty = v.type_name().map(str::to_ascii_uppercase);
-        Tv { st: state(self.cx, v, None, ty.as_deref()), ty }
+        TypedValue { state: value_state(self.cx, v, None, ty.as_deref()), ty }
     }
 
-    fn tvs(&self, v: Option<&Value>) -> Vec<Tv> {
+    fn typed_values(&self, v: Option<&Value>) -> Vec<TypedValue> {
         match v.and_then(|v| v.as_list()) {
-            Some(l) => l.iter().map(|x| self.tv(Some(x))).collect(),
+            Some(l) => l.iter().map(|x| self.typed_value(Some(x))).collect(),
             None => Vec::new(),
         }
     }
 
     /// One property or quantity: its name and values.
-    fn prop(&self, id: u64) -> Option<(String, Pv)> {
-        let e = self.m.get(id)?;
+    fn read_property(&self, id: u64) -> Option<(String, PropertyValue)> {
+        let e = self.model.get(id)?;
         let a = e.args().ok()?;
         let name = a.first()?.as_str()?.into_owned();
-        let quantity = |ty: &str| Pv::List(vec![Tv { st: a.get(3).map(|v| state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(St::Absent), ty: Some(ty.to_string()) }]);
+        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
         let pv = match e.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => Pv::List(vec![self.tv(a.get(2))]),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => Pv::List(self.tvs(a.get(2))),
-            "IFCPROPERTYTABLEVALUE" => Pv::List(self.tvs(a.get(2)).into_iter().chain(self.tvs(a.get(3))).collect()),
-            "IFCPROPERTYBOUNDEDVALUE" => Pv::Bounded { upper: self.tv(a.get(2)), lower: self.tv(a.get(3)), set: self.tv(a.get(5)) },
-            "IFCPROPERTYREFERENCEVALUE" => Pv::List(vec![Tv { ty: None, st: if a.get(3).is_some_and(|v| !v.is_null()) { St::Other } else { St::Absent } }]),
+            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2))]),
+            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2))),
+            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2)).into_iter().chain(self.typed_values(a.get(3))).collect()),
+            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2)), lower: self.typed_value(a.get(3)), set: self.typed_value(a.get(5)) },
+            "IFCPROPERTYREFERENCEVALUE" => PropertyValue::List(vec![TypedValue { ty: None, state: if a.get(3).is_some_and(|v| !v.is_null()) { ValueState::Other } else { ValueState::Absent } }]),
             "IFCQUANTITYLENGTH" => quantity("IFCLENGTHMEASURE"),
             "IFCQUANTITYAREA" => quantity("IFCAREAMEASURE"),
             "IFCQUANTITYVOLUME" => quantity("IFCVOLUMEMEASURE"),
             "IFCQUANTITYCOUNT" => {
-                let st = a.get(3).map(|v| state(self.cx, v, None, None)).unwrap_or(St::Absent);
-                Pv::List(vec![Tv { ty: Some("IFCCOUNTMEASURE".into()), st }])
+                let state = a.get(3).map(|v| value_state(self.cx, v, None, None)).unwrap_or(ValueState::Absent);
+                PropertyValue::List(vec![TypedValue { ty: Some("IFCCOUNTMEASURE".into()), state }])
             }
             "IFCQUANTITYWEIGHT" => quantity("IFCMASSMEASURE"),
             "IFCQUANTITYTIME" => quantity("IFCTIMEMEASURE"),
@@ -634,47 +633,47 @@ impl Eval<'_, '_> {
     }
 
     /// One property definition: its set name and properties.
-    fn pset(&self, id: u64) -> Option<(String, Vec<(String, Pv)>)> {
-        let e = self.m.get(id)?;
+    fn read_property_set(&self, id: u64) -> Option<(String, Vec<(String, PropertyValue)>)> {
+        let e = self.model.get(id)?;
         let a = e.args().ok()?;
         let ty = e.type_name();
         let props = |name_at: usize, list_at: usize| {
             let name = a.get(name_at).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-            let props: Vec<(String, Pv)> = refs(&a, list_at).into_iter().filter_map(|p| self.prop(p)).collect();
+            let props: Vec<(String, PropertyValue)> = refs(&a, list_at).into_iter().filter_map(|p| self.read_property(p)).collect();
             Some((name, props))
         };
         match ty {
             "IFCPROPERTYSET" => props(2, 4),
             "IFCELEMENTQUANTITY" => props(2, 5),
             "IFCEXTENDEDMATERIALPROPERTIES" => props(3, 1),
-            _ if self.sch.is_a(ty, "IFCEXTENDEDPROPERTIES") => props(0, 2),
+            _ if self.schema.is_a(ty, "IFCEXTENDEDPROPERTIES") => props(0, 2),
             _ => {
                 // a predefined property set: its attributes are the properties
-                let predefined = self.sch.is_a(ty, "IFCPREDEFINEDPROPERTYSET") || self.sch.is_a(ty, "IFCPROPERTYSETDEFINITION") || self.sch.is_a(ty, "IFCMATERIALPROPERTIES");
+                let predefined = self.schema.is_a(ty, "IFCPREDEFINEDPROPERTYSET") || self.schema.is_a(ty, "IFCPROPERTYSETDEFINITION") || self.schema.is_a(ty, "IFCMATERIALPROPERTIES");
                 if !predefined {
                     return None;
                 }
                 let own: Vec<&str> = ["IFCROOT", "IFCPROPERTYDEFINITION", "IFCPROPERTYSETDEFINITION", "IFCPREDEFINEDPROPERTYSET", "IFCMATERIALPROPERTIES"].into_iter().collect();
-                let base: Vec<String> = own.iter().flat_map(|t| self.sch.attributes(t).into_iter().map(|(_, a)| a.name.to_string())).collect();
+                let base: Vec<String> = own.iter().flat_map(|t| self.schema.attributes(t).into_iter().map(|(_, a)| a.name.to_string())).collect();
                 let name = self.text_named(id, "Name").unwrap_or_else(|| ty.to_string());
                 let mut out = Vec::new();
-                for (i, at) in self.sch.attributes(ty) {
+                for (i, at) in self.schema.attributes(ty) {
                     if base.iter().any(|b| b == at.name) {
                         continue;
                     }
                     let Some(v) = a.get(i) else { continue };
-                    out.push((at.name.to_string(), Pv::List(vec![Tv { ty: at.ty.map(str::to_string), st: state(self.cx, v, Some(at.kind), at.ty) }])));
+                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.ty.map(str::to_string), state: value_state(self.cx, v, Some(at.kind), at.ty) }])));
                 }
                 Some((name, out))
             }
         }
     }
 
-    /// Every property of an element: `(set, property, values)`, the
-    /// occurrence's over its type's.
-    fn properties(&self, id: u64) -> (Vec<String>, Vec<(String, String, Pv)>) {
+    /// The property sets of an element and every property, the occurrence's
+    /// over its type's.
+    fn properties(&self, id: u64) -> (Vec<String>, Vec<Property>) {
         let mut defs: Vec<u64> = Vec::new();
-        if let Some(&t) = self.ix.type_of.get(&id) {
+        if let Some(t) = self.index.type_of(id) {
             if let Some(Value::List(l)) = self.arg_named(t, "HasPropertySets").as_ref() {
                 defs.extend(l.iter().filter_map(|v| v.as_ref()));
             }
@@ -684,20 +683,20 @@ impl Eval<'_, '_> {
                 defs.extend(l.iter().filter_map(|v| v.as_ref()));
             }
         }
-        defs.extend(self.ix.material_psets.get(&id).into_iter().flatten());
-        defs.extend(self.ix.psets.get(&id).into_iter().flatten());
-        let mut out: Vec<(String, String, Pv)> = Vec::new();
+        defs.extend(self.index.material_psets.get(&id).into_iter().flatten());
+        defs.extend(self.index.psets.get(&id).into_iter().flatten());
+        let mut out: Vec<Property> = Vec::new();
         let mut sets: Vec<String> = Vec::new();
         for d in defs {
-            let Some((set, props)) = self.pset(d) else { continue };
+            let Some((set, props)) = self.read_property_set(d) else { continue };
             if !sets.contains(&set) {
                 sets.push(set.clone());
             }
-            for (n, pv) in props {
-                if let Some(x) = out.iter_mut().find(|x| x.0 == set && x.1 == n) {
-                    x.2 = pv;
+            for (name, value) in props {
+                if let Some(p) = out.iter_mut().find(|p| p.set == set && p.name == name) {
+                    p.value = value;
                 } else {
-                    out.push((set.clone(), n, pv));
+                    out.push(Property { set: set.clone(), name, value });
                 }
             }
         }
@@ -710,43 +709,42 @@ impl Eval<'_, '_> {
         let (sets, props) = self.properties(id);
         // every set the name matches must have the property
         let mut sets_with: Vec<&str> = Vec::new();
-        for (s, n, pv) in &props {
-            if !set.matches_name(s) || !name.matches_name(n) {
+        for p in &props {
+            if !set.matches_name(&p.set) || !name.matches_name(&p.name) {
                 continue;
             }
-            let pv = pv.clone();
-            let of_type = |t: &Tv| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
-            let has = |t: &Tv| matches!(t.st, St::Is(_) | St::Other);
-            match pv {
-                Pv::List(vals) => {
-                    if !vals.iter().any(|t| !matches!(t.st, St::Absent | St::Empty)) {
+            let of_type = |t: &TypedValue| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
+            let has = |t: &TypedValue| matches!(t.state, ValueState::Is(_) | ValueState::Other | ValueState::UnknownUnit(_));
+            match &p.value {
+                PropertyValue::List(vals) => {
+                    if !vals.iter().any(|t| !matches!(t.state, ValueState::Absent | ValueState::Empty)) {
                         continue;
                     }
                     present = true;
-                    sets_with.push(s);
-                    let typed: Vec<&Tv> = vals.iter().filter(|t| has(t) && of_type(t)).collect();
+                    sets_with.push(&p.set);
+                    let typed: Vec<&TypedValue> = vals.iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
-                            Some(v) if v.is_range() => typed.iter().all(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => typed.iter().all(|t| self.matches(&t.state, v)),
+                            Some(v) => typed.iter().any(|t| self.matches(&t.state, v)),
                         };
                     all &= pass;
                 }
-                Pv::Bounded { lower, upper, set } => {
-                    let vals = [&lower, &upper, &set];
+                PropertyValue::Bounded { lower, upper, set } => {
+                    let vals = [lower, upper, set];
                     if !vals.iter().any(|t| has(t)) {
                         continue;
                     }
                     present = true;
-                    sets_with.push(s);
-                    let typed: Vec<&Tv> = vals.into_iter().filter(|t| has(t) && of_type(t)).collect();
+                    sets_with.push(&p.set);
+                    let typed: Vec<&TypedValue> = vals.into_iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
                             // a range: both bounds given, and within it
-                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
-                            Some(v) => typed.iter().any(|t| matches!(&t.st, St::Is(x) if v.matches(x))),
+                            Some(v) if v.is_range() => [lower, upper].iter().all(|t| self.matches(&t.state, v)),
+                            Some(v) => typed.iter().any(|t| self.matches(&t.state, v)),
                         };
                     all &= pass;
                 }
@@ -782,11 +780,11 @@ impl Eval<'_, '_> {
     }
 
     fn classifications(&self, id: u64) -> Vec<(Option<String>, Option<String>)> {
-        let own: Vec<_> = self.ix.classes.get(&id).into_iter().flatten().map(|c| self.class_entry(*c)).collect();
+        let own: Vec<_> = self.index.classes(id).map(|c| self.class_entry(c)).collect();
         let mut out = own.clone();
-        if let Some(t) = self.ix.type_of.get(&id) {
-            for c in self.ix.classes.get(t).into_iter().flatten() {
-                let e = self.class_entry(*c);
+        if let Some(t) = self.index.type_of(id) {
+            for c in self.index.classes(t) {
+                let e = self.class_entry(c);
                 // the occurrence's classification of a system overrides its type's
                 if !own.iter().any(|o| o.0 == e.0) {
                     out.push(e);
@@ -821,7 +819,7 @@ impl Eval<'_, '_> {
             }
         }
         for n in ["Material", "Materials", "MaterialLayers", "ForLayerSet", "MaterialProfiles", "ForProfileSet", "ForProfileEndSet", "MaterialConstituents"] {
-            if self.sch.position(&ty, n).is_none() {
+            if self.schema.position(&ty, n).is_none() {
                 continue;
             }
             let v = self.arg_named(id, n);
@@ -837,10 +835,9 @@ impl Eval<'_, '_> {
     }
 
     fn material(&self, id: u64, value: Option<&Val>) -> (bool, bool) {
-        let sel = self.ix.material.get(&id).or_else(|| self.ix.type_of.get(&id).and_then(|t| self.ix.material.get(t)));
-        let Some(&sel) = sel else { return (false, false) };
+        let Some(material) = self.index.graph.material_of(id) else { return (false, false) };
         let mut names = Vec::new();
-        self.material_names(sel, &mut names, 0);
+        self.material_names(material, &mut names, 0);
         let ok = match value {
             None => true,
             Some(v) => names.iter().any(|n| v.matches_name(n)),
@@ -852,42 +849,33 @@ impl Eval<'_, '_> {
 
     /// The wholes `id` is directly part of through `rel` (`None`: any).
     fn wholes(&self, id: u64, rel: Option<&str>) -> Vec<u64> {
+        let graph = &self.index.graph;
         let one = |m: &FxMap<u64, u64>| m.get(&id).copied().into_iter().collect::<Vec<_>>();
         match rel {
-            Some("IFCRELAGGREGATES") => one(&self.ix.aggregate),
-            Some("IFCRELNESTS") => one(&self.ix.nest),
-            Some("IFCRELASSIGNSTOGROUP") => self.ix.groups.get(&id).cloned().unwrap_or_default(),
+            Some("IFCRELAGGREGATES") => one(&graph.agg_parent),
+            Some("IFCRELNESTS") => one(&graph.nest_parent),
+            Some("IFCRELASSIGNSTOGROUP") => graph.groups.get(&id).cloned().unwrap_or_default(),
             Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => {
                 // the container (of the element, or of the whole it is part of:
                 // a curtain wall panel, a port), then the spatial structure above it
                 let ty = self.ty(id);
-                if self.sch.is_a(ty, "IFCSPATIALELEMENT") || self.sch.is_a(ty, "IFCSPATIALSTRUCTUREELEMENT") {
-                    return self.ix.contained.get(&id).or_else(|| self.ix.aggregate.get(&id)).copied().into_iter().collect();
+                if self.schema.is_a(ty, "IFCSPATIALELEMENT") || self.schema.is_a(ty, "IFCSPATIALSTRUCTUREELEMENT") {
+                    return graph.contained_in.get(&id).or_else(|| graph.agg_parent.get(&id)).copied().into_iter().collect();
                 }
-                let mut x = id;
-                for _ in 0..MAX_DEPTH {
-                    if let Some(&c) = self.ix.contained.get(&x) {
-                        return vec![c];
-                    }
-                    match self.ix.aggregate.get(&x).or_else(|| self.ix.nest.get(&x)) {
-                        Some(&w) => x = w,
-                        None => break,
-                    }
-                }
-                Vec::new()
+                graph.container(id).into_iter().collect()
             }
             Some(_) => {
                 // voids and fills: a door is part of its opening, an opening of its wall
-                let mut v = one(&self.ix.filled);
-                v.extend(one(&self.ix.void_host));
+                let mut v = one(&graph.filled_opening);
+                v.extend(one(&graph.opening_host));
                 v
             }
             None => {
                 let mut v = Vec::new();
-                for m in [&self.ix.aggregate, &self.ix.nest, &self.ix.contained, &self.ix.filled, &self.ix.void_host] {
+                for m in [&graph.agg_parent, &graph.nest_parent, &graph.contained_in, &graph.filled_opening, &graph.opening_host] {
                     v.extend(m.get(&id).copied());
                 }
-                v.extend(self.ix.groups.get(&id).into_iter().flatten());
+                v.extend(graph.groups.get(&id).into_iter().flatten());
                 v
             }
         }

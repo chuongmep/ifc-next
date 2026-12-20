@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ffb593bcfbe3">
+<meta name="ifcnext-source" content="f567d34c2ba2">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI エージェント向け MCP サーバー · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。">
@@ -83,7 +83,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><th>ツール</th><th>引数</th><th>戻り値</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>なし</td><td>モデルのパス、サイズ、保存済みインデックスの有無</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>スキーマ、エンティティ数、IFC タイプごとの件数</td></tr>
-<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>。階または container のフィルターがあると <code>spatial</code> と <code>warnings</code> も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（<a href="querying.html#storey-coverage">階ごとの件数</a>）</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>グループごとの件数と合計（例：階ごと、タイプごと）</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>最大 <code>limit</code> 件のレコード（既定 100、最大 5000）と <code>truncated</code> フラグ</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> または <code>models</code>, <code>tests</code>, <code>limit</code></td><td>1 つのモデル内、または複数モデル間の干渉チェック（ハード、クリアランス、重複）。<a href="cli.html#clash">ifcnext clash</a> と同じで、すべての干渉を数え、テストごとに先頭の <code>limit</code> 件（既定 50）を両方の要素、距離、安定したキーとともに一覧します</td></tr>
@@ -97,8 +97,8 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <h2 id="try-it-by-hand">手で試す</h2>
 <p>MCP のセッションはただの JSON-RPC なので、<code>printf</code> で stdio サーバーを操作できます。</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.5.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.5.0"}}}
+ifcnext 0.6.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.6.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>1 行目は stderr に出る起動ログで、stdout には JSON-RPC だけが流れます。同じメッセージは HTTP でも使えます。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
@@ -106,7 +106,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 
 <h2 id="what-agents-can-answer">エージェントが答えられること</h2>
 <ul>
-<li>「各階にドアはいくつありますか？」には、<code>types=["IfcDoor"]</code> と <code>by=["storey"]</code> を指定した <code>ifc_group</code> を使います。</li>
+<li>「各階にドアはいくつありますか？」には、<code>types=["IfcDoor"]</code> と <code>by=["storey"]</code> を指定した <code>ifc_group</code> を使います。モデルがどの階にも置いていないドアはキーが空の行になり、その数を警告が伝えるので、エージェントは完全に見える数字ではなく「Level 3 に 42、どの階にもないものが 17」と答えられます。</li>
 <li>「外壁の正味体積の合計」には、
 <code>where=["Pset_WallCommon.IsExternal=true"]</code> と <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code> を指定した <code>ifc_group</code> を使います。</li>
 <li>「耐火等級のプロパティがないドアはどれですか？」には、
@@ -124,7 +124,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 <code>resources/list</code> と <code>prompts/list</code>。JSON-RPC のバッチも受け付けます。</li>
 <li>JSON-RPC のリクエストオブジェクトではないメッセージ（数値、文字列、空のバッチ <code>[]</code>、文字列でない
 <code>method</code>、オブジェクトや配列の <code>id</code>）には、エラー <code>-32600</code> Invalid Request が返ります。そのようなメッセージのバッチにはエラーの配列が返ります。クライアントから送られたレスポンスは無視されます。</li>
-<li>HTTP：サーバーはプッシュしないため、<code>GET /mcp</code> は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、<code>/mcp</code> は <code>/v1</code> と同様にそれを要求します。</li>
+<li>HTTP：サーバーはプッシュしないため、<code>GET /mcp</code> は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、<code>/mcp</code> は <code>/api/v1</code> と同様にそれを要求します。</li>
 </ul>
 </main>
 <script src="../../assets/search-index.ja.js"></script>

@@ -1,7 +1,7 @@
 //! Writers for OBJ (+MTL), binary STL and glTF binary (GLB).
 
 use crate::geom::{default_color, Rgba, Shape};
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::meta::json_str;
 use std::io::{self, Seek, SeekFrom, Write};
@@ -25,11 +25,11 @@ impl Default for ExportOptions {
 
 impl ExportOptions {
     /// Object-to-export transform of a shape: placement, unit scale, offset and axis swap.
-    pub fn world(&self, s: &Shape) -> Tf {
-        let mut t = Tf::translate(-self.offset).mul(&Tf::scale(self.scale)).mul(&s.placement);
+    pub fn world(&self, s: &Shape) -> Transform {
+        let mut t = Transform::translate(-self.offset).mul(&Transform::scale(self.scale)).mul(&s.placement);
         if self.y_up {
             // (x, y, z) -> (x, z, -y)
-            let r = Tf { x: V3::X, y: -V3::Z, z: V3::Y, t: V3::ZERO };
+            let r = Transform { x: V3::X, y: -V3::Z, z: V3::Y, t: V3::ZERO };
             t = r.mul(&t);
         }
         t
@@ -48,7 +48,7 @@ pub struct Bounds {
 impl Bounds {
     /// Grow the box by a shape placed in the world (`scale`: metres per model unit).
     pub fn add(&mut self, s: &Shape, scale: f64) {
-        let t = Tf::scale(scale).mul(&s.placement);
+        let t = Transform::scale(scale).mul(&s.placement);
         for p in &s.parts {
             if let Some((a, b)) = p.resolved().bbox() {
                 // all eight corners: a rotated placement moves the extremes
@@ -184,7 +184,7 @@ fn stl_tris(s: &Shape, o: &ExportOptions, out: &mut impl Write) -> io::Result<u6
     let mut n = 0;
     for (_, m) in world_parts(o, s) {
         for t in &m.tri {
-            let nrm = m.tri_normal(t).norm().unwrap_or(V3::Z);
+            let nrm = m.tri_normal(t).normalized().unwrap_or(V3::Z);
             let mut rec = [0u8; 50];
             let vs = [nrm, m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]];
             for (k, v) in vs.iter().enumerate() {
@@ -327,8 +327,10 @@ impl GlbWriter {
     /// Append the positions (`f32` VEC3) and indices (`u32`) of `m` to the
     /// binary buffer as two new buffer views.
     fn pack(&mut self, m: &Mesh) -> Packed {
+        // a coordinate beyond f32 becomes its largest value: `inf` is not valid in the JSON bounds
+        let to_f32 = |p: &V3| p.to_f32().map(|x| x.clamp(f32::MIN, f32::MAX));
         let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut l, mut h), p| {
-            let f = p.to_f32();
+            let f = to_f32(p);
             for k in 0..3 {
                 l[k] = l[k].min(f[k]);
                 h[k] = h[k].max(f[k]);
@@ -338,7 +340,7 @@ impl GlbWriter {
         let bin = &mut self.bin;
         let po = bin.len();
         for p in &m.pos {
-            for f in p.to_f32() {
+            for f in to_f32(p) {
                 bin.extend_from_slice(&f.to_le_bytes());
             }
         }

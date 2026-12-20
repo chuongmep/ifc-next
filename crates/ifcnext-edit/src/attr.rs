@@ -34,6 +34,8 @@ pub(crate) const PLACEMENT_RELATIVE_TO: usize = 0;
 pub(crate) const NAME: usize = 0;
 /// IfcPropertySingleValue: NominalValue.
 pub(crate) const NOMINAL_VALUE: usize = 2;
+/// IfcQuantityLength, IfcQuantityArea, ...: the value.
+pub(crate) const QUANTITY_VALUE: usize = 3;
 
 /// IfcGeometricRepresentationContext: ContextIdentifier.
 pub(crate) const CONTEXT_IDENTIFIER: usize = 0;

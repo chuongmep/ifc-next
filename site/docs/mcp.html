@@ -86,7 +86,7 @@ file) and <code>ifc_convert</code> writes converted copies. They are offered onl
 <tr><th>Tool</th><th>Arguments</th><th>Returns</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>none</td><td>Model paths, sizes, and whether each has a saved index</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, entity count, count per IFC type</td></tr>
-<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code></td></tr>
+<tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>; with a storey or container filter also <code>spatial</code> and <code>warnings</code>: how many elements have no storey and so cannot be counted, which doors and windows are on another storey than their wall, and whether the file looks cut off (<a href="querying.html#storey-coverage">counts by storey</a>)</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>Counts and sums per group (e.g. per storey, per type)</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Up to <code>limit</code> records (default 100, max 5000) and a <code>truncated</code> flag</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> or <code>models</code>, <code>tests</code>, <code>limit</code></td><td>Clash detection (hard, clearance, duplicates) in one model or between several, as <a href="cli.html#clash">ifcnext clash</a>: every clash is counted, the first <code>limit</code> per test (default 50) are listed with both elements, the distance and a stable key</td></tr>
@@ -104,8 +104,8 @@ to the agent.</p>
 <h2>Try it by hand</h2>
 <p>An MCP session is plain JSON-RPC, so you can drive the stdio server with <code>printf</code>:</p>
 <pre data-lang="sh" data-verify><code>$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.5.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.5.0"}}}
+ifcnext 0.6.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.6.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>The first line is the start-up log on stderr; stdout carries only JSON-RPC. The same messages work over HTTP:</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
@@ -113,7 +113,7 @@ ifcnext 0.5.0 MCP server on stdio, serving …
 
 <h2>What agents can answer</h2>
 <ul>
-<li>"How many doors are on each storey?" uses <code>ifc_group</code> with <code>types=["IfcDoor"]</code> and <code>by=["storey"]</code>.</li>
+<li>"How many doors are on each storey?" uses <code>ifc_group</code> with <code>types=["IfcDoor"]</code> and <code>by=["storey"]</code>. Doors the model puts on no storey are the row with an empty key, and a warning says how many, so the agent can answer "42 on Level 3, 17 on no storey" instead of a number that looks complete.</li>
 <li>"Total net volume of external walls" uses <code>ifc_group</code> with
 <code>where=["Pset_WallCommon.IsExternal=true"]</code> and <code>sum=["Qto_WallBaseQuantities.NetVolume"]</code>.</li>
 <li>"Which doors have no fire rating property?" uses <code>ifc_elements</code> with
@@ -134,7 +134,7 @@ for when it supports it, and otherwise with the newest.</li>
 <code>method</code>, an <code>id</code> that is an object or an array) gets error <code>-32600</code> Invalid Request; a batch
 of such messages gets an array of errors. Responses sent by the client are ignored.</li>
 <li>HTTP: the server never pushes, so <code>GET /mcp</code> answers 405 and every reply is a single JSON response. When a
-token is set, <code>/mcp</code> requires it like <code>/v1</code>.</li>
+token is set, <code>/mcp</code> requires it like <code>/api/v1</code>.</li>
 </ul>
 </main>
 <script src="../assets/search-index.js"></script>

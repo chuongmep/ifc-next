@@ -77,6 +77,8 @@ error: unknown function "lenn" (did you mean "len"?)
   lenn([Name]) &gt; 2
   ^^^^</code></pre>
 
+<p>A key with a value of the wrong kind (<code>"scope": ["model"]</code>) is a mistake too, and so are two names of the same key in one rule: <code>check</code> and <code>formula</code>, <code>if</code> and <code>when</code>, <code>severity</code> and <code>level</code>.</p>
+
 <h2 id="checks">Checks without formulas</h2>
 <p>A rule can also be written as conditions with names, the way a spreadsheet would: as a table with one condition per row
 (CSV, tab-separated, or <code>;</code>-separated as Excel saves it in locales with a decimal comma), or as JSON objects.
@@ -99,7 +101,7 @@ Unit, Tolerance, Message, Tags and Enabled; their order does not matter.</p>
 <div class="table-wrap"><table>
 <tr><th>Predicate</th><th>Value</th></tr>
 <tr><td><code>exists</code>, <code>not exists</code></td><td>none</td></tr>
-<tr><td><code>equals</code>, <code>not equals</code></td><td>a number, text or true/false (text compares without case)</td></tr>
+<tr><td><code>equals</code>, <code>not equals</code></td><td>a number, text or true/false (text compares without case); <code>30 min</code> also matches a label with that text</td></tr>
 <tr><td><code>greater than</code>, <code>at least</code>, <code>less than</code>, <code>at most</code></td><td>a number, with a unit</td></tr>
 <tr><td><code>between</code></td><td><code>2000..2400</code></td></tr>
 <tr><td><code>in list</code>, <code>not in list</code></td><td><code>A; B; C</code></td></tr>
@@ -296,8 +298,8 @@ std::process::exit(if report.ok() { 0 } else { 1 });</code></pre>
 <a href="bindings.html">SDK guides</a>); the report is the same JSON everywhere.</p>
 
 <h3>Over HTTP and MCP</h3>
-<p><code>ifcnext serve</code> answers <code>POST /v1/validate</code> with <code>{"model", "rules"}</code> (or <code>"rules_file"</code>, a
-rule set in the served folder), <code>POST /v1/evaluate</code> and <code>POST /v1/validate_check</code>
+<p><code>ifcnext serve</code> answers <code>POST /api/v1/validate</code> with <code>{"model", "rules"}</code> (or <code>"rules_file"</code>, a
+rule set in the served folder), <code>POST /api/v1/evaluate</code> and <code>POST /api/v1/validate_check</code>
 (see <a href="http-api.html">HTTP API</a>). AI agents get the tools <code>ifc_validate</code>, <code>ifc_evaluate</code> and
 <code>ifc_validate_check</code> (see <a href="mcp.html">MCP server</a>), so an assistant can write a rule, try it on a few
 elements and run it on the model.</p>
@@ -312,6 +314,7 @@ const ids = report.rules.flatMap((r) =&gt; r.failures.map((f) =&gt; f.id));   //
 built once for the whole run. The engine reads only what the rules need (properties only when a rule reads one, the
 relation graph only for the relations used) and checks the elements in parallel. On Revit's MEP sample (376 000 entities,
 13 700 elements) the eight Revit export rules run in about 0.2 s after the model is open.</p>
+<p>Limits keep a rule set from using all the memory: 10,000 rules, 1 MiB for a text that a formula builds, 64 MiB for a list, 8 MiB for one regular expression and about 1 GiB for those of a rule set, and 2,000,000 cells with 256 MiB of text for a workbook. Over a limit, the result is an error.</p>
 
 <h2 id="ids">IDS files</h2>
 <p>A buildingSMART <a href="https://technical.buildingsmart.org/projects/information-delivery-specification-ids/">Information

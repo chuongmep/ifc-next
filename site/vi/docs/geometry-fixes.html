@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="37fdabf92106">
+<meta name="ifcnext-source" content="01031e0eba70">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sửa lỗi hình học · Tài liệu ifcnext</title>
 <meta name="description" content="Các lỗi trong file IFC xuất thực tế mà ifcnext phát hiện và sửa, cùng các vấn đề hình học tồn đọng lâu ở upstream mà nó xử lý, mỗi mục đều có test.">
@@ -36,6 +36,10 @@ bao phủ bởi test tự động.</p>
 <tr><td>Giá trị độ trong mô hình dùng radian (trim, góc xoay)</td><td>Phát hiện và quy đổi</td></tr>
 <tr><td>Đoạn của composite curve được lưu ngược</td><td>Định hướng lại các đoạn để chúng nối liền</td></tr>
 <tr><td>Lỗ mở không kín hoặc suy biến</td><td>Bỏ qua kèm cảnh báo thay vì làm hỏng phần tử chủ</td></tr>
+<tr><td>Lỗ mở khai báo cho một phần tử ghép từ nhiều bộ phận (<code>IfcRelAggregates</code>)</td><td>Cắt lỗ qua cả các bộ phận, ở mọi cấp, trừ cửa đi và cửa sổ lấp lỗ đó</td></tr>
+<tr><td>Một toán hạng boolean không dựng được</td><td>Bỏ toán hạng đó kèm cảnh báo và giữ lại sản phẩm. Nếu bỏ đi sẽ cắt quá tay thì bỏ cả khối cắt chứa nó; phép giao thì báo lỗi</td></tr>
+<tr><td>Sản phẩm mà toàn bộ phần thân không dựng được</td><td>Báo lỗi thay vì lặng lẽ bỏ sản phẩm</td></tr>
+<tr><td>Cung có bán kính lớn (tường cong)</td><td>Chia nhỏ để không dây cung nào cách cung quá 1 mm</td></tr>
 <tr><td>T-junction sau phép boolean, và tam giác hình kim</td><td>Sửa chúng, để kết quả kín nước</td></tr>
 <tr><td>Đa giác có lỗ chạm nhau dọc theo cạnh chung; đỉnh nằm đúng trên một cạnh</td><td>Ear clipping có dung sai, không tam giác hóa thừa cũng không làm mất mặt</td></tr>
 <tr><td>Tọa độ lớn (mô hình georeference)</td><td>Chạy phép boolean trong không gian đối tượng; <code>--center</code> khi xuất</td></tr>

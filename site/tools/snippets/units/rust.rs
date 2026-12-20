@@ -1,4 +1,4 @@
-use ifcnext::query::{Query, Val};
+use ifcnext::query::{Query, FieldValue};
 
 let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
 let units = ifcnext::units::Units::of(&m);
@@ -8,9 +8,9 @@ let mut select = vec!["name".to_string()];
 select.extend(fields.iter().cloned());
 let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
 q.run(&m, |w| {
-    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
     for f in &fields {
-        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
         let u = unit.get(f).map(String::as_str).unwrap_or("");
         println!("{name} {f} = {value}");                                   // without unit
         println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit

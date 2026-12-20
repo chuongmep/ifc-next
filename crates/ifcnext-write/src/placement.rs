@@ -81,10 +81,10 @@ impl Placement {
     }
     /// Orthonormal (x, z) axes, or an error when degenerate.
     pub(crate) fn axes(&self) -> Result<([f64; 3], [f64; 3])> {
-        let z = norm(self.z_axis).ok_or_else(|| Error("placement z_axis is zero".into()))?;
+        let z = norm(self.z_axis).ok_or_else(|| Error::refused("placement z_axis is zero"))?;
         let d = dot(self.x_axis, z);
         let x = norm([self.x_axis[0] - d * z[0], self.x_axis[1] - d * z[1], self.x_axis[2] - d * z[2]])
-            .ok_or_else(|| Error("placement x_axis is zero or parallel to z_axis".into()))?;
+            .ok_or_else(|| Error::refused("placement x_axis is zero or parallel to z_axis"))?;
         if !self.origin.iter().all(|v| v.is_finite()) {
             bail!("placement origin is not finite");
         }

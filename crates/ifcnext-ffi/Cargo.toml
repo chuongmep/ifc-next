@@ -21,3 +21,6 @@ ifcnext-write = { workspace = true, features = ["json"] }
 
 [dev-dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[lints]
+workspace = true

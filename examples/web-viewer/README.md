@@ -74,6 +74,20 @@ await viewer.load(file);
 Themes, texts, the toolbar, panels, the context menu and your own extensions:
 see the [web viewer guide](../../site/docs/web-viewer.html).
 
+### A model of an `ifcnext serve` with a token
+
+The viewer downloads a URL as it is, without headers. Ask the server for a
+signed link of the model (`GET .../link` with your token or API key; the server
+lists the viewer's origin in `--cors`) and open that: it works for 15 minutes,
+streams, and the browser's cache keeps the model for the next link.
+
+```js
+const r = await fetch(`${server}/api/v1/projects/hospital/models/ARC.ifc/link`, { headers: { "X-API-Key": key } });
+await viewer.load((await r.json()).url);
+```
+
+See [For a viewer](../../site/docs/http-api.html#links).
+
 Or, with your own UI, use the engine and the tile scene directly:
 
 ```js

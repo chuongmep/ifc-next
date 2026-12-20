@@ -6,8 +6,9 @@
 //! layout and the unit of each property are found in a first pass over the
 //! same records.
 
+use crate::unique::UniqueNames;
 use crate::{Error, Options, Result, Table};
-use ifcnext::query::{Filter, Query, Record, Val, FIELDS};
+use ifcnext::query::{Query, Record, FieldValue, FIELDS};
 use ifcnext::{meta, units::Units, FxMap, Model};
 
 /// A cell value.
@@ -110,22 +111,15 @@ impl Column {
 
 /// Make column names unique, ignoring case: a repeat gets `_2`, `_3`, ...
 fn unique_names(cols: &mut [Column]) {
-    let mut used: FxMap<String, ()> = FxMap::default();
+    let mut names = UniqueNames::ignoring_case();
     for c in cols.iter_mut() {
-        if used.contains_key(&c.name.to_lowercase()) {
-            let mut n = 2;
-            while used.contains_key(&format!("{}_{n}", c.name).to_lowercase()) {
-                n += 1;
-            }
-            c.name = format!("{}_{n}", c.name);
-        }
-        used.insert(c.name.to_lowercase(), ());
+        c.name = names.claim(c.name.clone(), &c.name, |n| format!("{}_{n}", c.name));
     }
 }
 
 /// The value of a `Set.Property` field: the set and property joined by a dot
 /// at any place (set names may contain dots), exact first, then ignoring case.
-fn prop_value<'r>(r: &'r Record, field: &str) -> Option<&'r Val> {
+fn prop_value<'r>(r: &'r Record, field: &str) -> Option<&'r FieldValue> {
     let splits = |set: &str, p: &str, ci: bool| {
         set.len() + 1 + p.len() == field.len()
             && field.as_bytes().get(set.len()) == Some(&b'.')
@@ -145,12 +139,12 @@ struct Seen {
 }
 
 impl Seen {
-    fn add(&mut self, v: &Val) {
+    fn add(&mut self, v: &FieldValue) {
         match v {
-            Val::Null => {}
-            Val::Bool(_) => self.bools = true,
-            Val::Num(_) => self.nums = true,
-            Val::Str(_) | Val::Json(_) => self.texts = true,
+            FieldValue::Null => {}
+            FieldValue::Bool(_) => self.bools = true,
+            FieldValue::Num(_) => self.nums = true,
+            FieldValue::Str(_) | FieldValue::Json(_) => self.texts = true,
         }
     }
     fn ty(self) -> ColType {
@@ -190,85 +184,96 @@ fn builtin(f: &str) -> Option<&'static str> {
     FIELDS.iter().copied().find(|b| b.eq_ignore_ascii_case(f))
 }
 
+/// The fields of `select`: built-ins by their own name, a field asked for twice once.
+fn canonical_fields(select: &[String]) -> Vec<String> {
+    let mut fields: Vec<String> = Vec::new();
+    for f in select {
+        let f = builtin(f).map(str::to_string).unwrap_or_else(|| f.clone());
+        if !fields.contains(&f) {
+            fields.push(f);
+        }
+    }
+    fields
+}
+
+/// What a first pass over the records found about the properties.
+#[derive(Default)]
+struct PropertyScan {
+    /// By (set, property) as written in the model: `Pset.X` and `pset.x` are two columns.
+    by_property: FxMap<(String, String), Seen>,
+    /// By `Set.Property` field the options select.
+    by_field: FxMap<String, Seen>,
+}
+
+impl PropertyScan {
+    /// Look at the `fields` of each record and, with `every_property`, at all its properties.
+    fn run(m: &Model, query: &Query, every_property: bool, fields: &[String]) -> Result<PropertyScan> {
+        let mut scan = PropertyScan::default();
+        query.run(m, |r| {
+            if every_property {
+                for (set, name, v) in &r.props {
+                    scan.by_property.entry((set.clone(), name.clone())).or_default().add(v);
+                }
+            }
+            for f in fields {
+                if let Some(v) = prop_value(r, f) {
+                    scan.by_field.entry(f.clone()).or_default().add(v);
+                }
+            }
+            true
+        })?;
+        Ok(scan)
+    }
+
+    /// A column per property, sorted by name.
+    fn property_columns(&self) -> Vec<Column> {
+        let mut found: Vec<(String, &(String, String), ColType)> = self.by_property.iter().map(|(k, seen)| (format!("{}.{}", k.0, k.1).to_ascii_lowercase(), k, seen.ty())).collect();
+        found.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+        found.into_iter().map(|(_, (set, name), ty)| Column::prop(set, name, ty)).collect()
+    }
+
+    /// The column of a selected field.
+    fn selected_column(&self, field: &str) -> Column {
+        let ty = match builtin(field) {
+            Some(b) => builtin_type(b),
+            None => self.by_field.get(field).map_or(ColType::Text, |seen| seen.ty()),
+        };
+        Column::new(field, ty)
+    }
+}
+
 impl<'m> Dataset<'m> {
     /// The rows `o` selects. `wide`: one column per property in `elements`;
     /// `tables`: the tables that will be written (a first pass over the records
     /// runs only when property columns or units are needed).
     pub fn new(m: &'m Model, o: &Options, wide: bool, tables: &[Table]) -> Result<Dataset<'m>> {
-        let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
         let props = o.properties;
-        // built-ins by their own name; a field asked for twice once
-        let select: Option<Vec<String>> = o.select.as_ref().map(|s| {
-            let mut v: Vec<String> = Vec::new();
-            for f in s {
-                let f = builtin(f).map(str::to_string).unwrap_or_else(|| f.clone());
-                if !v.contains(&f) {
-                    v.push(f);
-                }
-            }
-            v
-        });
-        let want_props_table = props && tables.contains(&Table::Properties);
-        let want_elements = tables.contains(&Table::Elements);
-        // the query: all fields when properties are needed, else only the built-ins
-        let mut fields: Vec<String> = FIELDS.iter().map(|s| s.to_string()).collect();
-        if let Some(sel) = &select {
-            for f in sel {
-                if !fields.contains(f) {
-                    fields.push(f.clone());
-                }
-            }
-        }
-        let need_all = want_props_table || (props && wide && want_elements && select.is_none());
-        let query = Query { types: o.types.clone(), filters, select: if need_all { None } else { Some(fields) }, limit: None };
+        let select = o.select.as_deref().map(canonical_fields);
+        let selected_props: Vec<String> = select.iter().flatten().filter(|f| builtin(f).is_none()).cloned().collect();
+        let has_elements = tables.contains(&Table::Elements);
+        let has_property_columns = props && wide && select.is_none();
+        let needs_every_property = (props && tables.contains(&Table::Properties)) || (has_property_columns && has_elements);
 
-        // first pass: property columns and their types
-        let sel_props: Vec<String> = select.iter().flatten().filter(|f| builtin(f).is_none()).cloned().collect();
-        let scan_all = props && ((wide && want_elements && select.is_none()) || want_props_table);
-        // (set, property) as written in the model: `Pset.X` and `pset.x` are two columns
-        let mut seen: FxMap<(String, String), Seen> = FxMap::default();
-        let mut order: Vec<(String, String)> = Vec::new();
-        let mut seen_sel: FxMap<String, Seen> = FxMap::default();
-        if scan_all || (want_elements && !sel_props.is_empty()) {
-            query.run(m, |r| {
-                if scan_all {
-                    for (set, name, v) in &r.props {
-                        let k = (set.clone(), name.clone());
-                        match seen.get_mut(&k) {
-                            Some(s) => s.add(v),
-                            None => {
-                                let mut s = Seen::default();
-                                s.add(v);
-                                order.push(k.clone());
-                                seen.insert(k, s);
-                            }
-                        }
-                    }
-                }
-                for f in &sel_props {
-                    if let Some(v) = prop_value(r, f) {
-                        seen_sel.entry(f.clone()).or_default().add(v);
-                    }
-                }
-                true
-            })?;
-        }
-        let joined = |k: &(String, String)| format!("{}.{}", k.0, k.1);
-        order.sort_by(|a, b| joined(a).to_ascii_lowercase().cmp(&joined(b).to_ascii_lowercase()).then_with(|| a.cmp(b)));
-        let sel_ty = |f: &str| seen_sel.get(f).map(|s| s.ty()).unwrap_or(ColType::Text);
-        let mut elements: Vec<Column> = match &select {
-            Some(sel) => sel.iter().filter(|f| props || builtin(f).is_some()).map(|f| Column::new(f, builtin(f).map(builtin_type).unwrap_or_else(|| sel_ty(f)))).collect(),
-            None => {
-                let mut c: Vec<Column> = FIELDS.iter().map(|f| Column::new(f, builtin_type(f))).collect();
-                if props && wide {
-                    c.extend(order.iter().map(|k| Column::prop(&k.0, &k.1, seen[k].ty())));
-                }
-                c
-            }
+        // the query: all fields when every property is needed, else only the built-ins and the selected ones
+        let query_fields = || FIELDS.iter().map(|f| f.to_string()).chain(selected_props.iter().cloned()).collect();
+        let query = Query { types: o.types.clone(), filters: o.parsed_filters()?, select: if needs_every_property { None } else { Some(query_fields()) }, limit: None };
+        let scan = if needs_every_property || (has_elements && !selected_props.is_empty()) {
+            PropertyScan::run(m, &query, needs_every_property, &selected_props)?
+        } else {
+            PropertyScan::default()
         };
-        unique_names(&mut elements);
-        let unit_fields: Vec<String> = if props { order.iter().map(joined).chain(sel_props.iter().cloned()).collect() } else { Vec::new() };
+
+        let property_columns = scan.property_columns();
+        let unit_fields: Vec<String> = if props { property_columns.iter().map(Column::field).chain(selected_props.iter().cloned()).collect() } else { Vec::new() };
         let units = if unit_fields.is_empty() { FxMap::default() } else { meta::field_units(m, &Units::of(m), &unit_fields).into_iter().collect() };
+        let mut elements: Vec<Column> = match &select {
+            Some(fields) => fields.iter().filter(|f| props || builtin(f).is_some()).map(|f| scan.selected_column(f)).collect(),
+            None => FIELDS.iter().map(|f| Column::new(f, builtin_type(f))).collect(),
+        };
+        if has_property_columns {
+            elements.extend(property_columns);
+        }
+        unique_names(&mut elements);
         if elements.is_empty() {
             return Err(Error::option("select lists only property columns, and properties are off"));
         }
@@ -324,9 +329,9 @@ impl<'m> Dataset<'m> {
                         row.push(Cell::Int(r.id as i64));
                         row.push(Cell::Text(set.clone()));
                         row.push(Cell::Text(name.clone()));
-                        row.push(if *v == Val::Null { Cell::Null } else { Cell::Text(v.to_text()) });
+                        row.push(if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) });
                         row.push(match v {
-                            Val::Num(n) if n.is_finite() => Cell::Real(*n),
+                            FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
                             _ => Cell::Null,
                         });
                         let unit = self.units.get(&format!("{set}.{name}"));
@@ -383,7 +388,7 @@ impl<'m> Dataset<'m> {
 
     fn element_cells(&self, r: &Record) -> Vec<Cell> {
         // the record's properties by (set, property), once per record: no scan per column
-        let by_prop: FxMap<(&str, &str), &Val> = if self.elements.iter().any(|c| matches!(c.src, Src::Prop(..))) {
+        let by_prop: FxMap<(&str, &str), &FieldValue> = if self.elements.iter().any(|c| matches!(c.src, Src::Prop(..))) {
             let mut m = FxMap::default();
             for (set, p, v) in &r.props {
                 m.entry((set.as_str(), p.as_str())).or_insert(v);
@@ -403,12 +408,14 @@ impl<'m> Dataset<'m> {
                 (c, v)
             })
             .map(|(c, v)| match v {
-                None | Some(Val::Null) => Cell::Null,
+                // the id as it is: the record's field is an f64, inexact past 2^53
+                _ if matches!(&c.src, Src::Field(f) if f == "id") => Cell::Int(r.id as i64),
+                None | Some(FieldValue::Null) => Cell::Null,
                 Some(v) => match (c.ty, v) {
-                    (ColType::Int, Val::Num(n)) => Cell::Int(*n as i64),
-                    (ColType::Real, Val::Num(n)) if n.is_finite() => Cell::Real(*n),
-                    (ColType::Real, Val::Num(_)) => Cell::Null,
-                    (ColType::Bool, Val::Bool(b)) => Cell::Bool(*b),
+                    (ColType::Int, FieldValue::Num(n)) => Cell::Int(*n as i64),
+                    (ColType::Real, FieldValue::Num(n)) if n.is_finite() => Cell::Real(*n),
+                    (ColType::Real, FieldValue::Num(_)) => Cell::Null,
+                    (ColType::Bool, FieldValue::Bool(b)) => Cell::Bool(*b),
                     (_, v) => Cell::Text(v.to_text()),
                 },
             })

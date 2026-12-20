@@ -109,6 +109,43 @@ IFCWALL	1</code></pre>
   "count": 2
 }</code></pre>
 
+<h3 id="storey-coverage">Counts by storey: what the model does not say</h3>
+<p><code>storey</code> and <code>container</code> come from the model's relationships
+(<code>IfcRelContainedInSpatialStructure</code>, <code>IfcRelAggregates</code>, <code>IfcRelNests</code>), never from
+geometry. A door the model does not place on a storey has no <code>storey</code>, so <code>storey=Level 3</code> cannot
+match it and a count leaves it out without a sound. The same goes for a door that only fills an opening in a wall
+(<code>IfcRelFillsElement</code>) and for elements on a storey with no name.</p>
+<p>So a count or group with a <code>storey</code> or <code>container</code> filter also reports the data behind it:
+<code>candidates</code> (the spaces and elements that pass the other filters; the project, sites, buildings, storeys,
+type objects and openings are not counted, since the structure is not expected to hold them), how many of them are
+<code>unassigned</code>, and <code>duplicate_storeys</code> (names several storeys share, which a storey filter matches
+together, and unnamed storeys). A storey filter also checks each door, window or other element that fills an opening
+against the element the opening is in: <code>host_mismatch</code> counts those that are on another storey than their
+host, or on none while the host is on one, and <code>host_mismatches</code> lists the first 20 with both storeys. A door
+the exporter put on Level 2 while its wall is on Level 3 shows up there; no geometry is read. <code>warnings</code> says
+all this in words; the CLI prints them on stderr.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}</code></pre>
+<p>Read the count as "2 of 2": every element that could be on a storey is on one. Had <code>unassigned</code> been 17,
+the honest answer is "2, and 17 more elements are on no storey". <code>-w '!storey?'</code> lists them. Grouping by
+<code>storey</code> puts them in the row with an empty key and adds a warning when there are any.</p>
+<p>A file cut off after a whole statement (still being copied, written or downloaded) opens without an error but holds
+only part of the model. When the file does not end with <code>END-ISO-10303-21;</code>, <code>info</code>,
+<code>count</code> and <code>group</code> replies carry a warning that it may be cut off and that counts may be short.</p>
+
 <h3>Fast paths</h3>
 <p>Some queries never touch the objects themselves:</p>
 <ul>

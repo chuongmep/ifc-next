@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f391c5c7ca5b">
+<meta name="ifcnext-source" content="8ff0c5ed1d5e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Rust SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -26,12 +26,12 @@
 <h2 id="1-install">1. Cài đặt</h2>
 <pre data-lang="sh"><code>cargo add ifcnext</code></pre>
 <p>Một crate không có phụ thuộc native: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học,
-còn <code>ifcnext::write</code> (file mới), <code>ifcnext::edit</code> (file có sẵn) và <code>ifcnext::clash</code>
-(phát hiện va chạm) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc:
-<code>ifcnext = { version = "0.2", default-features = false }</code>. Mỗi phần cũng được phát hành riêng
-(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>), còn công cụ dòng
+còn <code>ifcnext::write</code> (file mới), <code>ifcnext::edit</code> (file có sẵn), <code>ifcnext::clash</code>
+(phát hiện va chạm), <code>ifcnext::convert</code> (định dạng khác) và <code>ifcnext::validate</code> (kiểm tra dữ liệu) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc:
+<code>ifcnext = { version = "0.6", default-features = false }</code>. Mỗi phần cũng được phát hành riêng
+(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>, <code>ifcnext-convert</code>, <code>ifcnext-validate</code>), còn công cụ dòng
 lệnh cài bằng <code>cargo install ifcnext-cli</code>.</p>
-<p>Yêu cầu: Rust 1.87+.</p>
+<p>Yêu cầu: Rust 1.88+.</p>
 
 <h2 id="2-complete-example">2. Ví dụ đầy đủ</h2>
 <p>Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng
@@ -40,7 +40,7 @@ và cho thấy lỗi được trả về thế nào. Các phần sau giải thí
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "&lt;repo&gt;/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- &lt;model.ifc&gt;
-use ifcnext::query::{group, Filter, Query, Val};
+use ifcnext::query::{group, Filter, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -59,7 +59,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
         ..Default::default()
     };
     q.run(&amp;m, |r| {
-        let text = |f: &amp;str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &amp;str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;
@@ -114,7 +114,7 @@ thư viện dùng được ngay, không cần cập nhật binding.</p>
 <code>props</code> để lấy mọi property set của một phần tử, hoặc một trường dạng <code>Pset.Property</code>. Muốn hiện số kèm
 đơn vị, gọi <code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code>: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là
 đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. <code>ifcnext::units::Units::of(&amp;m)</code> cho biết đơn vị của dự án.</p>
-<pre data-lang="rs"><code>use ifcnext::query::{Query, Val};
+<pre data-lang="rs"><code>use ifcnext::query::{Query, FieldValue};
 
 let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
 let units = ifcnext::units::Units::of(&amp;m);
@@ -124,9 +124,9 @@ let mut select = vec!["name".to_string()];
 select.extend(fields.iter().cloned());
 let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
 q.run(&amp;m, |w| {
-    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
     for f in &amp;fields {
-        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
         let u = unit.get(f).map(String::as_str).unwrap_or("");
         println!("{name} {f} = {value}");                                   // without unit
         println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit

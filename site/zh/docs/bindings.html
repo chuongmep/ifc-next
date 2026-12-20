@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2075c9bff8b0">
+<meta name="ifcnext-source" content="8f6f038ab299">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>语言绑定 · ifcnext 文档</title>
 <meta name="description" content="在 Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby 和 PHP 中使用 ifcnext。">
@@ -26,8 +26,8 @@ ABI</a>。每个绑定只有几百行代码，新增功能时也无需修改。�
 <h2 id="status">状态</h2>
 <p>每个绑定都有冒烟测试。<code>bindings/test_all.ps1</code> 会构建库，并运行所有已安装
 工具链的测试。每个测试都会针对示例模型检查 ABI 版本、<code>version</code>、<code>info</code>、<code>count</code>、
-<code>get</code>、<code>elements</code> 流以及两种错误情况。在
-Windows 11 x64 上的实测结果：</p>
+<code>get</code>、<code>elements</code> 流以及两种错误情况。CI 在
+Linux、macOS 和 Windows 上运行全部测试（Swift：Linux 和 macOS）：</p>
 <div class="table-wrap"><table>
 <tr><th>语言</th><th>安装</th><th>机制</th><th>依赖</th><th>状态</th></tr>
 <tr><td><a href="sdk-rust.html">Rust</a></td><td><code>cargo add ifcnext</code></td><td><code>ifcnext</code> crate 本身</td><td>—</td><td><span class="badge ok">已测试</span></td></tr>
@@ -37,19 +37,18 @@ Windows 11 x64 上的实测结果：</p>
 <tr><td><a href="sdk-javascript.html">Node.js / TypeScript</a></td><td><code>npm install @chuongmep/ifcnext</code></td><td><a href="https://koffi.dev">koffi</a> FFI + <code>.d.ts</code></td><td>koffi（预编译）</td><td><span class="badge ok">已测试</span></td></tr>
 <tr><td>Bun</td><td><code>bun add @chuongmep/ifcnext</code></td><td>与 Node 使用同一文件</td><td>koffi</td><td><span class="badge ok">已测试</span></td></tr>
 <tr><td><a href="sdk-csharp.html">.NET（C#、F#、VB）</a></td><td><code>dotnet add package Ifcnext</code></td><td>P/Invoke + System.Text.Json，net8.0+</td><td>无</td><td><span class="badge ok">已测试</span></td></tr>
-<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API（JDK 22+）</td><td>无</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>基于 Java 绑定</td><td>JDK 22+</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td><a href="sdk-go.html">Go</a></td><td>从源码</td><td>cgo</td><td>C 工具链</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td><a href="sdk-swift.html">Swift</a></td><td>从源码</td><td>SwiftPM 系统库</td><td>—</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle（标准库），Ruby 3.1+</td><td>无</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>FFI 扩展，PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge wip">已编写，尚未运行</span></td></tr>
-<tr><td>WebAssembly</td><td>—</td><td>WASI 构建 + JS 胶水代码</td><td>—</td><td><span class="badge no">受阻</span>：需要 ABI 导出分配器</td></tr>
+<tr><td><a href="sdk-java.html">Java</a></td><td><code>io.github.chuongmep:ifcnext</code></td><td>Foreign Function &amp; Memory API（JDK 22+）</td><td>无</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="sdk-kotlin.html">Kotlin</a></td><td><code>io.github.chuongmep:ifcnext-kotlin</code></td><td>基于 Java 绑定</td><td>JDK 22+</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="sdk-go.html">Go</a></td><td>从源码</td><td>cgo</td><td>C 工具链</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="sdk-swift.html">Swift</a></td><td>从源码</td><td>SwiftPM 系统库</td><td>—</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="sdk-ruby.html">Ruby</a></td><td><code>gem install ifcnext</code></td><td>Fiddle（标准库），Ruby 3.1+</td><td>无</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="sdk-php.html">PHP</a></td><td>Composer zip</td><td>FFI 扩展，PHP 8.1+</td><td>ffi.enable=1</td><td><span class="badge ok">已测试</span></td></tr>
+<tr><td><a href="web-viewer.html">WebAssembly（浏览器）</a></td><td><code>npm install @chuongmep/ifcnext-web</code></td><td>独立模块，从字节打开文件</td><td>无</td><td><span class="badge ok">已测试</span></td></tr>
 </table></div>
-<div class="callout warn">
-<strong>“已编写，尚未运行”就是字面意思</strong>
-这些绑定遵循同一规范，并经过人工审查，但由于测试机器上没有安装相应的
-工具链，它们从未被编译或运行过。请把它们当作草稿。要让某个绑定转正，安装工具链并运行
-<code>bindings/test_all.ps1 -Only &lt;language&gt;</code>。它会在 <code>PATH</code> 上找到工具链，无需其他设置。
+<div class="callout">
+<strong>草稿</strong>
+Java、Kotlin、Go、Swift、Ruby 和 PHP 指南标记为草稿，因为这些绑定较新。它们通过了与其他绑定相同的测试，但使用得较少。如果遇到问题，请
+<a href="https://github.com/chuongmep/ifc-next/issues/new/choose">提交 issue</a>。
 </div>
 
 <h2 id="how-every-binding-works">绑定的工作原理</h2>
@@ -69,7 +68,7 @@ Windows 11 x64 上的实测结果：</p>
 <h2 id="guides-per-language">各语言指南</h2>
 <p>每种语言都有自己的指南：环境配置、加载库、带预期输出的完整示例、查询、
 流式读取、错误处理和 API 表。所有示例做的事情都相同，因此可以逐行对比各语言。
-已测试语言的示例由 <code>bindings/test_all.ps1 -Examples</code> 运行，如果页面与示例文件不一致，
+示例由 <code>bindings/test_all.ps1 -Examples</code> 运行，如果页面与示例文件不一致，
 站点检查就会失败。</p>
 <div class="cards">
   <a class="card" href="sdk-python.html"><h4>Python</h4><p>pip install ifcnext</p></a>
@@ -94,7 +93,7 @@ Windows 11 x64 上的实测结果：</p>
 <tr><th>问题</th><th>影响</th><th>状态</th></tr>
 <tr><td>typedef <code>ifcnext_stream</code> 与函数 <code>ifcnext_stream()</code> 冲突，导致头文件无法作为 C 或 C++ 编译</td><td>C、C++、Swift、Go</td><td><span class="badge ok">已修复</span>，仅改头文件（<code>struct ifcnext_stream</code> / <code>ifcnext_stream_t</code>）；二进制 ABI 不变</td></tr>
 <tr><td><code>ifcnext_free</code> 按值接收结构体</td><td>Ruby 的 Fiddle 无法按值传递结构体，因此依赖平台的调用约定</td><td><span class="badge wip">计划中</span>：新增 <code>ifcnext_free_ptr(ifcnext_bytes*)</code></td></tr>
-<tr><td>WebAssembly 需要导出的分配器和“从字节打开”操作</td><td>WASM</td><td><span class="badge wip">计划中</span></td></tr>
+<tr><td>WebAssembly 需要导出的分配器和“从字节打开”操作</td><td>WASM</td><td><span class="badge ok">已修复</span>：浏览器模块自带分配器，<code>open.stream</code> 可从字节打开模型</td></tr>
 </table></div>
 
 <h2 id="packaging">打包</h2>

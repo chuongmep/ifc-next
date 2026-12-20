@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8b00e3118637">
+<meta name="ifcnext-source" content="22cba4b6d124">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从源码构建 · ifcnext 文档</title>
 <meta name="description" content="面向贡献者：从仓库构建 ifcnext 命令行和原生库，并直接从检出的代码使用各语言绑定。">
@@ -30,7 +30,7 @@
 <h2 id="requirements">环境要求</h2>
 <div class="table-wrap"><table>
 <tr><th>组件</th><th>版本</th><th>说明</th></tr>
-<tr><td>Rust 工具链</td><td>1.87 或更高</td><td>用 <a href="https://rustup.rs">rustup</a> 安装。stable 通道。</td></tr>
+<tr><td>Rust 工具链</td><td>1.88 或更高</td><td>用 <a href="https://rustup.rs">rustup</a> 安装。stable 通道。</td></tr>
 <tr><td>C 编译器 / 链接器</td><td>平台默认</td><td>Windows 上为 MSVC Build Tools，Linux 上为 <code>cc</code>，macOS 上为 Xcode CLT。Rust 本身也需要。</td></tr>
 <tr><td>磁盘</td><td>~1.5 GB</td><td>用于 <code>target/</code> 构建目录</td></tr>
 <tr><td>其他</td><td>—</td><td>不需要 OpenCASCADE、CGAL、Boost 或 Python。没有代码生成步骤。</td></tr>
@@ -63,7 +63,7 @@ $ cargo build --release
 <p>只构建命令行：<code>cargo build --release -p ifcnext-cli</code>。只构建原生库：<code>cargo build --release -p ifcnext-ffi</code>。在自己掌控的机器上想再提升最后几个百分点的性能，可以针对其 CPU 构建（不要把这样的二进制分发到其他机器）：<code>RUSTFLAGS="-C target-cpu=native" cargo build --release</code>。</p>
 
 <h2 id="native-library">原生库</h2>
-<p>所有绑定都加载同一个原生库，用 stable Rust 工具链（1.87+）从本仓库构建：</p>
+<p>所有绑定都加载同一个原生库，用 stable Rust 工具链（1.88+）从本仓库构建：</p>
 <pre data-lang="sh"><code>cargo build --release -p ifcnext-ffi</code></pre>
 <div class="table-wrap"><table>
 <tr><th>操作系统</th><th>库</th><th>导入库 / 链接名</th></tr>
@@ -287,9 +287,9 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>绑定源码：bindings/go（模块 <code>github.com/chuongmep/ifc-next/bindings/go</code>）。请先构建原生库（见上文）。</p>
 <h3 id="use-the-binding-from-the-repository">从仓库使用绑定</h3>
-<p>每次发布都会为该模块打标签（<code>bindings/go/v0.5.0</code>）：</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.5.0</code></pre>
-<p>该模块包含 C 头文件（<code>ifcnext.h</code>），但不包含原生库：从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载并解压 <code>ifcnext-c-0.5.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹（<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>），如下例所示。</p>
+<p>每次发布都会为该模块打标签（<code>bindings/go/v0.6.0</code>）：</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
+<p>该模块包含 C 头文件（<code>ifcnext.h</code>），但不包含原生库：从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载并解压 <code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹（<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>），如下例所示。</p>
 <h3 id="how-the-library-is-found">库的查找方式</h3>
 <p>该绑定在构建时链接库（<code>-lifcnext</code>），因此没有 <code>IFCNEXT_LIB</code>。运行时必须由操作系统加载器找到它：把它放在可执行文件旁边，或把其所在文件夹加入 <code>PATH</code>（Windows）、<code>LD_LIBRARY_PATH</code>（Linux）或 <code>DYLD_LIBRARY_PATH</code>（macOS）。用 <code>CGO_LDFLAGS</code> 告诉 Go 链接器库的位置。</p>
 <h3 id="run-the-example-from-the-repository">从仓库运行示例</h3>
@@ -310,7 +310,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <h2 id="swift">Swift</h2>
 <p>绑定源码：bindings/swift（包含 <code>Ifcnext</code> 库产品的包）。请先构建原生库（见上文）。</p>
 <h3 id="use-the-binding-from-the-repository">从仓库使用绑定</h3>
-<p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（<code>git clone --depth 1 --branch v0.5.0 https://github.com/chuongmep/ifc-next</code>，或 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
+<p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>，或 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>

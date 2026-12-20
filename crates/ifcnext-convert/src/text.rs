@@ -4,6 +4,7 @@ use crate::data::TableSink;
 use crate::output::Sink;
 use crate::table::{Cell, Column, Dataset};
 use crate::{Result, Table, TableReport};
+use ifcnext::common::csv_cell;
 use ifcnext::meta::json_str;
 use ifcnext::query::Record;
 use std::io::Write;
@@ -36,17 +37,8 @@ impl<'a> Delimited<'a> {
                     b => self.line.push(b),
                 }
             }
-        } else if s.bytes().any(|b| matches!(b, b',' | b'"' | b'\n' | b'\r')) {
-            self.line.push(b'"');
-            for b in s.bytes() {
-                if b == b'"' {
-                    self.line.push(b'"');
-                }
-                self.line.push(b);
-            }
-            self.line.push(b'"');
         } else {
-            self.line.extend_from_slice(s.as_bytes());
+            self.line.extend_from_slice(csv_cell(s).as_bytes());
         }
     }
 
@@ -59,7 +51,7 @@ impl<'a> Delimited<'a> {
 }
 
 impl TableSink for Delimited<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
         self.table = table.name().to_string();
         self.columns = columns.len();
         for (i, c) in columns.iter().enumerate() {
@@ -83,7 +75,7 @@ impl TableSink for Delimited<'_> {
         self.end_line()
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         Ok(vec![TableReport { name: self.table.clone(), rows: self.rows, columns: self.columns }])
     }
 }
@@ -119,7 +111,7 @@ impl<'a> Json<'a> {
 }
 
 impl TableSink for Json<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
         self.table = table.name().to_string();
         self.columns = columns.to_vec();
         self.select = ds.json_select();
@@ -150,7 +142,7 @@ impl TableSink for Json<'_> {
         self.put(&s)
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         if !self.lines {
             self.out.write_all(if self.rows == 0 { b"[]\n" } else { b"\n]\n" })?;
         }

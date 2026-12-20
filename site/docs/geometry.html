@@ -25,7 +25,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 
 <h2>Basic usage</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
 <code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>
@@ -36,7 +36,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>all products</td><td>Only these entity types or globs (repeatable, comma separated)</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>Skip these types. Setting it replaces the default list.</td></tr>
 <tr><td><code>--no-openings</code></td><td>off</td><td>Do not subtract openings (faster; walls stay solid)</td></tr>
-<tr><td><code>--segments N</code></td><td>24</td><td>Segments per full circle for curved geometry</td></tr>
+<tr><td><code>--segments N</code></td><td>24</td><td>Fewest segments per full circle. A large radius gets more, so that no chord is over 1 mm from its arc (up to 1024 for a full circle)</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB and glTF, Z-up for OBJ, STL and USD</td><td>Up axis of the output</td></tr>
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
@@ -121,16 +121,16 @@ points (see <a href="large-models.html#limits">limits</a>), so a small file cann
 <div class="table-wrap"><table>
 <tr><th>Family</th><th>Supported</th></tr>
 <tr><td>Swept solids</td><td>Extruded (including tapered), revolved, swept disk, directrix sweeps with mitred joints and rotation-minimising frames</td></tr>
-<tr><td>Parameterised profiles</td><td>Rectangle, rounded and hollow rectangle, circle, hollow circle, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium, with fillets</td></tr>
-<tr><td>Other profiles</td><td>Arbitrary closed (with voids), open and centre-line profiles; derived, mirrored and composite profiles</td></tr>
-<tr><td>Curves</td><td>Polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse, line, polyline), conics, rational B-splines, offset curves</td></tr>
-<tr><td>Boundary representations</td><td>Faceted brep, advanced brep (planar faces, and cylindrical faces triangulated in parameter space), triangulated and polygonal face sets (including <code>PnIndex</code> and faces with voids), shell- and face-based surface models</td></tr>
+<tr><td>Parameterised profiles</td><td>Rectangle, rounded and hollow rectangle, circle, hollow circle, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium, crane rails (IFC2X3), with fillets and sloped flanges</td></tr>
+<tr><td>Other profiles</td><td>Arbitrary closed (with voids), open, centre-line and open cross (road) profiles; derived, mirrored and composite profiles</td></tr>
+<tr><td>Curves</td><td>Polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse, line, polyline), conics, rational B-splines, offset curves, curves on a surface (<code>IfcPcurve</code>)</td></tr>
+<tr><td>Boundary representations</td><td>Faceted brep, advanced brep (faces on planes, cylinders, spheres, tori, B-spline surfaces, surfaces of revolution and of extrusion, triangulated in parameter space), triangulated and polygonal face sets (including <code>PnIndex</code> and faces with voids), shell- and face-based surface models</td></tr>
+<tr><td>Alignments (IFC4.3)</td><td><code>IfcCurveSegment</code> on lines, circles, clothoids, polynomial curves and the polynomial, sine and cosine spirals; <code>IfcGradientCurve</code>, <code>IfcSegmentedReferenceCurve</code> (cant), <code>IfcOffsetCurveByDistances</code>, linear placements, <code>IfcSectionedSolidHorizontal</code>, <code>IfcSectionedSurface</code>, <code>IfcSectionedSpine</code>, sweeps along an alignment</td></tr>
 <tr><td>CSG</td><td>Primitives, <code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code> (union, difference, intersection), plain, boxed and polygonal-bounded half spaces</td></tr>
 <tr><td>Instancing</td><td>Mapped items with uniform and non-uniform transformation operators, mirroring</td></tr>
 <tr><td>Units</td><td>SI prefixes and conversion-based units (feet, inches, degrees)</td></tr>
 </table></div>
-<p>Not yet supported: B-spline surfaces other than cylinders (planar fallback), <code>IfcGridPlacement</code>, IFC4.3
-alignment geometry (<code>IfcCurveSegment</code>, sectioned solids) and <code>IfcIndexedColourMap</code>. See the
+<p>Not yet supported: <code>IfcIndexedColourMap</code>. See the
 <a href="roadmap.html">roadmap</a>.</p>
 
 <h2>Robustness</h2>

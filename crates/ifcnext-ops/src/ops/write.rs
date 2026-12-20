@@ -8,6 +8,7 @@
 //! `finish`, or whose output became incomplete (an operation failed after
 //! writing part of its entities), leaves nothing at `path`.
 
+use super::edit::op_err;
 use super::{arg_str, unknown};
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext_write::atomic;
@@ -37,13 +38,6 @@ struct State {
     commit_error: Option<OpError>,
     /// Whether `finish` may replace an existing file at `target`.
     overwrite: bool,
-}
-
-/// The code of a writer error. `ifcnext_write::Error` is text only, so the
-/// code is read from its message (io errors start with `io:`).
-fn op_err(e: ifcnext_write::Error) -> OpError {
-    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create") { ErrorCode::Io } else { ErrorCode::BadRequest };
-    OpError::new(code, e.0)
 }
 
 /// `{"op":"writer.new","path":"out.ifc","schema":"IFC4","units":"mm",...}`.
@@ -232,6 +226,20 @@ mod tests {
         w.call("finish", &json!({}), &[]).unwrap();
         drop(w);
         assert!(d.join("refused.ifc").exists());
+        // a disk that fails inside an operation of `create` is not the caller's fault
+        struct FullDisk;
+        impl std::io::Write for FullDisk {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(28))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let long = "x".repeat(3 << 20); // more than the writer buffers
+        let e = op_err(json::build(FullDisk, &json!({"ops": [{"op": "material", "name": long}]})).unwrap_err());
+        assert_eq!(e.code, "io", "{}", e.message);
+        assert_eq!(e.os_errors(), [28]);
         // closed without finish: no file
         let w = new("unfinished.ifc");
         w.call("storey", &json!({"name": "L1"}), &[]).unwrap();

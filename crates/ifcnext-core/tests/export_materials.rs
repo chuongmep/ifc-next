@@ -3,7 +3,7 @@
 
 use ifcnext_core::export::{write_glb, write_obj, ExportOptions};
 use ifcnext_core::geom::{Part, Shape};
-use ifcnext_core::math::{v3, Tf};
+use ifcnext_core::math::{v3, Transform};
 use ifcnext_core::mesh::Mesh;
 
 fn shape(colors: &[[f32; 4]]) -> Shape {
@@ -12,7 +12,7 @@ fn shape(colors: &[[f32; 4]]) -> Shape {
         guid: String::new(),
         ty: "IFCWALL".into(),
         name: String::new(),
-        placement: Tf::IDENTITY,
+        placement: Transform::IDENTITY,
         parts: colors.iter().map(|c| Part { mesh: Mesh::cuboid(v3(0., 0., 0.), v3(1., 1., 1.)), color: Some(*c), instance: None }).collect(),
         warnings: vec![],
     }

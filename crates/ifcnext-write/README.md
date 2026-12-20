@@ -19,10 +19,10 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext-write = "0.2"
+ifcnext-write = "0.6"
 ```
 
-Rust 1.87 or newer.
+Rust 1.88 or newer.
 
 ```rust
 use ifcnext_write::*;

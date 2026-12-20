@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ea723ec701fa">
+<meta name="ifcnext-source" content="9f4748004173">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S3、Azure Blob、HTTP から IFC を読む · ifcnext ドキュメント</title>
 <meta name="description" content="メモリや任意のストリーム（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、自前のサーバー）から、非圧縮でも gzip でも、ディスクに書き出さずに IFC ファイルを開けます。すべての SDK と CLI に対応しています。">
@@ -215,9 +215,12 @@ ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."
 <tr><th>ストア</th><th>場所</th><th>環境変数</th></tr>
 <tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>、<code>AWS_SECRET_ACCESS_KEY</code>、
   <code>AWS_SESSION_TOKEN</code>、<code>AWS_REGION</code>（バケットのリージョンを設定します。S3 が自ら示すリージョンにも ifcnext は従います）</td></tr>
-<tr><td>Cloudflare R2、MinIO、その他の S3 互換</td><td><code>s3://bucket/key</code></td><td>S3 と同じものに加えて
+<tr><td>Cloudflare R2、MinIO、Ceph、Garage、SeaweedFS、Backblaze B2、Wasabi、DigitalOcean Spaces、Hetzner、OVH、
+  Scaleway、自前のサーバー：あらゆる S3 互換ストア</td><td><code>s3://bucket/key</code></td><td>S3 と同じものに加えて
   <code>AWS_ENDPOINT_URL</code>（R2：<code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>、リージョン
-  <code>auto</code>）</td></tr>
+  <code>auto</code>。自分のマシン上の MinIO：<code>http://10.0.0.5:9000</code>）。バケットは
+  <code>endpoint/bucket</code> の形でアドレス指定されます。<code>bucket.endpoint</code> の形を求めるストア（Alibaba OSS、Tencent COS）では
+  <code>AWS_S3_ADDRESSING_STYLE=virtual</code> を設定します。コードを書く必要はなく、これらの変数だけで済みます</td></tr>
 <tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>、
   または <code>AZURE_STORAGE_KEY</code>（アカウントキー）。Azurite には <code>AZURE_STORAGE_BLOB_ENDPOINT</code></td></tr>
 <tr><td>任意の Web サーバー</td><td><code>https://…</code>、<code>http://…</code></td><td>なし：署名付きまたは SAS の
@@ -232,17 +235,21 @@ ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&amp;sig=..."
 
 <h2 id="serve">バケットの近くに置くサーバー</h2>
 <p><code>ifcnext serve</code> と <code>ifcnext mcp</code> は、<code>--root</code> に同じ場所を指定できます。サーバーはバケットと同じリージョンで
-動かしてください。モデルはクラウド内でネットワークを一度通るだけで、クライアントは JSON の回答だけを受け取ります。モデルは初回利用時にメモリへ読み込まれて
-保持され（<code>--max-models</code>）、新しいバージョンの有無は最大 30 秒に 1 回確認されます（<code>HEAD</code> リクエスト 1 回、ETag で判定）。</p>
+動かしてください。モデルはクラウド内でネットワークを一度通るだけで、クライアントは JSON の回答だけを受け取ります。モデルは初回利用時にディスクキャッシュへコピーされ、
+メモリマップされて開いたまま保持され（<code>--max-models</code>、<code>--memory-mb</code>）、新しいバージョンの有無は最大 30 秒に 1 回確認されます（<code>HEAD</code>
+リクエスト 1 回、ETag で判定）。各プロバイダーで何を作成し何を設定するかの手順は
+<a href="self-hosting.html#storage">ストレージプロバイダー</a>を参照してください。</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>リモートルート配下のモデルパスには <code>..</code>、<code>.</code>、空の要素を含められません（<code>403
-forbidden</code>）。そのため、クライアントがホスト上の別のパスや別のバケット、別のコンテナーに到達することはありません。メモリに保持できるモデルは
+forbidden</code>）。そのため、クライアントがホスト上の別のパスや別のバケット、別のコンテナーに到達することはありません。コピーできるモデルは
 <code>--max-model-mb</code> まで（既定 4096 MB、<code>0</code> で無制限）で、それより大きいものは
 <code>too_large</code> で失敗します。</p>
-<p>リモートルートは読み取り専用で配信され、<code>--allow-upload</code> と <code>--allow-write</code> は拒否されます。Web
-フォルダー（<code>https://</code>）は一覧を取得できないので、そこでは <code>/v1/models</code> は空になりますが、モデルはパスを指定すれば開けます。</p>
+<p>バケットはアップロード、<code>create</code>、<code>edit</code> を受け付けます（<code>--allow-upload</code> と
+<code>--allow-write</code> を指定した場合）。これらはプレフィックスの <code>.ifcnext/files</code> 配下に圧縮して保存され、
+バージョン付きの<a href="http-api.html#files">ファイル</a>になります。Web フォルダー（<code>https://</code>）は読み取り専用で一覧も取得できないので、
+そこでは <code>/api/v1/models</code> は空になりますが、モデルはパスを指定すれば開けます。</p>
 
 <h2 id="c-abi">C ABI</h2>
 <p>新しい関数は不要です。<code>open.stream</code> は <code>ifcnext_new</code> で作るオブジェクトで、

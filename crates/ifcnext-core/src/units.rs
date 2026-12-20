@@ -6,7 +6,7 @@
 //! (`IfcQuantityArea` is an area). Values without a kind (labels, counts,
 //! ratios, booleans) have no unit.
 
-use crate::{FxMap, Model, Value};
+use crate::{attr, FxMap, Model, Value};
 
 /// The project's units: unit type (`LENGTHUNIT`) → symbol (`mm`).
 #[derive(Clone, Debug, Default)]
@@ -126,48 +126,50 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
         }
         "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => {
             let t = a.get(1)?.as_enum()?.to_string();
-            let name = a.get(2)?.as_str()?.into_owned();
+            let name = attr::text(&a, 2)?;
             Some((t, conversion_name(&name)))
         }
-        "IFCDERIVEDUNIT" => {
-            let t = a.get(1).and_then(|v| v.as_enum()).unwrap_or("USERDEFINED").to_string();
-            let (mut num, mut den) = (Vec::new(), Vec::new());
-            for el in a.first()?.as_refs() {
-                let ea = m.get(el)?.args().ok()?;
-                // an element's unit is a named unit (SI or conversion based), never a
-                // derived one: no recursion, so a self-referencing unit cannot fan out
-                let uid = ea.first()?.as_ref()?;
-                if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
-                    return None;
-                }
-                let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
-                let exp = derived_exponent(&ea)?;
-                let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
-                if exp > 0 {
-                    num.push(part(exp));
-                } else if exp < 0 {
-                    den.push(part(-exp));
-                }
-            }
-            // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
-            if let Some(sym) = derived_dims(m, &a).and_then(|d| canonical_derived(&t, d)) {
-                return Some((t, sym.to_string()));
-            }
-            let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
-            let s = match den.len() {
-                0 => num,
-                1 => format!("{num}/{}", den[0]),
-                _ => format!("{num}/({})", den.join("·")),
-            };
-            Some((t, s))
-        }
+        "IFCDERIVEDUNIT" => derived_unit(m, &a, depth),
         "IFCMONETARYUNIT" => {
-            let c = a.first()?;
-            let s = c.as_str().map(|s| s.into_owned()).or_else(|| c.as_enum().map(str::to_string))?;
+            let s = attr::text(&a, 0).or_else(|| a.first()?.as_enum().map(str::to_string))?;
             Some(("MONETARYUNIT".into(), s))
         }
         _ => None,
     }
+}
+
+/// `(unit type, symbol)` of an IfcDerivedUnit (its attributes `a`).
+fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)> {
+    let t = a.get(1).and_then(|v| v.as_enum()).unwrap_or("USERDEFINED").to_string();
+    let (mut num, mut den) = (Vec::new(), Vec::new());
+    for el in a.first()?.as_refs() {
+        let ea = m.get(el)?.args().ok()?;
+        // an element's unit is a named unit (SI or conversion based), never a
+        // derived one: no recursion, so a self-referencing unit cannot fan out
+        let uid = ea.first()?.as_ref()?;
+        if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+            return None;
+        }
+        let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
+        let exp = derived_exponent(&ea)?;
+        let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
+        if exp > 0 {
+            num.push(part(exp));
+        } else if exp < 0 {
+            den.push(part(-exp));
+        }
+    }
+    // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
+    if let Some(sym) = derived_dims(m, a).and_then(|d| canonical_derived(&t, d)) {
+        return Some((t, sym.to_string()));
+    }
+    let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
+    let s = match den.len() {
+        0 => num,
+        1 => format!("{num}/{}", den[0]),
+        _ => format!("{num}/({})", den.join("·")),
+    };
+    Some((t, s))
 }
 
 /// Dimensions: powers of length, mass, time, temperature, current, amount, light.
@@ -419,6 +421,18 @@ END-ISO-10303-21;
         let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
         assert_eq!(named_unit_depth(&m, 7, 0).unwrap().1, "W/(m²·K)");
         assert_eq!(named_unit_depth(&m, 8, 0).unwrap().1, "kg/(K·s³)");
+    }
+
+    #[test]
+    fn monetary_units_by_enum_or_text_and_conversion_units() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCMONETARYUNIT(.EUR.);\n#2=IFCMONETARYUNIT('USD');\n#3=IFCMONETARYUNIT($);\n\
+            #4=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'FOOT',$);\n#5=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,$,$);\n\
+            ENDSEC;\nEND-ISO-10303-21;\n";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        let unit = |id: u64| named_unit(&m, id).map(|(_, symbol)| symbol);
+        assert_eq!((unit(1).as_deref(), unit(2).as_deref(), unit(3)), (Some("EUR"), Some("USD"), None));
+        assert_eq!((unit(4).as_deref(), unit(5)), (Some("ft"), None));
     }
 
     #[test]

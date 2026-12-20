@@ -28,11 +28,12 @@
 
 use crate::graph::Rel;
 use crate::rule::{Problem, RuleError};
+use ifcnext::FxSet;
 use serde_json::{Map, Value as J};
 
 /// The predicates, by their names (case, spaces, `_` and `-` ignored).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Op {
+enum Predicate {
     Exists,
     NotExists,
     Eq,
@@ -147,49 +148,49 @@ fn compiles(src: &str) -> Result<(), String> {
 /// The predicate names, as listed in error messages.
 const OPS: &str = "exists, not exists, equals, not equals, greater than, at least, less than, at most, between, in list, not in list, contains, not contains, starts with, ends with, matches (regex), like (wildcards * and ?), equals property, unique, formula";
 
-impl Op {
-    fn named(s: &str) -> Option<Op> {
+impl Predicate {
+    fn named(s: &str) -> Option<Predicate> {
         let mut n = s.to_lowercase();
         n.retain(|c| !matches!(c, ' ' | '_' | '-'));
         Some(match n.as_str() {
-            "exists" | "hasvalue" | "isset" | "notempty" | "isnotempty" | "required" => Op::Exists,
-            "notexists" | "doesnotexist" | "missing" | "isempty" | "empty" | "notset" | "prohibited" => Op::NotExists,
-            "equals" | "equal" | "is" | "=" | "==" | "eq" => Op::Eq,
-            "notequals" | "notequal" | "isnot" | "!=" | "<>" | "ne" => Op::Ne,
-            "greaterthan" | "morethan" | ">" | "gt" => Op::Gt,
-            "atleast" | "min" | "minimum" | ">=" | "ge" | "notlessthan" => Op::Ge,
-            "lessthan" | "<" | "lt" => Op::Lt,
-            "atmost" | "max" | "maximum" | "<=" | "le" | "notmorethan" | "notgreaterthan" => Op::Le,
-            "between" | "range" | "within" => Op::Between,
-            "inlist" | "in" | "oneof" | "isoneof" => Op::In,
-            "notinlist" | "notin" | "noneof" => Op::NotIn,
-            "contains" | "includes" => Op::Contains,
-            "notcontains" | "doesnotcontain" | "excludes" => Op::NotContains,
-            "startswith" | "beginswith" => Op::StartsWith,
-            "endswith" => Op::EndsWith,
-            "matches" | "regex" | "matchesregex" | "pattern" => Op::Matches,
-            "like" | "wildcard" | "matcheswildcard" => Op::Like,
-            "equalsproperty" | "sameas" | "equalsfield" => Op::EqProp,
-            "unique" | "isunique" | "noduplicates" => Op::Unique,
-            "formula" | "expression" | "computed" => Op::Formula,
+            "exists" | "hasvalue" | "isset" | "notempty" | "isnotempty" | "required" => Predicate::Exists,
+            "notexists" | "doesnotexist" | "missing" | "isempty" | "empty" | "notset" | "prohibited" => Predicate::NotExists,
+            "equals" | "equal" | "is" | "=" | "==" | "eq" => Predicate::Eq,
+            "notequals" | "notequal" | "isnot" | "!=" | "<>" | "ne" => Predicate::Ne,
+            "greaterthan" | "morethan" | ">" | "gt" => Predicate::Gt,
+            "atleast" | "min" | "minimum" | ">=" | "ge" | "notlessthan" => Predicate::Ge,
+            "lessthan" | "<" | "lt" => Predicate::Lt,
+            "atmost" | "max" | "maximum" | "<=" | "le" | "notmorethan" | "notgreaterthan" => Predicate::Le,
+            "between" | "range" | "within" => Predicate::Between,
+            "inlist" | "in" | "oneof" | "isoneof" => Predicate::In,
+            "notinlist" | "notin" | "noneof" => Predicate::NotIn,
+            "contains" | "includes" => Predicate::Contains,
+            "notcontains" | "doesnotcontain" | "excludes" => Predicate::NotContains,
+            "startswith" | "beginswith" => Predicate::StartsWith,
+            "endswith" => Predicate::EndsWith,
+            "matches" | "regex" | "matchesregex" | "pattern" => Predicate::Matches,
+            "like" | "wildcard" | "matcheswildcard" => Predicate::Like,
+            "equalsproperty" | "sameas" | "equalsfield" => Predicate::EqProp,
+            "unique" | "isunique" | "noduplicates" => Predicate::Unique,
+            "formula" | "expression" | "computed" => Predicate::Formula,
             _ => return None,
         })
     }
 
     /// Passes when the positive predicate does not (on a list: no item has it).
-    fn positive(self) -> Option<Op> {
+    fn positive(self) -> Option<Predicate> {
         match self {
-            Op::Ne => Some(Op::Eq),
-            Op::NotIn => Some(Op::In),
-            Op::NotContains => Some(Op::Contains),
+            Predicate::Ne => Some(Predicate::Eq),
+            Predicate::NotIn => Some(Predicate::In),
+            Predicate::NotContains => Some(Predicate::Contains),
             _ => None,
         }
     }
 }
 
-/// A formula string literal (see `ids::lit`): backslashes are kept, so a
+/// A formula string literal (see `syntax`): backslashes are kept, so a
 /// regular expression reads as written.
-pub(crate) fn lit(s: &str) -> String {
+pub(crate) fn text_literal(s: &str) -> String {
     let plain = |s: &str| format!("'{}'", s.replace('\'', "''"));
     if !s.ends_with('\\') && !s.contains("\\'") {
         return plain(s);
@@ -198,7 +199,7 @@ pub(crate) fn lit(s: &str) -> String {
     format!("({})", parts.join(" & left('\\\\', 1) & "))
 }
 
-fn num_lit(x: f64) -> String {
+fn number_literal(x: f64) -> String {
     let s = format!("{x}");
     if s.contains('e') || s.contains("inf") || s.contains("NaN") {
         format!("{x:e}")
@@ -208,7 +209,7 @@ fn num_lit(x: f64) -> String {
 }
 
 /// A number written as text, with `.` as the decimal mark.
-fn parse_num(s: &str) -> Option<f64> {
+fn parse_number(s: &str) -> Option<f64> {
     let s = s.trim();
     if s.is_empty() || s.eq_ignore_ascii_case("nan") || s.to_ascii_lowercase().contains("inf") {
         return None;
@@ -217,20 +218,20 @@ fn parse_num(s: &str) -> Option<f64> {
 }
 
 /// `813 mm`, `813mm` → (813, Some("mm")).
-fn num_unit(s: &str) -> Option<(f64, Option<String>)> {
+fn number_with_unit(s: &str) -> Option<(f64, Option<String>)> {
     let s = s.trim();
-    if let Some(x) = parse_num(s) {
+    if let Some(x) = parse_number(s) {
         return Some((x, None));
     }
     let split = s.find(|c: char| c.is_alphabetic() || c == '°' || c == '"' || c == '\'')?;
     let (n, u) = s.split_at(split);
-    let x = parse_num(n)?;
+    let x = parse_number(n)?;
     let u = u.trim();
     crate::units::unit(u).map(|_| (x, Some(u.to_string())))
 }
 
 /// One step of a property path.
-enum Seg {
+enum Segment {
     Rel(Rel, String),
     Name(String),
 }
@@ -242,7 +243,7 @@ fn field_name(s: &str) -> String {
 /// A property as written: a formula, or a path of `@relation`s and names.
 enum Path {
     Expr(String),
-    Segs(Vec<Seg>),
+    Segments(Vec<Segment>),
 }
 
 fn parse_path(p: &str) -> Result<Path, String> {
@@ -262,26 +263,26 @@ fn parse_path(p: &str) -> Result<Path, String> {
         }
         match s.strip_prefix('@') {
             Some(r) => match Rel::named(r) {
-                Some(rel) => segs.push(Seg::Rel(rel, r.to_string())),
+                Some(rel) => segs.push(Segment::Rel(rel, r.to_string())),
                 None => return Err(format!("unknown relation @{r}{} (use @host, @type, @storey, @space, @container, @parent, @system, @materials, @ports, ...)", nearest(r, REL_NAMES).map(|n| format!(" (did you mean \"@{n}\"?)")).unwrap_or_default())),
             },
-            None => segs.push(Seg::Name(s.to_string())),
+            None => segs.push(Segment::Name(s.to_string())),
         }
     }
-    Ok(Path::Segs(segs))
+    Ok(Path::Segments(segs))
 }
 
 impl Path {
     /// Whether a list relation is on the path (the value is not one value).
     fn many(&self) -> bool {
-        matches!(self, Path::Segs(s) if s.iter().any(|x| matches!(x, Seg::Rel(r, _) if !r.single())))
+        matches!(self, Path::Segments(s) if s.iter().any(|x| matches!(x, Segment::Rel(r, _) if !r.single())))
     }
 
     /// The formula of `test` on the value; through a list relation, `any`.
     fn build(&self, test: &dyn Fn(&str) -> String, exists: bool) -> String {
         match self {
             Path::Expr(e) => test(&format!("({e})")),
-            Path::Segs(s) => build(s, String::new(), test, exists),
+            Path::Segments(s) => build(s, String::new(), test, exists),
         }
     }
 
@@ -289,26 +290,26 @@ impl Path {
     fn single(&self) -> Option<String> {
         match self {
             Path::Expr(e) => Some(format!("({e})")),
-            Path::Segs(_) if self.many() => None,
-            Path::Segs(s) => Some(build(s, String::new(), &|x| x.to_string(), false)),
+            Path::Segments(_) if self.many() => None,
+            Path::Segments(s) => Some(build(s, String::new(), &|x| x.to_string(), false)),
         }
     }
 }
 
-fn build(segs: &[Seg], prefix: String, test: &dyn Fn(&str) -> String, exists: bool) -> String {
+fn build(segs: &[Segment], prefix: String, test: &dyn Fn(&str) -> String, exists: bool) -> String {
     walk(segs, prefix, test, exists, false)
 }
 
 /// `on_rel`: the prefix ends at a related element (alone, it stands for its name).
-fn walk(segs: &[Seg], prefix: String, test: &dyn Fn(&str) -> String, exists: bool, on_rel: bool) -> String {
+fn walk(segs: &[Segment], prefix: String, test: &dyn Fn(&str) -> String, exists: bool, on_rel: bool) -> String {
     let dot = |p: &str, x: &str| if p.is_empty() { x.to_string() } else { format!("{p}.{x}") };
     match segs.split_first() {
         None if on_rel && !exists => test(&dot(&prefix, "[Name]")),
         None if prefix.is_empty() => test("[Name]"),
         None => test(&prefix),
-        Some((Seg::Name(n), rest)) => walk(rest, dot(&prefix, &field_name(n)), test, exists, false),
-        Some((Seg::Rel(r, name), rest)) if r.single() => walk(rest, dot(&prefix, &field_name(name)), test, exists, true),
-        Some((Seg::Rel(_, name), rest)) => {
+        Some((Segment::Name(n), rest)) => walk(rest, dot(&prefix, &field_name(n)), test, exists, false),
+        Some((Segment::Rel(r, name), rest)) if r.single() => walk(rest, dot(&prefix, &field_name(name)), test, exists, true),
+        Some((Segment::Rel(_, name), rest)) => {
             let list = dot(&prefix, &field_name(name));
             if rest.is_empty() && exists {
                 return format!("count({list}) > 0");
@@ -348,7 +349,7 @@ fn text_of(v: &J) -> Option<String> {
 fn number(v: &J) -> Option<(f64, Option<String>)> {
     match v {
         J::Number(n) => n.as_f64().map(|x| (x, None)),
-        J::String(s) => num_unit(s),
+        J::String(s) => number_with_unit(s),
         _ => None,
     }
 }
@@ -375,228 +376,365 @@ fn wildcard(p: &str) -> String {
     r
 }
 
-/// A number (in `unit`, or with its own: `813 mm`, which sets the unit).
-fn take_num(v: &J, what: &str, op: &str, unit: &mut Option<String>) -> CondResult<f64> {
-    let shown = text_of(v).unwrap_or_else(|| v.to_string());
-    let (x, u) = number(v).ok_or_else(|| {
-        let hint = if shown.is_empty() || v.is_null() { " (the value is empty)".to_string() } else if shown.contains(',') { " (write the decimal mark as a point: 0.8)".to_string() } else { String::new() };
-        (Col::Value, format!("{op} needs a number, not {shown:?}{hint}"))
-    })?;
-    if let Some(u) = u {
-        match unit {
-            None => *unit = Some(u),
-            Some(have) if crate::units::unit(have) == crate::units::unit(&u) => {}
-            Some(have) => return Err((Col::Value, format!("{what} is in {u}, the unit is {have}"))),
-        }
-    }
-    Ok(x)
-}
-
-/// A predicate over the formula of a value.
+/// From the formula of a value to the formula of a test on it.
 type Test = Box<dyn Fn(&str) -> String>;
 
+/// What a predicate asks of the value.
+struct ValueTest {
+    /// Of a negative predicate, the test of its positive one.
+    formula: Test,
+    /// The test in words (`at least 813`).
+    words: String,
+    /// Values such as `30 min` may also be the text of a label: compared as
+    /// text where the model has no number.
+    or_text: bool,
+}
+
+impl ValueTest {
+    fn new(formula: impl Fn(&str) -> String + 'static, words: impl Into<String>) -> ValueTest {
+        ValueTest { formula: Box::new(formula), words: words.into(), or_text: false }
+    }
+}
+
 /// One condition, built.
-pub(crate) struct Cond {
+pub(crate) struct Condition {
     /// True passes, false fails, null: no value.
     pub check: String,
     /// What it asks, in words (`OverallWidth must be at least 813 mm`).
-    pub said: String,
+    pub description: String,
     /// Formula of the value shown after a failure (` (is 800 mm)`).
-    pub shown: Option<String>,
+    pub value_formula: Option<String>,
 }
 
-const COND_KEYS: &[&str] = &["property", "field", "parameter", "op", "predicate", "operator", "condition", "value", "values", "unit", "tolerance", "row"];
+const CONDITION_KEYS: &[&str] = &["property", "field", "parameter", "op", "predicate", "operator", "condition", "value", "values", "unit", "tolerance", "row"];
 
 /// One condition from `{"property": ..., "op": ..., "value": ..., "unit": ..., "tolerance": ...}`.
-pub(crate) fn condition(c: &J) -> CondResult<Cond> {
-    let J::Object(o) = c else { return Err((Col::Whole, "a condition is an object: {\"property\": \"OverallWidth\", \"op\": \"at least\", \"value\": 813, \"unit\": \"mm\"}".into())) };
-    for k in o.keys() {
-        if !COND_KEYS.contains(&k.as_str()) {
-            return Err((Col::Whole, format!("unknown key {k:?}{} in a condition (use property, op, value, unit, tolerance)", did_you_mean(nearest(k, COND_KEYS)))));
-        }
+pub(crate) fn condition(c: &J) -> CondResult<Condition> {
+    let object = condition_object(c)?;
+    let (op, op_name) = read_predicate(object)?;
+    let value = given(object, &["value", "values"]).cloned().unwrap_or(J::Null);
+    let property = given(object, &["property", "field", "parameter"]).and_then(text_of).unwrap_or_default();
+    if op == Predicate::Formula {
+        return formula_condition(&value, property);
     }
-    let get = |keys: &[&str]| keys.iter().find_map(|k| o.get(*k)).filter(|v| !v.is_null());
-    let op_s = get(&["op", "predicate", "operator", "condition"]).and_then(text_of).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Op, format!("empty: the predicate is one of {OPS}")))?;
-    let op = Op::named(&op_s).ok_or_else(|| (Col::Op, format!("unknown predicate {op_s:?}{}: use {OPS}", did_you_mean(nearest(&op_s, OP_NAMES)))))?;
-    let value = get(&["value", "values"]).cloned().unwrap_or(J::Null);
-    let has_value = !matches!(&value, J::Null) && !matches!(&value, J::String(s) if s.trim().is_empty());
-    let prop = get(&["property", "field", "parameter"]).and_then(text_of).unwrap_or_default();
-    if op == Op::Formula {
-        let f = text_of(&value).filter(|s| !s.is_empty()).or_else(|| Some(prop.clone()).filter(|s| !s.is_empty())).ok_or((Col::Value, "the formula predicate takes the formula as its value: [OverallWidth] + [OverallHeight] == 2000".to_string()))?;
-        compiles(&f).map_err(|e| (Col::Value, e))?;
-        return Ok(Cond { check: format!("({f})"), said: f, shown: None });
-    }
-    if matches!(op, Op::Exists | Op::NotExists | Op::Unique) && has_value {
+    if matches!(op, Predicate::Exists | Predicate::NotExists | Predicate::Unique) && has_value(&value) {
         let v = text_of(&value).unwrap_or_else(|| value.to_string());
-        return Err((Col::Value, format!("{op_s} takes no value; to compare with {v:?} use \"equals\" (or \"in list\", \"at least\", ...)")));
+        return Err((Col::Value, format!("{op_name} takes no value; to compare with {v:?} use \"equals\" (or \"in list\", \"at least\", ...)")));
     }
-    let path = parse_path(&prop).map_err(|e| (Col::Property, e))?;
-    let mut unit = get(&["unit"]).and_then(text_of).filter(|s| !s.is_empty());
-    if let Some(u) = &unit {
-        if crate::units::unit(u).is_none() {
-            return Err((Col::Unit, format!("unknown unit {u:?}{} (use {})", did_you_mean(unit_guess(u)), UNIT_NAMES.join(", "))));
-        }
+    let path = parse_path(&property).map_err(|e| (Col::Property, e))?;
+    let mut input = ConditionInput { op, op_name, value, unit: read_unit(object)?, tolerance: read_tolerance(object)? };
+    let test = input.test(&path)?;
+    Ok(Condition { check: input.check(&path, &test), description: input.description(&property, &test), value_formula: input.value_formula(&path, &test) })
+}
+
+/// The object of a condition, when it has only the keys of one.
+fn condition_object(c: &J) -> CondResult<&Map<String, J>> {
+    let J::Object(object) = c else { return Err((Col::Whole, "a condition is an object: {\"property\": \"OverallWidth\", \"op\": \"at least\", \"value\": 813, \"unit\": \"mm\"}".into())) };
+    match object.keys().find(|k| !CONDITION_KEYS.contains(&k.as_str())) {
+        Some(k) => Err((Col::Whole, format!("unknown key {k:?}{} in a condition (use property, op, value, unit, tolerance)", did_you_mean(nearest(k, CONDITION_KEYS))))),
+        None => Ok(object),
     }
-    let tol = match get(&["tolerance"]) {
-        None => None,
-        Some(J::String(t)) if t.trim().is_empty() => None,
-        Some(t) => match number(t) {
-            Some((x, _)) if x >= 0.0 => Some(x),
-            _ => return Err((Col::Tolerance, format!("{} is not a number >= 0 (in the unit of the value: 1 for 1 mm)", text_of(t).unwrap_or_else(|| t.to_string())))),
-        },
+}
+
+/// The value of the first of these keys there is; `null` is the same as no value.
+fn given<'a>(object: &'a Map<String, J>, names: &[&str]) -> Option<&'a J> {
+    names.iter().find_map(|name| object.get(*name)).filter(|v| !v.is_null())
+}
+
+/// Whether `v` is more than `null` or blank text.
+fn has_value(v: &J) -> bool {
+    match v {
+        J::Null => false,
+        J::String(s) => !s.trim().is_empty(),
+        _ => true,
+    }
+}
+
+/// The predicate, and its name as written.
+fn read_predicate(object: &Map<String, J>) -> CondResult<(Predicate, String)> {
+    let Some(name) = given(object, &["op", "predicate", "operator", "condition"]).and_then(text_of).filter(|s| !s.is_empty()) else {
+        return Err((Col::Op, format!("empty: the predicate is one of {OPS}")));
     };
-    let num = |v: &J, what: &str, unit: &mut Option<String>| take_num(v, what, &op_s, unit);
-    let pname = prop.trim().to_string();
-    let positive = op.positive().unwrap_or(op);
-    // the value as compared: a number in the unit, or text
-    let numeric = |x: &str, unit: &Option<String>| match unit {
-        Some(u) => format!("convert(num({x}), {})", lit(u)),
+    match Predicate::named(&name) {
+        Some(op) => Ok((op, name)),
+        None => Err((Col::Op, format!("unknown predicate {name:?}{}: use {OPS}", did_you_mean(nearest(&name, OP_NAMES))))),
+    }
+}
+
+fn read_unit(object: &Map<String, J>) -> CondResult<Option<String>> {
+    let Some(unit) = given(object, &["unit"]).and_then(text_of).filter(|s| !s.is_empty()) else { return Ok(None) };
+    if crate::units::unit(&unit).is_none() {
+        return Err((Col::Unit, format!("unknown unit {unit:?}{} (use {})", did_you_mean(unit_guess(&unit)), UNIT_NAMES.join(", "))));
+    }
+    Ok(Some(unit))
+}
+
+fn read_tolerance(object: &Map<String, J>) -> CondResult<Option<f64>> {
+    let Some(t) = given(object, &["tolerance"]).filter(|t| has_value(t)) else { return Ok(None) };
+    match number(t) {
+        Some((x, _)) if x >= 0.0 => Ok(Some(x)),
+        _ => Err((Col::Tolerance, format!("{} is not a number >= 0 (in the unit of the value: 1 for 1 mm)", text_of(t).unwrap_or_else(|| t.to_string())))),
+    }
+}
+
+/// The condition of the predicate `formula`: its value, or else its property, is the check.
+fn formula_condition(value: &J, property: String) -> CondResult<Condition> {
+    let formula = text_of(value).filter(|s| !s.is_empty()).unwrap_or(property);
+    if formula.is_empty() {
+        return Err((Col::Value, "the formula predicate takes the formula as its value: [OverallWidth] + [OverallHeight] == 2000".into()));
+    }
+    compiles(&formula).map_err(|e| (Col::Value, e))?;
+    Ok(Condition { check: format!("({formula})"), description: formula, value_formula: None })
+}
+
+/// The formula of `x` as a number, in `unit`.
+fn number_formula(x: &str, unit: Option<&str>) -> String {
+    match unit {
+        Some(u) => format!("convert(num({x}), {})", text_literal(u)),
         None => format!("num({x})"),
-    };
-    let (test, said): (Test, String) = match positive {
-        Op::Exists | Op::NotExists => (Box::new(|x: &str| format!("exists({x})")), String::new()),
-        Op::Gt | Op::Ge | Op::Lt | Op::Le => {
-            let b = num(&value, "the value", &mut unit)?;
-            let t = tol.unwrap_or(0.0);
-            let (sym, words, bound) = match positive {
-                Op::Gt => (">", "more than", b - t),
-                Op::Ge => (">=", "at least", b - t),
-                Op::Lt => ("<", "less than", b + t),
-                _ => ("<=", "at most", b + t),
-            };
-            let u = unit.clone();
-            (Box::new(move |x: &str| format!("{} {sym} {}", numeric(x, &u), num_lit(bound))), format!("{words} {}", num_lit(b)))
-        }
-        Op::Between => {
-            let items = match &value {
-                J::String(s) if s.contains("..") => s.splitn(2, "..").map(|x| J::from(x.trim())).collect(),
-                v => list(v).into_iter().map(J::from).collect::<Vec<_>>(),
-            };
-            let [lo, hi] = items.as_slice() else { return Err((Col::Value, "between takes two values: 800..1200 (or 800; 1200)".into())) };
-            let (lo, hi) = (num(lo, "the low value", &mut unit)?, num(hi, "the high value", &mut unit)?);
-            if lo > hi {
-                return Err((Col::Value, format!("between {lo} and {hi}: the low value is above the high one")));
-            }
-            let t = tol.unwrap_or(0.0);
-            let u = unit.clone();
-            (
-                Box::new(move |x: &str| {
-                    let v = numeric(x, &u);
-                    format!("({v} >= {} and {v} <= {})", num_lit(lo - t), num_lit(hi + t))
-                }),
-                format!("between {} and {}", num_lit(lo), num_lit(hi)),
-            )
-        }
-        Op::Eq | Op::In => {
-            let items: Vec<String> = if positive == Op::In { list(&value) } else { text_of(&value).into_iter().collect() };
-            if items.is_empty() {
-                return Err((Col::Value, format!("empty: {op_s} needs a value")));
-            }
-            let all_num = items.iter().all(|s| num_unit(s).is_some());
-            let all_bool = !all_num && items.iter().all(|s| bool_of(s).is_some());
-            let shown_list = items.join(", ");
-            let said = if positive == Op::In { format!("one of {shown_list}") } else { shown_list.clone() };
-            if all_num {
-                let mut xs = Vec::new();
-                for s in &items {
-                    xs.push(num(&J::from(s.as_str()), "a value", &mut unit)?);
-                }
-                let u = unit.clone();
-                (
-                    Box::new(move |x: &str| {
-                        let v = numeric(x, &u);
-                        let one = |b: f64| format!("approx({v}, {}, {})", num_lit(b), num_lit(tol.unwrap_or(1e-6 * b.abs().max(1.0))));
-                        if xs.len() == 1 { one(xs[0]) } else { format!("or({})", xs.iter().map(|b| one(*b)).collect::<Vec<_>>().join(", ")) }
-                    }),
-                    said,
-                )
-            } else if all_bool {
-                let bs: Vec<bool> = items.iter().filter_map(|s| bool_of(s)).collect();
-                (Box::new(move |x: &str| if bs.iter().all(|b| *b == bs[0]) { format!("bool({x}) == {}", bs[0]) } else { format!("exists(bool({x}))") }), said)
-            } else {
-                if unit.is_some() {
-                    return Err((Col::Unit, format!("a unit goes with numbers; {shown_list:?} is text (leave the unit empty)")));
-                }
-                let lows: Vec<String> = items.iter().map(|s| lit(&s.to_lowercase())).collect();
-                let quoted = items.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ");
-                let said = if positive == Op::In { format!("one of {quoted}") } else { quoted };
-                (Box::new(move |x: &str| format!("lower(text({x})) in ({})", lows.join(", "))), said)
-            }
-        }
-        Op::Contains | Op::StartsWith | Op::EndsWith => {
-            let s = text_of(&value).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Value, format!("empty: {op_s} needs a value")))?;
-            let f = match positive {
-                Op::Contains => "contains",
-                Op::StartsWith => "starts_with",
-                _ => "ends_with",
-            };
-            let l = lit(&s.to_lowercase());
-            let words = match positive {
-                Op::Contains => "contain",
-                Op::StartsWith => "start with",
-                _ => "end with",
-            };
-            (Box::new(move |x: &str| format!("{f}(lower(text({x})), {l})")), format!("{words} '{s}'"))
-        }
-        Op::Matches | Op::Like => {
-            let p = text_of(&value).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Value, format!("empty: {op_s} needs a pattern")))?;
-            let re = if positive == Op::Like { wildcard(&p) } else { format!("^(?:{p})$") };
-            regex::Regex::new(&re).map_err(|e| (Col::Value, format!("pattern '{p}' is not a valid regular expression: {}", e.to_string().lines().last().unwrap_or("").trim_start_matches("error: "))))?;
-            let l = lit(&re);
-            let words = if positive == Op::Like { format!("look like {p}") } else { format!("match {p}") };
-            (Box::new(move |x: &str| format!("matches(text({x}), {l})")), words)
-        }
-        Op::EqProp => {
-            let other = text_of(&value).filter(|s| !s.is_empty()).ok_or((Col::Value, "empty: equals property takes the other property as its value (@host.Pset_WallCommon.FireRating)".to_string()))?;
-            let o = parse_path(&other).map_err(|e| (Col::Value, e))?;
-            let Some(ox) = o.single() else { return Err((Col::Value, format!("{other}: equals property compares with one value, not a list"))) };
-            let u = unit.clone();
-            let words = format!("equal {other}");
-            (
-                Box::new(move |x: &str| match tol {
-                    Some(t) => format!("approx({}, {}, {})", numeric(x, &u), numeric(&ox, &u), num_lit(t)),
-                    None if u.is_some() => format!("approx({}, {}, 1e-6)", numeric(x, &u), numeric(&ox, &u)),
-                    None => format!("same({x}, {ox})"),
-                }),
-                words,
-            )
-        }
-        Op::Unique => {
-            if path.many() {
-                return Err((Col::Property, "unique compares one value per element, not a list".into()));
-            }
-            (Box::new(|x: &str| format!("is_unique({x})")), "unique".into())
-        }
-        Op::Ne | Op::NotIn | Op::NotContains | Op::Formula => unreachable!("handled above"),
-    };
-    let is_exists = matches!(op, Op::Exists | Op::NotExists);
-    let mut check = path.build(&*test, is_exists);
-    if op == Op::NotExists || op.positive().is_some() {
-        check = format!("not({check})");
     }
-    let u = unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
-    let tol_s = tol.filter(|t| *t > 0.0).map(|t| format!(" (± {}{u})", num_lit(t))).unwrap_or_default();
-    let said = match op {
-        Op::Exists => format!("{pname} is required"),
-        Op::NotExists => format!("{pname} must be empty"),
-        Op::Unique => format!("{pname} must be unique"),
-        Op::Eq | Op::In | Op::Gt | Op::Ge | Op::Lt | Op::Le | Op::Between => format!("{pname} must be {said}{u}{tol_s}"),
-        Op::Ne | Op::NotIn => format!("{pname} must not be {said}{u}"),
-        Op::NotContains => format!("{pname} must not {said}"),
-        _ => format!("{pname} must {said}{tol_s}"),
-    };
-    let shown = if op == Op::NotExists {
-        None
-    } else {
-        path.single().map(|x| {
-            let v = match &unit {
-                Some(un) => format!("text(round(convert(num({x}), {}), 6)) & ' {un}'", lit(un)),
-                None => format!("text({x})"),
+}
+
+/// The items as text literals in lower case, separated by commas.
+fn lower_literals(items: &[String]) -> String {
+    items.iter().map(|s| text_literal(&s.to_lowercase())).collect::<Vec<_>>().join(", ")
+}
+
+/// A predicate and what it compares the property with.
+struct ConditionInput {
+    op: Predicate,
+    /// The predicate as written, for the messages.
+    op_name: String,
+    value: J,
+    /// The unit given, or that of the first value written with one (`813 mm`).
+    unit: Option<String>,
+    tolerance: Option<f64>,
+}
+
+impl ConditionInput {
+    /// The test of the predicate, or of its positive one.
+    fn test(&mut self, path: &Path) -> CondResult<ValueTest> {
+        match self.op.positive().unwrap_or(self.op) {
+            Predicate::Exists | Predicate::NotExists => Ok(ValueTest::new(|x| format!("exists({x})"), "")),
+            Predicate::Gt => self.comparison(">", "more than"),
+            Predicate::Ge => self.comparison(">=", "at least"),
+            Predicate::Lt => self.comparison("<", "less than"),
+            Predicate::Le => self.comparison("<=", "at most"),
+            Predicate::Between => self.between(),
+            Predicate::Eq => self.one_of(text_of(&self.value).into_iter().collect()),
+            Predicate::In => self.one_of(list(&self.value)),
+            Predicate::Contains => self.text_part("contains", "contain"),
+            Predicate::StartsWith => self.text_part("starts_with", "start with"),
+            Predicate::EndsWith => self.text_part("ends_with", "end with"),
+            Predicate::Matches => {
+                let pattern = self.text_value("a pattern")?;
+                text_matches(&format!("^(?:{pattern})$"), &pattern, "match")
+            }
+            Predicate::Like => {
+                let pattern = self.text_value("a pattern")?;
+                text_matches(&wildcard(&pattern), &pattern, "look like")
+            }
+            Predicate::EqProp => self.equal_to_property(),
+            Predicate::Unique if path.many() => Err((Col::Property, "unique compares one value per element, not a list".into())),
+            Predicate::Unique => Ok(ValueTest::new(|x| format!("is_unique({x})"), "unique")),
+            Predicate::Ne | Predicate::NotIn | Predicate::NotContains | Predicate::Formula => unreachable!("handled above"),
+        }
+    }
+
+    /// The number `v` in the unit, or with its own: `813 mm`, which sets the unit.
+    fn number(&mut self, v: &J, what: &str) -> CondResult<f64> {
+        let Some((x, own_unit)) = number(v) else {
+            let shown = text_of(v).unwrap_or_else(|| v.to_string());
+            let hint = if shown.is_empty() || v.is_null() {
+                " (the value is empty)"
+            } else if shown.contains(',') {
+                " (write the decimal mark as a point: 0.8)"
+            } else {
+                ""
             };
-            format!("if(exists({x}), ' (is ' & {v} & ')', ' (missing)')")
-        })
-    };
-    Ok(Cond { check, said, shown })
+            return Err((Col::Value, format!("{} needs a number, not {shown:?}{hint}", self.op_name)));
+        };
+        let Some(own_unit) = own_unit else { return Ok(x) };
+        match &self.unit {
+            None => self.unit = Some(own_unit),
+            Some(unit) if crate::units::unit(unit) == crate::units::unit(&own_unit) => {}
+            Some(unit) => return Err((Col::Value, format!("{what} is in {own_unit}, the unit is {unit}"))),
+        }
+        Ok(x)
+    }
+
+    /// The value as text, which may not be empty.
+    fn text_value(&self, what: &str) -> CondResult<String> {
+        text_of(&self.value).filter(|s| !s.is_empty()).ok_or_else(|| (Col::Value, format!("empty: {} needs {what}", self.op_name)))
+    }
+
+    fn comparison(&mut self, operator: &'static str, words: &str) -> CondResult<ValueTest> {
+        let limit = self.number(&self.value.clone(), "the value")?;
+        let tolerance = self.tolerance.unwrap_or(0.0);
+        let bound = if operator.starts_with('>') { limit - tolerance } else { limit + tolerance };
+        let unit = self.unit.clone();
+        let formula = move |x: &str| format!("{} {operator} {}", number_formula(x, unit.as_deref()), number_literal(bound));
+        Ok(ValueTest::new(formula, format!("{words} {}", number_literal(limit))))
+    }
+
+    fn between(&mut self) -> CondResult<ValueTest> {
+        let limits: Vec<J> = match &self.value {
+            J::String(s) if s.contains("..") => s.splitn(2, "..").map(|x| J::from(x.trim())).collect(),
+            v => list(v).into_iter().map(J::from).collect(),
+        };
+        let [low, high] = limits.as_slice() else { return Err((Col::Value, "between takes two values: 800..1200 (or 800; 1200)".into())) };
+        let (low, high) = (self.number(low, "the low value")?, self.number(high, "the high value")?);
+        if low > high {
+            return Err((Col::Value, format!("between {low} and {high}: the low value is above the high one")));
+        }
+        let tolerance = self.tolerance.unwrap_or(0.0);
+        let unit = self.unit.clone();
+        let formula = move |x: &str| {
+            let v = number_formula(x, unit.as_deref());
+            format!("({v} >= {} and {v} <= {})", number_literal(low - tolerance), number_literal(high + tolerance))
+        };
+        Ok(ValueTest::new(formula, format!("between {} and {}", number_literal(low), number_literal(high))))
+    }
+
+    /// The value is one of `items`: as numbers, as yes or no, or else as text.
+    fn one_of(&mut self, items: Vec<String>) -> CondResult<ValueTest> {
+        if items.is_empty() {
+            return Err((Col::Value, format!("empty: {} needs a value", self.op_name)));
+        }
+        if items.iter().all(|s| number_with_unit(s).is_some()) {
+            return self.one_of_numbers(&items);
+        }
+        let all = items.join(", ");
+        if let Some(wanted) = items.iter().map(|s| bool_of(s)).collect::<Option<Vec<bool>>>() {
+            let both = wanted.contains(&true) && wanted.contains(&false);
+            let formula = move |x: &str| if both { format!("exists(bool({x}))") } else { format!("bool({x}) == {}", wanted[0]) };
+            return Ok(ValueTest::new(formula, self.list_in_words(&all)));
+        }
+        if self.unit.is_some() {
+            return Err((Col::Unit, format!("a unit goes with numbers; {all:?} is text (leave the unit empty)")));
+        }
+        let quoted: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
+        let lower = lower_literals(&items);
+        Ok(ValueTest::new(move |x| format!("lower(text({x})) in ({lower})"), self.list_in_words(&quoted.join(", "))))
+    }
+
+    fn one_of_numbers(&mut self, items: &[String]) -> CondResult<ValueTest> {
+        let or_text = self.unit.is_none() && items.iter().any(|s| parse_number(s).is_none());
+        let mut wanted = Vec::new();
+        for s in items {
+            wanted.push(self.number(&J::from(s.as_str()), "a value")?);
+        }
+        let lower = lower_literals(items);
+        let (unit, tolerance) = (self.unit.clone(), self.tolerance);
+        let formula = move |x: &str| {
+            let v = number_formula(x, unit.as_deref());
+            let equal = |n: &f64| format!("approx({v}, {}, {})", number_literal(*n), number_literal(tolerance.unwrap_or(1e-6 * n.abs().max(1.0))));
+            let numbers = match wanted.as_slice() {
+                [n] => equal(n),
+                all => format!("or({})", all.iter().map(equal).collect::<Vec<_>>().join(", ")),
+            };
+            if or_text { format!("if(num({x}) is null, lower(text({x})) in ({lower}), {numbers})") } else { numbers }
+        };
+        Ok(ValueTest { or_text, ..ValueTest::new(formula, self.list_in_words(&items.join(", "))) })
+    }
+
+    fn list_in_words(&self, items: &str) -> String {
+        match self.op {
+            Predicate::In | Predicate::NotIn => format!("one of {items}"),
+            _ => items.to_string(),
+        }
+    }
+
+    /// `function(value, text)`, without case.
+    fn text_part(&self, function: &'static str, words: &str) -> CondResult<ValueTest> {
+        let part = self.text_value("a value")?;
+        let lower = text_literal(&part.to_lowercase());
+        Ok(ValueTest::new(move |x| format!("{function}(lower(text({x})), {lower})"), format!("{words} '{part}'")))
+    }
+
+    fn equal_to_property(&self) -> CondResult<ValueTest> {
+        let other = text_of(&self.value).filter(|s| !s.is_empty()).ok_or((Col::Value, "empty: equals property takes the other property as its value (@host.Pset_WallCommon.FireRating)".to_string()))?;
+        let path = parse_path(&other).map_err(|e| (Col::Value, e))?;
+        let Some(y) = path.single() else { return Err((Col::Value, format!("{other}: equals property compares with one value, not a list"))) };
+        let unit = self.unit.clone();
+        let tolerance = self.tolerance.map(number_literal).or_else(|| unit.is_some().then(|| "1e-6".to_string()));
+        let formula = move |x: &str| match &tolerance {
+            Some(t) => format!("approx({}, {}, {t})", number_formula(x, unit.as_deref()), number_formula(&y, unit.as_deref())),
+            None => format!("same({x}, {y})"),
+        };
+        Ok(ValueTest::new(formula, format!("equal {other}")))
+    }
+
+    fn check(&self, path: &Path, test: &ValueTest) -> String {
+        let check = path.build(&*test.formula, matches!(self.op, Predicate::Exists | Predicate::NotExists));
+        if self.op == Predicate::NotExists || self.op.positive().is_some() {
+            return format!("not({check})");
+        }
+        check
+    }
+
+    /// The condition in words.
+    fn description(&self, property: &str, test: &ValueTest) -> String {
+        let words = &test.words;
+        let unit = self.unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
+        let tolerance = self.tolerance.filter(|t| *t > 0.0).map(|t| format!(" (± {}{unit})", number_literal(t))).unwrap_or_default();
+        // a value written with its unit already says it
+        let unit = if test.or_text { String::new() } else { unit };
+        match self.op {
+            Predicate::Exists => format!("{property} is required"),
+            Predicate::NotExists => format!("{property} must be empty"),
+            Predicate::Unique => format!("{property} must be unique"),
+            Predicate::Eq | Predicate::In | Predicate::Gt | Predicate::Ge | Predicate::Lt | Predicate::Le | Predicate::Between => format!("{property} must be {words}{unit}{tolerance}"),
+            Predicate::Ne | Predicate::NotIn => format!("{property} must not be {words}{unit}"),
+            Predicate::NotContains => format!("{property} must not {words}"),
+            _ => format!("{property} must {words}{tolerance}"),
+        }
+    }
+
+    /// The formula of the value a failure shows, when there is one value.
+    fn value_formula(&self, path: &Path, test: &ValueTest) -> Option<String> {
+        if self.op == Predicate::NotExists {
+            return None;
+        }
+        let x = path.single()?;
+        let mut value = match &self.unit {
+            Some(unit) => format!("text(round({}, 6)) & ' {unit}'", number_formula(&x, Some(unit))),
+            None => format!("text({x})"),
+        };
+        if test.or_text {
+            value = format!("if(num({x}) is null, text({x}), {value})");
+        }
+        Some(format!("if(exists({x}), ' (is ' & {value} & ')', ' (missing)')"))
+    }
+}
+
+/// The text matches `regex`, made from the pattern as `written`.
+fn text_matches(regex: &str, written: &str, words: &str) -> CondResult<ValueTest> {
+    regex::Regex::new(regex).map_err(|e| (Col::Value, format!("pattern '{written}' is not a valid regular expression: {}", e.to_string().lines().last().unwrap_or("").trim_start_matches("error: "))))?;
+    let regex = text_literal(regex);
+    Ok(ValueTest::new(move |x| format!("matches(text({x}), {regex})"), format!("{words} {written}")))
+}
+
+/// Longest description of one condition in a message.
+const MAX_DESCRIPTION: usize = 1000;
+
+/// `description`, cut when it lists very many values.
+pub(crate) fn shortened(description: &str) -> String {
+    if description.chars().count() <= MAX_DESCRIPTION {
+        return description.to_string();
+    }
+    description.chars().take(MAX_DESCRIPTION).chain("...".chars()).collect()
+}
+
+/// The message template of a rule: the part of each condition that does not
+/// hold. `says` are formulas that repeat the check; where that is too long
+/// for a formula, the message names every condition (`texts`) instead.
+pub(crate) fn message_template(says: &[String], texts: &[String]) -> String {
+    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
+    if message.len() <= crate::syntax::MAX_LEN {
+        return message;
+    }
+    format!("{{{}}}", text_literal(&shortened(&texts.join("; "))))
 }
 
 /// Conditions (one object or a list): all must hold. With `message`, also a
@@ -611,6 +749,7 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
     }
     let mut checks = Vec::new();
     let mut says = Vec::new();
+    let mut texts = Vec::new();
     for (i, c) in items.iter().enumerate() {
         let row = c.get("row").map(|r| match r {
             J::String(s) => s.clone(),
@@ -628,20 +767,21 @@ pub(crate) fn conditions(v: &J) -> Result<(String, String), String> {
             if place.is_empty() { e } else { format!("{place}: {e}") }
         };
         let c = condition(c).map_err(at)?;
-        let said = match &c.shown {
-            Some(s) => format!("{} & {s}", lit(&c.said)),
-            None => lit(&c.said),
+        let text = shortened(&c.description);
+        let said = match &c.value_formula {
+            Some(s) => format!("{} & {s}", text_literal(&text)),
+            None => text_literal(&text),
         };
+        texts.push(text);
         says.push(format!("if(coalesce({}, false), '', {said} & '; ')", c.check));
         checks.push(c.check);
     }
     let check = if checks.len() == 1 { checks.remove(0) } else { checks.iter().map(|c| format!("({c})")).collect::<Vec<_>>().join(" and ") };
-    let message = format!("{{regex_replace({}, '; $', '')}}", says.join(" & "));
-    Ok((check, message))
+    Ok((check, message_template(&says, &texts)))
 }
 
 /// The column a header names, by its normalized name.
-fn column(h: &str) -> Option<&'static str> {
+fn column_named(h: &str) -> Option<&'static str> {
     let mut n = h.trim().trim_start_matches('\u{feff}').to_lowercase();
     n.retain(|c| c.is_alphanumeric());
     Some(match n.as_str() {
@@ -712,7 +852,7 @@ pub(crate) fn delimiter(t: &str) -> Option<char> {
     } else {
         ','
     };
-    let cols: Vec<Option<&str>> = records(head, d).into_iter().next()?.1.iter().map(|h| column(h)).collect();
+    let cols: Vec<Option<&str>> = records(head, d).into_iter().next()?.1.iter().map(|h| column_named(h)).collect();
     (cols.len() >= 3 && cols.contains(&Some("property")) && cols.contains(&Some("op"))).then_some(d)
 }
 
@@ -742,7 +882,7 @@ pub(crate) fn from_workbook(b: &[u8]) -> Result<J, RuleError> {
     for sh in &sheets {
         let head = sh.rows.iter().find(|(_, r)| r.iter().any(|c| !c.trim().is_empty()) && !r[0].trim_start().starts_with('#'));
         let is_table = head.is_some_and(|(_, h)| {
-            let cols: Vec<Option<&str>> = h.iter().map(|c| column(c)).collect();
+            let cols: Vec<Option<&str>> = h.iter().map(|c| column_named(c)).collect();
             cols.contains(&Some("property")) && cols.contains(&Some("op"))
         });
         if !is_table {
@@ -772,279 +912,370 @@ pub(crate) fn from_workbook(b: &[u8]) -> Result<J, RuleError> {
     Ok(J::Object(set))
 }
 
+/// Whether a row holds anything but a comment.
+fn is_content(cells: &[String]) -> bool {
+    cells.iter().any(|c| !c.trim().is_empty()) && !cells[0].trim_start().starts_with('#')
+}
+
+/// `# name: ...` and `# description: ...` lines name the set (Excel keeps them in the first cell).
+fn read_set_names(all: &[(usize, Vec<String>)], delimiter: char, meta: &mut Map<String, J>) {
+    for (_, cells) in all {
+        let line = cells.join(&delimiter.to_string());
+        let Some(comment) = line.trim_end_matches(|c: char| c == delimiter || c.is_whitespace()).trim().strip_prefix('#') else { continue };
+        let Some((key, text)) = comment.split_once(':') else { continue };
+        let key = key.trim().to_lowercase();
+        if (key == "name" || key == "description") && !text.trim().is_empty() {
+            meta.entry(key).or_insert(J::from(text.trim()));
+        }
+    }
+}
+
 /// Rows of a table (row number, cells) as rules. `sheet` names the sheet in
 /// the messages; `# name: ...` lines go into `meta`.
-fn from_rows(all: &[(usize, Vec<String>)], d: char, sheet: Option<&str>, meta: &mut Map<String, J>) -> Result<Vec<J>, Vec<Problem>> {
-    let decimal_comma = d == ';';
-    let place = |line: usize, col: Option<&str>| {
-        let mut s = match sheet {
-            Some(sh) => format!("sheet {sh:?}, row {line}"),
-            None => format!("row {line}"),
-        };
-        if let Some(c) = col {
-            s.push_str(", ");
-            s.push_str(c);
-        }
-        s
-    };
-    // `# name: ...` and `# description: ...` lines name the set (Excel keeps them in the first cell)
-    for (_, r) in all {
-        let line = r.join(&d.to_string());
-        if let Some(c) = line.trim_end_matches(|c: char| c == d || c.is_whitespace()).trim().strip_prefix('#') {
-            if let Some((k, v)) = c.split_once(':') {
-                let k = k.trim().to_lowercase();
-                if (k == "name" || k == "description") && !v.trim().is_empty() {
-                    meta.entry(k).or_insert(J::from(v.trim()));
-                }
-            }
-        }
-    }
-    let recs: Vec<&(usize, Vec<String>)> = all.iter().filter(|(_, r)| r.iter().any(|c| !c.trim().is_empty()) && !r[0].trim_start().starts_with('#')).collect();
-    let Some(((hline, head), rows)) = recs.split_first().map(|(h, r)| ((h.0, &h.1), r)) else {
+fn from_rows(all: &[(usize, Vec<String>)], delimiter: char, sheet: Option<&str>, meta: &mut Map<String, J>) -> Result<Vec<J>, Vec<Problem>> {
+    read_set_names(all, delimiter, meta);
+    let mut rows = all.iter().filter(|(_, cells)| is_content(cells)).map(|(line, cells)| Row { line: *line, cells });
+    let Some(header) = rows.next() else {
         return Err(vec![Problem::plain(None, None, format!("the table is empty: its first row names the columns ({})", COLUMNS.join(", ")))]);
     };
-    let cols: Vec<Option<&str>> = head.iter().map(|h| column(h)).collect();
-    let mut problems = Vec::new();
-    for (h, c) in head.iter().zip(&cols) {
-        if c.is_none() && !h.trim().is_empty() {
-            problems.push(Problem::plain(None, Some(&place(hline, None)), format!("unknown column {:?}{} (columns: {})", h.trim(), did_you_mean(nearest(h, COLUMNS)), COLUMNS.join(", "))));
-        }
-    }
-    for need in ["property", "op"] {
-        if !cols.contains(&Some(need)) {
-            let n = if need == "op" { "Predicate" } else { "Property" };
-            problems.push(Problem::plain(None, Some(&place(hline, None)), format!("the header has no {n} column (columns: {})", COLUMNS.join(", "))));
-        }
-    }
-    for (i, c) in cols.iter().enumerate() {
-        if c.is_some() && cols[..i].contains(c) {
-            problems.push(Problem::plain(None, Some(&place(hline, None)), format!("two columns are {:?}: keep one", head[i].trim())));
-        }
-    }
-    // without these the rows cannot be read; an unknown column is only reported
-    if !cols.contains(&Some("property")) || !cols.contains(&Some("op")) || problems.iter().any(|p| p.message.starts_with("two columns")) {
-        return Err(problems);
-    }
     // `;` tables come from locales whose decimal mark is `,`
-    let decimal = |s: &str| -> String {
-        if decimal_comma && s.matches(',').count() == 1 && !s.contains('.') && s.replace(',', "").trim().chars().all(|c| c.is_ascii_digit() || c == '-' || c == '+') {
-            s.replace(',', ".")
-        } else {
-            s.to_string()
-        }
-    };
-    // a value written in quotes ('IfcDoor', "true") is the text inside
-    let unquote = |s: String| -> String {
-        let t = s.trim();
-        let q = t.len() >= 2 && ((t.starts_with('\'') && t.ends_with('\'')) || (t.starts_with('"') && t.ends_with('"')));
-        if q { t[1..t.len() - 1].to_string() } else { s }
-    };
-    struct Building {
-        rule: Map<String, J>,
-        types: Vec<String>,
-        when: Vec<J>,
-        checks: Vec<J>,
-        first_row: usize,
-        /// A row of the rule was reported: "no CHECK row" would only repeat it.
-        broken: bool,
+    let mut table = Table::new(header, sheet, delimiter == ';')?;
+    for row in rows {
+        table.read_row(&row)?;
     }
-    let mut rules: Vec<Building> = Vec::new();
-    let mut last_logic = "check";
-    // the rule of the row before, and the problems before it: a row reported breaks its rule
-    let mut prev: Option<(usize, usize)> = None;
-    for (line, r) in rows.iter().map(|x| (x.0, &x.1)) {
-        if let Some((i, n)) = prev.take() {
-            if problems.len() > n {
-                rules[i].broken = true;
+    table.finish()
+}
+
+/// One row of a table.
+struct Row<'t> {
+    line: usize,
+    cells: &'t [String],
+}
+
+/// Which part of its rule a row is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowPart {
+    /// The row chooses elements.
+    Where,
+    /// The row is a check.
+    Check,
+}
+
+/// A rule whose rows are being read.
+struct RuleRows {
+    /// The JSON keys of the rule as a whole: id, name, severity, ...
+    fields: Map<String, J>,
+    types: Vec<String>,
+    when: Vec<J>,
+    checks: Vec<J>,
+    first_row: usize,
+    /// A row of the rule was reported: "no CHECK row" would only repeat it.
+    broken: bool,
+}
+
+impl RuleRows {
+    fn id(&self) -> Option<&str> {
+        self.fields.get("id").and_then(J::as_str)
+    }
+}
+
+/// A table being read: its columns, and the rules so far (the last one goes on).
+struct Table<'t> {
+    sheet: Option<&'t str>,
+    decimal_comma: bool,
+    header: &'t [String],
+    columns: Vec<Option<&'static str>>,
+    rules: Vec<RuleRows>,
+    ids_used: FxSet<String>,
+    /// The part of the row before: a row with an empty Logic cell continues it.
+    last_part: RowPart,
+    problems: Vec<Problem>,
+}
+
+impl<'t> Table<'t> {
+    /// A table with this header, unless the rows cannot be read with it.
+    fn new(header: Row<'t>, sheet: Option<&'t str>, decimal_comma: bool) -> Result<Table<'t>, Vec<Problem>> {
+        let columns = header.cells.iter().map(|h| column_named(h)).collect();
+        let mut table = Table { sheet, decimal_comma, header: header.cells, columns, rules: Vec::new(), ids_used: FxSet::default(), last_part: RowPart::Check, problems: Vec::new() };
+        // an unknown column is only reported, the rows can be read without it
+        table.report_unknown_columns(header.line);
+        let unknown = table.problems.len();
+        table.report_missing_columns(header.line);
+        table.report_repeated_columns(header.line);
+        if table.problems.len() > unknown {
+            return Err(table.problems);
+        }
+        Ok(table)
+    }
+
+    fn report_unknown_columns(&mut self, line: usize) {
+        for (name, column) in self.header.iter().zip(self.columns.clone()) {
+            if column.is_none() && !name.trim().is_empty() {
+                self.report_row(line, format!("unknown column {:?}{} (columns: {})", name.trim(), did_you_mean(nearest(name, COLUMNS)), COLUMNS.join(", ")));
             }
         }
-        let before = problems.len();
-        let cell = |name: &str| cols.iter().position(|c| *c == Some(name)).and_then(|i| r.get(i)).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        if r.len() > head.len() && r[head.len()..].iter().any(|c| !c.trim().is_empty()) {
-            problems.push(Problem::plain(None, Some(&place(line, None)), format!("{} cells, the header has {}: a value right of the last column (a comma in a value? put the value in quotes)", r.iter().rposition(|c| !c.trim().is_empty()).map_or(0, |i| i + 1), head.len())));
-            continue;
-        }
-        let id = cell("id");
-        let new_rule = match (&id, rules.last()) {
-            (_, None) => true,
-            (Some(id), Some(b)) => b.rule.get("id").and_then(|x| x.as_str()) != Some(id.as_str()),
-            (None, Some(_)) => false,
-        };
-        if new_rule {
-            if let Some(id) = &id {
-                if rules.iter().any(|b| b.rule.get("id").and_then(|x| x.as_str()) == Some(id.as_str())) {
-                    problems.push(Problem::plain(Some(id), Some(&place(line, Some("Rule ID"))), "this rule id is used above: the rows of a rule follow one another (or leave the Rule ID empty to continue the rule above)"));
-                }
+    }
+
+    fn report_missing_columns(&mut self, line: usize) {
+        for (column, name) in [("property", "Property"), ("op", "Predicate")] {
+            if !self.columns.contains(&Some(column)) {
+                self.report_row(line, format!("the header has no {name} column (columns: {})", COLUMNS.join(", ")));
             }
-            let mut rule = Map::new();
-            if let Some(id) = &id {
-                rule.insert("id".into(), J::from(id.as_str()));
-            }
-            rules.push(Building { rule, types: Vec::new(), when: Vec::new(), checks: Vec::new(), first_row: line, broken: false });
-            last_logic = "where";
         }
-        prev = Some((rules.len() - 1, before));
-        let b = rules.last_mut().expect("pushed above");
-        let rid = b.rule.get("id").and_then(|x| x.as_str()).map(str::to_string);
-        let rid = rid.as_deref();
-        for k in ["name", "description", "severity", "message", "tags", "enabled"] {
-            let Some(v) = cell(k) else { continue };
-            let v = match k {
-                "enabled" => match bool_of(&v) {
-                    Some(x) => J::from(x),
-                    None => {
-                        problems.push(Problem::plain(rid, Some(&place(line, Some("Enabled"))), format!("{v:?}: use true or false")));
-                        continue;
-                    }
-                },
-                "severity" => match crate::rule::Severity::parse(&v) {
-                    Some(s) => J::from(s.name()),
-                    None => {
-                        problems.push(Problem::plain(rid, Some(&place(line, Some("Severity"))), format!("{v:?}{}: use error, warning or info", did_you_mean(nearest(&v, &["error", "warning", "info"])))));
-                        continue;
-                    }
-                },
-                "message" => {
-                    if let Err(e) = crate::rule::check_template(&v) {
-                        problems.push(Problem::plain(rid, Some(&place(line, Some("Message"))), e));
-                        continue;
-                    }
-                    J::from(v)
-                }
-                _ => J::from(v),
-            };
-            if let Some(had) = b.rule.get(k) {
-                if had != &v {
-                    let c = COLUMNS.iter().find(|c| column(c) == Some(k)).copied().unwrap_or(k);
-                    problems.push(Problem::plain(rid, Some(&place(line, Some(c))), format!("{v} differs from {had} above in the same rule: give it once, on the rule's first row")));
-                }
-                continue;
+    }
+
+    fn report_repeated_columns(&mut self, line: usize) {
+        for i in 0..self.columns.len() {
+            if self.columns[i].is_some() && self.columns[..i].contains(&self.columns[i]) {
+                self.report_row(line, format!("two columns are {:?}: keep one", self.header[i].trim()));
             }
-            b.rule.insert(k.to_string(), v);
         }
-        let (prop, op) = (cell("property"), cell("op"));
-        if prop.is_none() && op.is_none() {
-            if cell("value").is_some() || cell("unit").is_some() || cell("logic").is_some() {
-                problems.push(Problem::plain(rid, Some(&place(line, None)), "the row has no Property and no Predicate: fill them in (Property: OverallWidth, Predicate: at least)"));
+    }
+
+    /// The row (and the column) a message is about.
+    fn place(&self, line: usize, column: Option<&str>) -> String {
+        let sheet = self.sheet.map(|s| format!("sheet {s:?}, ")).unwrap_or_default();
+        let column = column.map(|c| format!(", {c}")).unwrap_or_default();
+        format!("{sheet}row {line}{column}")
+    }
+
+    /// A problem of a row that belongs to no rule.
+    fn report_row(&mut self, line: usize, message: impl Into<String>) {
+        self.problems.push(Problem::plain(None, Some(&self.place(line, None)), message));
+    }
+
+    /// A problem of the rule being read, in a column or in the row as a whole.
+    fn report(&mut self, line: usize, column: Option<&str>, message: impl Into<String>) {
+        let id = self.rules.last().and_then(RuleRows::id);
+        self.problems.push(Problem::plain(id, Some(&self.place(line, column)), message));
+    }
+
+    /// The text of the row in a column; `None` when empty.
+    fn cell(&self, row: &Row, column: &str) -> Option<String> {
+        let at = self.columns.iter().position(|c| *c == Some(column))?;
+        row.cells.get(at).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    fn current_rule(&mut self) -> &mut RuleRows {
+        self.rules.last_mut().expect("the first row starts a rule")
+    }
+
+    /// Read one row. An error (too many rules) ends the table, with every problem so far.
+    fn read_row(&mut self, row: &Row) -> Result<(), Vec<Problem>> {
+        let before = self.problems.len();
+        let cells = row.cells.iter().rposition(|c| !c.trim().is_empty()).map_or(0, |last| last + 1);
+        if cells > self.header.len() {
+            self.report_row(row.line, format!("{cells} cells, the header has {}: a value right of the last column (a comma in a value? put the value in quotes)", self.header.len()));
+            return Ok(());
+        }
+        let id = self.cell(row, "id");
+        if self.starts_rule(id.as_deref()) {
+            if self.rules.len() == crate::rule::MAX_RULES {
+                self.report_row(row.line, format!("more than {} rules", crate::rule::MAX_RULES));
+                return Err(std::mem::take(&mut self.problems));
             }
-            continue;
+            self.start_rule(row.line, id);
         }
-        // `WHERE Class equals IfcDoor`, `in list IfcWall; IfcSlab`, `like IfcWall*`: the types
-        let class = prop.as_deref().map(|p| {
-            let mut n = p.to_lowercase();
-            n.retain(|c| c.is_alphanumeric());
-            // not `Type` (the type object) nor `Category` (Revit's): the IFC class
-            matches!(n.as_str(), "class" | "ifcclass" | "entity" | "ifcentity")
-        });
-        let logic_cell = cell("logic");
-        let logic = match logic_cell.as_deref().map(str::to_lowercase) {
-            // no logic: a class row chooses, the first other row checks
-            None if class == Some(true) && b.checks.is_empty() => "where",
-            None if b.checks.is_empty() && b.when.is_empty() => "check",
-            None => last_logic,
-            Some(l) => match l.as_str() {
-                "where" | "if" | "when" | "filter" | "for" => "where",
-                "and" | "also" | "&" => {
-                    if b.checks.is_empty() {
-                        "where"
-                    } else {
-                        "check"
-                    }
-                }
-                "check" | "then" | "must" | "require" | "requires" | "assert" => "check",
-                _ => {
-                    problems.push(Problem::plain(rid, Some(&place(line, Some("Logic"))), format!("{:?}{}: use WHERE (choose the elements), AND (one more condition) or CHECK (what they must have)", logic_cell.as_deref().unwrap_or(&l), did_you_mean(nearest(&l, &["WHERE", "AND", "CHECK"])))));
+        self.read_rule_fields(row);
+        self.read_condition(row);
+        if self.problems.len() > before {
+            self.current_rule().broken = true;
+        }
+        Ok(())
+    }
+
+    /// Whether a row with this rule id starts a rule: the first row, and one with another id.
+    fn starts_rule(&self, id: Option<&str>) -> bool {
+        match self.rules.last() {
+            None => true,
+            Some(rule) => id.is_some() && id != rule.id(),
+        }
+    }
+
+    fn start_rule(&mut self, line: usize, id: Option<String>) {
+        let mut fields = Map::new();
+        if let Some(id) = &id {
+            fields.insert("id".into(), J::from(id.as_str()));
+        }
+        self.rules.push(RuleRows { fields, types: Vec::new(), when: Vec::new(), checks: Vec::new(), first_row: line, broken: false });
+        self.last_part = RowPart::Where;
+        if id.is_some_and(|id| !self.ids_used.insert(id)) {
+            self.report(line, Some("Rule ID"), "this rule id is used above: the rows of a rule follow one another (or leave the Rule ID empty to continue the rule above)");
+        }
+    }
+
+    /// The cells about the rule as a whole: its name, severity, message, ...
+    fn read_rule_fields(&mut self, row: &Row) {
+        for key in ["name", "description", "severity", "message", "tags", "enabled"] {
+            let Some(text) = self.cell(row, key) else { continue };
+            let column = COLUMNS.iter().find(|c| column_named(c) == Some(key)).copied().unwrap_or(key);
+            let value = match rule_field(key, text) {
+                Ok(value) => value,
+                Err(message) => {
+                    self.report(row.line, Some(column), message);
                     continue;
+                }
+            };
+            let fields = &mut self.current_rule().fields;
+            let Some(had) = fields.get(key) else {
+                fields.insert(key.to_string(), value);
+                continue;
+            };
+            if *had != value {
+                let message = format!("{value} differs from {had} above in the same rule: give it once, on the rule's first row");
+                self.report(row.line, Some(column), message);
+            }
+        }
+    }
+
+    /// The condition of a row: the types of the rule, a part of its `if`, or a check.
+    fn read_condition(&mut self, row: &Row) {
+        let (property, op) = (self.cell(row, "property"), self.cell(row, "op"));
+        if property.is_none() && op.is_none() {
+            if ["value", "unit", "logic"].iter().any(|c| self.cell(row, c).is_some()) {
+                self.report(row.line, None, "the row has no Property and no Predicate: fill them in (Property: OverallWidth, Predicate: at least)");
+            }
+            return;
+        }
+        let is_class = property.as_deref().is_some_and(is_class_property);
+        let Some(part) = self.read_part(row, is_class) else { return };
+        self.last_part = part;
+        let value = self.cell(row, "value").map(|v| unquoted(self.with_decimal_point(v)));
+        if is_class {
+            if let Some(op @ (Predicate::Eq | Predicate::In | Predicate::Like)) = op.as_deref().and_then(Predicate::named) {
+                let value = value.unwrap_or_default();
+                let types = if op == Predicate::Eq { vec![value] } else { list(&J::from(value)) };
+                self.read_types(row.line, part, types);
+                return;
+            }
+        }
+        let tolerance = self.cell(row, "tolerance").map(|t| self.with_decimal_point(t));
+        let cells = [("property", property), ("op", op), ("value", value), ("unit", self.cell(row, "unit")), ("tolerance", tolerance)];
+        let mut fields: Map<String, J> = cells.into_iter().filter_map(|(key, cell)| Some((key.to_string(), J::from(cell?)))).collect();
+        let checked = condition(&J::Object(fields.clone()));
+        // the condition is checked here, so that its mistake names the row and the column
+        if let Err((column, message)) = checked {
+            let column = column.name(true);
+            self.report(row.line, (!column.is_empty()).then_some(column), message);
+            return;
+        }
+        fields.insert("row".into(), J::from(self.place(row.line, None)));
+        match part {
+            RowPart::Where => self.current_rule().when.push(J::Object(fields)),
+            RowPart::Check => self.current_rule().checks.push(J::Object(fields)),
+        }
+    }
+
+    /// The part of the rule a row is, by its Logic cell and the rows before it.
+    fn read_part(&mut self, row: &Row, is_class: bool) -> Option<RowPart> {
+        let rule = self.current_rule();
+        let (no_check, no_condition) = (rule.checks.is_empty(), rule.when.is_empty());
+        let part = match self.cell(row, "logic") {
+            // no logic: a class row chooses, the first other row checks
+            None if is_class && no_check => RowPart::Where,
+            None if no_check && no_condition => RowPart::Check,
+            None => self.last_part,
+            Some(logic) => match logic.to_lowercase().as_str() {
+                "where" | "if" | "when" | "filter" | "for" => RowPart::Where,
+                "and" | "also" | "&" if no_check => RowPart::Where,
+                "and" | "also" | "&" | "check" | "then" | "must" | "require" | "requires" | "assert" => RowPart::Check,
+                lower => {
+                    self.report(row.line, Some("Logic"), format!("{logic:?}{}: use WHERE (choose the elements), AND (one more condition) or CHECK (what they must have)", did_you_mean(nearest(lower, &["WHERE", "AND", "CHECK"]))));
+                    return None;
                 }
             },
         };
-        if logic == "where" && !b.checks.is_empty() {
-            problems.push(Problem::plain(rid, Some(&place(line, Some("Logic"))), "a WHERE row after a CHECK: the rows that choose the elements come first (or start a new rule with a new Rule ID)"));
-            continue;
+        if part == RowPart::Where && !no_check {
+            self.report(row.line, Some("Logic"), "a WHERE row after a CHECK: the rows that choose the elements come first (or start a new rule with a new Rule ID)");
+            return None;
         }
-        last_logic = logic;
-        let value = cell("value").map(|v| unquote(decimal(&v)));
-        let op_kind = op.as_deref().and_then(Op::named);
-        if class == Some(true) && matches!(op_kind, Some(Op::Eq | Op::In | Op::Like)) {
-            if logic != "where" {
-                problems.push(Problem::plain(rid, Some(&place(line, Some("Logic"))), "the class chooses the elements: make this row a WHERE row (CHECK Class ... is not a check)"));
+        Some(part)
+    }
+
+    /// `WHERE Class equals IfcDoor`, `in list IfcWall; IfcSlab`, `like IfcWall*`: the types of the rule.
+    fn read_types(&mut self, line: usize, part: RowPart, types: Vec<String>) {
+        if part != RowPart::Where {
+            self.report(line, Some("Logic"), "the class chooses the elements: make this row a WHERE row (CHECK Class ... is not a check)");
+            return;
+        }
+        if types.is_empty() || types.iter().any(|t| t.is_empty()) {
+            self.report(line, Some("Value"), "empty: the class, such as IfcDoor (or IfcWall; IfcSlab with in list)");
+            return;
+        }
+        let mistakes: Vec<String> = types.iter().filter_map(|t| class_mistake(t)).collect();
+        if mistakes.is_empty() {
+            self.current_rule().types.extend(types);
+        }
+        for mistake in mistakes {
+            self.report(line, Some("Value"), mistake);
+        }
+    }
+
+    /// `0,8` as `0.8`, in a table whose decimal mark is `,`.
+    fn with_decimal_point(&self, s: String) -> String {
+        let is_decimal = s.matches(',').count() == 1 && !s.contains('.') && s.replace(',', "").trim().chars().all(|c| c.is_ascii_digit() || c == '-' || c == '+');
+        if self.decimal_comma && is_decimal { s.replace(',', ".") } else { s }
+    }
+
+    /// The rules, or every problem of the table.
+    fn finish(mut self) -> Result<Vec<J>, Vec<Problem>> {
+        let mut out = Vec::new();
+        for rule in std::mem::take(&mut self.rules) {
+            if rule.checks.is_empty() && !rule.broken {
+                let place = self.place(rule.first_row, None);
+                self.problems.push(Problem::plain(rule.id(), Some(&place), "the rule has no CHECK row: add one (CHECK, OverallWidth, at least, 813, mm)"));
                 continue;
             }
-            let v = value.clone().unwrap_or_default();
-            let ts = if op_kind == Some(Op::Eq) { vec![v] } else { list(&J::from(v)) };
-            if ts.is_empty() || ts.iter().any(|t| t.is_empty()) {
-                problems.push(Problem::plain(rid, Some(&place(line, Some("Value"))), "empty: the class, such as IfcDoor (or IfcWall; IfcSlab with in list)"));
-                continue;
+            let mut fields = rule.fields;
+            if !rule.types.is_empty() {
+                fields.insert("types".into(), J::from(rule.types));
             }
-            let mut ok = true;
-            for t in &ts {
-                let starts = t.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ifc"));
-                if !starts || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '*' || c == '?' || c == '_') {
-                    let guess = format!("Ifc{}", t.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
-                    problems.push(Problem::plain(rid, Some(&place(line, Some("Value"))), format!("{t:?} is not an IFC class name (IfcDoor, IfcWall*, ...){}", if starts { String::new() } else { format!(" (did you mean {guess:?}?)") })));
-                    ok = false;
-                }
+            if !rule.when.is_empty() {
+                fields.insert("if".into(), J::from(rule.when));
             }
-            if ok {
-                b.types.extend(ts);
-            }
-            continue;
+            fields.insert("check".into(), J::from(rule.checks));
+            out.push(J::Object(fields));
         }
-        let mut c = Map::new();
-        if let Some(p) = &prop {
-            c.insert("property".into(), J::from(p.as_str()));
-        }
-        if let Some(o) = &op {
-            c.insert("op".into(), J::from(o.as_str()));
-        }
-        if let Some(v) = value {
-            c.insert("value".into(), J::from(v));
-        }
-        if let Some(u) = cell("unit") {
-            c.insert("unit".into(), J::from(u));
-        }
-        if let Some(t) = cell("tolerance") {
-            c.insert("tolerance".into(), J::from(decimal(&t)));
-        }
-        // the condition is checked here, so that its mistake names the row and the column
-        if let Err((col, e)) = condition(&J::Object(c.clone())) {
-            let col = col.name(true);
-            problems.push(Problem::plain(rid, Some(&place(line, (!col.is_empty()).then_some(col))), e));
-            continue;
-        }
-        c.insert("row".into(), J::from(place(line, None)));
-        if logic == "where" {
-            b.when.push(J::Object(c));
-        } else {
-            b.checks.push(J::Object(c));
-        }
+        if self.problems.is_empty() { Ok(out) } else { Err(self.problems) }
     }
-    if let Some((i, n)) = prev {
-        if problems.len() > n {
-            rules[i].broken = true;
-        }
+}
+
+/// The JSON value of a cell about the rule as a whole.
+fn rule_field(key: &str, text: String) -> Result<J, String> {
+    match key {
+        "enabled" => bool_of(&text).map(J::from).ok_or_else(|| format!("{text:?}: use true or false")),
+        "severity" => match crate::rule::Severity::parse(&text) {
+            Some(severity) => Ok(J::from(severity.name())),
+            None => Err(format!("{text:?}{}: use error, warning or info", did_you_mean(nearest(&text, &["error", "warning", "info"])))),
+        },
+        "message" => crate::rule::check_template(&text).map(|()| J::from(text)),
+        _ => Ok(J::from(text)),
     }
-    let mut out = Vec::new();
-    for b in rules {
-        let mut r = b.rule;
-        if b.checks.is_empty() && !b.broken {
-            let id = r.get("id").and_then(|x| x.as_str()).map(str::to_string);
-            problems.push(Problem::plain(id.as_deref(), Some(&place(b.first_row, None)), "the rule has no CHECK row: add one (CHECK, OverallWidth, at least, 813, mm)"));
-            continue;
-        }
-        if !b.types.is_empty() {
-            r.insert("types".into(), J::from(b.types));
-        }
-        if !b.when.is_empty() {
-            r.insert("if".into(), J::from(b.when));
-        }
-        r.insert("check".into(), J::from(b.checks));
-        out.push(J::Object(r));
+}
+
+/// Whether the property is the IFC class: not `Type` (the type object) nor `Category` (Revit's).
+fn is_class_property(property: &str) -> bool {
+    let mut name = property.to_lowercase();
+    name.retain(|c| c.is_alphanumeric());
+    matches!(name.as_str(), "class" | "ifcclass" | "entity" | "ifcentity")
+}
+
+/// What is wrong with a class name (or a pattern of class names), if anything.
+fn class_mistake(name: &str) -> Option<String> {
+    let has_prefix = name.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("ifc"));
+    if has_prefix && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '*' | '?' | '_')) {
+        return None;
     }
-    if !problems.is_empty() {
-        return Err(problems);
-    }
-    Ok(out)
+    let guess = format!("Ifc{}", name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+    let hint = did_you_mean((!has_prefix).then_some(guess.as_str()));
+    Some(format!("{name:?} is not an IFC class name (IfcDoor, IfcWall*, ...){hint}"))
+}
+
+/// A value written in quotes (`'IfcDoor'`, `"true"`) is the text inside.
+fn unquoted(s: String) -> String {
+    let t = s.trim();
+    let inside = ['\'', '"'].iter().find_map(|quote| t.strip_prefix(*quote)?.strip_suffix(*quote));
+    inside.map(str::to_string).unwrap_or(s)
 }
 
 #[cfg(test)]
@@ -1132,7 +1363,7 @@ CHECK,Name,exists,
 ";
         let j = from_table(t, ',').unwrap();
         assert!(j["rules"][0].get("types").is_none());
-        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001)");
+        assert_eq!(check(json!({"property": "OverallWidth", "op": "equals", "value": "1000 mm"})), "if(num([OverallWidth]) is null, lower(text([OverallWidth])) in ('1000 mm'), approx(convert(num([OverallWidth]), 'mm'), 1000, 0.001))");
     }
 
     #[test]

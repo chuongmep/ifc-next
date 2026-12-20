@@ -160,3 +160,18 @@ fn nested_composite_profiles_stop_at_the_point_limit() {
     assert_eq!(s.warnings.len(), 1, "{:?}", s.warnings);
     assert!(s.warnings[0].starts_with("#60:") && s.warnings[0].contains("points"), "{:?}", s.warnings);
 }
+
+#[test]
+fn styles_that_contain_themselves_are_read_once() {
+    let data = format!(
+        "#300=IFCPRESENTATIONSTYLEASSIGNMENT({});\n#301=IFCSTYLEDITEM(#40,(#300),$);\n",
+        repeated(300, 200)
+    );
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let m = model("#40", &data);
+        let k = Kernel::new(&m, Settings::default());
+        done.send(k.shape(100).unwrap().unwrap().triangle_count()).unwrap();
+    });
+    assert_eq!(wait.recv_timeout(QUICK), Ok(12));
+}

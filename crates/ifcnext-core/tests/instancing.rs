@@ -1,4 +1,4 @@
-﻿//! Settings::instancing: a mapped representation placed many times comes out
+﻿//! Settings::min_uses_to_share: a mapped representation placed many times comes out
 //! once, as a shared mesh plus a transform per product, with the same world
 //! geometry as the copied meshes.
 
@@ -60,8 +60,8 @@ ENDSEC;
 END-ISO-10303-21;
 ";
 
-fn kernel(m: &Model, instancing: usize) -> Kernel<'_> {
-    Kernel::new(m, Settings { instancing, ..Settings::default() })
+fn kernel(m: &Model, min_uses_to_share: usize) -> Kernel<'_> {
+    Kernel::new(m, Settings { min_uses_to_share, ..Settings::default() })
 }
 
 #[test]
@@ -114,9 +114,9 @@ fn an_opening_placed_as_a_mapped_item_cuts() {
     let whole = kernel(&a, 0).shape(101).unwrap().unwrap().world_mesh(0.001).volume();
     assert!(cut < whole - 1e-6, "{cut} {whole}");
     // shared (placed twice, threshold 2) or not, the mapped opening cuts the same
-    for instancing in [0, 2] {
-        let s = kernel(&b, instancing).shape(103).unwrap().unwrap();
+    for min_uses_to_share in [0, 2] {
+        let s = kernel(&b, min_uses_to_share).shape(103).unwrap().unwrap();
         assert!(s.warnings.is_empty(), "{:?}", s.warnings);
-        assert!((s.world_mesh(0.001).volume() - cut).abs() < 1e-9, "instancing {instancing}");
+        assert!((s.world_mesh(0.001).volume() - cut).abs() < 1e-9, "min_uses_to_share {min_uses_to_share}");
     }
 }

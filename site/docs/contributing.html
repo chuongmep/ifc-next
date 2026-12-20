@@ -24,8 +24,7 @@ documentation. This page explains how to work on the code and what a change need
 <h2>Development setup</h2>
 <pre data-lang="sh"><code>$ cargo build --workspace
 $ cargo test --workspace                       # unit, integration, CLI and C ABI tests
-$ cargo clippy --workspace --all-targets -- -D warnings
-$ cargo fmt --all</code></pre>
+$ cargo clippy --workspace --all-targets -- -D warnings</code></pre>
 <p>Useful extras:</p>
 <pre data-lang="sh"><code>$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
 $ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
@@ -41,8 +40,9 @@ $ node site/tools/check.mjs                                  # docs: links, exam
   and proof that the output is unchanged (for example, matching SHA-256 hashes of the converted files).</li>
   <li><b>New CLI options</b> show up automatically in <code>ifcnext describe</code>. Add a CLI test in
   <code>crates/ifcnext-cli/tests/cli.rs</code> and document the option on this site.</li>
-  <li><b>New ABI operations</b> are added in <code>crates/ifcnext-ffi/src/ops/</code>, listed in <code>docs/ABI.md</code>, and
-  covered by the ABI round-trip test. The 8 C functions stay stable (see <a href="c-abi.html#compatibility">compatibility</a>).</li>
+  <li><b>New ABI operations</b> are added in <code>crates/ifcnext-ops/src/ops/</code>, listed in <code>docs/ABI.md</code>, and
+  covered by the ABI round-trip test. The 8 C functions stay stable (see <a href="c-abi.html#compatibility">compatibility</a>). A model operation is one row
+  of <code>MODEL_OPS</code>: every front end reads that table, and a test asks for its line in the HTTP document.</li>
   <li><b>Bindings</b> report PASS from <code>bindings/test_all.ps1</code> on a real toolchain before they are called "tested".</li>
   <li>Clippy is clean with <code>-D warnings</code>.</li>
 </ul>
@@ -50,13 +50,18 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 <h2>Where things live</h2>
 <div class="table-wrap"><table>
 <tr><th>To change…</th><th>Edit</th></tr>
-<tr><td>Parsing, the index, the saved index format</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model.rs</code></td></tr>
-<tr><td>Element records, filters, grouping</td><td><code>crates/ifcnext-core/src/query.rs</code></td></tr>
+<tr><td>Parsing, the index, the saved index format</td><td><code>crates/ifcnext-core/src/step.rs</code>, <code>model/</code></td></tr>
+<tr><td>Element records, filters, grouping</td><td><code>crates/ifcnext-core/src/query/</code></td></tr>
 <tr><td>Geometry for a representation type</td><td><code>crates/ifcnext-core/src/geom/</code> (<code>solid.rs</code>, <code>profile.rs</code>, <code>curve.rs</code>, <code>csg.rs</code>)</td></tr>
 <tr><td>Triangulation and mesh repair</td><td><code>crates/ifcnext-core/src/tess.rs</code>, <code>mesh.rs</code></td></tr>
-<tr><td>Output formats</td><td><code>crates/ifcnext-core/src/export.rs</code></td></tr>
-<tr><td>CLI commands and the error contract</td><td><code>crates/ifcnext-cli/src/main.rs</code></td></tr>
-<tr><td>ABI operations</td><td><code>crates/ifcnext-ffi/src/ops/</code></td></tr>
+<tr><td>Output formats: meshes; everything else</td><td><code>crates/ifcnext-core/src/export.rs</code>; <code>crates/ifcnext-convert/src/</code></td></tr>
+<tr><td>Creating, editing, clashes, conversion, checks</td><td><code>crates/ifcnext-write/src/</code>, <code>crates/ifcnext-edit/src/</code>, <code>crates/ifcnext-clash/src/</code>, <code>crates/ifcnext-convert/src/</code>, <code>crates/ifcnext-validate/src/</code></td></tr>
+<tr><td>CLI commands and their options</td><td><code>crates/ifcnext-cli/src/cli.rs</code>, <code>cmd/</code></td></tr>
+<tr><td>The error contract of the CLI</td><td><code>crates/ifcnext-cli/src/error.rs</code></td></tr>
+<tr><td>An HTTP endpoint</td><td><code>crates/ifcnext-cli/src/http/routes/</code>, <code>openapi.rs</code></td></tr>
+<tr><td>An MCP tool</td><td><code>crates/ifcnext-cli/src/mcp.rs</code></td></tr>
+<tr><td>The served folder: models, uploads, open models</td><td><code>crates/ifcnext-cli/src/workspace/</code></td></tr>
+<tr><td>An operation (C ABI, SDKs, HTTP, MCP)</td><td><code>crates/ifcnext-ops/src/ops/</code></td></tr>
 <tr><td>A language binding</td><td><code>bindings/&lt;language&gt;/</code></td></tr>
 <tr><td>An application exporter</td><td><code>exporters/&lt;host&gt;/</code></td></tr>
 <tr><td>This website</td><td><code>site/</code> (see below)</td></tr>
@@ -74,7 +79,7 @@ and <code>dev</code> is merged into it when it is ready to ship.</p>
 <h2>Reporting a bug</h2>
 <ol class="steps">
 <li>Run the failing command with <code>-f json</code> and keep the full output and exit code.</li>
-<li>For geometry problems, run <code>cargo run --release --example audit -- file.ifc</code> and note the affected ids (<code>-v</code> on <code>convert</code> also lists them).</li>
+<li>For geometry problems, run <code>cargo run --release --example audit -- file.ifc</code> and note the affected ids (<code>-vv</code> on <code>convert</code> also lists them).</li>
 <li>Reduce the file if you can: <code>ifcnext query file.ifc '#id'</code> shows the entities involved.</li>
 <li>Include the ifcnext version (<code>ifcnext --version</code>), your OS, and which application exported the file.</li>
 </ol>
@@ -99,7 +104,7 @@ IFCPROJECT #1 "Demo École"
 …&lt;/code&gt;&lt;/pre&gt;</code></pre>
 <pre data-lang="sh"><code>$ cargo build --release
 $ node site/tools/check.mjs
-# 22 pages, 21 in sidebar, … search entries, … examples run
+# … pages, … in sidebar, … search entries, … examples run
 # OK</code></pre>
 
 <h2>Generated and copied files</h2>

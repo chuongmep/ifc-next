@@ -93,7 +93,7 @@ impl Bvh {
         let boxes = tris.iter().map(tri_box).collect();
         let planes = tris
             .iter()
-            .map(|t| match (t[1] - t[0]).cross(t[2] - t[0]).norm() {
+            .map(|t| match (t[1] - t[0]).cross(t[2] - t[0]).normalized() {
                 Some(n) => (n, n.dot(t[0])),
                 None => (V3::ZERO, 0.0),
             })
@@ -162,7 +162,7 @@ impl Bvh {
                     }
                 }
                 (false, false) => {
-                    if volume(&na.bb) >= volume(&nb.bb) {
+                    if half_surface_area(&na.bb) >= half_surface_area(&nb.bb) {
                         stack.extend([(na.first, b), (na.first + 1, b)]);
                     } else {
                         stack.extend([(a, nb.first), (a, nb.first + 1)]);
@@ -247,7 +247,7 @@ impl Bvh {
                     }
                 }
                 (false, false) => {
-                    if volume(&na.bb) >= volume(&nb.bb) {
+                    if half_surface_area(&na.bb) >= half_surface_area(&nb.bb) {
                         (0..2).for_each(|c| push(na.first + c, b, heap));
                     } else {
                         (0..2).for_each(|c| push(a, nb.first + c, heap));
@@ -288,9 +288,9 @@ impl Bvh {
     }
 }
 
-fn volume(b: &Aabb) -> f64 {
+fn half_surface_area(b: &Aabb) -> f64 {
     let s = b.size();
-    // surface-ish measure: flat boxes still split
+    // not the volume: flat boxes still split
     s.x * s.y + s.y * s.z + s.z * s.x
 }
 

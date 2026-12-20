@@ -20,8 +20,8 @@ triangles, in parallel.
 
 ```toml
 [dependencies]
-ifcnext = "0.2"
-ifcnext-clash = "0.2"
+ifcnext = "0.6"
+ifcnext-clash = "0.6"
 serde_json = "1"
 ```
 

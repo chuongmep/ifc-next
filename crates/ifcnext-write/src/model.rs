@@ -37,7 +37,7 @@ pub struct Options {
     /// When set, generated GlobalIds are derived from this seed and a counter,
     /// so repeated exports produce identical files.
     pub seed: Option<String>,
-    /// Stable keys for project / site / building GlobalIds (see [`guid::from_key`]).
+    /// Stable keys for project / site / building GlobalIds (see [`guid::from_key`](crate::guid::from_key)).
     pub project_key: Option<String>,
 }
 
@@ -162,6 +162,15 @@ impl PropValue {
             PropValue::Typed(_, v) => v.raw(integer),
         }
     }
+    /// What kind of value this is, as [`expected_value`] names them.
+    fn kind_name(&self) -> &'static str {
+        match self {
+            PropValue::Label(_) | PropValue::Text(_) => "a string",
+            PropValue::Bool(_) => "true or false",
+            PropValue::Integer(_) | PropValue::Real(_) => "a number",
+            PropValue::Typed(_, v) => v.kind_name(),
+        }
+    }
     /// The value as a STEP parameter, e.g. `IFCLABEL('x')`.
     pub fn to_step(&self) -> Result<String> {
         Ok(match self {
@@ -176,13 +185,28 @@ impl PropValue {
                 }
                 let u = t.to_ascii_uppercase();
                 let u = if u.starts_with("IFC") { u } else { format!("IFC{u}") };
-                let integer = matches!(
-                    u.as_str(),
-                    "IFCINTEGER" | "IFCPOSITIVEINTEGER" | "IFCDAYINMONTHNUMBER" | "IFCMONTHINYEARNUMBER" | "IFCYEARNUMBER" | "IFCTIMESTAMP" | "IFCINTEGERCOUNTRATEMEASURE"
-                );
-                format!("{u}({})", v.raw(integer))
+                if let Some(expected) = expected_value(&u) {
+                    if v.kind_name() != expected {
+                        bail!("{t} needs {expected}, not {}", v.raw(false));
+                    }
+                }
+                format!("{u}({})", v.raw(crate::schema::is_integer_type(&u)))
             }
         })
+    }
+}
+
+/// The kind of value the upper-case IFC type `ty` holds; `None` for a type
+/// not known here, whose value is written as given.
+fn expected_value(ty: &str) -> Option<&'static str> {
+    match ty {
+        "IFCLABEL" | "IFCTEXT" | "IFCIDENTIFIER" | "IFCDATE" | "IFCTIME" | "IFCDATETIME" | "IFCDURATION" | "IFCDESCRIPTIVEMEASURE" | "IFCURIREFERENCE" | "IFCGLOBALLYUNIQUEID" => Some("a string"),
+        "IFCBOOLEAN" | "IFCLOGICAL" => Some("true or false"),
+        "IFCREAL" | "IFCPARAMETERVALUE" => Some("a number"),
+        // a list of integers
+        "IFCCOMPOUNDPLANEANGLEMEASURE" => None,
+        _ if crate::schema::is_integer_type(ty) || ty.ends_with("MEASURE") => Some("a number"),
+        _ => None,
     }
 }
 
@@ -299,7 +323,7 @@ pub struct TypeDef {
     pub guid: Option<String>,
     /// Stable key from which the GlobalId is derived when `guid` is absent.
     pub key: Option<String>,
-    /// Material (from [`Writer::add_material`]) associated with the type.
+    /// Material (from [`Writer::add_material`](crate::Writer::add_material)) associated with the type.
     pub material: Option<Id>,
     /// Property sets attached to the type and inherited by its occurrences.
     pub psets: Vec<PropertySet>,
@@ -308,7 +332,7 @@ pub struct TypeDef {
 /// An element occurrence (or an `IfcSpace`).
 #[derive(Clone, Debug, Default)]
 pub struct ElementDef {
-    /// `IfcWall`, `IfcDoor`, ... (see [`schema::classes`]); unknown classes
+    /// `IfcWall`, `IfcDoor`, ... (see [`schema::classes`](crate::schema::classes)); unknown classes
     /// become `IfcBuildingElementProxy` with the class in ObjectType.
     pub class: String,
     /// Name.
@@ -331,11 +355,11 @@ pub struct ElementDef {
     pub storey: Option<Id>,
     /// World placement; geometry items are in this placement's coordinates.
     pub placement: Placement,
-    /// Geometry items from [`Writer::add_mesh`] / [`Writer::add_extrusion`].
+    /// Geometry items from [`Writer::add_mesh`](crate::Writer::add_mesh) / [`Writer::add_extrusion`](crate::Writer::add_extrusion).
     pub items: Vec<Id>,
-    /// Element type (from [`Writer::add_type`]).
+    /// Element type (from [`Writer::add_type`](crate::Writer::add_type)).
     pub type_id: Option<Id>,
-    /// Material (from [`Writer::add_material`]).
+    /// Material (from [`Writer::add_material`](crate::Writer::add_material)).
     pub material: Option<Id>,
     /// Colour for items that have none (else the material colour).
     pub color: Option<Rgba>,
@@ -350,8 +374,8 @@ pub struct ElementDef {
 }
 
 /// An opening (`IfcOpeningElement`) that voids a host element, see
-/// [`Writer::add_opening`]. A door or window that fills it is linked with
-/// [`Writer::add_fill`].
+/// [`Writer::add_opening`](crate::Writer::add_opening). A door or window that fills it is linked with
+/// [`Writer::add_fill`](crate::Writer::add_fill).
 #[derive(Clone, Debug, Default)]
 pub struct OpeningDef {
     /// Name.
@@ -366,7 +390,7 @@ pub struct OpeningDef {
     pub items: Vec<Id>,
 }
 
-/// What [`Writer::finish`] reports.
+/// What [`Writer::finish`](crate::Writer::finish) reports.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
     /// Entities written.
@@ -403,7 +427,7 @@ pub struct BaseStorey {
 }
 
 /// What a writer appending to an existing file needs to know about it
-/// (see [`Writer::append`]). Every id must exist in that file.
+/// (see [`Writer::append`](crate::Writer::append)). Every id must exist in that file.
 #[derive(Clone, Debug, Default)]
 pub struct Base {
     /// First id to use: larger than every id in the file.
@@ -425,7 +449,7 @@ pub struct Base {
 }
 
 /// Relationships an appending writer leaves to its caller, who merges them
-/// into the file's existing relationships (see [`Writer::take_relations`]).
+/// into the file's existing relationships (see [`Writer::take_relations`](crate::Writer::take_relations)).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Relations {
     /// `IfcRelContainedInSpatialStructure`: (structure, elements).

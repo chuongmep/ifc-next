@@ -2,7 +2,7 @@
 //! The same code is on the crate's page (README.md).
 //!
 //!     cargo run -p ifcnext --example properties -- model.ifc
-use ifcnext::query::{Filter, Query, Val};
+use ifcnext::query::{Filter, Query, FieldValue};
 use ifcnext::{meta, units::Units, Model};
 use std::collections::HashMap;
 
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     walls.run(&m, |r| {
-        let text = |f: &str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{}: {}", text("name"), fields.iter().map(|f| text(f)).collect::<Vec<_>>().join(", "));
         true
     })?;
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let unit: HashMap<String, String> = meta::field_units(&m, &units, &fields).into_iter().collect();
     walls.run(&m, |r| {
         for f in &fields {
-            let v = r.get(f).map(Val::to_text).unwrap_or_default();
+            let v = r.get(f).map(FieldValue::to_text).unwrap_or_default();
             let u = unit.get(f).map_or("", String::as_str);
             println!("{}", format!("  {f} = {v} {u}").trim_end());
         }

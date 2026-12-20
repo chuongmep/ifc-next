@@ -1,0 +1,123 @@
+//! `create` and `edit`: writing a model as a new file of the store.
+
+use super::paths::{client_path, is_ifc, is_model, model_path};
+use super::{model_arg, Session};
+use crate::access::Access;
+use crate::files::{self, Store};
+use ifcnext_ops::{ops, ErrorCode, OpError, OpResult};
+use serde_json::{json, Value as Json};
+use std::fs;
+use std::path::PathBuf;
+
+impl Session {
+    /// `forbidden` unless writes are on; `doing` names the refused action.
+    pub(super) fn require_writable(&self, doing: &str) -> OpResult<()> {
+        if self.writable {
+            return Ok(());
+        }
+        Err(OpError::new(ErrorCode::Forbidden, format!("{doing} files is disabled on this server (ifcnext serve --allow-write or IFCNEXT_ALLOW_WRITE=true; ifcnext mcp --allow-write)")))
+    }
+
+    /// Write a new IFC model named `path` from writer options plus `ops`
+    /// (see `ifcnext_write::json::build`), as a new file. A path that names a
+    /// model already is refused unless `"overwrite": true` (a new version).
+    pub fn create(&self, args: &Json) -> OpResult<Json> {
+        self.require_writable("creating")?;
+        let st = self.root.store_for("creating models")?;
+        let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
+        let path = model_path(rel)?;
+        self.caller.require_access(&path, Access::Write)?;
+        let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+        if !overwrite {
+            self.refuse_existing(&path, "pass \"overwrite\": true")?;
+        }
+        let mut spec = args.clone();
+        if let Some(m) = spec.as_object_mut() {
+            for k in ["op", "path", "overwrite", "model"] {
+                m.remove(k);
+            }
+        }
+        let tmp = self.files.temp(st).map_err(|e| self.hide_server_paths(e))?;
+        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.hide_server_paths(e));
+        self.add_written(st, &path, tmp, out, !overwrite)
+    }
+
+    /// Add the model just written to `tmp` as the next version of `path`; the
+    /// reply is `out` (the writer's report), naming the new file.
+    fn add_written(&self, st: Store, path: &str, tmp: PathBuf, out: OpResult<Json>, only_new: bool) -> OpResult<Json> {
+        let mut out = match out {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        let received = self.files.receive_written_file(st, tmp.clone()).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        });
+        let received = received.map_err(|e| self.hide_server_paths(e))?;
+        let meta = self.files.add(st, path, received, only_new).map_err(|e| self.hide_server_paths(e))?;
+        out["path"] = json!(meta.path);
+        out["model"] = json!(meta.path);
+        out["id"] = json!(meta.id);
+        out["version"] = json!(meta.version);
+        Ok(out)
+    }
+
+    /// `exists` when `path` names a model already (a file the API wrote, or
+    /// one in the folder).
+    pub(super) fn refuse_existing(&self, path: &str, how: &str) -> OpResult<()> {
+        let st = self.root.store_for("writing models")?;
+        let plain = !self.root.is_remote() && self.root.resolve(path).is_ok();
+        if plain || self.files.find(st, path).map_err(|e| self.hide_server_paths(e))?.is_some() {
+            return Err(OpError::new(ErrorCode::Exists, format!("{path} exists; {how} to add a new version")));
+        }
+        Ok(())
+    }
+
+    /// Edit the model `model` (a path or a file id) with `ops` (see
+    /// `ifcnext_edit::json`). A failing operation writes nothing; a model
+    /// named by `output` is kept unless `"overwrite": true`.
+    ///
+    /// The result is a new file: the next version of the model's path, or of
+    /// `output`. The model edited is not changed.
+    pub fn edit(&self, args: &Json) -> OpResult<Json> {
+        self.require_writable("editing")?;
+        let st = self.root.store_for("editing models")?;
+        let rel = model_arg(args)?;
+        if !files::is_id(rel) {
+            self.caller.require_access(rel, Access::Read)?;
+        }
+        let (input, path) = match self.files.find(st, rel).map_err(|e| self.hide_server_paths(e))? {
+            Some(m) => {
+                self.caller.require_access(&m.path, Access::Read)?;
+                (self.files.unpacked_file(st, &m).map_err(|e| self.hide_server_paths(e))?, m.path)
+            }
+            None if self.root.is_remote() => return Err(OpError::new(ErrorCode::BadRequest, format!("{rel}: only models added through the API (an upload, create or edit) can be edited in {}", self.root.display()))),
+            None => (self.root.resolve(rel)?, client_path(rel)),
+        };
+        // only plain .ifc models are edited: the editor reads the file as it is
+        if !is_ifc(&input) {
+            let why = if is_model(&input) { "a .ifc.gz is served read-only: unpack it to a .ifc to edit it" } else { "only .ifc models can be edited" };
+            return Err(OpError::new(ErrorCode::BadRequest, format!("{}: {why}", client_path(rel))));
+        }
+        let path = model_path(&path)?;
+        let (path, only_new) = match args.get("output").and_then(Json::as_str) {
+            Some(o) => {
+                let o = model_path(o)?;
+                // first: whether a model out of its scope exists is not the caller's to know
+                self.caller.require_access(&o, Access::Write)?;
+                let only_new = !args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
+                if only_new {
+                    self.refuse_existing(&o, "pass \"overwrite\": true")?;
+                }
+                (o, only_new)
+            }
+            None => (path, false),
+        };
+        self.caller.require_access(&path, Access::Write)?;
+        let tmp = self.files.temp(st).map_err(|e| self.hide_server_paths(e))?;
+        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.hide_server_paths(e));
+        self.add_written(st, &path, tmp, out, only_new)
+    }
+}

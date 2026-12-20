@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a9c188c3ef90">
+<meta name="ifcnext-source" content="b8041c864547">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -27,6 +27,9 @@
   <a class="card" href="#on-your-own-computer"><h4>你的电脑</h4><p>仅供本机上的智能体和脚本使用。无需令牌，不对外暴露任何内容。</p></a>
   <a class="card" href="#docker"><h4>Docker</h4><p>面向团队的服务器：一个容器、一个模型文件夹、一个令牌。</p></a>
   <a class="card" href="#linux-service-systemd"><h4>Linux 服务</h4><p>在 systemd 下运行二进制文件，无需 Docker。</p></a>
+  <a class="card" href="#environments"><h4>开发与生产</h4><p>所有环境写在一个 <code>ifcnext.toml</code> 中：一台机器全部运行，或每个环境一台。</p></a>
+  <a class="card" href="#your-domain"><h4>你的域名</h4><p>用 Caddy 在 <code>bim.example.com</code> 上提供 HTTPS，证书自动获取。</p></a>
+  <a class="card" href="#storage"><h4>存储</h4><p>文件夹、S3、R2、Google Cloud、Azure、你自己服务器上的 MinIO：分步说明。</p></a>
 </div>
 
 <h2 id="on-your-own-computer">在你自己的电脑上</h2>
@@ -37,7 +40,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>每次发布都会向 GitHub Container Registry 推送 <code>linux/amd64</code> 和 <code>linux/arm64</code> 的镜像，
-标签为版本号（如 <code>0.5.0</code>）、对应的次版本号以及 <code>latest</code>：</p>
+标签为版本号（如 <code>0.6.0</code>）、对应的次版本号以及 <code>latest</code>：</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>也可以从克隆的仓库自行构建：<code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>之后你只需要
@@ -48,7 +51,7 @@ mkdir models                                         # put your .ifc files here
 echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" &gt; .env
 docker compose up -d                                 # starts the image (pulls it once it is published)
 
-curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/v1/models</code></pre>
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models</code></pre>
 <p>或者不使用 Compose：</p>
 <pre data-lang="sh"><code>TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
 docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
@@ -62,7 +65,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <div class="table-wrap"><table>
 <tr><th>镜像标签</th><th>内容</th></tr>
 <tr><td><code>latest</code></td><td>最新发布版本（<code>compose.yaml</code> 中的默认值）</td></tr>
-<tr><td><code>0.2.0</code>、<code>0.2</code></td><td>某个发布版本，或某个次版本的最新补丁。生产环境请固定使用其中之一。</td></tr>
+<tr><td><code>X.Y.Z</code>、<code>X.Y</code></td><td>某个发布版本，或某个次版本的最新补丁。生产环境请固定使用其中之一。</td></tr>
 <tr><td><code>edge</code></td><td><code>main</code> 分支，每次提交都会重新构建</td></tr>
 </table></div>
 
@@ -71,11 +74,17 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <code>compose.yaml</code>。修改后再次运行 <code>docker compose up -d</code>。</p>
 <div class="table-wrap"><table>
 <tr><th>变量</th><th>默认值</th><th>含义</th></tr>
-<tr><td><code>IFCNEXT_TOKEN</code></td><td>必填</td><td>客户端发送的 bearer 令牌（<a href="http-api.html#authorization">Authorization</a>）</td></tr>
+<tr><td><code>IFCNEXT_TOKEN</code></td><td>此项，或管理员登录</td><td>客户端发送的 bearer 令牌（<a href="http-api.html#authorization">Authorization</a>）</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>无</td><td>管理员的用户名，用于 <code>POST /api/v1/auth/login</code> 登录（<a href="http-api.html#login">管理员登录</a>）</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>无</td><td>管理员的密码，至少 12 个字符。登录和下载链接使用存储中的 <code>.ifcnext/login/secret.json</code> 签名。若服务器报告该文件已损坏，请删除它并重新启动：所有人需要重新登录，之前生成的链接随之失效。</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>镜像标签</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>主机上的端口</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>存放 <code>.ifc</code> 文件的文件夹，以 <code>/data</code> 提供</td></tr>
-<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>PUT /v1/files/{path}</code></td></tr>
+<tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>改用存储桶：<code>s3://bucket/prefix</code>、<code>gs://…</code>、<code>az://account/container/…</code>，其凭据写在 <code>.env</code> 中（<code>AWS_*</code>、<code>GCS_HMAC_*</code>、<code>AZURE_STORAGE_*</code>；各服务商的分步说明见<a href="#storage">存储服务商</a>）</td></tr>
+<tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>容器内存的 40%</td><td>打开的模型可占用的内存（见<a href="#memory">内存</a>）</td></tr>
+<tr><td><code>IFCNEXT_DOMAIN</code></td><td>无</td><td>你的域名，用于 <code>docker compose --profile https up -d</code>（见<a href="#your-domain">下文</a>）</td></tr>
+<tr><td><code>IFCNEXT_CACHE_MAX_MB</code></td><td><code>10240</code></td><td>为从存储桶获取的模型保留的磁盘空间（<code>ifcnext-cache</code> 卷）</td></tr>
+<tr><td><code>IFCNEXT_ALLOW_UPLOAD</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>PUT /api/v1/files/{path}</code></td></tr>
 <tr><td><code>IFCNEXT_ALLOW_WRITE</code></td><td><code>false</code></td><td>设为 <code>true</code> 时启用 <code>create</code> 和 <code>edit</code>（HTTP 和 MCP）</td></tr>
 <tr><td><code>IFCNEXT_MAX_UPLOAD_MB</code></td><td><code>1024</code></td><td>最大上传大小（MB）；<code>0</code> 表示不限</td></tr>
 <tr><td><code>IFCNEXT_MAX_MODEL_MB</code></td><td><code>4096</code></td><td>内存中可保存的最大模型（MB）（<code>.ifc.gz</code> 按解压后计算，或来自存储桶的模型）；<code>0</code> 表示不限</td></tr>
@@ -124,12 +133,195 @@ sudo systemctl enable --now ifcnext</code></pre>
 是 <code>change-me</code> 之类的占位值时，服务都不会启动。其他设置（<code>IFCNEXT_ALLOW_UPLOAD</code>、
 <code>IFCNEXT_ALLOW_WRITE</code> 等）也可以写在同一个文件中。</p>
 
+<h2 id="environments">开发与生产共用一个文件</h2>
+<p><code>ifcnext.toml</code> 列出服务器的各个环境：每个环境有自己的端口、存储和令牌，API 相同。可以从
+<a href="https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml"><code>ifcnext.example.toml</code></a> 开始：</p>
+<pre data-lang="toml"><code>[defaults]                       # every environment, unless it says otherwise
+uploads = true
+
+[env.dev]
+bind  = "127.0.0.1:8081"
+store = "./models-dev"           # a folder (relative to this file), s3://, gs://, az://
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+
+[env.prod]
+bind  = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors  = ["https://app.example.com"]
+[env.prod.credentials]           # this environment's storage account
+AWS_ACCESS_KEY_ID     = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION            = "eu-west-1"</code></pre>
+<pre data-lang="sh"><code>ifcnext serve --config ifcnext.toml --check      # open every store, check every token, then exit
+ifcnext serve --config ifcnext.toml              # one machine: every environment, one port each
+ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file</code></pre>
+<ul>
+<li><b>文件中不含密钥。</b>值可以写成 <code>{ env = "NAME" }</code> 或 <code>{ file = "path" }</code>（Docker
+和 Kubernetes secret），因此该文件可以和代码一起提交。</li>
+<li><b>每个环境一个令牌。</b>无论监听在哪里（通常经由代理暴露在互联网上），每个环境都需要令牌；或者在你自己的认证代理之后设置
+<code>no_auth = true</code>。过短的令牌以及 <code>change-me</code> 之类的占位值会被拒绝。</li>
+<li><b>所有错误都在启动时暴露。</b>拼错的键、缺失的变量、无法列出的存储桶或错误的凭据，都会让服务器在打开端口之前停止，并指出是哪个环境。</li>
+<li><b>环境变量同样可用。</b><code>IFCNEXT_CONFIG</code> 和 <code>IFCNEXT_ENV</code> 分别对应
+<code>--config</code> 和 <code>--env</code>。没有配置文件时，<code>IFCNEXT_ROOT</code>、<code>IFCNEXT_BIND</code> 和
+<code>PORT</code>（由 Render、Railway、Cloud Run 和 Heroku 设置；此时服务器监听
+<code>0.0.0.0:$PORT</code>）设定存储和地址。</li>
+</ul>
+<p>上传、创建和编辑的模型以 id 保存在每个存储的 <code>.ifcnext/files</code> 中，再次写入同一路径会产生新版本（见 <a href="http-api.html#files">文件</a>）。它们以压缩形式（gzip）存储，打开时先解压一次到磁盘缓存（<code>cache_dir</code>，默认为用户的缓存文件夹，超过
+<code>cache_max_mb</code> 时清理，默认 10 GiB）。</p>
+
+<h2 id="storage">存储服务商</h2>
+<p>存储是保存上传、创建和编辑的模型的地方：一个文件夹，或下列任一服务商的存储桶。它们之间只有设置不同，代码完全一样。
+每一节说明要在服务商处创建什么，以及要在
+<code>.env</code>（Docker，见 <a href="https://github.com/chuongmep/ifc-next/blob/main/.env.example"><code>.env.example</code></a>）
+或 <code>ifcnext serve</code> 的环境中设置什么。在 <a href="#environments"><code>ifcnext.toml</code></a> 中，
+同样的名称写在 <code>[env.NAME.credentials]</code> 下，因此开发和生产可以使用两个不同的服务商。</p>
+<p>然后在开放端口之前检查设置；缺失的存储桶、错误的密钥或错误的区域都会在这里指出：</p>
+<pre data-lang="sh"><code>docker compose run --rm ifcnext serve --check    # Docker
+ifcnext serve --check                            # the binary, with the same variables set</code></pre>
+<p>密钥需要能列出存储桶并读取对象；启用上传或写入时，还需要能在 <code>IFCNEXT_STORE</code> 的前缀下写入和删除对象。
+文件以压缩形式存放在 <code>&lt;prefix&gt;/.ifcnext/files</code> 下；前缀下的其他对象按其路径以只读方式提供。</p>
+
+<h3 id="storage-folder">文件夹（你自己的磁盘）</h3>
+<p>无需创建任何东西：这是默认方式。模型就是文件夹中的文件，上传的文件进入其 <code>.ifcnext/files</code>。
+像备份其他文件夹一样备份它即可。</p>
+<pre data-lang="sh"><code>IFCNEXT_MODELS=./models        # the folder on the host (Docker mounts it as /data)
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)</code></pre>
+
+<h3 id="storage-aws">Amazon S3</h3>
+<ol class="steps">
+<li>创建存储桶（S3 › Create bucket），区域选择服务器运行的区域。保持 "Block all public access" 开启。</li>
+<li>为 ifcnext 创建一个 IAM 用户并附加此策略（替换 <code>example-bim</code> 和前缀
+<code>ifc</code>），然后为其创建访问密钥（Security credentials › Create access key）：
+<pre data-lang="json"><code>{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::example-bim",
+      "Condition": { "StringLike": { "s3:prefix": "ifc/*" } } },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::example-bim/ifc/*" }
+  ]
+}</code></pre></li>
+<li>在 <code>.env</code> 中：
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ACCESS_KEY_ID=AKIA...
+AWS_SECRET_ACCESS_KEY=...
+AWS_REGION=eu-west-1            # the bucket's region</code></pre></li>
+</ol>
+<p>在带角色的 EC2、ECS 或 EKS 上，短期密钥同样可用：另外设置 <code>AWS_SESSION_TOKEN</code>。</p>
+
+<h3 id="storage-r2">Cloudflare R2</h3>
+<ol class="steps">
+<li>R2 › Create bucket。记下 R2 概览页上显示的账户 id。</li>
+<li>R2 › Manage API tokens › Create API token：权限选 "Object Read &amp; Write"，仅应用于该存储桶。复制
+Access Key ID 和 Secret Access Key（只显示一次）。</li>
+<li>在 <code>.env</code> 中：
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://&lt;account-id&gt;.r2.cloudflarestorage.com
+AWS_REGION=auto
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre></li>
+</ol>
+<p>R2 不收取出站流量费用，因此客户端下载模型不会产生额外费用。</p>
+
+<h3 id="storage-own-server">你自己的服务器：MinIO、Garage、Ceph</h3>
+<p>要把数据保存在你自己的机器上，可运行一个 S3 兼容服务器，并让 ifcnext 指向它。以 MinIO 为例：</p>
+<pre data-lang="sh"><code>docker run -d --name minio -p 9000:9000 -p 9001:9001 -v /srv/minio:/data \
+  -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD="$(openssl rand -hex 16)" \
+  quay.io/minio/minio server /data --console-address :9001
+# in the console (http://host:9001): create the bucket "bim", then Access Keys › Create access key</code></pre>
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://bim/ifc
+AWS_ENDPOINT_URL=http://10.0.0.5:9000     # the MinIO address, as the ifcnext machine reaches it
+AWS_REGION=us-east-1                      # MinIO's default region
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre>
+<p>Garage：<code>AWS_ENDPOINT_URL=http://host:3900</code> 和 <code>AWS_REGION=garage</code>（即其
+<code>s3_region</code>）。Ceph RGW：网关的地址，区域使用其 zonegroup（通常为
+<code>default</code>）。只在私有网络中使用 <code>http://</code>；跨互联网访问时，请在前面加上 HTTPS。</p>
+
+<h3 id="storage-s3-compatible">其他 S3 兼容服务商</h3>
+<p>创建一个存储桶和一个对其有读写权限的访问密钥，然后按下表设置端点和区域
+（<code>&lt;region&gt;</code> 是存储桶所在区域，采用服务商的命名）：</p>
+<div class="table-wrap"><table>
+<tr><th>服务商</th><th><code>AWS_ENDPOINT_URL</code></th><th><code>AWS_REGION</code></th><th>密钥</th></tr>
+<tr><td>Backblaze B2</td><td><code>https://s3.&lt;region&gt;.backblazeb2.com</code></td><td><code>us-west-004</code>, …</td><td>App Keys › Add a New Application Key：keyID 和 applicationKey</td></tr>
+<tr><td>Wasabi</td><td><code>https://s3.&lt;region&gt;.wasabisys.com</code></td><td><code>eu-central-1</code>, …</td><td>Access Keys › Create new access key</td></tr>
+<tr><td>DigitalOcean Spaces</td><td><code>https://&lt;region&gt;.digitaloceanspaces.com</code></td><td><code>nyc3</code>, …</td><td>API › Spaces Keys</td></tr>
+<tr><td>Hetzner Object Storage</td><td><code>https://&lt;location&gt;.your-objectstorage.com</code></td><td><code>fsn1</code>, <code>nbg1</code>, <code>hel1</code></td><td>Security › S3 credentials</td></tr>
+<tr><td>Scaleway</td><td><code>https://s3.&lt;region&gt;.scw.cloud</code></td><td><code>fr-par</code>, …</td><td>IAM › API keys</td></tr>
+<tr><td>OVHcloud</td><td><code>https://s3.&lt;region&gt;.io.cloud.ovh.net</code></td><td><code>gra</code>, …</td><td>Object Storage › S3 users</td></tr>
+<tr><td>腾讯云 COS</td><td><code>https://cos.&lt;region&gt;.myqcloud.com</code></td><td><code>ap-guangzhou</code>, …</td><td>API 密钥（SecretId、SecretKey）；另需 <code>AWS_S3_ADDRESSING_STYLE=virtual</code></td></tr>
+<tr><td>阿里云 OSS</td><td><code>https://oss-&lt;region&gt;.aliyuncs.com</code></td><td>按 OSS 的 S3 兼容指南给出的值</td><td>AccessKey ID 和 secret；另需 <code>AWS_S3_ADDRESSING_STYLE=virtual</code></td></tr>
+</table></div>
+<pre data-lang="sh"><code>IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://s3.eu-central-1.wasabisys.com
+AWS_REGION=eu-central-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...</code></pre>
+<p>存储桶按 <code>endpoint/bucket</code> 寻址，上表所有服务商都支持这种方式，只有标注了
+<code>virtual</code> 的两家例外（<code>bucket.endpoint</code>）。区域不匹配会在
+<code>--check</code> 时报签名错误。</p>
+
+<h3 id="storage-gcs">Google Cloud Storage</h3>
+<ol class="steps">
+<li>Cloud Storage › Buckets › Create。</li>
+<li>创建一个服务账号，并在存储桶上授予它 "Storage Object Admin" 角色（Bucket › Permissions ›
+Grant access）。</li>
+<li>Cloud Storage › Settings › Interoperability › Create a key for a service account：选择该服务账号，复制访问密钥和
+secret。</li>
+<li>在 <code>.env</code> 中：
+<pre data-lang="sh"><code>IFCNEXT_STORE=gs://example-bim/ifc
+GCS_HMAC_ACCESS_ID=GOOG1E...
+GCS_HMAC_SECRET=...</code></pre></li>
+</ol>
+
+<h3 id="storage-azure">Azure Blob Storage</h3>
+<ol class="steps">
+<li>创建一个存储账户，并在其中创建一个私有容器（Data storage › Containers › + Container）。</li>
+<li>Container › Shared access tokens：权限选 Read、Add、Create、Write、Delete 和 List，设置到期日期，然后点
+Generate SAS token and URL；复制 "Blob SAS token"。（或者使用账户密钥：Security + networking › Access
+keys › key1，它可以访问整个账户。）</li>
+<li>在 <code>.env</code> 中：
+<pre data-lang="sh"><code>IFCNEXT_STORE=az://exampleaccount/bim/ifc     # account / container / prefix
+AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&amp;ss=...  # or AZURE_STORAGE_KEY=&lt;key1&gt;</code></pre></li>
+</ol>
+<p>SAS 令牌在到期日后失效：请在日历中设置提醒，或改用密钥。对于 Azurite
+或主权云，设置 <code>AZURE_STORAGE_BLOB_ENDPOINT</code>（Azurite：
+<code>http://127.0.0.1:10000/devstoreaccount1</code>）。</p>
+
+<h2 id="memory">内存</h2>
+<p>模型从磁盘上的文件进行内存映射：普通 <code>.ifc</code> 就地映射；<code>.ifc.gz</code>、已存储的文件或存储桶中的模型则从解压到缓存文件夹的副本映射。之后每个实体大约占用 16 字节内存（一个含 340 万个实体的 150 MB 模型：约 50 MB）；其内存页由系统决定何时释放。整个服务器打开的模型总量保持在 <code>memory_mb</code>（<code>--memory-mb</code>、
+<code>IFCNEXT_MEMORY_MB</code>）以下：最久未使用的模型会被关闭以腾出空间。默认值为机器内存的 40%，或容器内存上限的 40%，因此 2 GB 的机器无需任何设置即可运行。<code>GET /health</code> 显示模型占用的内存（<code>memory_mb.models</code>）和上限；如果一直是满的，请给服务器更多内存。</p>
+<div class="table-wrap"><table>
+<tr><th>机器</th><th>设置</th></tr>
+<tr><td>2 GB</td><td>无（<code>memory_mb</code> 为 800；实测：同时打开十个 150 MB 模型，峰值为 840 MB）</td></tr>
+<tr><td>8 GB</td><td>无（3200），或在不运行其他程序的机器上设置 <code>memory_mb = 6000</code></td></tr>
+<tr><td>多个环境</td><td><code>[defaults] memory_mb</code> 是整个服务器的上限；
+  <code>[env.prod] memory_mb</code> 是该环境自己的上限，其余环境共享剩下的部分</td></tr>
+</table></div>
+<p>磁盘上存放存储中的压缩文件以及缓存中解压后的副本：请为缓存文件夹预留足够空间，容纳同时打开的模型，再加上 <code>cache_max_mb</code>。</p>
+
+<h2 id="your-domain">在你的域名上提供 HTTPS</h2>
+<ol class="steps">
+<li>把域名（<code>bim.example.com</code>）的一条 DNS 记录指向该机器，并开放 80 和 443 端口。</li>
+<li>使用 Docker：<code>echo "IFCNEXT_DOMAIN=bim.example.com" &gt;&gt; .env</code>，然后运行
+<code>docker compose --profile https up -d</code>。Compose 会用
+<a href="https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile"><code>deploy/Caddyfile</code></a> 启动 Caddy；它会获取证书并自动续期。</li>
+<li>不使用 Docker：<a href="https://caddyserver.com/docs/install">安装 Caddy</a>，并在
+<code>/etc/caddy/Caddyfile</code> 中为每个环境配置一个站点：
+<pre data-lang="sh"><code>bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }</code></pre></li>
+<li>检查：<code>curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models</code></li>
+</ol>
+
 <h2 id="https-with-a-reverse-proxy">通过反向代理提供 HTTPS</h2>
 <p>ifcnext 只提供普通 HTTP。请把它放在终结 TLS 的代理之后，使令牌绝不会以明文在网络上传输。把 ifcnext 绑定到
 <code>127.0.0.1</code>，由代理面向互联网：只有代理才能访问 ifcnext 的端口。当 <code>--bind</code> 不是回环地址时，
 <code>ifcnext serve</code> 会打印警告。其内置 HTTP 服务器有固定限制（请求行和每个请求头 8 KiB、100 个请求头、
-发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），但没有 TLS、没有速率限制，也没有按客户端的限制：
-这些由代理补充。</p>
+发送请求头部 30 s、<code>--max-connections</code> 个打开的连接），会断开 30 s 内未发送任何请求体数据或 60 s 内未接收任何响应数据的客户端，
+并有按 API 密钥和按地址的<a href="http-api.html#rate-limits">速率限制</a>，但没有 TLS，也不限制整个请求的总时长：这些由代理补充。</p>
 <div class="callout warn">
 <strong>在 localhost 之外暴露 serve</strong>
 不要把 <code>ifcnext serve</code> 直接放在公网上。请在 nginx 或 Caddy 等反向代理之后运行它，由代理终结 TLS，
@@ -173,30 +365,52 @@ ifc.example.com {
 </div>
 </div>
 
+<h3 id="api-path">与网站共用一个域名</h3>
+<p>API 位于 <code>/api/v1</code> 之下，<code>/api/health</code> 和 <code>/api/mcp</code> 的响应与 <code>/health</code> 和 <code>/mcp</code> 相同，因此域名的代理可以把 <code>/api/*</code> 转给 ifcnext，其余路径转给网站。客户端随后使用 <code>https://example.com/api/v1</code>，MCP 客户端使用 <code>https://example.com/api/mcp</code>。0.4 的路径（<code>/v1/...</code>）仍然可用。</p>
+<pre data-lang="sh"><code># Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}</code></pre>
+
 <h2 id="security-model">安全模型</h2>
 <ul>
 <li><b>默认仅本地。</b>不指定 <code>--bind</code> 时，服务器只监听 <code>127.0.0.1</code>。绑定其他任何地址都需要令牌
 （<code>IFCNEXT_TOKEN</code>），或在代理已负责认证时显式指定 <code>--no-auth</code>。见
 <a href="http-api.html#authorization">Authorization</a>。</li>
 <li><b>除非另行指定，否则只读。</b>上传需要 <code>--allow-upload</code>，<code>create</code> /
-<code>edit</code> 需要 <code>--allow-write</code>。没有这些选项时，令牌持有者只能读取。写入是原子操作：
-只有新版本完整写好后才会替换文件。</li>
+<code>edit</code> 需要 <code>--allow-write</code>。没有这些选项时，令牌持有者只能读取。任何内容都不会被覆盖：
+每次上传、创建和编辑都会新增一个版本，且只在其文件完整写好后才会记录。</li>
 <li><b>限定在一个文件夹内。</b>模型路径相对于 <code>--root</code>，以 <code>/</code> 分隔
 （<code>\</code> 视为 <code>/</code>）。空段、<code>.</code> 和 <code>..</code>、绝对路径、盘符以及指向文件夹外部的符号链接都会以
 <code>403 forbidden</code> 拒绝。在存储桶或 Web 根目录下，这同样能阻止客户端访问主机上的其他路径、其他存储桶和其他容器。</li>
-<li><b>内存有上限。</b>本地模型采用内存映射。<code>.ifc.gz</code>（解压后）或来自
-<code>s3://</code>、<code>az://</code>、<code>https://</code> 的模型保存在内存中，上限为 <code>--max-model-mb</code>
-（<code>IFCNEXT_MAX_MODEL_MB</code>，默认 4096；更大的返回 <code>413 too_large</code>）。上传在
-<code>--max-upload-mb</code>（默认 1024）处截止。流以有限大小的批次生成，同时最多保持
+<li><b>内存有上限。</b>模型采用内存映射：<code>.ifc.gz</code> 或来自 <code>s3://</code>、
+<code>az://</code>、<code>https://</code> 的模型会先解压到缓存文件夹，上限为 <code>--max-model-mb</code>
+（<code>IFCNEXT_MAX_MODEL_MB</code>，默认 4096；更大的返回 <code>413 too_large</code>）。打开的模型总量保持在
+<code>--memory-mb</code> 以下（见<a href="#memory">内存</a>）。上传在 <code>--max-upload-mb</code>
+（默认 1024）处截止，同时保存在内存中的请求体上限为 64 MB（超出返回 <code>503</code>），并且一次只运行一个转换。
+流以有限大小的批次生成，同时最多保持
 <code>--max-models</code> 个模型处于打开状态。</li>
-<li><b>单一令牌。</b>持有令牌的人拥有相同的访问权限。如需按用户控制访问，把服务器放在身份感知代理
-（OAuth2 Proxy、Cloudflare Access、Tailscale）之后并使用 <code>--no-auth</code>。如需区分只读和读写用户，
-在同一文件夹上运行两个服务器，其中一个带 <code>--allow-write</code> 并使用自己的令牌。</li>
+<li><b>每人一个密钥。</b>持有服务器令牌的人就是管理员。请改为给用户和程序发放
+<a href="http-api.html#api-keys">API 密钥</a>：每个密钥只能读取、写入或管理你指定的项目和文件夹，可以设置过期时间，撤销时无需重启。
+或者由身份感知代理（OAuth2 Proxy、Cloudflare Access、Tailscale）决定谁可以进入，并使用 <code>--no-auth</code>：此时被放行的人权限都相同。</li>
 </ul>
 
 <h2 id="large-models-on-a-server">服务器上的大型模型</h2>
 <ol class="steps">
-<li>把文件复制到服务器，或用 <code>PUT /v1/files/…</code> 上传。</li>
+<li>把文件复制到服务器，或用 <code>PUT /api/v1/files/…</code> 上传。</li>
 <li>为它构建一次索引：<code>ifcnext index /srv/ifc/big.ifc</code>。在<a href="benchmarks.html">基准测试</a>中，
 一个 38 GB 的文件耗时 70 s，之后每次打开只需几毫秒。</li>
 <li>为机器提供足够的 RAM，以容纳查询所涉及的文件部分。操作系统会按需换入换出文件页，因此大于 RAM 的模型仍然可用，只是更慢。</li>
@@ -209,7 +423,7 @@ ifc.example.com {
 <tr><td>日志</td><td>启动时在 stderr 输出一行。使用 <code>-v</code>（或 <code>IFCNEXT_LOG=info</code>）时每个请求一行，不含查询参数、请求头和令牌；也可以使用代理的访问日志。见<a href="logging.html#server-request-logs">日志</a>。</td></tr>
 <tr><td>升级</td><td>替换二进制文件或重新构建镜像，然后重启。除了你的文件及其 <code>.ifcx</code> 索引外没有任何状态。</td></tr>
 <tr><td>并发</td><td><code>-j N</code> 个请求同时处理模型（默认：所有核心）。慢速客户端绝不会阻塞其他客户端；进行中的请求超过 512 个时返回 <code>503 busy</code>。</td></tr>
-<tr><td>多个文件夹</td><td>每个文件夹在不同端口上运行一个服务器，或者提供它们的公共父目录。</td></tr>
+<tr><td>多个文件夹或存储桶</td><td>用一个 <a href="#environments"><code>ifcnext.toml</code></a>，为每个文件夹或存储桶配置一个环境，或者提供它们的公共父目录。</td></tr>
 </table></div>
 </main>
 <script src="../../assets/search-index.zh.js"></script>

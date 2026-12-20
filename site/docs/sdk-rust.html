@@ -25,12 +25,12 @@
 <h2>1. Install</h2>
 <pre data-lang="sh"><code>cargo add ifcnext</code></pre>
 <p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
-root, and <code>ifcnext::write</code> (new files), <code>ifcnext::edit</code> (existing files) and <code>ifcnext::clash</code>
-(clash detection) as modules, each a feature that is on by default. Only the reader:
-<code>ifcnext = { version = "0.2", default-features = false }</code>. Each part is also published on its own
-(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>), and the command
+root, and <code>ifcnext::write</code> (new files), <code>ifcnext::edit</code> (existing files), <code>ifcnext::clash</code>
+(clash detection), <code>ifcnext::convert</code> (other formats) and <code>ifcnext::validate</code> (data checks) as modules, each a feature that is on by default. Only the reader:
+<code>ifcnext = { version = "0.6", default-features = false }</code>. Each part is also published on its own
+(<code>ifcnext-core</code>, <code>ifcnext-write</code>, <code>ifcnext-edit</code>, <code>ifcnext-clash</code>, <code>ifcnext-convert</code>, <code>ifcnext-validate</code>), and the command
 line with <code>cargo install ifcnext-cli</code>.</p>
-<p>Requirements: Rust 1.87+.</p>
+<p>Requirements: Rust 1.88+.</p>
 
 <h2>2. Complete example</h2>
 <p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
@@ -39,7 +39,7 @@ and shows how an error arrives. The sections after it explain each part.</p>
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "&lt;repo&gt;/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- &lt;model.ifc&gt;
-use ifcnext::query::{group, Filter, Query, Val};
+use ifcnext::query::{group, Filter, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -58,7 +58,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
         ..Default::default()
     };
     q.run(&amp;m, |r| {
-        let text = |f: &amp;str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &amp;str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;
@@ -113,7 +113,7 @@ library work right away, without updating the binding.</p>
 <code>props</code> for every property set of an element, or one field as <code>Pset.Property</code>. To show a number with its
 unit, ask <code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code>: it gives the unit of each field that has one (the unit named on the property, else the project's
 unit for that kind of value). Text, booleans and counts have no unit. <code>ifcnext::units::Units::of(&amp;m)</code> gives the project's units.</p>
-<pre data-lang="rs"><code>use ifcnext::query::{Query, Val};
+<pre data-lang="rs"><code>use ifcnext::query::{Query, FieldValue};
 
 let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
 let units = ifcnext::units::Units::of(&amp;m);
@@ -123,9 +123,9 @@ let mut select = vec!["name".to_string()];
 select.extend(fields.iter().cloned());
 let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
 q.run(&amp;m, |w| {
-    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
     for f in &amp;fields {
-        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
         let u = unit.get(f).map(String::as_str).unwrap_or("");
         println!("{name} {f} = {value}");                                   // without unit
         println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit

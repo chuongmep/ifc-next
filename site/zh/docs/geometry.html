@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="5aac6a16d8c1">
+<meta name="ifcnext-source" content="06dff27e380e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何与转换 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
@@ -26,7 +26,7 @@
 
 <h2 id="basic-usage">基本用法</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 <code>IfcConvert</code> 一致：
 不导出 <code>IfcOpeningElement</code> 和 <code>IfcSpace</code>，扣减洞口，GLB 采用 Y 轴向上。</p>
@@ -37,7 +37,7 @@
 <tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>所有产品</td><td>只导出这些实体类型或通配模式（可重复，逗号分隔）</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>跳过这些类型。设置后会替换默认列表。</td></tr>
 <tr><td><code>--no-openings</code></td><td>关闭</td><td>不扣减洞口（更快；墙保持实心）</td></tr>
-<tr><td><code>--segments N</code></td><td>24</td><td>曲线几何每整圆的分段数</td></tr>
+<tr><td><code>--segments N</code></td><td>24</td><td>每整圆的最少分段数。半径越大分段越多，使弦与圆弧的距离不超过 1 mm（整圆最多 1024 段）</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>GLB 和 glTF 为 Y 轴向上，OBJ、STL 和 USD 为 Z 轴向上</td><td>输出的向上轴</td></tr>
 <tr><td><code>--center</code></td><td>关闭</td><td>把模型包围盒的中心移到原点（多一遍处理）。适用于坐标值很大的带地理坐标的模型。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>二进制缓冲区超过 N MB 时开始写新的 <code>.partN.glb</code>（GLB 上限为 4 GiB）</td></tr>
@@ -121,16 +121,16 @@ WebAssembly 对 IFC 文件生成网格，无需转换步骤。要检查几何之
 <div class="table-wrap"><table>
 <tr><th>类别</th><th>支持内容</th></tr>
 <tr><td>扫掠实体</td><td>拉伸（包括锥形拉伸）、旋转、扫掠圆盘，以及带斜接和旋转最小化标架的导线扫掠</td></tr>
-<tr><td>参数化轮廓</td><td>矩形、圆角矩形和空心矩形、圆形、空心圆、椭圆、I 形、非对称 I 形、L、T、U、C、Z、梯形，支持圆角</td></tr>
-<tr><td>其他轮廓</td><td>任意闭合轮廓（含内孔）、开放轮廓和中心线轮廓；派生、镜像和组合轮廓</td></tr>
-<tr><td>曲线</td><td>多段线、带圆弧的索引多段曲线、组合曲线、裁剪曲线（圆、椭圆、直线、多段线）、圆锥曲线、有理 B 样条、偏移曲线</td></tr>
-<tr><td>边界表示</td><td>多面体 brep、高级 brep（平面，以及在参数空间中三角化的圆柱面）、三角化和多边形面集（包括 <code>PnIndex</code> 和含孔的面）、基于壳和基于面的曲面模型</td></tr>
+<tr><td>参数化轮廓</td><td>矩形、圆角矩形和空心矩形、圆形、空心圆、椭圆、I 形、非对称 I 形、L、T、U、C、Z、梯形、起重机轨道（IFC2X3），支持圆角和倾斜翼缘</td></tr>
+<tr><td>其他轮廓</td><td>任意闭合轮廓（含内孔）、开放轮廓、中心线轮廓和道路横断面轮廓；派生、镜像和组合轮廓</td></tr>
+<tr><td>曲线</td><td>多段线、带圆弧的索引多段曲线、组合曲线、裁剪曲线（圆、椭圆、直线、多段线）、圆锥曲线、有理 B 样条、偏移曲线、曲面上的曲线（<code>IfcPcurve</code>）</td></tr>
+<tr><td>边界表示</td><td>多面体 brep、高级 brep（平面、圆柱面、球面、环面、B 样条曲面、旋转面和拉伸面，在参数空间中三角化）、三角化和多边形面集（包括 <code>PnIndex</code> 和含孔的面）、基于壳和基于面的曲面模型</td></tr>
+<tr><td>线形（IFC4.3）</td><td>直线、圆、回旋线、多项式曲线以及多项式、正弦和余弦螺旋线上的 <code>IfcCurveSegment</code>；<code>IfcGradientCurve</code>、<code>IfcSegmentedReferenceCurve</code>（超高）、<code>IfcOffsetCurveByDistances</code>、线性定位、<code>IfcSectionedSolidHorizontal</code>、<code>IfcSectionedSurface</code>、<code>IfcSectionedSpine</code>、沿线形的扫掠</td></tr>
 <tr><td>CSG</td><td>基本体、<code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code>（并、差、交），普通、带包围盒和多边形边界的半空间</td></tr>
 <tr><td>实例化</td><td>带均匀和非均匀变换算子的映射项、镜像</td></tr>
 <tr><td>单位</td><td>SI 词头和基于换算的单位（英尺、英寸、度）</td></tr>
 </table></div>
-<p>尚不支持：圆柱面以外的 B 样条曲面（退化为平面处理）、<code>IfcGridPlacement</code>、IFC4.3
-线形几何（<code>IfcCurveSegment</code>、截面实体）以及 <code>IfcIndexedColourMap</code>。详见
+<p>尚不支持：<code>IfcIndexedColourMap</code>。详见
 <a href="roadmap.html">路线图</a>。</p>
 
 <h2 id="robustness">健壮性</h2>

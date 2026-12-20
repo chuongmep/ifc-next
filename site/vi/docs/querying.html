@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="40b844f616fe">
+<meta name="ifcnext-source" content="b5b46d2bf730">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Truy vấn phần tử · Tài liệu ifcnext</title>
 <meta name="description" content="Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements.">
@@ -109,6 +109,42 @@ IFCWALL	1</code></pre>
 {
   "count": 2
 }</code></pre>
+
+<h3 id="storey-coverage">Đếm theo tầng: phần mô hình không nói ra</h3>
+<p><code>storey</code> và <code>container</code> lấy từ các quan hệ của mô hình
+(<code>IfcRelContainedInSpatialStructure</code>, <code>IfcRelAggregates</code>, <code>IfcRelNests</code>), không bao giờ từ
+hình học. Một cửa mà mô hình không đặt vào tầng nào thì không có <code>storey</code>, nên <code>storey=Level 3</code> không
+khớp được nó và phép đếm bỏ qua nó mà không báo gì. Cửa chỉ lấp một lỗ mở trong tường (<code>IfcRelFillsElement</code>)
+và phần tử nằm trên một tầng không có tên cũng vậy.</p>
+<p>Vì thế một phép đếm hoặc nhóm có bộ lọc <code>storey</code> hoặc <code>container</code> còn báo dữ liệu đứng sau nó:
+<code>candidates</code> (các không gian và phần tử qua được các bộ lọc khác; dự án, khu đất, toà nhà, tầng, đối tượng kiểu
+và lỗ mở không được tính vì cấu trúc không cần chứa chúng), bao nhiêu trong số đó là <code>unassigned</code> (chưa gán), và
+<code>duplicate_storeys</code> (tên mà nhiều tầng dùng chung, bộ lọc tầng sẽ khớp chúng cùng lúc, và các tầng không tên).
+Bộ lọc tầng còn đối chiếu từng cửa đi, cửa sổ hoặc phần tử khác lấp một lỗ mở với phần tử chứa lỗ mở đó:
+<code>host_mismatch</code> đếm những phần tử nằm khác tầng với phần tử chủ, hoặc không thuộc tầng nào trong khi phần tử chủ có tầng,
+và <code>host_mismatches</code> liệt kê 20 phần tử đầu tiên kèm cả hai tầng. Cửa mà phần mềm xuất đặt vào Level 2 trong khi tường của nó
+ở Level 3 sẽ hiện ở đây; không cần đọc hình học. <code>warnings</code> nói lại tất cả bằng lời; CLI in chúng ra stderr.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}</code></pre>
+<p>Hãy đọc kết quả là "2 trên 2": mọi phần tử có thể nằm trên tầng đều đã nằm trên một tầng. Nếu <code>unassigned</code> là 17
+thì câu trả lời trung thực là "2, và còn 17 phần tử không thuộc tầng nào". <code>-w '!storey?'</code> liệt kê chúng. Nhóm theo
+<code>storey</code> đặt chúng vào hàng có khoá rỗng và thêm cảnh báo khi có.</p>
+<p>Một file bị cắt sau một câu lệnh hoàn chỉnh (đang được sao chép, ghi hoặc tải về) vẫn mở được mà không báo lỗi nhưng chỉ chứa
+một phần mô hình. Khi file không kết thúc bằng <code>END-ISO-10303-21;</code>, kết quả của <code>info</code>, <code>count</code> và
+<code>group</code> có cảnh báo rằng file có thể bị cắt và số đếm có thể thiếu.</p>
 
 <h3 id="fast-paths">Đường tắt nhanh</h3>
 <p>Một số truy vấn không bao giờ phải chạm vào chính các đối tượng:</p>

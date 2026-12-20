@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ea723ec701fa">
+<meta name="ifcnext-source" content="9f4748004173">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Đọc IFC từ S3, Azure Blob hoặc HTTP · Tài liệu ifcnext</title>
 <meta name="description" content="Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa.">
@@ -220,9 +220,12 @@ môi trường thông thường; nếu không có biến nào, request là ẩn 
 <tr><th>Kho lưu trữ</th><th>Vị trí</th><th>Biến môi trường</th></tr>
 <tr><td>AWS S3</td><td><code>s3://bucket/key</code></td><td><code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
   <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code> (đặt bằng region của bucket; ifcnext cũng theo region mà S3 tự báo về)</td></tr>
-<tr><td>Cloudflare R2, MinIO, các storage tương thích S3 khác</td><td><code>s3://bucket/key</code></td><td>như S3, thêm
+<tr><td>Cloudflare R2, MinIO, Ceph, Garage, SeaweedFS, Backblaze B2, Wasabi, DigitalOcean Spaces, Hetzner, OVH,
+  Scaleway, server của riêng bạn: mọi storage tương thích S3</td><td><code>s3://bucket/key</code></td><td>như S3, thêm
   <code>AWS_ENDPOINT_URL</code> (R2: <code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>, region
-  <code>auto</code>)</td></tr>
+  <code>auto</code>; MinIO trên máy của bạn: <code>http://10.0.0.5:9000</code>). Bucket được gọi theo dạng
+  <code>endpoint/bucket</code>; với storage cần dạng <code>bucket.endpoint</code> (Alibaba OSS, Tencent COS) hãy đặt
+  <code>AWS_S3_ADDRESSING_STYLE=virtual</code>. Không cần viết code: chỉ cần các biến này là đủ</td></tr>
 <tr><td>Azure Blob Storage</td><td><code>az://account/container/blob</code></td><td><code>AZURE_STORAGE_SAS_TOKEN</code>,
   hoặc <code>AZURE_STORAGE_KEY</code> (account key); <code>AZURE_STORAGE_BLOB_ENDPOINT</code> cho Azurite</td></tr>
 <tr><td>Bất kỳ web server nào</td><td><code>https://…</code>, <code>http://…</code></td><td>không có: đặt query presigned hoặc SAS
@@ -239,17 +242,20 @@ môi trường thông thường; nếu không có biến nào, request là ẩn 
 <h2 id="serve">Đặt server cạnh bucket</h2>
 <p><code>ifcnext serve</code> và <code>ifcnext mcp</code> nhận cùng các vị trí đó cho <code>--root</code>. Hãy chạy server
 cùng region với bucket: mô hình chỉ đi qua mạng một lần, bên trong cloud, và client chỉ nhận
-các câu trả lời JSON. Mô hình được đọc vào bộ nhớ ở lần dùng đầu tiên và được giữ lại (<code>--max-models</code>); mỗi mô hình được kiểm tra
-phiên bản mới (một request <code>HEAD</code>, theo ETag) nhiều nhất 30 giây một lần.</p>
+các câu trả lời JSON. Mô hình được sao chép vào cache trên đĩa ở lần dùng đầu tiên, được memory-map và giữ mở
+(<code>--max-models</code>, <code>--memory-mb</code>); mỗi mô hình được kiểm tra phiên bản mới (một request <code>HEAD</code>,
+theo ETag) nhiều nhất 30 giây một lần. Cần tạo gì ở mỗi nhà cung cấp và đặt gì, từng bước một:
+<a href="self-hosting.html#storage">Nhà cung cấp lưu trữ</a>.</p>
 <pre data-lang="sh"><code>ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/models"                       # lists the bucket prefix
-curl -H "Authorization: Bearer $TOKEN" "http://server:8080/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&amp;types=IfcDoor"</code></pre>
 <p>Đường dẫn mô hình dưới một root từ xa không được chứa <code>..</code>, <code>.</code> hay phần rỗng (<code>403
-forbidden</code>), nên client không thể truy cập đường dẫn khác trên host, bucket khác hay container khác. Mô hình được giữ
-trong bộ nhớ tối đa <code>--max-model-mb</code> (mặc định 4096 MB, <code>0</code>: không giới hạn); mô hình lớn hơn sẽ thất bại với
+forbidden</code>), nên client không thể truy cập đường dẫn khác trên host, bucket khác hay container khác. Mô hình được sao chép
+với kích thước tối đa <code>--max-model-mb</code> (mặc định 4096 MB, <code>0</code>: không giới hạn); mô hình lớn hơn sẽ thất bại với
 <code>too_large</code>.</p>
-<p>Root từ xa chỉ được phục vụ ở chế độ chỉ đọc: <code>--allow-upload</code> và <code>--allow-write</code> bị từ chối. Thư mục
-web (<code>https://</code>) không liệt kê được, nên <code>/v1/models</code> ở đó trống; mô hình vẫn mở được theo
+<p>Bucket nhận upload, <code>create</code> và <code>edit</code> (với <code>--allow-upload</code> và
+<code>--allow-write</code>): chúng được lưu dạng nén dưới <code>.ifcnext/files</code> của prefix, dưới dạng
+<a href="http-api.html#files">file</a> có phiên bản. Thư mục web (<code>https://</code>) chỉ đọc và không liệt kê được, nên <code>/api/v1/models</code> ở đó trống; mô hình vẫn mở được theo
 đường dẫn.</p>
 
 <h2 id="c-abi">C ABI</h2>

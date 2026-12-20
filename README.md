@@ -15,7 +15,7 @@
 
 [![CI](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chuongmep/ifc-next/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-0e7c66)](#license)
-[![Rust](https://img.shields.io/badge/rust-1.87%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
+[![Rust](https://img.shields.io/badge/rust-1.88%2B-f59e0b?logo=rust&logoColor=white)](Cargo.toml)
 [![IFC](https://img.shields.io/badge/IFC-2x3%20%C2%B7%204%20%C2%B7%204x3-0e7c66)](docs/DESIGN.md)
 <br>
 [![SDKs](https://img.shields.io/badge/SDKs-12%20languages-0e7c66)](#sdks)
@@ -118,7 +118,8 @@ Now you can ask things like *"How many fire-rated doors are on level 2?"* or *"S
 on every external wall"*.
 
 To share this with a team, run `ifcnext serve --root ./models`. It offers the same tools over HTTP:
-a REST API under `/v1/*` and MCP at `/mcp`. There is also a Docker image,
+a REST API under `/api/v1/*` (try it at `/api/v1/docs`; `/api/v1/openapi.json` describes it) and MCP
+at `/mcp`. There is also a Docker image,
 `ghcr.io/chuongmep/ifc-next`, that you start with `docker compose up -d` (see [self-hosting](https://ifcnext.org/docs/self-hosting#docker)).
 
 ## SDKs
@@ -152,8 +153,8 @@ viewer in one HTML file.
 
 Each library answers the same question, and a time only counts if the answers match. The numbers
 are the median of 3 fresh processes on Windows 11 with 20 threads; for IfcOpenShell and IFClite, the
-fastest of several sessions. The full report is in
-[bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it.
+fastest of several sessions. IFClite runs as WebAssembly in Node.js, the others as native code. The
+full report is in [bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it.
 
 ## How it compares
 

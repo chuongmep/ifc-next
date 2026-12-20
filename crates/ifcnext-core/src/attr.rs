@@ -2,6 +2,8 @@
 //! spatial relationships it follows. They are identical in IFC2X3, IFC4 and
 //! IFC4X3.
 
+use crate::Value;
+
 // ------------------------------------------------------------ rooted objects
 
 /// `IfcRoot.GlobalId`.
@@ -20,6 +22,24 @@ pub(crate) const TAG: usize = 7;
 pub(crate) const PROXY_TAG: usize = 8;
 /// Length of an `IfcRoot` GlobalId.
 pub(crate) const GLOBAL_ID_LEN: usize = 22;
+
+/// The text of argument `i`; `None` when it is missing, unset or not a string.
+pub(crate) fn text(a: &[Value], i: usize) -> Option<String> {
+    a.get(i)?.as_str().map(|s| s.into_owned())
+}
+
+/// Whether the arguments `a` start with a valid GlobalId.
+pub(crate) fn has_global_id(a: &[Value]) -> bool {
+    a.first().and_then(|v| v.as_str()).is_some_and(|s| s.len() == GLOBAL_ID_LEN)
+}
+
+/// Whether the arguments `a` are laid out like an object's, its GlobalId valid
+/// or not: GlobalId, OwnerHistory, Name, Description and one more. Tells an
+/// object with a broken GlobalId from entities that never have one.
+pub(crate) fn looks_like_object(a: &[Value]) -> bool {
+    let text = |v: &Value| v.is_null() || v.as_str().is_some();
+    a.len() >= 5 && text(&a[GLOBAL_ID]) && (a[1].is_null() || a[1].as_ref().is_some()) && text(&a[NAME]) && text(&a[DESCRIPTION])
+}
 
 // ------------------------------------------------------------- relationships
 

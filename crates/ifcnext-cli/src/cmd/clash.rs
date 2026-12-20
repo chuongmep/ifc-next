@@ -2,15 +2,16 @@
 
 use super::{found, Ctx};
 use crate::cli::{ClashArgs, Format};
-use crate::error::{Fail, R};
-use crate::output::{csv_cell, Out};
+use crate::error::{CommandResult, Fail};
+use crate::output::Out;
+use ifcnext::common::csv_cell;
 use ifcnext::Model;
 use ifcnext_clash::{run as run_tests, tests_from_json, Report, Test};
 use serde_json::{json, Value as Json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub fn run(cx: &Ctx, a: ClashArgs) -> R {
+pub fn run(cx: &Ctx, a: ClashArgs) -> CommandResult {
     let tests = tests_of(&a)?;
     let mut models: Vec<(String, Model)> = vec![];
     for f in &a.files {
@@ -35,7 +36,17 @@ pub fn run(cx: &Ctx, a: ClashArgs) -> R {
         Format::Text => text(&mut out, &report)?,
     }
     out.w.flush()?;
-    Ok(found(total))
+    // without this, a test that was not run would look like a test without clashes
+    match refused_tests(&report.errors) {
+        Some(message) => Err(Fail::input(message)),
+        None => Ok(found(total)),
+    }
+}
+
+/// The messages of the tests that were not run: the errors that name no element (id 0).
+fn refused_tests(errors: &[(usize, u64, String)]) -> Option<String> {
+    let messages: Vec<&str> = errors.iter().filter(|(_, id, _)| *id == 0).map(|(_, _, message)| message.as_str()).collect();
+    (!messages.is_empty()).then(|| messages.join("\n"))
 }
 
 fn tests_of(a: &ClashArgs) -> Result<Vec<Test>, Fail> {
@@ -86,7 +97,7 @@ fn text(out: &mut Out, r: &Report) -> std::io::Result<()> {
             out.line(&format!("  ... {} more (raise the test's limit)", t.dropped))?;
         }
     }
-    for (m, id, e) in &r.errors {
+    for (m, id, e) in r.errors.iter().filter(|(_, id, _)| *id != 0) {
         out.line(&format!("warning: {}#{id}: no geometry: {e}", r.models[*m]))?;
     }
     Ok(())
@@ -98,10 +109,24 @@ fn csv(out: &mut Out, r: &Report) -> std::io::Result<()> {
         for c in &t.clashes {
             let item = |i: usize| {
                 let it = &r.items[i];
-                [csv_cell(&r.models[it.model]), it.id.to_string(), csv_cell(&it.guid), it.ty.clone(), csv_cell(&it.name)].join(",")
+                format!("{},{},{},{},{}", csv_cell(&r.models[it.model]), it.id, csv_cell(&it.guid), it.ty, csv_cell(&it.name))
             };
             out.line(&format!("{},{},{:.6},{},{},{:.3},{:.3},{:.3}", csv_cell(&t.test.name), t.test.kind.name(), c.distance, item(c.a), item(c.b), c.point.x, c.point.y, c.point.z))?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refused_tests;
+
+    #[test]
+    fn a_test_that_was_not_run_is_an_error() {
+        let no_geometry = (0, 12, "no shape".to_string());
+        assert_eq!(refused_tests(&[]), None);
+        assert_eq!(refused_tests(std::slice::from_ref(&no_geometry)), None);
+        let refused = (0, 0, "test \"all\" was not run".to_string());
+        assert_eq!(refused_tests(&[no_geometry, refused]).as_deref(), Some("test \"all\" was not run"));
+    }
 }

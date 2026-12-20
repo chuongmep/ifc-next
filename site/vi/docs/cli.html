@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="30c872806807">
+<meta name="ifcnext-source" content="d57239f59678">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -80,6 +80,7 @@ một vị trí trên object storage hay web server, với mọi lệnh đọc: 
 <tr><td><a href="#edit"><code>edit</code></a></td><td>Sửa một file IFC có sẵn: thuộc tính gốc, thuộc tính, khối lượng, xóa, thêm phần tử mới</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API và MCP trên một thư mục mô hình</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server trên stdin/stdout cho AI agent</td></tr>
+<tr><td><a href="#keys"><code>keys</code></a>, <a href="#keys"><code>projects</code></a></td><td>API key và dự án của một kho lưu trữ, dùng cho <code>serve</code></td></tr>
 <tr><td><a href="#doctor"><code>doctor</code></a></td><td>Báo cáo để đính kèm khi báo lỗi: phiên bản, nền tảng, cài đặt, lỗi gần đây; tùy chọn kèm một mô hình</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>Toàn bộ giao diện dưới dạng JSON</td></tr>
 </table></div>
@@ -233,9 +234,9 @@ các phần tử có cùng hộp bao và thể tích. Khoảng cách tính bằn
 <p>Mỗi bên của phép kiểm tra chọn phần tử theo loại (glob: <code>IfcDuct*</code>), theo <a href="#elements">bộ lọc</a>
 (<code>--a-where 'storey=Level 1'</code>) và, khi có nhiều file, theo mô hình; bên B mặc định giống bên A. Các cặp bị
 bỏ qua khi chúng thuộc về nhau (cửa đi trong bức tường của nó, các bộ phận của một cụm lắp ghép), khi chúng có chung các trường của
-<code>--ignore-same</code>, hoặc, với <code>--cross</code>, khi chúng đến từ cùng một mô hình.</p>
+<code>--ignore-same</code>, hoặc, với <code>--cross</code>, khi chúng đến từ cùng một mô hình. Các phòng của một tầng không phải là bộ phận của một cụm lắp ghép, nên hai phòng chồng nhau vẫn được báo. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy và là lỗi (mã thoát 2): hãy chọn ít phần tử hơn.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 1460 triangles, meshed in … ms
+19 elements, 7060 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
@@ -279,10 +280,11 @@ file không bao giờ được nạp vào bộ nhớ. Không có gì được gh
 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
-              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16]</code></pre>
-<p>Phục vụ các file IFC trong <code>--root</code> dưới dạng JSON API (<code>GET|POST /v1/{op}</code>, stream NDJSON) và một
-MCP endpoint (<code>POST /mcp</code>). <code>--root</code> cũng có thể là prefix của bucket hoặc container
-(<code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>) hoặc một thư mục web, phục vụ ở chế độ chỉ đọc.
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]</code></pre>
+<p>Phục vụ các file IFC trong <code>--root</code> dưới dạng JSON API (<code>GET|POST /api/v1/{op}</code>, stream NDJSON, dự án
+và API key) và một MCP endpoint (<code>POST /mcp</code>). <code>--root</code> cũng có thể là một bucket
+(<code>s3://bucket/prefix</code>, <code>gs://bucket/prefix</code>, <code>az://account/container/prefix</code>), nhận upload
+giống như một thư mục, hoặc một thư mục web, phục vụ ở chế độ chỉ đọc.
 <code>--bind</code> không cục bộ cần token, và in cảnh báo: hãy đặt reverse proxy phía trước. Với
 <code>-v</code>, nó ghi một dòng log cho mỗi yêu cầu (<a href="logging.html#server-request-logs">log yêu cầu</a>). Mọi tùy chọn có ở trang
 <a href="http-api.html">HTTP API</a>; triển khai xem ở <a href="self-hosting.html">Tự host</a>.</p>
@@ -293,6 +295,19 @@ MCP endpoint (<code>POST /mcp</code>). <code>--root</code> cũng có thể là p
 <a href="mcp.html">MCP server</a>. Nó chỉ đọc, trừ khi bạn truyền <code>--allow-write</code> (<code>IFCNEXT_ALLOW_WRITE</code>),
 khi đó có thêm <code>ifc_create</code> và <code>ifc_edit</code>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) hoạt động như với
 <a href="http-api.html#server-options">serve</a>.</p>
+
+<h2 id="keys">keys, projects</h2>
+<pre data-lang="sh"><code>ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID</code></pre>
+<p>Quản lý <a href="http-api.html#projects">dự án và API key</a> của một kho lưu trữ (một thư mục, hoặc một bucket với
+thông tin xác thực trong biến môi trường) mà không cần server đang chạy: server trên kho đó sẽ thấy thay đổi trong vài giây.
+<code>keys create</code> in key ra một lần duy nhất (<code>ifk_...</code>); kho chỉ giữ hash của nó. <code>--root</code> mặc định là
+<code>IFCNEXT_ROOT</code>, nên trong Docker: <code>docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital</code>.
+<code>projects delete --cascade</code> xóa mọi phiên bản của các mô hình của dự án trước.</p>
 
 <h2 id="doctor">doctor</h2>
 <pre data-lang="sh"><code>ifcnext doctor [FILE] [--geometry] [--json]</code></pre>

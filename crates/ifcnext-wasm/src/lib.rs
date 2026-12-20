@@ -35,17 +35,19 @@
 //! read it; `ifc_now` gives the module the time for its records.
 
 mod alloc;
+mod buffer;
 mod stream;
 pub use stream::MeshStream;
 
+use buffer::{align4, start_buffer, Batch, OPAQUE_ALPHA};
 use ifcnext::export::{center as center_of, color_of, ExportOptions};
-use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::V3;
+use ifcnext::geom::{Kernel, Settings, Shape};
+use ifcnext::math::{Transform, V3};
 use ifcnext::meta;
 use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
-use ifcnext_ops::ops::model::ModelObj;
-use ifcnext_ops::{ErrorCode, Object, OpError};
+use ifcnext_ops::ops::model::{elements_array, ModelObj, OpKind, MODEL_OPS};
+use ifcnext_ops::{ErrorCode, OpError, Out};
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
@@ -53,25 +55,18 @@ pub fn open(bytes: Vec<u8>) -> Result<Model, OpError> {
     Ok(Model::from_bytes(bytes)?)
 }
 
-/// Colours with a lower alpha go to the transparent batch (1), the others to the opaque one (0).
-const OPAQUE_ALPHA: f32 = 0.999;
 /// Bytes per vertex position (`f32 x3`), per vertex colour (`u8 x4`), per triangle (`u32 x3`).
 const POSITION_BYTES: usize = 12;
 const COLOR_BYTES: usize = 4;
 const TRIANGLE_BYTES: usize = 12;
-/// The `u32` length of the JSON at the start of the buffer.
-const HEAD_LEN_BYTES: usize = 4;
 
-/// `n` rounded up to a multiple of 4 (the data sections are 4-byte aligned).
-fn align4(n: usize) -> usize {
-    (n + 3) & !3
-}
-
-#[derive(Default)]
-struct Batch {
-    pos: Vec<f32>,
-    col: Vec<u8>,
-    idx: Vec<u32>,
+/// The kernel settings of a geometry call: its `types` and `exclude` options.
+fn kernel_settings(opts: &Json) -> Result<Settings, OpError> {
+    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
+    if let Some(exclude) = str_list(opts, "exclude")? {
+        settings.exclude = exclude;
+    }
+    Ok(settings)
 }
 
 /// Tessellate every product into the geometry buffer described in the crate docs.
@@ -82,10 +77,7 @@ struct Batch {
 /// and spaces), `center` (default true) moves the model's centre to the origin,
 /// which keeps georeferenced models precise in float32.
 pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
-    let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
-    if let Some(ex) = str_list(opts, "exclude")? {
-        settings.exclude = ex;
-    }
+    let settings = kernel_settings(opts)?;
     let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
     let k = Kernel::new(m, settings);
     let mut shapes = Vec::new();
@@ -105,65 +97,22 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     let mut batches = [Batch::default(), Batch::default()];
     let mut products = Vec::with_capacity(shapes.len());
     for s in &shapes {
-        let tf = o.world(s);
-        let start: Vec<(usize, usize)> = batches.iter().map(|b| (b.pos.len() / 3, b.idx.len() / 3)).collect();
-        for p in &s.parts {
-            if p.mesh.tri.is_empty() {
-                continue;
-            }
-            let c = color_of(p.color, &s.ty);
-            let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
-            let v0 = (b.pos.len() / 3) as u32;
-            let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
-            for &q in &p.mesh.pos {
-                b.pos.extend_from_slice(&tf.point(q).to_f32());
-                b.col.extend_from_slice(&rgba);
-            }
-            for t in &p.mesh.tri {
-                b.idx.extend(t.iter().map(|i| v0 + i));
-            }
-        }
-        let ranges: Vec<Json> = batches
-            .iter()
-            .zip(&start)
-            .enumerate()
-            .filter_map(|(i, (b, &(v0, t0)))| {
-                let (vn, tn) = (b.pos.len() / 3 - v0, b.idx.len() / 3 - t0);
-                (tn > 0).then(|| json!([i, v0, vn, t0, tn]))
-            })
-            .collect();
+        let ranges = add_shape(&mut batches, s, &o.world(s));
         if !ranges.is_empty() {
             products.push(json!({"id": s.id, "guid": s.guid, "type": s.ty, "name": s.name, "ranges": ranges}));
         }
     }
 
-    // byte layout: the JSON's length is needed before the offsets inside it are known,
-    // so the offsets count from the start of the data section, which follows the header
-    let mut data_len = 0usize;
-    let mut info = Vec::new();
-    for b in &batches {
-        let (nv, nt) = (b.pos.len() / 3, b.idx.len() / 3);
-        let position = data_len;
-        data_len += nv * POSITION_BYTES;
-        let color = data_len;
-        data_len += align4(nv * COLOR_BYTES);
-        let index = data_len;
-        data_len += nt * TRIANGLE_BYTES;
-        info.push(json!({"vertices": nv, "triangles": nt, "position": position, "color": color, "index": index}));
-    }
+    let (layout, data_len) = batch_layout(&batches);
     let c = o.offset;
     let head = json!({
         "offset": [c.x, c.z, -c.y], // Z-up offset in the buffer's Y-up frame
-        "batches": info,
+        "batches": layout,
         "products": products,
         "errors": errors,
     })
     .to_string();
-    let data_start = align4(HEAD_LEN_BYTES + head.len());
-    let mut out = Vec::with_capacity(data_start + data_len);
-    out.extend_from_slice(&(head.len() as u32).to_le_bytes());
-    out.extend_from_slice(head.as_bytes());
-    out.resize(data_start, b' ');
+    let mut out = start_buffer(&head, data_len);
     for b in &batches {
         for f in &b.pos {
             out.extend_from_slice(&f.to_le_bytes());
@@ -175,6 +124,53 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
         }
     }
     Ok(out)
+}
+
+/// Add the parts of `s`, placed by `world`, to the batches. Returns its
+/// `ranges` (see the crate docs): one for each batch it has triangles in.
+fn add_shape(batches: &mut [Batch<f32>; 2], s: &Shape, world: &Transform) -> Vec<Json> {
+    let start = batches.each_ref().map(|b| (b.vertices(), b.triangles()));
+    for p in &s.parts {
+        if p.mesh.tri.is_empty() {
+            continue;
+        }
+        let c = color_of(p.color, &s.ty);
+        let b = &mut batches[usize::from(c[3] < OPAQUE_ALPHA)];
+        let v0 = b.vertices() as u32;
+        let rgba = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+        for &q in &p.mesh.pos {
+            b.pos.extend_from_slice(&world.point(q).to_f32());
+            b.col.extend_from_slice(&rgba);
+        }
+        for t in &p.mesh.tri {
+            b.idx.extend(t.iter().map(|i| v0 + i));
+        }
+    }
+    let mut ranges = Vec::new();
+    for (i, (b, (v0, t0))) in batches.iter().zip(start).enumerate() {
+        let (vertices, triangles) = (b.vertices() - v0, b.triangles() - t0);
+        if triangles > 0 {
+            ranges.push(json!([i, v0, vertices, t0, triangles]));
+        }
+    }
+    ranges
+}
+
+/// Where the arrays of each batch go, and the length of them all. The JSON's
+/// length is needed before the offsets inside it are known, so they count
+/// from the start of the data section, which follows it.
+fn batch_layout(batches: &[Batch<f32>]) -> (Vec<Json>, usize) {
+    let mut data_len = 0usize;
+    let mut layout = Vec::new();
+    for b in batches {
+        let (vertices, triangles) = (b.vertices(), b.triangles());
+        let position = data_len;
+        let color = position + vertices * POSITION_BYTES;
+        let index = color + align4(vertices * COLOR_BYTES);
+        data_len = index + triangles * TRIANGLE_BYTES;
+        layout.push(json!({"vertices": vertices, "triangles": triangles, "position": position, "color": color, "index": index}));
+    }
+    (layout, data_len)
 }
 
 /// One product's attributes and property sets:
@@ -223,6 +219,30 @@ pub fn init_logging() {
         ifcnext_ops::log::init();
     });
 }
+
+/// Runs a model operation in one reply.
+type Run = fn(&ModelObj, &Json) -> Result<Out, OpError>;
+
+/// The rows of the shared table the module answers, picked at compile time:
+/// what only the others need (`convert` with its files, the worker threads of
+/// the streams) is not linked.
+static MODULE_OPS: [Option<(&str, Run)>; MODEL_OPS.len()] = {
+    let mut ops: [Option<(&str, Run)>; MODEL_OPS.len()] = [None; MODEL_OPS.len()];
+    let mut i = 0;
+    while i < ops.len() {
+        let op = MODEL_OPS[i];
+        if op.in_browser {
+            let run: Run = match op.kind {
+                OpKind::Reply(run) => run,
+                // `elements`, the only stream here: one array instead
+                OpKind::Stream(_) => |o, req| elements_array(&o.model, req).map(Out::raw),
+            };
+            ops[i] = Some((op.name, run));
+        }
+        i += 1;
+    }
+    ops
+};
 
 /// An open model and what the browser asks of it.
 pub struct Doc {
@@ -315,9 +335,13 @@ impl Doc {
     /// `units` (see [`Doc::units`]).
     pub fn call(&mut self, req: &Json) -> Result<String, OpError> {
         let op = req.get("op").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing \"op\""))?;
-        if op == "elements" {
-            return ifcnext_ops::ops::model::elements_array(&self.obj.model, req);
+        if op == "clash_prepare" {
+            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
+            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
         }
+        let Some((_, run)) = MODULE_OPS.iter().flatten().find(|(name, _)| *name == op) else {
+            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
+        };
         if op == "units" {
             return self.units(req);
         }
@@ -326,22 +350,10 @@ impl Doc {
             let tests = ifcnext_ops::ops::clash::tests(req)?;
             return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
         }
-        if op == "validate" || op == "evaluate" {
-            if req.get("rules_file").is_some() {
-                return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
-            }
-            let m = &self.obj.model;
-            let v = if op == "validate" { ifcnext_ops::ops::validate::run(m, req)? } else { ifcnext_ops::ops::validate::evaluate(m, req)? };
-            return Ok(v.to_string());
+        if (op == "validate" || op == "evaluate") && req.get("rules_file").is_some() {
+            return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
         }
-        if op == "clash_prepare" {
-            let meshed = ifcnext_clash::prepare(&self.obj.model, &mut self.clash_cache);
-            return Ok(serde_json::json!({ "meshed": meshed, "kept": self.clash_cache.len() }).to_string());
-        }
-        if !matches!(op, "info" | "count" | "group" | "get" | "tree") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("operation {op:?} is not available here (use info, count, group, get, tree, elements, units, clash, validate or evaluate; convert has its own call, ifc_convert)")));
-        }
-        let out = self.obj.call(op, req, &[])?;
+        let out = run(&self.obj, req)?;
         Ok(String::from_utf8_lossy(&out.json).into_owned())
     }
 }
@@ -362,6 +374,34 @@ pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, O
     let tests = ifcnext_ops::ops::clash::tests(req)?;
     let mut models: Vec<(&str, &Model, Option<&mut ifcnext_clash::Cache>)> = docs.iter_mut().map(|(n, d)| (*n, &d.obj.model, Some(&mut d.clash_cache))).collect();
     Ok(ifcnext_clash::run_cached(&mut models, &tests).to_json().to_string())
+}
+
+/// The options JSON of a geometry call: an object, or nothing (or `null`) for the defaults.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn mesh_options(bytes: &[u8]) -> Result<Json, OpError> {
+    if bytes.is_empty() {
+        return Ok(json!({}));
+    }
+    match serde_json::from_slice(bytes) {
+        Ok(Json::Null) => Ok(json!({})),
+        Ok(options @ Json::Object(_)) => Ok(options),
+        Ok(_) => Err(OpError::new(ErrorCode::BadRequest, "the options must be a JSON object")),
+        Err(e) => Err(OpError::new(ErrorCode::BadRequest, format!("the options are not JSON: {e}"))),
+    }
+}
+
+/// The `models` of a clash request between open models: (handle, name).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn clash_handles(req: &Json) -> Result<Vec<(u32, String)>, OpError> {
+    let bad = |message: String| OpError::new(ErrorCode::BadRequest, message);
+    let models = req.get("models").and_then(Json::as_array).filter(|a| !a.is_empty()).ok_or_else(|| bad("missing \"models\": a list of {\"handle\", \"name\"}".into()))?;
+    let mut list = Vec::with_capacity(models.len());
+    for (i, model) in models.iter().enumerate() {
+        let handle = model.get("handle").and_then(Json::as_u64).and_then(|h| u32::try_from(h).ok()).ok_or_else(|| bad(format!("models[{i}]: missing \"handle\" (a number)")))?;
+        let name = model.get("name").and_then(Json::as_str).unwrap_or("model");
+        list.push((handle, name.to_string()));
+    }
+    Ok(list)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -560,15 +600,13 @@ mod exports {
     #[no_mangle]
     pub unsafe extern "C" fn ifc_meshes(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
-        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, "meshes", |d| meshes(d.model(), &opts))
+        with_doc(h, "meshes", |d| meshes(d.model(), &mesh_options(&req)?))
     }
     /// Start a geometry stream with the options JSON in `ptr[..len]`: `{"products","offset"}`, or 0.
     #[no_mangle]
     pub unsafe extern "C" fn ifc_stream_begin(h: u32, ptr: *mut u8, len: usize) -> u32 {
         let req = take(ptr, len);
-        let opts: Json = if req.is_empty() { json!({}) } else { serde_json::from_slice(&req).unwrap_or(json!({})) };
-        with_doc(h, "stream_begin", |d| d.stream_begin(&opts).map(|j| j.to_string().into_bytes()))
+        with_doc(h, "stream_begin", |d| d.stream_begin(&mesh_options(&req)?).map(|j| j.to_string().into_bytes()))
     }
     /// The next chunk buffer (see `stream`), empty when the stream is finished.
     #[no_mangle]
@@ -629,14 +667,10 @@ mod exports {
             Ok((_, r)) => r,
             Err(e) => return fail(e),
         };
-        let list: Vec<(u32, String)> = req
-            .get("models")
-            .and_then(Json::as_array)
-            .map(|a| a.iter().filter_map(|m| Some((m.get("handle")?.as_u64()? as u32, m.get("name").and_then(Json::as_str).unwrap_or("model").to_string()))).collect())
-            .unwrap_or_default();
-        if list.is_empty() {
-            return fail(OpError::new(ErrorCode::BadRequest, "missing \"models\": a list of {\"handle\", \"name\"}"));
-        }
+        let list = match clash_handles(&req) {
+            Ok(list) => list,
+            Err(e) => return fail(e),
+        };
         // the models are taken out of DOCS while the tests run (see `with_doc`)
         let mut taken: Vec<(u32, String, Doc)> = vec![];
         for (h, n) in list {
@@ -685,6 +719,7 @@ mod exports {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ifcnext_ops::Object;
 
     fn sample() -> Model {
         let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
@@ -694,7 +729,7 @@ mod tests {
     fn head(buf: &[u8]) -> (Json, usize) {
         let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
         let j: Json = serde_json::from_slice(&buf[4..4 + n]).unwrap();
-        (j, align4(HEAD_LEN_BYTES + n))
+        (j, align4(buffer::HEAD_LEN_BYTES + n))
     }
 
     #[test]
@@ -785,6 +820,21 @@ mod tests {
     }
 
     #[test]
+    fn malformed_requests_are_errors() {
+        assert_eq!(mesh_options(b"").unwrap(), json!({}));
+        assert_eq!(mesh_options(b"null").unwrap(), json!({}));
+        assert_eq!(mesh_options(br#"{"types": "IfcWall"}"#).unwrap(), json!({"types": "IfcWall"}));
+        for bad in [&b"{\"types\": "[..], b"[1]", b"5"] {
+            assert_eq!(mesh_options(bad).unwrap_err().code, ErrorCode::BadRequest);
+        }
+        assert_eq!(clash_handles(&json!({"models": [{"handle": 1, "name": "a"}, {"handle": 2}]})).unwrap(), [(1, "a".to_string()), (2, "model".to_string())]);
+        // one bad entry is not left out: the report would look complete
+        for bad in [json!({}), json!({"models": []}), json!({"models": [{"handle": 1}, {"name": "b"}]}), json!({"models": [{"handle": 4294967297u64}]})] {
+            assert_eq!(clash_handles(&bad).unwrap_err().code, ErrorCode::BadRequest, "{bad}");
+        }
+    }
+
+    #[test]
     fn clash_in_the_browser() {
         let mut d = Doc::new(sample());
         let r: Json = serde_json::from_str(&d.call(&json!({"op": "clash", "name": "demo", "tests": [{"kind": "clearance", "tolerance": 0.01}]})).unwrap()).unwrap();
@@ -826,5 +876,47 @@ mod tests {
         let walls: Json = serde_json::from_str(&d.call(&json!({"op": "count", "types": "IfcWall"})).unwrap()).unwrap();
         assert!(walls["count"].as_u64() < all["count"].as_u64(), "{walls} {all}");
         assert_eq!(d.call(&json!({"op": "count", "types": {"x": 1}})).unwrap_err().code, "bad_request");
+    }
+
+    /// Model operations [`Doc::call`] refuses. Remove an entry when the module gets it.
+    /// (`convert` has its own call, [`Doc::convert`].)
+    const NOT_IN_MODULE: &[&str] = &["props", "fields", "entities", "convert"];
+
+    /// The answers are those of the shared operations, as HTTP, MCP and the CLI give them
+    /// (`ifcnext-cli/tests/contract.rs`); an operation that is in neither list fails here.
+    #[test]
+    fn answers_as_the_operations() {
+        let mut d = Doc::new(sample());
+        let m = ModelObj { path: String::new(), model: sample() };
+        for listed in ifcnext_ops::ops::model::OPS {
+            let op = listed.trim_end_matches(" (stream)");
+            let mut req = json!({
+                "op": op, "ids": [100, 99999], "types": ["IfcWall", "IfcSlab"], "by": ["storey"], "formula": "[Name]",
+                "fields": ["Qto_WallBaseQuantities.Length"], "rules": [{"id": "R", "types": "IfcWall", "check": "[Tag] is not null"}],
+            });
+            if op == "clash" {
+                req = json!({"op": op, "name": "model", "tests": [{"kind": "hard"}]});
+            }
+            let got = d.call(&req);
+            if NOT_IN_MODULE.contains(&op) {
+                assert_eq!(got.unwrap_err().code, "bad_request", "{op}");
+                continue;
+            }
+            let mut got: Json = serde_json::from_str(&got.unwrap_or_else(|e| panic!("{op}: {}", e.message))).unwrap();
+            let mut want: Json = match op {
+                "elements" => serde_json::from_str(&ifcnext_ops::ops::model::elements_array(&m.model, &req).unwrap()).unwrap(),
+                _ => serde_json::from_slice(&m.call(op, &req, &[]).unwrap().json).unwrap(),
+            };
+            // run times differ from run to run
+            for v in [&mut got, &mut want] {
+                if let Some(o) = v.as_object_mut() {
+                    o.retain(|k, _| k != "ms" && k != "mesh_ms");
+                }
+                for t in v.get_mut("tests").and_then(Json::as_array_mut).into_iter().flatten() {
+                    t.as_object_mut().unwrap().remove("ms");
+                }
+            }
+            assert_eq!(got, want, "{op}");
+        }
     }
 }

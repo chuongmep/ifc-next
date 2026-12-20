@@ -79,6 +79,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <tr><td><a href="#edit"><code>edit</code></a></td><td>Edit an existing IFC file: attributes, properties, quantities, deletes, new elements</td></tr>
 <tr><td><a href="#serve"><code>serve</code></a></td><td>HTTP API and MCP over a folder of models</td></tr>
 <tr><td><a href="#mcp"><code>mcp</code></a></td><td>MCP server on stdin/stdout for AI agents</td></tr>
+<tr><td><a href="#keys"><code>keys</code></a>, <a href="#keys"><code>projects</code></a></td><td>API keys and projects of a store, for <code>serve</code></td></tr>
 <tr><td><a href="#doctor"><code>doctor</code></a></td><td>A report to attach to a bug: version, platform, settings, recent errors; optionally a model</td></tr>
 <tr><td><a href="#describe"><code>describe</code></a></td><td>The whole interface as JSON</td></tr>
 </table></div>
@@ -232,9 +233,9 @@ elements with the same box and volume. Distances are metres: negative is an over
 <p>Each side of a test selects elements by type (globs: <code>IfcDuct*</code>), by <a href="#elements">filter</a>
 (<code>--a-where 'storey=Level 1'</code>) and, with several files, by model; side B defaults to side A. Pairs are
 skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of
-<code>--ignore-same</code>, or, with <code>--cross</code>, when they come from the same model.</p>
+<code>--ignore-same</code>, or, with <code>--cross</code>, when they come from the same model. The rooms of a storey are not parts of an assembly, so two that overlap are reported. A test with more than 20 million pairs of elements near each other is not run and is an error (exit code 2): select fewer elements.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 1460 triangles, meshed in … ms
+19 elements, 7060 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
@@ -278,10 +279,11 @@ the file is never loaded into memory. Nothing is written if an operation fails. 
 
 <h2 id="serve">serve</h2>
 <pre data-lang="sh"><code>ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
-              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16]</code></pre>
-<p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /v1/{op}</code>, NDJSON streams) and as an
-MCP endpoint (<code>POST /mcp</code>). <code>--root</code> may also be a bucket or container prefix
-(<code>s3://bucket/prefix</code>, <code>az://account/container/prefix</code>) or a web folder, served read-only. A
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]</code></pre>
+<p>Serves the IFC files under <code>--root</code> as a JSON API (<code>GET|POST /api/v1/{op}</code>, NDJSON streams, projects
+and API keys) and as an MCP endpoint (<code>POST /mcp</code>). <code>--root</code> may also be a bucket
+(<code>s3://bucket/prefix</code>, <code>gs://bucket/prefix</code>, <code>az://account/container/prefix</code>), which takes
+uploads like a folder, or a web folder, served read-only. A
 non-local <code>--bind</code> needs a token, and prints a warning: put a reverse proxy in front of it. With
 <code>-v</code> it logs one line per request (<a href="logging.html#server-request-logs">request logs</a>). All options are on the
 <a href="http-api.html">HTTP API</a> page; deployment is on <a href="self-hosting.html">Self-hosting</a>.</p>
@@ -292,6 +294,19 @@ non-local <code>--bind</code> needs a token, and prints a warning: put a reverse
 <a href="mcp.html">MCP server</a>. It only reads unless you pass <code>--allow-write</code> (<code>IFCNEXT_ALLOW_WRITE</code>),
 which adds <code>ifc_create</code> and <code>ifc_edit</code>. <code>--max-model-mb</code> (<code>IFCNEXT_MAX_MODEL_MB</code>) works as for
 <a href="http-api.html#server-options">serve</a>.</p>
+
+<h2 id="keys">keys, projects</h2>
+<pre data-lang="sh"><code>ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID</code></pre>
+<p>The <a href="http-api.html#projects">projects and API keys</a> of a store (a folder, or a bucket with its credentials in
+the environment), without a server running: a server on the store sees a change within seconds. <code>keys create</code>
+prints the key once (<code>ifk_...</code>); the store keeps only its hash. <code>--root</code> defaults to
+<code>IFCNEXT_ROOT</code>, so in Docker: <code>docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital</code>.
+<code>projects delete --cascade</code> deletes every version of the project's models first.</p>
 
 <h2 id="doctor">doctor</h2>
 <pre data-lang="sh"><code>ifcnext doctor [FILE] [--geometry] [--json]</code></pre>

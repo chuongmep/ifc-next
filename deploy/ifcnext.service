@@ -13,6 +13,13 @@
 # shorter than 16 characters or a placeholder such as change-me.
 # Other settings (IFCNEXT_ALLOW_UPLOAD, IFCNEXT_ALLOW_WRITE, IFCNEXT_CORS, ...)
 # can go in the same file.
+#
+# Several environments (dev and prod) from one ifcnext.toml instead: copy it to
+# /etc/ifcnext/ifcnext.toml, put the tokens it names ({ env = "..." }) in
+# /etc/ifcnext/env, and change ExecStart to
+#   ExecStart=/usr/local/bin/ifcnext serve --config /etc/ifcnext/ifcnext.toml
+# (add --env prod for one environment per machine). Give ReadWritePaths each
+# folder store, and put Caddy in front for HTTPS (deploy/Caddyfile).
 [Unit]
 Description=ifcnext IFC query server (HTTP API + MCP)
 After=network-online.target
@@ -28,6 +35,9 @@ RestartPreventExitStatus=2
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/srv/ifc
+# models in a bucket (s3://, gs://, az://) are kept on disk here
+CacheDirectory=ifcnext
+Environment=IFCNEXT_CACHE_DIR=/var/cache/ifcnext
 ProtectHome=true
 PrivateTmp=true
 

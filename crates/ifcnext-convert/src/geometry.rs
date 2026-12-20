@@ -8,7 +8,7 @@ use crate::usd::UsdWriter;
 use crate::{Error, Format, GeometryReport, Options, Report, Result};
 use ifcnext::export::{Bounds, ExportOptions, GlbWriter, ObjWriter, StlWriter};
 use ifcnext::geom::{Kernel, Settings, Shape};
-use ifcnext::query::{Filter, Query};
+use ifcnext::query::Query;
 use ifcnext::{FxSet, Model};
 use rayon::prelude::*;
 use std::io::Write;
@@ -148,12 +148,12 @@ impl GeomSink {
                 if !out.is_memory() {
                     if written > 0 {
                         let main = out.main().to_path_buf();
-                        out.stale(main);
+                        out.remove_after_commit(main);
                     }
                     let mut n = written + 1;
                     while part_path(out, n).exists() {
                         let p = part_path(out, n);
-                        out.stale(p);
+                        out.remove_after_commit(p);
                         n += 1;
                     }
                 }
@@ -189,14 +189,23 @@ fn part_path(out: &Output, n: usize) -> PathBuf {
 /// Write what the GLB builder holds to `p` (the builder starts over empty).
 fn write_glb(glb: &mut GlbWriter, out: &mut Output, p: PathBuf) -> Result<()> {
     let mut f = out.create(&p)?;
-    glb.finish(&mut f).map_err(|e| if e.to_string().contains("4 GiB") { Error::limit(e.to_string()) } else { e.into() })?;
+    glb.finish(&mut f).map_err(glb_error)?;
     out.finish(f)
+}
+
+/// The GLB writer's own error is the 4 GiB limit, of kind `Other`; those of the output have other kinds.
+fn glb_error(e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::Other {
+        Error::limit(e.to_string())
+    } else {
+        e.into()
+    }
 }
 
 /// What the writer saw.
 #[derive(Default)]
 struct Stats {
-    r: GeometryReport,
+    report: GeometryReport,
 }
 
 impl Stats {
@@ -204,20 +213,20 @@ impl Stats {
         match r {
             Ok(Some(s)) => {
                 let n = s.triangle_count();
-                self.r.warnings += s.warnings.len();
+                self.report.warnings += s.warnings.len();
                 for w in &s.warnings {
                     log::debug!(target: "ifcnext::geom", "#{} {}: {w}", s.id, s.ty);
                 }
                 if n > 0 {
-                    self.r.products += 1;
-                    self.r.triangles += n;
+                    self.report.products += 1;
+                    self.report.triangles += n;
                     sink.add(&s, out)?;
                 }
                 Ok(())
             }
             Ok(None) => Ok(()),
             Err(e) => {
-                self.r.failed.push((id, e));
+                self.report.failed.push((id, e));
                 Ok(())
             }
         }
@@ -225,11 +234,10 @@ impl Stats {
 }
 
 /// The products to convert, in id order.
-fn select(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
+fn selected_products(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
     let mut ids = k.products();
     if !o.filters.is_empty() {
-        let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
-        let q = Query { types: o.types.clone(), filters, select: Some(vec!["id".into()]), limit: None };
+        let q = Query { types: o.types.clone(), filters: o.parsed_filters()?, select: Some(vec!["id".into()]), limit: None };
         let mut keep: FxSet<u64> = FxSet::default();
         q.run(m, |r| {
             keep.insert(r.id);
@@ -254,7 +262,7 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
         }
     }
     let k = Kernel::new(m, settings);
-    let ids = select(m, &k, o)?;
+    let ids = selected_products(m, &k, o)?;
     let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
     let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };
     if o.center {
@@ -275,8 +283,8 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     let mut stats = Stats::default();
     pipeline(&k, &ids, &mut sink, out, &mut stats)?;
     sink.finish(out)?;
-    stats.r.failed.sort_by_key(|f| f.0);
-    report.geometry = Some(stats.r);
+    stats.report.failed.sort_by_key(|f| f.0);
+    report.geometry = Some(stats.report);
     Ok(())
 }
 
@@ -316,6 +324,14 @@ fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stat
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn glb_errors_keep_their_kind() {
+        use crate::ErrorKind;
+        use std::io;
+        assert_eq!(super::glb_error(io::Error::other("too large")).kind, ErrorKind::Limit);
+        assert_eq!(super::glb_error(io::ErrorKind::StorageFull.into()).kind, ErrorKind::Io);
+    }
+
     #[test]
     fn base64_matches_rfc_4648() {
         assert_eq!(super::base64(b""), "");

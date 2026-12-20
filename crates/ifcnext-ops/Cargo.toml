@@ -24,3 +24,6 @@ log = "0.4"
 rayon = "1"
 # zlib-rs: the fastest pure-Rust inflate (no C compiler, works on wasm)
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[lints]
+workspace = true

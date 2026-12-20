@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2514366a2fa9">
+<meta name="ifcnext-source" content="bd7f6c1b7b7d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ロードマップと制限 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext がまだカバーしていないこと、既知の制限、次に予定していること。">
@@ -34,12 +34,20 @@
   <li><a href="http-api.html">HTTP API</a> と <a href="mcp.html">MCP サーバー</a>（<code>ifcnext serve</code>、<code>ifcnext mcp</code>）。エンドツーエンドと公式の MCP Python SDK でテスト済み</li>
 </ul>
 
+<h2 id="shipped-since">その後のリリース</h2>
+<ul class="checks">
+  <li>あらゆる大きさの既存ファイルの編集（<code>ifcnext edit</code>）と、JSON のリストからのモデル作成（<code>ifcnext create</code>）</li>
+  <li>表（CSV、Excel、SQLite、Parquet、DuckDB）、Primavera P6 の工程表、glTF、USD への<a href="convert.html">変換</a></li>
+  <li>独自のルールまたは IDS 1.0 ファイルによる<a href="validate.html">データチェック</a>と干渉チェック</li>
+  <li><a href="http-api.html">サーバー</a>：プロジェクト、API キー、ファイルごとのバージョン、ストアとしてのバケット、OpenAPI 文書、amd64 と arm64 向けの Docker イメージ</li>
+  <li>WebAssembly パッケージと <a href="web-viewer.html">Web ビューアー</a></li>
+  <li>Java、Kotlin、Go、Swift、Ruby、PHP のバインディングも、ほかと同じく CI で実行</li>
+</ul>
+
 <h2 id="in-progress">進行中</h2>
 <div class="table-wrap"><table>
 <tr><th>項目</th><th>状況</th></tr>
 <tr><td>Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 向けのエクスポーター</td><td><span class="badge wip">実装済み。ホストアプリケーション内ではまだ未実行</span></td></tr>
-<tr><td>Docker イメージ（<code>Dockerfile</code>、<code>compose.yaml</code>）</td><td id="docker-status"><span class="badge wip">CI が amd64 と arm64 向けにビルドとスモークテストを行い、<code>ghcr.io/chuongmep/ifc-next</code> を公開。最初の公開ビルドは保留中</span></td></tr>
-<tr><td>Java、Kotlin、Go、Swift、Ruby、PHP のバインディングを CI で実行</td><td><span class="badge wip">ワークフローは作成済み、まだ未実行</span></td></tr>
 <tr><td>長く未解決だった上流のジオメトリ問題。それぞれ回帰テスト付き</td><td><span class="badge wip">進行中</span></td></tr>
 </table></div>
 
@@ -47,21 +55,17 @@
 <ol>
   <li><b>レジストリの拡充。</b> PyPI、npm、NuGet、crates.io、RubyGems、GHCR でリリース済みで、Go モジュールのタグとコマンドラインのアーカイブもあります。今後は Maven Central、Packagist、SwiftPM のバイナリターゲット、コマンドライン用のパッケージマネージャー（Homebrew、winget）を予定しています。<a href="releasing.html">CI/CD とリリース</a>を参照してください。</li>
   <li><b>アウトオブコアのジオメトリ。</b> 配置を必要に応じて解決し、<code>convert</code> がクエリと同じようにスケールするようにします。</li>
-  <li><b>ABI の追加。</b> 構造体を値渡しできない FFI 向けの <code>ifcnext_free_ptr</code>、WebAssembly 向けのアロケーターのエクスポートとバイト列からのオープン、ABI 経由のジオメトリ操作（バイナリバッファーとしてのメッシュ）と <code>tree</code> / <code>props</code> 操作。</li>
-  <li><b>列指向の出力。</b> データレイク向けに要素レコードを Arrow / Parquet で書き出します。</li>
+  <li><b>ABI の追加。</b> 構造体を値渡しできない FFI 向けの <code>ifcnext_free_ptr</code>、WASI 向けのアロケーターのエクスポート、ジオメトリ操作（バイナリバッファーとしてのメッシュ）。</li>
   <li><b>36 GB を超える計測。</b> 十分なディスクを持つマシンで 100 GB 超の計測を行います。</li>
 </ol>
 
 <h2 id="not-covered-compared-with-ifcopenshell">カバーしていないこと（IfcOpenShell との比較）</h2>
 <div class="table-wrap"><table>
 <tr><th>領域</th><th>備考</th></tr>
-<tr><td>Python 編集 API（<code>ifcopenshell.api</code>）</td><td>ifcnext は読み込みと書き出しを行います。モデルをその場で編集することはしません。</td></tr>
-<tr><td>EXPRESS ルールと where ルールの検証</td><td><code>validate</code> がチェックするのはファイル構造（構文、id、参照）だけです</td></tr>
-<tr><td>BCF と IDS</td><td>まだ予定なし</td></tr>
-<tr><td>SVG、Collada、STEP、IGES、HDF5 の出力</td><td>GLB、OBJ、STL のみ</td></tr>
-<tr><td>円柱以外の非平面</td><td>B スプラインなどの曲面は平面の三角形分割にフォールバックします</td></tr>
-<tr><td><code>IfcGridPlacement</code></td><td>未対応</td></tr>
-<tr><td>IFC4.3 のアライメントのジオメトリ</td><td><code>IfcCurveSegment</code> と断面ソリッドは未対応</td></tr>
+<tr><td>Python 編集 API（<code>ifcopenshell.api</code>）</td><td>編集できるのは属性、プロパティセットと数量セット、要素の削除、建築要素の追加です。既存のジオメトリの移動や変形はしません。</td></tr>
+<tr><td>EXPRESS ルールと where ルールの検証</td><td><code>validate</code> がチェックするのは構文、id、参照と、独自のルールまたは IDS ファイルです。EXPRESS ルールはチェックしません</td></tr>
+<tr><td>BCF</td><td>まだ予定なし</td></tr>
+<tr><td>SVG、Collada、STEP、IGES、HDF5 の出力</td><td>3D 出力は GLB、glTF、OBJ、STL、USD</td></tr>
 <tr><td><code>IfcIndexedColourMap</code></td><td>面ごとの色は無視され、要素の色が使われます</td></tr>
 </table></div>
 

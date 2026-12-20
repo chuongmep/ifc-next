@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="40b844f616fe">
+<meta name="ifcnext-source" content="b5b46d2bf730">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>要素のクエリ · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。">
@@ -109,6 +109,42 @@ IFCWALL	1</code></pre>
 {
   "count": 2
 }</code></pre>
+
+<h3 id="storey-coverage">階ごとの件数：モデルが語らない部分</h3>
+<p><code>storey</code> と <code>container</code> はモデルの関係
+（<code>IfcRelContainedInSpatialStructure</code>、<code>IfcRelAggregates</code>、<code>IfcRelNests</code>）から求め、
+形状からは決して求めません。モデルがどの階にも置いていないドアには <code>storey</code> がないため、
+<code>storey=Level 3</code> には一致せず、件数から黙って外れます。壁の開口を埋めているだけのドア
+（<code>IfcRelFillsElement</code>）や、名前のない階にある要素も同じです。</p>
+<p>そのため、<code>storey</code> または <code>container</code> のフィルターを持つ件数・グループは、その裏のデータも報告します。
+<code>candidates</code>（他のフィルターを通過した空間と要素。プロジェクト、敷地、建物、階、タイプオブジェクト、開口は
+構造に含まれる必要がないので数えません）、そのうち <code>unassigned</code>（未割り当て）の数、
+<code>duplicate_storeys</code>（複数の階が共有する名前。階フィルターはそれらをまとめて一致させます。名前のない階も含みます）です。
+階フィルターは、開口を埋めるドア・窓などの要素ごとに、その開口がある要素（ホスト）とも照合します。
+<code>host_mismatch</code> はホストと別の階にある要素、またはホストは階にあるのに自身はどの階にもない要素を数え、
+<code>host_mismatches</code> は最初の 20 件を両方の階とともに一覧します。壁が Level 3 にあるのにエクスポーターが Level 2 に置いたドアはここに現れます。
+形状は読みません。<code>warnings</code> はこれらを文章で伝え、CLI はそれを stderr に出力します。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}</code></pre>
+<p>この結果は「2 件中 2 件」と読みます。階に置けるすべての要素がどこかの階にあります。<code>unassigned</code> が 17 なら、
+正直な答えは「2 件、ほかに 17 個の要素がどの階にもない」です。<code>-w '!storey?'</code> でそれらを一覧できます。
+<code>storey</code> でグループ化すると、それらはキーが空の行に入り、該当があれば警告が付きます。</p>
+<p>文の区切りで途切れたファイル（コピー中、書き込み中、ダウンロード中）はエラーなく開けますが、モデルの一部しか含みません。
+ファイルが <code>END-ISO-10303-21;</code> で終わっていない場合、<code>info</code>、<code>count</code>、<code>group</code> の応答には、
+途切れている可能性があり件数が足りないかもしれないという警告が付きます。</p>
 
 <h3 id="fast-paths">高速パス</h3>
 <p>オブジェクト自体にまったく触れないクエリもあります。</p>

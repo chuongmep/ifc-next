@@ -54,6 +54,7 @@ mod parquet;
 mod sqlite;
 mod table;
 mod text;
+mod unique;
 mod usd;
 mod xer;
 mod xlsx;
@@ -63,6 +64,7 @@ pub use clock::set_clock;
 pub use error::{Error, ErrorKind, Result};
 pub use format::{Format, FormatInfo, Kind, FORMATS};
 
+use ifcnext::query::Filter;
 use ifcnext::Model;
 use std::path::{Path, PathBuf};
 
@@ -149,7 +151,9 @@ pub struct Options {
     pub exclude: Option<Vec<String>>,
     /// Geometry: subtract openings from their hosts. Default true.
     pub openings: bool,
-    /// Geometry: segments per full circle (3 to 1024). Default 24.
+    /// Geometry: fewest segments per full circle (3 to 1024). Default 24. Large
+    /// radii get more, to stay within 1 mm of the arc
+    /// ([`Settings::chord_tolerance`](ifcnext_core::geom::Settings::chord_tolerance)).
     pub segments: usize,
     /// Geometry: Y-up coordinates (IFC is Z-up). `None`: Y-up for glTF / GLB
     /// (the glTF convention), Z-up for the others.
@@ -193,6 +197,13 @@ impl Default for Options {
             activities: Activities::Tasks,
             duckdb: None,
         }
+    }
+}
+
+impl Options {
+    /// [`Options::filters`], parsed.
+    fn parsed_filters(&self) -> Result<Vec<Filter>> {
+        self.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect()
     }
 }
 
@@ -298,9 +309,7 @@ pub fn convert_bytes(model: &Model, o: &Options) -> Result<(Vec<u8>, Report)> {
 
 /// Option errors found before anything is read or written.
 fn check_options(format: Format, o: &Options) -> Result<()> {
-    for f in &o.filters {
-        ifcnext::query::Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))?;
-    }
+    o.parsed_filters()?;
     if format.kind() == Kind::Data {
         let tables = data::tables(format, o)?;
         if tables.is_empty() {

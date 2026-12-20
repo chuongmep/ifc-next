@@ -189,7 +189,7 @@ fn advanced_brep_cylinder_band() {
 "));
     let (k, s) = shapes(&m);
     let mesh = mesh(&k, &s, 100);
-    let n = Settings::default().segments as f64;
+    let n = 72.0f64; // within 1 mm at a radius of 1 m
     let want = n / 2.0 * (2.0 * PI / n).sin() * 2.0; // polygon area * height
     assert!((mesh.volume() - want).abs() < 0.01 * want, "volume {} want {want}", mesh.volume());
     assert!(mesh.is_closed());
@@ -266,4 +266,162 @@ fn export_center_uses_all_corners() {
     let (lo, hi) = all.bbox().unwrap();
     let want = (lo + hi) * 0.5;
     assert!((c - want).len() < 1e-9, "center {c:?}, want {want:?}");
+}
+
+// ------------------------------------------------- skipped work is reported
+
+#[test]
+fn a_difference_with_an_open_operand_says_so() {
+    let data = format!(
+        "{}#200=IFCBOOLEANRESULT(.DIFFERENCE.,#201,#202);
+#201=IFCBLOCK(#21,1.,1.,1.);
+#202=IFCSHELLBASEDSURFACEMODEL((#203));
+#203=IFCOPENSHELL((#204));
+#204=IFCFACE((#205));
+#205=IFCFACEOUTERBOUND(#206,.T.);
+#206=IFCPOLYLOOP((#207,#208,#209));
+#207=IFCCARTESIANPOINT((-1.,-1.,0.5));
+#208=IFCCARTESIANPOINT((3.,-1.,0.5));
+#209=IFCCARTESIANPOINT((-1.,3.,0.5));
+",
+        proxy(100, 200)
+    );
+    let m = model(&data);
+    let (k, s) = shapes(&m);
+    assert!((mesh(&k, &s, 100).volume() - 1.0).abs() < 1e-9, "the first operand is kept");
+    assert_eq!(s[0].warnings, ["#200: operand #202 is not a closed solid; not subtracted"]);
+}
+
+#[test]
+fn an_end_profile_that_cannot_be_used_is_reported() {
+    let common = "#201=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);
+#202=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.2);
+#203=IFCAXIS1PLACEMENT(#204,#205);
+#204=IFCCARTESIANPOINT((5.,0.,0.));
+#205=IFCDIRECTION((0.,1.,0.));
+";
+    let tapers = [
+        ("#200=IFCEXTRUDEDAREASOLIDTAPERED(#201,$,#23,1.,#202);\n", "does not match"),
+        ("#200=IFCEXTRUDEDAREASOLIDTAPERED(#201,$,#23,1.,#999);\n", "dangling reference"),
+        ("#200=IFCREVOLVEDAREASOLIDTAPERED(#201,$,#203,1.,#202);\n", "does not match"),
+        ("#200=IFCREVOLVEDAREASOLIDTAPERED(#201,$,#203,1.,#999);\n", "dangling reference"),
+    ];
+    for (solid, why) in tapers {
+        let m = model(&format!("{}{common}{solid}", proxy(100, 200)));
+        let (_, s) = shapes(&m);
+        assert!(s[0].triangle_count() > 0);
+        assert!(matches!(&s[0].warnings[..], [w] if w.contains("end profile") && w.contains(why)), "{solid}: {:?}", s[0].warnings);
+    }
+}
+
+// --------------------------------------------- results independent of depth
+
+#[test]
+fn a_map_used_deep_in_another_is_still_whole_on_its_own() {
+    // product #100 places map 0, which places map 1, ... 20 levels down to a
+    // block; product #500 places map 18 directly
+    let mut data = format!("{}{}", proxy(100, 1000), proxy(500, 1018));
+    data.push_str("#26=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);\n#40=IFCBLOCK(#21,1.,1.,1.);\n");
+    for level in 0..20 {
+        let item = if level == 19 { 40 } else { 1001 + level };
+        data.push_str(&format!(
+            "#{}=IFCMAPPEDITEM(#{},#26);\n#{}=IFCREPRESENTATIONMAP(#21,#{});\n#{}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#{item}));\n",
+            1000 + level,
+            2000 + level,
+            2000 + level,
+            3000 + level,
+            3000 + level
+        ));
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings::default());
+    // the deep product first: what it leaves behind must not harm the other
+    let deep = k.shape(100);
+    let s = k.shape(500).unwrap().expect("a block two maps down");
+    assert_eq!((s.triangle_count(), s.warnings.len()), (12, 0));
+    assert!(deep.is_err(), "nested too deep");
+}
+
+#[test]
+fn long_placement_chains_are_followed_to_the_top() {
+    // #1000 is relative to #1001, ... #1199; each moves by 1 along x
+    let mut data = String::from("#26=IFCAXIS2PLACEMENT3D(#27,$,$);\n#27=IFCCARTESIANPOINT((1.,0.,0.));\n");
+    for id in 1000..1200 {
+        let parent = if id == 1199 { "$".to_string() } else { format!("#{}", id + 1) };
+        data.push_str(&format!("#{id}=IFCLOCALPLACEMENT({parent},#26);\n"));
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings::default());
+    for id in 1000..1200 {
+        assert_eq!(k.object_transform(id).t.x, (1200 - id) as f64, "#{id}");
+    }
+}
+
+#[test]
+fn cyclic_placements_end_with_a_warning() {
+    let data = format!(
+        "{}#40=IFCBLOCK(#21,1.,1.,1.);\n#1000=IFCLOCALPLACEMENT(#1001,#21);\n#1001=IFCLOCALPLACEMENT(#1002,#21);\n#1002=IFCLOCALPLACEMENT(#1000,#21);\n",
+        proxy(100, 40).replace("#31", "#1000")
+    );
+    let m = model(&data);
+    let (_, s) = shapes(&m);
+    assert_eq!(s[0].triangle_count(), 12);
+    assert!(s[0].warnings.len() == 1 && s[0].warnings[0].contains("placement"), "{:?}", s[0].warnings);
+}
+
+// ------------------------------------------------------------------ export
+
+#[test]
+fn glb_bounds_stay_valid_json_for_coordinates_beyond_f32() {
+    let m = model(&format!("{}#40=IFCBLOCK(#21,1.E39,1.,1.);\n", proxy(100, 40)));
+    let (_, s) = shapes(&m);
+    let mut glb = Vec::new();
+    export::write_glb(&s, &export::ExportOptions::default(), &mut glb).unwrap();
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = std::str::from_utf8(&glb[20..20 + json_len]).unwrap();
+    assert!(json.contains(r#""max":["#) && !json.contains("inf"), "{json}");
+}
+
+#[test]
+fn shared_representations_with_huge_ids_keep_their_own_key() {
+    // ids that differ only above bit 48, which an instance key cannot hold
+    let (a, b) = (3000u64, 3000 + (1u64 << 48));
+    let mut data = format!("{}{}", proxy(100, 1000), proxy(500, 1001));
+    data.push_str(&format!(
+        "#26=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);
+#40=IFCBLOCK(#21,1.,1.,1.);
+#41=IFCBLOCK(#21,2.,2.,2.);
+#1000=IFCMAPPEDITEM(#2000,#26);
+#1001=IFCMAPPEDITEM(#2001,#26);
+#2000=IFCREPRESENTATIONMAP(#21,#{a});
+#2001=IFCREPRESENTATIONMAP(#21,#{b});
+#{a}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#40));
+#{b}=IFCSHAPEREPRESENTATION(#25,'Body','X',(#41));
+"
+    ));
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings { min_uses_to_share: 1, ..Settings::default() });
+    let key = |id: u64| k.shape(id).unwrap().unwrap().parts[0].instance.as_ref().map(|i| i.key);
+    assert!(key(100).is_some());
+    assert_ne!(key(100), key(500));
+}
+
+#[test]
+fn a_spline_trimmed_by_a_parameter_and_a_point_uses_its_knots() {
+    // a straight spline from x 0 to 10 over the knots 0 to 100, kept from
+    // parameter 50 to the point at x 10: 5 long, 2 wide
+    let data = format!(
+        "{}#200=IFCSURFACECURVESWEPTAREASOLID(#201,$,#202,$,$,$);
+#201=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,2.);
+#202=IFCTRIMMEDCURVE(#203,(IFCPARAMETERVALUE(50.)),(#205),.T.,.PARAMETER.);
+#203=IFCBSPLINECURVEWITHKNOTS(1,(#204,#205),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,100.),.UNSPECIFIED.);
+#204=IFCCARTESIANPOINT((0.,0.,0.));
+#205=IFCCARTESIANPOINT((10.,0.,0.));
+",
+        proxy(100, 200)
+    );
+    let m = model(&data);
+    let (k, s) = shapes(&m);
+    let volume = mesh(&k, &s, 100).volume();
+    assert!((volume - 10.0).abs() < 1e-6, "{volume}");
 }

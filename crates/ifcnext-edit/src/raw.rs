@@ -3,6 +3,7 @@
 //! are never re-formatted.
 
 use crate::{Error, Result};
+use std::ops::Range;
 
 /// End (exclusive) of the quoted string starting at `s[i] == '\''`.
 fn string_end(s: &[u8], mut i: usize) -> usize {
@@ -20,41 +21,75 @@ fn string_end(s: &[u8], mut i: usize) -> usize {
     s.len()
 }
 
-/// Top-level items of a parenthesised list: `(a,'b,c',(d,e))` → `a`, `'b,c'`, `(d,e)`
-/// (trimmed). An empty list `()` has no items.
-pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
-    let t = trim(list);
-    if t.len() < 2 || t[0] != b'(' || t[t.len() - 1] != b')' {
-        return Err(Error(format!("not a list: {}", String::from_utf8_lossy(&t[..t.len().min(80)]))));
+/// End (exclusive) of the string, binary or comment starting at `s[i]`, or
+/// `i + 1` for any other byte.
+fn token_end(s: &[u8], i: usize) -> usize {
+    if s[i] == b'\'' {
+        return string_end(s, i);
     }
-    let body = &t[1..t.len() - 1];
-    if trim(body).is_empty() {
-        return Ok(vec![]);
+    if s[i] == b'"' {
+        return memchr::memchr(b'"', &s[i + 1..]).map_or(s.len(), |p| i + p + 2);
     }
-    let mut out = vec![];
-    let (mut depth, mut start, mut i) = (0i32, 0usize, 0usize);
-    while i < body.len() {
-        match body[i] {
-            b'\'' => {
-                i = string_end(body, i);
-                continue;
-            }
-            b'"' => {
-                i += 1 + memchr::memchr(b'"', &body[i + 1..]).map(|p| p + 1).unwrap_or(body.len() - i - 1);
-                continue;
-            }
-            b'(' => depth += 1,
-            b')' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push(trim(&body[start..i]));
-                start = i + 1;
-            }
-            _ => {}
+    if s[i..].starts_with(b"/*") {
+        return memchr::memmem::find(&s[i + 2..], b"*/").map_or(s.len(), |p| i + p + 4);
+    }
+    i + 1
+}
+
+/// Whether whitespace or a comment starts at `s[i]`.
+fn is_blank(s: &[u8], i: usize) -> bool {
+    s[i].is_ascii_whitespace() || s[i..].starts_with(b"/*")
+}
+
+/// The byte range of every top-level item of a parenthesised list, without
+/// the whitespace and comments around it. `None` when `list` is not one list.
+fn item_ranges(list: &[u8]) -> Option<Vec<Range<usize>>> {
+    let mut items = vec![];
+    let mut item: Option<Range<usize>> = None;
+    let mut depth = 0usize;
+    let mut closed_at = None;
+    let mut i = 0;
+    while i < list.len() {
+        let next = token_end(list, i);
+        if is_blank(list, i) {
+            i = next;
+            continue;
         }
-        i += 1;
+        if closed_at.is_some() || (depth == 0 && list[i] != b'(') {
+            return None;
+        }
+        match list[i] {
+            b'(' if depth == 0 => depth = 1,
+            b')' if depth == 1 => closed_at = Some(i),
+            b',' if depth == 1 => items.push(item.take().unwrap_or(i..i)),
+            byte => {
+                if byte == b'(' {
+                    depth += 1;
+                } else if byte == b')' {
+                    depth -= 1;
+                }
+                let start = item.map_or(i, |range| range.start);
+                item = Some(start..next);
+            }
+        }
+        i = next;
     }
-    out.push(trim(&body[start..]));
-    Ok(out)
+    let end = closed_at?;
+    if item.is_some() || !items.is_empty() {
+        items.push(item.unwrap_or(end..end));
+    }
+    Some(items)
+}
+
+/// [`item_ranges`], with an error that shows the text that is not a list.
+fn checked_item_ranges(list: &[u8]) -> Result<Vec<Range<usize>>> {
+    item_ranges(list).ok_or_else(|| Error::refused(format!("not a list: {}", String::from_utf8_lossy(&list[..list.len().min(80)]))))
+}
+
+/// Top-level items of a parenthesised list: `(a,'b,c',(d,e))` → `a`, `'b,c'`, `(d,e)`
+/// (without the whitespace and comments around them). An empty list `()` has no items.
+pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
+    Ok(checked_item_ranges(list)?.into_iter().map(|range| &list[range]).collect())
 }
 
 /// The items of an argument list (see [`split`]) as owned bytes, to be
@@ -63,7 +98,7 @@ pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
 pub fn split_owned_n(list: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     let items = split(list)?;
     if items.len() < min_len {
-        return Err(Error(format!("expected at least {min_len} arguments, found {}", items.len())));
+        return Err(Error::refused(format!("expected at least {min_len} arguments, found {}", items.len())));
     }
     Ok(items.into_iter().map(<[u8]>::to_vec).collect())
 }
@@ -75,8 +110,14 @@ pub fn trim(s: &[u8]) -> &[u8] {
     &s[a..b.max(a)]
 }
 
-/// `(a,b,c)` from items.
+/// `(a,b,c)` from items, as text: bytes that are not UTF-8 are replaced.
+/// To write a file, use [`join_bytes`].
 pub fn join<S: AsRef<[u8]>>(items: &[S]) -> String {
+    String::from_utf8_lossy(&join_bytes(items)).into_owned()
+}
+
+/// `(a,b,c)` from items, every byte as it is.
+pub fn join_bytes<S: AsRef<[u8]>>(items: &[S]) -> Vec<u8> {
     let mut out = Vec::with_capacity(items.iter().map(|i| i.as_ref().len() + 1).sum::<usize>() + 2);
     out.push(b'(');
     for (k, i) in items.iter().enumerate() {
@@ -86,29 +127,41 @@ pub fn join<S: AsRef<[u8]>>(items: &[S]) -> String {
         out.extend_from_slice(i.as_ref());
     }
     out.push(b')');
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
-/// Replace argument `index` of an argument list.
+/// Replace argument `index` of an argument list, as text: bytes that are not
+/// UTF-8 are replaced. To write a file, use [`replace_arg`].
 pub fn set_arg(args: &[u8], index: usize, value: &str) -> Result<String> {
-    let items = split(args)?;
-    if index >= items.len() {
-        return Err(Error(format!("attribute {index} does not exist (the entity has {})", items.len())));
-    }
-    let mut v: Vec<&[u8]> = items;
-    v[index] = value.as_bytes();
-    Ok(join(&v))
+    Ok(String::from_utf8_lossy(&replace_arg(args, index, value.as_bytes())?).into_owned())
+}
+
+/// Replace argument `index` of an argument list; every other byte stays.
+pub fn replace_arg(args: &[u8], index: usize, value: &[u8]) -> Result<Vec<u8>> {
+    let items = checked_item_ranges(args)?;
+    let Some(range) = items.get(index) else {
+        return Err(Error::refused(format!("attribute {index} does not exist (the entity has {})", items.len())));
+    };
+    Ok([&args[..range.start], value, &args[range.end..]].concat())
 }
 
 /// The GlobalId of an `IfcRoot` from its raw arguments: the 22 characters
 /// when the first argument is a 22-character string (`('2XiFkWF...',#5,...`),
 /// else `None` (the entity is not rooted).
 pub fn guid_of(args: &[u8]) -> Option<&[u8]> {
-    (args.len() > 25 && args[1] == b'\'' && args[24] == b'\'').then(|| &args[2..24])
+    if args.first() != Some(&b'(') {
+        return None;
+    }
+    let mut start = 1;
+    while start < args.len() && is_blank(args, start) {
+        start = token_end(args, start);
+    }
+    let quoted = args.get(start..start + 24)?;
+    (quoted[0] == b'\'' && quoted[23] == b'\'').then(|| &quoted[1..23])
 }
 
 /// The id of a bare reference `#12`.
-pub fn as_ref(item: &[u8]) -> Option<u64> {
+pub fn reference_of(item: &[u8]) -> Option<u64> {
     let t = trim(item);
     if t.len() < 2 || t[0] != b'#' {
         return None;
@@ -116,35 +169,24 @@ pub fn as_ref(item: &[u8]) -> Option<u64> {
     std::str::from_utf8(&t[1..]).ok()?.parse().ok()
 }
 
-/// Call `f` for every `#id` in `s` outside strings.
-pub fn refs(s: &[u8], mut f: impl FnMut(u64)) {
+/// Call `f` for every `#id` in `s` outside strings and comments.
+pub fn each_reference(s: &[u8], mut f: impl FnMut(u64)) {
     let mut i = 0;
     while i < s.len() {
-        match s[i] {
-            b'\'' => {
-                i = string_end(s, i);
-                continue;
-            }
-            b'"' => {
-                i += 1 + memchr::memchr(b'"', &s[i + 1..]).map(|p| p + 1).unwrap_or(s.len() - i - 1);
-                continue;
-            }
-            b'#' => {
-                let mut j = i + 1;
-                let mut v: u64 = 0;
-                while j < s.len() && s[j].is_ascii_digit() {
-                    v = v.wrapping_mul(10).wrapping_add((s[j] - b'0') as u64);
-                    j += 1;
-                }
-                if j > i + 1 {
-                    f(v);
-                }
-                i = j;
-                continue;
-            }
-            _ => {}
+        if s[i] != b'#' {
+            i = token_end(s, i);
+            continue;
         }
-        i += 1;
+        let digits = i + 1;
+        let mut id: u64 = 0;
+        i = digits;
+        while i < s.len() && s[i].is_ascii_digit() {
+            id = id.wrapping_mul(10).wrapping_add((s[i] - b'0') as u64);
+            i += 1;
+        }
+        if i > digits {
+            f(id);
+        }
     }
 }
 
@@ -152,7 +194,7 @@ pub fn refs(s: &[u8], mut f: impl FnMut(u64)) {
 pub fn statements(s: &[u8]) -> Result<Vec<(u64, String, String)>> {
     let mut out = vec![];
     let mut i = 0;
-    let bad = |i: usize| Error(format!("malformed statement at byte {i}: {}", String::from_utf8_lossy(&s[i..s.len().min(i + 80)])));
+    let bad = |i: usize| Error::refused(format!("malformed statement at byte {i}: {}", String::from_utf8_lossy(&s[i..s.len().min(i + 80)])));
     loop {
         while i < s.len() && s[i].is_ascii_whitespace() {
             i += 1;
@@ -197,12 +239,36 @@ mod tests {
     }
 
     #[test]
+    fn comments_are_not_arguments() {
+        let args = b"(/* a,( */'g' , $/* b' */,/* c,d */'n' /* e */,( #1 ,/* #9 */#2)) /* f */";
+        assert_eq!(split(args).unwrap(), [&b"'g'"[..], b"$", b"'n'", b"( #1 ,/* #9 */#2)"]);
+        assert_eq!(split(b"( #1 ,/* #9 */#2)").unwrap(), [b"#1", b"#2"]);
+        assert!(split(b"(/* nothing */)").unwrap().is_empty());
+        // only the bytes of the value change
+        let new = replace_arg(args, 2, b"'x'").unwrap();
+        assert_eq!(new, b"(/* a,( */'g' , $/* b' */,/* c,d */'x' /* e */,( #1 ,/* #9 */#2)) /* f */");
+        let mut found = vec![];
+        each_reference(args, |id| found.push(id));
+        assert_eq!(found, [1, 2]);
+        assert_eq!(guid_of(b"(/* id */ '2XiFkWFuXTUBRCLPUq1M3r',#5)"), Some(&b"2XiFkWFuXTUBRCLPUq1M3r"[..]));
+        for bad in [&b"(1"[..], b"1,2", b"(1) 2", b"", b"(1))", b"(1 /* open)"] {
+            assert!(split(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_stay() {
+        assert_eq!(replace_arg(b"('Caf\xE9','a')", 1, b"'b'").unwrap(), b"('Caf\xE9','b')");
+        assert_eq!(join_bytes(&[&b"'Caf\xE9'"[..], b"$"]), b"('Caf\xE9',$)");
+    }
+
+    #[test]
     fn refs_skip_strings() {
         let mut r = vec![];
-        refs(b"('#9',#1,(#22,#3),\"0F\",'a''#4')", |x| r.push(x));
+        each_reference(b"('#9',#1,(#22,#3),\"0F\",'a''#4')", |x| r.push(x));
         assert_eq!(r, [1, 22, 3]);
-        assert_eq!(as_ref(b" #12 "), Some(12));
-        assert_eq!(as_ref(b"$"), None);
+        assert_eq!(reference_of(b" #12 "), Some(12));
+        assert_eq!(reference_of(b"$"), None);
     }
 
     #[test]
