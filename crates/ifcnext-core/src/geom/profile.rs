@@ -1,6 +1,7 @@
 //! IfcProfileDef → 2D outlines (all parameterised shapes, arbitrary,
 //! derived, mirrored, composite and centre-line profiles).
 
+use super::region::{inside, resolve};
 use super::{ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Transform, V3};
 use crate::tess::{arc, twice_signed_area, clean_ring, fillet, offset_polyline, Sampling, P2};
@@ -121,19 +122,6 @@ fn split_ring(ring: &[P2], eps: f64) -> Vec<Vec<P2>> {
     out
 }
 
-/// Even-odd point in polygon test.
-fn inside(p: P2, ring: &[P2]) -> bool {
-    let mut c = false;
-    let n = ring.len();
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
-            c = !c;
-        }
-    }
-    c
-}
-
 /// Index of the ring in `outers` that contains a vertex of `ring` strictly
 /// (vertices shared with the outer ring do not count).
 fn container(ring: &[P2], outers: &[Vec<P2>], eps: f64) -> Option<usize> {
@@ -208,6 +196,9 @@ impl Kernel<'_> {
     pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let mut v: Vec<Profile> = self.profile_nested(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
+        if v.iter().any(|p| !p.holes.is_empty()) {
+            v = v.into_iter().flat_map(|p| resolve(p, self.eps)).collect();
+        }
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");
         }
@@ -216,6 +207,11 @@ impl Kernel<'_> {
 
     fn curve2d(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<P2>> {
         Ok(self.curve(id, cx)?.into_iter().map(|p| [p.x, p.y]).collect())
+    }
+
+    /// A curve that is no outline (see [`Kernel::whole_curve`]).
+    fn whole_curve2d(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<P2>> {
+        Ok(self.whole_curve(id, 0, cx)?.into_iter().map(|p| [p.x, p.y]).collect())
     }
 
     /// Profiles of `id`, their points counted in `cx` (each use of a nested
@@ -256,9 +252,9 @@ impl Kernel<'_> {
                 }
                 return Ok(vec![p]);
             }
-            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.curve2d(a.reference(2)?, cx)?, holes: vec![], open: true }]),
+            "IFCARBITRARYOPENPROFILEDEF" => return Ok(vec![Profile { outer: self.whole_curve2d(a.reference(2)?, cx)?, holes: vec![], open: true }]),
             "IFCCENTERLINEPROFILEDEF" => {
-                let c = self.curve2d(a.reference(2)?, cx)?;
+                let c = self.whole_curve2d(a.reference(2)?, cx)?;
                 let t = a.number(3)? / 2.0;
                 let mut o = offset_polyline(&c, t);
                 o.extend(offset_polyline(&c, -t).into_iter().rev());

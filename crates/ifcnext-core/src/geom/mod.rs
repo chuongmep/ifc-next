@@ -13,6 +13,7 @@ mod delaunay;
 mod opening;
 mod placement;
 mod profile;
+mod region;
 mod representation;
 mod route;
 mod sectioned;

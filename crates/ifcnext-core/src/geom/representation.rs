@@ -108,6 +108,7 @@ impl Kernel<'_> {
         let mut body = vec![];
         let mut facet = vec![];
         let mut other = vec![];
+        let mut surface = vec![];
         for r in a.at(2).as_refs() {
             let (_, ra) = self.type_and_args(r)?;
             let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
@@ -122,6 +123,8 @@ impl Kernel<'_> {
             match ident.as_deref() {
                 Some("body") => body.push(r),
                 Some("facetation") | Some("body-fallback") => facet.push(r),
+                // terrain, and other products that are no more than a surface
+                Some("surface" | "tessellation") => surface.push(r),
                 None | Some("")
                     if !matches!(rtype.as_str(), "curve2d" | "curve3d" | "curve" | "geometriccurveset" | "annotation2d" | "point" | "pointcloud" | "boundingbox") => {
                         other.push(r)
@@ -129,7 +132,7 @@ impl Kernel<'_> {
                 _ => {}
             }
         }
-        Ok(if !body.is_empty() { body } else if !facet.is_empty() { facet } else { other })
+        Ok([body, facet, other, surface].into_iter().find(|r| !r.is_empty()).unwrap_or_default())
     }
 
     /// Parts of representation `rep`, taken from `budget`. An item that fails
@@ -229,6 +232,22 @@ impl Kernel<'_> {
             for WorkPart { part: p, .. } in &m.parts {
                 // placed elsewhere on the weld grid: it is welded again
                 out.push(WorkPart::new(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None }, None));
+            }
+            return Ok(());
+        }
+        if ty == "IFCGEOMETRICSET" {
+            // its surfaces; its points and curves have nothing to draw
+            let faces: Vec<u64> = a.at(0).as_refs().into_iter().filter(|e| self.model.type_of(*e).is_some_and(|t| t.contains("SURFACE") || t == "IFCPLANE" || t == "IFCCURVEBOUNDEDPLANE")).collect();
+            if faces.is_empty() {
+                bail!("a geometric set without a surface");
+            }
+            for e in faces {
+                if let Err(err) = self.item(e, tf, color, out, warnings, depth + 1, budget) {
+                    if budget.fatal() {
+                        return Err(err);
+                    }
+                    warnings.push(format!("#{e}: {err}"));
+                }
             }
             return Ok(());
         }

@@ -8,6 +8,23 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- Geometry: `IfcRectangularTrimmedSurface` on B-spline surfaces and on surfaces of revolution and
+  extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
+- A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
+  left out without a message. `IfcGeometricSet` draws its surfaces.
+
+### Fixed
+
+- Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
+  volume. They are now cut exactly.
+- A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
+  profile, and as a part of a composite or surface curve. A closed centre line profile missed the
+  outer corner there.
+- An edge whose curve is longer than the edge follows only the part between its two vertices.
+- A face set that lists a triangle twice is a closed solid again, so openings can cut it.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

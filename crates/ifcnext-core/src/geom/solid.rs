@@ -480,6 +480,21 @@ impl BandRing {
     }
 }
 
+/// What a parameter of a surface measures.
+#[derive(Clone, Copy)]
+pub(super) enum SurfaceParameter {
+    /// A length, or the surface's own number.
+    Plain,
+    /// A knot value of a B-spline surface.
+    Net,
+    /// An angle; `closed` when it runs once round.
+    Angle { closed: bool },
+    /// The parameter of the curve the surface is swept from.
+    Curve(u64),
+    /// Multiples of this depth of the extrusion.
+    Depth(f64),
+}
+
 /// Clean-up a representation item's mesh still needs, decided by the family
 /// of the item that built it. Which types get which (unchanged from the
 /// single-match version, checked by `tests::post_processing_by_type`):
@@ -580,7 +595,16 @@ impl Kernel<'_> {
             let sewn = m.is_closed() || (cx.divided && m.fix_t_junctions(tol::part_weld_eps(self.length_unit)) && m.is_closed());
             // closed as it is, or once its faces are wound consistently
             let mut turned = !sewn && m.orient_consistently();
-            let closed = sewn || (turned && m.is_closed());
+            let mut closed = sewn || (turned && m.is_closed());
+            if !closed {
+                // a face listed twice keeps a solid from closing
+                if let Some(mut once) = m.without_repeats() {
+                    let again = once.orient_consistently();
+                    if once.is_closed() {
+                        (m, closed, turned) = (once, true, turned | again);
+                    }
+                }
+            }
             if closed {
                 turned |= m.orient_outward();
             }
@@ -848,8 +872,10 @@ impl Kernel<'_> {
                 if !p.normalize(self.eps) {
                     bail!("its boundary is empty or degenerate");
                 }
-                m.pos = lift(&p, |q| tf.point(v3(q[0], q[1], 0.0)));
-                m.tri = triangulate(&p.outer, &p.holes);
+                for p in super::region::resolve(p, self.eps) {
+                    let tri = triangulate(&p.outer, &p.holes);
+                    m.append(&Mesh { pos: lift(&p, |q| tf.point(v3(q[0], q[1], 0.0))), tri });
+                }
                 return Ok(m);
             }
             "IFCCURVEBOUNDEDSURFACE" => {
@@ -861,28 +887,101 @@ impl Kernel<'_> {
         };
         let Some(mut s) = self.surface(basis, true, cx)? else { bail!("unsupported surface {}", self.model.type_of(basis).unwrap_or("?")) };
         if ty == "IFCRECTANGULARTRIMMEDSURFACE" {
-            let bty = self.model.type_of(basis).unwrap_or("");
-            let angles = match bty {
-                "IFCPLANE" => [false, false],
-                "IFCCYLINDRICALSURFACE" => [true, false],
-                "IFCSPHERICALSURFACE" | "IFCTOROIDALSURFACE" => [true, true],
-                _ => bail!("a trimmed {bty} is not supported"),
-            };
-            for (k, angle) in angles.into_iter().enumerate() {
-                let (from, to) = (a.number(1 + k)?, a.number(3 + k)?);
-                let f = if angle { self.angle_factor([from, to]) } else { 1.0 };
-                let (from, mut to) = (from * f, to * f);
-                // a closed parameter runs on through the seam
-                if angle && to <= from && (k == 0 || bty == "IFCTOROIDALSURFACE") {
-                    to += TAU;
-                }
-                s.clip(k, from, to);
-            }
+            self.trim_surface(basis, a, &mut s, cx)?;
         }
         match s.face(&loops, true, &mut m) {
             Ok(()) => Ok(m),
             Err(e) => bail!("its surface could not be built: {e}"),
         }
+    }
+
+    /// Cut `s`, the surface `basis`, to the parameters of the
+    /// IfcRectangularTrimmedSurface with attributes `a`.
+    fn trim_surface(&self, basis: u64, a: &[Value], s: &mut Surface, cx: &mut ItemContext) -> Result<()> {
+        let map = self.surface_parameters(basis)?;
+        let nothing = || crate::Error("nothing is left between its parameters".into());
+        for (k, kind) in map.0.iter().enumerate() {
+            let (from, to) = (a.number(1 + k)?, a.number(3 + k)?);
+            if !(from.is_finite() && to.is_finite()) {
+                bail!("non-finite trim parameter");
+            }
+            match *kind {
+                SurfaceParameter::Plain => {
+                    if from == to {
+                        return Err(nothing());
+                    }
+                    s.clip(k, from, to);
+                }
+                SurfaceParameter::Net => {
+                    if from >= to {
+                        bail!("a trim that runs over the seam of a B-spline surface is not supported");
+                    }
+                    s.clip_lines(k, from, to);
+                }
+                SurfaceParameter::Angle { closed } => {
+                    let f = self.angle_factor([from, to]);
+                    let (from, mut to) = (from * f, to * f);
+                    // a closed parameter runs on through the seam
+                    if closed && to <= from {
+                        to += TAU;
+                    }
+                    s.clip(k, from, to);
+                }
+                SurfaceParameter::Depth(d) => {
+                    if from == to {
+                        return Err(nothing());
+                    }
+                    s.set_heights(from * d, to * d);
+                }
+                SurfaceParameter::Curve(c) => {
+                    let place = |t: f64, cx: &mut ItemContext| -> Result<f64> {
+                        let p = map.1.point(self.curve_at(c, t, 0, cx)?);
+                        s.along(p).filter(|x| x.is_finite()).ok_or_else(nothing)
+                    };
+                    let (x, mut y) = (place(from, cx)?, place(to, cx)?);
+                    // the end of a closed curve is its start
+                    if from < to && y <= x && y.abs() <= self.eps * 10.0 {
+                        y = f64::MAX;
+                    }
+                    if (y - x) * (to - from) <= 0.0 {
+                        return Err(nothing());
+                    }
+                    s.clip_lines(k, x, y);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What the parameters u and v of surface `id` mean, and the placement of
+    /// the curve it is swept from.
+    pub(super) fn surface_parameters(&self, id: u64) -> Result<([SurfaceParameter; 2], Transform)> {
+        use SurfaceParameter::{Angle, Curve, Depth, Net, Plain};
+        let (ty, a) = self.type_and_args(id)?;
+        let swept = || -> Result<(u64, Transform)> {
+            let (pty, p) = self.type_and_args(a.reference(0)?)?;
+            if !matches!(pty, "IFCARBITRARYOPENPROFILEDEF" | "IFCARBITRARYCLOSEDPROFILEDEF") {
+                bail!("the parameters of a surface swept from {pty} are not supported");
+            }
+            Ok((p.reference(2)?, self.placement(a.at(1))?))
+        };
+        Ok(match ty {
+            "IFCPLANE" => ([Plain, Plain], Transform::IDENTITY),
+            "IFCBSPLINESURFACEWITHKNOTS" | "IFCRATIONALBSPLINESURFACEWITHKNOTS" => ([Net, Net], Transform::IDENTITY),
+            "IFCCYLINDRICALSURFACE" => ([Angle { closed: true }, Plain], Transform::IDENTITY),
+            "IFCSPHERICALSURFACE" => ([Angle { closed: true }, Angle { closed: false }], Transform::IDENTITY),
+            "IFCTOROIDALSURFACE" => ([Angle { closed: true }; 2], Transform::IDENTITY),
+            "IFCSURFACEOFREVOLUTION" => {
+                let (c, tf) = swept()?;
+                ([Angle { closed: true }, Curve(c)], tf)
+            }
+            // the second parameter counts in depths of the extrusion
+            "IFCSURFACEOFLINEAREXTRUSION" => {
+                let (c, tf) = swept()?;
+                ([Curve(c), Depth(a.number(3)?)], tf)
+            }
+            _ => bail!("the parameters of {ty} are not supported"),
+        })
     }
 
     /// Surface `id` to build faces on; `None` for a type that is not
@@ -1150,6 +1249,27 @@ impl Kernel<'_> {
         self.cached_point(a.reference(0)?, cache)
     }
 
+    /// The curve of the edge with attributes `a` and whether it runs the way of
+    /// the edge. An IfcSubedge is on the curve of the edge it is a part of.
+    fn edge_curve(&self, a: &[Value]) -> Result<(Option<u64>, bool)> {
+        let (mut geometry, mut same) = (a.opt_reference(2), a.at(3).as_bool().unwrap_or(true));
+        for _ in 0..16 {
+            let Some(g) = geometry else { return Ok((None, same)) };
+            let (parent, forward) = match self.model.type_of(g) {
+                Some("IFCORIENTEDEDGE") => {
+                    let (_, o) = self.type_and_args(g)?;
+                    (o.reference(2)?, o.at(3).as_bool().unwrap_or(true))
+                }
+                Some("IFCEDGE" | "IFCEDGECURVE" | "IFCSUBEDGE") => (g, true),
+                _ => return Ok((geometry, same)),
+            };
+            let (_, e) = self.type_and_args(parent)?;
+            geometry = e.opt_reference(2);
+            same = e.at(3).as_bool().unwrap_or(true) == forward;
+        }
+        bail!("edge nesting too deep")
+    }
+
     fn loop_points(&self, id: u64, cache: &mut FxMap<u64, V3>, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let mut out: Vec<V3> = Vec::new();
         let mut refs = Vec::new();
@@ -1172,7 +1292,8 @@ impl Kernel<'_> {
                     let (edge, orient) = if ety == "IFCORIENTEDEDGE" { (ea.reference(2)?, ea.at(3).as_bool().unwrap_or(true)) } else { (e, true) };
                     let (_, ca) = self.type_and_args(edge)?;
                     let (p0, p1) = (self.vertex(ca.reference(0)?, cache)?, self.vertex(ca.reference(1)?, cache)?);
-                    let mut pts = self.edge_points(ca.opt_reference(2), p0, p1, ca.at(3).as_bool().unwrap_or(true), cx)?;
+                    let (curve, same) = self.edge_curve(&ca)?;
+                    let mut pts = self.edge_points(curve, p0, p1, same, cx)?;
                     if !orient {
                         pts.reverse();
                     }

@@ -444,6 +444,18 @@ impl Mesh {
         }
         Edges::new(self.pos.len(), self.tri.iter()).is_some_and(|e| e.all_sewn())
     }
+    /// The mesh with only the first of the triangles that have the same three
+    /// vertices; `None` when there are no such triangles.
+    pub(crate) fn without_repeats(&self) -> Option<Mesh> {
+        let mut seen: crate::FxMap<[u32; 3], ()> = crate::FxMap::default();
+        let mut tri = self.tri.clone();
+        tri.retain(|t| {
+            let mut key = *t;
+            key.sort_unstable();
+            seen.insert(key, ()).is_none()
+        });
+        (tri.len() < self.tri.len()).then(|| Mesh { pos: self.pos.clone(), tri })
+    }
     /// For each side of each triangle the other triangle on that edge;
     /// [`NONE`] unless exactly two run along it.
     fn mates(&self) -> Vec<[u32; 3]> {
