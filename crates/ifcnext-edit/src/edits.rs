@@ -1,6 +1,7 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY};
+use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, TYPE_PSETS};
+use crate::indexes::type_psets;
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
@@ -59,6 +60,13 @@ impl SetKind {
             SetKind::Quantities => layout::element_quantity(guid, owner_history, name, members),
         }
     }
+}
+
+/// Whether an entity of the upper-case type `ty` can have property and
+/// quantity sets: objects and the project (by relationship) and type objects
+/// (in HasPropertySets).
+pub(crate) fn can_have_sets(ty: &str, rooted: bool) -> bool {
+    matches!(schema::family(ty, rooted, true), Family::Object | Family::Context | Family::Spatial | Family::Element | Family::TypeObject)
 }
 
 /// What [`Editor::delete`] removed.
@@ -137,11 +145,14 @@ impl Editor {
         // argument 0 of a rooted entity is its GlobalId, by index as by name
         let kind = if index == 0 && kind == Kind::Any && self.rooted(id) { Kind::Guid } else { kind };
         let text = step_value(value, kind)?;
+        if kind == Kind::Guid && !is_quoted_guid(&text) {
+            bail!("{value} is not a valid value here (expected {})", expected(kind));
+        }
         if index == 0 {
             self.check_new_guid(id, &text)?;
         }
         let (_, args) = self.raw(id).expect("exists");
-        let args = raw::set_arg(args, index, &text).map_err(|e| Error(format!("{ty} #{id}: {}", e.0)))?;
+        let args = raw::replace_arg(args, index, text.as_bytes()).map_err(|e| Error(format!("{ty} #{id}: {}", e.0)))?;
         self.put(id, &ty, args);
         Ok(index)
     }
@@ -174,15 +185,78 @@ impl Editor {
         None
     }
 
+    /// Find the set of `kind` named `name` in the HasPropertySets of `obj`
+    /// (`None` when `obj` is not a type object).
+    fn find_type_set(&self, obj: u64, kind: SetKind, name: &str) -> Option<u64> {
+        if !self.is_type_object(obj) {
+            return None;
+        }
+        let (_, args) = self.raw(obj)?;
+        type_psets(args).into_iter().find(|&set| self.type_of(set) == Some(kind.entity()) && self.str_arg(set, ROOT_NAME).as_deref() == Some(name))
+    }
+
+    fn is_type_object(&self, id: u64) -> bool {
+        self.type_of(id).is_some_and(schema::is_type_name) && self.rooted(id)
+    }
+
+    /// Write `sets` as the HasPropertySets of a type object.
+    fn set_type_sets(&mut self, type_object: u64, sets: &[u64]) -> Result<()> {
+        let list = if sets.is_empty() { "$".to_string() } else { step::refs(sets) };
+        let (_, args) = self.raw(type_object).expect("exists");
+        let args = raw::replace_arg(args, TYPE_PSETS, list.as_bytes())?;
+        self.put_args(type_object, args)
+    }
+
+    /// [`Editor::own_set`] for a type object, which lists its sets itself:
+    /// IfcRelDefinesByProperties must not name a type.
+    fn own_type_set(&mut self, type_object: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
+        let oh = self.owner_history();
+        let (_, args) = self.raw(type_object).expect("exists");
+        let mut sets = type_psets(args);
+        match self.find_type_set(type_object, kind, name) {
+            Some(set) if self.set_users(set) <= 1 => Ok((set, false)),
+            Some(set) => {
+                let copy = self.copy_set(set, kind, &oh)?;
+                for s in sets.iter_mut().filter(|s| **s == set) {
+                    *s = copy;
+                }
+                self.set_type_sets(type_object, &sets)?;
+                Ok((copy, false))
+            }
+            None => {
+                let guid = ifcnext_write::guid::new();
+                // an empty set is invalid: it gets its first member right after
+                let set = self.add(kind.entity(), kind.layout(&guid, &oh, name, "()"));
+                sets.push(set);
+                self.set_type_sets(type_object, &sets)?;
+                Ok((set, true))
+            }
+        }
+    }
+
+    /// A new set with the name and members of `set`.
+    fn copy_set(&mut self, set: u64, kind: SetKind, owner_history: &str) -> Result<u64> {
+        let (_, args) = self.raw(set).expect("exists");
+        let mut items = split_n(set, args, kind.list_at() + 1)?;
+        items[ROOT_GUID] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
+        items[ROOT_OWNER_HISTORY] = owner_history.as_bytes().to_vec();
+        Ok(self.add(kind.entity(), raw::join_bytes(&items)))
+    }
+
     /// The set `name` of `obj`, owned by `obj` alone: shared sets are copied
     /// first (with the same members), missing ones created empty.
     /// Returns (set, created).
     fn own_set(&mut self, obj: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
-        if !self.contains(obj) {
-            bail!("#{obj} does not exist");
+        let ty = self.type_of(obj).ok_or_else(|| Error(format!("#{obj} does not exist")))?;
+        if !can_have_sets(ty, self.rooted(obj)) {
+            bail!("#{obj} is an {ty}: only objects (elements, spaces, storeys, the project, ...) and type objects have property sets");
+        }
+        let found = self.find_set(obj, kind, name);
+        // (a file may name a type object in a relationship all the same: that set is changed where it is)
+        if self.is_type_object(obj) && (found.is_none() || self.find_type_set(obj, kind, name).is_some()) {
+            return self.own_type_set(obj, kind, name);
         }
         let oh = self.owner_history();
-        let found = self.find_set(obj, kind, name);
         let (set, created, defs) = match found {
             Some((rel, set)) => {
                 // given to `obj` alone (over all relationships and the
@@ -191,12 +265,7 @@ impl Editor {
                     return Ok((set, false));
                 }
                 // shared: copy the set for `obj`
-                let (_, sargs) = self.raw(set).expect("exists");
-                let mut items = split_n(set, sargs, kind.list_at() + 1)?;
-                items[ROOT_GUID] = format!("'{}'", ifcnext_write::guid::new()).into_bytes();
-                items[ROOT_OWNER_HISTORY] = oh.clone().into_bytes();
-                let sargs = raw::join(&items);
-                let copy = self.add(kind.entity(), sargs);
+                let copy = self.copy_set(set, kind, &oh)?;
                 let objs = self.args(rel)?.get(REL_OBJECTS).map(Value::as_refs).unwrap_or_default();
                 let (_, rargs) = self.raw(rel).expect("exists");
                 let mut items = split_n(rel, rargs, 6)?;
@@ -205,14 +274,14 @@ impl Editor {
                 if objs.len() <= 1 {
                     // `obj` alone in this relationship (the set is shared through another): use the copy here
                     items[REL_DEFS] = replace_ref(&defs_text, set, copy).into_bytes();
-                    let rargs = raw::join(&items);
+                    let rargs = raw::join_bytes(&items);
                     self.put_args(rel, rargs)?;
                     return Ok((copy, false));
                 }
                 // take `obj` out of the relationship; it gets its own below
                 let kept: Vec<Vec<u8>> = raw::split(&items[REL_OBJECTS])?.into_iter().filter(|x| raw::as_ref(x) != Some(obj)).map(<[u8]>::to_vec).collect();
-                items[REL_OBJECTS] = raw::join(&kept).into_bytes();
-                let rargs = raw::join(&items);
+                items[REL_OBJECTS] = raw::join_bytes(&kept);
+                let rargs = raw::join_bytes(&items);
                 self.put_args(rel, rargs)?;
                 (copy, false, replace_ref(&defs_text, set, copy))
             }
@@ -253,8 +322,8 @@ impl Editor {
             }
             None => list.extend(new.map(|n| format!("#{n}").into_bytes())),
         }
-        items[list_at] = raw::join(&list).into_bytes();
-        let sargs = raw::join(&items);
+        items[list_at] = raw::join_bytes(&list);
+        let sargs = raw::join_bytes(&items);
         self.put_args(set, sargs)?;
         if let Some(o) = old {
             if self.member_uses(o) == 0 {
@@ -292,7 +361,7 @@ impl Editor {
         if !self.contains(obj) {
             bail!("#{obj} does not exist");
         }
-        if values.iter().all(|(_, v)| v.is_none()) && self.find_set(obj, SetKind::Properties, pset).is_none() {
+        if values.iter().all(|(_, v)| v.is_none()) && !self.has_set(obj, SetKind::Properties, pset) {
             // only removals from a set that is not there: nothing to do
             return Ok((0, false));
         }
@@ -315,7 +384,7 @@ impl Editor {
                 // a single value nobody else lists: change it in place
                 Some(o) if self.type_of(o) == Some("IFCPROPERTYSINGLEVALUE") && self.member_uses(o) <= 1 => {
                     let (_, a) = self.raw(o).expect("exists");
-                    let a = raw::set_arg(a, 2, &val)?;
+                    let a = raw::replace_arg(a, 2, val.as_bytes())?;
                     self.put_args(o, a)?;
                 }
                 _ => {
@@ -341,6 +410,13 @@ impl Editor {
         if qto.is_empty() {
             bail!("the quantity set needs a name");
         }
+        if !self.contains(obj) {
+            bail!("#{obj} does not exist");
+        }
+        if quantities.iter().all(|(_, value, _)| value.is_none()) && !self.has_set(obj, SetKind::Quantities, qto) {
+            // only removals from a set that is not there: nothing to do
+            return Ok((0, false));
+        }
         let (set, created) = self.own_set(obj, SetKind::Quantities, qto)?;
         let schema = self.layouts();
         for (name, value, kind) in quantities {
@@ -364,7 +440,7 @@ impl Editor {
             match old {
                 Some(o) if old_ty.as_deref() == Some(ty.as_str()) && self.member_uses(o) <= 1 => {
                     let (_, a) = self.raw(o).expect("exists");
-                    let a = raw::set_arg(a, 3, &step::real(*value))?;
+                    let a = raw::replace_arg(a, 3, step::real(*value).as_bytes())?;
                     self.put_args(o, a)?;
                 }
                 _ => {
@@ -375,6 +451,11 @@ impl Editor {
         }
         self.drop_if_empty(obj, set, SetKind::Quantities)?;
         Ok((set, created))
+    }
+
+    /// Whether `obj` has the set `name`, by relationship or (type objects) in HasPropertySets.
+    fn has_set(&mut self, obj: u64, kind: SetKind, name: &str) -> bool {
+        self.find_type_set(obj, kind, name).is_some() || self.find_set(obj, kind, name).is_some()
     }
 
     /// A set left without members is removed with its relationship.
@@ -393,9 +474,17 @@ impl Editor {
                 // an IFC4 list of sets: drop this one from it
                 let (_, rargs) = self.raw(r).expect("exists");
                 let mut items = split_n(r, rargs, 6)?;
-                items[REL_DEFS] = remove_ref(&String::from_utf8_lossy(&items[REL_DEFS]), set).into_bytes();
-                let rargs = raw::join(&items);
+                items[REL_DEFS] = remove_ref(&items[REL_DEFS], set)?;
+                let rargs = raw::join_bytes(&items);
                 self.put_args(r, rargs)?;
+            }
+        }
+        if self.is_type_object(obj) {
+            let (_, args) = self.raw(obj).expect("exists");
+            let sets = type_psets(args);
+            let kept: Vec<u64> = sets.iter().copied().filter(|&s| s != set).collect();
+            if kept.len() < sets.len() {
+                self.set_type_sets(obj, &kept)?;
             }
         }
         // still listed by a type object (it is not `obj`'s alone): keep it
@@ -512,7 +601,7 @@ impl Editor {
                         if kept.is_empty() && !list.is_empty() {
                             kill = true;
                         }
-                        new_items.push(if kept.len() == list.len() { it.to_vec() } else { raw::join(&kept).into_bytes() });
+                        new_items.push(if kept.len() == list.len() { it.to_vec() } else { raw::join_bytes(&kept) });
                     } else {
                         if raw::as_ref(it).is_some_and(|i| gone.contains(&i)) {
                             kill = true;
@@ -527,7 +616,7 @@ impl Editor {
                     self.remove(r);
                     out.relationships += 1;
                 } else {
-                    let args = raw::join(&new_items);
+                    let args = raw::join_bytes(&new_items);
                     self.put(r, &t, args);
                     out.updated += 1;
                 }
@@ -631,11 +720,15 @@ impl Editor {
             "IFCCARTESIAN", "IFCDIRECTION", "IFCPOLY", "IFCFACE", "IFCAXIS", "IFCLOCALPLACEMENT", "IFCPROPERTY", "IFCQUANTITY", "IFCSHAPEREPRESENTATION",
             "IFCSTYLEDITEM", "IFCTRIANGULATED", "IFCPOLYGONALFACESET", "IFCINDEXED", "IFCEXTRUDED", "IFCCOLOUR", "IFCSURFACESTYLE", "IFCPRESENTATIONSTYLE",
             "IFCREL", "IFCCLOSEDSHELL", "IFCOPENSHELL", "IFCFACETEDBREP", "IFCMAPPEDITEM", "IFCBOOLEAN", "IFCHALFSPACE", "IFCPOLYGONALBOUNDEDHALFSPACE",
-            "IFCPLANE", "IFCCIRCLE", "IFCLINE", "IFCVECTOR", "IFCTRIMMEDCURVE", "IFCCOMPOSITECURVE", "IFCRECTANGLEPROFILEDEF", "IFCCIRCLEPROFILEDEF",
+            "IFCPLANE", "IFCCIRCLE", "IFCVECTOR", "IFCTRIMMEDCURVE", "IFCCOMPOSITECURVE", "IFCRECTANGLEPROFILEDEF", "IFCCIRCLEPROFILEDEF",
             "IFCARBITRARY", "IFCMATERIAL", "IFCSIUNIT", "IFCPRODUCTDEFINITIONSHAPE", "IFCELEMENTQUANTITY", "IFCOWNERHISTORY",
         ];
         let mut found: HashSet<u64> = HashSet::new();
         for t in self.type_names() {
+            // not as a prefix: IFCLINEARELEMENT is a product
+            if t == "IFCLINE" {
+                continue;
+            }
             if SKIP.iter().any(|p| t.starts_with(p)) && !(placements && t.ends_with("PLACEMENT") && !t.starts_with("IFCAXIS")) {
                 continue;
             }
@@ -667,13 +760,17 @@ fn split_n(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
 }
 
 /// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
-/// new value is of the same kind (number, text or boolean).
+/// new value is of the same kind (number, text or boolean). An integer type
+/// does not keep a fraction: that value is written as a real.
 fn keep_measure(old: Option<&Value>, new: PropValue) -> PropValue {
     let Some(Value::Typed(t, inner)) = old else { return new };
     if matches!(new, PropValue::Typed(..)) {
         return new;
     }
     let ty = String::from_utf8_lossy(t).to_string();
+    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_type(&ty) {
+        return new;
+    }
     let same = matches!(
         (inner.as_ref(), &new),
         (Value::Int(_) | Value::Real(_), PropValue::Integer(_) | PropValue::Real(_))
@@ -711,14 +808,22 @@ fn replace_ref(text: &str, old: u64, new: u64) -> String {
 }
 
 /// A list of references (`(#1,#2)` or `TYPE((#1,#2))`) without `#old`.
-fn remove_ref(text: &str, old: u64) -> String {
-    let (Some(start), Some(end)) = (text.rfind('('), text.find(')')) else { return text.to_string() };
-    if end < start {
-        return text.to_string();
+fn remove_ref(list: &[u8], old: u64) -> Result<Vec<u8>> {
+    if list.first() == Some(&b'(') {
+        let mut kept = raw::split(list)?;
+        kept.retain(|item| raw::as_ref(item) != Some(old));
+        return Ok(raw::join_bytes(&kept));
     }
-    let me = format!("#{old}");
-    let kept: Vec<&str> = text[start + 1..end].split(',').map(str::trim).filter(|x| *x != me && !x.is_empty()).collect();
-    format!("{}{}{}", &text[..start + 1], kept.join(","), &text[end..])
+    let not_a_list = || Error(format!("not a list of property sets: {}", String::from_utf8_lossy(list)));
+    let open = list.iter().position(|&byte| byte == b'(').ok_or_else(not_a_list)?;
+    let wrapped = raw::split(&list[open..])?;
+    let inner = remove_ref(wrapped.first().ok_or_else(not_a_list)?, old)?;
+    Ok([&list[..open], b"(", &inner, b")"].concat())
+}
+
+/// Whether `text` (STEP) is a string holding a valid GlobalId.
+fn is_quoted_guid(text: &str) -> bool {
+    text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).is_some_and(ifcnext_write::guid::is_valid)
 }
 
 fn expected(kind: Kind) -> &'static str {
@@ -764,9 +869,11 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
         },
         Json::Object(o) => {
             if let Some(r) = o.get("step").and_then(Json::as_str) {
-                let wrapped = format!("({r})");
-                let parsed = ifcnext::parse_args(wrapped.as_bytes()).map_err(|e| Error(format!("raw STEP value {r:?}: {}", e.0)))?;
-                if parsed.len() != 1 {
+                // parsed with a value after it: text that closes the list or leaves a
+                // comment open would swallow what follows it in the file
+                let followed = format!("({r},$)");
+                let parsed = ifcnext::parse_args(followed.as_bytes()).map_err(|e| Error(format!("raw STEP value {r:?}: {}", e.0)))?;
+                if parsed.len() != 2 {
                     bail!("raw STEP value {r:?} must be one value");
                 }
                 r.to_string()
