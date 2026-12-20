@@ -123,8 +123,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
-- Geometry is built faster, with the same result: on two Revit models 1.2 and 1.5
-  times as fast (Snowdon 180 ms -> 123 ms on 20 threads), on a model of plain extrusions 1.1 times.
+- Geometry is built faster, with the same result: on 20 threads the shapes of
+  two Revit models are built 1.2 and 1.4 times as fast (Snowdon 201 ms -> 139 ms), of a model of plain
+  extrusions 1.1 times as fast; on one thread 1.4, 1.5 and 1.2 times.
   Meshes are welded once instead of twice, their edges are looked up in a table sorted by vertex
   instead of a hash map, and faces and coordinates are read in one pass over their text.
 - Rust: names that said too little are longer, and errors of the writer and the editor have a kind.
