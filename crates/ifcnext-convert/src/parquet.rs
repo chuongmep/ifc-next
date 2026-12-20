@@ -387,7 +387,7 @@ impl<'a> ParquetSink<'a> {
 }
 
 impl TableSink for ParquetSink<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
         if self.started {
             return Err(Error::option("a Parquet file holds one table"));
         }
@@ -414,12 +414,12 @@ impl TableSink for ParquetSink<'_> {
         Ok(())
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         self.flush_group()?;
         Ok(vec![TableReport { name: self.table.clone(), rows: self.total_rows, columns: self.columns.len() }])
     }
 
-    fn close(mut self: Box<Self>) -> Result<Vec<String>> {
+    fn finish_file(mut self: Box<Self>) -> Result<Vec<String>> {
         let f = self.footer();
         let n = u32::try_from(f.len()).map_err(|_| Error::limit("the Parquet footer passed 4 GiB"))?;
         self.write(&f)?;

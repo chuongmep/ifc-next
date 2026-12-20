@@ -148,12 +148,12 @@ impl GeomSink {
                 if !out.is_memory() {
                     if written > 0 {
                         let main = out.main().to_path_buf();
-                        out.stale(main);
+                        out.remove_after_commit(main);
                     }
                     let mut n = written + 1;
                     while part_path(out, n).exists() {
                         let p = part_path(out, n);
-                        out.stale(p);
+                        out.remove_after_commit(p);
                         n += 1;
                     }
                 }
@@ -205,7 +205,7 @@ fn glb_error(e: std::io::Error) -> Error {
 /// What the writer saw.
 #[derive(Default)]
 struct Stats {
-    r: GeometryReport,
+    report: GeometryReport,
 }
 
 impl Stats {
@@ -213,20 +213,20 @@ impl Stats {
         match r {
             Ok(Some(s)) => {
                 let n = s.triangle_count();
-                self.r.warnings += s.warnings.len();
+                self.report.warnings += s.warnings.len();
                 for w in &s.warnings {
                     log::debug!(target: "ifcnext::geom", "#{} {}: {w}", s.id, s.ty);
                 }
                 if n > 0 {
-                    self.r.products += 1;
-                    self.r.triangles += n;
+                    self.report.products += 1;
+                    self.report.triangles += n;
                     sink.add(&s, out)?;
                 }
                 Ok(())
             }
             Ok(None) => Ok(()),
             Err(e) => {
-                self.r.failed.push((id, e));
+                self.report.failed.push((id, e));
                 Ok(())
             }
         }
@@ -234,7 +234,7 @@ impl Stats {
 }
 
 /// The products to convert, in id order.
-fn select(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
+fn selected_products(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
     let mut ids = k.products();
     if !o.filters.is_empty() {
         let filters = o.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<Vec<_>>>()?;
@@ -263,7 +263,7 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
         }
     }
     let k = Kernel::new(m, settings);
-    let ids = select(m, &k, o)?;
+    let ids = selected_products(m, &k, o)?;
     let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
     let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };
     if o.center {
@@ -284,8 +284,8 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     let mut stats = Stats::default();
     pipeline(&k, &ids, &mut sink, out, &mut stats)?;
     sink.finish(out)?;
-    stats.r.failed.sort_by_key(|f| f.0);
-    report.geometry = Some(stats.r);
+    stats.report.failed.sort_by_key(|f| f.0);
+    report.geometry = Some(stats.report);
     Ok(())
 }
 

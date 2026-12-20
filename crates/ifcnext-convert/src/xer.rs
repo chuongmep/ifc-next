@@ -50,7 +50,7 @@ pub(crate) struct DateTime {
 }
 
 /// Days in a month of the proleptic Gregorian calendar.
-fn month_days(y: i64, m: i64) -> i64 {
+fn days_in_month(y: i64, m: i64) -> i64 {
     match m {
         2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
         2 => 28,
@@ -76,14 +76,14 @@ fn worked_by(minutes: i64) -> f64 {
 }
 
 /// Work days in `[from, to)` (days since 1970-01-01), in constant time.
-fn workdays_between(from: i64, to: i64) -> i64 {
+fn work_days_between(from: i64, to: i64) -> i64 {
     if to <= from {
         return 0;
     }
     let n = to - from;
     let mut count = n / 7 * 5;
     for d in from + n / 7 * 7..to {
-        if (DateTime { days: d, minutes: 0 }).is_workday() {
+        if (DateTime { days: d, minutes: 0 }).is_work_day() {
             count += 1;
         }
     }
@@ -93,7 +93,7 @@ fn workdays_between(from: i64, to: i64) -> i64 {
 impl DateTime {
     /// A checked date: years 1 to 9999, a day that exists, a time of day up to 24:00.
     fn checked(y: i64, m: i64, d: i64, h: i64, mi: i64) -> Option<DateTime> {
-        if !(1..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=month_days(y, m)).contains(&d) || !(0..=24).contains(&h) || !(0..60).contains(&mi) || (h == 24 && mi > 0) {
+        if !(1..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=days_in_month(y, m)).contains(&d) || !(0..=24).contains(&h) || !(0..60).contains(&mi) || (h == 24 && mi > 0) {
             return None;
         }
         let (days, minutes) = (days_from_civil(y, m, d), h * 60 + mi);
@@ -130,7 +130,7 @@ impl DateTime {
         } else if (720..780).contains(&d.minutes) {
             d.minutes = 780;
         }
-        while !d.is_workday() {
+        while !d.is_work_day() {
             d = DateTime { days: d.days + 1, minutes: 480 };
         }
         d
@@ -149,7 +149,7 @@ impl DateTime {
         (self.days + 3).rem_euclid(7)
     }
 
-    fn is_workday(self) -> bool {
+    fn is_work_day(self) -> bool {
         self.weekday() < 5
     }
 
@@ -173,7 +173,7 @@ impl DateTime {
         let mut left = whole % 5;
         while left > 0 {
             day += 1;
-            if (DateTime { days: day, minutes: 0 }).is_workday() {
+            if (DateTime { days: day, minutes: 0 }).is_work_day() {
                 left -= 1;
             }
         }
@@ -188,12 +188,12 @@ impl DateTime {
         if end <= self {
             return 0.0;
         }
-        let at = |d: DateTime| if d.is_workday() { worked_by(d.minutes) } else { 0.0 };
-        workdays_between(self.days, end.days) as f64 * DAY_HOURS - at(self) + at(DateTime { days: end.days, minutes: end.minutes })
+        let at = |d: DateTime| if d.is_work_day() { worked_by(d.minutes) } else { 0.0 };
+        work_days_between(self.days, end.days) as f64 * DAY_HOURS - at(self) + at(DateTime { days: end.days, minutes: end.minutes })
     }
 
     /// This moment plus wall-clock hours (elapsed time).
-    fn plus_hours(self, hours: f64) -> DateTime {
+    fn plus_elapsed_hours(self, hours: f64) -> DateTime {
         let total = self.days * 1440 + self.minutes + (hours.min(MAX_HOURS) * 60.0).round() as i64;
         DateTime { days: total.div_euclid(1440), minutes: total.rem_euclid(1440) }
     }
@@ -306,7 +306,7 @@ fn args(m: &Model, id: u64) -> Vec<Value<'_>> {
     m.args(id).unwrap_or_default()
 }
 
-fn text(a: &[Value], i: usize) -> Option<String> {
+fn text_at(a: &[Value], i: usize) -> Option<String> {
     a.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).filter(|s| !s.is_empty())
 }
 
@@ -340,7 +340,7 @@ fn ifc_date(m: &Model, v: Option<&Value>) -> Option<DateTime> {
 }
 
 /// `(child, parent)` pairs of a relationship type: `parent` at `pi`, children at `ci`.
-fn pairs(m: &Model, ty: &str, pi: usize, ci: usize) -> Vec<(u64, u64)> {
+fn related_pairs(m: &Model, ty: &str, pi: usize, ci: usize) -> Vec<(u64, u64)> {
     let mut out = Vec::new();
     for e in m.by_type(ty) {
         let a = e.args().unwrap_or_default();
@@ -354,13 +354,13 @@ fn pairs(m: &Model, ty: &str, pi: usize, ci: usize) -> Vec<(u64, u64)> {
 
 fn read_schedule(m: &Model) -> Schedule {
     let ifc2x3 = m.schema().eq_ignore_ascii_case("IFC2X3");
-    let project = m.by_type("IFCPROJECT").next().and_then(|p| text(&args(m, p.id()), 2)).unwrap_or_else(|| "Project".into());
+    let project = m.by_type("IFCPROJECT").next().and_then(|p| text_at(&args(m, p.id()), 2)).unwrap_or_else(|| "Project".into());
     let mut tasks: FxMap<u64, Task> = FxMap::default();
     let mut order: Vec<u64> = Vec::new();
     for e in m.by_type("IFCTASK") {
         let a = e.args().unwrap_or_default();
         let (code_at, milestone_at) = if ifc2x3 { (5, 8) } else { (5, 9) };
-        let mut t = Task { ifc: e.id(), code: text(&a, code_at).unwrap_or_default(), name: text(&a, 2).unwrap_or_default(), milestone: a.get(milestone_at).and_then(|v| v.as_bool()).unwrap_or(false), ..Task::default() };
+        let mut t = Task { ifc: e.id(), code: text_at(&a, code_at).unwrap_or_default(), name: text_at(&a, 2).unwrap_or_default(), milestone: a.get(milestone_at).and_then(|v| v.as_bool()).unwrap_or(false), ..Task::default() };
         if !ifc2x3 {
             if let Some(tt) = a.get(11).and_then(|v| v.as_ref()) {
                 let ta = args(m, tt);
@@ -371,7 +371,7 @@ fn read_schedule(m: &Model) -> Schedule {
                 t.finish = ifc_date(m, ta.get(6));
                 t.actual_start = ifc_date(m, ta.get(16));
                 t.actual_finish = ifc_date(m, ta.get(17));
-                t.complete = ta.get(19).and_then(|v| v.as_f64()).map(completion).unwrap_or(0.0);
+                t.complete = ta.get(19).and_then(|v| v.as_f64()).map(completion_percent).unwrap_or(0.0);
             }
         }
         order.push(e.id());
@@ -391,7 +391,7 @@ fn read_schedule(m: &Model) -> Schedule {
                     t.finish = ifc_date(m, ta.get(12));
                     // ScheduleDuration in seconds, read as work time (IFC2X3 does not say which)
                     t.hours = ta.get(13).and_then(|v| v.as_f64()).map(|s| s / 3600.0).filter(|h| h.is_finite() && (0.0..=MAX_HOURS).contains(h));
-                    t.complete = ta.get(22).and_then(|v| v.as_f64()).map(completion).unwrap_or(0.0);
+                    t.complete = ta.get(22).and_then(|v| v.as_f64()).map(completion_percent).unwrap_or(0.0);
                 }
             }
         }
@@ -413,15 +413,15 @@ fn read_schedule(m: &Model) -> Schedule {
     let mut under: FxMap<u64, ()> = FxMap::default();
     let mut by_control: FxMap<u64, usize> = FxMap::default();
     // (IFC2X3 assigns tasks with the subtype IfcRelAssignsTasks, same attributes)
-    let mut assigned = pairs(m, "IFCRELASSIGNSTOCONTROL", 6, 4);
-    assigned.extend(pairs(m, "IFCRELASSIGNSTASKS", 6, 4));
+    let mut assigned = related_pairs(m, "IFCRELASSIGNSTOCONTROL", 6, 4);
+    assigned.extend(related_pairs(m, "IFCRELASSIGNSTASKS", 6, 4));
     for (child, control) in assigned {
         if !matches!(m.type_of(control), Some("IFCWORKSCHEDULE") | Some("IFCWORKPLAN")) || !tasks.contains_key(&child) || parent.contains_key(&child) || under.contains_key(&child) {
             continue;
         }
         let i = *by_control.entry(control).or_insert_with(|| {
             let a = args(m, control);
-            schedules.push((text(&a, 2).or_else(|| text(&a, 5)).unwrap_or_else(|| format!("Schedule #{control}")), Vec::new()));
+            schedules.push((text_at(&a, 2).or_else(|| text_at(&a, 5)).unwrap_or_else(|| format!("Schedule #{control}")), Vec::new()));
             schedules.len() - 1
         });
         schedules[i].1.push(child);
@@ -512,7 +512,7 @@ fn free_suffix(used: &FxMap<String, ()>, last: &mut FxMap<String, usize>, base: 
 }
 
 /// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.
-fn completion(r: f64) -> f64 {
+fn completion_percent(r: f64) -> f64 {
     if r <= 1.0 {
         (r * 100.0).clamp(0.0, 100.0)
     } else {
@@ -534,12 +534,12 @@ fn is_ancestor(parent: &FxMap<u64, u64>, a: u64, mut b: u64) -> bool {
 }
 
 /// XER text: tabs and line breaks become spaces.
-fn clean(s: &str) -> String {
+fn single_line(s: &str) -> String {
     s.chars().map(|c| if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c }).collect()
 }
 
 /// Hours as XER writes them (no trailing `.0`).
-fn hrs(h: f64) -> String {
+fn format_hours(h: f64) -> String {
     let r = (h * 1000.0).round() / 1000.0;
     if r.fract() == 0.0 {
         format!("{}", r as i64)
@@ -565,7 +565,7 @@ impl XerTable {
         let mut r = vec![String::new(); self.fields.len()];
         for (k, v) in values {
             let i = self.fields.iter().position(|f| f == k).unwrap_or_else(|| panic!("{} has no field {k}", self.name));
-            r[i] = clean(v);
+            r[i] = single_line(v);
         }
         self.rows.push(r);
     }
@@ -633,7 +633,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn wbs_node(&mut self, parent: Option<u64>, code: &str, name: &str, root: bool) -> u64 {
+    fn add_wbs_node(&mut self, parent: Option<u64>, code: &str, name: &str, root: bool) -> u64 {
         let id = self.next_wbs;
         self.next_wbs += 1;
         self.seq += 1;
@@ -672,7 +672,7 @@ impl Builder {
         id
     }
 
-    fn activity(&mut self, wbs: u64, t: &Task) {
+    fn add_activity(&mut self, wbs: u64, t: &Task) {
         let id = self.next_task;
         self.next_task += 1;
         if t.ifc != 0 {
@@ -694,7 +694,7 @@ impl Builder {
         let planned = finish.filter(|f| *f > start);
         let (mut hours, finish) = match (t.hours, planned) {
             (Some(h), _) if t.elapsed => {
-                let f = planned.unwrap_or_else(|| start.plus_hours(h));
+                let f = planned.unwrap_or_else(|| start.plus_elapsed_hours(h));
                 (start.work_hours_to(f), f)
             }
             (Some(h), Some(f)) => (h, f),
@@ -727,7 +727,7 @@ impl Builder {
             ("proj_id", PROJECT_ID.to_string()),
             ("wbs_id", wbs.to_string()),
             ("clndr_id", CALENDAR_ID.to_string()),
-            ("phys_complete_pct", hrs(t.complete)),
+            ("phys_complete_pct", format_hours(t.complete)),
             ("rev_fdbk_flag", "N".into()),
             ("est_wt", "1".into()),
             ("lock_plan_flag", "N".into()),
@@ -740,11 +740,11 @@ impl Builder {
             ("task_name", t.name.chars().take(120).collect()),
             ("total_float_hr_cnt", "0".into()),
             ("free_float_hr_cnt", "0".into()),
-            ("remain_drtn_hr_cnt", hrs(remain)),
+            ("remain_drtn_hr_cnt", format_hours(remain)),
             ("act_work_qty", "0".into()),
             ("remain_work_qty", "0".into()),
             ("target_work_qty", "0".into()),
-            ("target_drtn_hr_cnt", hrs(hours)),
+            ("target_drtn_hr_cnt", format_hours(hours)),
             ("target_equip_qty", "0".into()),
             ("act_equip_qty", "0".into()),
             ("remain_equip_qty", "0".into()),
@@ -770,16 +770,16 @@ impl Builder {
 
 /// Write the WBS node of task `id` and everything below it (summary tasks are
 /// WBS nodes, the others activities).
-fn place(b: &mut Builder, s: &Schedule, id: u64, wbs: u64, depth: usize) {
+fn add_task_tree(b: &mut Builder, s: &Schedule, id: u64, wbs: u64, depth: usize) {
     let Some(t) = s.tasks.get(&id) else { return };
     if t.children.is_empty() || depth > 200 {
-        b.activity(wbs, t);
+        b.add_activity(wbs, t);
         return;
     }
     let code = if t.code.is_empty() { format!("T{id}") } else { t.code.clone() };
-    let node = b.wbs_node(Some(wbs), &code, if t.name.is_empty() { &code } else { &t.name }, false);
+    let node = b.add_wbs_node(Some(wbs), &code, if t.name.is_empty() { &code } else { &t.name }, false);
     for &c in &t.children {
-        place(b, s, c, node, depth + 1);
+        add_task_tree(b, s, c, node, depth + 1);
     }
 }
 
@@ -817,15 +817,15 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                 b.default_start = first;
             }
             project = s.project.clone();
-            let root = b.wbs_node(None, &short_name(&project), &project, true);
+            let root = b.add_wbs_node(None, &short_name(&project), &project, true);
             for (name, tops) in &s.schedules {
-                let node = b.wbs_node(Some(root), &short_name(name), name, false);
+                let node = b.add_wbs_node(Some(root), &short_name(name), name, false);
                 for &t in tops {
-                    place(&mut b, &s, t, node, 0);
+                    add_task_tree(&mut b, &s, t, node, 0);
                 }
             }
             for &t in &s.loose {
-                place(&mut b, &s, t, root, 0);
+                add_task_tree(&mut b, &s, t, root, 0);
             }
             let (mut skipped, mut bad) = (0, 0);
             // P6 rejects self links, repeats and loops
@@ -862,7 +862,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
                     ("proj_id", PROJECT_ID.to_string()),
                     ("pred_proj_id", PROJECT_ID.to_string()),
                     ("pred_type", q.kind.into()),
-                    ("lag_hr_cnt", hrs(lag)),
+                    ("lag_hr_cnt", format_hours(lag)),
                 ]);
             }
             if skipped > 0 {
@@ -873,8 +873,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
             }
         }
         Activities::Elements => {
-            project = m.by_type("IFCPROJECT").next().and_then(|p| text(&args(m, p.id()), 2)).unwrap_or_else(|| "Project".into());
-            let root = b.wbs_node(None, &short_name(&project), &project, true);
+            project = m.by_type("IFCPROJECT").next().and_then(|p| text_at(&args(m, p.id()), 2)).unwrap_or_else(|| "Project".into());
+            let root = b.add_wbs_node(None, &short_name(&project), &project, true);
             let q = Query {
                 types: o.types.clone(),
                 filters: o.filters.iter().map(|f| ifcnext::query::Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect::<Result<_>>()?,
@@ -908,13 +908,13 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
             for (building, storey, t) in &list {
                 let parent = match building {
                     Some(id) if several => *building_nodes.entry(*id).or_insert_with(|| {
-                        let name = text(&args(m, *id), 2).unwrap_or_else(|| format!("Building #{id}"));
-                        b.wbs_node(Some(root), &short_name(&name), &name, false)
+                        let name = text_at(&args(m, *id), 2).unwrap_or_else(|| format!("Building #{id}"));
+                        b.add_wbs_node(Some(root), &short_name(&name), &name, false)
                     }),
                     _ => root,
                 };
-                let node = *storey_nodes.entry((parent, storey.as_str())).or_insert_with(|| b.wbs_node(Some(parent), &short_name(storey), storey, false));
-                b.activity(node, t);
+                let node = *storey_nodes.entry((parent, storey.as_str())).or_insert_with(|| b.add_wbs_node(Some(parent), &short_name(storey), storey, false));
+                b.add_activity(node, t);
             }
         }
     }
@@ -980,10 +980,10 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         ("clndr_name", "Standard 5 Day Workweek".into()),
         ("last_chng_date", now.xer()),
         ("clndr_type", "CA_Base".into()),
-        ("day_hr_cnt", hrs(DAY_HOURS)),
-        ("week_hr_cnt", hrs(WEEK_HOURS)),
-        ("month_hr_cnt", hrs(MONTH_HOURS)),
-        ("year_hr_cnt", hrs(YEAR_HOURS)),
+        ("day_hr_cnt", format_hours(DAY_HOURS)),
+        ("week_hr_cnt", format_hours(WEEK_HOURS)),
+        ("month_hr_cnt", format_hours(MONTH_HOURS)),
+        ("year_hr_cnt", format_hours(YEAR_HOURS)),
         ("rsrc_private", "N".into()),
         ("clndr_data", CALENDAR_DATA.into()),
     ]);
@@ -1099,10 +1099,10 @@ mod tests {
         assert_eq!(DateTime::parse("2024-01-15T17:00").unwrap().to_work_time().xer(), "2024-01-15 17:00");
         assert_eq!(DateTime::parse("2024-01-19T18:00").unwrap().to_work_time().xer(), "2024-01-22 08:00");
         // elapsed time is wall-clock time
-        assert_eq!(mon.plus_hours(48.0).xer(), "2024-01-17 08:00");
+        assert_eq!(mon.plus_elapsed_hours(48.0).xer(), "2024-01-17 08:00");
         // long spans in constant time: 1,000 years of work days
         let far = mon.plus_work_hours(MAX_HOURS);
-        assert!(far > mon && far.is_workday());
+        assert!(far > mon && far.is_work_day());
         assert_eq!(mon.work_hours_to(DateTime::parse("9999-12-31T17:00").unwrap()) % DAY_HOURS, 0.0);
     }
 

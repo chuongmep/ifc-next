@@ -51,7 +51,7 @@ impl<'a> Delimited<'a> {
 }
 
 impl TableSink for Delimited<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
         self.table = table.name().to_string();
         self.columns = columns.len();
         for (i, c) in columns.iter().enumerate() {
@@ -75,7 +75,7 @@ impl TableSink for Delimited<'_> {
         self.end_line()
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         Ok(vec![TableReport { name: self.table.clone(), rows: self.rows, columns: self.columns }])
     }
 }
@@ -111,7 +111,7 @@ impl<'a> Json<'a> {
 }
 
 impl TableSink for Json<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
         self.table = table.name().to_string();
         self.columns = columns.to_vec();
         self.select = ds.json_select();
@@ -142,7 +142,7 @@ impl TableSink for Json<'_> {
         self.put(&s)
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         if !self.lines {
             self.out.write_all(if self.rows == 0 { b"[]\n" } else { b"\n]\n" })?;
         }

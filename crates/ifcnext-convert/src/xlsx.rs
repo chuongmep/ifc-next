@@ -131,7 +131,7 @@ impl<'a> Workbook<'a> {
 }
 
 impl TableSink for Workbook<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
         if columns.len() > MAX_COLUMNS {
             return Err(Error::limit(format!("{} has {} columns, more than an Excel sheet holds ({MAX_COLUMNS}): turn the wide layout off", table.name(), columns.len())));
         }
@@ -185,12 +185,12 @@ impl TableSink for Workbook<'_> {
         Ok(())
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         self.close_sheet()?;
         Ok(self.sheets[self.table_first_sheet..].iter().map(|s| TableReport { name: s.name.clone(), rows: s.rows, columns: s.columns }).collect())
     }
 
-    fn close(mut self: Box<Self>) -> Result<Vec<String>> {
+    fn finish_file(mut self: Box<Self>) -> Result<Vec<String>> {
         let mut warnings = std::mem::take(&mut self.warnings);
         if self.cut_cells > 0 {
             warnings.push(format!("{} cells were longer than Excel's {MAX_CELL_CHARS} characters and were cut", self.cut_cells));
