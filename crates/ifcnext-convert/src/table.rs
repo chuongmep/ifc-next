@@ -403,6 +403,8 @@ impl<'m> Dataset<'m> {
                 (c, v)
             })
             .map(|(c, v)| match v {
+                // the id as it is: the record's field is an f64, inexact past 2^53
+                _ if matches!(&c.src, Src::Field(f) if f == "id") => Cell::Int(r.id as i64),
                 None | Some(Val::Null) => Cell::Null,
                 Some(v) => match (c.ty, v) {
                     (ColType::Int, Val::Num(n)) => Cell::Int(*n as i64),

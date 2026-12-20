@@ -374,3 +374,75 @@ fn a_selection_naming_ifcspace_finds_spaces() {
     assert!(r.tests[0].clashes.is_empty(), "{:?}", names(&r, 0));
     assert!(r.items.iter().all(|i| i.name == "wall"), "only the wall is an element");
 }
+
+/// An element at the origin, a box without a floor: an open mesh.
+fn open_box(ty: &str, name: &str, size: [f64; 3]) -> String {
+    let [x, y, z] = size;
+    format!(
+        "#800={ty}('0000000000000000000800',$,'{name}',$,$,#51,#801,$,$);\n#801=IFCPRODUCTDEFINITIONSHAPE($,$,(#802));\n#802=IFCSHAPEREPRESENTATION(#25,'Body','Tessellation',(#803));\n\
+#803=IFCTRIANGULATEDFACESET(#804,$,.F.,((5,6,8),(5,8,7),(1,2,6),(1,6,5),(3,7,8),(3,8,4),(1,5,7),(1,7,3),(2,4,8),(2,8,6)),$);\n\
+#804=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),({x:?},0.,0.),(0.,{y:?},0.),({x:?},{y:?},0.),(0.,0.,{z:?}),({x:?},0.,{z:?}),(0.,{y:?},{z:?}),({x:?},{y:?},{z:?})));\n"
+    )
+}
+
+#[test]
+fn clearance_sees_open_meshes() {
+    let clearance = || test(json!({"kind": "clearance", "tolerance": 0.05}));
+    // inside an enclosure that is not closed, 1 cm from its wall: a gap, not an overlap
+    let m = ifc(&[b("IFCPUMP", "pump", [2.99, 1., 1.], [1., 1., 1.])], &open_box("IFCPLATE", "shell", [4., 4., 3.]));
+    let r = run(&[("m", &m)], &[clearance()]);
+    assert_eq!(names(&r, 0), vec![pair("pump", "shell")]);
+    assert!((r.tests[0].clashes[0].distance - 0.01).abs() < 1e-6, "{}", r.tests[0].clashes[0].distance);
+    // an open mesh wholly inside a solid overlaps it, as the hard test says
+    let m = ifc(&[b("IFCTANK", "tank", [-1., -1., -1.], [4., 4., 4.])], &open_box("IFCPLATE", "shell", [1., 1., 1.]));
+    let r = run(&[("m", &m)], &[clearance(), test(json!({"kind": "hard"}))]);
+    assert_eq!((names(&r, 0), names(&r, 1)), (vec![pair("shell", "tank")], vec![pair("shell", "tank")]));
+    assert_eq!(r.tests[0].clashes[0].distance, r.tests[1].clashes[0].distance);
+}
+
+/// The rooms of a storey are aggregated under it, as the storeys under their
+/// building: that does not make them parts of one assembly.
+#[test]
+fn spaces_of_one_storey_are_not_an_assembly() {
+    let rooms = [b("IFCSPACE", "room1", [0., 0., 0.], [4., 4., 3.]), b("IFCSPACE", "room2", [2., 0., 0.], [4., 4., 3.])];
+    let m = ifc(&rooms, "#900=IFCRELAGGREGATES('AG',$,$,$,#50,(#1000,#1020));\n");
+    let t = test(json!({"kind": "hard", "a": {"types": ["IfcSpace"]}}));
+    assert_eq!(names(&run(&[("m", &m)], std::slice::from_ref(&t)), 0), vec![pair("room1", "room2")]);
+    // a room and a part of it are still related
+    let m = ifc(&rooms, "#900=IFCRELAGGREGATES('AG',$,$,$,#1000,(#1020));\n");
+    assert!(run(&[("m", &m)], &[t]).tests[0].clashes.is_empty());
+}
+
+#[test]
+fn every_test_of_a_long_list_keeps_its_own_selection() {
+    let m = ifc(&[b("IFCWALL", "wall", [0., 0., 0.], [4., 0.2, 3.]), b("IFCBEAM", "beam", [1., -1., 1.], [0.3, 2., 0.3])], "");
+    let mut tests = vec![test(json!({"a": {"types": "IfcNothing"}})); 32_769];
+    tests[0] = test(json!({}));
+    let r = run(&[("m", &m)], &tests);
+    assert_eq!((r.tests[0].clashes.len(), r.tests[32_768].clashes.len()), (1, 0));
+}
+
+#[test]
+fn an_empty_value_is_not_the_same_value() {
+    // two unnamed beams that overlap
+    let m = ifc(&[b("IFCBEAM", "", [1., -1., 1.], [0.3, 2., 0.3]), b("IFCBEAM", "", [1.1, -1., 1.], [2., 2., 0.3])], "");
+    let r = run(&[("m", &m)], &[test(json!({"ignore": {"same": ["name"]}}))]);
+    assert_eq!(r.tests[0].clashes.len(), 1);
+}
+
+#[test]
+fn values_of_a_wrong_type_are_refused() {
+    for bad in [json!({"kind": 5}), json!({"name": 5}), json!({"ignore": "related"}), json!({"ignore": {"related": "no"}}), json!({"ignore": {"same_model": 1}})] {
+        assert!(Test::from_json(&bad).is_err(), "{bad}");
+    }
+    let t = test(json!({"kind": null, "name": null, "ignore": {"related": null, "same_model": null}}));
+    assert_eq!((t.kind, t.name.as_str(), t.ignore.related, t.ignore.same_model), (Kind::Hard, "hard", true, false));
+    assert!(test(json!({"ignore": null})).ignore.related);
+}
+
+#[test]
+fn a_request_has_a_limit_of_tests() {
+    let e = ifcnext_clash::tests_from_json(&json!(vec![json!({}); 1_001])).unwrap_err();
+    assert!(e.contains("1000"), "{e}");
+    assert_eq!(ifcnext_clash::tests_from_json(&json!(vec![json!({}); 1_000])).unwrap().len(), 1_000);
+}
