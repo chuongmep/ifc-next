@@ -79,11 +79,11 @@ fn elements<'a, 'i: 'a>(n: Node<'a, 'i>, name: &'a str) -> impl Iterator<Item = 
     n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
 }
 
-use crate::table::{lit, message_template, shortened};
+use crate::table::{message_template, shortened, text_literal};
 
 /// The formula of one facet.
 fn formula(c: &Check) -> String {
-    format!("ids_facet({})", lit(&c.to_json().to_string()))
+    format!("ids_facet({})", text_literal(&c.to_json().to_string()))
 }
 
 /// A specification's rules: the rule, and a model rule for its cardinality.
@@ -119,8 +119,8 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
             let (text, shown) = describe(&c);
             let text = shortened(&text);
             let said = match shown {
-                Some(v) => format!("{} & {v}", lit(&text)),
-                None => lit(&text),
+                Some(v) => format!("{} & {v}", text_literal(&text)),
+                None => text_literal(&text),
             };
             says.push(format!("if(coalesce({check}, false), '', {said} & '; ')"));
             checks.push(check);
@@ -150,7 +150,7 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     // default), "0" (optional), maxOccurs="0" (prohibited)
     let min = app.attribute("minOccurs").or_else(|| spec.attribute("minOccurs")).unwrap_or("1");
     let max = app.attribute("maxOccurs").or_else(|| spec.attribute("maxOccurs")).unwrap_or("unbounded");
-    let count = format!("count(elements({}{}))", lit(&if types.is_empty() { "*".to_string() } else { types.join(", ") }), if cond.is_empty() { String::new() } else { format!(", {cond}") });
+    let count = format!("count(elements({}{}))", text_literal(&if types.is_empty() { "*".to_string() } else { types.join(", ") }), if cond.is_empty() { String::new() } else { format!(", {cond}") });
     let card = match (min, max) {
         (_, "0") => Some((format!("{count} == 0"), "no element may match it")),
         ("0", _) => None,
@@ -268,12 +268,12 @@ fn describe(c: &Check) -> (String, Option<String>) {
             (s, None, None, None)
         }
         Facet::Attribute { name, value } => {
-            let x = name.simple().map(|n| format!("attr({})", lit(n)));
+            let x = name.simple().map(|n| format!("attr({})", text_literal(n)));
             (format!("attribute {}", say_names(name)), x, value.as_ref(), name.simple().and_then(attr_unit))
         }
         Facet::Property { set, name, data_type, value } => {
             let x = match (set.simple(), name.simple()) {
-                (Some(s), Some(n)) => Some(format!("prop({}, {})", lit(s), lit(n))),
+                (Some(s), Some(n)) => Some(format!("prop({}, {})", text_literal(s), text_literal(n))),
                 _ => None,
             };
             let mut w = format!("{}.{}", say_names(set), say_names(name));

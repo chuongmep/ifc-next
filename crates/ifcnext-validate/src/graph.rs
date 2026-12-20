@@ -358,7 +358,7 @@ impl Graph {
     }
 
     /// Spatial parent: the container, else the whole of an aggregation.
-    fn up(&self, id: u64) -> Option<u64> {
+    fn spatial_parent(&self, id: u64) -> Option<u64> {
         self.contained_in.get(&id).or_else(|| self.agg_parent.get(&id)).or_else(|| self.nest_parent.get(&id)).copied()
     }
 
@@ -366,7 +366,7 @@ impl Graph {
     fn ancestor(&self, m: &Model, id: u64, ty: &str) -> Option<u64> {
         let mut cur = id;
         for _ in 0..MAX_DEPTH {
-            let n = self.up(cur)?;
+            let n = self.spatial_parent(cur)?;
             if m.type_of(n) == Some(ty) {
                 return Some(n);
             }

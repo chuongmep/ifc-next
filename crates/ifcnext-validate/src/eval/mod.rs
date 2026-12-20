@@ -27,8 +27,8 @@ use crate::function::Kind;
 use crate::syntax::{BinOp, UnOp};
 use crate::value::{num_cmp, num_eq, parse_bool, parse_num, Key, Value};
 use ifcnext::FxMap;
-use logic::{and3, opt, or3, xor3};
-use math::num_v;
+use logic::{and_nullable, nullable_bool, or_nullable, xor_nullable};
+use math::finite_number;
 use std::cmp::Ordering;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -51,7 +51,7 @@ pub struct Env<'a, 'm> {
     pub cx: &'a Ctx<'m>,
     pub cache: &'a Cache,
     /// The element being checked (`None` in model-level rules).
-    pub cur: Option<u64>,
+    pub element: Option<u64>,
     /// The item of a list function.
     pub it: Option<Value>,
     /// The element a list function was called on.
@@ -70,14 +70,14 @@ impl<'a, 'm> Env<'a, 'm> {
         e.it = Some(item.clone());
         if let Value::Elem(id) = item {
             // `outer` is the element checked, however deep the list functions nest
-            e.outer = self.outer.or(self.cur);
-            e.cur = Some(*id);
+            e.outer = self.outer.or(self.element);
+            e.element = Some(*id);
         }
         e
     }
 
-    fn cur(&self) -> Result<u64, String> {
-        self.cur.ok_or_else(|| "this rule checks the model, not elements: fields cannot be read here".to_string())
+    fn required_element(&self) -> Result<u64, String> {
+        self.element.ok_or_else(|| "this rule checks the model, not elements: fields cannot be read here".to_string())
     }
 
     /// Elements as their names (inside lists too), for comparison and text.
@@ -198,21 +198,21 @@ impl<'a, 'm> Env<'a, 'm> {
     pub fn eval(&self, c: &Expr) -> EvalResult {
         match c {
             Expr::Const(v) => Ok(v.clone()),
-            Expr::Get(a) => self.get(self.cur()?, a),
-            Expr::Raw(i) => self.raw(self.cur()?, *i),
+            Expr::Field(a) => self.get(self.required_element()?, a),
+            Expr::AttributeAt(i) => self.raw(self.required_element()?, *i),
             Expr::Rel(r) => {
-                let id = self.cur()?;
-                let v = self.cx.g.follow(self.cx.m, id, *r);
+                let id = self.required_element()?;
+                let v = self.cx.graph.follow(self.cx.model, id, *r);
                 Ok(if r.single() {
                     v.first().map_or(Value::Null, |x| Value::Elem(*x))
                 } else {
                     Value::list(v.into_iter().map(Value::Elem).collect())
                 })
             }
-            Expr::On(base, inner) => {
+            Expr::Follow(base, inner) => {
                 let on = |v: &Value| match v {
                     Value::Null => Ok(Value::Null),
-                    Value::Elem(id) => Env { cur: Some(*id), ..self.clone() }.eval(inner),
+                    Value::Elem(id) => Env { element: Some(*id), ..self.clone() }.eval(inner),
                     v => Err(format!("{} is {}, not an element: \".[...]\" reads fields of elements", self.show(v), v.kind())),
                 };
                 match self.eval(base)? {
@@ -225,7 +225,7 @@ impl<'a, 'm> Env<'a, 'm> {
             Expr::Un(op, x) => {
                 let v = self.eval(x)?;
                 match op {
-                    UnOp::Not => Ok(opt(v.truth()?.map(|b| !b))),
+                    UnOp::Not => Ok(nullable_bool(v.truth()?.map(|b| !b))),
                     UnOp::Neg => Ok(self.num(&v, "-x")?.map_or(Value::Null, |n| Value::Num(-n))),
                     UnOp::Plus => Ok(self.num(&v, "+x")?.map_or(Value::Null, Value::Num)),
                 }
@@ -263,8 +263,8 @@ impl<'a, 'm> Env<'a, 'm> {
                 let r = if *empty { v.is_empty() } else { v.is_null() };
                 Ok(Value::Bool(r != *neg))
             }
-            Expr::Re(f, text, pattern, extra) => self.regex_call(*f, text, pattern, extra),
-            Expr::Call(f, args) | Expr::Lazy(f, args) => match f.kind() {
+            Expr::Regex(f, text, pattern, extra) => self.regex_call(*f, text, pattern, extra),
+            Expr::Call(f, args) | Expr::PerItem(f, args) => match f.kind() {
                 Kind::Plain(run) | Kind::OfElement(run) | Kind::PerItem(run) => run(self, args),
                 Kind::Regex { .. } | Kind::Aggregate(_) | Kind::Field => unreachable!("{f:?} compiles to another expression"),
             },
@@ -275,7 +275,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 if let Some(v) = self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
                     return Ok(v.clone());
                 }
-                let model = Env { cur: None, it: None, outer: None, ..self.clone() };
+                let model = Env { element: None, it: None, outer: None, ..self.clone() };
                 let v = model.eval(x)?;
                 self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
                 Ok(v)
@@ -290,31 +290,31 @@ impl<'a, 'm> Env<'a, 'm> {
                 if x == Some(false) {
                     return Ok(Value::Bool(false));
                 }
-                Ok(opt(and3(x, self.truth(b)?)))
+                Ok(nullable_bool(and_nullable(x, self.truth(b)?)))
             }
             BinOp::Or => {
                 let x = self.truth(a)?;
                 if x == Some(true) {
                     return Ok(Value::Bool(true));
                 }
-                Ok(opt(or3(x, self.truth(b)?)))
+                Ok(nullable_bool(or_nullable(x, self.truth(b)?)))
             }
             BinOp::Implies => {
                 let x = self.truth(a)?;
                 if x == Some(false) {
                     return Ok(Value::Bool(true));
                 }
-                Ok(opt(or3(x.map(|v| !v), self.truth(b)?)))
+                Ok(nullable_bool(or_nullable(x.map(|v| !v), self.truth(b)?)))
             }
-            BinOp::Xor => Ok(opt(xor3(self.truth(a)?, self.truth(b)?))),
+            BinOp::Xor => Ok(nullable_bool(xor_nullable(self.truth(a)?, self.truth(b)?))),
             BinOp::Concat => {
                 let (x, y) = (self.eval(a)?, self.eval(b)?);
-                text::built(self.text(&x) + &self.text(&y))
+                text::limited_text(self.text(&x) + &self.text(&y))
             }
             BinOp::Eq | BinOp::Ne => {
                 let (x, y) = (self.eval(a)?, self.eval(b)?);
                 let r = self.eq(&x, &y)?;
-                Ok(opt(if op == BinOp::Ne { r.map(|v| !v) } else { r }))
+                Ok(nullable_bool(if op == BinOp::Ne { r.map(|v| !v) } else { r }))
             }
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 let (x, y) = (self.eval(a)?, self.eval(b)?);
@@ -326,20 +326,20 @@ impl<'a, 'm> Env<'a, 'm> {
                     _ => o != Ordering::Less,
                 }))
             }
-            BinOp::Match | BinOp::NotMatch => unreachable!("compiled into Expr::Re"),
+            BinOp::Match | BinOp::NotMatch => unreachable!("compiled into Expr::Regex"),
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
                 let (xv, yv) = (self.eval(a)?, self.eval(b)?);
                 let what = if op == BinOp::Add { "arithmetic (join text with &)" } else { "arithmetic" };
                 let (Some(x), Some(y)) = (self.num(&xv, what)?, self.num(&yv, what)?) else { return Ok(Value::Null) };
                 match op {
-                    BinOp::Add => num_v(x + y),
-                    BinOp::Sub => num_v(x - y),
-                    BinOp::Mul => num_v(x * y),
+                    BinOp::Add => finite_number(x + y),
+                    BinOp::Sub => finite_number(x - y),
+                    BinOp::Mul => finite_number(x * y),
                     BinOp::Div if y == 0.0 => Err("division by zero".into()),
-                    BinOp::Div => num_v(x / y),
+                    BinOp::Div => finite_number(x / y),
                     BinOp::Mod if y == 0.0 => Err("modulo by zero".into()),
-                    BinOp::Mod => num_v(x - y * (x / y).floor()),
-                    _ => num_v(x.powf(y)),
+                    BinOp::Mod => finite_number(x - y * (x / y).floor()),
+                    _ => finite_number(x.powf(y)),
                 }
             }
         }
@@ -373,7 +373,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 Ok(if agg.kind == AggKind::CountOf { Value::Num(c as f64) } else { Value::Bool(c <= 1) })
             }
             (AggData::Tally(t, _), AggKind::DistinctOf) => Ok(Value::Num(t.keys().filter(|k| **k != Key::Empty).count() as f64)),
-            (AggData::Scalar(Value::Num(n)), _) => num_v(*n),
+            (AggData::Scalar(Value::Num(n)), _) => finite_number(*n),
             (AggData::Scalar(v), _) => Ok(v.clone()),
             (AggData::Tally(..), _) => Err("internal: aggregate data of the wrong kind".into()),
         }
@@ -409,7 +409,7 @@ impl<'a, 'm> Env<'a, 'm> {
     /// Element argument `i`, or the current element.
     fn arg_elem(&self, args: &[Expr], i: usize) -> Result<Option<u64>, String> {
         match args.get(i) {
-            None => self.cur().map(Some),
+            None => self.required_element().map(Some),
             Some(c) => match self.eval(c)? {
                 Value::Elem(id) => Ok(Some(id)),
                 Value::Null => Ok(None),

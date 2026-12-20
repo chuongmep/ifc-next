@@ -166,14 +166,14 @@ impl Env<'_, '_> {
         if let Some(r) = self.cache.recs.borrow().get(&id) {
             return Ok(r.clone());
         }
-        let e = self.cx.m.get(id).ok_or_else(|| format!("#{id} is not in the model"))?;
-        let r = Arc::new(self.cx.ix.record(&e));
+        let e = self.cx.model.get(id).ok_or_else(|| format!("#{id} is not in the model"))?;
+        let r = Arc::new(self.cx.index.record(&e));
         self.cache.recs.borrow_mut().insert(id, r.clone());
         Ok(r)
     }
 
     pub(super) fn raw(&self, id: u64, i: usize) -> EvalResult {
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
         Ok(a.get(i).map_or(Value::Null, from_step))
     }
 
@@ -189,7 +189,7 @@ impl Env<'_, '_> {
     }
 
     fn lookup(&self, id: u64, a: &Access) -> EvalResult {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if a.pset.is_none() && a.lower == "predefinedtype" {
             return self.predefined_type(id, true);
         }
@@ -247,14 +247,14 @@ impl Env<'_, '_> {
     /// `IfcObject` / `IfcElement` / `IfcTypeObject` ones by position. Null
     /// for a name it does not know.
     pub(super) fn attr_by_name(&self, id: u64, lower: &str) -> EvalResult {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if lower == "predefinedtype" {
             return self.predefined_type(id, false);
         }
         if let Some(i) = named_attr(ty, lower) {
             return self.raw(id, i);
         }
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
         let rooted = matches!(a.first().and_then(|v| v.as_str()), Some(g) if g.len() == 22);
         match schema_attr(ty, lower, rooted, &self.cx.schema) {
             Some(i) => self.raw(id, i),
@@ -267,22 +267,22 @@ impl Env<'_, '_> {
     /// type object: its ElementType), and `NOTDEFINED` or none the type
     /// object's, as IDS reads it.
     fn predefined_type(&self, id: u64, from_type: bool) -> EvalResult {
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         let own = match predefined_index(ty, a.len(), &self.cx.schema).and_then(|i| a.get(i)) {
             Some(ifcnext::Value::Enum(e)) => Some(String::from_utf8_lossy(e).into_owned()),
             _ => None,
         };
         match own.as_deref() {
             Some("USERDEFINED") => {
-                let ty = self.cx.m.type_of(id).unwrap_or("");
+                let ty = self.cx.model.type_of(id).unwrap_or("");
                 // IfcObject.ObjectType is attribute 4; IfcElementType.ElementType is 8
                 let i = if ty.ends_with("TYPE") || ty.ends_with("STYLE") { 8 } else { 4 };
                 let v = self.raw(id, i)?;
                 Ok(if v.is_empty() { Value::str("USERDEFINED") } else { v })
             }
             Some("NOTDEFINED") | None if from_type => {
-                let t = self.cx.g.follow(self.cx.m, id, Rel::Type);
+                let t = self.cx.graph.follow(self.cx.model, id, Rel::Type);
                 match t.first() {
                     Some(&t) => match self.predefined_type(t, false)? {
                         Value::Null => Ok(own.map_or(Value::Null, Value::str)),
@@ -299,7 +299,7 @@ impl Env<'_, '_> {
     /// Name of an entity: its Name attribute (materials, classification
     /// references: their own name attribute, else the identification).
     pub fn elem_name(&self, id: u64) -> String {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if let Some(i) = named_attr(ty, "name") {
             let v = self.raw(id, i).unwrap_or(Value::Null);
             if !v.is_empty() {
@@ -310,6 +310,6 @@ impl Env<'_, '_> {
             }
             return String::new();
         }
-        self.cx.m.args(id).ok().and_then(|a| a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned())).unwrap_or_default()
+        self.cx.model.args(id).ok().and_then(|a| a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned())).unwrap_or_default()
     }
 }

@@ -126,7 +126,7 @@ fn aggregate(cx: &Ctx, f: &Formula, scope: &[u64]) -> Vec<AggData> {
         .fold(
             || (vec![Acc::default(); f.aggs.len()], Cache::default()),
             |(mut accs, cache), &id| {
-                let env = Env { cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+                let env = Env { cx, cache: &cache, element: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
                 for (a, acc) in f.aggs.iter().zip(accs.iter_mut()) {
                     let Some(key) = &a.key else {
                         acc.n += 1;
@@ -344,7 +344,7 @@ pub fn validate(m: &Model, set: &RuleSet, o: &Options) -> Report {
                 .fold(
                     || (Vec::new(), Cache::default()),
                     |(mut v, cache), id| {
-                        let env = Env { cx: &cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+                        let env = Env { cx: &cx, cache: &cache, element: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
                         if in_scope(&cx, &env, r, m.type_of(id).unwrap_or(""), id) {
                             v.push(id);
                         }
@@ -383,7 +383,7 @@ pub fn validate(m: &Model, set: &RuleSet, o: &Options) -> Report {
                 || ((0..n).map(|_| Tally::default()).collect::<Vec<_>>(), Cache::default()),
                 |(mut tallies, cache), &id| {
                     let ty = m.type_of(id).unwrap_or("");
-                    let env = Env { cx: &cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+                    let env = Env { cx: &cx, cache: &cache, element: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
                     for &ri in by_type.get(ty).map(|v| v.as_slice()).unwrap_or(&[]) {
                         check(&env, &prepared[ri], id, ty, &mut tallies[ri], cap, values);
                     }
@@ -412,7 +412,7 @@ pub fn validate(m: &Model, set: &RuleSet, o: &Options) -> Report {
     for r in &rules {
         if r.scope == Scope::Model {
             let cache = Cache::default();
-            let env = Env { cx: &cx, cache: &cache, cur: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+            let env = Env { cx: &cx, cache: &cache, element: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
             let (outcome, err) = verdict(env.eval(&r.check.root));
             let mut rep = RuleReport::new(r);
             rep.scope = 1;
@@ -546,8 +546,8 @@ fn hints(cx: &Ctx, r: &Rule, scope: usize, unfound: &[String]) -> Vec<String> {
                 names.push(a.to_string());
             }
         }
-        for e in cx.m.by_type(ty) {
-            let rec = cx.ix.record(&e);
+        for e in cx.model.by_type(ty) {
+            let rec = cx.index.record(&e);
             for (set, p, _) in &rec.props {
                 for n in [format!("{set}.{p}"), p.clone()] {
                     if !names.contains(&n) {
@@ -583,7 +583,7 @@ pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[ifcne
     let cx = Ctx::new(m, Index::new(m, need), Graph::build(m, reads.graph));
     cx.warm(reads);
     let cache = Cache::default();
-    let base = Env { cx: &cx, cache: &cache, cur: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+    let base = Env { cx: &cx, cache: &cache, element: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
     // a formula about the model (`schema()`, `count(elements(...))`): one value
     if formula.is_constant() || (formula.is_model_level() && types.is_empty() && filters.is_empty()) {
         if let Ok(v) = base.eval(&formula.root) {
@@ -608,7 +608,7 @@ pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[ifcne
     let mut scope: Vec<u64> = cx.types_for(types.iter().map(|t| t.as_ref())).iter().filter(|t| types.is_empty() || types.iter().any(|p| type_glob(t, p))).flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
     scope.sort_unstable();
     scope.retain(|&id| {
-        let env = Env { cur: Some(id), ..base.clone() };
+        let env = Env { element: Some(id), ..base.clone() };
         let ok = in_scope(&cx, &env, &rule, m.type_of(id).unwrap_or(""), id);
         cache.trim();
         ok
@@ -618,7 +618,7 @@ pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[ifcne
         .iter()
         .take(limit)
         .map(|&id| {
-            let env = Env { cur: Some(id), aggs: &formula.aggs, agg_data: &aggs, ..base.clone() };
+            let env = Env { element: Some(id), aggs: &formula.aggs, agg_data: &aggs, ..base.clone() };
             let r = env.record(id).ok();
             let value = env.eval(&formula.root).map(|v| env.named(v));
             cache.trim();

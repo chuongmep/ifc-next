@@ -380,9 +380,6 @@ pub enum NodeKind {
     Is { x: Box<Node>, empty: bool, negated: bool },
 }
 
-/// Short name of [`NodeKind`].
-pub type Ex = NodeKind;
-
 // ------------------------------------------------------------------- parser
 
 struct Parser<'s> {
@@ -419,7 +416,7 @@ pub fn parse(src: &str) -> Result<Node, SyntaxError> {
     Ok(n)
 }
 
-fn kw(t: &Tok, word: &str) -> bool {
+fn is_keyword(t: &Tok, word: &str) -> bool {
     matches!(t, Tok::Ident(i) if i.eq_ignore_ascii_case(word))
 }
 
@@ -440,8 +437,8 @@ impl Parser<'_> {
         }
         t
     }
-    fn is_kw(&self, word: &str) -> bool {
-        kw(self.peek(), word)
+    fn at_keyword(&self, word: &str) -> bool {
+        is_keyword(self.peek(), word)
     }
     fn deeper(&mut self) -> Result<(), SyntaxError> {
         self.depth += 1;
@@ -474,7 +471,7 @@ impl Parser<'_> {
 
     fn implies(&mut self) -> Result<Node, SyntaxError> {
         let a = self.or()?;
-        if self.is_kw("implies") {
+        if self.at_keyword("implies") {
             self.next();
             self.deeper()?;
             let b = self.implies()?;
@@ -488,9 +485,9 @@ impl Parser<'_> {
         let mut items = vec![self.and()?];
         let mut ops = Vec::new();
         loop {
-            let op = if self.is_kw("or") || matches!(self.peek(), Tok::Op("||")) {
+            let op = if self.at_keyword("or") || matches!(self.peek(), Tok::Op("||")) {
                 BinOp::Or
-            } else if self.is_kw("xor") {
+            } else if self.at_keyword("xor") {
                 BinOp::Xor
             } else {
                 break;
@@ -516,7 +513,7 @@ impl Parser<'_> {
 
     fn and(&mut self) -> Result<Node, SyntaxError> {
         let mut items = vec![self.not()?];
-        while self.is_kw("and") || matches!(self.peek(), Tok::Op("&&")) {
+        while self.at_keyword("and") || matches!(self.peek(), Tok::Op("&&")) {
             self.next();
             items.push(self.not()?);
         }
@@ -525,7 +522,7 @@ impl Parser<'_> {
 
     fn not(&mut self) -> Result<Node, SyntaxError> {
         // `not(x)` stays a call so that `NOT(a, b)` style errors name the function
-        if self.is_kw("not") && !matches!(self.peek_at(1), Tok::LParen) {
+        if self.at_keyword("not") && !matches!(self.peek_at(1), Tok::LParen) {
             let s = self.next().1;
             self.deeper()?;
             let x = self.not()?;
@@ -556,20 +553,20 @@ impl Parser<'_> {
             return Ok(bin(op, a, b));
         }
         // `not in`, `not between`
-        let negated = self.is_kw("not") && (kw(self.peek_at(1), "in") || kw(self.peek_at(1), "between"));
+        let negated = self.at_keyword("not") && (is_keyword(self.peek_at(1), "in") || is_keyword(self.peek_at(1), "between"));
         if negated {
             self.next();
         }
-        if self.is_kw("in") {
+        if self.at_keyword("in") {
             self.next();
             let b = self.concat()?;
             let span = a.span.to(b.span);
             return Ok(Node { ex: NodeKind::In(Box::new(a), Box::new(b), negated), span });
         }
-        if self.is_kw("between") {
+        if self.at_keyword("between") {
             self.next();
             let lo = self.concat()?;
-            if !self.is_kw("and") {
+            if !self.at_keyword("and") {
                 let (t, s) = self.toks[self.pos].clone();
                 return Err(SyntaxError::new(format!("expected \"and\" in \"between ... and ...\", found {}", t.describe()), s));
             }
@@ -578,17 +575,17 @@ impl Parser<'_> {
             let span = a.span.to(hi.span);
             return Ok(Node { ex: NodeKind::Between(Box::new(a), Box::new(lo), Box::new(hi), negated), span });
         }
-        if self.is_kw("is") {
+        if self.at_keyword("is") {
             let s = self.next().1;
-            let negated = if self.is_kw("not") {
+            let negated = if self.at_keyword("not") {
                 self.next();
                 true
             } else {
                 false
             };
-            let empty = if self.is_kw("null") {
+            let empty = if self.at_keyword("null") {
                 false
-            } else if self.is_kw("empty") {
+            } else if self.at_keyword("empty") {
                 true
             } else {
                 let (t, s2) = self.toks[self.pos].clone();
@@ -824,22 +821,22 @@ mod tests {
     /// The tree as compact text, to check the shape of a parse.
     fn show(n: &Node) -> String {
         match &n.ex {
-            Ex::Lit(v) => match v {
+            NodeKind::Lit(v) => match v {
                 V::Str(s) => format!("'{s}'"),
                 V::Null => "null".into(),
                 v => v.to_string(),
             },
-            Ex::Field(f) => format!("[{f}]"),
-            Ex::Path(b, f) => format!("{}.[{f}]", show(b)),
-            Ex::It => "it".into(),
-            Ex::Outer => "outer".into(),
-            Ex::Call(f, a) => format!("{f}({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
-            Ex::List(a) => format!("({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
-            Ex::Un(o, x) => format!("({o:?} {})", show(x)),
-            Ex::Bin(o, a, b) => format!("({} {o:?} {})", show(a), show(b)),
-            Ex::In(a, b, n) => format!("({} {}in {})", show(a), if *n { "not " } else { "" }, show(b)),
-            Ex::Between(a, l, h, n) => format!("({} {}between {} {})", show(a), if *n { "not " } else { "" }, show(l), show(h)),
-            Ex::Is { x, empty, negated } => format!("({} is {}{})", show(x), if *negated { "not " } else { "" }, if *empty { "empty" } else { "null" }),
+            NodeKind::Field(f) => format!("[{f}]"),
+            NodeKind::Path(b, f) => format!("{}.[{f}]", show(b)),
+            NodeKind::It => "it".into(),
+            NodeKind::Outer => "outer".into(),
+            NodeKind::Call(f, a) => format!("{f}({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
+            NodeKind::List(a) => format!("({})", a.iter().map(show).collect::<Vec<_>>().join(", ")),
+            NodeKind::Un(o, x) => format!("({o:?} {})", show(x)),
+            NodeKind::Bin(o, a, b) => format!("({} {o:?} {})", show(a), show(b)),
+            NodeKind::In(a, b, n) => format!("({} {}in {})", show(a), if *n { "not " } else { "" }, show(b)),
+            NodeKind::Between(a, l, h, n) => format!("({} {}between {} {})", show(a), if *n { "not " } else { "" }, show(l), show(h)),
+            NodeKind::Is { x, empty, negated } => format!("({} is {}{})", show(x), if *negated { "not " } else { "" }, if *empty { "empty" } else { "null" }),
         }
     }
     fn p(s: &str) -> String {
