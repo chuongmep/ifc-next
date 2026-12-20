@@ -152,131 +152,146 @@ const MAX_TREE_DEPTH: usize = MAX_DEPTH + 32;
 pub const MAX_LEN: usize = 64 * 1024;
 
 fn lex(src: &str) -> Result<Vec<(Tok, Span)>, SyntaxError> {
-    let b = src.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c.is_ascii_whitespace() {
-            i += 1;
+    let mut lexer = Lexer { src, bytes: src.as_bytes(), pos: 0, toks: Vec::new() };
+    while let Some(&first) = lexer.bytes.get(lexer.pos) {
+        if first.is_ascii_whitespace() {
+            lexer.pos += 1;
             continue;
         }
-        let start = i;
-        match c {
-            b'(' => {
-                out.push((Tok::LParen, Span::new(i, i + 1)));
-                i += 1;
+        let start = lexer.pos;
+        let tok = lexer.token(first)?;
+        lexer.toks.push((tok, lexer.span_from(start)));
+    }
+    lexer.toks.push((Tok::End, lexer.span_from(src.len())));
+    Ok(lexer.toks)
+}
+
+struct Lexer<'s> {
+    src: &'s str,
+    bytes: &'s [u8],
+    pos: usize,
+    toks: Vec<(Tok, Span)>,
+}
+
+impl Lexer<'_> {
+    /// The token at `pos`, whose first byte is `first`; `pos` moves past it.
+    fn token(&mut self, first: u8) -> Result<Tok, SyntaxError> {
+        match first {
+            b'(' => Ok(self.single(Tok::LParen)),
+            b')' => Ok(self.single(Tok::RParen)),
+            // `;` separates arguments in Excel / Revit locales that use `,` for decimals
+            b',' | b';' => Ok(self.single(Tok::Comma)),
+            b'[' => self.field(),
+            b'\'' | b'"' => self.text(first),
+            b'0'..=b'9' => self.number(),
+            b'.' if self.is_fraction() => self.number(),
+            b'.' => Ok(self.single(Tok::Dot)),
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => Ok(self.name()),
+            _ => self.operator(),
+        }
+    }
+
+    fn span_from(&self, start: usize) -> Span {
+        Span::new(start, self.pos)
+    }
+
+    /// The byte after the one at `pos`.
+    fn second(&self) -> Option<u8> {
+        self.bytes.get(self.pos + 1).copied()
+    }
+
+    fn single(&mut self, tok: Tok) -> Tok {
+        self.pos += 1;
+        tok
+    }
+
+    /// `[name]`, where `]]` is a literal `]`.
+    fn field(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let mut name = String::new();
+        self.pos += 1;
+        loop {
+            let Some(ch) = self.src[self.pos..].chars().next() else {
+                return Err(SyntaxError::new("unclosed \"[\": a field name ends with \"]\"", self.span_from(start)));
+            };
+            if ch == ']' && self.second() != Some(b']') {
+                self.pos += 1;
+                break;
             }
-            b')' => {
-                out.push((Tok::RParen, Span::new(i, i + 1)));
-                i += 1;
+            name.push(ch);
+            self.pos += if ch == ']' { 2 } else { ch.len_utf8() };
+        }
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(SyntaxError::new("empty field name \"[]\"", self.span_from(start)));
+        }
+        Ok(Tok::Field(name))
+    }
+
+    /// Text in `quote`s; a doubled quote or one after a backslash is a quote in the text.
+    fn text(&mut self, quote: u8) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let mut text = String::new();
+        self.pos += 1;
+        loop {
+            let Some(ch) = self.src[self.pos..].chars().next() else {
+                return Err(SyntaxError::new("unclosed text: add the closing quote", self.span_from(start)));
+            };
+            let second = self.second();
+            if ch == char::from(quote) && second != Some(quote) {
+                self.pos += 1;
+                return Ok(Tok::Str(text));
             }
-            b',' | b';' => {
-                // `;` separates arguments in Excel / Revit locales that use `,` for decimals
-                out.push((Tok::Comma, Span::new(i, i + 1)));
-                i += 1;
-            }
-            b'[' => {
-                let mut name = String::new();
-                i += 1;
-                while let Some(rest) = src.get(i..) {
-                    let Some(ch) = rest.chars().next() else {
-                        return Err(SyntaxError::new("unclosed \"[\": a field name ends with \"]\"", Span::new(start, b.len())));
-                    };
-                    if ch == ']' {
-                        if b.get(i + 1) == Some(&b']') {
-                            name.push(']');
-                            i += 2;
-                            continue;
-                        }
-                        i += 1;
-                        break;
-                    }
-                    name.push(ch);
-                    i += ch.len_utf8();
-                }
-                let name = name.trim().to_string();
-                if name.is_empty() {
-                    return Err(SyntaxError::new("empty field name \"[]\"", Span::new(start, i)));
-                }
-                out.push((Tok::Field(name), Span::new(start, i)));
-            }
-            b'\'' | b'"' => {
-                let q = c;
-                let mut s = String::new();
-                i += 1;
-                loop {
-                    let Some(&d) = b.get(i) else {
-                        return Err(SyntaxError::new("unclosed text: add the closing quote", Span::new(start, b.len())));
-                    };
-                    if d == q {
-                        if b.get(i + 1) == Some(&q) {
-                            s.push(q as char);
-                            i += 2;
-                            continue;
-                        }
-                        i += 1;
-                        break;
-                    }
-                    if d == b'\\' && b.get(i + 1) == Some(&q) {
-                        s.push(q as char);
-                        i += 2;
-                        continue;
-                    }
-                    if d == b'\\' && b.get(i + 1) == Some(&b'\\') {
-                        s.push_str("\\\\");
-                        i += 2;
-                        continue;
-                    }
-                    let ch = src[i..].chars().next().unwrap_or('\u{FFFD}');
-                    s.push(ch);
-                    i += ch.len_utf8();
-                }
-                out.push((Tok::Str(s), Span::new(start, i)));
-            }
-            b'0'..=b'9' => {
-                i = number_end(b, i);
-                let text = &src[start..i];
-                let n = parse_num(text).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), Span::new(start, i)))?;
-                out.push((Tok::Num(n), Span::new(start, i)));
-            }
-            b'.' if b.get(i + 1).is_some_and(u8::is_ascii_digit) && !matches!(out.last(), Some((Tok::Field(_) | Tok::RParen | Tok::Ident(_), _))) => {
-                i = number_end(b, i);
-                let text = &src[start..i];
-                let n = parse_num(text).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), Span::new(start, i)))?;
-                out.push((Tok::Num(n), Span::new(start, i)));
-            }
-            b'.' => {
-                out.push((Tok::Dot, Span::new(i, i + 1)));
-                i += 1;
-            }
-            c if c.is_ascii_alphabetic() || c == b'_' => {
-                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                    i += 1;
-                }
-                out.push((Tok::Ident(src[start..i].to_string()), Span::new(start, i)));
-            }
-            _ => {
-                let rest = &src[i..];
-                let Some(op) = OPS.iter().find(|o| rest.starts_with(**o)) else {
-                    let ch = rest.chars().next().unwrap_or('?');
-                    return Err(SyntaxError::new(format!("unexpected character {ch:?}"), Span::new(i, i + ch.len_utf8())));
-                };
-                let op: &'static str = match *op {
-                    "≤" => "<=",
-                    "≥" => ">=",
-                    "≠" | "<>" => "!=",
-                    "=" => "==",
-                    o => o,
-                };
-                let len = OPS.iter().find(|o| rest.starts_with(**o)).map_or(1, |o| o.len());
-                out.push((Tok::Op(op), Span::new(i, i + len)));
-                i += len;
+            if (ch == char::from(quote) || ch == '\\') && second == Some(quote) {
+                text.push(char::from(quote));
+                self.pos += 2;
+            } else if ch == '\\' && second == Some(b'\\') {
+                // a pair is kept, so that its second backslash does not escape a quote
+                text.push_str("\\\\");
+                self.pos += 2;
+            } else {
+                text.push(ch);
+                self.pos += ch.len_utf8();
             }
         }
     }
-    out.push((Tok::End, Span::new(b.len(), b.len())));
-    Ok(out)
+
+    /// Whether the `.` at `pos` starts a number (`.5`) and not a field (`[Type].5`).
+    fn is_fraction(&self) -> bool {
+        let after_value = matches!(self.toks.last(), Some((Tok::Field(_) | Tok::RParen | Tok::Ident(_), _)));
+        !after_value && self.second().is_some_and(|b| b.is_ascii_digit())
+    }
+
+    fn number(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        self.pos = number_end(self.bytes, start);
+        let text = &self.src[start..self.pos];
+        parse_num(text).map(Tok::Num).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), self.span_from(start)))
+    }
+
+    fn name(&mut self) -> Tok {
+        let rest = &self.src[self.pos..];
+        let len = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+        self.pos += len;
+        Tok::Ident(rest[..len].to_string())
+    }
+
+    fn operator(&mut self) -> Result<Tok, SyntaxError> {
+        let start = self.pos;
+        let rest = &self.src[start..];
+        let Some(op) = OPS.iter().find(|o| rest.starts_with(**o)) else {
+            let ch = rest.chars().next().unwrap_or('?');
+            return Err(SyntaxError::new(format!("unexpected character {ch:?}"), Span::new(start, start + ch.len_utf8())));
+        };
+        self.pos += op.len();
+        Ok(Tok::Op(match *op {
+            "≤" => "<=",
+            "≥" => ">=",
+            "≠" | "<>" => "!=",
+            "=" => "==",
+            op => op,
+        }))
+    }
 }
 
 /// End of a number starting at `i`: digits, one fraction, an exponent.
@@ -535,18 +550,7 @@ impl Parser<'_> {
 
     fn cmp(&mut self) -> Result<Node, SyntaxError> {
         let a = self.concat()?;
-        let op = match self.peek() {
-            Tok::Op("==") => Some(BinOp::Eq),
-            Tok::Op("!=") => Some(BinOp::Ne),
-            Tok::Op("<") => Some(BinOp::Lt),
-            Tok::Op("<=") => Some(BinOp::Le),
-            Tok::Op(">") => Some(BinOp::Gt),
-            Tok::Op(">=") => Some(BinOp::Ge),
-            Tok::Op("=~") => Some(BinOp::Match),
-            Tok::Op("!~") => Some(BinOp::NotMatch),
-            _ => None,
-        };
-        if let Some(op) = op {
+        if let Some(op) = self.comparison_operator() {
             self.next();
             let b = self.concat()?;
             self.no_chain()?;
@@ -564,38 +568,57 @@ impl Parser<'_> {
             return Ok(Node { ex: NodeKind::In(Box::new(a), Box::new(b), negated), span });
         }
         if self.at_keyword("between") {
-            self.next();
-            let lo = self.concat()?;
-            if !self.at_keyword("and") {
-                let (t, s) = self.toks[self.pos].clone();
-                return Err(SyntaxError::new(format!("expected \"and\" in \"between ... and ...\", found {}", t.describe()), s));
-            }
-            self.next();
-            let hi = self.concat()?;
-            let span = a.span.to(hi.span);
-            return Ok(Node { ex: NodeKind::Between(Box::new(a), Box::new(lo), Box::new(hi), negated), span });
+            return self.between(a, negated);
         }
         if self.at_keyword("is") {
-            let s = self.next().1;
-            let negated = if self.at_keyword("not") {
-                self.next();
-                true
-            } else {
-                false
-            };
-            let empty = if self.at_keyword("null") {
-                false
-            } else if self.at_keyword("empty") {
-                true
-            } else {
-                let (t, s2) = self.toks[self.pos].clone();
-                return Err(SyntaxError::new(format!("expected \"null\" or \"empty\" after \"is\", found {}", t.describe()), s.to(s2)));
-            };
-            let e = self.next().1;
-            let span = a.span.to(e);
-            return Ok(Node { ex: NodeKind::Is { x: Box::new(a), empty, negated }, span });
+            return self.is(a);
         }
         Ok(a)
+    }
+
+    fn comparison_operator(&self) -> Option<BinOp> {
+        Some(match self.peek() {
+            Tok::Op("==") => BinOp::Eq,
+            Tok::Op("!=") => BinOp::Ne,
+            Tok::Op("<") => BinOp::Lt,
+            Tok::Op("<=") => BinOp::Le,
+            Tok::Op(">") => BinOp::Gt,
+            Tok::Op(">=") => BinOp::Ge,
+            Tok::Op("=~") => BinOp::Match,
+            Tok::Op("!~") => BinOp::NotMatch,
+            _ => return None,
+        })
+    }
+
+    /// `between lo and hi` after `x`.
+    fn between(&mut self, x: Node, negated: bool) -> Result<Node, SyntaxError> {
+        self.next();
+        let lo = self.concat()?;
+        if !self.at_keyword("and") {
+            let (t, s) = self.toks[self.pos].clone();
+            return Err(SyntaxError::new(format!("expected \"and\" in \"between ... and ...\", found {}", t.describe()), s));
+        }
+        self.next();
+        let hi = self.concat()?;
+        let span = x.span.to(hi.span);
+        Ok(Node { ex: NodeKind::Between(Box::new(x), Box::new(lo), Box::new(hi), negated), span })
+    }
+
+    /// `is [not] null` or `is [not] empty` after `x`.
+    fn is(&mut self, x: Node) -> Result<Node, SyntaxError> {
+        let is_span = self.next().1;
+        let negated = self.at_keyword("not");
+        if negated {
+            self.next();
+        }
+        let empty = self.at_keyword("empty");
+        let (t, s) = self.toks[self.pos].clone();
+        if !empty && !is_keyword(&t, "null") {
+            return Err(SyntaxError::new(format!("expected \"null\" or \"empty\" after \"is\", found {}", t.describe()), is_span.to(s)));
+        }
+        self.next();
+        let span = x.span.to(s);
+        Ok(Node { ex: NodeKind::Is { x: Box::new(x), empty, negated }, span })
     }
 
     /// `a < b < c` is a mistake in most languages: say so.
@@ -716,64 +739,67 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Result<Node, SyntaxError> {
         let (t, s) = self.next();
-        let lit = |v: Value| Ok(Node { ex: NodeKind::Lit(v), span: s });
-        match t {
-            Tok::Num(n) => lit(Value::Num(n)),
-            Tok::Str(x) => lit(Value::str(x)),
-            Tok::Field(f) => Ok(Node { ex: NodeKind::Field(f), span: s }),
-            Tok::LParen => {
-                if matches!(self.peek(), Tok::RParen) {
-                    let e = self.next().1;
-                    return Ok(Node { ex: NodeKind::List(Vec::new()), span: s.to(e) });
-                }
-                let first = self.expr()?;
-                if matches!(self.peek(), Tok::Comma) {
-                    let mut items = vec![first];
-                    while matches!(self.peek(), Tok::Comma) {
-                        self.next();
-                        if matches!(self.peek(), Tok::RParen) {
-                            break; // trailing comma
-                        }
-                        items.push(self.expr()?);
-                    }
-                    let e = self.expect(Tok::RParen, "\")\" to close the list")?;
-                    return Ok(Node { ex: NodeKind::List(items), span: s.to(e) });
-                }
-                let e = self.expect(Tok::RParen, "\")\"")?;
-                Ok(Node { ex: first.ex, span: s.to(e) })
-            }
-            Tok::Ident(name) => {
-                if matches!(self.peek(), Tok::LParen) {
-                    self.next();
-                    let mut args = Vec::new();
-                    if !matches!(self.peek(), Tok::RParen) {
-                        loop {
-                            args.push(self.expr()?);
-                            if matches!(self.peek(), Tok::Comma) {
-                                self.next();
-                                continue;
-                            }
-                            break;
-                        }
-                    }
-                    let e = self.expect(Tok::RParen, &format!("\",\" or \")\" in the call of {name}"))?;
-                    return Ok(Node { ex: NodeKind::Call(name, args), span: s.to(e) });
-                }
-                match name.to_ascii_lowercase().as_str() {
-                    "true" => lit(Value::Bool(true)),
-                    "false" => lit(Value::Bool(false)),
-                    "null" | "nothing" => lit(Value::Null),
-                    "it" => Ok(Node { ex: NodeKind::It, span: s }),
-                    "outer" => Ok(Node { ex: NodeKind::Outer, span: s }),
-                    "pi" => lit(Value::Num(std::f64::consts::PI)),
-                    _ => Err(SyntaxError::new(
+        let ex = match t {
+            Tok::Num(n) => NodeKind::Lit(Value::Num(n)),
+            Tok::Str(x) => NodeKind::Lit(Value::str(x)),
+            Tok::Field(f) => NodeKind::Field(f),
+            Tok::LParen => return self.parenthesized(s),
+            Tok::Ident(name) if matches!(self.peek(), Tok::LParen) => return self.call(name, s),
+            Tok::Ident(name) => match name.to_ascii_lowercase().as_str() {
+                "true" => NodeKind::Lit(Value::Bool(true)),
+                "false" => NodeKind::Lit(Value::Bool(false)),
+                "null" | "nothing" => NodeKind::Lit(Value::Null),
+                "it" => NodeKind::It,
+                "outer" => NodeKind::Outer,
+                "pi" => NodeKind::Lit(Value::Num(std::f64::consts::PI)),
+                _ => {
+                    return Err(SyntaxError::new(
                         format!("unknown name {name:?}: write fields in brackets ([{name}]), text in quotes ('{name}'), functions with parentheses ({name}(...))"),
                         s,
-                    )),
+                    ))
                 }
-            }
-            t => Err(SyntaxError::new(format!("expected a value, found {}", t.describe()), s)),
+            },
+            t => return Err(SyntaxError::new(format!("expected a value, found {}", t.describe()), s)),
+        };
+        Ok(Node { ex, span: s })
+    }
+
+    /// `(x)`, or the list `(a, b, c)`, after its `(` at `open`.
+    fn parenthesized(&mut self, open: Span) -> Result<Node, SyntaxError> {
+        if matches!(self.peek(), Tok::RParen) {
+            let close = self.next().1;
+            return Ok(Node { ex: NodeKind::List(Vec::new()), span: open.to(close) });
         }
+        let first = self.expr()?;
+        if !matches!(self.peek(), Tok::Comma) {
+            let close = self.expect(Tok::RParen, "\")\"")?;
+            return Ok(Node { ex: first.ex, span: open.to(close) });
+        }
+        let mut items = vec![first];
+        while matches!(self.peek(), Tok::Comma) {
+            self.next();
+            if matches!(self.peek(), Tok::RParen) {
+                break; // trailing comma
+            }
+            items.push(self.expr()?);
+        }
+        let close = self.expect(Tok::RParen, "\")\" to close the list")?;
+        Ok(Node { ex: NodeKind::List(items), span: open.to(close) })
+    }
+
+    /// The arguments of a call of `name`, which is at `start`.
+    fn call(&mut self, name: String, start: Span) -> Result<Node, SyntaxError> {
+        self.next();
+        let mut args = Vec::new();
+        if !matches!(self.peek(), Tok::RParen) {
+            args.push(self.expr()?);
+            while matches!(self.peek(), Tok::Comma) {
+                self.next();
+                args.push(self.expr()?);
+            }
+        }
+        let close = self.expect(Tok::RParen, &format!("\",\" or \")\" in the call of {name}"))?;
+        Ok(Node { ex: NodeKind::Call(name, args), span: start.to(close) })
     }
 }
 
