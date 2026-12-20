@@ -117,8 +117,8 @@ pub(crate) fn sheets(b: &[u8]) -> Result<Vec<Sheet>, String> {
     let rd = roxmltree::Document::parse(if rels.is_empty() { "<r/>" } else { &rels }).map_err(|e| format!("workbook relations: {e}"))?;
     let targets: HashMap<&str, &str> = rd.descendants().filter(|n| n.has_tag_name("Relationship")).filter_map(|n| Some((n.attribute("Id")?, n.attribute("Target")?))).collect();
     let wd = roxmltree::Document::parse(&wb).map_err(|e| format!("xl/workbook.xml: {e}"))?;
+    let mut reader = SheetReader { strings, cell_count: 0, cell_text: 0 };
     let mut out = Vec::new();
-    let (mut cell_count, mut cell_text) = (0, 0);
     for (i, s) in wd.descendants().filter(|n| n.has_tag_name("sheet")).enumerate() {
         let name = s.attribute("name").unwrap_or("Sheet").to_string();
         let rid = s.attributes().find(|a| a.name() == "id").map(|a| a.value());
@@ -132,38 +132,56 @@ pub(crate) fn sheets(b: &[u8]) -> Result<Vec<Sheet>, String> {
         let mut rows = Vec::new();
         for (k, row) in sd.descendants().filter(|n| n.has_tag_name("row")).enumerate() {
             let line = row.attribute("r").and_then(|r| r.parse().ok()).unwrap_or(k + 1);
-            let mut cells: Vec<String> = Vec::new();
-            for (j, c) in row.children().filter(|n| n.has_tag_name("c")).enumerate() {
-                let col = c.attribute("r").and_then(column).unwrap_or(j);
-                if col > 1000 {
-                    continue;
-                }
-                let v = c.children().find(|n| n.has_tag_name("v")).and_then(|v| v.text()).unwrap_or("");
-                let value = match c.attribute("t") {
-                    Some("s") => v.trim().parse::<usize>().ok().and_then(|i| strings.get(i)).cloned().unwrap_or_default(),
-                    Some("inlineStr") => c.children().find(|n| n.has_tag_name("is")).map(text).unwrap_or_default(),
-                    Some("b") => if v == "1" { "true" } else { "false" }.to_string(),
-                    Some("str") | Some("e") => v.to_string(),
-                    _ => number(v),
-                };
-                cell_text += value.len();
-                if cell_text > MAX_CELL_TEXT {
-                    return Err(format!("the cells of the workbook have more than {} MiB of text", MAX_CELL_TEXT >> 20));
-                }
-                if cells.len() <= col {
-                    cell_count += col + 1 - cells.len();
-                    if cell_count > MAX_CELLS {
-                        return Err(format!("the workbook has more than {MAX_CELLS} cells"));
-                    }
-                    cells.resize(col + 1, String::new());
-                }
-                cells[col] = value;
-            }
-            rows.push((line, cells));
+            rows.push((line, reader.cells(row)?));
         }
         out.push(Sheet { name, rows });
     }
     Ok(out)
+}
+
+/// Reads the cells of a workbook, and counts them.
+struct SheetReader {
+    /// The shared texts.
+    strings: Vec<String>,
+    cell_count: usize,
+    cell_text: usize,
+}
+
+impl SheetReader {
+    fn cells(&mut self, row: roxmltree::Node) -> Result<Vec<String>, String> {
+        let mut cells: Vec<String> = Vec::new();
+        for (j, c) in row.children().filter(|n| n.has_tag_name("c")).enumerate() {
+            let col = c.attribute("r").and_then(column).unwrap_or(j);
+            if col > 1000 {
+                continue;
+            }
+            let value = self.cell_value(c);
+            self.cell_text += value.len();
+            if self.cell_text > MAX_CELL_TEXT {
+                return Err(format!("the cells of the workbook have more than {} MiB of text", MAX_CELL_TEXT >> 20));
+            }
+            if cells.len() <= col {
+                self.cell_count += col + 1 - cells.len();
+                if self.cell_count > MAX_CELLS {
+                    return Err(format!("the workbook has more than {MAX_CELLS} cells"));
+                }
+                cells.resize(col + 1, String::new());
+            }
+            cells[col] = value;
+        }
+        Ok(cells)
+    }
+
+    fn cell_value(&self, c: roxmltree::Node) -> String {
+        let v = c.children().find(|n| n.has_tag_name("v")).and_then(|v| v.text()).unwrap_or("");
+        match c.attribute("t") {
+            Some("s") => v.trim().parse::<usize>().ok().and_then(|i| self.strings.get(i)).cloned().unwrap_or_default(),
+            Some("inlineStr") => c.children().find(|n| n.has_tag_name("is")).map(text).unwrap_or_default(),
+            Some("b") => if v == "1" { "true" } else { "false" }.to_string(),
+            Some("str") | Some("e") => v.to_string(),
+            _ => number(v),
+        }
+    }
 }
 
 /// Whether `b` is a zip archive (an `.xlsx` workbook, or another).

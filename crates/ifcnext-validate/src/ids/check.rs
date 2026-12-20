@@ -291,6 +291,13 @@ enum PropertyValue {
     Bounded { lower: TypedValue, upper: TypedValue, set: TypedValue },
 }
 
+/// A property of an element.
+struct Property {
+    set: String,
+    name: String,
+    value: PropertyValue,
+}
+
 /// The SI symbol and the project unit type of a measure, for those whose
 /// project unit can differ from SI (lengths in mm, angles in degrees, ...).
 pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
@@ -662,9 +669,9 @@ impl Eval<'_, '_> {
         }
     }
 
-    /// Every property of an element: `(set, property, values)`, the
-    /// occurrence's over its type's.
-    fn properties(&self, id: u64) -> (Vec<String>, Vec<(String, String, PropertyValue)>) {
+    /// The property sets of an element and every property, the occurrence's
+    /// over its type's.
+    fn properties(&self, id: u64) -> (Vec<String>, Vec<Property>) {
         let mut defs: Vec<u64> = Vec::new();
         if let Some(t) = self.index.type_of(id) {
             if let Some(Value::List(l)) = self.arg_named(t, "HasPropertySets").as_ref() {
@@ -678,18 +685,18 @@ impl Eval<'_, '_> {
         }
         defs.extend(self.index.material_psets.get(&id).into_iter().flatten());
         defs.extend(self.index.psets.get(&id).into_iter().flatten());
-        let mut out: Vec<(String, String, PropertyValue)> = Vec::new();
+        let mut out: Vec<Property> = Vec::new();
         let mut sets: Vec<String> = Vec::new();
         for d in defs {
             let Some((set, props)) = self.read_property_set(d) else { continue };
             if !sets.contains(&set) {
                 sets.push(set.clone());
             }
-            for (n, pv) in props {
-                if let Some(x) = out.iter_mut().find(|x| x.0 == set && x.1 == n) {
-                    x.2 = pv;
+            for (name, value) in props {
+                if let Some(p) = out.iter_mut().find(|p| p.set == set && p.name == name) {
+                    p.value = value;
                 } else {
-                    out.push((set.clone(), n, pv));
+                    out.push(Property { set: set.clone(), name, value });
                 }
             }
         }
@@ -702,20 +709,19 @@ impl Eval<'_, '_> {
         let (sets, props) = self.properties(id);
         // every set the name matches must have the property
         let mut sets_with: Vec<&str> = Vec::new();
-        for (s, n, pv) in &props {
-            if !set.matches_name(s) || !name.matches_name(n) {
+        for p in &props {
+            if !set.matches_name(&p.set) || !name.matches_name(&p.name) {
                 continue;
             }
-            let pv = pv.clone();
             let of_type = |t: &TypedValue| data_type.is_none_or(|d| t.ty.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(d)));
             let has = |t: &TypedValue| matches!(t.state, ValueState::Is(_) | ValueState::Other | ValueState::UnknownUnit(_));
-            match pv {
+            match &p.value {
                 PropertyValue::List(vals) => {
                     if !vals.iter().any(|t| !matches!(t.state, ValueState::Absent | ValueState::Empty)) {
                         continue;
                     }
                     present = true;
-                    sets_with.push(s);
+                    sets_with.push(&p.set);
                     let typed: Vec<&TypedValue> = vals.iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
@@ -726,18 +732,18 @@ impl Eval<'_, '_> {
                     all &= pass;
                 }
                 PropertyValue::Bounded { lower, upper, set } => {
-                    let vals = [&lower, &upper, &set];
+                    let vals = [lower, upper, set];
                     if !vals.iter().any(|t| has(t)) {
                         continue;
                     }
                     present = true;
-                    sets_with.push(s);
+                    sets_with.push(&p.set);
                     let typed: Vec<&TypedValue> = vals.into_iter().filter(|t| has(t) && of_type(t)).collect();
                     let pass = !typed.is_empty()
                         && match value {
                             None => true,
                             // a range: both bounds given, and within it
-                            Some(v) if v.is_range() => [&lower, &upper].iter().all(|t| self.matches(&t.state, v)),
+                            Some(v) if v.is_range() => [lower, upper].iter().all(|t| self.matches(&t.state, v)),
                             Some(v) => typed.iter().any(|t| self.matches(&t.state, v)),
                         };
                     all &= pass;

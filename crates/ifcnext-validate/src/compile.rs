@@ -421,62 +421,61 @@ impl Compiler {
             NodeKind::Field(f) => self.field(f),
             NodeKind::It => Expr::It,
             NodeKind::Outer => Expr::Outer,
-            NodeKind::Path(base, name) => {
-                // `[Set].[Property]`: a base that is neither a relation nor a built-in field is a property set
-                if let NodeKind::Field(set) = &base.ex {
-                    if Rel::named(set).is_none() && BuiltinField::named(set).is_none() && !set.starts_with('#') {
-                        return Ok(self.access(name, Some((set.clone(), name.clone()))));
-                    }
-                    if BuiltinField::named(set).is_some_and(|f| f != BuiltinField::Id) && Rel::named(set).is_none() {
-                        return err(format!("[{set}] is text, not an element: \".[{name}]\" cannot follow it (relations are [Type], [Host], [Storey], [Materials], ...)"), n.span);
-                    }
-                }
-                // `[Type].[Set].[Property]`: the same on a related element
-                if let NodeKind::Path(inner_base, set) = &base.ex {
-                    if Rel::named(set).is_none() && BuiltinField::named(set).is_none() && !set.starts_with('#') {
-                        let b = self.node(inner_base)?;
-                        let inner = self.access(name, Some((set.clone(), name.clone())));
-                        return Ok(Expr::Follow(Box::new(b), Box::new(inner)));
-                    }
-                }
-                let b = self.node(base)?;
-                let inner = self.field(name);
-                Expr::Follow(Box::new(b), Box::new(inner))
-            }
+            NodeKind::Path(base, name) => self.path(base, name, n.span)?,
             NodeKind::List(items) => Expr::Call(Function::List, self.nodes(items)?),
             NodeKind::Un(op, x) => {
                 let x = self.node(x)?;
                 Expr::Un(*op, Box::new(x))
             }
-            NodeKind::Bin(op @ (BinOp::Match | BinOp::NotMatch), a, b) => {
-                let text = self.node(a)?;
-                let pat = self.pattern(b, None, false)?;
-                let re = Expr::Regex(Function::Matches, Box::new(text), pat, Vec::new());
-                if *op == BinOp::NotMatch {
-                    Expr::Un(UnOp::Not, Box::new(re))
-                } else {
-                    re
-                }
-            }
-            NodeKind::Bin(op, a, b) => {
-                // `x == null` / `x != null`: what people mean is "is null"
-                if matches!(op, BinOp::Eq | BinOp::Ne) {
-                    for (x, other) in [(a, b), (b, a)] {
-                        if matches!(other.ex, NodeKind::Lit(Value::Null)) {
-                            let x = self.node(x)?;
-                            return Ok(Expr::Is(Box::new(x), false, *op == BinOp::Ne));
-                        }
-                    }
-                }
-                let (a, b) = (self.node(a)?, self.node(b)?);
-                Expr::Bin(*op, Box::new(a), Box::new(b))
-            }
+            NodeKind::Bin(op, a, b) => self.binary(*op, a, b)?,
             NodeKind::In(a, b, neg) => Expr::In(Box::new(self.node(a)?), Box::new(self.node(b)?), *neg),
             NodeKind::Between(a, l, h, neg) => Expr::Between(Box::new(self.node(a)?), Box::new(self.node(l)?), Box::new(self.node(h)?), *neg),
             NodeKind::Is { x, empty, negated } => Expr::Is(Box::new(self.node(x)?), *empty, *negated),
             NodeKind::Call(name, args) => self.call(name, args, n.span)?,
         };
         Ok(fold(c))
+    }
+
+    /// `[base].[name]`: a property of a set, or a field of a related element.
+    fn path(&mut self, base: &Node, name: &str, span: Span) -> Result<Expr, SyntaxError> {
+        // a base that is neither a relation nor a built-in field is a property set
+        let is_set = |name: &str| Rel::named(name).is_none() && BuiltinField::named(name).is_none() && !name.starts_with('#');
+        match &base.ex {
+            NodeKind::Field(set) if is_set(set) => return Ok(self.access(name, Some((set.clone(), name.to_string())))),
+            NodeKind::Field(field) if BuiltinField::named(field).is_some_and(|f| f != BuiltinField::Id) && Rel::named(field).is_none() => {
+                return err(format!("[{field}] is text, not an element: \".[{name}]\" cannot follow it (relations are [Type], [Host], [Storey], [Materials], ...)"), span);
+            }
+            // `[Type].[Set].[Property]`: the same on a related element
+            NodeKind::Path(element, set) if is_set(set) => {
+                let element = self.node(element)?;
+                let property = self.access(name, Some((set.clone(), name.to_string())));
+                return Ok(Expr::Follow(Box::new(element), Box::new(property)));
+            }
+            _ => {}
+        }
+        let base = self.node(base)?;
+        let field = self.field(name);
+        Ok(Expr::Follow(Box::new(base), Box::new(field)))
+    }
+
+    fn binary(&mut self, op: BinOp, a: &Node, b: &Node) -> Result<Expr, SyntaxError> {
+        if matches!(op, BinOp::Match | BinOp::NotMatch) {
+            let text = self.node(a)?;
+            let pattern = self.pattern(b, None, false)?;
+            let matches = Expr::Regex(Function::Matches, Box::new(text), pattern, Vec::new());
+            return Ok(if op == BinOp::NotMatch { Expr::Un(UnOp::Not, Box::new(matches)) } else { matches });
+        }
+        // `x == null` / `x != null`: what people mean is "is null"
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            for (x, other) in [(a, b), (b, a)] {
+                if matches!(other.ex, NodeKind::Lit(Value::Null)) {
+                    let x = self.node(x)?;
+                    return Ok(Expr::Is(Box::new(x), false, op == BinOp::Ne));
+                }
+            }
+        }
+        let (a, b) = (self.node(a)?, self.node(b)?);
+        Ok(Expr::Bin(op, Box::new(a), Box::new(b)))
     }
 
     fn nodes(&mut self, nodes: &[Node]) -> Result<Vec<Expr>, SyntaxError> {
@@ -541,39 +540,44 @@ impl Compiler {
                 let extra = self.nodes(extra)?;
                 Expr::Regex(f, Box::new(text), pat, extra)
             }
-            Kind::Aggregate(kind) => {
-                if self.in_agg {
-                    return err(format!("{}() cannot be used inside another aggregate or a list function's element test", f.name()), span);
-                }
-                self.in_agg = true;
-                let key = args.first().map(|a| self.node(a));
-                self.in_agg = false;
-                let key = key.transpose()?;
-                // a second argument `true`: text compared exactly; GlobalIds always are
-                let exact = match args.get(1).map(|a| &a.ex) {
-                    None => matches!(&key, Some(Expr::Field(a)) if a.builtin == Some(BuiltinField::Guid)),
-                    Some(NodeKind::Lit(Value::Bool(b))) => *b,
-                    Some(_) => return err(format!("the second argument of {}() is true (compare text exactly, case and spaces count) or false", f.name()), args[1].span),
-                };
-                // the key is evaluated on every element of the scope (pre-pass), then on this one
-                let slot = self.aggs.len();
-                self.aggs.push(Agg { kind, key, exact });
-                Expr::Agg(slot)
-            }
-            Kind::Field => {
-                let lit = |i: usize| match args.get(i).map(|a| &a.ex) {
-                    Some(NodeKind::Lit(Value::Str(s))) => Ok(s.to_string()),
-                    _ => err(format!("{}() takes constant text: prop('Pset_WallCommon', 'FireRating') or prop('Pset_WallCommon.FireRating')", f.name()), args.get(i).map_or(span, |a| a.span)),
-                };
-                if args.len() == 2 {
-                    let (s, p) = (lit(0)?, lit(1)?);
-                    self.access(&p, Some((s, p.clone())))
-                } else {
-                    let full = lit(0)?;
-                    self.access(&full, None)
-                }
-            }
+            Kind::Aggregate(kind) => self.aggregate(f, kind, args, span)?,
+            Kind::Field => self.field_by_name(f, args, span)?,
         })
+    }
+
+    /// An aggregate over the scope of the rule (`count_of([Mark])`).
+    fn aggregate(&mut self, f: Function, kind: AggKind, args: &[Node], span: Span) -> Result<Expr, SyntaxError> {
+        if self.in_agg {
+            return err(format!("{}() cannot be used inside another aggregate or a list function's element test", f.name()), span);
+        }
+        self.in_agg = true;
+        let key = args.first().map(|a| self.node(a));
+        self.in_agg = false;
+        let key = key.transpose()?;
+        // a second argument `true`: text compared exactly; GlobalIds always are
+        let exact = match args.get(1).map(|a| &a.ex) {
+            None => matches!(&key, Some(Expr::Field(a)) if a.builtin == Some(BuiltinField::Guid)),
+            Some(NodeKind::Lit(Value::Bool(b))) => *b,
+            Some(_) => return err(format!("the second argument of {}() is true (compare text exactly, case and spaces count) or false", f.name()), args[1].span),
+        };
+        // the key is evaluated on every element of the scope (pre-pass), then on this one
+        let slot = self.aggs.len();
+        self.aggs.push(Agg { kind, key, exact });
+        Ok(Expr::Agg(slot))
+    }
+
+    /// `attr('Name')`, `prop('Set', 'Name')`, `prop('Set.Name')`.
+    fn field_by_name(&mut self, f: Function, args: &[Node], span: Span) -> Result<Expr, SyntaxError> {
+        let text = |i: usize| match args.get(i).map(|a| &a.ex) {
+            Some(NodeKind::Lit(Value::Str(s))) => Ok(s.to_string()),
+            _ => err(format!("{}() takes constant text: prop('Pset_WallCommon', 'FireRating') or prop('Pset_WallCommon.FireRating')", f.name()), args.get(i).map_or(span, |a| a.span)),
+        };
+        let first = text(0)?;
+        if args.len() != 2 {
+            return Ok(self.access(&first, None));
+        }
+        let name = text(1)?;
+        Ok(self.access(&name, Some((first, name.clone()))))
     }
 }
 

@@ -214,17 +214,7 @@ impl<'a, 'm> Env<'a, 'm> {
                     Value::list(v.into_iter().map(Value::Elem).collect())
                 })
             }
-            Expr::Follow(base, inner) => {
-                let on = |v: &Value| match v {
-                    Value::Null => Ok(Value::Null),
-                    Value::Elem(id) => Env { element: Some(*id), ..self.clone() }.eval(inner),
-                    v => Err(format!("{} is {}, not an element: \".[...]\" reads fields of elements", self.show(v), v.kind())),
-                };
-                match self.eval(base)? {
-                    Value::List(l) => Ok(Value::list(l.iter().map(on).collect::<Result<_, _>>()?)),
-                    v => on(&v),
-                }
-            }
+            Expr::Follow(base, field) => self.follow(base, field),
             Expr::It => self.it.clone().ok_or_else(|| "\"it\" is the item inside any(), all(), count(), filter(), map(), ...".into()),
             Expr::Outer => self.outer.map(Value::Elem).ok_or_else(|| "\"outer\" is the element a list function is called on, inside any(), all(), ...".into()),
             Expr::Un(op, x) => {
@@ -236,27 +226,7 @@ impl<'a, 'm> Env<'a, 'm> {
                 }
             }
             Expr::Bin(op, a, b) => self.bin(*op, a, b),
-            Expr::In(x, list, neg) => {
-                let x = self.eval(x)?;
-                if x.is_null() {
-                    return Ok(Value::Null);
-                }
-                let l = self.eval(list)?;
-                // `x in ('a')` is one item in parentheses: a list of one
-                let items = match l {
-                    Value::List(l) => l,
-                    Value::Null => return Ok(Value::Null),
-                    v => Arc::new(vec![v]),
-                };
-                let mut hit = false;
-                for i in items.iter() {
-                    if self.eq(&x, i)? == Some(true) {
-                        hit = true;
-                        break;
-                    }
-                }
-                Ok(Value::Bool(hit != *neg))
-            }
+            Expr::In(x, list, neg) => Ok(self.is_in(x, list)?.map_or(Value::Null, |found| Value::Bool(found != *neg))),
             Expr::Between(x, lo, hi, neg) => {
                 let (x, lo, hi) = (self.eval(x)?, self.eval(lo)?, self.eval(hi)?);
                 let (Some(a), Some(b)) = (self.ord(&x, &lo)?, self.ord(&x, &hi)?) else { return Ok(Value::Null) };
@@ -274,18 +244,54 @@ impl<'a, 'm> Env<'a, 'm> {
                 Kind::Regex { .. } | Kind::Aggregate(_) | Kind::Field => unreachable!("{f:?} compiles to another expression"),
             },
             Expr::Agg(slot) => self.agg(*slot),
-            Expr::Once(x) => {
-                // keyed by the node's address: the formula lives as long as the run
-                let key = &**x as *const Expr as usize;
-                if let Some(v) = self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-                    return Ok(v.clone());
-                }
-                let model = Env { element: None, it: None, outer: None, ..self.clone() };
-                let v = model.eval(x)?;
-                self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
-                Ok(v)
+            Expr::Once(x) => self.once(x),
+        }
+    }
+
+    /// `field` of the element (or of each of the elements) `base`.
+    fn follow(&self, base: &Expr, field: &Expr) -> EvalResult {
+        let on = |v: &Value| match v {
+            Value::Null => Ok(Value::Null),
+            Value::Elem(id) => Env { element: Some(*id), ..self.clone() }.eval(field),
+            v => Err(format!("{} is {}, not an element: \".[...]\" reads fields of elements", self.show(v), v.kind())),
+        };
+        match self.eval(base)? {
+            Value::List(l) => Ok(Value::list(l.iter().map(on).collect::<Result<_, _>>()?)),
+            v => on(&v),
+        }
+    }
+
+    /// `x in list`: `None` when either is null.
+    fn is_in(&self, x: &Expr, list: &Expr) -> Result<Option<bool>, String> {
+        let x = self.eval(x)?;
+        if x.is_null() {
+            return Ok(None);
+        }
+        let items = match self.eval(list)? {
+            Value::List(l) => l,
+            Value::Null => return Ok(None),
+            // `x in ('a')` is one item in parentheses: a list of one
+            v => Arc::new(vec![v]),
+        };
+        for item in items.iter() {
+            if self.eq(&x, item)? == Some(true) {
+                return Ok(Some(true));
             }
         }
+        Ok(Some(false))
+    }
+
+    /// The value of a part that is the same for every element, computed once per run.
+    fn once(&self, x: &Expr) -> EvalResult {
+        // keyed by the node's address: the formula lives as long as the run
+        let key = x as *const Expr as usize;
+        if let Some(v) = self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return Ok(v.clone());
+        }
+        let model = Env { element: None, it: None, outer: None, ..self.clone() };
+        let v = model.eval(x)?;
+        self.cx.once.lock().unwrap_or_else(|e| e.into_inner()).insert(key, v.clone());
+        Ok(v)
     }
 
     fn bin(&self, op: BinOp, a: &Expr, b: &Expr) -> EvalResult {
@@ -332,21 +338,23 @@ impl<'a, 'm> Env<'a, 'm> {
                 }))
             }
             BinOp::Match | BinOp::NotMatch => unreachable!("compiled into Expr::Regex"),
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
-                let (xv, yv) = (self.eval(a)?, self.eval(b)?);
-                let what = if op == BinOp::Add { "arithmetic (join text with &)" } else { "arithmetic" };
-                let (Some(x), Some(y)) = (self.num(&xv, what)?, self.num(&yv, what)?) else { return Ok(Value::Null) };
-                match op {
-                    BinOp::Add => finite_number(x + y),
-                    BinOp::Sub => finite_number(x - y),
-                    BinOp::Mul => finite_number(x * y),
-                    BinOp::Div if y == 0.0 => Err("division by zero".into()),
-                    BinOp::Div => finite_number(x / y),
-                    BinOp::Mod if y == 0.0 => Err("modulo by zero".into()),
-                    BinOp::Mod => finite_number(x - y * (x / y).floor()),
-                    _ => finite_number(x.powf(y)),
-                }
-            }
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => self.arithmetic(op, a, b),
+        }
+    }
+
+    fn arithmetic(&self, op: BinOp, a: &Expr, b: &Expr) -> EvalResult {
+        let (x, y) = (self.eval(a)?, self.eval(b)?);
+        let what = if op == BinOp::Add { "arithmetic (join text with &)" } else { "arithmetic" };
+        let (Some(x), Some(y)) = (self.num(&x, what)?, self.num(&y, what)?) else { return Ok(Value::Null) };
+        match op {
+            BinOp::Add => finite_number(x + y),
+            BinOp::Sub => finite_number(x - y),
+            BinOp::Mul => finite_number(x * y),
+            BinOp::Div if y == 0.0 => Err("division by zero".into()),
+            BinOp::Div => finite_number(x / y),
+            BinOp::Mod if y == 0.0 => Err("modulo by zero".into()),
+            BinOp::Mod => finite_number(x - y * (x / y).floor()),
+            _ => finite_number(x.powf(y)),
         }
     }
 
