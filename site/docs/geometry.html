@@ -121,16 +121,16 @@ points (see <a href="large-models.html#limits">limits</a>), so a small file cann
 <div class="table-wrap"><table>
 <tr><th>Family</th><th>Supported</th></tr>
 <tr><td>Swept solids</td><td>Extruded (including tapered), revolved, swept disk, directrix sweeps with mitred joints and rotation-minimising frames</td></tr>
-<tr><td>Parameterised profiles</td><td>Rectangle, rounded and hollow rectangle, circle, hollow circle, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium, with fillets</td></tr>
-<tr><td>Other profiles</td><td>Arbitrary closed (with voids), open and centre-line profiles; derived, mirrored and composite profiles</td></tr>
-<tr><td>Curves</td><td>Polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse, line, polyline), conics, rational B-splines, offset curves</td></tr>
-<tr><td>Boundary representations</td><td>Faceted brep, advanced brep (planar faces, and cylindrical faces triangulated in parameter space), triangulated and polygonal face sets (including <code>PnIndex</code> and faces with voids), shell- and face-based surface models</td></tr>
+<tr><td>Parameterised profiles</td><td>Rectangle, rounded and hollow rectangle, circle, hollow circle, ellipse, I, asymmetric I, L, T, U, C, Z, trapezium, crane rails (IFC2X3), with fillets and sloped flanges</td></tr>
+<tr><td>Other profiles</td><td>Arbitrary closed (with voids), open, centre-line and open cross (road) profiles; derived, mirrored and composite profiles</td></tr>
+<tr><td>Curves</td><td>Polyline, indexed poly curve with arcs, composite, trimmed (circle, ellipse, line, polyline), conics, rational B-splines, offset curves, curves on a surface (<code>IfcPcurve</code>)</td></tr>
+<tr><td>Boundary representations</td><td>Faceted brep, advanced brep (faces on planes, cylinders, spheres, tori, B-spline surfaces, surfaces of revolution and of extrusion, triangulated in parameter space), triangulated and polygonal face sets (including <code>PnIndex</code> and faces with voids), shell- and face-based surface models</td></tr>
+<tr><td>Alignments (IFC4.3)</td><td><code>IfcCurveSegment</code> on lines, circles, clothoids, polynomial curves and the polynomial, sine and cosine spirals; <code>IfcGradientCurve</code>, <code>IfcSegmentedReferenceCurve</code> (cant), <code>IfcOffsetCurveByDistances</code>, linear placements, <code>IfcSectionedSolidHorizontal</code>, <code>IfcSectionedSurface</code>, <code>IfcSectionedSpine</code>, sweeps along an alignment</td></tr>
 <tr><td>CSG</td><td>Primitives, <code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code> (union, difference, intersection), plain, boxed and polygonal-bounded half spaces</td></tr>
 <tr><td>Instancing</td><td>Mapped items with uniform and non-uniform transformation operators, mirroring</td></tr>
 <tr><td>Units</td><td>SI prefixes and conversion-based units (feet, inches, degrees)</td></tr>
 </table></div>
-<p>Not yet supported: B-spline surfaces other than cylinders (planar fallback), <code>IfcGridPlacement</code>, IFC4.3
-alignment geometry (<code>IfcCurveSegment</code>, sectioned solids) and <code>IfcIndexedColourMap</code>. See the
+<p>Not yet supported: <code>IfcIndexedColourMap</code>. See the
 <a href="roadmap.html">roadmap</a>.</p>
 
 <h2>Robustness</h2>

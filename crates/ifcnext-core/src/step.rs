@@ -1,7 +1,7 @@
 //! ISO 10303-21 lexing: statement indexing, argument decoding, string decoding.
 
 use crate::{bail, Error, Result};
-use memchr::{memchr, memchr3, memmem};
+use memchr::{memchr, memchr2, memchr3, memmem};
 use std::borrow::Cow;
 
 /// A decoded STEP parameter. Strings, enums and binaries borrow the file buffer.
@@ -330,6 +330,14 @@ impl<'a> Scan<'a> {
         Scan { s: raw, i: 0 }
     }
 
+    /// Whether the statement's `;` is next: for a scan that starts at an
+    /// entity's arguments and was not told where they end
+    /// ([`Entity::args_text`](crate::Entity::args_text)).
+    #[inline]
+    pub(crate) fn at_end(&self) -> bool {
+        self.s.get(skip_ws(self.s, self.i, self.s.len())) == Some(&b';')
+    }
+
     /// The next token; `None` at the end of the text.
     #[inline]
     pub(crate) fn next(&mut self) -> Option<Tok<'a>> {
@@ -380,6 +388,10 @@ impl<'a> Scan<'a> {
                 None => return Some(Tok::Other),
             },
             b'-' | b'+' | b'0'..=b'9' => {
+                if let Some((tok, end)) = plain_number(s, i) {
+                    self.i = end;
+                    return Some(tok);
+                }
                 i += 1;
                 let mut real = false;
                 while i < s.len() {
@@ -392,9 +404,9 @@ impl<'a> Scan<'a> {
                 }
                 // SAFETY: only ASCII number characters were accepted above.
                 let txt = unsafe { std::str::from_utf8_unchecked(&s[start..i]) };
-                match (real, txt.parse::<i64>()) {
-                    (false, Ok(v)) => Tok::Int(v),
-                    _ => match txt.parse::<f64>() {
+                match if real { None } else { txt.parse::<i64>().ok() } {
+                    Some(v) => Tok::Int(v),
+                    None => match txt.parse::<f64>() {
                         Ok(v) => Tok::Real(v),
                         Err(_) => return Some(Tok::Other),
                     },
@@ -405,6 +417,78 @@ impl<'a> Scan<'a> {
         self.i = i;
         Some(tok)
     }
+}
+
+/// 1 / 10^k for k in 0..20 as `(r, e)`: `r / 2^e`, with the 64 bits of `r`
+/// cut off, not rounded, and its highest bit set.
+const INVERSE_POW10: [(u64, i32); 20] = {
+    let mut t = [(0, 0); 20];
+    let (mut k, mut p) = (0, 1u128);
+    while k < 20 {
+        let q = (1u128 << 127) / p;
+        let cut = 64 - q.leading_zeros();
+        t[k] = ((q >> cut) as u64, 127 - cut as i32);
+        p *= 10;
+        k += 1;
+    }
+    t
+};
+
+/// `digits / 10^k` (k < 20) rounded as `str::parse` rounds it; `None` when
+/// the 64 bits computed do not tell which way that is.
+#[inline]
+fn decimal(digits: u64, k: usize) -> Option<f64> {
+    if digits == 0 {
+        return Some(0.0);
+    }
+    let (r, e) = INVERSE_POW10[k];
+    let lz = digits.leading_zeros();
+    let p = (digits << lz) as u128 * r as u128;
+    let up = (p >> 127 == 0) as u32;
+    // the quotient is at least m, and less than m + 3 (`r` was cut off)
+    let m = (p >> (64 - up)) as u64;
+    let rest = m & 0x7ff;
+    if (0x3fe..=0x400).contains(&rest) {
+        return None; // half way between two numbers, or too close to it
+    }
+    let m = (m >> 11) + (rest > 0x400) as u64;
+    let exp = 64 - up as i32 - lz as i32 - e + 11;
+    // m is at most 2^53 and the power of two is in range: exact
+    Some(m as f64 * f64::from_bits(((1023 + exp) as u64) << 52))
+}
+
+/// The number starting at `s[i]` and where it ends, when it is a plain
+/// `-123` or `-1.25` of at most 19 digits: the value is that of
+/// `str::parse`. `None` for any other, or when [`decimal`] cannot tell.
+#[inline]
+fn plain_number(s: &[u8], mut i: usize) -> Option<(Tok<'static>, usize)> {
+    let negative = s[i] == b'-';
+    i += (negative || s[i] == b'+') as usize;
+    let (first, mut value, mut point) = (i, 0u64, None);
+    loop {
+        // the text ends in the middle of a number: not a whole argument list
+        match *s.get(i)? {
+            // wraps after 19 digits: such a number is refused below
+            c @ b'0'..=b'9' => value = value.wrapping_mul(10).wrapping_add((c - b'0') as u64),
+            b'.' if point.is_none() => point = Some(i),
+            b'.' | b'+' | b'-' | b'e' | b'E' => return None,
+            _ => break,
+        }
+        i += 1;
+    }
+    let digits = i - first - point.is_some() as usize;
+    if digits == 0 || digits > 19 {
+        return None;
+    }
+    let tok = match point {
+        None if digits > 18 => return None, // may not fit an i64
+        None => Tok::Int(if negative { -(value as i64) } else { value as i64 }),
+        Some(p) => {
+            let x = decimal(value, i - p - 1)?;
+            Tok::Real(if negative { -x } else { x })
+        }
+    };
+    Some((tok, i))
 }
 
 struct Parser<'a> {
@@ -773,9 +857,23 @@ fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut
 /// Argument range `(a0, a1)` of the statement starting at `start` (its `#`),
 /// re-derived lazily so that the index needs to store only the start.
 pub(crate) fn args_at(buf: &[u8], start: usize) -> Option<(usize, usize)> {
-    let a0 = head::<false>(buf, start, buf.len()).ok()?.args;
+    let a0 = args_start(buf, start)?;
     let semi = stmt_end(buf, a0, buf.len())?;
     Some((a0, trim_args(buf, a0, semi)))
+}
+
+/// Offset of the `(` opening the arguments of the statement at `buf[start]`.
+#[inline]
+pub(crate) fn args_start(buf: &[u8], start: usize) -> Option<usize> {
+    // `#id=TYPE(`: the first `(`, unless a comment before it has one
+    let text = buf.get(start..)?;
+    if text.first() == Some(&b'#') {
+        let p = memchr2(b'(', b'/', text)?;
+        if text[p] == b'(' {
+            return Some(start + p);
+        }
+    }
+    Some(head::<false>(buf, start, buf.len()).ok()?.args)
 }
 
 /// Parsed HEADER section.
@@ -1049,5 +1147,53 @@ mod tests {
         assert_eq!(h.author, vec!["me"]);
         assert_eq!(h.originating_system, "sys");
         assert_eq!(d, src.len() - 1);
+    }
+
+    #[test]
+    fn plain_numbers_are_those_of_the_library() {
+        let mut seed = 3u64;
+        let mut noise = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut fast, mut all) = (0, 0);
+        let mut check = |txt: &str| {
+            all += 1;
+            let text = format!("{txt},");
+            let got = match plain_number(text.as_bytes(), 0) {
+                Some((t, end)) => {
+                    fast += 1;
+                    assert_eq!(end, txt.len(), "{txt}");
+                    t
+                }
+                // left to `str::parse` by `Scan::next`
+                None => return,
+            };
+            match got {
+                Tok::Int(v) => assert_eq!(Ok(v), txt.parse(), "{txt}"),
+                Tok::Real(v) => assert_eq!(v.to_bits(), txt.parse::<f64>().unwrap().to_bits(), "{txt}"),
+                t => panic!("{txt}: {t:?}"),
+            }
+        };
+        for t in ["0", "-0", "0.", "-0.", "+1.5", "1.", "007", "0.1", "9007199254740993.", "9007199254740992.5", "999999999999999999", "9999999999999999999.", "0.9999999999999999999", "1.2.3", "1e5", "1-2", "-", "99999999999999999999."] {
+            check(t);
+        }
+        for _ in 0..400_000 {
+            // up to 19 digits, the point anywhere
+            let digits = (noise() % (10u64.pow((noise() % 19) as u32 + 1))).to_string();
+            let at = noise() as usize % (digits.len() + 1);
+            let sign = if noise().is_multiple_of(2) { "-" } else { "" };
+            check(&format!("{sign}{}.{}", &digits[..at], &digits[at..]));
+            // as exporters write a coordinate, and numbers next to the middle of two
+            let x = f64::from_bits((noise() & 0x800f_ffff_ffff_ffff) | ((1013 + noise() % 25) << 52));
+            check(&format!("{x:?}"));
+            check(&format!("{:.*}", 1 + noise() as usize % 12, x));
+            let m = (1u64 << 53) + (noise() % (1 << 53));
+            check(&format!("{}.5", m));
+            check(&format!("{}.", (m | 1) + (noise() % 3)));
+        }
+        assert!(fast as f64 > all as f64 * 0.7, "{fast} of {all}");
     }
 }

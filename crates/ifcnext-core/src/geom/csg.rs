@@ -3,7 +3,7 @@
 //! operand's bounding box bypass clipping entirely, which makes the common
 //! "wall minus small opening" case cheap.
 
-use super::tol;
+use super::{cut, tol};
 use crate::math::V3;
 use crate::mesh::Mesh;
 
@@ -18,11 +18,12 @@ pub enum Op {
     Intersection,
 }
 
+/// A convex polygon on the plane `n·x = w`.
 #[derive(Clone)]
-struct Poly {
-    v: Vec<V3>,
-    n: V3,
-    w: f64,
+pub(super) struct Poly {
+    pub v: Vec<V3>,
+    pub n: V3,
+    pub w: f64,
 }
 
 const NONE: u32 = u32::MAX;
@@ -45,9 +46,9 @@ const SPANNING: u8 = 3;
 
 /// Polygons sorted against one plane by [`Split::add`].
 #[derive(Default)]
-struct Split {
-    front: Vec<Poly>,
-    back: Vec<Poly>,
+pub(super) struct Split {
+    pub front: Vec<Poly>,
+    pub back: Vec<Poly>,
     /// Coplanar, facing the same way as the plane.
     same: Vec<Poly>,
     /// Coplanar, facing the opposite way.
@@ -65,7 +66,7 @@ impl Split {
     }
 
     /// Sort `p` against the plane `n·x = w`, cutting it in two if it spans the plane.
-    fn add(&mut self, p: Poly, n: V3, w: f64, eps: f64) {
+    pub fn add(&mut self, p: Poly, n: V3, w: f64, eps: f64) {
         let Split { front: f, back: b, same: cs, opposite: co } = self;
         let mut kind = 0u8;
         let mut types = [0u8; 16];
@@ -230,7 +231,7 @@ fn polys(m: &Mesh) -> Vec<Poly> {
         .collect()
 }
 
-fn to_mesh(ps: Vec<Poly>, flip: bool, out: &mut Mesh) {
+pub(super) fn to_mesh(ps: Vec<Poly>, flip: bool, out: &mut Mesh) {
     for p in ps {
         let b = out.pos.len() as u32;
         out.pos.extend_from_slice(&p.v);
@@ -250,7 +251,7 @@ fn to_mesh(ps: Vec<Poly>, flip: bool, out: &mut Mesh) {
     }
 }
 
-fn overlaps(a: (V3, V3), b: (V3, V3), eps: f64) -> bool {
+pub(super) fn overlaps(a: (V3, V3), b: (V3, V3), eps: f64) -> bool {
     a.0.x <= b.1.x + eps && b.0.x <= a.1.x + eps && a.0.y <= b.1.y + eps && b.0.y <= a.1.y + eps && a.0.z <= b.1.z + eps && b.0.z <= a.1.z + eps
 }
 
@@ -267,6 +268,12 @@ fn disjoint(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     }
 }
 
+/// Operands of this many triangles together are cut only where they meet
+/// ([`cut::boolean`]). A BSP divides all the faces of a round solid by the
+/// planes of each other, far from where the operands touch; for a few flat
+/// faces it is the quicker way.
+const CUT_FROM: usize = 200;
+
 /// Boolean of two closed, outward-oriented meshes.
 pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     let (Some(ba), Some(bb)) = (a.bbox(), b.bbox()) else { return disjoint(a, b, op) };
@@ -274,6 +281,11 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: Op) -> Mesh {
     let eps = tol::bsp_eps(diag);
     if !overlaps(ba, bb, eps) {
         return disjoint(a, b, op);
+    }
+    if a.tri.len() + b.tri.len() >= CUT_FROM {
+        let mut res = cut::boolean(a, b, op, eps);
+        res.weld(tol::bsp_weld_eps(eps));
+        return res;
     }
     // Polygons of A away from B's box are unaffected by B.
     let (mut near, mut far) = (Vec::new(), Vec::new());

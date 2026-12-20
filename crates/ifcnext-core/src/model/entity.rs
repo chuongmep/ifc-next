@@ -38,6 +38,13 @@ impl<'a> Entity<'a> {
             None => b"",
         }
     }
+    /// The file from the `(` of the arguments on, for a scan that finds
+    /// their end itself: looking for it first reads the statement twice.
+    /// Empty when the statement has no arguments.
+    pub(crate) fn args_text(&self) -> &'a [u8] {
+        let buf: &'a [u8] = &self.m.buf;
+        step::args_start(buf, self.offset()).map_or(b"", |a0| &buf[a0..])
+    }
     /// Decode all arguments.
     pub fn args(&self) -> Result<Vec<Value<'a>>> {
         parse_args(self.raw_args()).map_err(|e| {

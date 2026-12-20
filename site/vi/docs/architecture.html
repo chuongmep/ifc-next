@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d2d0149dc871">
+<meta name="ifcnext-source" content="669eb45fdc51">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiến trúc · Tài liệu ifcnext</title>
 <meta name="description" content="ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính.">
@@ -119,7 +119,7 @@ router về mọi method và đường dẫn trong đó.</p>
 <tr><td>Memory mapping thay vì đọc file</td><td>Kích thước file bị giới hạn bởi ổ đĩa, không phải RAM</td><td>Hiệu năng ở lượt quét đầu phụ thuộc vào page cache của hệ điều hành và tốc độ ổ đĩa</td></tr>
 <tr><td>Offset + kiểu gói trong một <code>u64</code></td><td>Khoảng 12 byte chỉ mục cho mỗi entity</td><td>Giới hạn kích thước file 1 TiB, 16 M tên kiểu</td></tr>
 <tr><td>Thao tác JSON trên một ABI cố định</td><td>Binding chỉ viết một lần; thêm tính năng không bao giờ làm hỏng chúng</td><td>Chi phí mã hóa JSON mỗi lời gọi; dữ liệu khối lớn dùng buffer nhị phân phụ</td></tr>
-<tr><td>Tự viết phép boolean BSP và tessellation</td><td>Không cần OpenCASCADE; tất định và nhanh cho tường và lỗ mở</td><td>Có thể sinh nhiều tam giác hơn OpenCASCADE với các toán hạng rất phức tạp; các mặt không phẳng ngoài mặt trụ được xấp xỉ</td></tr>
+<tr><td>Tự viết phép boolean BSP và tessellation</td><td>Không cần OpenCASCADE; tất định và nhanh cho tường và lỗ mở</td><td>Có thể sinh nhiều tam giác hơn OpenCASCADE với các toán hạng rất phức tạp; các mặt cong được xấp xỉ trong 1 mm</td></tr>
 <tr><td>Trường bản ghi tính lười</td><td>Đếm và select hẹp vẫn nhanh trên file khổng lồ</td><td>Truy vấn đầu tiên cần property phải trả chi phí xây chỉ mục property</td></tr>
 </table></div>
 </main>

@@ -12,9 +12,25 @@ pub(super) struct WorkPart {
     pub(super) part: Part,
     /// Touched by an opening: boolean output needs [`repair`], not welding.
     pub(super) cut: bool,
-    /// Whether the welded mesh was closed, decided by the first opening that
-    /// reaches it (an open surface is trimmed instead of subtracted from).
+    /// Set once the mesh is welded with the part tolerance: whether it was
+    /// closed then (an open surface is trimmed instead of subtracted from).
     pub(super) closed: Option<bool>,
+}
+
+impl WorkPart {
+    pub(super) fn new(part: Part, closed: Option<bool>) -> WorkPart {
+        WorkPart { part, cut: false, closed }
+    }
+
+    /// Weld the mesh with the part tolerance `eps`, unless it is already;
+    /// whether it is closed.
+    fn weld(&mut self, eps: f64) -> bool {
+        let mesh = &mut self.part.mesh;
+        *self.closed.get_or_insert_with(|| {
+            mesh.weld(eps);
+            mesh.is_closed()
+        })
+    }
 }
 
 /// The closed body parts of an opening that several products are cut by, in
@@ -108,9 +124,7 @@ impl Kernel<'_> {
         // reach it, is not cut: see `cut_needed`. Each part on its own.
         let (mut skipped, mut tested) = (0, 0);
         for w in parts.iter_mut() {
-            w.part.mesh.weld(weld_eps);
-            let closed = w.part.mesh.is_closed();
-            w.closed = Some(closed);
+            let closed = w.weld(weld_eps);
             let keep: Vec<boxcut::Cutter> = cutters.iter().filter(|c| cut_needed(c, &w.part.mesh, closed, weld_eps)).cloned().collect();
             tested += cutters.len();
             skipped += cutters.len() - keep.len();
@@ -153,7 +167,7 @@ impl Kernel<'_> {
         }
         for p in self.body_parts(&oa, warnings)? {
             // `resolved`: an opening placed as a mapped item has its triangles in the instance
-            let mut cutter = p.resolved().into_owned().transformed(&rel);
+            let mut cutter = p.part.resolved().into_owned().transformed(&rel);
             cutter.weld(weld_eps);
             if !cutter.is_closed() {
                 warnings.push(format!("opening #{op} is not a closed solid; skipped"));
@@ -172,10 +186,11 @@ impl Kernel<'_> {
             out.warnings.push(format!("opening #{op}: {e}"));
             vec![]
         });
-        for p in parts {
-            let mut m = p.resolved().into_owned();
-            m.weld(weld_eps);
-            if m.is_closed() {
+        for mut p in parts {
+            p.part = p.part.materialized();
+            let closed = p.weld(weld_eps);
+            let mut m = p.part.mesh;
+            if closed {
                 m.orient_outward();
                 out.solids.push(m);
             } else {
@@ -350,15 +365,12 @@ fn segment_hits_triangle(s0: V3, s1: V3, p: V3, q: V3, r: V3) -> bool {
 /// Subtract the (non-empty) `cutters` of a product from one of its parts:
 /// exactly with [`boxcut`] when it applies, else one BSP boolean each.
 fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
-    let mesh = &mut w.part.mesh;
     // welded once up front (in subtract_openings): welding boolean output
-    // again would collapse slivers and reopen the mesh
-    if w.closed.is_none() {
-        mesh.weld(weld_eps);
-    }
+    // again would collapse slivers and reopen the mesh.
     // an open surface (e.g. a TIN terrain) has no inside: it is trimmed,
     // never closed with the cutter's faces
-    let solid = *w.closed.get_or_insert_with(|| mesh.is_closed());
+    let solid = w.weld(weld_eps);
+    let mesh = &mut w.part.mesh;
     if solid {
         match boxcut::subtract(mesh, cutters, weld_eps) {
             boxcut::Cut::Unchanged => return,

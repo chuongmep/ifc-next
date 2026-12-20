@@ -101,6 +101,12 @@ fn seg_touch(a: P2, b: P2, p: P2, q: P2) -> bool {
         || (a == q && b == p)
 }
 
+/// Whether the ring of `n` points `p(0..n)` turns left at every corner.
+#[inline]
+fn is_convex(n: usize, p: impl Fn(usize) -> P2) -> bool {
+    (0..n).all(|i| cross(p(i), p((i + 1) % n), p((i + 2) % n)) > 0.0)
+}
+
 /// Triangulate a polygon with holes. Points are indexed as `outer ++ holes`
 /// (concatenated in order). Orientation of the input rings is normalised
 /// internally; output triangles are counter-clockwise.
@@ -119,8 +125,7 @@ pub fn triangulate(outer: &[P2], holes: &[Vec<P2>]) -> Vec<[u32; 3]> {
         if n == 3 {
             return vec![[ring[0], ring[1], ring[2]]];
         }
-        let convex = (0..n).all(|i| cross(pts[ring[i] as usize], pts[ring[(i + 1) % n] as usize], pts[ring[(i + 2) % n] as usize]) > 0.0);
-        if convex {
+        if is_convex(n, |i| pts[ring[i] as usize]) {
             return (1..n - 1).map(|i| [ring[0], ring[i], ring[i + 1]]).collect();
         }
     }
@@ -326,6 +331,17 @@ impl Sampling {
 pub fn fillet(corners: &[(P2, f64)], segs: Sampling) -> Vec<P2> {
     let n = corners.len();
     let mut out = Vec::with_capacity(n * 4);
+    // how much of both its edges the arc of corner `i` takes, if there is room
+    let wanted = |i: usize| {
+        let (p, r) = corners[i];
+        let (a, b) = (corners[(i + n - 1) % n].0, corners[(i + 1) % n].0);
+        let (u, w) = ([a[0] - p[0], a[1] - p[1]], [b[0] - p[0], b[1] - p[1]]);
+        let l = u[0].hypot(u[1]) * w[0].hypot(w[1]);
+        if r <= 0.0 || l < 1e-24 {
+            return 0.0;
+        }
+        r / (((u[0] * w[0] + u[1] * w[1]) / l).clamp(-1.0, 1.0).acos() / 2.0).tan().max(1e-12)
+    };
     for i in 0..n {
         let (p, r) = corners[i];
         let a = corners[(i + n - 1) % n].0;
@@ -342,7 +358,9 @@ pub fn fillet(corners: &[(P2, f64)], segs: Sampling) -> Vec<P2> {
             out.push(p);
             continue;
         }
-        let t = (r / (theta / 2.0).tan()).min(lu * 0.5).min(lw * 0.5);
+        // half of an edge is always this corner's, and what the other corner leaves of it
+        let room = |l: f64, other: usize| (l * 0.5).max(l - wanted(other));
+        let t = (r / (theta / 2.0).tan()).min(room(lu, (i + n - 1) % n)).min(room(lw, (i + 1) % n));
         let r = t * (theta / 2.0).tan();
         let bis = [u[0] + w[0], u[1] + w[1]];
         let bl = bis[0].hypot(bis[1]);
@@ -493,12 +511,30 @@ pub fn face_indexed(pos: &[V3], ring: &[u32], tris: &mut Vec<[u32; 3]>) {
         tris.push([ring[0], ring[1], ring[2]]);
         return;
     }
-    let outer: Vec<V3> = ring.iter().map(|&i| pos[i as usize]).collect();
-    let Some(n) = newell(&outer).norm() else { return };
+    // nearly every face has few corners: no allocation for those
+    const FEW: usize = 16;
+    let len = ring.len();
+    let (mut few3, mut few2, mut many3, mut many2) = ([V3::ZERO; FEW], [[0.0; 2]; FEW], Vec::new(), Vec::new());
+    let (outer, o2): (&mut [V3], &mut [P2]) = if len <= FEW {
+        (&mut few3[..len], &mut few2[..len])
+    } else {
+        many3.resize(len, V3::ZERO);
+        many2.resize(len, [0.0; 2]);
+        (&mut many3, &mut many2)
+    };
+    ring.iter().zip(outer.iter_mut()).for_each(|(&i, p)| *p = pos[i as usize]);
+    let Some(n) = newell(outer).norm() else { return };
     let u = n.any_perp();
     let v = n.cross(u);
-    let o2: Vec<P2> = outer.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
-    tris.extend(triangulate(&o2, &[]).into_iter().map(|t| [ring[t[0] as usize], ring[t[1] as usize], ring[t[2] as usize]]));
+    outer.iter().zip(o2.iter_mut()).for_each(|(p, q)| *q = [p.dot(u), p.dot(v)]);
+    // what `triangulate` does with a convex outline
+    let reversed = area2(o2) < 0.0;
+    let at = |i: usize| if reversed { len - 1 - i } else { i };
+    if is_convex(len, |i| o2[at(i)]) {
+        tris.extend((1..len - 1).map(|i| [ring[at(0)], ring[at(i)], ring[at(i + 1)]]));
+        return;
+    }
+    tris.extend(triangulate(o2, &[]).into_iter().map(|t| [ring[t[0] as usize], ring[t[1] as usize], ring[t[2] as usize]]));
 }
 
 #[cfg(test)]

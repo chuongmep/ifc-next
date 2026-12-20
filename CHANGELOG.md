@@ -10,6 +10,16 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Geometry of roads and railways (IFC4.3). `IfcCurveSegment` on lines, circles, clothoids, polynomial
+  curves and the polynomial, sine and cosine spirals; `IfcGradientCurve`,
+  `IfcSegmentedReferenceCurve` (cant) and `IfcOffsetCurveByDistances`;
+  `IfcSectionedSolidHorizontal`, `IfcSectionedSurface` (points matched by their tags),
+  `IfcDirectrixDerivedReferenceSweptAreaSolid`, and sweeps that start and end at a length. An
+  `IfcLinearPlacement` without a stored `CartesianPosition` is computed from its curve: it was at the
+  origin.
+- `IfcSectionedSpine`, `IfcOffsetCurve3D`, `IfcPcurve`, `IfcOpenCrossProfileDef` and the IFC2X3 crane
+  rail profiles (`IfcCraneRailAShapeProfileDef`, `IfcCraneRailFShapeProfileDef`). Products made of
+  them were reported as errors and left out.
 - `GET /api/v1/openapi.json`: the HTTP API as an OpenAPI 3.1 document, made from the server's own
   table of operations, and `GET /api/v1/docs`: a page to read and try it (Swagger UI from a CDN,
   pinned by hash). Neither needs credentials. `HEAD` works on every `GET` endpoint.
@@ -114,6 +124,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- Geometry is built faster, with the same result: on two Revit models 1.2 and 1.5
+  times as fast (Snowdon 180 ms -> 123 ms on 20 threads), on a model of plain extrusions 1.1 times.
+  Meshes are welded once instead of twice, their edges are looked up in a table sorted by vertex
+  instead of a hash map, and faces and coordinates are read in one pass over their text.
 - `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
   the limits on connections, request heads and slow clients. What a client can notice: header names
   arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a
@@ -187,6 +201,16 @@ when the minor version goes up, and each one is listed here.
   off at a radius of 5 m, and a thin curved wall lost up to 28 % of its volume. Arcs, circles,
   ellipses, fillets and revolved solids now stay within 1 mm (`Settings::chord_tolerance` in Rust),
   up to 1024 segments per circle. `segments` is the fewest a circle gets.
+- Faces of advanced breps on spheres, tori, B-spline surfaces and surfaces of revolution or extrusion
+  were flat between their edges, and a solid with no other edges (a sphere, a torus) vanished. They
+  now follow the surface within 1 mm. Such surfaces are also drawn as items of their own.
+- Booleans of round solids: an operand that is a union of several cylinders was left out, and a chain
+  of them could leave a result open after half a minute. Large operands are now cut only where they
+  meet, which takes milliseconds.
+- `IfcGridPlacement` is read: products placed on the axes of a grid were at the origin.
+- B-spline curves are divided finely enough to stay within 1 mm, and keep their corners.
+- I, L, T and U sections have the slope and the edge radii of their flanges, and a C section keeps its
+  outer radius when its lip is short. The ends of a swept solid are square to its curve.
 - An opening in an element made of parts (`IfcRelAggregates`) is cut out of the parts too.
 - One operand of a boolean that could not be built (a cutter of zero depth, say) no longer loses the
   whole product: it is left out with a warning.

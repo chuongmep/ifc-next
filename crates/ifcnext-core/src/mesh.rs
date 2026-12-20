@@ -1,7 +1,132 @@
 //! Indexed triangle mesh with the clean-up operations the kernel relies on.
 
 use crate::math::{Tf, V3};
-use crate::FxMap;
+use std::cell::RefCell;
+
+/// `x.round() as i64` (halves away from zero, saturating), without the
+/// library call `round` is on x86-64.
+#[inline]
+fn round_i64(x: f64) -> i64 {
+    let t = x as i64;
+    let rest = x - t as f64;
+    t.saturating_add((rest >= 0.5) as i64 - (rest <= -0.5) as i64)
+}
+
+/// The cell of the weld grid `p` falls in (`inv`: cells per unit).
+#[inline]
+fn cell(p: V3, inv: f64) -> [i64; 3] {
+    [round_i64(p.x * inv), round_i64(p.y * inv), round_i64(p.z * inv)]
+}
+
+/// Not a vertex.
+const NONE: u32 = u32::MAX;
+
+/// Buffers [`Mesh::weld`] needs for every mesh, kept per thread.
+#[derive(Default)]
+struct WeldBuffers {
+    /// Open addressing table of grid cells: hash (high half) and first vertex of the cell.
+    table: Vec<u64>,
+    /// For each vertex the first one in its cell; [`NONE`] if unused or not finite.
+    first: Vec<u32>,
+    /// For each first vertex its index in the result.
+    index: Vec<u32>,
+}
+
+/// Most entries of a buffer a thread keeps for the next mesh.
+const KEEP_MAX: usize = 1 << 18;
+
+thread_local! {
+    static WELD: RefCell<WeldBuffers> = RefCell::default();
+}
+
+/// The edges of a mesh, grouped by the lower of their two vertices, each with
+/// how often triangles run along it upwards minus downwards: 0 when the edge
+/// is sewn. Built once for all that asks for the mesh's open edges.
+struct Edges {
+    /// The group of vertex `v` is `list[start[v]..start[v] + len[v]]`.
+    start: Vec<u32>,
+    len: Vec<u32>,
+    list: Vec<(u32, i32)>,
+}
+
+impl Edges {
+    /// Groups longer than this are sorted: a vertex can have any number of edges.
+    const SORTED: usize = 16;
+
+    /// Edges of the triangles `tri` over `n` vertices; `None` when an index is out of range.
+    fn new<'a>(n: usize, tri: impl Iterator<Item = &'a [u32; 3]> + Clone) -> Option<Edges> {
+        let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+        let mut start = vec![0u32; n + 1];
+        for t in tri.clone() {
+            if t.iter().any(|&i| i as usize >= n) {
+                return None;
+            }
+            for (a, b) in edges(t) {
+                start[a.min(b) as usize] += 1;
+            }
+        }
+        let mut total = 0;
+        for s in start.iter_mut() {
+            total += *s;
+            *s = total;
+        }
+        // filled from the end of each group: `start` then holds where it begins
+        let mut list = vec![(0, 0); total as usize];
+        for t in tri {
+            for (a, b) in edges(t) {
+                let s = &mut start[a.min(b) as usize];
+                *s -= 1;
+                list[*s as usize] = (a.max(b), if a < b { 1 } else { -1 });
+            }
+        }
+        // one entry per edge
+        let mut len = vec![0u32; n];
+        for v in 0..n {
+            let g = &mut list[start[v] as usize..start[v + 1] as usize];
+            let sorted = g.len() > Edges::SORTED;
+            if sorted {
+                g.sort_unstable_by_key(|e| e.0);
+            }
+            let mut k = 0usize;
+            for i in 0..g.len() {
+                let (hi, way) = g[i];
+                // sorted: only the last entry can be the same edge
+                let seen = if sorted { k.saturating_sub(1) } else { 0 };
+                match g[seen..k].iter_mut().find(|e| e.0 == hi) {
+                    Some(e) => e.1 += way,
+                    None => {
+                        g[k] = (hi, way);
+                        k += 1;
+                    }
+                }
+            }
+            len[v] = k as u32;
+        }
+        Some(Edges { start, len, list })
+    }
+
+    /// The edges `(upper vertex, balance)` whose lower vertex is `v`.
+    #[inline]
+    fn of(&self, v: usize) -> &[(u32, i32)] {
+        let s = self.start[v] as usize;
+        &self.list[s..s + self.len[v] as usize]
+    }
+
+    fn all_sewn(&self) -> bool {
+        (0..self.len.len()).all(|v| self.of(v).iter().all(|e| e.1 == 0))
+    }
+
+    /// Whether the edge `a`-`b` is in the mesh and not sewn.
+    #[inline]
+    fn is_open(&self, a: u32, b: u32) -> bool {
+        let (g, hi) = (self.of(a.min(b) as usize), a.max(b));
+        if g.len() > Edges::SORTED {
+            // longer than that after merging: the group was sorted
+            return g.binary_search_by_key(&hi, |e| e.0).is_ok_and(|i| g[i].1 != 0);
+        }
+        g.iter().any(|e| e.0 == hi && e.1 != 0)
+    }
+}
 
 /// Indexed triangle mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -78,47 +203,93 @@ impl Mesh {
     /// Merge vertices closer than `eps` (grid snapping), drop degenerate and
     /// unused vertices / triangles. Keeps output compact for exporters.
     pub fn weld(&mut self, eps: f64) {
+        WELD.with_borrow_mut(|buffers| self.weld_with(eps, buffers));
+    }
+
+    fn weld_with(&mut self, eps: f64, WeldBuffers { table, first, index }: &mut WeldBuffers) {
         let inv = 1.0 / eps.max(1e-12);
-        let mut map: FxMap<(i64, i64, i64), u32> = FxMap::default();
-        let mut pos = Vec::with_capacity(self.pos.len());
-        let mut remap = vec![u32::MAX; self.pos.len()];
-        let mut used = vec![false; self.pos.len()];
-        self.tri.iter().flatten().for_each(|&i| used[i as usize] = true);
+        let n = self.pos.len();
+        // which vertices are used (0), then the first vertex of the cell of each
+        first.clear();
+        first.resize(n, NONE);
+        self.tri.iter().flatten().for_each(|&i| first[i as usize] = 0);
+        let slots = (n * 2).next_power_of_two().max(16);
+        let mask = slots - 1;
+        const FREE: u64 = u64::MAX;
+        table.clear();
+        table.resize(slots, FREE);
         for (i, p) in self.pos.iter().enumerate() {
-            if !used[i] || !p.is_finite() {
+            if first[i] == NONE {
                 continue;
             }
-            let k = ((p.x * inv).round() as i64, (p.y * inv).round() as i64, (p.z * inv).round() as i64);
-            remap[i] = *map.entry(k).or_insert_with(|| {
-                pos.push(*p);
-                pos.len() as u32 - 1
-            });
-        }
-        self.pos = pos;
-        let pos = &self.pos;
-        let area_eps = eps * eps * 1e-6;
-        self.tri = std::mem::take(&mut self.tri)
-            .into_iter()
-            .filter_map(|t| {
-                let r = [remap[t[0] as usize], remap[t[1] as usize], remap[t[2] as usize]];
-                if r.contains(&u32::MAX) || r[0] == r[1] || r[1] == r[2] || r[0] == r[2] {
-                    return None;
-                }
-                let (a, b, c) = (pos[r[0] as usize], pos[r[1] as usize], pos[r[2] as usize]);
-                ((b - a).cross(c - a).len() > area_eps).then_some(r)
-            })
-            .collect();
-        // compact away vertices only referenced by dropped triangles
-        let mut keep = vec![u32::MAX; self.pos.len()];
-        let mut pos = Vec::with_capacity(self.pos.len());
-        for t in self.tri.iter_mut() {
-            for i in t.iter_mut() {
-                if keep[*i as usize] == u32::MAX {
-                    keep[*i as usize] = pos.len() as u32;
-                    pos.push(self.pos[*i as usize]);
-                }
-                *i = keep[*i as usize];
+            if !p.is_finite() {
+                first[i] = NONE;
+                continue;
             }
+            let c = cell(*p, inv);
+            let mut h = 0u64;
+            for x in c {
+                h = (h.rotate_left(5) ^ x as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+            }
+            // the high bits are the mixed ones
+            h ^= h >> 32;
+            let tag = h << 32;
+            let mut at = (h >> 7) as usize & mask;
+            first[i] = loop {
+                let e = table[at];
+                if e == FREE {
+                    table[at] = tag | i as u64;
+                    break i as u32;
+                }
+                if e & !0xffff_ffff == tag && cell(self.pos[e as u32 as usize], inv) == c {
+                    break e as u32;
+                }
+                at = (at + 1) & mask;
+            };
+        }
+        // keep the sound triangles, and the vertices they use in that order
+        let area_eps = eps * eps * 1e-6;
+        index.clear();
+        index.resize(n, NONE);
+        let old = std::mem::take(&mut self.pos);
+        let mut pos = Vec::with_capacity(n);
+        self.tri.retain_mut(|t| {
+            let r = t.map(|i| first[i as usize]);
+            if r.contains(&NONE) || r[0] == r[1] || r[1] == r[2] || r[0] == r[2] {
+                return false;
+            }
+            let [a, b, c] = r.map(|i| old[i as usize]);
+            // `!(>)`: an area that is not a number is dropped too
+            if !matches!((b - a).cross(c - a).len().partial_cmp(&area_eps), Some(std::cmp::Ordering::Greater)) {
+                return false;
+            }
+            *t = r.map(|i| {
+                let k = &mut index[i as usize];
+                if *k == NONE {
+                    *k = pos.len() as u32;
+                    pos.push(old[i as usize]);
+                }
+                *k
+            });
+            true
+        });
+        self.pos = pos;
+        if n > KEEP_MAX {
+            (*table, *first, *index) = Default::default();
+        }
+    }
+    /// Number the vertices in the order the triangles use them, as
+    /// [`Mesh::weld`] leaves them (every vertex must be used).
+    pub(crate) fn renumber(&mut self) {
+        let mut index = vec![NONE; self.pos.len()];
+        let mut pos = Vec::with_capacity(self.pos.len());
+        for i in self.tri.iter_mut().flatten() {
+            let k = &mut index[*i as usize];
+            if *k == NONE {
+                *k = pos.len() as u32;
+                pos.push(self.pos[*i as usize]);
+            }
+            *i = *k;
         }
         self.pos = pos;
     }
@@ -134,6 +305,22 @@ impl Mesh {
     /// split them: a vertex inside a sewn patch cannot close a gap. The work
     /// is that of the mesh's borders, not of its whole surface.
     pub fn fix_t_junctions(&mut self, eps: f64) -> bool {
+        self.split_open_edges(eps, None)
+    }
+
+    /// [`Mesh::is_closed`], and [`Mesh::fix_t_junctions`] if it is not: the
+    /// mesh's edges are looked up once for both.
+    pub(crate) fn sew(&mut self, eps: f64) {
+        match Edges::new(self.pos.len(), self.tri.iter()) {
+            Some(e) if e.all_sewn() => {}
+            e => {
+                self.split_open_edges(eps, e);
+            }
+        }
+    }
+
+    /// [`Mesh::fix_t_junctions`] with the mesh's edges `edges`, if they are known.
+    fn split_open_edges(&mut self, eps: f64, edges: Option<Edges>) -> bool {
         let n = self.pos.len();
         if n < 4 {
             return false;
@@ -145,23 +332,27 @@ impl Mesh {
         // needles are dropped, and their edges do not count as sewn.
         let needle = |t: &[u32; 3]| {
             let p = [self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]];
+            // nearly every triangle is far from being one: told without a root
+            let (u, v, w) = (p[1] - p[0], p[2] - p[1], p[0] - p[2]);
+            let (area, side) = (u.cross(w), u.dot(u).max(v.dot(v)).max(w.dot(w)));
+            if area.dot(area) > 4.0 * eps * eps * side {
+                return false;
+            }
             let l = (0..3).max_by(|&i, &j| (p[(i + 1) % 3] - p[i]).len().total_cmp(&(p[(j + 1) % 3] - p[j]).len())).unwrap();
             let (pa, d) = (p[l], p[(l + 1) % 3] - p[l]);
             d.cross(p[(l + 2) % 3] - pa).len() <= eps * d.len()
         };
         let needles: Vec<bool> = self.tri.iter().map(needle).collect();
-        let mut balance: FxMap<(u32, u32), i32> = FxMap::default();
-        balance.reserve(self.tri.len() * 3 / 2);
-        for t in self.tri.iter().zip(&needles).filter(|x| !x.1).map(|x| x.0) {
-            for k in 0..3 {
-                let (a, b) = (t[k], t[(k + 1) % 3]);
-                *balance.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
-            }
-        }
+        let edges = match edges {
+            Some(e) if !needles.contains(&true) => e,
+            _ => Edges::new(n, self.tri.iter().zip(&needles).filter(|x| !x.1).map(|x| x.0)).expect("triangles index the mesh's vertices"),
+        };
         let mut border = vec![false; n];
-        for (&(a, b), _) in balance.iter().filter(|e| *e.1 != 0) {
-            border[a as usize] = true;
-            border[b as usize] = true;
+        for a in 0..n {
+            for (b, _) in edges.of(a).iter().filter(|e| e.1 != 0) {
+                border[a] = true;
+                border[*b as usize] = true;
+            }
         }
         // the border vertices sorted along each axis, with their coordinate
         let orders: Vec<Vec<(f64, u32)>> = (0..3)
@@ -173,21 +364,26 @@ impl Mesh {
             .collect();
         let mut out = Mesh { pos: self.pos.clone(), tri: Vec::with_capacity(self.tri.len()) };
         let mut on_edge: Vec<(f64, u32)> = Vec::new();
+        let mut ring: Vec<u32> = Vec::new();
         let mut changed = false;
         for (t, &is_needle) in self.tri.iter().zip(&needles) {
             if is_needle {
                 changed = true;
                 continue;
             }
-            let mut ring: Vec<u32> = Vec::with_capacity(3);
+            ring.clear();
             let mut split = false;
             for k in 0..3 {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
-                let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
                 ring.push(a);
+                // an open edge has both ends on the border
+                if !(border[a as usize] && border[b as usize] && edges.is_open(a, b)) {
+                    continue;
+                }
+                let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
                 let d = pb - pa;
                 let len2 = d.dot(d);
-                if len2 <= eps * eps || balance.get(&(a.min(b), a.max(b))).is_none_or(|&v| v == 0) {
+                if len2 <= eps * eps {
                     continue;
                 }
                 // scan the axis whose slab around this edge holds the fewest vertices: the
@@ -241,17 +437,47 @@ impl Mesh {
     /// True if every edge is shared by exactly two oppositely oriented
     /// triangles (call after [`Mesh::weld`]).
     pub fn is_closed(&self) -> bool {
-        if self.tri.is_empty() {
+        // every edge takes two sides of triangles: an odd number cannot pair up
+        if self.tri.is_empty() || self.tri.len() % 2 == 1 {
             return false;
         }
-        let mut edges: FxMap<(u32, u32), i32> = FxMap::default();
+        Edges::new(self.pos.len(), self.tri.iter()).is_some_and(|e| e.all_sewn())
+    }
+    /// For each side of each triangle the other triangle on that edge;
+    /// [`NONE`] unless exactly two run along it.
+    fn mates(&self) -> Vec<[u32; 3]> {
+        // the sides grouped by the lower vertex of their edge
+        let mut start = vec![0u32; self.pos.len() + 1];
+        let side = |t: &[u32; 3], k: usize| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
         for t in &self.tri {
+            (0..3).for_each(|k| start[side(t, k).0 as usize] += 1);
+        }
+        let mut total = 0;
+        for s in start.iter_mut() {
+            total += *s;
+            *s = total;
+        }
+        let mut list = vec![(0u32, 0u32, 0u32); total as usize];
+        for (i, t) in self.tri.iter().enumerate() {
             for k in 0..3 {
-                let (a, b) = (t[k], t[(k + 1) % 3]);
-                *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                let (lo, hi) = side(t, k);
+                let s = &mut start[lo as usize];
+                *s -= 1;
+                list[*s as usize] = (hi, i as u32, k as u32);
             }
         }
-        edges.values().all(|&v| v == 0)
+        let mut mates = vec![[NONE; 3]; self.tri.len()];
+        for w in start.windows(2) {
+            let g = &mut list[w[0] as usize..w[1] as usize];
+            g.sort_unstable();
+            for e in g.chunk_by(|a, b| a.0 == b.0) {
+                if let [(_, i, k), (_, j, l)] = *e {
+                    mates[i as usize][k as usize] = j;
+                    mates[j as usize][l as usize] = i;
+                }
+            }
+        }
+        mates
     }
     /// Flip triangles so that every edge shared by exactly two triangles is
     /// traversed in opposite directions (call after [`Mesh::weld`]). Each
@@ -259,24 +485,20 @@ impl Mesh {
     /// triangles. Returns true if anything was flipped.
     pub fn orient_consistently(&mut self) -> bool {
         let nt = self.tri.len();
-        let mut by_edge: FxMap<(u32, u32), Vec<usize>> = FxMap::default();
-        for (i, t) in self.tri.iter().enumerate() {
-            for k in 0..3 {
-                let (a, b) = (t[k], t[(k + 1) % 3]);
-                by_edge.entry((a.min(b), a.max(b))).or_default().push(i);
-            }
-        }
+        let mates = self.mates();
         // does triangle `t` run along a→b?
         let forward = |t: &[u32; 3], a: u32, b: u32| (0..3).any(|k| t[k] == a && t[(k + 1) % 3] == b);
         let mut flip = vec![false; nt];
         let mut seen = vec![false; nt];
         let mut changed = false;
+        let mut patch = Vec::new();
         for start in 0..nt {
             if seen[start] {
                 continue;
             }
             // flood fill one patch, deciding flips relative to `start`
-            let mut patch = vec![start];
+            patch.clear();
+            patch.push(start);
             seen[start] = true;
             let mut i = 0;
             while i < patch.len() {
@@ -285,13 +507,9 @@ impl Mesh {
                 let t = self.tri[ti];
                 for k in 0..3 {
                     let (a, b) = (t[k], t[(k + 1) % 3]);
-                    let Some(adj) = by_edge.get(&(a.min(b), a.max(b))) else { continue };
-                    if adj.len() != 2 {
-                        continue; // boundary or non-manifold edge
-                    }
-                    let tj = if adj[0] == ti { adj[1] } else { adj[0] };
-                    if seen[tj] {
-                        continue;
+                    let tj = mates[ti][k] as usize;
+                    if tj == NONE as usize || seen[tj] {
+                        continue; // boundary or non-manifold edge, or done
                     }
                     seen[tj] = true;
                     // consistent iff the neighbour runs b→a (after our own flip)
@@ -312,10 +530,13 @@ impl Mesh {
         changed
     }
     /// Make a closed solid outward-facing (flip if its signed volume is negative).
-    pub fn orient_outward(&mut self) {
-        if self.volume() < 0.0 {
+    /// Returns true if it was flipped.
+    pub fn orient_outward(&mut self) -> bool {
+        let inward = self.volume() < 0.0;
+        if inward {
             self.flip();
         }
+        inward
     }
     /// Axis aligned box `[a,b]` (outward faces).
     pub fn cuboid(a: V3, b: V3) -> Mesh {
@@ -340,6 +561,7 @@ impl Mesh {
 mod tests {
     use super::*;
     use crate::math::v3;
+    use crate::FxMap;
 
     #[test]
     fn cuboid_properties() {
@@ -422,5 +644,125 @@ mod tests {
         assert!(m.fix_t_junctions(1e-9));
         assert!(m.is_closed());
         assert!((m.volume() - 1.0).abs() < 1e-12);
+    }
+
+    /// Numbers that look random, the same on every run.
+    fn noise(seed: &mut u64) -> u64 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    }
+
+    /// A mesh of random triangles over a few grid points, so that vertices
+    /// coincide, triangles degenerate and edges are shared any number of times.
+    fn random_mesh(seed: &mut u64, tris: usize, side: u64) -> Mesh {
+        let mut m = Mesh::default();
+        for _ in 0..tris {
+            let t = [0; 3].map(|_| {
+                let c = [0; 3].map(|_| (noise(seed) % side) as f64 + (noise(seed) % 100) as f64 * 1e-9);
+                m.vertex(if noise(seed).is_multiple_of(200) { v3(f64::NAN, 0., 0.) } else { v3(c[0], c[1], c[2]) })
+            });
+            m.tri.push(t);
+            m.vertex(v3(9., 9., 9.)); // used by no triangle
+        }
+        m
+    }
+
+    #[test]
+    fn rounding_is_that_of_the_library() {
+        let mut seed = 7;
+        let edge = [0.0, -0.0, 0.5, -0.5, 0.49999999999999994, 1.5, 2.5, -2.5, 4503599627370495.5, 9.2e18, 1e300, -1e300, f64::NAN, f64::INFINITY];
+        let random = (0..100_000).map(|_| f64::from_bits(noise(&mut seed)));
+        for x in edge.into_iter().chain(random) {
+            assert_eq!(round_i64(x), x.round() as i64, "{x:e}");
+        }
+        for _ in 0..100_000 {
+            let x = (noise(&mut seed) % 2_000_000) as f64 / 8.0 - 125_000.0;
+            assert_eq!(round_i64(x), x.round() as i64, "{x}");
+        }
+    }
+
+    #[test]
+    fn weld_matches_a_map_of_cells() {
+        let mut seed = 11;
+        for (tris, side) in [(1, 2), (40, 2), (300, 3), (300, 30), (2000, 8)] {
+            let m = random_mesh(&mut seed, tris, side);
+            let eps = 1e-5;
+            let mut firsts: FxMap<[i64; 3], V3> = FxMap::default();
+            for (i, p) in m.pos.iter().enumerate() {
+                if p.is_finite() && i % 4 != 3 {
+                    firsts.entry([p.x, p.y, p.z].map(|c| (c * (1.0 / eps)).round() as i64)).or_insert(*p);
+                }
+            }
+            let place = |i: u32| {
+                let p = m.pos[i as usize];
+                firsts.get(&[p.x, p.y, p.z].map(|c| (c * (1.0 / eps)).round() as i64)).filter(|_| p.is_finite())
+            };
+            let want: Vec<[V3; 3]> = m
+                .tri
+                .iter()
+                .filter_map(|t| Some([*place(t[0])?, *place(t[1])?, *place(t[2])?]))
+                .filter(|[a, b, c]| (*b - *a).cross(*c - *a).len() > eps * eps * 1e-6)
+                .collect();
+            let mut got = m.clone();
+            got.weld(eps);
+            assert_eq!(got.tri.iter().map(|t| t.map(|i| got.pos[i as usize])).collect::<Vec<_>>(), want);
+            // numbered in the order of use, each once
+            let mut next = 0;
+            for &i in got.tri.iter().flatten() {
+                assert!(i <= next);
+                next = next.max(i + 1);
+            }
+            assert_eq!(next as usize, got.pos.len());
+            // welding again and renumbering change nothing
+            let mut again = got.clone();
+            again.weld(eps);
+            again.renumber();
+            assert_eq!(again, got);
+        }
+    }
+
+    #[test]
+    fn edges_match_a_map_of_edges() {
+        let mut seed = 5;
+        // few vertices: groups longer than Edges::SORTED
+        for (tris, side) in [(2, 2), (30, 2), (400, 2), (400, 4), (1500, 12)] {
+            let mut m = random_mesh(&mut seed, tris, side);
+            m.weld(1e-5);
+            let mut sum: FxMap<(u32, u32), i32> = FxMap::default();
+            let mut users: FxMap<(u32, u32), Vec<u32>> = FxMap::default();
+            for (i, t) in m.tri.iter().enumerate() {
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    *sum.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                    users.entry((a.min(b), a.max(b))).or_default().push(i as u32);
+                }
+            }
+            let e = Edges::new(m.pos.len(), m.tri.iter()).unwrap();
+            let n = m.pos.len() as u32;
+            for a in 0..n {
+                for b in a + 1..n {
+                    assert_eq!(e.is_open(b, a), sum.get(&(a, b)).is_some_and(|&v| v != 0));
+                }
+            }
+            assert_eq!(e.all_sewn(), sum.values().all(|&v| v == 0));
+            let mates = m.mates();
+            for (i, t) in m.tri.iter().enumerate() {
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    let u = &users[&(a.min(b), a.max(b))];
+                    let want = if u.len() == 2 { u[0] + u[1] - i as u32 } else { NONE };
+                    assert_eq!(mates[i][k], want);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_vertex_is_not_closed() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
+        m.pos.pop();
+        assert!(!m.is_closed());
     }
 }
