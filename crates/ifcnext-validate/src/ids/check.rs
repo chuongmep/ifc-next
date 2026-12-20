@@ -34,6 +34,7 @@
 use super::schema::{self, Found, Kind, Schema};
 use super::value::{ModelValue, Val};
 use crate::eval::Ctx;
+use crate::graph::{each_once, push, refs, Graph, GraphNeed, Multi, Relationship};
 use ifcnext::{FxMap, Model, Value};
 use serde_json::{json, Map, Value as J};
 use std::cell::RefCell;
@@ -196,107 +197,67 @@ pub fn parsed(src: &str) -> Result<Arc<Check>, String> {
 
 // ------------------------------------------------------------------ index
 
-type Multi = FxMap<u64, Vec<u64>>;
-
 /// The relationships the facets follow, read once per run.
 #[derive(Default)]
 pub struct Index {
-    type_of: FxMap<u64, u64>,
+    /// From a part to its whole only.
+    graph: Graph,
+    /// Property sets of occurrences.
     psets: Multi,
     material_psets: Multi,
-    material: FxMap<u64, u64>,
-    classes: Multi,
-    aggregate: FxMap<u64, u64>,
-    nest: FxMap<u64, u64>,
-    contained: FxMap<u64, u64>,
-    groups: Multi,
-    void_host: FxMap<u64, u64>,
-    filled: FxMap<u64, u64>,
-}
-
-fn refs(a: &[Value], i: usize) -> Vec<u64> {
-    match a.get(i) {
-        Some(v) if v.as_list().is_some() => v.as_refs(),
-        Some(v) => v.as_ref().into_iter().collect(),
-        None => Vec::new(),
-    }
-}
-
-fn push(m: &mut Multi, k: u64, v: u64) {
-    let e = m.entry(k).or_default();
-    if !e.contains(&v) {
-        e.push(v);
-    }
+    /// IFC4: classifications of resources without a GlobalId (materials, ...).
+    resource_classes: Multi,
 }
 
 impl Index {
     pub fn build(m: &Model) -> Index {
-        let mut ix = Index::default();
-        let each = |ty: &str, a: usize, b: usize, f: &mut dyn FnMut(u64, u64)| {
-            for e in m.by_type(ty) {
-                let Ok(args) = e.args() else { continue };
-                for x in refs(&args, a) {
-                    for y in refs(&args, b) {
-                        if x != y {
-                            f(x, y);
-                        }
-                    }
-                }
-            }
-        };
-        each("IFCRELDEFINESBYTYPE", 4, 5, &mut |o, t| {
-            ix.type_of.entry(o).or_insert(t);
-        });
-        each("IFCRELDEFINESBYPROPERTIES", 4, 5, &mut |o, p| push(&mut ix.psets, o, p));
-        each("IFCRELASSOCIATESMATERIAL", 4, 5, &mut |o, s| {
-            ix.material.entry(o).or_insert(s);
-        });
-        each("IFCRELASSOCIATESCLASSIFICATION", 4, 5, &mut |o, c| push(&mut ix.classes, o, c));
-        // IFC4: classifications of resources without a GlobalId (materials, ...)
-        each("IFCEXTERNALREFERENCERELATIONSHIP", 3, 2, &mut |o, c| {
-            if matches!(m.type_of(c), Some("IFCCLASSIFICATIONREFERENCE" | "IFCCLASSIFICATION")) {
-                push(&mut ix.classes, o, c)
+        let need = GraphNeed { types: true, openings: true, spatial: true, groups: true, materials: true, classes: true, ..GraphNeed::default() };
+        let mut index = Index { graph: Graph::build_upward(m, need), material_psets: material_psets(m), ..Index::default() };
+        Relationship::new("IFCRELDEFINESBYPROPERTIES", 5, 4).each_pair(m, |set, object| push(&mut index.psets, object, set));
+        Relationship::new("IFCEXTERNALREFERENCERELATIONSHIP", 2, 3).each_pair(m, |class, resource| {
+            if matches!(m.type_of(class), Some("IFCCLASSIFICATIONREFERENCE" | "IFCCLASSIFICATION")) {
+                push(&mut index.resource_classes, resource, class);
             }
         });
-        each("IFCRELAGGREGATES", 5, 4, &mut |p, w| {
-            ix.aggregate.entry(p).or_insert(w);
-        });
-        each("IFCRELNESTS", 5, 4, &mut |p, w| {
-            ix.nest.entry(p).or_insert(w);
-        });
-        each("IFCRELCONTAINEDINSPATIALSTRUCTURE", 4, 5, &mut |e, s| {
-            ix.contained.entry(e).or_insert(s);
-        });
-        for ty in ["IFCRELASSIGNSTOGROUP", "IFCRELASSIGNSTOGROUPBYFACTOR"] {
-            each(ty, 4, 6, &mut |o, g| push(&mut ix.groups, o, g));
-        }
-        each("IFCRELVOIDSELEMENT", 5, 4, &mut |o, h| {
-            ix.void_host.entry(o).or_insert(h);
-        });
-        each("IFCRELFILLSELEMENT", 5, 4, &mut |e, o| {
-            ix.filled.entry(e).or_insert(o);
-        });
-        // properties of materials: IFC4 IfcMaterialProperties(Name, Description, Properties, Material),
-        // IFC2X3 IfcMaterialProperties subtypes (Material first)
-        let sch = schema::of(&m.schema());
-        for t in m.type_names() {
-            let at = if sch.is_a(t, "IFCEXTENDEDPROPERTIES") || t == "IFCMATERIALPROPERTIES" && sch.position(t, "Material") == Some(3) {
-                sch.position(t, "Material")
-            } else if sch.is_a(t, "IFCMATERIALPROPERTIES") {
-                Some(0)
-            } else {
-                None
-            };
-            let Some(at) = at else { continue };
-            for e in m.by_type(t) {
-                let Ok(a) = e.args() else { continue };
-                for mat in refs(&a, at) {
-                    push(&mut ix.material_psets, mat, e.id());
-                }
-            }
-        }
-        ix
+        each_once(&mut index.psets);
+        each_once(&mut index.resource_classes);
+        index
     }
+
+    fn type_of(&self, id: u64) -> Option<u64> {
+        self.graph.type_of.get(&id).copied()
+    }
+
+    /// Classifications of `id` itself, not of its type.
+    fn classes(&self, id: u64) -> impl Iterator<Item = u64> + '_ {
+        [&self.graph.classes, &self.resource_classes].into_iter().filter_map(move |map| map.get(&id)).flatten().copied()
+    }
+}
+
+/// The properties of each material: IFC4 IfcMaterialProperties(Name, Description,
+/// Properties, Material), IFC2X3 IfcMaterialProperties subtypes (Material first).
+fn material_psets(m: &Model) -> Multi {
+    let schema = schema::of(&m.schema());
+    let mut psets = Multi::default();
+    for ty in m.type_names() {
+        let material_at = schema.position(ty, "Material");
+        let at = if schema.is_a(ty, "IFCEXTENDEDPROPERTIES") || ty == "IFCMATERIALPROPERTIES" && material_at == Some(3) {
+            material_at
+        } else if schema.is_a(ty, "IFCMATERIALPROPERTIES") {
+            Some(0)
+        } else {
+            None
+        };
+        let Some(at) = at else { continue };
+        for e in m.by_type(ty) {
+            let Ok(args) = e.args() else { continue };
+            for material in refs(&args, at) {
+                push(&mut psets, material, e.id());
+            }
+        }
+    }
+    each_once(&mut psets);
+    psets
 }
 
 // ------------------------------------------------------------------ values
@@ -330,8 +291,9 @@ enum PropertyValue {
     Bounded { lower: TypedValue, upper: TypedValue, set: TypedValue },
 }
 
-/// The SI symbol and the project unit type of a measure.
-fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
+/// The SI symbol and the project unit type of a measure, for those whose
+/// project unit can differ from SI (lengths in mm, angles in degrees, ...).
+pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
     Some(match ty {
         "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => ("m", "LENGTHUNIT"),
         "IFCAREAMEASURE" => ("m2", "AREAUNIT"),
@@ -560,8 +522,8 @@ impl Eval<'_, '_> {
             }
             Some(p) if p != "NOTDEFINED" => vec![p.to_string()],
             _ => {
-                let inherited = match self.index.type_of.get(&id) {
-                    Some(&t) if depth < 2 && !self.is_type_object(id) => self.predefined(t, depth + 1),
+                let inherited = match self.index.type_of(id) {
+                    Some(t) if depth < 2 && !self.is_type_object(id) => self.predefined(t, depth + 1),
                     _ => Vec::new(),
                 };
                 if inherited.is_empty() {
@@ -578,7 +540,7 @@ impl Eval<'_, '_> {
         let mut ok = s.name.matches_name(ty);
         if !ok && self.cx.schema.to_ascii_uppercase().starts_with("IFC2X3") {
             // IFC4 names of IFC2X3 occurrences typed by a type object
-            let type_class = self.index.type_of.get(&id).map(|t| self.ty(*t)).unwrap_or("");
+            let type_class = self.index.type_of(id).map(|t| self.ty(t)).unwrap_or("");
             ok = MAP_2X3.iter().any(|(n, occ, t)| *occ == ty && *t == type_class && s.name.matches_name(n));
         }
         if !ok {
@@ -704,7 +666,7 @@ impl Eval<'_, '_> {
     /// occurrence's over its type's.
     fn properties(&self, id: u64) -> (Vec<String>, Vec<(String, String, PropertyValue)>) {
         let mut defs: Vec<u64> = Vec::new();
-        if let Some(&t) = self.index.type_of.get(&id) {
+        if let Some(t) = self.index.type_of(id) {
             if let Some(Value::List(l)) = self.arg_named(t, "HasPropertySets").as_ref() {
                 defs.extend(l.iter().filter_map(|v| v.as_ref()));
             }
@@ -812,11 +774,11 @@ impl Eval<'_, '_> {
     }
 
     fn classifications(&self, id: u64) -> Vec<(Option<String>, Option<String>)> {
-        let own: Vec<_> = self.index.classes.get(&id).into_iter().flatten().map(|c| self.class_entry(*c)).collect();
+        let own: Vec<_> = self.index.classes(id).map(|c| self.class_entry(c)).collect();
         let mut out = own.clone();
-        if let Some(t) = self.index.type_of.get(&id) {
-            for c in self.index.classes.get(t).into_iter().flatten() {
-                let e = self.class_entry(*c);
+        if let Some(t) = self.index.type_of(id) {
+            for c in self.index.classes(t) {
+                let e = self.class_entry(c);
                 // the occurrence's classification of a system overrides its type's
                 if !own.iter().any(|o| o.0 == e.0) {
                     out.push(e);
@@ -867,10 +829,9 @@ impl Eval<'_, '_> {
     }
 
     fn material(&self, id: u64, value: Option<&Val>) -> (bool, bool) {
-        let sel = self.index.material.get(&id).or_else(|| self.index.type_of.get(&id).and_then(|t| self.index.material.get(t)));
-        let Some(&sel) = sel else { return (false, false) };
+        let Some(material) = self.index.graph.material_of(id) else { return (false, false) };
         let mut names = Vec::new();
-        self.material_names(sel, &mut names, 0);
+        self.material_names(material, &mut names, 0);
         let ok = match value {
             None => true,
             Some(v) => names.iter().any(|n| v.matches_name(n)),
@@ -882,42 +843,33 @@ impl Eval<'_, '_> {
 
     /// The wholes `id` is directly part of through `rel` (`None`: any).
     fn wholes(&self, id: u64, rel: Option<&str>) -> Vec<u64> {
+        let graph = &self.index.graph;
         let one = |m: &FxMap<u64, u64>| m.get(&id).copied().into_iter().collect::<Vec<_>>();
         match rel {
-            Some("IFCRELAGGREGATES") => one(&self.index.aggregate),
-            Some("IFCRELNESTS") => one(&self.index.nest),
-            Some("IFCRELASSIGNSTOGROUP") => self.index.groups.get(&id).cloned().unwrap_or_default(),
+            Some("IFCRELAGGREGATES") => one(&graph.agg_parent),
+            Some("IFCRELNESTS") => one(&graph.nest_parent),
+            Some("IFCRELASSIGNSTOGROUP") => graph.groups.get(&id).cloned().unwrap_or_default(),
             Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => {
                 // the container (of the element, or of the whole it is part of:
                 // a curtain wall panel, a port), then the spatial structure above it
                 let ty = self.ty(id);
                 if self.schema.is_a(ty, "IFCSPATIALELEMENT") || self.schema.is_a(ty, "IFCSPATIALSTRUCTUREELEMENT") {
-                    return self.index.contained.get(&id).or_else(|| self.index.aggregate.get(&id)).copied().into_iter().collect();
+                    return graph.contained_in.get(&id).or_else(|| graph.agg_parent.get(&id)).copied().into_iter().collect();
                 }
-                let mut x = id;
-                for _ in 0..MAX_DEPTH {
-                    if let Some(&c) = self.index.contained.get(&x) {
-                        return vec![c];
-                    }
-                    match self.index.aggregate.get(&x).or_else(|| self.index.nest.get(&x)) {
-                        Some(&w) => x = w,
-                        None => break,
-                    }
-                }
-                Vec::new()
+                graph.container(id).into_iter().collect()
             }
             Some(_) => {
                 // voids and fills: a door is part of its opening, an opening of its wall
-                let mut v = one(&self.index.filled);
-                v.extend(one(&self.index.void_host));
+                let mut v = one(&graph.filled_opening);
+                v.extend(one(&graph.opening_host));
                 v
             }
             None => {
                 let mut v = Vec::new();
-                for m in [&self.index.aggregate, &self.index.nest, &self.index.contained, &self.index.filled, &self.index.void_host] {
+                for m in [&graph.agg_parent, &graph.nest_parent, &graph.contained_in, &graph.filled_opening, &graph.opening_host] {
                     v.extend(m.get(&id).copied());
                 }
-                v.extend(self.index.groups.get(&id).into_iter().flatten());
+                v.extend(graph.groups.get(&id).into_iter().flatten());
                 v
             }
         }

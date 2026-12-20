@@ -185,68 +185,104 @@ impl GraphNeed {
     }
 }
 
-type Multi = FxMap<u64, Vec<u64>>;
+/// Entities with a list of others each.
+pub(crate) type Multi = FxMap<u64, Vec<u64>>;
 
 /// The relationship tables of one model.
 #[derive(Default)]
 pub struct Graph {
-    type_of: FxMap<u64, u64>,
+    pub(crate) type_of: FxMap<u64, u64>,
     occurrences: Multi,
-    opening_host: FxMap<u64, u64>,
+    pub(crate) opening_host: FxMap<u64, u64>,
     openings: Multi,
-    filled_opening: FxMap<u64, u64>,
+    pub(crate) filled_opening: FxMap<u64, u64>,
     fillers: Multi,
-    contained_in: FxMap<u64, u64>,
+    pub(crate) contained_in: FxMap<u64, u64>,
     contains: Multi,
-    agg_parent: FxMap<u64, u64>,
+    pub(crate) agg_parent: FxMap<u64, u64>,
     agg_parts: Multi,
-    nest_parent: FxMap<u64, u64>,
+    pub(crate) nest_parent: FxMap<u64, u64>,
     nested: Multi,
     boundaries: Multi,
-    groups: Multi,
+    pub(crate) groups: Multi,
     members: Multi,
     port_owner: FxMap<u64, u64>,
     ports: Multi,
     port_links: Multi,
-    material: FxMap<u64, u64>,
-    classes: Multi,
+    pub(crate) material: FxMap<u64, u64>,
+    pub(crate) classes: Multi,
     project: Option<u64>,
 }
 
-/// `rel.args[at]` as a list of references (a single reference is a list of one).
-fn refs(a: &[ifcnext::Value], at: usize) -> Vec<u64> {
-    match a.get(at) {
-        Some(v) if v.as_list().is_some() => v.as_refs(),
-        Some(v) => v.as_ref().into_iter().collect(),
-        None => Vec::new(),
-    }
+/// A relationship entity, and the attributes that hold its two sides.
+pub(crate) struct Relationship {
+    pub ty: &'static str,
+    /// Position of the one side: the type, the host, the whole, the group.
+    pub relating: usize,
+    /// Position of the other side: the occurrences, the parts.
+    pub related: usize,
 }
 
-/// `(relating, related)` pairs of relationship type `ty`.
-fn pairs(m: &Model, ty: &str, relating: usize, related: usize, mut f: impl FnMut(u64, u64)) {
-    for e in m.by_type(ty) {
-        let Ok(a) = e.args() else { continue };
-        let rs = refs(&a, relating);
-        for r in rs {
-            for o in refs(&a, related) {
-                if o != r {
-                    f(r, o);
+impl Relationship {
+    pub(crate) const fn new(ty: &'static str, relating: usize, related: usize) -> Relationship {
+        Relationship { ty, relating, related }
+    }
+
+    /// Call `f` with each pair `(relating, related)`.
+    pub(crate) fn each_pair(&self, m: &Model, mut f: impl FnMut(u64, u64)) {
+        for e in m.by_type(self.ty) {
+            let Ok(args) = e.args() else { continue };
+            for relating in refs(&args, self.relating) {
+                for related in refs(&args, self.related) {
+                    if related != relating {
+                        f(relating, related);
+                    }
                 }
             }
         }
     }
 }
 
-fn push(map: &mut Multi, k: u64, v: u64) {
+/// `args[at]` as a list of references (a single reference is a list of one).
+pub(crate) fn refs(args: &[ifcnext::Value], at: usize) -> Vec<u64> {
+    match args.get(at) {
+        Some(v) if v.as_list().is_some() => v.as_refs(),
+        Some(v) => v.as_ref().into_iter().collect(),
+        None => Vec::new(),
+    }
+}
+
+pub(crate) fn push(map: &mut Multi, k: u64, v: u64) {
     map.entry(k).or_default().push(v);
 }
 
 /// Keep the first of each value (all at once: a storey can contain 100 000 elements).
-fn each_once(map: &mut Multi) {
+pub(crate) fn each_once(map: &mut Multi) {
     let mut seen = FxSet::default();
     for list in map.values_mut() {
         seen.clear();
         list.retain(|v| seen.insert(*v));
+    }
+}
+
+/// What [`Graph::read`] keeps of a relationship.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sides {
+    /// From a part to its whole, and from a whole to its parts.
+    Both,
+    /// Only from a part to its whole: less to build.
+    ToWhole,
+}
+
+impl Sides {
+    /// Read a relationship in which a part has one whole (the first given).
+    fn read(self, m: &Model, relationship: &Relationship, whole_of: &mut FxMap<u64, u64>, parts_of: &mut Multi) {
+        relationship.each_pair(m, |whole, part| {
+            whole_of.entry(part).or_insert(whole);
+            if self == Sides::Both {
+                push(parts_of, whole, part);
+            }
+        });
     }
 }
 
@@ -256,85 +292,61 @@ const MAX_DEPTH: usize = 64;
 impl Graph {
     /// Read the tables `need` asks for.
     pub fn build(m: &Model, need: GraphNeed) -> Graph {
+        Graph::read(m, need, Sides::Both)
+    }
+
+    /// The tables `need` asks for, but only from a part to its whole
+    /// (`Occurrences`, `Parts`, `Members`, ... lead nowhere).
+    pub(crate) fn build_upward(m: &Model, need: GraphNeed) -> Graph {
+        Graph::read(m, need, Sides::ToWhole)
+    }
+
+    fn read(m: &Model, need: GraphNeed, sides: Sides) -> Graph {
         let mut g = Graph { project: m.by_type("IFCPROJECT").next().map(|e| e.id()), ..Graph::default() };
         if need.types {
-            pairs(m, "IFCRELDEFINESBYTYPE", 5, 4, |t, o| {
-                g.type_of.entry(o).or_insert(t);
-                push(&mut g.occurrences, t, o);
-            });
+            sides.read(m, &Relationship::new("IFCRELDEFINESBYTYPE", 5, 4), &mut g.type_of, &mut g.occurrences);
         }
         if need.openings {
             // IfcRelVoidsElement(RelatingBuildingElement 4, RelatedOpeningElement 5)
-            pairs(m, "IFCRELVOIDSELEMENT", 4, 5, |h, o| {
-                g.opening_host.entry(o).or_insert(h);
-                push(&mut g.openings, h, o);
-            });
+            sides.read(m, &Relationship::new("IFCRELVOIDSELEMENT", 4, 5), &mut g.opening_host, &mut g.openings);
             // IfcRelFillsElement(RelatingOpeningElement 4, RelatedBuildingElement 5)
-            pairs(m, "IFCRELFILLSELEMENT", 4, 5, |o, f| {
-                g.filled_opening.entry(f).or_insert(o);
-                push(&mut g.fillers, o, f);
-            });
+            sides.read(m, &Relationship::new("IFCRELFILLSELEMENT", 4, 5), &mut g.filled_opening, &mut g.fillers);
         }
         if need.spatial {
-            pairs(m, "IFCRELCONTAINEDINSPATIALSTRUCTURE", 5, 4, |s, e| {
-                g.contained_in.entry(e).or_insert(s);
-                push(&mut g.contains, s, e);
-            });
-            pairs(m, "IFCRELAGGREGATES", 4, 5, |w, p| {
-                g.agg_parent.entry(p).or_insert(w);
-                push(&mut g.agg_parts, w, p);
-            });
-            pairs(m, "IFCRELNESTS", 4, 5, |w, p| {
-                g.nest_parent.entry(p).or_insert(w);
-                push(&mut g.nested, w, p);
-            });
+            sides.read(m, &Relationship::new("IFCRELCONTAINEDINSPATIALSTRUCTURE", 5, 4), &mut g.contained_in, &mut g.contains);
+            sides.read(m, &Relationship::new("IFCRELAGGREGATES", 4, 5), &mut g.agg_parent, &mut g.agg_parts);
+            sides.read(m, &Relationship::new("IFCRELNESTS", 4, 5), &mut g.nest_parent, &mut g.nested);
         }
         if need.boundaries {
             // IfcRelSpaceBoundary(RelatingSpace 4, RelatedBuildingElement 5, ...) and subtypes
             for ty in ["IFCRELSPACEBOUNDARY", "IFCRELSPACEBOUNDARY1STLEVEL", "IFCRELSPACEBOUNDARY2NDLEVEL"] {
-                pairs(m, ty, 4, 5, |s, e| {
-                    push(&mut g.boundaries, s, e);
-                    push(&mut g.boundaries, e, s);
+                Relationship::new(ty, 4, 5).each_pair(m, |space, element| {
+                    push(&mut g.boundaries, space, element);
+                    push(&mut g.boundaries, element, space);
                 });
             }
         }
         if need.groups {
             // IfcRelAssignsToGroup(RelatedObjects 4, RelatedObjectsType 5, RelatingGroup 6) and its subtype
             for ty in ["IFCRELASSIGNSTOGROUP", "IFCRELASSIGNSTOGROUPBYFACTOR"] {
-                pairs(m, ty, 6, 4, |gr, o| {
-                    push(&mut g.groups, o, gr);
-                    push(&mut g.members, gr, o);
+                Relationship::new(ty, 6, 4).each_pair(m, |group, object| {
+                    push(&mut g.groups, object, group);
+                    if sides == Sides::Both {
+                        push(&mut g.members, group, object);
+                    }
                 });
             }
         }
         if need.ports {
-            // IFC4: ports nested in their element
-            for (&w, parts) in &g.nested {
-                for &p in parts {
-                    if m.type_of(p).is_some_and(is_port) {
-                        g.port_owner.entry(p).or_insert(w);
-                        push(&mut g.ports, w, p);
-                    }
-                }
-            }
-            // IFC2X3: IfcRelConnectsPortToElement(RelatingPort 4, RelatedElement 5)
-            pairs(m, "IFCRELCONNECTSPORTTOELEMENT", 4, 5, |p, e| {
-                g.port_owner.entry(p).or_insert(e);
-                push(&mut g.ports, e, p);
-            });
-            // IfcRelConnectsPorts(RelatingPort 4, RelatedPort 5, RealizingElement 6)
-            pairs(m, "IFCRELCONNECTSPORTS", 4, 5, |a, b| {
-                push(&mut g.port_links, a, b);
-                push(&mut g.port_links, b, a);
-            });
+            g.read_ports(m);
         }
         if need.materials {
-            pairs(m, "IFCRELASSOCIATESMATERIAL", 5, 4, |s, o| {
-                g.material.entry(o).or_insert(s);
+            Relationship::new("IFCRELASSOCIATESMATERIAL", 5, 4).each_pair(m, |material, object| {
+                g.material.entry(object).or_insert(material);
             });
         }
         if need.classes {
-            pairs(m, "IFCRELASSOCIATESCLASSIFICATION", 5, 4, |c, o| push(&mut g.classes, o, c));
+            Relationship::new("IFCRELASSOCIATESCLASSIFICATION", 5, 4).each_pair(m, |class, object| push(&mut g.classes, object, class));
         }
         for map in [&mut g.occurrences, &mut g.openings, &mut g.fillers, &mut g.contains, &mut g.agg_parts, &mut g.nested, &mut g.boundaries, &mut g.groups, &mut g.members, &mut g.ports, &mut g.port_links, &mut g.classes] {
             each_once(map);
@@ -342,19 +354,47 @@ impl Graph {
         g
     }
 
+    /// The ports of the elements (read after the nested parts), and their connections.
+    fn read_ports(&mut self, m: &Model) {
+        // IFC4: ports nested in their element
+        for (&element, parts) in &self.nested {
+            for &port in parts {
+                if m.type_of(port).is_some_and(is_port) {
+                    self.port_owner.entry(port).or_insert(element);
+                    push(&mut self.ports, element, port);
+                }
+            }
+        }
+        // IFC2X3: IfcRelConnectsPortToElement(RelatingPort 4, RelatedElement 5)
+        Relationship::new("IFCRELCONNECTSPORTTOELEMENT", 4, 5).each_pair(m, |port, element| {
+            self.port_owner.entry(port).or_insert(element);
+            push(&mut self.ports, element, port);
+        });
+        // IfcRelConnectsPorts(RelatingPort 4, RelatedPort 5, RealizingElement 6)
+        Relationship::new("IFCRELCONNECTSPORTS", 4, 5).each_pair(m, |a, b| {
+            push(&mut self.port_links, a, b);
+            push(&mut self.port_links, b, a);
+        });
+    }
+
     /// The spatial element that contains `id` (IfcRelContainedInSpatialStructure),
     /// or that contains the whole it is a part of (aggregated, nested: a curtain
     /// wall panel, a port). Spatial elements themselves are aggregated, not
     /// contained: a building has no container (its site is its `[Parent]`).
-    fn container(&self, id: u64) -> Option<u64> {
+    pub(crate) fn container(&self, id: u64) -> Option<u64> {
         let mut x = id;
-        for _ in 0..64 {
+        for _ in 0..MAX_DEPTH {
             if let Some(c) = self.contained_in.get(&x) {
                 return Some(*c);
             }
             x = *self.agg_parent.get(&x).or_else(|| self.nest_parent.get(&x))?;
         }
         None
+    }
+
+    /// The material definition of `id`, else that of its type.
+    pub(crate) fn material_of(&self, id: u64) -> Option<u64> {
+        self.material.get(&id).or_else(|| self.material.get(self.type_of.get(&id)?)).copied()
     }
 
     /// Spatial parent: the container, else the whole of an aggregation.
@@ -448,8 +488,7 @@ impl Graph {
                 out
             }
             Rel::Materials | Rel::Material1 => {
-                let sel = self.material.get(&id).or_else(|| self.type_of.get(&id).and_then(|t| self.material.get(t)));
-                let v = sel.map(|s| ifcnext::common::material_ids(m, *s)).unwrap_or_default();
+                let v = self.material_of(id).map(|material| ifcnext::common::material_ids(m, material)).unwrap_or_default();
                 if rel == Rel::Material1 {
                     v.into_iter().take(1).collect()
                 } else {

@@ -349,18 +349,9 @@ fn say_value(v: &Val, unit: Option<&str>) -> String {
     }
 }
 
-/// The SI unit of an IFC measure type, for those whose project unit can
-/// differ from SI (lengths in mm, angles in degrees, ...).
-fn si_unit(t: &str) -> Option<&'static str> {
-    Some(match t.to_ascii_uppercase().as_str() {
-        "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => "m",
-        "IFCAREAMEASURE" => "m2",
-        "IFCVOLUMEMEASURE" => "m3",
-        "IFCPLANEANGLEMEASURE" | "IFCPOSITIVEPLANEANGLEMEASURE" => "rad",
-        "IFCMASSMEASURE" => "kg",
-        "IFCTIMEMEASURE" => "s",
-        _ => return None,
-    })
+/// The SI unit of an IFC measure type whose project unit can differ from SI.
+fn si_unit(ty: &str) -> Option<&'static str> {
+    check::measure_unit(&ty.to_ascii_uppercase()).map(|(si, _)| si)
 }
 
 /// The SI unit of the length attributes, to show values in it.
