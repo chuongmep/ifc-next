@@ -100,7 +100,7 @@ fn truncated_upload_keeps_the_file() {
         let head = format!("PUT /api/v1/files/a.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n");
         let (st, body) = raw(a, &head, &ifc[..sent], true);
         assert_eq!(st, 400, "{body}");
-        assert!(body.contains("incomplete"), "{body}");
+        assert!(body.contains("nothing was stored"), "{body}");
         assert_eq!(std::fs::read(dir.join("a.ifc")).unwrap(), ifc, "the original file is kept");
     }
     // chunked: cut inside a chunk, and a decoding error

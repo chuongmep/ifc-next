@@ -1,7 +1,7 @@
 //! The files the API keeps: upload, versions, download and delete.
 
 use super::paths::{client_path, is_model, model_path};
-use super::Workspace;
+use super::Session;
 use crate::access::{self, Need};
 use crate::files::{self, Meta, Store};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
-/// A file to send (see [`Workspace::file_content`]).
+/// A file to send (see [`Session::file_content`]).
 pub struct Content {
     /// Its path, for the file name.
     pub name: String,
@@ -28,7 +28,7 @@ pub struct Content {
     pub immutable: bool,
 }
 
-impl Workspace {
+impl Session {
     /// Store an uploaded IFC file as the next version of `path` (`only_new`:
     /// refused when `path` names a model already). `expected` is the declared
     /// length (`Content-Length`): a body that ends early stores nothing.
@@ -45,7 +45,7 @@ impl Workspace {
     fn upload_inner(&self, path: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>, only_new: bool) -> OpResult<Json> {
         let st = self.root.store_for("uploading models")?;
         let path = model_path(path)?;
-        access::check(&path, Need::Write)?;
+        self.caller.check(&path, Need::Write)?;
         if only_new {
             self.refuse_existing(&path, "upload without If-None-Match")?;
         }
@@ -60,11 +60,11 @@ impl Workspace {
     /// the store is asked.
     pub(super) fn stored(&self, target: &str) -> OpResult<Option<(Store<'_>, Meta)>> {
         if !files::is_id(target) {
-            access::check(&client_path(target), Need::Read)?;
+            self.caller.check(&client_path(target), Need::Read)?;
         }
         let Some(st) = self.root.store() else { return Ok(None) };
         let Some(m) = self.files.find(st, target).map_err(|e| self.root.hide(e))? else { return Ok(None) };
-        access::check(&m.path, Need::Read)?;
+        self.caller.check(&m.path, Need::Read)?;
         Ok(Some((st, m)))
     }
 
@@ -75,7 +75,7 @@ impl Workspace {
         let found = if files::is_id(target) {
             self.files.find(st, target)?.into_iter().collect()
         } else {
-            access::check(&client_path(target), need)?;
+            self.caller.check(&client_path(target), need)?;
             self.files.refresh(st, false)?;
             self.files.versions(target)
         };
@@ -83,7 +83,7 @@ impl Workspace {
             return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} (an id, or the path of a file uploaded or written through the API)")));
         }
         for m in &found {
-            access::check(&m.path, need)?;
+            self.caller.check(&m.path, need)?;
         }
         Ok((st, found))
     }

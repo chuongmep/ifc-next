@@ -2,15 +2,15 @@
 
 use super::paths::{client_path, is_model, OWN_DIR};
 use super::store::version_json;
-use super::Workspace;
+use super::Session;
 use crate::access::{self, Need};
 use ifcnext_ops::OpResult;
 use serde_json::{json, Value as Json};
 use std::fs;
 use std::path::Path;
 
-impl Workspace {
-    /// The models (see [`Workspace::list_query`]), every one up to 1000.
+impl Session {
+    /// The models (see [`Session::list_query`]), every one up to 1000.
     #[cfg(test)]
     pub fn list(&self) -> OpResult<Json> {
         self.list_query(&json!({}), true)
@@ -57,7 +57,7 @@ impl Workspace {
         all.retain(|m| {
             let path = m["path"].as_str().unwrap_or_default();
             let created = m["created_at"].as_str();
-            access::can(path, Need::Read)
+            self.caller.can(path, Need::Read)
                 && prefix.as_ref().is_none_or(|p| path.to_lowercase().starts_with(p.as_str()))
                 && after.as_ref().is_none_or(|a| created.is_some_and(|c| c >= a.as_str()))
                 && before.as_ref().is_none_or(|b| created.is_some_and(|c| c < b.as_str()))
@@ -82,10 +82,10 @@ impl Workspace {
 
     /// The paths (lower case) of the models the caller may read.
     pub fn readable_paths(&self) -> OpResult<Vec<String>> {
-        Ok(self.all_models()?.iter().filter_map(|m| m["path"].as_str()).filter(|p| access::can(p, Need::Read)).map(str::to_lowercase).collect())
+        Ok(self.all_models()?.iter().filter_map(|m| m["path"].as_str()).filter(|p| self.caller.can(p, Need::Read)).map(str::to_lowercase).collect())
     }
 
-    /// How many of `paths` ([`Workspace::readable_paths`]) are in project `id`.
+    /// How many of `paths` ([`Session::readable_paths`]) are in project `id`.
     pub fn count_in(paths: &[String], id: &str) -> usize {
         let prefix = format!("{id}/");
         paths.iter().filter(|p| p.starts_with(&prefix)).count()

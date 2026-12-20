@@ -576,16 +576,16 @@ fn browsers_cannot_drive_a_local_server() {
     let own = format!("http://localhost:{port}");
     let (st, head, b) = http(a, "POST", "/api/v1/create", &[("Origin", &own), JSON[0]], body.as_bytes());
     assert_eq!(st, 201, "{b}");
-    assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
+    assert!(!head.contains("access-control-allow-origin"), "{head}");
     let (st, head, _) = http(a, "GET", "/api/v1/models", &[("Origin", "https://app.example.com")], b"");
     assert_eq!(st, 200);
-    assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com"), "{head}");
+    assert!(head.contains("access-control-allow-origin: https://app.example.com"), "{head}");
     let (st, head, _) = http(a, "OPTIONS", "/api/v1/create", &[("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "POST")], b"");
     assert_eq!(st, 204);
-    assert!(head.contains("Access-Control-Allow-Origin: https://app.example.com") && head.contains("Access-Control-Allow-Methods"), "{head}");
+    assert!(head.contains("access-control-allow-origin: https://app.example.com") && head.contains("access-control-allow-methods"), "{head}");
     let (st, head, _) = http(a, "OPTIONS", "/api/v1/create", &[("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST")], b"");
     assert_eq!(st, 403);
-    assert!(!head.contains("Access-Control-Allow-Origin"), "{head}");
+    assert!(!head.contains("access-control-allow-origin"), "{head}");
     drop(s);
     // `--cors *` without a token would open the server to every page
     let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--cors", "*", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
@@ -717,13 +717,18 @@ fn request_heads_are_bounded() {
     // malformed heads and framing that could smuggle a request
     for bad in [
         "GET /health HTTP/1.1\r\n folded: x\r\n\r\n".to_string(),
-        format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"),
         format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n"),
         format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: -5\r\n\r\n"),
     ] {
         assert_eq!(status_of(&raw(a, bad.as_bytes()).expect("closed")), 400, "{bad:?}");
     }
-    assert_eq!(status_of(&raw(a, b"GET / HTTP/2.0\r\n\r\n").expect("closed")), 505);
+    assert_eq!(status_of(&raw(a, b"GET / HTTP/2.0\r\n\r\n").expect("closed")), 400);
+    // with both lengths the body is the chunked one and the connection ends
+    // after it: what a proxy took for the rest of the body is never a request
+    let inner = format!("GET /health HTTP/1.1\r\nHost: {a}\r\n\r\n");
+    let both = format!("POST /health HTTP/1.1\r\nHost: {a}\r\nContent-Length: {}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n{inner}", inner.len() + 5);
+    let reply = raw(a, both.as_bytes()).expect("closed");
+    assert_eq!(reply.matches("HTTP/1.1 ").count(), 1, "{reply}");
     health_ok(a);
 }
 
@@ -750,7 +755,7 @@ fn busy_server_answers_503_without_stalling() {
         let t = Instant::now();
         let reply = raw(a, format!("GET /health HTTP/1.1\r\nHost: {a}\r\n\r\n").as_bytes()).expect("closed");
         assert_eq!(status_of(&reply), 503, "{reply}");
-        assert!(reply.contains("\"busy\"") && reply.contains("Retry-After"), "{reply}");
+        assert!(reply.contains("\"busy\"") && reply.to_ascii_lowercase().contains("retry-after"), "{reply}");
         assert!(t.elapsed() < Duration::from_secs(3), "the 503 took {:?}", t.elapsed());
     }
     // the stalled connections finish their requests and are answered
@@ -793,17 +798,56 @@ fn http11_keep_alive_chunked_and_continue() {
         c.write_all(b"\r\n").unwrap();
     }
     c.write_all(b"0\r\n\r\n").unwrap();
-    // then, on the same connection, two pipelined requests: a streamed reply and a last one
+    // a chunked body ends the connection (see `request_heads_are_bounded`)
+    let stored = read_to_close(&mut c).unwrap();
+    assert!(stored.starts_with("HTTP/1.1 201 ") && stored.contains("connection: close"), "{stored}");
+    // two pipelined requests: a streamed reply and a last one
+    let mut c = TcpStream::connect(a).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     c.write_all(format!("GET /api/v1/elements?model=up.ifc&types=IfcWall&select=id HTTP/1.1\r\nHost: {a}\r\n\r\nGET /api/v1/count?model=up.ifc&types=IfcWall HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
     let rest = read_to_close(&mut c).unwrap();
     let replies: Vec<&str> = rest.split("HTTP/1.1 ").filter(|r| !r.is_empty()).collect();
-    assert_eq!(replies.len(), 3, "{rest}");
-    assert!(replies[0].starts_with("201 "), "{rest}");
-    assert!(replies[1].starts_with("200 ") && replies[1].contains("Transfer-Encoding: chunked") && replies[1].contains("{\"id\":100}\n") && replies[1].ends_with("0\r\n\r\n"), "{rest}");
-    assert!(replies[2].starts_with("200 ") && replies[2].ends_with("{\"count\":1}"), "{rest}");
+    assert_eq!(replies.len(), 2, "{rest}");
+    assert!(replies[0].starts_with("200 ") && replies[0].contains("transfer-encoding: chunked") && replies[0].contains("{\"id\":100}\n") && replies[0].ends_with("0\r\n\r\n"), "{rest}");
+    assert!(replies[1].starts_with("200 ") && replies[1].ends_with("{\"count\":1}"), "{rest}");
     // a broken chunked body is a 400 and closes the connection
     let bad = raw(a, format!("POST /api/v1/count HTTP/1.1\r\nHost: {a}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").as_bytes()).unwrap();
     assert_eq!(status_of(&bad), 400, "{bad}");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Uploads that stall, more than there are workers, keep nobody from the
+/// models; and a refused upload gets its answer although its body is not read.
+#[test]
+fn uploads_do_not_hold_up_other_requests() {
+    let dir = tmp_root("stalled");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("a.ifc")).unwrap();
+    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "-j", "1", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
+    let s = serve(&["--allow-upload"]);
+    let a = &s.addr;
+    let stalled: Vec<TcpStream> = (0..12)
+        .map(|i| {
+            let mut c = TcpStream::connect(a).unwrap();
+            c.write_all(format!("PUT /api/v1/files/{i}.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Length: 100000\r\n\r\nISO-10303-21;").as_bytes()).unwrap();
+            c
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    assert_eq!(get(a, "/api/v1/count?model=a.ifc&types=IfcWall").1["count"], 1);
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    drop(stalled);
+    drop(s);
+    let s = serve(&[]);
+    let a = &s.addr;
+    let mut c = TcpStream::connect(a).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    c.write_all(format!("PUT /api/v1/files/b.ifc HTTP/1.1\r\nHost: {a}\r\nContent-Length: 4000000\r\n\r\n").as_bytes()).unwrap();
+    let _ = c.write_all(&vec![b'x'; 4_000_000]);
+    let reply = read_to_close(&mut c).expect("closed");
+    assert_eq!(status_of(&reply), 403, "{reply}");
+    assert!(!dir.join("b.ifc").exists());
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1171,7 +1215,7 @@ fn projects_keys_and_rate_limits() {
     assert!(!stored.contains(viewer.rsplit('_').next().unwrap()), "only a hash is stored");
     let (st, head, me) = call(&viewer, "GET", "/api/v1/auth/status", b"");
     assert_eq!((st, me["auth_type"].as_str(), me["name"].as_str(), me["scopes"].clone()), (200, Some("api_key"), Some("viewer"), json!(["project:hospital/Block A"])));
-    assert!(head.contains("RateLimit-Limit: 6") && head.contains("RateLimit-Remaining: 5"), "{head}");
+    assert!(head.contains("ratelimit-limit: 6") && head.contains("ratelimit-remaining: 5"), "{head}");
     // Authorization: Bearer works too
     let (_, _, b) = http(a, "GET", "/api/v1/models", &[("Authorization", &format!("Bearer {viewer}"))], b"");
     let v: Value = serde_json::from_str(&b).unwrap();
@@ -1187,7 +1231,7 @@ fn projects_keys_and_rate_limits() {
     // the 7th request of the minute: over its own limit
     let (st, head, v) = call(&viewer, "GET", "/api/v1/auth/status", b"");
     assert_eq!((st, v["error"]["code"].as_str()), (429, Some("rate_limited")), "{head}");
-    assert!(head.contains("Retry-After: "), "{head}");
+    assert!(head.contains("retry-after: "), "{head}");
 
     // a key that may write a project, but not read another
     let (_, _, w) = call(token, "POST", "/api/v1/auth/api-keys", br#"{"name":"ci","permissions":"read,write","scopes":["project:hospital"]}"#);
@@ -1279,7 +1323,7 @@ fn admin_login() {
     assert_eq!(login("Admin", "a long admin password").0, 401, "the username is exact");
     let (st, head, v) = login("admin", "a long admin password");
     assert_eq!((st, v["token_type"].as_str(), v["expires_in"].as_u64(), v["username"].as_str()), (200, Some("bearer"), Some(43200), Some("admin")), "{v}");
-    assert!(head.contains("RateLimit-Limit: 10"), "login attempts are counted: {head}");
+    assert!(head.contains("ratelimit-limit: 10"), "login attempts are counted: {head}");
     let token = v["access_token"].as_str().unwrap().to_string();
     assert!(token.starts_with("ifa_"));
 
@@ -1302,9 +1346,9 @@ fn admin_login() {
     assert_eq!(with("ifa_99999999999_00_00", "GET", "/api/v1/auth/status", b"").0, 401);
     assert_eq!(http(a, "GET", "/api/v1/auth/login", &[], b"").0, 405);
     assert_eq!(http(a, "POST", "/api/v1/auth/login", &[("Content-Type", "text/plain")], b"admin").0, 415);
-    // ten attempts a minute per address, right or wrong (5 made above): guessing is slow
-    let codes: Vec<u16> = (0..6).map(|_| login("admin", "guess guess guess").0).collect();
-    assert_eq!(codes, [401, 401, 401, 401, 401, 429], "{codes:?}");
+    // ten attempts a minute per address, right or wrong (4 made above): guessing is slow
+    let codes: Vec<u16> = (0..7).map(|_| login("admin", "guess guess guess").0).collect();
+    assert_eq!(codes, [401, 401, 401, 401, 401, 401, 429], "{codes:?}");
     drop(s);
 
     // after a restart the token still works (the signing secret is in the store) ...
@@ -1492,8 +1536,8 @@ fn viewer_downloads() {
     let gt = head_value(&head, "ETag").unwrap().to_string();
     assert_eq!(st, 200, "{head}");
     assert_eq!(with("GET", glb, &[("If-None-Match", &gt)]).0, 304);
-    let (_, head, _) = with("GET", &format!("{glb}&types=IfcWall"), &[("If-None-Match", &gt)]);
-    assert!(head.starts_with("HTTP/1.1 200") && head_value(&head, "ETag") != Some(gt.as_str()), "other arguments, another file: {head}");
+    let (st, head, _) = with("GET", &format!("{glb}&types=IfcWall"), &[("If-None-Match", &gt)]);
+    assert!(st == 200 && head_value(&head, "ETag") != Some(gt.as_str()), "other arguments, another file: {head}");
     // a new version, another file
     let (st, _, _) = http(a, "PUT", "/api/v1/projects/p/models/a.ifc", &[("Authorization", &auth), ("Content-Type", "application/octet-stream")], text.replace("'Slab'", "'Slab 2'").as_bytes());
     assert_eq!(st, 201);

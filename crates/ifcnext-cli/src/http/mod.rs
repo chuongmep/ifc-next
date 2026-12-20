@@ -41,8 +41,11 @@
 //! Models are named by path or by the id of a file (see [`crate::files`]):
 //! `model=Project/A/ARC.ifc` is its latest version, `model=<id>` one version.
 //!
-//! The HTTP/1.1 protocol itself is [`crate::httpd`]: request heads, bodies
-//! and connections are bounded there, before any of the checks above.
+//! A request comes in through [`conn`] (hyper, with bounds on connections,
+//! heads and time) and [`answer`] (its path as the router takes it, the log);
+//! then the [`routes`] (axum): [`guard`] makes the browser checks, [`auth`]
+//! says who asks, and a handler answers. Handlers are async and only wait:
+//! what reads a store or works on a model is run by [`blocking`].
 //!
 //! Every request but `/health` and a preflight is authenticated (`X-API-Key`
 //! or `Authorization: Bearer`): the server's token (`--token`: an admin), an
@@ -58,22 +61,39 @@
 //! string, status, time and bytes sent; never headers, tokens or queries.
 
 mod checks;
+mod conn;
 mod content;
 mod limits;
 mod reply;
 mod request;
 mod routes;
 
-use crate::access::{self, Caller};
-use crate::httpd::{Request, Server};
-use crate::workspace::Workspace;
-use checks::{caller_of, check_host_and_origin, client_ip};
-use ifcnext_ops::{ErrorCode, OpError};
-use limits::{count, rate_limits, Limiter, Permits};
-use reply::{send_reply, set_extra, Reply};
-use request::{api_path, link_params, percent_decode};
+use crate::access::Caller;
+use crate::workspace::{Session, Workspace};
+use axum::body::{Body, Bytes};
+use axum::extract::{Request, State};
+use axum::http::request::Parts;
+use axum::http::{header as names, Extensions, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::Router;
+use checks::{caller_of, check_host_and_origin, client_ip, cors_headers, credentials, Identity};
+use futures_util::FutureExt;
+use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
+use ifcnext_ops::log::Timer;
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
+use limits::{count, rate_limits, Limiter};
+use reply::ApiError;
+use request::{body_length, link_params, route_uri, RoutePath};
 use std::io;
+use std::net::IpAddr;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::task::{Context, Poll};
+use tokio::sync::Semaphore;
+use tower_service::Service;
 
 pub struct Config {
     /// The environment (`[env.NAME]` of an `ifcnext.toml`; `default` without one).
@@ -131,113 +151,258 @@ pub fn parse_cors(v: Option<&str>) -> Vec<String> {
     v.map(|s| s.split(',').map(|o| o.trim().trim_end_matches('/').to_string()).filter(|o| !o.is_empty()).collect()).unwrap_or_default()
 }
 
+/// Threads that move bytes between the connections; the work is done elsewhere (see [`blocking`]).
+const IO_THREADS: usize = 4;
+
+/// Serve `ws` until the process ends; an error when it cannot listen.
 pub fn run(ws: Arc<Workspace>, mut cfg: Config) -> io::Result<()> {
-    let server = Server::bind(&cfg.bind, cfg.max_connections).map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {}: {e}", cfg.bind)))?;
-    let local = server.local_addr().ok();
-    cfg.port = local.map(|a| a.port()).unwrap_or(0);
+    let listener = std::net::TcpListener::bind(&cfg.bind).map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {}: {e}", cfg.bind)))?;
+    listener.set_nonblocking(true)?;
+    let local = listener.local_addr()?;
+    cfg.port = local.port();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(cfg.workers.clamp(1, IO_THREADS))
+        // every connection may be reading a body for blocking code (an upload)
+        // while the workers work: none of them waits for a thread
+        .max_blocking_threads(cfg.max_connections.saturating_add(cfg.workers).clamp(1, u16::MAX.into()))
+        .thread_name("ifcnext-serve")
+        .enable_all()
+        .build()?;
     // the address actually bound: with `--bind 127.0.0.1:0` it names the port the OS picked
     eprintln!(
-        "ifcnext {} {}serving {} on http://{} (api: /api/v1, auth: {}, mcp: {}, uploads: {}, writes: {}, rate limit: {})",
+        "ifcnext {} {}serving {} on http://{local} (api: /api/v1, auth: {}, mcp: {}, uploads: {}, writes: {}, rate limit: {})",
         env!("CARGO_PKG_VERSION"),
         if cfg.name == "default" { String::new() } else { format!("[env.{}] ", cfg.name) },
         ws.root_display(),
-        local.map(|a| a.to_string()).unwrap_or_else(|| cfg.bind.clone()),
         auth_label(&cfg),
         if cfg.mcp { "/mcp" } else { "off" },
         if cfg.allow_upload { "on" } else { "off" },
         if ws.is_writable() { "on" } else { "off" },
         rate_limits(&cfg),
     );
-    // Every connection gets its own thread (at most `max_connections`; see
-    // `httpd`), so a client that stalls while sending a body (or reading a
-    // reply) holds only that thread: /health and other requests keep being
-    // answered. The work on models (opening, queries, writes) is limited to
-    // `workers` requests at a time by `permits`.
-    let permits = Permits::new(cfg.workers.max(1));
-    let limiter = Limiter::default();
-    server.run(move |req| handle(Context { ws: &ws, cfg: &cfg, permits: &permits }, &limiter, req))
-}
-
-/// What every route works with.
-#[derive(Clone, Copy)]
-struct Context<'a> {
-    ws: &'a Workspace,
-    cfg: &'a Config,
-    permits: &'a Permits,
-}
-
-fn handle(ctx: Context<'_>, limiter: &Limiter, mut req: Request<'_>) {
-    let t = ifcnext_ops::log::Timer::start();
-    let method = req.method().to_string();
-    // the path only: a query string may carry anything
-    let path = req.url().split('?').next().unwrap_or_default().to_string();
-    set_extra(Vec::new());
-    let routed = route(ctx, limiter, &mut req);
-    let (status, bytes) = send_reply(req, ctx.cfg, ctx.permits, routed);
-    set_extra(Vec::new());
-    ifcnext_ops::log::record(log::Level::Info, "ifcnext::http", format_args!("{method} {path} {status} {t} {bytes} bytes"));
-}
-
-/// Dispatch a request; the checks run in this order (see the module docs).
-fn route(ctx: Context<'_>, limiter: &Limiter, req: &mut Request<'_>) -> Result<Reply, OpError> {
-    let url = req.url().to_string();
-    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let path = api_path(&percent_decode(path, false));
-    let method = req.method().to_string();
-
-    // before anything else: a browser page from elsewhere (or a rebound DNS name) gets nothing
-    check_host_and_origin(req, ctx.cfg)?;
-    if method == "OPTIONS" {
-        return Ok(routes::options(req, ctx.cfg));
-    }
-    if path == "/health" || path == "/" {
-        return Ok(routes::health(ctx.ws));
-    }
-    if path == "/v1/auth/login" {
-        return routes::auth::login(ctx.cfg, limiter, req, &method);
-    }
-    let caller = authenticate(ctx, limiter, req, &method, &path, query)?;
-    access::with_caller(caller, || {
-        if path == "/mcp" {
-            return routes::mcp(ctx, req, &method);
-        }
-        let Some(rest) = path.strip_prefix("/v1/") else {
-            return Err(OpError::new(ErrorCode::NotFound, format!("no route {path}; see GET /")));
-        };
-        let (first, tail) = rest.split_once('/').unwrap_or((rest, ""));
-        match first {
-            "files" if !tail.is_empty() => routes::files::files(ctx, req, &method, tail, query),
-            "auth" => routes::auth::auth(ctx, req, &method, &path, tail, query),
-            "projects" => routes::projects::projects(ctx, req, &method, tail, query),
-            _ => routes::ops::op(ctx, req, &method, rest, query, None),
-        }
+    let max_connections = cfg.max_connections;
+    let permits = Arc::new(Semaphore::new(cfg.workers.clamp(1, Semaphore::MAX_PERMITS)));
+    let app = App(Arc::new(Shared { ws, cfg, permits, limiter: Limiter::default() }));
+    let router = routes::router(app);
+    runtime.block_on(async move {
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        conn::serve(listener, max_connections, move |peer, req| answer(router.clone(), peer, req)).await;
+        Ok(())
     })
 }
 
-/// Who asks, counted against its limit: by a download link, or by its credentials.
-fn authenticate(ctx: Context<'_>, limiter: &Limiter, req: &Request<'_>, method: &str, path: &str, query: &str) -> Result<Caller, OpError> {
-    let Context { ws, cfg, .. } = ctx;
-    let (caller, bucket) = match link_params(query) {
-        // a download link is the credential of its own path (see `crate::login::Links`)
-        Some((expires, sig)) => {
-            let valid = matches!(method, "GET" | "HEAD") && path.ends_with("/content") && cfg.links.get(ws.store(), false).is_some_and(|l| l.verify(path, expires, sig));
-            if !valid {
-                count(limiter, &format!("ip:{}", client_ip(req)), cfg.rate_limit_anonymous)?;
-                return Err(OpError::new(ErrorCode::Unauthorized, "expired or invalid download link: ask for a new one (GET .../link)"));
-            }
-            (Caller::Token, None)
-        }
-        None => match caller_of(ws, cfg, req) {
-            Ok(c) => c,
-            Err(e) => {
-                // wrong tokens are counted per address: guessing keys is slow
-                count(limiter, &format!("ip:{}", client_ip(req)), cfg.rate_limit_anonymous)?;
-                return Err(e);
-            }
-        },
-    };
-    if let Some((b, limit)) = &bucket {
-        count(limiter, b, *limit)?;
+/// What every route works with.
+#[derive(Clone)]
+struct App(Arc<Shared>);
+
+struct Shared {
+    ws: Arc<Workspace>,
+    cfg: Config,
+    /// One for each request that works on models (`-j`).
+    permits: Arc<Semaphore>,
+    limiter: Limiter,
+}
+
+impl std::ops::Deref for App {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.0
     }
-    Ok(caller)
+}
+
+impl App {
+    /// Run `f`, which works on models: at most `workers` at once, the others wait.
+    async fn work<T: Send + 'static>(&self, f: impl FnOnce() -> OpResult<T> + Send + 'static) -> OpResult<T> {
+        let permit = self.permits.clone().acquire_owned().await.map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+        // the permit is held until `f` ends, also when the client goes away before
+        blocking(move || {
+            let _permit = permit;
+            f()
+        })
+        .await
+    }
+}
+
+/// Run `f`, which may block (a disk, a bucket, a long computation), on a
+/// thread for that. A panic in it is an `internal` error.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> OpResult<T> + Send + 'static) -> OpResult<T> {
+    tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err(unanswered()))
+}
+
+fn unanswered() -> OpError {
+    OpError::new(ErrorCode::Internal, "the request was not answered")
+}
+
+/// Longest request line or header line.
+const MAX_LINE: usize = 8 << 10;
+/// Most unread body bytes skipped to keep a connection open.
+const MAX_DRAIN: u64 = 64 << 10;
+
+/// The address a connection comes from (behind a proxy: the proxy's).
+#[derive(Clone, Copy)]
+struct Peer(IpAddr);
+
+/// Answer a request that came in from `peer`: every request passes here.
+async fn answer(mut router: Router, peer: IpAddr, req: hyper::Request<Incoming>) -> Response {
+    let t = Timer::start();
+    let method = req.method().clone();
+    // the path only: a query string may carry anything
+    let path = req.uri().path().to_string();
+    let (mut head, body) = req.into_parts();
+    let read = Arc::new(AtomicBool::new(body.is_end_stream()));
+    let chunked = head.headers.contains_key(names::TRANSFER_ENCODING);
+    let expects = head.headers.contains_key(names::EXPECT);
+    let long_body = body_length(&head.headers).is_some_and(|n| n > MAX_DRAIN);
+
+    let too_long = head.uri.path_and_query().is_some_and(|u| u.as_str().len() > MAX_LINE) || head.headers.iter().any(|(k, v)| k.as_str().len() + v.len() > MAX_LINE);
+    let mut reply = match route_uri(&head.uri) {
+        _ if too_long => reply::json(StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE, &OpError::new(ErrorCode::TooLarge, "request header line too long").to_json()),
+        Some((route, uri)) if method != Method::CONNECT => {
+            head.uri = uri;
+            head.extensions.insert(route);
+            head.extensions.insert(Peer(peer));
+            let req = Request::from_parts(head, Body::new(Tracked { body, read: read.clone() }));
+            // a panic in one request must not cost its client an answer
+            let called = AssertUnwindSafe(router.call(req)).catch_unwind().await;
+            called.map_or_else(|_| ApiError::from(unanswered()).into_response(), |r| r.unwrap_or_else(|never| match never {}))
+        }
+        _ => ApiError::from(OpError::new(ErrorCode::BadRequest, "malformed request")).into_response(),
+    };
+    // The connection ends when skipping the rest of the body would take long,
+    // or the client still waits to be asked for it; and after a chunked body:
+    // hyper takes one that also has a Content-Length as chunked (RFC 9112
+    // 6.1), and a proxy that read it otherwise must not get what follows in
+    // its body answered as another request.
+    if too_long || chunked || (!read.load(Ordering::Acquire) && (long_body || expects)) {
+        reply.headers_mut().insert(names::CONNECTION, HeaderValue::from_static("close"));
+    }
+    let line = format!("{method} {path} {}", reply.status().as_u16());
+    reply.map(|body| Body::new(Logged { body, bytes: 0, line, t }))
+}
+
+/// A request body that notes when it has been read to its end.
+struct Tracked {
+    body: Incoming,
+    read: Arc<AtomicBool>,
+}
+
+impl HttpBody for Tracked {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
+        let frame = Pin::new(&mut self.body).poll_frame(cx);
+        if matches!(frame, Poll::Ready(None)) || self.body.is_end_stream() {
+            self.read.store(true, Ordering::Release);
+        }
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// A reply body that logs its request once it is sent (or the client is gone).
+struct Logged {
+    body: Body,
+    bytes: usize,
+    line: String,
+    t: Timer,
+}
+
+impl HttpBody for Logged {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let frame = Pin::new(&mut self.body).poll_frame(cx);
+        if let Poll::Ready(Some(Ok(f))) = &frame {
+            self.bytes += f.data_ref().map_or(0, Bytes::len);
+        }
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+impl Drop for Logged {
+    fn drop(&mut self) {
+        ifcnext_ops::log::record(log::Level::Info, "ifcnext::http", format_args!("{} {} {} bytes", self.line, self.t, self.bytes));
+    }
+}
+
+/// The browser checks (see the module docs), CORS and its preflight: before
+/// anything else, a page from elsewhere (or a rebound DNS name) gets nothing.
+async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
+    let cors = cors_headers(req.headers(), &app.cfg);
+    let mut reply = match check_host_and_origin(req.headers(), &app.cfg) {
+        Err(e) => ApiError::from(e).into_response(),
+        Ok(()) if req.method() == Method::OPTIONS => return routes::preflight(cors),
+        Ok(()) => next.run(req).await,
+    };
+    for (name, value) in &cors {
+        reply.headers_mut().append(name, value.clone());
+    }
+    reply
+}
+
+/// Who asks, by a download link or by its credentials, counted against its
+/// limit: the routes behind it get the [`Session`] of the caller.
+async fn auth(State(app): State<App>, req: Request, next: Next) -> Response {
+    let (mut head, body) = req.into_parts();
+    let (rate, caller) = match identify(&app, &head).await {
+        Ok((caller, None)) => (Default::default(), Ok(caller)),
+        Ok((caller, Some((bucket, limit)))) => {
+            let (rate, counted) = count(&app.limiter, &bucket, limit);
+            (rate, counted.map(|()| caller))
+        }
+        // wrong credentials are counted per address: guessing keys is slow
+        Err(e) => {
+            let (rate, counted) = count(&app.limiter, &format!("ip:{}", request_ip(&head.headers, &head.extensions)), app.cfg.rate_limit_anonymous);
+            (rate, Err(counted.err().unwrap_or(e)))
+        }
+    };
+    let mut reply = match caller {
+        Ok(caller) => {
+            head.extensions.insert(Session::new(app.ws.clone(), caller));
+            next.run(Request::from_parts(head, body)).await
+        }
+        Err(e) => ApiError::from(e).into_response(),
+    };
+    reply.headers_mut().extend(rate);
+    reply
+}
+
+async fn identify(app: &App, req: &Parts) -> Result<Identity, OpError> {
+    if let Some((expires, sig)) = link_params(req.uri.query().unwrap_or("")) {
+        // a download link is the credential of its own path (see `crate::login::Links`)
+        let path = req.extensions.get::<RoutePath>().map(|p| p.0.clone()).unwrap_or_default();
+        let readable = matches!(req.method, Method::GET | Method::HEAD) && path.ends_with("/content");
+        let (app, expires, sig) = (app.clone(), expires.to_string(), sig.to_string());
+        let valid = readable && blocking(move || Ok(app.cfg.links.get(app.ws.store(), false).is_some_and(|l| l.verify(&path, &expires, &sig)))).await?;
+        return if valid { Ok((Caller::Token, None)) } else { Err(OpError::new(ErrorCode::Unauthorized, "expired or invalid download link: ask for a new one (GET .../link)")) };
+    }
+    let ip = request_ip(&req.headers, &req.extensions);
+    let given = credentials(&req.headers);
+    if given.is_some_and(crate::access::is_api_key) {
+        let (app, given) = (app.clone(), given.map(str::to_string));
+        return blocking(move || caller_of(&app.ws, &app.cfg, given.as_deref(), &ip)).await;
+    }
+    caller_of(&app.ws, &app.cfg, given, &ip)
+}
+
+/// The address of the client that sent a request.
+fn request_ip(headers: &HeaderMap, extensions: &Extensions) -> String {
+    extensions.get::<Peer>().map_or_else(|| "unknown".to_string(), |p| client_ip(headers, p.0))
 }

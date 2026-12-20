@@ -264,7 +264,7 @@ pub fn mcp(root: &Path, max_models: usize, max_model_mb: u64, memory_mb: Option<
         .with_index(!no_index)
         .with_max_model_bytes(max_model_mb.saturating_mul(MB))
         .with_memory(memory_mb.and_then(|m| m.0).unwrap_or_else(default_memory_mb).saturating_mul(MB));
-    mcp::run_stdio(&ws)?;
+    mcp::run_stdio(&ws.local())?;
     Ok(ExitCode::SUCCESS)
 }
 

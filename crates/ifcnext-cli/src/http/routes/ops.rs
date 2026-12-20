@@ -1,71 +1,86 @@
 //! `/api/v1/{op}`: any operation, on any model; `convert` as a download.
 
 use crate::http::content::{header_file_name, tag_matches};
-use crate::http::reply::Reply;
-use crate::http::request::{json_body, query_args};
-use crate::http::Context;
-use crate::httpd::Request;
-use crate::workspace::{in_use, Workspace};
+use crate::http::limits::Held;
+use crate::http::reply::{Answer, Made};
+use crate::http::request::{header, JsonBody, Query};
+use crate::http::App;
+use crate::workspace::{in_use, Session};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use ifcnext_ops::ops::model::model_op;
-use ifcnext_ops::{ErrorCode, OpError};
-use serde_json::{json, Value as Json};
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
+use serde_json::{json, Map, Value as Json};
 
 /// Largest body of a POST to /api/v1/{op}.
-const OP_BODY_LIMIT: usize = 16 << 20;
+pub(super) const OP_BODY_LIMIT: usize = 16 << 20;
 
-/// `GET|POST /api/v1/{op}`: arguments from the query string, plus a JSON body
-/// for POST. `model`: the model the URL names, if it does.
-pub(in crate::http) fn op(ctx: Context<'_>, req: &mut Request<'_>, method: &str, rest: &str, query: &str, model: Option<String>) -> Result<Reply, OpError> {
-    let op = rest.trim_end_matches('/').to_string();
-    let mut args = query_args(query)?;
-    let mut _held = None;
-    match method {
-        "GET" if matches!(op.as_str(), "create" | "edit") => {
-            return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /api/v1/{op} with a JSON body")));
-        }
-        "GET" if op == "clash" => {
-            return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /api/v1/clash with a JSON body"));
-        }
-        "GET" => {}
-        "POST" => {
-            let (body, held) = json_body(req, OP_BODY_LIMIT)?;
-            _held = Some(held);
-            args.extend(body);
-        }
-        _ => return Err(OpError::new(ErrorCode::MethodNotAllowed, "use GET or POST")),
-    }
-    if let Some(m) = model {
-        // the model of the URL: a body cannot name another
-        if matches!(op.as_str(), "models" | "version" | "create") || args.contains_key("models") {
-            return Err(OpError::new(ErrorCode::BadRequest, format!("{op} takes no model of the URL: use /api/v1/{op}")));
-        }
-        args.insert("model".into(), json!(m));
-    }
-    args.insert("op".into(), Json::String(op.clone()));
-    let args = Json::Object(args);
+/// An operation asked for.
+pub(super) struct Call {
+    pub(super) op: String,
+    /// The arguments of the query string.
+    pub(super) args: Map<String, Json>,
+    /// Those of the JSON body of a POST; `None` for a GET.
+    pub(super) body: Option<(Map<String, Json>, Held)>,
+}
 
-    let _p = ctx.permits.acquire();
-    if op == "convert" && args.get("output").is_none_or(Json::is_null) {
-        return download(ctx.ws, req, &args);
+/// `GET /api/v1/{op}`: arguments from the query string.
+pub(super) async fn get_op(State(app): State<App>, session: Session, Path(op): Path<String>, Query(args): Query, headers: HeaderMap) -> Answer {
+    run(&app, session, Call { op, args, body: None }, &headers, || Ok(None)).await
+}
+
+/// `POST /api/v1/{op}`: from a JSON body too.
+pub(super) async fn post_op(State(app): State<App>, session: Session, Path(op): Path<String>, Query(args): Query, headers: HeaderMap, JsonBody(body, held): JsonBody<OP_BODY_LIMIT>) -> Answer {
+    run(&app, session, Call { op, args, body: Some((body, held)) }, &headers, || Ok(None)).await
+}
+
+/// Run `call`; `model` finds the model the URL names, if it does.
+pub(super) async fn run(app: &App, session: Session, call: Call, headers: &HeaderMap, model: impl FnOnce() -> OpResult<Option<String>> + Send + 'static) -> Answer {
+    let Call { op, mut args, body } = call;
+    let is_get = body.is_none();
+    if is_get && matches!(op.as_str(), "create" | "edit") {
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op} writes files: POST /api/v1/{op} with a JSON body")).into());
     }
-    if op == "convert" && method == "GET" {
-        return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
+    if is_get && op == "clash" {
+        return Err(OpError::new(ErrorCode::MethodNotAllowed, "clash takes a list of tests: POST /api/v1/clash with a JSON body").into());
     }
-    if model_op(&op).is_some_and(|o| o.is_stream()) {
-        // the permit is released before streaming: each batch takes its own
-        return ctx.ws.stream(&op, &args).map(Reply::Stream);
-    }
-    let v = ctx.ws.call(&op, &args).map_err(in_use)?;
-    // a new file is a new resource, like an upload
-    Ok(Reply::Json(if op == "create" { 201 } else { 200 }, v))
+    let (body, held) = body.unzip();
+    args.extend(body.unwrap_or_default());
+    let if_none_match = header(headers, "If-None-Match").map(str::to_string);
+    let made = app.work(move || {
+        let _held = held;
+        if let Some(m) = model()? {
+            // the model of the URL: a body cannot name another
+            if matches!(op.as_str(), "models" | "version" | "create") || args.contains_key("models") {
+                return Err(OpError::new(ErrorCode::BadRequest, format!("{op} takes no model of the URL: use /api/v1/{op}")));
+            }
+            args.insert("model".into(), json!(m));
+        }
+        args.insert("op".into(), Json::String(op.clone()));
+        let args = Json::Object(args);
+        if op == "convert" && args.get("output").is_none_or(Json::is_null) {
+            return download(&session, &args, if_none_match.as_deref());
+        }
+        if op == "convert" && is_get {
+            return Err(OpError::new(ErrorCode::MethodNotAllowed, "convert writes a file with \"output\": POST /api/v1/convert with a JSON body"));
+        }
+        if model_op(&op).is_some_and(|o| o.is_stream()) {
+            // the records are made later, each batch under a permit of its own
+            return session.stream(&op, &args).map(Made::Stream);
+        }
+        let v = session.call(&op, &args).map_err(in_use)?;
+        // a new file is a new resource, like an upload
+        Ok(Made::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v))
+    });
+    made.await?.respond(app, headers)
 }
 
 /// `convert` without `output`: the converted model as a download, named
 /// after the model.
-fn download(ws: &Workspace, req: &Request<'_>, args: &Json) -> Result<Reply, OpError> {
+fn download(session: &Session, args: &Json, if_none_match: Option<&str>) -> OpResult<Made> {
     // the same version of the model and the same arguments make the same file
     let tag = match args.get("model").and_then(Json::as_str) {
-        Some(m) if args.get("models").is_none() => ws.model_tag(m).ok().map(|t| {
+        Some(m) if args.get("models").is_none() => session.model_tag(m).ok().map(|t| {
             use sha2::{Digest, Sha256};
             let mut a = args.clone();
             if let Some(o) = a.as_object_mut() {
@@ -77,21 +92,21 @@ fn download(ws: &Workspace, req: &Request<'_>, args: &Json) -> Result<Reply, OpE
         _ => None,
     };
     if let Some(t) = &tag {
-        if req.header("If-None-Match").is_some_and(|v| tag_matches(v, t)) {
-            return Ok(Reply::NotModified(t.clone()));
+        if if_none_match.is_some_and(|v| tag_matches(v, t)) {
+            return Ok(Made::NotModified(t.clone()));
         }
     }
-    let out = ifcnext_ops::log::traced("convert", || ws.convert(args))?;
+    let out = ifcnext_ops::log::traced("convert", || session.convert(args))?;
     let report: Json = serde_json::from_slice(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
     // `formats=true`: the list, no file
     if report.get("formats").is_some() {
-        return Ok(Reply::Json(200, report));
+        return Ok(Made::Json(StatusCode::OK, report));
     }
     let format = report["format"].as_str().and_then(|f| ifcnext_convert::Format::parse(f).ok()).ok_or_else(|| OpError::new(ErrorCode::Internal, "the report names no format"))?;
     let model = args.get("model").and_then(Json::as_str).unwrap_or("model");
     let stem = header_file_name(&ifcnext_ops::ops::clash::model_name(model), "model");
     let name = format!("{stem}.{}", format.info().extensions[0]);
-    Ok(Reply::Download(content_type(format), name, out.bin, tag))
+    Ok(Made::Download(content_type(format), name, out.bin, tag))
 }
 
 /// The media type of a converted file.

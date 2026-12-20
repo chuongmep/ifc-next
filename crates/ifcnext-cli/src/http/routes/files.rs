@@ -1,68 +1,75 @@
 //! `/api/v1/files/...`: the files the API keeps, and their download links.
+//! Writing and deleting need `--allow-upload`.
 
 use crate::http::checks::uploads_allowed;
 use crate::http::content::wants_gzip;
-use crate::http::reply::Reply;
-use crate::http::request::{percent_encode_segment, query_args};
-use crate::http::Context;
-use crate::httpd::Request;
+use crate::http::reply::{json, Answer, Made};
+use crate::http::request::{body_length, header, percent_encode_segment, BodyReader, Query};
+use crate::http::{blocking, App};
 use crate::login::{LINK_MAX_SECS, LINK_SECS};
-use crate::workspace::in_use;
-use ifcnext_ops::{ErrorCode, OpError};
+use crate::workspace::{in_use, Session};
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Map, Value as Json};
 
-/// `/api/v1/files/...`: upload (`PUT {path}`), read (`GET {id|path}`, `GET
-/// {id|path}/content`) and delete (`DELETE {id|path}`) files. Writing and
-/// deleting need `--allow-upload`. An upload with `If-None-Match: *` is
-/// refused when the path names a model already.
-pub(in crate::http) fn files(ctx: Context<'_>, req: &mut Request<'_>, method: &str, file: &str, query: &str) -> Result<Reply, OpError> {
-    match method {
-        "PUT" => upload(ctx, req, file),
-        "DELETE" => {
-            uploads_allowed(ctx.cfg)?;
-            let _p = ctx.permits.acquire();
-            Ok(Reply::Json(200, ifcnext_ops::log::traced("delete", || ctx.ws.delete(file)).map_err(in_use)?))
-        }
-        "GET" | "HEAD" => {
-            let _p = ctx.permits.acquire();
-            if let Some(target) = file.strip_suffix("/content") {
-                return ctx.ws.file_content(target, wants_gzip(req)).map(Reply::File);
-            }
-            match file.strip_suffix("/link") {
-                Some(target) if method == "GET" => link(ctx, req, target, &query_args(query)?),
-                _ if method == "HEAD" => Err(OpError::new(ErrorCode::MethodNotAllowed, "HEAD /api/v1/files/{id|path}/content")),
-                _ => ctx.ws.file_info(file).map(|v| Reply::Json(200, v)),
-            }
-        }
-        _ => Err(OpError::new(ErrorCode::MethodNotAllowed, "files: PUT /api/v1/files/{path}, GET /api/v1/files/{id|path}[/content|/link], DELETE /api/v1/files/{id|path}")),
-    }
+/// `PUT /api/v1/files/{path}`
+pub(super) async fn upload(State(app): State<App>, session: Session, Path(path): Path<String>, headers: HeaderMap, body: Body) -> Answer {
+    store(&app, session, path, &headers, body).await
 }
 
-/// Store the body as the next version of `path` (`If-None-Match: *`: only as the first).
-pub(super) fn upload(ctx: Context<'_>, req: &mut Request<'_>, path: &str) -> Result<Reply, OpError> {
-    uploads_allowed(ctx.cfg)?;
-    let only_new = req.header("If-None-Match").is_some_and(|v| v.trim() == "*");
-    let expected = req.body_length();
-    let v = ifcnext_ops::log::traced("upload", || ctx.ws.upload(path, &mut req.as_reader(), ctx.cfg.max_upload_bytes, expected, only_new)).map_err(in_use)?;
-    Ok(Reply::Json(201, v))
+/// `DELETE /api/v1/files/{id|path}`
+pub(super) async fn delete(State(app): State<App>, session: Session, Path(file): Path<String>) -> Answer {
+    uploads_allowed(&app.cfg)?;
+    Ok(json(StatusCode::OK, &app.work(move || ifcnext_ops::log::traced("delete", || session.delete(&file)).map_err(in_use)).await?))
+}
+
+/// `GET /api/v1/files/{id|path}`
+pub(super) async fn read(State(app): State<App>, session: Session, Path(file): Path<String>) -> Answer {
+    Ok(json(StatusCode::OK, &app.work(move || session.file_info(&file)).await?))
+}
+
+/// `GET /api/v1/files/{id|path}/content`
+pub(super) async fn content(State(app): State<App>, session: Session, Path(file): Path<String>, headers: HeaderMap) -> Answer {
+    let gzip = wants_gzip(&headers);
+    app.work(move || session.file_content(&file, gzip).map(Made::File)).await?.respond(&app, &headers)
+}
+
+/// `GET /api/v1/files/{id|path}/link`
+pub(super) async fn link(State(app): State<App>, session: Session, Path(file): Path<String>, Query(q): Query, headers: HeaderMap) -> Answer {
+    let state = app.clone();
+    Ok(json(StatusCode::OK, &app.work(move || signed_link(&state, &session, &file, &q, &headers)).await?))
+}
+
+/// Store the body as the next version of `path` (`If-None-Match: *`: only as
+/// the first, refused when the path names a model already).
+pub(super) async fn store(app: &App, session: Session, path: String, headers: &HeaderMap, body: Body) -> Answer {
+    uploads_allowed(&app.cfg)?;
+    let only_new = header(headers, "If-None-Match").is_some_and(|v| v.trim() == "*");
+    let (expected, max) = (body_length(headers), app.cfg.max_upload_bytes);
+    let mut body = BodyReader::new(body);
+    // no permit: a slow upload does not keep others from the models
+    let v = blocking(move || ifcnext_ops::log::traced("upload", || session.upload(&path, &mut body, max, expected, only_new)).map_err(in_use)).await?;
+    Ok(json(StatusCode::CREATED, &v))
 }
 
 /// `GET .../link`: a signed URL of the content of `target` (one stored
 /// version), for `expires_in` seconds (900 by default, at most a day).
-pub(super) fn link(ctx: Context<'_>, req: &Request<'_>, target: &str, q: &Map<String, Json>) -> Result<Reply, OpError> {
+pub(super) fn signed_link(app: &App, session: &Session, target: &str, q: &Map<String, Json>, headers: &HeaderMap) -> OpResult<Json> {
     let secs = match q.get("expires_in") {
         None => LINK_SECS,
-        Some(v) => v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).filter(|s| (1..=LINK_MAX_SECS).contains(s)).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("\"expires_in\": seconds, 1 to {LINK_MAX_SECS}")))?,
+        Some(v) => v.as_str().and_then(|s| s.trim().parse().ok()).filter(|s| (1..=LINK_MAX_SECS).contains(s)).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("\"expires_in\": seconds, 1 to {LINK_MAX_SECS}")))?,
     };
-    let id = ctx.ws.link_target(target)?;
+    let id = session.link_target(target)?;
     let expires = crate::login::unix_now() + secs;
-    let links = ctx.cfg.links.get(ctx.ws.store(), true).ok_or_else(|| OpError::new(ErrorCode::Internal, "no signing secret"))?;
+    let links = app.cfg.links.get(session.store(), true).ok_or_else(|| OpError::new(ErrorCode::Internal, "no signing secret"))?;
     let sig = links.sign(&format!("/v1/files/{id}/content"), expires);
     let encoded: Vec<String> = id.split('/').map(percent_encode_segment).collect();
     let path = format!("/api/v1/files/{}/content?expires={expires}&sig={sig}", encoded.join("/"));
     // behind a reverse proxy the Host is the public name; the proxy says the scheme
-    let host = req.header("Host").filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_graphic()));
-    let scheme = req.header("X-Forwarded-Proto").and_then(|p| p.split(',').next()).map(str::trim).filter(|p| matches!(*p, "http" | "https")).unwrap_or("http");
+    let host = header(headers, "Host").filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_graphic()));
+    let scheme = header(headers, "X-Forwarded-Proto").and_then(|p| p.split(',').next()).map(str::trim).filter(|p| matches!(*p, "http" | "https")).unwrap_or("http");
     let url = host.map_or_else(|| path.clone(), |h| format!("{scheme}://{h}{path}"));
-    Ok(Reply::Json(200, json!({"url": url, "path": path, "expires_in": secs, "expires_at": crate::remote::utc_after(secs)})))
+    Ok(json!({"url": url, "path": path, "expires_in": secs, "expires_at": crate::remote::utc_after(secs)}))
 }

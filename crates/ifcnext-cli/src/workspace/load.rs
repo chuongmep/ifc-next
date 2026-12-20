@@ -204,10 +204,10 @@ END-ISO-10303-21;
         assert!(packed.len() < 64 << 10);
         fs::write(dir.join("bomb.ifc.gz"), &packed).unwrap();
         fs::write(dir.join("plain.ifc"), &body).unwrap();
-        let capped = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(256 << 10);
+        let capped = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(256 << 10).local();
         assert_eq!(capped.model("bomb.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
         assert_ne!(capped.model("plain.ifc").err().map(|e| e.code), Some(ErrorCode::TooLarge));
-        let open = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(0);
+        let open = Workspace::new(&dir, 2).unwrap().with_max_model_bytes(0).local();
         assert_ne!(open.model("bomb.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -234,7 +234,7 @@ END-ISO-10303-21;
         // a file an earlier run left goes
         fs::create_dir_all(cache.join("open")).unwrap();
         fs::write(cache.join("open").join("left.ifc"), b"x").unwrap();
-        let ws = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_memory(1 << 20);
+        let ws = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_memory(1 << 20).local();
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0);
         assert_eq!(ws.max_model_bytes(), None, "not held in memory: no memory cap");
         let m = ws.model("a.ifc.gz").unwrap();
@@ -245,7 +245,7 @@ END-ISO-10303-21;
         // closed to make room for another: its file goes
         ws.model("b.ifc").unwrap();
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0);
-        let capped = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_max_model_bytes(1000);
+        let capped = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_max_model_bytes(1000).local();
         assert_eq!(capped.model("a.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0, "nothing left");
         let _ = fs::remove_dir_all(&dir);

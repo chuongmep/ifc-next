@@ -145,7 +145,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ifcnext_ws_{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("sub/a.ifc"), "x").unwrap();
-        let ws = Workspace::new(&dir, 2).unwrap();
+        let ws = Workspace::new(&dir, 2).unwrap().local();
         assert!(ws.root.resolve("sub/a.ifc").is_ok());
         assert_eq!(ws.root.resolve("../a.ifc").unwrap_err().code, "forbidden");
         assert_eq!(ws.root.resolve("sub/../../x.ifc").unwrap_err().code, "forbidden");
@@ -159,7 +159,7 @@ mod tests {
         for bad in ["..\\a.ifc", "..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "./sub/a.ifc", "sub/./a.ifc", "sub//a.ifc", "sub\\\\a.ifc", "sub/", "\\a.ifc", "."] {
             assert_eq!(ws.root.resolve(bad).unwrap_err().code, "forbidden", "{bad}");
         }
-        let writable = Workspace::new(&dir, 2).unwrap().with_writes(true);
+        let writable = Workspace::new(&dir, 2).unwrap().with_writes(true).local();
         assert_eq!(writable.upload("..\\..\\x.ifc", &mut &b"ISO-10303-21;END-ISO-10303-21;"[..], 0, None, false).unwrap_err().code, "forbidden");
         assert_eq!(writable.create(&json!({"path": "sub\\..\\..\\x.ifc"})).unwrap_err().code, "forbidden");
         fs::write(dir.join("sub/b.IFC.gz"), "x").unwrap();
@@ -191,7 +191,7 @@ mod tests {
                 let _ = req.respond(r);
             }
         });
-        let ws = Workspace::new(Path::new(&format!("http://{addr}/m/?sig=SECRETSIGNATURE")), 2).unwrap();
+        let ws = Workspace::new(Path::new(&format!("http://{addr}/m/?sig=SECRETSIGNATURE")), 2).unwrap().local();
         assert!(ws.model("sub\\a.ifc").is_ok());
         for bad in ["..\\..\\x.ifc", "sub\\..\\..\\x.ifc", "../x.ifc", "./sub/a.ifc", "sub//a.ifc", "..%2Fx.ifc/..", "/x.ifc"] {
             let e = ws.model(bad).err().unwrap();
@@ -202,7 +202,7 @@ mod tests {
         assert!(!seen.is_empty() && seen.iter().all(|s| s.ends_with(" /m/sub/a.ifc?sig=SECRETSIGNATURE")), "{seen:?}");
         // object storage roots: refused before any request is made
         for root in ["s3://bkt/p", "az://acc/models/p"] {
-            let ws = Workspace::new(Path::new(root), 2).unwrap();
+            let ws = Workspace::new(Path::new(root), 2).unwrap().local();
             for bad in ["..\\other\\x.ifc", "..\\..\\x.ifc", "sub/../../x.ifc"] {
                 assert_eq!(ws.model(bad).err().unwrap().code, "forbidden", "{root} {bad}");
             }

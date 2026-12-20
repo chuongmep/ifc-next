@@ -5,7 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
-use crate::workspace::{in_use, Workspace};
+use crate::workspace::{in_use, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
@@ -217,7 +217,7 @@ fn tools(writable: bool) -> Json {
 }
 
 /// Run a tool; Ok is the structured result, Err a tool error (reported with isError).
-fn call_tool(ws: &Workspace, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
+fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
     let req = |op: &str| {
         let mut m = args.clone();
         m.insert("op".into(), json!(op));
@@ -296,7 +296,7 @@ fn rpc_error(id: &Json, code: i64, message: impl Into<String>) -> Json {
 }
 
 /// One JSON-RPC message; None for notifications and client responses (no reply).
-pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
+pub fn handle(ws: &Session, msg: &Json) -> Option<Json> {
     let Some(obj) = msg.as_object() else {
         return Some(rpc_error(&Json::Null, -32600, "invalid request: a JSON-RPC message must be an object"));
     };
@@ -348,7 +348,7 @@ pub fn handle(ws: &Workspace, msg: &Json) -> Option<Json> {
 }
 
 /// A message or a batch, as bytes; returns the reply text (None: nothing to send).
-pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
+pub fn handle_bytes(ws: &Session, body: &[u8]) -> Option<String> {
     let msg: Json = match serde_json::from_slice(body) {
         Ok(m) => m,
         Err(e) => return Some(rpc_error(&Json::Null, -32700, format!("parse error: {e}")).to_string()),
@@ -364,7 +364,7 @@ pub fn handle_bytes(ws: &Workspace, body: &[u8]) -> Option<String> {
 }
 
 /// stdio transport: one JSON-RPC message per line on stdin, replies on stdout.
-pub fn run_stdio(ws: &Workspace) -> io::Result<()> {
+pub fn run_stdio(ws: &Session) -> io::Result<()> {
     eprintln!("ifcnext {} MCP server on stdio, serving {}", env!("CARGO_PKG_VERSION"), ws.root_display());
     let stdin = io::stdin();
     let mut out = io::stdout().lock();

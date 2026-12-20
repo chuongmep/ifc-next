@@ -1,17 +1,17 @@
 //! `convert`: a model to another format, as bytes or written in the folder.
 
 use super::paths::{check_rel, client_path};
-use super::{in_use, model_arg, Workspace};
-use crate::access::{self, Need};
+use super::{in_use, model_arg, Session};
+use crate::access::Need;
 use ifcnext_ops::{ops, ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Held while a model is converted (see [`Workspace::convert`]).
+/// Held while a model is converted (see [`Session::convert`]).
 static CONVERTING: Mutex<()> = Mutex::new(());
 
-impl Workspace {
+impl Session {
     /// `convert`: the model `model` (relative to the root) to another format
     /// (see `ifcnext_ops::ops::convert`). With `output` (relative, needs
     /// writes) the result is written there, atomically, and the reply is the
@@ -44,7 +44,7 @@ impl Workspace {
             return Err(OpError::new(ErrorCode::Forbidden, format!("converting to files needs a local --root: this server reads its models from {} (download the result instead: convert without \"output\")", self.root.display())));
         }
         let relp = check_rel(&out_rel)?;
-        access::check(&client_path(&out_rel), Need::Write)?;
+        self.caller.check(&client_path(&out_rel), Need::Write)?;
         // the output names a format, so it never replaces a model (.ifc) or an index (.ifcx)
         ifcnext_convert::Format::from_path(&relp).map_err(|e| OpError::new(ErrorCode::BadRequest, format!("{}: {}", client_path(&out_rel), e.message)))?;
         let model = model_arg(&req)?.to_string();

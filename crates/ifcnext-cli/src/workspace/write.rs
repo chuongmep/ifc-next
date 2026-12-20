@@ -1,15 +1,15 @@
 //! `create` and `edit`: writing a model as a new file of the store.
 
 use super::paths::{client_path, is_ifc, is_model, model_path};
-use super::{model_arg, Workspace};
-use crate::access::{self, Need};
+use super::{model_arg, Session};
+use crate::access::Need;
 use crate::files::{self, Store};
 use ifcnext_ops::{ops, ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::fs;
 use std::path::PathBuf;
 
-impl Workspace {
+impl Session {
     /// `forbidden` unless writes are on; `doing` names the refused action.
     pub(super) fn require_writable(&self, doing: &str) -> OpResult<()> {
         if self.writable {
@@ -26,7 +26,7 @@ impl Workspace {
         let st = self.root.store_for("creating models")?;
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let path = model_path(rel)?;
-        access::check(&path, Need::Write)?;
+        self.caller.check(&path, Need::Write)?;
         let overwrite = args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
         if !overwrite {
             self.refuse_existing(&path, "pass \"overwrite\": true")?;
@@ -85,11 +85,11 @@ impl Workspace {
         let st = self.root.store_for("editing models")?;
         let rel = model_arg(args)?;
         if !files::is_id(rel) {
-            access::check(rel, Need::Read)?;
+            self.caller.check(rel, Need::Read)?;
         }
         let (input, path) = match self.files.find(st, rel)? {
             Some(m) => {
-                access::check(&m.path, Need::Read)?;
+                self.caller.check(&m.path, Need::Read)?;
                 (self.files.local(st, &m).map_err(|e| self.root.hide(e))?, m.path)
             }
             None if self.root.is_remote() => return Err(OpError::new(ErrorCode::BadRequest, format!("{rel}: only models added through the API (an upload, create or edit) can be edited in {}", self.root.display()))),
@@ -112,7 +112,7 @@ impl Workspace {
             }
             None => (path, false),
         };
-        access::check(&path, Need::Write)?;
+        self.caller.check(&path, Need::Write)?;
         let tmp = self.files.temp(st).map_err(|e| self.root.hide(e))?;
         let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.root.hide(e));
         self.add_written(st, &path, tmp, out, only_new)

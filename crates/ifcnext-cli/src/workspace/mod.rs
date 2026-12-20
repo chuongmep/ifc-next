@@ -23,7 +23,7 @@ mod write;
 
 pub use store::Content;
 
-use crate::access::{self, Need};
+use crate::access::{self, Caller, Need};
 use crate::files::{self, Files, Meta, Store};
 use crate::registry::Registry;
 use crate::remote::{Location, Remote};
@@ -60,7 +60,27 @@ pub struct Workspace {
     pub(crate) keys: Registry,
 }
 
+/// A [`Workspace`] as `caller` sees it. What reads or writes models is here
+/// and not on the workspace, so it cannot be reached without saying who asks.
+#[derive(Clone)]
+pub struct Session {
+    ws: Arc<Workspace>,
+    caller: Caller,
+}
+
+impl std::ops::Deref for Session {
+    type Target = Workspace;
+    fn deref(&self) -> &Workspace {
+        &self.ws
+    }
+}
+
 impl Workspace {
+    /// The workspace for the person at this computer.
+    pub fn local(self) -> Session {
+        Session::new(Arc::new(self), Caller::Local)
+    }
+
     /// A workspace over `root`; a remote root uses the credentials in the environment.
     pub fn new(root: &Path, max_models: usize) -> io::Result<Workspace> {
         Workspace::with_credentials(root, max_models, None)
@@ -157,26 +177,6 @@ impl Workspace {
         self.root.display()
     }
 
-    /// The open model for a file id or a client path (a file the API wrote
-    /// first, then one in the folder), from the cache when the file is unchanged.
-    pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
-        // a bad path is refused before any store is asked
-        if !files::is_id(rel) {
-            check_rel(rel)?;
-        }
-        if let Some((st, m)) = self.stored(rel)? {
-            return self.file_model(st, &m);
-        }
-        if let Some((base, client)) = self.root.remote() {
-            return self.remote_model(base, client, rel).map_err(|e| self.root.hide(e));
-        }
-        let path = self.root.resolve(rel)?;
-        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
-        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
-        // opening a large file without an index takes a while: other models are served meanwhile
-        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index }))
-    }
-
     /// A file the API wrote, opened: it never changes, so its id is its stamp.
     fn file_model(&self, st: Store, m: &Meta) -> OpResult<Arc<dyn Object>> {
         self.cache.open_once(Path::new(&m.id), &m.id, || {
@@ -207,6 +207,36 @@ impl Workspace {
             let body = client.open(&loc).map_err(not_found)?;
             self.load(Source::Stream { rel: rel.clone(), body })
         })
+    }
+}
+
+impl Session {
+    pub fn new(ws: Arc<Workspace>, caller: Caller) -> Session {
+        Session { ws, caller }
+    }
+
+    pub fn caller(&self) -> &Caller {
+        &self.caller
+    }
+
+    /// The open model for a file id or a client path (a file the API wrote
+    /// first, then one in the folder), from the cache when the file is unchanged.
+    pub fn model(&self, rel: &str) -> OpResult<Arc<dyn Object>> {
+        // a bad path is refused before any store is asked
+        if !files::is_id(rel) {
+            check_rel(rel)?;
+        }
+        if let Some((st, m)) = self.stored(rel)? {
+            return self.file_model(st, &m);
+        }
+        if let Some((base, client)) = self.root.remote() {
+            return self.remote_model(base, client, rel).map_err(|e| self.root.hide(e));
+        }
+        let path = self.root.resolve(rel)?;
+        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
+        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
+        // opening a large file without an index takes a while: other models are served meanwhile
+        self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index }))
     }
 
     /// Run a one-reply operation. `req` is the request object, `op` included.
@@ -249,7 +279,7 @@ impl Workspace {
             if at.split('/').any(|s| s.starts_with('.')) {
                 return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?}: a rules file cannot be in a hidden folder")));
             }
-            access::check(&at, Need::Read)?;
+            self.caller.check(&at, Need::Read)?;
             let path = self.root.resolve(&rel)?;
             let text = fs::read_to_string(&path).map_err(|e| OpError::io(format!("{rel}: {e}"), &e))?;
             let o = req.as_object_mut().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "the request is a JSON object"))?;

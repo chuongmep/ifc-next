@@ -1,15 +1,16 @@
 //! Who may ask: `Host` and `Origin`, CORS, and the caller's credentials.
 
-use super::reply::header;
+use super::request::header;
 use super::Config;
 use crate::access::{self, Caller};
-use crate::httpd::{Header, Request};
 use crate::workspace::Workspace;
+use axum::http::{header as names, HeaderMap, HeaderValue};
 use ifcnext_ops::{ErrorCode, OpError};
+use std::net::IpAddr;
 
 /// `Host` and `Origin` checks (see the module documentation).
-pub(super) fn check_host_and_origin(req: &Request<'_>, cfg: &Config) -> Result<(), OpError> {
-    let host = req.header("Host").map(str::trim);
+pub(super) fn check_host_and_origin(headers: &HeaderMap, cfg: &Config) -> Result<(), OpError> {
+    let host = header(headers, "Host").map(str::trim);
     if cfg.local {
         // clients without a Host header (HTTP/1.0 tools) are not browsers
         if let Some(h) = host {
@@ -18,7 +19,7 @@ pub(super) fn check_host_and_origin(req: &Request<'_>, cfg: &Config) -> Result<(
             }
         }
     }
-    let Some(origin) = req.header("Origin") else { return Ok(()) };
+    let Some(origin) = header(headers, "Origin") else { return Ok(()) };
     let origin = origin.trim();
     let own = |o: &str| -> bool {
         if cfg.local {
@@ -49,30 +50,40 @@ fn local_host_ok(h: &str, port: u16) -> bool {
 
 /// CORS headers for a request from an origin given with `--cors` (none otherwise:
 /// the browser then keeps the reply from the page).
-pub(super) fn cors_headers(req: &Request<'_>, cfg: &Config) -> Vec<Header> {
-    let Some(origin) = req.header("Origin") else { return vec![] };
+pub(super) fn cors_headers(headers: &HeaderMap, cfg: &Config) -> HeaderMap {
+    let mut out = HeaderMap::new();
+    let Some(origin) = headers.get(names::ORIGIN) else { return out };
     let allow = if cfg.cors.iter().any(|c| c == "*") {
-        "*".to_string()
-    } else if cfg.cors.iter().any(|c| c.eq_ignore_ascii_case(origin)) {
-        origin.to_string()
+        HeaderValue::from_static("*")
+    } else if cfg.cors.iter().any(|c| origin.as_bytes().eq_ignore_ascii_case(c.as_bytes())) {
+        origin.clone()
     } else {
-        return vec![];
+        return out;
     };
-    vec![header("Access-Control-Allow-Origin", &allow), header("Vary", "Origin")]
+    out.insert(names::ACCESS_CONTROL_ALLOW_ORIGIN, allow);
+    out.insert(names::VARY, HeaderValue::from_static("Origin"));
+    out
 }
 
 /// Who sends the request, and what its requests are counted as (a bucket
 /// and its limit a minute; `None`: not counted, the server's token).
-/// `unauthorized` for a wrong token or key. The credentials are `X-API-Key`
-/// or `Authorization: Bearer` (either holds an API key or the server's token).
-pub(super) fn caller_of(ws: &Workspace, cfg: &Config, req: &Request<'_>) -> Result<(Caller, Option<(String, u32)>), OpError> {
+pub(super) type Identity = (Caller, Option<(String, u32)>);
+
+/// The credentials of a request: `X-API-Key` or `Authorization: Bearer`
+/// (either holds an API key, an access token or the server's token).
+pub(super) fn credentials(headers: &HeaderMap) -> Option<&str> {
+    let key = header(headers, "X-API-Key").map(str::trim).filter(|v| !v.is_empty());
+    key.or_else(|| headers.get_all(names::AUTHORIZATION).iter().find_map(|v| bearer(std::str::from_utf8(v.as_bytes()).ok()?)))
+}
+
+/// Who `given` (see [`credentials`]) is; `unauthorized` for a wrong token or
+/// key. An API key is looked up in the store: that may block.
+pub(super) fn caller_of(ws: &Workspace, cfg: &Config, given: Option<&str>, ip: &str) -> Result<Identity, OpError> {
     let anonymous = || {
-        let ip = client_ip(req);
         // this machine's own clients (a viewer, scripts) are not counted
-        let local = ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback());
+        let local = ip.parse::<IpAddr>().is_ok_and(|a| a.is_loopback());
         (Caller::Anonymous, (!local).then(|| (format!("ip:{ip}"), cfg.rate_limit_anonymous)))
     };
-    let given = req.headers().iter().find(|h| h.is("X-API-Key")).map(|h| h.value.trim()).filter(|v| !v.is_empty()).or_else(|| req.headers().iter().filter(|h| h.is("Authorization")).find_map(|h| bearer(&h.value)));
     let Some(given) = given else {
         if !cfg.auth_enabled() {
             // a server without a token (local, or behind an auth proxy): everyone is its admin
@@ -116,15 +127,9 @@ fn bearer(value: &str) -> Option<&str> {
 
 /// The client's address: behind a proxy on this machine, the one it adds
 /// last to `X-Forwarded-For` (the address it took the request from).
-pub(super) fn client_ip(req: &Request<'_>) -> String {
-    let peer = req.peer_ip();
-    if peer.is_some_and(|p| p.is_loopback()) {
-        let forwarded = req.headers().iter().rfind(|h| h.is("X-Forwarded-For")).and_then(|h| h.value.rsplit(',').next()).and_then(|v| v.trim().parse::<std::net::IpAddr>().ok());
-        if let Some(ip) = forwarded {
-            return ip.to_string();
-        }
-    }
-    peer.map_or_else(|| "unknown".to_string(), |p| p.to_string())
+pub(super) fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
+    let forwarded = || headers.get_all("X-Forwarded-For").iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok();
+    peer.is_loopback().then(forwarded).flatten().unwrap_or(peer).to_string()
 }
 
 /// Constant-time comparison: the time depends only on the length of `given`
